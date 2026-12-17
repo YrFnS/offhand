@@ -1,0 +1,240 @@
+use offhand_core::perception::{Bounds, Capabilities, Role, State};
+use windows::Win32::Foundation::RECT;
+use windows::Win32::UI::Accessibility::{
+    ExpandCollapseState_Collapsed, ExpandCollapseState_Expanded, ExpandCollapseState_LeafNode,
+    ExpandCollapseState_PartiallyExpanded, ToggleState_Indeterminate, ToggleState_Off,
+    ToggleState_On, UIA_ButtonControlTypeId, UIA_CONTROLTYPE_ID, UIA_CheckBoxControlTypeId,
+    UIA_ComboBoxControlTypeId, UIA_CustomControlTypeId, UIA_DataItemControlTypeId,
+    UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_GroupControlTypeId,
+    UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId, UIA_ListControlTypeId,
+    UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId, UIA_MenuControlTypeId,
+    UIA_MenuItemControlTypeId, UIA_PaneControlTypeId, UIA_RadioButtonControlTypeId,
+    UIA_ScrollBarControlTypeId, UIA_SliderControlTypeId, UIA_SplitButtonControlTypeId,
+    UIA_TabControlTypeId, UIA_TabItemControlTypeId, UIA_TextControlTypeId, UIA_TreeControlTypeId,
+    UIA_TreeItemControlTypeId, UIA_WindowControlTypeId,
+};
+
+use crate::mapping::{Properties, app_name, bounds, capabilities, role, state};
+
+#[test]
+fn each_control_type_core_knows_gets_its_role() {
+    let expected = [
+        (UIA_ButtonControlTypeId, Role::Button),
+        (UIA_SplitButtonControlTypeId, Role::Button),
+        (UIA_HyperlinkControlTypeId, Role::Link),
+        (UIA_EditControlTypeId, Role::TextField),
+        (UIA_CheckBoxControlTypeId, Role::CheckBox),
+        (UIA_RadioButtonControlTypeId, Role::RadioButton),
+        (UIA_ComboBoxControlTypeId, Role::ComboBox),
+        (UIA_ListControlTypeId, Role::List),
+        (UIA_ListItemControlTypeId, Role::ListItem),
+        (UIA_DataItemControlTypeId, Role::ListItem),
+        (UIA_MenuControlTypeId, Role::Menu),
+        (UIA_MenuBarControlTypeId, Role::Menu),
+        (UIA_MenuItemControlTypeId, Role::MenuItem),
+        (UIA_TabItemControlTypeId, Role::Tab),
+        (UIA_TreeItemControlTypeId, Role::TreeItem),
+        (UIA_SliderControlTypeId, Role::Slider),
+        (UIA_WindowControlTypeId, Role::Window),
+        (UIA_GroupControlTypeId, Role::Group),
+        (UIA_PaneControlTypeId, Role::Group),
+        (UIA_TextControlTypeId, Role::Text),
+        (UIA_ImageControlTypeId, Role::Image),
+        (UIA_DocumentControlTypeId, Role::Document),
+    ];
+    for (control_type, wanted) in expected {
+        assert_eq!(role(control_type), wanted, "{control_type:?}");
+    }
+}
+
+#[test]
+fn a_control_type_with_no_match_is_other() {
+    for control_type in [
+        UIA_CustomControlTypeId,
+        UIA_ScrollBarControlTypeId,
+        UIA_TabControlTypeId,
+        UIA_TreeControlTypeId,
+        // Not a control type at all.
+        UIA_CONTROLTYPE_ID(0),
+        UIA_CONTROLTYPE_ID(59_999),
+    ] {
+        assert_eq!(role(control_type), Role::Other, "{control_type:?}");
+    }
+}
+
+#[test]
+fn an_element_with_no_pattern_has_plain_state_and_no_capability() {
+    let disabled = Properties::default();
+    assert_eq!(
+        state(&disabled),
+        State {
+            enabled: false,
+            ..State::default()
+        }
+    );
+    assert_eq!(capabilities(&disabled), Capabilities::default());
+
+    let focused_field = Properties {
+        enabled: true,
+        has_keyboard_focus: true,
+        keyboard_focusable: true,
+        password: true,
+        ..Properties::default()
+    };
+    assert_eq!(
+        state(&focused_field),
+        State {
+            focused: true,
+            password: true,
+            ..State::default()
+        }
+    );
+    assert_eq!(
+        capabilities(&focused_field),
+        Capabilities {
+            focus: true,
+            ..Capabilities::default()
+        }
+    );
+}
+
+#[test]
+fn only_an_on_toggle_is_checked() {
+    let checked = |toggle| {
+        state(&Properties {
+            toggle,
+            ..Properties::default()
+        })
+        .checked
+    };
+    assert_eq!(checked(None), None);
+    assert_eq!(checked(Some(ToggleState_On)), Some(true));
+    assert_eq!(checked(Some(ToggleState_Off)), Some(false));
+    assert_eq!(checked(Some(ToggleState_Indeterminate)), Some(false));
+}
+
+#[test]
+fn a_leaf_node_cannot_be_expanded() {
+    let expanded = |expand_collapse| {
+        state(&Properties {
+            expand_collapse,
+            ..Properties::default()
+        })
+        .expanded
+    };
+    assert_eq!(expanded(None), None);
+    assert_eq!(expanded(Some(ExpandCollapseState_Expanded)), Some(true));
+    assert_eq!(
+        expanded(Some(ExpandCollapseState_PartiallyExpanded)),
+        Some(true)
+    );
+    assert_eq!(expanded(Some(ExpandCollapseState_Collapsed)), Some(false));
+    assert_eq!(expanded(Some(ExpandCollapseState_LeafNode)), None);
+}
+
+#[test]
+fn invoking_toggling_or_selecting_makes_an_element_pressable() {
+    let press = |properties: Properties| capabilities(&properties).press;
+    assert!(press(Properties {
+        invoke: true,
+        ..Properties::default()
+    }));
+    assert!(press(Properties {
+        toggle: Some(ToggleState_Off),
+        ..Properties::default()
+    }));
+    assert!(press(Properties {
+        selected: Some(false),
+        ..Properties::default()
+    }));
+    // Expanding is not pressing.
+    assert!(!press(Properties {
+        expand_collapse: Some(ExpandCollapseState_Collapsed),
+        ..Properties::default()
+    }));
+}
+
+#[test]
+fn selection_state_passes_through() {
+    let selected = Properties {
+        selected: Some(true),
+        ..Properties::default()
+    };
+    assert_eq!(state(&selected).selected, Some(true));
+}
+
+#[test]
+fn only_a_writable_value_can_be_set() {
+    let set_value = |value_read_only| {
+        capabilities(&Properties {
+            value_read_only,
+            ..Properties::default()
+        })
+        .set_value
+    };
+    assert!(set_value(Some(false)));
+    assert!(!set_value(Some(true)));
+    assert!(!set_value(None));
+}
+
+#[test]
+fn a_scrollable_element_can_be_scrolled() {
+    let scrollable = Properties {
+        scrollable: true,
+        ..Properties::default()
+    };
+    assert!(capabilities(&scrollable).scroll);
+}
+
+#[test]
+fn a_rectangle_becomes_bounds_with_signed_origin() {
+    let left_monitor = RECT {
+        left: -1280,
+        top: -20,
+        right: -480,
+        bottom: 580,
+    };
+    assert_eq!(
+        bounds(left_monitor),
+        Some(Bounds {
+            x: -1280,
+            y: -20,
+            width: 800,
+            height: 600,
+        })
+    );
+}
+
+#[test]
+fn a_rectangle_that_covers_nothing_has_no_bounds() {
+    let empty = RECT::default();
+    let flat = RECT {
+        left: 10,
+        top: 10,
+        right: 200,
+        bottom: 10,
+    };
+    let inverted = RECT {
+        left: 10,
+        top: 10,
+        right: 5,
+        bottom: 50,
+    };
+    let overflowing = RECT {
+        left: i32::MIN,
+        top: 0,
+        right: i32::MAX,
+        bottom: 10,
+    };
+    for rect in [empty, flat, inverted, overflowing] {
+        assert_eq!(bounds(rect), None, "{rect:?}");
+    }
+}
+
+#[test]
+fn an_app_is_named_by_its_file_without_the_extension() {
+    assert_eq!(app_name(r"C:\Windows\System32\charmap.exe"), "charmap");
+    assert_eq!(app_name(r"D:\Tools\My App.v2.exe"), "My App.v2");
+    assert_eq!(app_name("notepad"), "notepad");
+    assert_eq!(app_name(""), "");
+}
