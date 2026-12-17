@@ -102,8 +102,6 @@ fn quote(text: &str, max_chars: usize) -> String {
             '\n' => quoted.push_str("\\n"),
             '\r' => quoted.push_str("\\r"),
             '\t' => quoted.push_str("\\t"),
-            // The Unicode line and paragraph separators break a line too.
-            '\u{2028}' | '\u{2029}' => quoted.push_str(&escape(c)),
             other if is_unprintable(other) || is_invisible(other) => {
                 quoted.push_str(&escape(other));
             }
