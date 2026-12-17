@@ -20,6 +20,7 @@ work on the tier starts.
 | --- | --- |
 | Language | Rust, one self-contained binary per OS |
 | License | Apache-2.0 |
+| Layout | Cargo workspace: `core`, one platform crate per OS, and the `offhand` binary |
 | Brain | None shipped. v1: the user's harness drives offhand over MCP. v2: the user's own key, or their CLI harness |
 | Perception | Accessibility tree first (UI Automation, AT-SPI, AX), screenshot as fallback |
 | Action format | One command per line, run in order |
@@ -137,6 +138,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | [ ] | Windows 10 and later, x64: UI Automation, `SendInput`, screen capture | A F D | none | – | – |
 | [ ] | Linux X11, x86_64: AT-SPI over D-Bus, XTest, X11 capture | A F D | – | none | – |
 | [ ] | macOS 13 and later: AX, CGEvent, ScreenCaptureKit; permission guidance | A G F | – | – | none |
+| [ ] | Source-rule test: 400-line cap, crate dependency direction, no OS code in core | A | none | none | none |
 | [ ] | CI: fmt, clippy and tests on Windows, Linux and macOS runners | A | none | none | none |
 | [ ] | Install from source with `cargo install` | D | none | none | none |
 

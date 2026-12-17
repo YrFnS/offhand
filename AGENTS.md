@@ -26,15 +26,47 @@ or API key.
 
 ## Platforms
 
-- Core logic (grammar, safety gate, MCP, session) is OS-free and compiles on
-  all three systems. OS code sits behind one `Platform` trait, one module per
-  OS.
 - A platform claim needs a run on that platform. `PLAN.md` records each
   feature per OS as `works` (someone ran it there), `compiles` (CI built it,
   nobody ran it) or `none`.
 - Fix behaviour through accessibility roles and capabilities, so the fix holds
   for every app. A branch keyed on one app's name, window title or layout is a
   bug.
+
+## Code
+
+The compiler and the test suite enforce these. A rule they cannot enforce yet
+is checked in review.
+
+- **Layers.** Three kinds of crate: `core` (grammar, safety gate, session,
+  protocol; no OS code, no `unsafe`), one platform crate per OS that
+  implements core's `Platform` trait, and the `offhand` binary (CLI and MCP)
+  that wires one platform to core. Dependencies point inward: core depends on
+  neither a platform crate nor the binary. Module names follow the areas in
+  `PLAN.md`.
+- **One file, one job, 400 lines.** The cap covers every `.rs` file. Tests
+  live in a sibling `<name>_tests.rs`.
+- **One feature, one module, one registration line.** Deleting the module and
+  its line removes the feature, and the compiler lists what else referred to
+  it.
+- **Exhaustive matches on our own enums.** List every variant, so a new
+  command, mode or error code stops the build at each place that must handle
+  it.
+- **A trait needs two real implementations.** With one, call the type
+  directly.
+- **Contracts are golden-tested:** the command grammar, JSON output and error
+  codes, MCP tool schemas and config keys. A changed golden file is a breaking
+  change, and its commit says so.
+- **Core runs against a fake platform in tests.** A bug fix lands with the
+  test that failed before it.
+- **Held input is always released.** Keys and buttons go down through a guard
+  that releases them on every exit path, panics included. Shipped code returns
+  errors with a stable code; an `expect` states why the case cannot happen,
+  and bare `unwrap` stays in tests.
+- **`unsafe` lives in platform crates,** each block under a `SAFETY:` comment
+  naming the invariant it relies on.
+- **Remove whole.** A removed feature takes its code, tests, `PLAN.md` row and
+  docs in the same commit.
 
 ## Modes
 
