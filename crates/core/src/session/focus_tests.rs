@@ -233,3 +233,16 @@ fn a_failed_observe_leaves_focus_not_known() {
     assert_eq!(stop_code(&result), Some(ErrorCode::StaleRef));
     assert!(fake.received().is_empty());
 }
+
+#[test]
+fn typing_on_anything_but_a_text_field_leaves_focus_not_known() {
+    // Focus is on the "Save draft" button: a typed character can press it
+    // or jump elsewhere, so the next line may not trust where focus is.
+    // Background mode cannot type at all.
+    for mode in [Mode::DryRun, Mode::Drive] {
+        let mut fake = fake_with(tree_focused_on("Save draft"));
+        let result = run(mode, &mut fake, "type \"x\"\nkey enter");
+        assert_eq!(result.done, 1, "{mode:?}");
+        assert_eq!(stop_code(&result), Some(ErrorCode::StaleRef), "{mode:?}");
+    }
+}

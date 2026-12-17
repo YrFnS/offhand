@@ -8,7 +8,7 @@ use super::{background, drive};
 use crate::actions::Command;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::perception::Snapshot;
+use crate::perception::{Role, Snapshot};
 use crate::platform::{Platform, WindowHandle};
 use crate::safety::RiskRules;
 
@@ -150,7 +150,7 @@ impl Session {
         };
         // A line that failed part-way may have moved focus anywhere.
         self.focus = if done.is_ok() {
-            focus_after(command, self.focus)
+            focus_after(command, self.focus, self.snapshot.as_ref())
         } else {
             None
         };
@@ -158,16 +158,27 @@ impl Session {
     }
 }
 
+/// True for an element that text is typed into.
+fn holds_text(snapshot: Option<&Snapshot>, id: u32) -> bool {
+    let role = snapshot
+        .and_then(|snapshot| snapshot.element(id))
+        .map(|element| element.role);
+    matches!(role, Some(Role::TextField | Role::Document))
+}
+
 /// Where keyboard focus is known to be once `command` has run. None when
 /// the line may have moved it: the next `type` or `key` is then refused
 /// until a `focus` or a new snapshot says where it is.
-fn focus_after(command: &Command, before: Option<u32>) -> Option<u32> {
+fn focus_after(command: &Command, before: Option<u32>, snapshot: Option<&Snapshot>) -> Option<u32> {
     match command {
         Command::Focus { element } => Some(*element),
         Command::Wait { .. } => before,
-        // Plain text stays in the control it is typed into; Enter or Tab
-        // can press it or leave it.
-        Command::Type { text } if !text.chars().any(char::is_control) => before,
+        // Plain text stays in the text field it is typed into. Enter or Tab
+        // can leave it, and on any other control a typed character can
+        // press it or jump elsewhere.
+        Command::Type { text } if !text.chars().any(char::is_control) => {
+            before.filter(|&id| holds_text(snapshot, id))
+        }
         Command::Type { .. }
         | Command::Click { .. }
         | Command::Move { .. }
