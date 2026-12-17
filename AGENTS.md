@@ -109,6 +109,10 @@ Before every commit: `cargo fmt --check`, `cargo clippy --all-targets -- -D
 warnings`, `cargo test`. New logic (a parser, a gate rule, a protocol message)
 ships with its test.
 
+CI runs the same three on Windows, Linux and macOS, plus `cargo deny check`
+(the dependency policy in `deny.toml`) and `scripts/check-commits.sh` (the Git
+rules below). `main` takes changes only through a pull request with CI green.
+
 ## Git
 
 - Conventional commits, one focused change each. Branches are `feat/<slug>`,

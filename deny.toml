@@ -1,0 +1,17 @@
+# Dependency policy, checked in CI by `cargo deny check`.
+
+[advisories]
+# Empty on purpose: a known vulnerability or an unmaintained crate fails the
+# check. An entry here needs the advisory id and the reason it does not apply.
+ignore = []
+
+[licenses]
+# Licenses that may ship inside an Apache-2.0 binary.
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
+confidence-threshold = 0.8
+
+[sources]
+# crates.io only: no git dependencies, no other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
