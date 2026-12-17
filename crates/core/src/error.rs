@@ -14,8 +14,14 @@ pub enum ErrorCode {
     InvalidCommand,
     InvalidConfig,
     Io,
+    /// A person at the machine must approve the action first.
+    NeedsConfirm,
+    /// Background mode cannot do the action; drive mode can.
+    NeedsDrive,
     /// The OS has not granted accessibility or input permission.
     PermissionMissing,
+    /// The action may not run on its target as the target is now.
+    Refused,
     /// A handle or ref no longer names a window or element.
     StaleRef,
     Unsupported,
@@ -29,7 +35,10 @@ impl ErrorCode {
             Self::InvalidCommand => "invalid_command",
             Self::InvalidConfig => "invalid_config",
             Self::Io => "io",
+            Self::NeedsConfirm => "needs_confirm",
+            Self::NeedsDrive => "needs_drive",
             Self::PermissionMissing => "permission_missing",
+            Self::Refused => "refused",
             Self::StaleRef => "stale_ref",
             Self::Unsupported => "unsupported",
         }

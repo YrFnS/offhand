@@ -1,0 +1,66 @@
+//! Background mode: accessibility actions only, or `needs_drive`.
+
+use std::time::Duration;
+
+use super::admit::Step;
+use crate::actions::Button;
+use crate::error::{Error, ErrorCode};
+use crate::platform::{ElementAction, Platform};
+
+pub(super) fn perform(
+    platform: &mut dyn Platform,
+    step: &Step<'_>,
+    pause: &mut dyn FnMut(Duration),
+) -> Result<(), Error> {
+    match step {
+        Step::Act { handle, action } => platform.act(*handle, action),
+        Step::Wait(time) => {
+            pause(*time);
+            Ok(())
+        }
+        Step::Click {
+            on,
+            button,
+            double,
+            modifiers,
+        } => {
+            let plain = match button {
+                Button::Left => !double && modifiers.is_empty(),
+                Button::Right | Button::Middle => false,
+            };
+            if !plain {
+                return Err(needs_drive("only a plain left click is a press"));
+            }
+            if !on.element.capabilities.press {
+                return Err(needs_drive("the element has no press action"));
+            }
+            platform.act(on.handle, &ElementAction::Press)
+        }
+        Step::Scroll {
+            on: Some(on),
+            direction,
+            amount,
+        } => {
+            if !on.element.capabilities.scroll {
+                return Err(needs_drive("the element has no scroll action"));
+            }
+            let action = ElementAction::Scroll {
+                direction: *direction,
+                amount: *amount,
+            };
+            platform.act(on.handle, &action)
+        }
+        Step::Scroll { on: None, .. } => Err(needs_drive("a scroll with no element")),
+        Step::Move { .. } => Err(needs_drive("`move` moves the pointer")),
+        Step::Drag { .. } => Err(needs_drive("`drag` moves the pointer")),
+        Step::Type { .. } => Err(needs_drive("`type` uses the keyboard")),
+        Step::Key { .. } => Err(needs_drive("`key` uses the keyboard")),
+    }
+}
+
+fn needs_drive(why: &str) -> Error {
+    Error::new(
+        ErrorCode::NeedsDrive,
+        format!("background mode cannot do this: {why}"),
+    )
+}

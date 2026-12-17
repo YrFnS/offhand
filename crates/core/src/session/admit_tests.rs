@@ -1,0 +1,140 @@
+//! The checks hold in every mode, dry-run included.
+
+use super::fixtures::{MODES, fake, fake_with, run, stop_code, tree, tree_with};
+use crate::error::ErrorCode;
+use crate::modes::Mode;
+use crate::platform::RawElement;
+
+/// Runs `lines` on `tree` in every mode and expects each run to stop at
+/// its first line with `code`, having asked nothing of the platform.
+fn stops_everywhere(tree: &RawElement, lines: &str, code: ErrorCode) {
+    for mode in MODES {
+        let mut fake = fake_with(tree.clone());
+        let result = run(mode, &mut fake, lines);
+        assert_eq!(stop_code(&result), Some(code), "{mode:?}: {lines}");
+        assert_eq!(result.done, 0, "{mode:?}: {lines}");
+        assert!(fake.received().is_empty(), "{mode:?}: {lines}");
+    }
+}
+
+fn stops(lines: &str, code: ErrorCode) {
+    stops_everywhere(&tree(), lines, code);
+}
+
+/// The gate sits on the one path to the platform: a click on a button
+/// named with a risk word reaches no platform call.
+fn a_risky_click_reaches_no_platform_call(mode: Mode) {
+    let mut fake = fake();
+    let result = run(mode, &mut fake, "click #3\nclick #2");
+
+    let stop = result.stopped.unwrap();
+    assert_eq!(stop.error.code, ErrorCode::NeedsConfirm);
+    assert!(
+        stop.error.message.contains("send"),
+        "{}",
+        stop.error.message
+    );
+    assert_eq!((result.done, result.dropped), (0, 1));
+    assert!(fake.received().is_empty());
+}
+
+#[test]
+fn the_gate_stops_a_risky_click_in_dry_run() {
+    a_risky_click_reaches_no_platform_call(Mode::DryRun);
+}
+
+#[test]
+fn the_gate_stops_a_risky_click_in_background() {
+    a_risky_click_reaches_no_platform_call(Mode::Background);
+}
+
+#[test]
+fn the_gate_stops_a_risky_click_in_drive() {
+    a_risky_click_reaches_no_platform_call(Mode::Drive);
+}
+
+#[test]
+fn a_harmless_click_passes_the_checks_in_every_mode() {
+    for mode in MODES {
+        let result = run(mode, &mut fake(), "click #2");
+        assert_eq!((result.done, result.stopped), (1, None), "{mode:?}");
+    }
+}
+
+#[test]
+fn an_element_the_snapshot_lacks_is_an_invalid_command() {
+    for line in ["click #99", "click #0", "drag #2 #99", "focus #99"] {
+        stops(line, ErrorCode::InvalidCommand);
+    }
+}
+
+#[test]
+fn key_and_type_are_judged_on_the_focused_element() {
+    let on_send = tree_with("Send", |send| send.state.focused = true);
+    stops_everywhere(&on_send, "key enter", ErrorCode::NeedsConfirm);
+    stops_everywhere(&on_send, r#"type "a b""#, ErrorCode::NeedsConfirm);
+
+    let in_password = tree_with("Password", |field| field.state.focused = true);
+    stops_everywhere(&in_password, r#"type "hunter2""#, ErrorCode::NeedsConfirm);
+
+    let on_save = tree_with("Save draft", |save| save.state.focused = true);
+    let result = run(Mode::Drive, &mut fake_with(on_save), "key enter");
+    assert_eq!(result.stopped, None);
+}
+
+#[test]
+fn a_risk_shortcut_and_a_password_field_need_approval() {
+    stops("key alt+f4", ErrorCode::NeedsConfirm);
+    stops(r#"set #8 "hunter2""#, ErrorCode::NeedsConfirm);
+}
+
+#[test]
+fn confirm_always_ends_in_needs_confirm() {
+    stops(r#"confirm "Archive the thread?""#, ErrorCode::NeedsConfirm);
+
+    let result = run(Mode::Drive, &mut fake(), r#"confirm "Archive the thread?""#);
+    assert_eq!(result.stopped.unwrap().error.message, "Archive the thread?");
+}
+
+#[test]
+fn a_disabled_element_is_refused() {
+    for line in ["click #5", "drag #2 #5", "move #5", "scroll #5 down"] {
+        stops(line, ErrorCode::Refused);
+    }
+}
+
+#[test]
+fn the_checks_run_in_their_order() {
+    // An unknown element comes before a disabled one.
+    stops("drag #5 #99", ErrorCode::InvalidCommand);
+    // The gate comes before the disabled check.
+    let disabled_send = tree_with("Send", |send| send.state.enabled = false);
+    stops_everywhere(&disabled_send, "click #3", ErrorCode::NeedsConfirm);
+    // The gate comes before "not built yet".
+    stops(r#"open "notes.txt""#, ErrorCode::NeedsConfirm);
+}
+
+#[test]
+fn open_is_not_built_yet() {
+    stops(r#"open "Notepad""#, ErrorCode::Unsupported);
+}
+
+#[test]
+fn a_point_target_is_not_built_yet() {
+    for line in [
+        "click 640,400",
+        "move 10,20",
+        "drag #2 300,400",
+        "drag 1,2 #2",
+        "scroll 640,400 down",
+    ] {
+        stops(line, ErrorCode::Unsupported);
+    }
+}
+
+#[test]
+fn set_and_focus_need_the_capability() {
+    // A button holds no value, and plain text takes no focus.
+    stops(r#"set #2 "Sam""#, ErrorCode::Unsupported);
+    stops("focus #7", ErrorCode::Unsupported);
+}
