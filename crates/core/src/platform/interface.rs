@@ -27,7 +27,9 @@ pub trait Platform {
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error>;
 
     /// Performs an accessibility action on one element. It leaves the
-    /// pointer, the focused window and the clipboard as they were.
+    /// pointer, the focused window and the clipboard as they were; when the
+    /// OS cannot do the action without touching one of them, it fails with
+    /// `unsupported` and does nothing.
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error>;
 
     /// Posts one raw input event to the desktop.
