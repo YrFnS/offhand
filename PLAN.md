@@ -7,7 +7,7 @@ top to bottom; inside a tier, areas run top to bottom. A feature outside this
 file is added here first ([`AGENTS.md`](AGENTS.md#scope)).
 
 **From** names the projects the feature was learned from: A = agent-desktop,
-D = DeskDive, F = Freefall, G = Glide, P = PandaDive.
+D = DeskDive, F = Freefall, G = Glide, P = PandaDive. A dash means none of them.
 
 **Win / Linux / macOS** hold one of the three states from
 [`AGENTS.md`](AGENTS.md#platforms): `works`, `compiles`, `none`. A dash marks
@@ -60,6 +60,10 @@ snapshot, `640,400` is a point in screenshot pixels.
 | [ ] | Snapshot of one app or window as a numbered element list: role, name, value, state, bounds, available actions | A G F | none | none | none |
 | [ ] | Snapshot-scoped refs: a ref from an older snapshot is refused with `stale_ref` | A G | none | none | none |
 | [ ] | Snapshot filters: interactive elements only, subtree of one element, chosen app or window | A | none | none | none |
+| [ ] | Snapshot text is one short line per element; JSON only on request | – | none | none | none |
+| [ ] | Snapshot size cap, a setting; a cut snapshot says where it was cut | – | none | none | none |
+| [ ] | Snapshot of only the elements matching a text or role, so finding one control needs no full snapshot | – | none | none | none |
+| [ ] | Web pages through the same tree: the active tab of Chrome, Edge and Firefox, in the user's own profile | – | none | none | none |
 | [ ] | Password field values are never read | G F | none | none | none |
 | [ ] | Screenshot of a display or window as PNG, with a maximum size and display choice | D G A | none | none | none |
 | [ ] | Automatic screenshot when the tree exposes too few elements | G | none | none | none |
@@ -71,7 +75,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [x] | Parser for the v1 commands in the grammar table | G F | works | none | none |
+| [x] | Parser for the v1 commands in the grammar table | G F | works | compiles | compiles |
 | [ ] | Batch: several lines in one call; a failure or refusal drops the rest | A G | none | none | none |
 | [ ] | An element is re-checked just before acting and refused if it changed or is disabled | G F | none | none | none |
 | [ ] | Typing is layout-independent (Unicode input), with pacing | G F D | none | none | none |
@@ -82,7 +86,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [x] | dry-run: prints the planned actions, posts nothing; the default | F G | works | none | none |
+| [x] | dry-run: prints the planned actions, posts nothing; the default | F G | works | compiles | compiles |
 | [ ] | drive: real mouse and keyboard input, opt-in per session | F A D | none | none | none |
 | [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched | F A | none | none | none |
 | [ ] | background refuses what it cannot do with `needs_drive` | F | none | none | none |
@@ -93,8 +97,8 @@ snapshot, `640,400` is a point in screenshot pixels.
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
 | [ ] | Safety gate in front of the executor for every mode and entry point | G F D | none | none | none |
-| [ ] | Risk rules: buttons and shortcuts that send, post, submit, pay, delete, quit or close. Shortcuts work; button labels wait for a snapshot | G F | compiles | none | none |
-| [ ] | Typing into a password field, and opening files or addresses outside the allowed schemes, need confirmation. `open` works; password fields wait for a snapshot | G | compiles | none | none |
+| [ ] | Risk rules: buttons and shortcuts that send, post, submit, pay, delete, quit or close. Shortcuts work; button labels wait for a snapshot | G F | compiles | compiles | compiles |
+| [ ] | Typing into a password field, and opening files or addresses outside the allowed schemes, need confirmation. `open` works; password fields wait for a snapshot | G | compiles | compiles | compiles |
 | [ ] | Local confirmation dialog that an MCP caller cannot answer; no answer means no | D F G | none | none | none |
 | [ ] | Raw coordinates accepted only inside the bound window of the current snapshot | D F | none | none | none |
 | [ ] | Esc twice stops the session and releases held keys and buttons | F D G | none | none | none |
@@ -115,21 +119,21 @@ snapshot, `640,400` is a point in screenshot pixels.
 | [ ] | `offhand mcp`: stdio server with tools `observe`, `act`, `status`, `stop`, `resume` | D F A | none | none | none |
 | [ ] | `offhand mcp --print-config`: ready-to-paste entries for Claude Code, Codex, Cursor, OpenCode | D F | none | none | none |
 | [ ] | `--json` output in one envelope with stable error codes (`stale_ref`, `needs_drive`, `needs_confirm`, `refused`, `permission_missing`) | A | none | none | none |
-| [x] | `--stdin` for typed text, so secrets stay out of process arguments | A | works | none | none |
+| [x] | `--stdin` for typed text, so secrets stay out of process arguments | A | works | compiles | compiles |
 
 ### Configuration
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [x] | One TOML config file in the OS config folder, every setting with a default | D F | works | none | none |
-| [ ] | Settings: default mode, stop key, pause deadband, confirmation timeout, screenshot size, session limits, risk rules | G F D | none | none | none |
+| [x] | One TOML config file in the OS config folder, every setting with a default | D F | works | compiles | compiles |
+| [ ] | Settings: default mode, stop key, pause deadband, confirmation timeout, screenshot size, snapshot size cap, session limits, risk rules | G F D | none | none | none |
 
 ### Diagnostics
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
 | [ ] | `offhand doctor`: permissions, display server, accessibility reachable, config valid; plain-language fixes | F D A | none | none | none |
-| [ ] | `offhand bench`: capture, snapshot and action latency, written as JSON | D F G | none | none | none |
+| [ ] | `offhand bench`: capture, snapshot and action latency, and snapshot size in characters, written as JSON | D F G | none | none | none |
 
 ### Platforms and build
 
@@ -138,8 +142,8 @@ snapshot, `640,400` is a point in screenshot pixels.
 | [ ] | Windows 10 and later, x64: UI Automation, `SendInput`, screen capture | A F D | none | – | – |
 | [ ] | Linux X11, x86_64: AT-SPI over D-Bus, XTest, X11 capture | A F D | – | none | – |
 | [ ] | macOS 13 and later: AX, CGEvent, ScreenCaptureKit; permission guidance | A G F | – | – | none |
-| [x] | Source-rule test: 400-line cap, crate dependency direction, no OS code in core | A | works | none | none |
-| [ ] | CI: fmt, clippy and tests on Windows, Linux and macOS runners | A | none | none | none |
+| [x] | Source-rule test: 400-line cap, crate dependency direction, no OS code in core | A | works | compiles | compiles |
+| [x] | CI: fmt, clippy and tests on Windows, Linux and macOS runners | A | works | works | works |
 | [ ] | Install from source with `cargo install` | D | none | none | none |
 
 ## Before the first release
@@ -214,6 +218,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | Agent skill file shipped in the binary: `offhand skill` | A D |
 | MCP `--read-only`: only tools that change nothing | A |
 | Named sessions | A |
+| After a batch, report the elements that changed instead of a full snapshot. Needs element identity that outlives one snapshot | – |
 | Per-step timing log (observe, transport, inference, dispatch, app response) as local JSONL, and `offhand replay` | F A |
 | `offhand run --dry-run` against a scripted offline model, for demos and tests | F |
 
@@ -283,3 +288,10 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   lands.
 - Per-command bounds (wait time, key repeats, typed length, stdin size) belong
   to the session-limits row and must exist before an executor does.
+- A web page names its own buttons, so a hostile page can call a "Pay" button
+  "Next". The risk-word rules cannot catch that; decide what else guards a
+  click inside a browser (the page's address, the element's role, a
+  screenshot shown in the confirmation).
+- Does Chrome build a page's tree as soon as offhand asks, or does it need a
+  nudge? Chromium turns accessibility on "on demand"; the first Windows
+  snapshot of a browser answers it.
