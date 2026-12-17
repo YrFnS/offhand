@@ -160,3 +160,18 @@ fn the_cap_cuts_only_when_there_are_more_elements() {
     );
     assert_eq!(short.to_json()["total"], 27);
 }
+
+#[test]
+fn the_text_filter_folds_case_beyond_lowercase() {
+    use offhand_core::platform::{ElementHandle, RawElement};
+
+    let street = RawElement::new(ElementHandle(1), Role::Button, "Straße");
+    let snapshot = Snapshot::from_tree(street);
+    for text in ["STRASSE", "strasse", "straße"] {
+        let filter = Filter {
+            text: Some(text.to_owned()),
+            ..Filter::default()
+        };
+        assert_eq!(kept(&snapshot, &filter), [1], "{text}");
+    }
+}
