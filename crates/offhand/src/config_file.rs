@@ -1,0 +1,47 @@
+//! Finds and reads the config file.
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use offhand_core::config::Config;
+use offhand_core::error::{Error, ErrorCode};
+
+/// Loads `explicit` when given. Otherwise loads the file in the OS config
+/// folder, or the defaults when that file does not exist.
+pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
+    let path = match explicit {
+        Some(path) => path.to_path_buf(),
+        None => match default_path().filter(|path| path.exists()) {
+            Some(path) => path,
+            None => return Ok(Config::default()),
+        },
+    };
+    let text = fs::read_to_string(&path).map_err(|error| {
+        Error::new(
+            ErrorCode::InvalidConfig,
+            format!("{}: {error}", path.display()),
+        )
+    })?;
+    Config::from_toml(&text).map_err(|error| error.context(path.display()))
+}
+
+/// `%APPDATA%\offhand\config.toml` on Windows, `~/Library/Application
+/// Support/offhand/config.toml` on macOS, `$XDG_CONFIG_HOME/offhand/config.toml`
+/// (or `~/.config/...`) elsewhere.
+fn default_path() -> Option<PathBuf> {
+    let folder = if cfg!(windows) {
+        env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        home().map(|home| home.join("Library").join("Application Support"))
+    } else {
+        env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| home().map(|home| home.join(".config")))
+    };
+    folder.map(|folder| folder.join("offhand").join("config.toml"))
+}
+
+fn home() -> Option<PathBuf> {
+    env::var_os("HOME").map(PathBuf::from)
+}

@@ -1,0 +1,172 @@
+//! Runs the built binary. The golden files freeze the text and JSON output;
+//! changing one is a breaking change.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+const LINES: [&str; 4] = [
+    "click #3 double",
+    "key ctrl+a alt+f4",
+    r#"open "C:\\tools\\run.exe""#,
+    r#"confirm "Send it?""#,
+];
+
+fn test_file(relative: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join(relative)
+}
+
+fn act(config: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_offhand"));
+    command.arg("act").arg("--config").arg(test_file(config));
+    command
+}
+
+fn run(command: &mut Command) -> Output {
+    command.output().expect("the offhand binary runs")
+}
+
+/// Runs `act --stdin` with `input` on standard input.
+fn run_stdin(command: &mut Command, input: &[u8]) -> Output {
+    let mut child = command
+        .arg("--stdin")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the offhand binary starts");
+    child
+        .stdin
+        .take()
+        .expect("a piped stdin")
+        .write_all(input)
+        .expect("stdin accepts the lines");
+    child.wait_with_output().expect("the offhand binary exits")
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n")
+}
+
+fn golden(name: &str) -> String {
+    fs::read_to_string(test_file("golden").join(name))
+        .expect("a readable golden file")
+        .replace("\r\n", "\n")
+}
+
+#[test]
+fn dry_run_prints_the_plan_as_text() {
+    let output = run(act("fixtures/empty.toml").args(LINES));
+    assert!(output.status.success());
+    assert_eq!(stdout(&output), golden("act_dry_run.txt"));
+}
+
+#[test]
+fn dry_run_prints_the_plan_as_json() {
+    let output = run(act("fixtures/empty.toml").arg("--json").args(LINES));
+    assert!(output.status.success());
+    assert_eq!(stdout(&output), golden("act_dry_run.json"));
+}
+
+#[test]
+fn stdin_gives_the_same_plan_as_arguments() {
+    let lines = LINES.join("\n");
+    let output = run_stdin(&mut act("fixtures/empty.toml"), lines.as_bytes());
+    assert_eq!(stdout(&output), golden("act_dry_run.txt"));
+
+    let with_mark = format!("\u{feff}{lines}");
+    let output = run_stdin(&mut act("fixtures/empty.toml"), with_mark.as_bytes());
+    assert_eq!(stdout(&output), golden("act_dry_run.txt"));
+}
+
+#[test]
+fn text_output_never_carries_control_characters() {
+    let hostile =
+        "confirm \"ok\r  allow    click #3\u{1b}[2J\"\nopen \"C:\\\\a\r\u{202e}b\"\nfly \u{1b}[2J";
+    for input in [hostile, "fly \u{1b}[2J\r now"] {
+        let output = run_stdin(&mut act("fixtures/empty.toml"), input.as_bytes());
+        let shown = [output.stdout, output.stderr].concat();
+        let shown = String::from_utf8_lossy(&shown).replace("\r\n", "\n");
+        let raw: Vec<char> = shown
+            .chars()
+            .filter(|c| *c != '\n' && (c.is_control() || *c == '\u{202e}'))
+            .collect();
+        assert!(raw.is_empty(), "{raw:?} in {shown:?}");
+    }
+}
+
+#[test]
+fn an_invalid_command_fails_with_its_code() {
+    let output = run(act("fixtures/empty.toml").args(["--json", "click #3", "fly #4"]));
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stdout(&output), golden("act_invalid_command.json"));
+}
+
+#[test]
+fn an_empty_batch_is_an_error() {
+    let output = run(act("fixtures/empty.toml").args(["--json", "", "  "]));
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stdout(&output).contains(r#""message": "no commands were given""#));
+}
+
+#[test]
+fn acting_modes_are_refused_until_a_backend_exists() {
+    let output = run(act("fixtures/empty.toml").args(["--json", "--mode", "drive", "click #3"]));
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stdout(&output), golden("act_unsupported.json"));
+
+    let output =
+        run(act("fixtures/empty.toml").args(["--json", "--mode", "background", "click #3"]));
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stdout(&output).contains(r#""code": "unsupported""#));
+}
+
+#[test]
+fn the_config_file_changes_the_limits_and_rules() {
+    let output = run(act("fixtures/strict.toml").args(["--json", "wait 1", "wait 2"]));
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stdout(&output).contains("the batch holds more than 1 commands"));
+
+    let output = run(act("fixtures/strict.toml").args(["--json", "key ctrl+s"]));
+    assert!(output.status.success());
+    assert!(stdout(&output).contains(r#""decision": "confirm""#));
+}
+
+#[test]
+fn a_missing_or_broken_config_is_an_error_that_names_the_file() {
+    for config in [
+        "fixtures/absent.toml",
+        "fixtures/typo.toml",
+        "fixtures/bad_key.toml",
+    ] {
+        let output = run(act(config).args(["--json", "wait 1"]));
+        let shown = stdout(&output);
+        assert_eq!(output.status.code(), Some(1), "{config}");
+        assert!(shown.contains(r#""code": "invalid_config""#), "{config}");
+        let name = config.trim_start_matches("fixtures/");
+        assert!(shown.contains(name), "{config}: {shown}");
+    }
+}
+
+#[test]
+fn bad_arguments_exit_with_two() {
+    let output = run(Command::new(env!("CARGO_BIN_EXE_offhand")).arg("fly"));
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+
+    let output = run(act("fixtures/empty.toml").args(["--json", "--mode", "turbo", "wait 1"]));
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stdout(&output), golden("act_invalid_args.json"));
+}
+
+#[test]
+fn act_shows_help_when_asked() {
+    for flag in ["--help", "-h"] {
+        let output = run(Command::new(env!("CARGO_BIN_EXE_offhand")).args(["act", flag]));
+        assert!(output.status.success(), "{flag}");
+        assert!(stdout(&output).contains("Usage:"), "{flag}");
+    }
+}

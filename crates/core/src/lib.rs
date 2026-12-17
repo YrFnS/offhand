@@ -1,0 +1,12 @@
+//! OS-free core of offhand: command grammar, safety gate, config and output.
+
+#![forbid(unsafe_code)]
+
+pub mod actions;
+pub mod config;
+pub mod error;
+pub mod modes;
+pub mod output;
+pub mod perception;
+pub mod safety;
+pub mod text;

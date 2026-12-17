@@ -1,0 +1,251 @@
+use super::{Decision, RiskRules, check};
+use crate::actions::parse_line;
+use crate::config::Config;
+use crate::perception::Element;
+
+fn rules() -> RiskRules {
+    Config::default().risk_rules().unwrap()
+}
+
+fn element(name: &str, password: bool) -> Element {
+    Element {
+        id: 1,
+        role: "button".to_owned(),
+        name: name.to_owned(),
+        password,
+    }
+}
+
+fn decide(line: &str, element: Option<&Element>) -> Decision {
+    check(&parse_line(line).unwrap(), element, &rules())
+}
+
+fn confirms(line: &str, element: Option<&Element>) -> bool {
+    matches!(decide(line, element), Decision::Confirm(_))
+}
+
+#[test]
+fn harmless_commands_pass() {
+    let save = element("Save draft", false);
+    for line in [
+        "click #1",
+        "move #1",
+        "scroll down 3",
+        "wait 100",
+        "focus #1",
+        r#"type "hello""#,
+        "key ctrl+c",
+        "key enter",
+    ] {
+        assert_eq!(decide(line, Some(&save)), Decision::Allow, "{line}");
+    }
+}
+
+#[test]
+fn a_risky_label_needs_approval() {
+    for name in ["Send", "Delete account", "PAY NOW", "Sign out", "Send…"] {
+        assert!(confirms("click #1", Some(&element(name, false))), "{name}");
+    }
+}
+
+#[test]
+fn risk_words_match_whole_words_only() {
+    for name in [
+        "Sender name",
+        "Resend later",
+        "Payment history",
+        "Undeleted",
+    ] {
+        assert_eq!(
+            decide("click #1", Some(&element(name, false))),
+            Decision::Allow,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn enter_or_space_on_a_risky_button_needs_approval() {
+    let send = element("Send", false);
+    assert!(confirms("key enter", Some(&send)));
+    assert!(confirms("key space", Some(&send)));
+    assert_eq!(decide("key tab", Some(&send)), Decision::Allow);
+}
+
+#[test]
+fn risk_shortcuts_need_approval_anywhere_in_the_line() {
+    assert!(confirms("key alt+f4", None));
+    assert!(confirms("key ctrl+a ctrl+w", None));
+}
+
+#[test]
+fn typing_into_a_password_field_needs_approval() {
+    let field = element("Password", true);
+    assert!(confirms(r#"type "hunter2""#, Some(&field)));
+    assert!(confirms(r#"set #1 "hunter2""#, Some(&field)));
+}
+
+#[test]
+fn open_allows_web_addresses_and_app_names_only() {
+    assert_eq!(decide(r#"open "Notepad""#, None), Decision::Allow);
+    assert_eq!(
+        decide(r#"open "HTTPS://example.com/a""#, None),
+        Decision::Allow
+    );
+    for what in [
+        r"C:\tools\run.exe",
+        "/usr/bin/env",
+        "file:///etc/passwd",
+        "mailto:a@b.c",
+    ] {
+        assert!(confirms(&format!("open {what:?}"), None), "{what}");
+    }
+}
+
+#[test]
+fn typed_space_or_new_line_presses_a_risky_control() {
+    let send = element("Send", false);
+    for line in [
+        r#"type "\n""#,
+        r#"type " ""#,
+        r#"type "hi\r""#,
+        r#"type "a b""#,
+    ] {
+        assert!(confirms(line, Some(&send)), "{line}");
+    }
+    assert_eq!(decide(r#"type "hi""#, Some(&send)), Decision::Allow);
+    let draft = element("Save draft", false);
+    assert_eq!(decide(r#"type "a b\n""#, Some(&draft)), Decision::Allow);
+}
+
+#[test]
+fn a_reason_never_carries_control_characters() {
+    let button = element("Send\r\u{1b}[2J", false);
+    for (line, element) in [
+        ("click #1", Some(&button)),
+        (r#"confirm "ok\r\u{1b}[2J""#, None),
+        (r#"open "C:\\x\r\u{202e}.exe""#, None),
+    ] {
+        let Decision::Confirm(reason) = decide(line, element) else {
+            panic!("`{line}` should need approval");
+        };
+        assert!(!reason.contains(crate::text::is_unprintable), "{reason:?}");
+    }
+}
+
+#[test]
+fn open_schemes_come_from_the_config() {
+    let rules = RiskRules::new(&[], &[], &["mailto:".to_owned(), "HTTPS://".to_owned()]).unwrap();
+    let decide = |what: &str| {
+        check(
+            &parse_line(&format!("open {what:?}")).unwrap(),
+            None,
+            &rules,
+        )
+    };
+    assert_eq!(decide("mailto:a@b.c"), Decision::Allow);
+    assert_eq!(decide("https://example.com"), Decision::Allow);
+    assert!(matches!(decide("http://example.com"), Decision::Confirm(_)));
+    assert!(matches!(decide("https:"), Decision::Confirm(_)));
+}
+
+#[test]
+fn every_default_risk_shortcut_needs_approval() {
+    for combo in [
+        "alt+f4",
+        "ctrl+f4",
+        "ctrl+q",
+        "ctrl+shift+q",
+        "ctrl+w",
+        "ctrl+shift+w",
+        "meta+q",
+        "meta+shift+q",
+        "meta+w",
+        "meta+shift+w",
+        "shift+delete",
+        "ctrl+enter",
+        "meta+enter",
+    ] {
+        assert!(confirms(&format!("key {combo}"), None), "{combo}");
+    }
+}
+
+#[test]
+fn open_treats_file_like_names_as_files() {
+    for what in [
+        "payload.bat",
+        "notes.txt",
+        "..",
+        ".",
+        "~",
+        "%USERPROFILE%",
+        "$HOME",
+        "",
+    ] {
+        assert!(confirms(&format!("open {what:?}"), None), "{what:?}");
+    }
+    for app in ["Notepad++", "Visual Studio Code", "Paint 3D", "متصفح"] {
+        assert_eq!(
+            decide(&format!("open {app:?}"), None),
+            Decision::Allow,
+            "{app}"
+        );
+    }
+}
+
+#[test]
+fn invisible_characters_do_not_hide_a_risk_word() {
+    for name in [
+        "S\u{ad}end",
+        "Sen\u{200b}d",
+        "De\u{200d}lete",
+        "\u{feff}Pay",
+    ] {
+        assert!(
+            confirms("click #1", Some(&element(name, false))),
+            "{name:?}"
+        );
+    }
+}
+
+#[test]
+fn more_ways_to_leave_or_spend_are_risky() {
+    for name in [
+        "Logout",
+        "Sign off",
+        "Place order",
+        "Checkout",
+        "Transfer",
+        "Uninstall",
+        "Unsubscribe",
+        "Empty Recycle Bin",
+        "Discard changes",
+    ] {
+        assert!(confirms("click #1", Some(&element(name, false))), "{name}");
+    }
+}
+
+#[test]
+fn a_written_confirm_always_asks() {
+    assert_eq!(
+        decide(r#"confirm "Send it?""#, None),
+        Decision::Confirm("Send it?".to_owned())
+    );
+}
+
+#[test]
+fn risk_words_work_in_other_scripts() {
+    let rules = RiskRules::new(&["حذف".to_owned()], &[], &[]).unwrap();
+    let delete = element("حذف الملف", false);
+    let command = parse_line("click #1").unwrap();
+    assert!(matches!(
+        check(&command, Some(&delete), &rules),
+        Decision::Confirm(_)
+    ));
+}
+
+#[test]
+fn a_bad_risk_key_is_a_config_error() {
+    let error = RiskRules::new(&[], &["ctrl+nope".to_owned()], &[]).unwrap_err();
+    assert_eq!(error.code, crate::error::ErrorCode::InvalidConfig);
+}
