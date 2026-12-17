@@ -1,0 +1,85 @@
+//! The JSON form of a snapshot: every field of every element, as the `data`
+//! of the envelope in `output`. Handles are not part of it.
+
+use serde_json::{Value, json};
+
+use super::element::{Bounds, Capabilities, Element, State};
+use super::view::View;
+use crate::text::shorten;
+
+impl View<'_> {
+    /// `elements`, then `total` (how many the filter kept) and `cut_after`
+    /// (the last id printed when the cap dropped the rest, otherwise null).
+    pub fn to_json(&self) -> Value {
+        let elements: Vec<Value> = self
+            .elements
+            .iter()
+            .map(|element| element_json(element, self.text_chars))
+            .collect();
+        json!({
+            "elements": elements,
+            "total": self.total,
+            "cut_after": self.cut_after(),
+        })
+    }
+}
+
+/// Every struct is taken apart by field, so a new field stops the build
+/// here.
+fn element_json(element: &Element, max_chars: usize) -> Value {
+    let Element {
+        id,
+        depth,
+        role,
+        name,
+        value,
+        state,
+        bounds,
+        capabilities,
+    } = element;
+    let State {
+        enabled,
+        focused,
+        password,
+        checked,
+        expanded,
+        selected,
+    } = state;
+    let Capabilities {
+        press,
+        focus,
+        set_value,
+        scroll,
+    } = capabilities;
+    let bounds = bounds.map(|bounds| {
+        let Bounds {
+            x,
+            y,
+            width,
+            height,
+        } = bounds;
+        json!({ "x": x, "y": y, "width": width, "height": height })
+    });
+    json!({
+        "id": id,
+        "depth": depth,
+        "role": role.word(),
+        "name": shorten(name, max_chars),
+        "value": value.as_deref().map(|value| shorten(value, max_chars)),
+        "state": {
+            "enabled": enabled,
+            "focused": focused,
+            "password": password,
+            "checked": checked,
+            "expanded": expanded,
+            "selected": selected,
+        },
+        "bounds": bounds,
+        "capabilities": {
+            "press": press,
+            "focus": focus,
+            "set_value": set_value,
+            "scroll": scroll,
+        },
+    })
+}

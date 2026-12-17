@@ -10,6 +10,8 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config, Config::default());
     assert_eq!(config.default_mode, Mode::DryRun);
     assert_eq!(config.limits.batch_lines, 50);
+    assert_eq!(config.limits.snapshot_elements, 500);
+    assert_eq!(config.limits.snapshot_text_chars, 80);
     assert!(config.risk_rules().is_ok());
 }
 
@@ -26,7 +28,7 @@ fn the_defaults_are_the_golden_file() {
             .get(section)
             .and_then(|value| value.as_table().map(toml::Table::len))
     };
-    assert_eq!(named("limits"), Some(1));
+    assert_eq!(named("limits"), Some(3));
     assert_eq!(named("safety"), Some(3));
 }
 
@@ -53,5 +55,16 @@ fn a_typo_is_an_error_not_a_silent_default() {
     ] {
         let error = Config::from_toml(text).expect_err("the config is invalid");
         assert_eq!(error.code, ErrorCode::InvalidConfig, "{text}");
+    }
+}
+
+#[test]
+fn a_snapshot_limit_of_zero_is_refused_by_name() {
+    for key in ["snapshot_elements", "snapshot_text_chars"] {
+        let error = Config::from_toml(&format!("[limits]\n{key} = 0"))
+            .expect_err("a snapshot that prints nothing is no snapshot");
+        assert_eq!(error.code, ErrorCode::InvalidConfig);
+        assert_eq!(error.message, format!("limits.{key} must be at least 1"));
+        assert!(Config::from_toml(&format!("[limits]\n{key} = 1")).is_ok());
     }
 }

@@ -26,3 +26,62 @@ pub enum Role {
     /// Any role the list above does not name.
     Other,
 }
+
+impl Role {
+    /// Every role. `parse` reads this list, so a new role is added here as
+    /// well as to `word`.
+    pub const ALL: [Self; 20] = [
+        Self::Button,
+        Self::Link,
+        Self::TextField,
+        Self::CheckBox,
+        Self::RadioButton,
+        Self::ComboBox,
+        Self::List,
+        Self::ListItem,
+        Self::Menu,
+        Self::MenuItem,
+        Self::Tab,
+        Self::TreeItem,
+        Self::Slider,
+        Self::Window,
+        Self::Dialog,
+        Self::Group,
+        Self::Text,
+        Self::Image,
+        Self::Document,
+        Self::Other,
+    ];
+
+    /// The role's one word: what snapshot text and JSON print, and what a
+    /// caller writes to filter by role.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Button => "button",
+            Self::Link => "link",
+            Self::TextField => "field",
+            Self::CheckBox => "checkbox",
+            Self::RadioButton => "radio",
+            Self::ComboBox => "combobox",
+            Self::List => "list",
+            Self::ListItem => "listitem",
+            Self::Menu => "menu",
+            Self::MenuItem => "menuitem",
+            Self::Tab => "tab",
+            Self::TreeItem => "treeitem",
+            Self::Slider => "slider",
+            Self::Window => "window",
+            Self::Dialog => "dialog",
+            Self::Group => "group",
+            Self::Text => "text",
+            Self::Image => "image",
+            Self::Document => "document",
+            Self::Other => "other",
+        }
+    }
+
+    /// The role `word` names.
+    pub fn parse(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|role| role.word() == word)
+    }
+}
