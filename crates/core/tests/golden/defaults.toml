@@ -5,6 +5,8 @@ default_mode = "dry-run"
 
 [limits]
 batch_lines = 50
+snapshot_elements = 500
+snapshot_text_chars = 80
 
 [safety]
 risk_words = [

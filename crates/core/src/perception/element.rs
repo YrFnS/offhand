@@ -52,6 +52,13 @@ pub struct Capabilities {
     pub scroll: bool,
 }
 
+impl Capabilities {
+    /// True when the element supports at least one action.
+    pub const fn any(self) -> bool {
+        self.press || self.focus || self.set_value || self.scroll
+    }
+}
+
 /// An element as a snapshot lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Element {

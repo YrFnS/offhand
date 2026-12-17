@@ -22,11 +22,20 @@ pub struct Config {
 pub struct Limits {
     /// The most commands one batch may hold.
     pub batch_lines: usize,
+    /// The most elements one snapshot prints. At least 1.
+    pub snapshot_elements: usize,
+    /// The most characters of a name or a value a snapshot prints. At
+    /// least 1.
+    pub snapshot_text_chars: usize,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { batch_lines: 50 }
+        Self {
+            batch_lines: 50,
+            snapshot_elements: 500,
+            snapshot_text_chars: 80,
+        }
     }
 }
 
@@ -111,6 +120,20 @@ impl Config {
                 return Err(Error::new(
                     ErrorCode::InvalidConfig,
                     "default_mode cannot be drive; drive is chosen per run with --mode drive",
+                ));
+            }
+        }
+        for (key, value) in [
+            ("limits.snapshot_elements", config.limits.snapshot_elements),
+            (
+                "limits.snapshot_text_chars",
+                config.limits.snapshot_text_chars,
+            ),
+        ] {
+            if value == 0 {
+                return Err(Error::new(
+                    ErrorCode::InvalidConfig,
+                    format!("{key} must be at least 1"),
                 ));
             }
         }
