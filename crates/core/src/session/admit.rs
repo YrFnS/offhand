@@ -77,10 +77,12 @@ pub(super) fn named_elements(command: &Command) -> Vec<u32> {
 }
 
 /// Checks one line against the current snapshot and the risk rules.
+/// `focus` is the id of the element known to hold keyboard focus, and
 /// `scroll_amount` is what a `scroll` with no amount turns the wheel by.
 pub(super) fn admit<'a>(
     command: &'a Command,
     snapshot: Option<&'a Snapshot>,
+    focus: Option<u32>,
     rules: &RiskRules,
     scroll_amount: u32,
 ) -> Result<Step<'a>, Error> {
@@ -99,15 +101,19 @@ pub(super) fn admit<'a>(
         })
     };
 
-    // 1. Every element the line names exists.
-    let named = named_elements(command)
-        .into_iter()
-        .map(spot)
-        .collect::<Result<Vec<_>, _>>()?;
-
-    // 2. The safety gate, on the element the line acts on.
-    let subject = match command {
-        Command::Type { .. } | Command::Key { .. } => snapshot.and_then(focused),
+    // 1. Every element the line acts on exists: the ones it names, or for
+    // `type` and `key` the focused one, which must be known. A guess there
+    // would let a line past the gate unjudged.
+    let subjects = match command {
+        Command::Type { .. } | Command::Key { .. } => {
+            let focused = focus.and_then(|id| spot(id).ok()).ok_or_else(|| {
+                Error::new(
+                    ErrorCode::StaleRef,
+                    "the focused element is not known; `focus` an element first, or observe again",
+                )
+            })?;
+            vec![focused]
+        }
         Command::Click { .. }
         | Command::Move { .. }
         | Command::Drag { .. }
@@ -116,15 +122,21 @@ pub(super) fn admit<'a>(
         | Command::Focus { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
-        | Command::Confirm { .. } => named.first().map(|spot| spot.element),
+        | Command::Confirm { .. } => named_elements(command)
+            .into_iter()
+            .map(spot)
+            .collect::<Result<Vec<_>, _>>()?,
     };
+
+    // 2. The safety gate, on the first of them.
+    let subject = subjects.first().map(|spot| spot.element);
     match safety::check(command, subject, rules) {
         Decision::Allow => {}
         Decision::Confirm(reason) => return Err(Error::new(ErrorCode::NeedsConfirm, reason)),
     }
 
-    // 3. No named element is disabled.
-    if let Some(disabled) = named.iter().find(|spot| !spot.element.state.enabled) {
+    // 3. None of them is disabled.
+    if let Some(disabled) = subjects.iter().find(|spot| !spot.element.state.enabled) {
         return Err(Error::new(
             ErrorCode::Refused,
             format!("#{} is disabled", disabled.element.id),
@@ -194,14 +206,6 @@ pub(super) fn admit<'a>(
             ));
         }
     })
-}
-
-/// The element that holds keyboard focus, which `type` and `key` act on.
-fn focused(snapshot: &Snapshot) -> Option<&Element> {
-    snapshot
-        .elements()
-        .iter()
-        .find(|element| element.state.focused)
 }
 
 fn act<'a>(

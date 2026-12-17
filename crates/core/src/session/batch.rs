@@ -42,6 +42,9 @@ pub struct Session {
     /// The number of the current snapshot; 0 before the first one.
     number: u64,
     snapshot: Option<Snapshot>,
+    /// The id of the element known to hold keyboard focus, which `type`
+    /// and `key` act on. None when the session cannot tell.
+    focus: Option<u32>,
     pause: Box<dyn FnMut(Duration)>,
 }
 
@@ -55,6 +58,7 @@ impl Session {
             scroll_amount,
             number: 0,
             snapshot: None,
+            focus: None,
             pause: Box::new(thread::sleep),
         }
     }
@@ -72,9 +76,12 @@ impl Session {
     pub fn observe(&mut self, platform: &mut dyn Platform) -> Result<(u64, &Snapshot), Error> {
         // The platform ends the old handles' life with this call.
         self.snapshot = None;
+        self.focus = None;
         let tree = platform.snapshot(self.window)?;
         self.number += 1;
         let snapshot: &Snapshot = self.snapshot.insert(Snapshot::from_tree(tree));
+        let focused = snapshot.elements().iter().find(|el| el.state.focused);
+        self.focus = focused.map(|element| element.id);
         Ok((self.number, snapshot))
     }
 
@@ -132,13 +139,43 @@ impl Session {
         let step = admit(
             command,
             self.snapshot.as_ref(),
+            self.focus,
             &self.rules,
             self.scroll_amount,
         )?;
-        match self.mode {
+        let done = match self.mode {
             Mode::DryRun => Ok(()),
             Mode::Background => background::perform(platform, &step, &mut *self.pause),
             Mode::Drive => drive::perform(platform, &step, &mut *self.pause),
-        }
+        };
+        // A line that failed part-way may have moved focus anywhere.
+        self.focus = if done.is_ok() {
+            focus_after(command, self.focus)
+        } else {
+            None
+        };
+        done
+    }
+}
+
+/// Where keyboard focus is known to be once `command` has run. None when
+/// the line may have moved it: the next `type` or `key` is then refused
+/// until a `focus` or a new snapshot says where it is.
+fn focus_after(command: &Command, before: Option<u32>) -> Option<u32> {
+    match command {
+        Command::Focus { element } => Some(*element),
+        Command::Wait { .. } => before,
+        // Plain text stays in the control it is typed into; Enter or Tab
+        // can press it or leave it.
+        Command::Type { text } if !text.chars().any(char::is_control) => before,
+        Command::Type { .. }
+        | Command::Click { .. }
+        | Command::Move { .. }
+        | Command::Drag { .. }
+        | Command::Scroll { .. }
+        | Command::Set { .. }
+        | Command::Key { .. }
+        | Command::Open { .. }
+        | Command::Confirm { .. } => None,
     }
 }

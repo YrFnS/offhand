@@ -1,6 +1,6 @@
 //! The checks hold in every mode, dry-run included.
 
-use super::fixtures::{MODES, fake, fake_with, run, stop_code, tree, tree_with};
+use super::fixtures::{MODES, fake, fake_with, run, stop_code, tree, tree_focused_on, tree_with};
 use crate::error::ErrorCode;
 use crate::modes::Mode;
 use crate::platform::RawElement;
@@ -70,14 +70,14 @@ fn an_element_the_snapshot_lacks_is_an_invalid_command() {
 
 #[test]
 fn key_and_type_are_judged_on_the_focused_element() {
-    let on_send = tree_with("Send", |send| send.state.focused = true);
+    let on_send = tree_focused_on("Send");
     stops_everywhere(&on_send, "key enter", ErrorCode::NeedsConfirm);
     stops_everywhere(&on_send, r#"type "a b""#, ErrorCode::NeedsConfirm);
 
-    let in_password = tree_with("Password", |field| field.state.focused = true);
+    let in_password = tree_focused_on("Password");
     stops_everywhere(&in_password, r#"type "hunter2""#, ErrorCode::NeedsConfirm);
 
-    let on_save = tree_with("Save draft", |save| save.state.focused = true);
+    let on_save = tree_focused_on("Save draft");
     let result = run(Mode::Drive, &mut fake_with(on_save), "key enter");
     assert_eq!(result.stopped, None);
 }

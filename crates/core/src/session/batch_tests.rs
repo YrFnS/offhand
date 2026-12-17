@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use super::fixtures::{SCROLL, WINDOW, batch, fake, handle, rules, run, session, stop_code};
 use super::{BatchResult, Session, Stop};
+use crate::actions::Direction;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::Received;
@@ -84,12 +85,13 @@ fn a_batch_that_names_no_element_runs_before_any_snapshot() {
     let mut fake = fake();
     let mut session = session(Mode::Drive);
 
-    let result = session.run(&mut fake, 0, &batch(r#"type "hi""#)).unwrap();
+    let result = session.run(&mut fake, 0, &batch("scroll down 2")).unwrap();
     assert_eq!(result.done, 1);
-    assert_eq!(
-        fake.received(),
-        [Received::Input(InputEvent::Text("hi".to_owned()))]
-    );
+    let wheel = InputEvent::Wheel {
+        direction: Direction::Down,
+        amount: 2,
+    };
+    assert_eq!(fake.received(), [Received::Input(wheel)]);
 }
 
 #[test]
@@ -188,7 +190,7 @@ fn dry_run_posts_nothing_and_says_what_would_run() {
     let mut fake = fake();
     let (number, _) = session.observe(&mut fake).unwrap();
 
-    let lines = "click #2 right\ndrag #2 #6\ntype \"hi\"\nkey ctrl+c\nset #4 \"Sam\"\nwait 500";
+    let lines = "type \"hi\"\nkey ctrl+c\nclick #2 right\ndrag #2 #6\nset #4 \"Sam\"\nwait 500";
     let result = session.run(&mut fake, number, &batch(lines)).unwrap();
     assert_eq!(
         result,
