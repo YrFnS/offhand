@@ -1,6 +1,6 @@
 # Plan
 
-Status: pre-alpha, no code yet.
+Status: pre-alpha. The OS-free core and dry-run exist; nothing touches the desktop yet.
 
 This file lists every feature offhand plans to build, in build order. Tiers run
 top to bottom; inside a tier, areas run top to bottom. A feature outside this
@@ -71,7 +71,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | Parser for the v1 commands in the grammar table | G F | none | none | none |
+| [x] | Parser for the v1 commands in the grammar table | G F | works | none | none |
 | [ ] | Batch: several lines in one call; a failure or refusal drops the rest | A G | none | none | none |
 | [ ] | An element is re-checked just before acting and refused if it changed or is disabled | G F | none | none | none |
 | [ ] | Typing is layout-independent (Unicode input), with pacing | G F D | none | none | none |
@@ -82,7 +82,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | dry-run: prints the planned actions, posts nothing; the default | F G | none | none | none |
+| [x] | dry-run: prints the planned actions, posts nothing; the default | F G | works | none | none |
 | [ ] | drive: real mouse and keyboard input, opt-in per session | F A D | none | none | none |
 | [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched | F A | none | none | none |
 | [ ] | background refuses what it cannot do with `needs_drive` | F | none | none | none |
@@ -93,8 +93,8 @@ snapshot, `640,400` is a point in screenshot pixels.
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
 | [ ] | Safety gate in front of the executor for every mode and entry point | G F D | none | none | none |
-| [ ] | Risk rules: buttons and shortcuts that send, post, submit, pay, delete, quit or close | G F | none | none | none |
-| [ ] | Typing into a password field, and opening files or non-web URLs, need confirmation | G | none | none | none |
+| [ ] | Risk rules: buttons and shortcuts that send, post, submit, pay, delete, quit or close. Shortcuts work; button labels wait for a snapshot | G F | compiles | none | none |
+| [ ] | Typing into a password field, and opening files or addresses outside the allowed schemes, need confirmation. `open` works; password fields wait for a snapshot | G | compiles | none | none |
 | [ ] | Local confirmation dialog that an MCP caller cannot answer; no answer means no | D F G | none | none | none |
 | [ ] | Raw coordinates accepted only inside the bound window of the current snapshot | D F | none | none | none |
 | [ ] | Esc twice stops the session and releases held keys and buttons | F D G | none | none | none |
@@ -115,13 +115,13 @@ snapshot, `640,400` is a point in screenshot pixels.
 | [ ] | `offhand mcp`: stdio server with tools `observe`, `act`, `status`, `stop`, `resume` | D F A | none | none | none |
 | [ ] | `offhand mcp --print-config`: ready-to-paste entries for Claude Code, Codex, Cursor, OpenCode | D F | none | none | none |
 | [ ] | `--json` output in one envelope with stable error codes (`stale_ref`, `needs_drive`, `needs_confirm`, `refused`, `permission_missing`) | A | none | none | none |
-| [ ] | `--stdin` for typed text, so secrets stay out of process arguments | A | none | none | none |
+| [x] | `--stdin` for typed text, so secrets stay out of process arguments | A | works | none | none |
 
 ### Configuration
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | One TOML config file in the OS config folder, every setting with a default | D F | none | none | none |
+| [x] | One TOML config file in the OS config folder, every setting with a default | D F | works | none | none |
 | [ ] | Settings: default mode, stop key, pause deadband, confirmation timeout, screenshot size, session limits, risk rules | G F D | none | none | none |
 
 ### Diagnostics
@@ -138,7 +138,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | [ ] | Windows 10 and later, x64: UI Automation, `SendInput`, screen capture | A F D | none | – | – |
 | [ ] | Linux X11, x86_64: AT-SPI over D-Bus, XTest, X11 capture | A F D | – | none | – |
 | [ ] | macOS 13 and later: AX, CGEvent, ScreenCaptureKit; permission guidance | A G F | – | – | none |
-| [ ] | Source-rule test: 400-line cap, crate dependency direction, no OS code in core | A | none | none | none |
+| [x] | Source-rule test: 400-line cap, crate dependency direction, no OS code in core | A | works | none | none |
 | [ ] | CI: fmt, clippy and tests on Windows, Linux and macOS runners | A | none | none | none |
 | [ ] | Install from source with `cargo install` | D | none | none | none |
 
@@ -274,3 +274,12 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
 - Which harnesses speak ACP today?
 - The v1 confirmation dialog on Linux needs a native window with no extra
   dependency.
+- Risk words ship in English only, and a label written in look-alike letters
+  (full-width, Cyrillic) is not matched. Decide before a snapshot feeds the
+  gate: ship word lists per language, and normalize labels (NFKC needs a
+  Unicode table, so a dependency or a vendored one).
+- The gate judges one element per command. `drag` onto a risky target and
+  `set` or `focus` on a risky control pass unchecked; decide when the executor
+  lands.
+- Per-command bounds (wait time, key repeats, typed length, stdin size) belong
+  to the session-limits row and must exist before an executor does.

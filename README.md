@@ -7,7 +7,26 @@ macOS. Your own agent (Claude Code, Codex, Gemini CLI, OpenCode or anything
 else that speaks MCP) reads the screen through the accessibility tree and acts
 through offhand. No bundled model, no account, no hosted service.
 
-**Status: pre-alpha. Nothing works yet.** See [`PLAN.md`](PLAN.md).
+**Status: pre-alpha.** The command grammar and dry-run work. The safety gate
+judges shortcuts and `open` targets; its button-label and password-field rules
+wait for screen reading. Nothing touches the desktop yet. See
+[`PLAN.md`](PLAN.md).
+
+## Try it
+
+```sh
+cargo run -- act "click #3" "key alt+f4" 'open "https://example.com"'
+```
+
+Dry-run prints each command with the safety gate's verdict and does nothing:
+
+```text
+dry-run: nothing was done
+no screen was read, so labels and password fields were not checked
+  allow    click #3
+  confirm  key alt+f4    (`alt+f4` is a risk shortcut)
+  allow    open "https://example.com"
+```
 
 ## Modes
 
