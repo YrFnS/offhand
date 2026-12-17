@@ -10,4 +10,5 @@ pub mod output;
 pub mod perception;
 pub mod platform;
 pub mod safety;
+pub mod session;
 pub mod text;

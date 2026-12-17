@@ -1,0 +1,54 @@
+//! The guard that releases every key and button the session holds down.
+
+use crate::error::Error;
+use crate::platform::{InputEvent, Platform};
+
+/// Posts input events and remembers what is down. Dropping it releases
+/// whatever is still down, newest first, so a platform error or a panic in
+/// the middle of a line leaves nothing held.
+pub(super) struct Held<'a> {
+    platform: &'a mut dyn Platform,
+    /// The release owed for each key or button still down, oldest first.
+    owed: Vec<InputEvent>,
+}
+
+impl<'a> Held<'a> {
+    pub fn new(platform: &'a mut dyn Platform) -> Self {
+        Self {
+            platform,
+            owed: Vec::new(),
+        }
+    }
+
+    pub fn post(&mut self, event: &InputEvent) -> Result<(), Error> {
+        // Owed before the press is posted: a press that fails or panics
+        // half-made is released too. A spare release is harmless, a stuck
+        // key is not.
+        match event {
+            InputEvent::KeyDown(key) => self.owed.push(InputEvent::KeyUp(*key)),
+            InputEvent::ButtonDown(button) => self.owed.push(InputEvent::ButtonUp(*button)),
+            InputEvent::KeyUp(_)
+            | InputEvent::ButtonUp(_)
+            | InputEvent::PointerMove { .. }
+            | InputEvent::Wheel { .. }
+            | InputEvent::Text(_) => {}
+        }
+        self.platform.input(event)?;
+        // A release that went through is no longer owed; one that failed
+        // stays owed and is tried once more on drop.
+        if let Some(paid) = self.owed.iter().rposition(|owed| owed == event) {
+            self.owed.remove(paid);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        while let Some(release) = self.owed.pop() {
+            // Nothing more can be done about a release the OS refuses, and
+            // the releases after it must still be tried.
+            let _ = self.platform.input(&release);
+        }
+    }
+}

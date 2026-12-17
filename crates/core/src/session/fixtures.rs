@@ -1,0 +1,131 @@
+//! One scripted window and the helpers the session tests share.
+
+use super::{BatchResult, Session};
+use crate::actions::{Command, parse_batch};
+use crate::error::ErrorCode;
+use crate::modes::Mode;
+use crate::perception::{Bounds, Capabilities, Role};
+use crate::platform::fake::FakePlatform;
+use crate::platform::{ElementHandle, Platform, RawElement, Window, WindowHandle};
+use crate::safety::RiskRules;
+
+pub(super) const WINDOW: WindowHandle = WindowHandle(7);
+pub(super) const MODES: [Mode; 3] = [Mode::DryRun, Mode::Background, Mode::Drive];
+/// What a `scroll` with no amount turns by in these tests.
+pub(super) const SCROLL: u32 = 3;
+
+fn node(id: u64, role: Role, name: &str, bounds: Option<(i32, i32, u32, u32)>) -> RawElement {
+    let mut node = RawElement::new(handle(id), role, name);
+    node.bounds = bounds.map(|(x, y, width, height)| Bounds {
+        x,
+        y,
+        width,
+        height,
+    });
+    node
+}
+
+/// The handle behind `#id`: ten times the id, so the two cannot be mixed up.
+pub(super) fn handle(id: u64) -> ElementHandle {
+    ElementHandle(id * 10)
+}
+
+/// The window every test acts on:
+///
+/// ```text
+/// #1 window  "Mail"
+/// #2 button  "Save draft"  press               middle 140,210
+/// #3 button  "Send"        press               middle 240,210
+/// #4 field   "To"          focus, set value    middle 200,115
+/// #5 button  "Archive"     press, disabled     middle 340,210
+/// #6 list    "Inbox"       scroll              middle -250,350
+/// #7 text    "3 unread"    no action, no place on screen
+/// #8 field   "Password"    focus, set value, password
+/// ```
+pub(super) fn tree() -> RawElement {
+    let press = Capabilities {
+        press: true,
+        ..Capabilities::default()
+    };
+    let edit = Capabilities {
+        focus: true,
+        set_value: true,
+        ..Capabilities::default()
+    };
+    let mut save = node(2, Role::Button, "Save draft", Some((100, 200, 80, 20)));
+    save.capabilities = press;
+    let mut send = node(3, Role::Button, "Send", Some((200, 200, 80, 20)));
+    send.capabilities = press;
+    let mut to = node(4, Role::TextField, "To", Some((100, 100, 200, 30)));
+    to.capabilities = edit;
+    let mut archive = node(5, Role::Button, "Archive", Some((300, 200, 80, 20)));
+    archive.capabilities = press;
+    archive.state.enabled = false;
+    // On a monitor left of the main one.
+    let mut inbox = node(6, Role::List, "Inbox", Some((-400, 300, 300, 100)));
+    inbox.capabilities.scroll = true;
+    let unread = node(7, Role::Text, "3 unread", None);
+    let mut password = node(8, Role::TextField, "Password", Some((100, 140, 200, 30)));
+    password.capabilities = edit;
+    password.state.password = true;
+
+    let mut root = node(1, Role::Window, "Mail", Some((0, 0, 800, 600)));
+    root.children = vec![save, send, to, archive, inbox, unread, password];
+    root
+}
+
+/// `tree()` with one change made to the element called `name`.
+pub(super) fn tree_with(name: &str, change: impl FnOnce(&mut RawElement)) -> RawElement {
+    let mut root = tree();
+    let found = root.children.iter_mut().find(|child| child.name == name);
+    change(found.expect("the fixture tree has an element with this name"));
+    root
+}
+
+pub(super) fn fake_with(tree: RawElement) -> FakePlatform {
+    let window = Window {
+        handle: WINDOW,
+        app: "Mail".to_owned(),
+        title: "Inbox".to_owned(),
+        bounds: Bounds {
+            x: 0,
+            y: 0,
+            width: 800,
+            height: 600,
+        },
+        focused: true,
+    };
+    let mut fake = FakePlatform::new();
+    fake.set_window(window, tree);
+    fake
+}
+
+pub(super) fn fake() -> FakePlatform {
+    fake_with(tree())
+}
+
+pub(super) fn rules() -> RiskRules {
+    let list = |items: &[&str]| -> Vec<String> { items.iter().map(|&item| item.into()).collect() };
+    RiskRules::new(&list(&["send", "delete"]), &list(&["alt+f4"]), &[]).unwrap()
+}
+
+/// A session on the fixture window whose `wait` returns at once.
+pub(super) fn session(mode: Mode) -> Session {
+    Session::new(WINDOW, mode, rules(), SCROLL).with_pause(|_| {})
+}
+
+pub(super) fn batch(lines: &str) -> Vec<Command> {
+    parse_batch(lines, 100).unwrap()
+}
+
+/// Observes, then runs `lines` against that snapshot in a new session.
+pub(super) fn run(mode: Mode, platform: &mut dyn Platform, lines: &str) -> BatchResult {
+    let mut session = session(mode);
+    let (number, _) = session.observe(platform).unwrap();
+    session.run(platform, number, &batch(lines)).unwrap()
+}
+
+/// The code the batch stopped with. None when every line ran.
+pub(super) fn stop_code(result: &BatchResult) -> Option<ErrorCode> {
+    result.stopped.as_ref().map(|stop| stop.error.code)
+}

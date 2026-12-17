@@ -11,7 +11,10 @@ fn error_codes_keep_their_names() {
         (ErrorCode::InvalidCommand, "invalid_command"),
         (ErrorCode::InvalidConfig, "invalid_config"),
         (ErrorCode::Io, "io"),
+        (ErrorCode::NeedsConfirm, "needs_confirm"),
+        (ErrorCode::NeedsDrive, "needs_drive"),
         (ErrorCode::PermissionMissing, "permission_missing"),
+        (ErrorCode::Refused, "refused"),
         (ErrorCode::StaleRef, "stale_ref"),
         (ErrorCode::Unsupported, "unsupported"),
     ];
