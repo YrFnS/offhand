@@ -1,6 +1,6 @@
 # Plan
 
-Status: pre-alpha. The OS-free core and dry-run exist; nothing touches the desktop yet.
+Status: pre-alpha. The core (grammar, safety gate, session and executor, snapshot output) and the read side of Windows exist and are tested; no command reaches the desktop yet.
 
 This file lists every feature offhand plans to build, in build order. Tiers run
 top to bottom; inside a tier, areas run top to bottom. A feature outside this
@@ -57,18 +57,18 @@ snapshot, `640,400` is a point in screenshot pixels.
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | Snapshot of one app or window as a numbered element list: role, name, value, state, bounds, available actions | A G F | none | none | none |
-| [ ] | Snapshot-scoped refs: a ref from an older snapshot is refused with `stale_ref` | A G | none | none | none |
-| [ ] | Snapshot filters: interactive elements only, subtree of one element, chosen app or window | A | none | none | none |
-| [ ] | Snapshot text is one short line per element; JSON only on request | – | none | none | none |
-| [ ] | Snapshot size cap, a setting; a cut snapshot says where it was cut | – | none | none | none |
-| [ ] | Snapshot of only the elements matching a text or role, so finding one control needs no full snapshot | – | none | none | none |
+| [ ] | Snapshot of one app or window as a numbered element list: role, name, value, state, bounds, available actions. Windows reads a real window's tree; no command prints it yet | A G F | compiles | none | none |
+| [ ] | Snapshot-scoped refs: a ref from an older snapshot is refused with `stale_ref`. In core; waits for an entry point | A G | compiles | compiles | compiles |
+| [ ] | Snapshot filters: interactive elements only, subtree of one element, chosen app or window. In core; waits for an entry point | A | compiles | compiles | compiles |
+| [ ] | Snapshot text is one short line per element; JSON only on request. In core; waits for an entry point | – | compiles | compiles | compiles |
+| [ ] | Snapshot size cap, a setting; a cut snapshot says where it was cut. In core; waits for an entry point | – | compiles | compiles | compiles |
+| [ ] | Snapshot of only the elements matching a text or role, so finding one control needs no full snapshot. In core; waits for an entry point | – | compiles | compiles | compiles |
 | [ ] | Web pages through the same tree: the active tab of Chrome, Edge and Firefox, in the user's own profile | – | none | none | none |
-| [ ] | Password field values are never read | G F | none | none | none |
+| [ ] | Password field values are never read. Core drops them; Windows does not ask for them | G F | compiles | none | none |
 | [ ] | Screenshot of a display or window as PNG, with a maximum size and display choice | D G A | none | none | none |
 | [ ] | Automatic screenshot when the tree exposes too few elements | G | none | none | none |
 | [ ] | Screenshot pixels mapped to screen points, DPI and multi-display aware | G F | none | none | none |
-| [ ] | List running apps, windows and displays | A | none | none | none |
+| [ ] | List running apps, windows and displays. Windows lists windows; no command prints them yet | A | compiles | none | none |
 | [ ] | After a batch, wait for the screen to change with bounded retries before reporting | G | none | none | none |
 
 ### Actions
@@ -76,7 +76,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
 | [x] | Parser for the v1 commands in the grammar table | G F | works | compiles | compiles |
-| [ ] | Batch: several lines in one call; a failure or refusal drops the rest | A G | none | none | none |
+| [ ] | Batch: several lines in one call; a failure or refusal drops the rest. In core; waits for an entry point | A G | compiles | compiles | compiles |
 | [ ] | An element is re-checked just before acting and refused if it changed or is disabled | G F | none | none | none |
 | [ ] | Typing is layout-independent (Unicode input), with pacing | G F D | none | none | none |
 | [ ] | `set` verifies focus landed in the field before replacing its contents | G | none | none | none |
@@ -87,18 +87,18 @@ snapshot, `640,400` is a point in screenshot pixels.
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
 | [x] | dry-run: prints the planned actions, posts nothing; the default | F G | works | compiles | compiles |
-| [ ] | drive: real mouse and keyboard input, opt-in per session | F A D | none | none | none |
-| [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched | F A | none | none | none |
-| [ ] | background refuses what it cannot do with `needs_drive` | F | none | none | none |
+| [ ] | drive: real mouse and keyboard input, opt-in per session. Core lays out the events and releases what it holds; no OS posts them yet | F A D | none | none | none |
+| [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched. Core chooses the actions; no OS performs them yet | F A | none | none | none |
+| [ ] | background refuses what it cannot do with `needs_drive`. In core; waits for an entry point | F | compiles | compiles | compiles |
 | [ ] | A session binds to one target app; actions outside its windows are refused | F | none | none | none |
 
 ### Safety and control
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | Safety gate in front of the executor for every mode and entry point | G F D | none | none | none |
-| [ ] | Risk rules: buttons and shortcuts that send, post, submit, pay, delete, quit or close. Shortcuts work; button labels wait for a snapshot | G F | compiles | compiles | compiles |
-| [ ] | Typing into a password field, and opening files or addresses outside the allowed schemes, need confirmation. `open` works; password fields wait for a snapshot | G | compiles | compiles | compiles |
+| [ ] | Safety gate in front of the executor for every mode and entry point. Every mode passes it; no entry point exists yet | G F D | compiles | compiles | compiles |
+| [ ] | Risk rules: buttons and shortcuts that send, post, submit, pay, delete, quit or close. Shortcuts work; the executor judges labels from the snapshot, which no command takes yet | G F | compiles | compiles | compiles |
+| [ ] | Typing into a password field, and opening files or addresses outside the allowed schemes, need confirmation. `open` works; the executor judges password fields from the snapshot, which no command takes yet | G | compiles | compiles | compiles |
 | [ ] | Local confirmation dialog that an MCP caller cannot answer; no answer means no | D F G | none | none | none |
 | [ ] | Raw coordinates accepted only inside the bound window of the current snapshot | D F | none | none | none |
 | [ ] | Esc twice stops the session and releases held keys and buttons | F D G | none | none | none |
@@ -284,10 +284,26 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   gate: ship word lists per language, and normalize labels (NFKC needs a
   Unicode table, so a dependency or a vendored one).
 - The gate judges one element per command. `drag` onto a risky target and
-  `set` or `focus` on a risky control pass unchecked; decide when the executor
-  lands.
+  `set` or `focus` on a risky control pass unchecked. The executor has landed:
+  decide before an entry point calls it.
 - Per-command bounds (wait time, key repeats, typed length, stdin size) belong
-  to the session-limits row and must exist before an executor does.
+  to the session-limits row. The executor has landed without them: add them
+  before an entry point calls it.
+- `type` and `key` are refused unless the session knows which element has
+  focus: from the snapshot, or from a `focus` line since. A click or a key
+  press makes it unknown, so `click #4` then `type` needs a `focus #4` or a new
+  snapshot in between. Replace this with reading focus from the OS at the
+  moment of acting, which needs a new `Platform` method.
+- Drive mode does not yet check that the bound window is in front, or that
+  the point it clicks is inside it. Both must exist before drive posts to a
+  real desktop.
+- Windows: a snapshot costs three requests, one of them only so that a
+  password field's value is never asked for; it roughly doubles the time
+  (Character Map: 27 elements in 84 to 148 ms). Measure on a large window
+  before deciding whether to keep it.
+- Windows: display scaling above 100% and owned dialogs (Save As, message
+  boxes) are untested. The binary must choose its DPI awareness before bounds
+  can be trusted on a scaled display.
 - A web page names its own buttons, so a hostile page can call a "Pay" button
   "Next". The risk-word rules cannot catch that; decide what else guards a
   click inside a browser (the page's address, the element's role, a
