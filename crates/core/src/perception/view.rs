@@ -46,10 +46,10 @@ impl Snapshot {
             })?,
             None => self.elements(),
         };
-        let text = filter.text.as_deref().map(str::to_lowercase);
+        let text = filter.text.as_deref().map(fold);
         let contains = |field: &str| {
             text.as_deref()
-                .is_none_or(|text| field.to_lowercase().contains(text))
+                .is_none_or(|text| fold(field).contains(text))
         };
         let mut elements: Vec<&Element> = scope
             .iter()
@@ -67,6 +67,12 @@ impl Snapshot {
             text_chars: limits.snapshot_text_chars,
         })
     }
+}
+
+/// `text` with case folded away. Upper case first, so that a letter whose
+/// capital is two letters matches them: "Straße" and "STRASSE" fold alike.
+fn fold(text: &str) -> String {
+    text.to_uppercase().to_lowercase()
 }
 
 /// The element `id` and everything below it: the run of deeper elements
