@@ -51,6 +51,7 @@ fn risky_label(element: &Element, rules: &RiskRules) -> Option<String> {
 
 fn password_field(element: &Element) -> Option<String> {
     element
+        .state
         .password
         .then(|| "types into a password field".to_owned())
 }

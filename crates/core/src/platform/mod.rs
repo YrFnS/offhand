@@ -1,0 +1,17 @@
+//! The boundary between core and the per-OS platform crates.
+//!
+//! A platform crate reports OS facts and performs OS acts. Element
+//! numbering, the safety gate and mode policy stay in core.
+
+mod action;
+pub mod fake;
+mod input;
+mod interface;
+mod tree;
+mod window;
+
+pub use action::ElementAction;
+pub use input::{InputEvent, InputKey, Modifier};
+pub use interface::Platform;
+pub use tree::{ElementHandle, RawElement};
+pub use window::{Window, WindowHandle};

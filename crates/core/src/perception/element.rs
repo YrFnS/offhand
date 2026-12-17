@@ -1,14 +1,72 @@
 //! One element of an accessibility snapshot.
 
-/// An element as the safety gate sees it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Element {
-    /// The number after `#` in a command.
-    pub id: u32,
-    /// The accessibility role, such as `button`.
-    pub role: String,
-    /// The label a person would read.
-    pub name: String,
+use super::role::Role;
+
+/// What an element is doing right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct State {
+    pub enabled: bool,
+    /// True for the element that holds keyboard focus.
+    pub focused: bool,
     /// True for a field that hides what is typed.
     pub password: bool,
+    /// None for an element that cannot be checked.
+    pub checked: Option<bool>,
+    /// None for an element that cannot be expanded.
+    pub expanded: Option<bool>,
+    /// None for an element that cannot be selected.
+    pub selected: Option<bool>,
+}
+
+impl Default for State {
+    /// An enabled element with nothing else set.
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            focused: false,
+            password: false,
+            checked: None,
+            expanded: None,
+            selected: None,
+        }
+    }
+}
+
+/// A rectangle in screen points. `x` and `y` are signed: a second monitor
+/// can sit left of or above the first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The accessibility actions an element supports, one flag per
+/// `platform::ElementAction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Capabilities {
+    pub press: bool,
+    pub focus: bool,
+    pub set_value: bool,
+    pub scroll: bool,
+}
+
+/// An element as a snapshot lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Element {
+    /// The number after `#` in a command: 1-based, in tree order.
+    pub id: u32,
+    /// How far below the snapshot's root the element sits; the root is 0.
+    pub depth: u32,
+    pub role: Role,
+    /// The label a person would read.
+    pub name: String,
+    /// What the element holds, such as a field's text. Always None for a
+    /// password field.
+    pub value: Option<String>,
+    pub state: State,
+    /// None when the OS reports no place on screen.
+    pub bounds: Option<Bounds>,
+    pub capabilities: Capabilities,
 }

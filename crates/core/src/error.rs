@@ -14,6 +14,10 @@ pub enum ErrorCode {
     InvalidCommand,
     InvalidConfig,
     Io,
+    /// The OS has not granted accessibility or input permission.
+    PermissionMissing,
+    /// A handle or ref no longer names a window or element.
+    StaleRef,
     Unsupported,
 }
 
@@ -25,6 +29,8 @@ impl ErrorCode {
             Self::InvalidCommand => "invalid_command",
             Self::InvalidConfig => "invalid_config",
             Self::Io => "io",
+            Self::PermissionMissing => "permission_missing",
+            Self::StaleRef => "stale_ref",
             Self::Unsupported => "unsupported",
         }
     }
