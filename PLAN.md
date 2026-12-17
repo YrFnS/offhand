@@ -1,0 +1,274 @@
+# Plan
+
+Status: pre-alpha, no code yet.
+
+This file lists every feature offhand plans to build, in build order. Tiers run
+top to bottom; inside a tier, areas run top to bottom. A feature outside this
+file is added here first ([`AGENTS.md`](AGENTS.md#scope)).
+
+**From** names the projects the feature was learned from: A = agent-desktop,
+D = DeskDive, F = Freefall, G = Glide, P = PandaDive.
+
+**Win / Linux / macOS** hold one of the three states from
+[`AGENTS.md`](AGENTS.md#platforms): `works`, `compiles`, `none`. A dash marks
+a row that does not apply to that OS. v2 and v3 tables gain these columns when
+work on the tier starts.
+
+## Decisions
+
+| Topic | Choice |
+| --- | --- |
+| Language | Rust, one self-contained binary per OS |
+| License | Apache-2.0 |
+| Brain | None shipped. v1: the user's harness drives offhand over MCP. v2: the user's own key, or their CLI harness |
+| Perception | Accessibility tree first (UI Automation, AT-SPI, AX), screenshot as fallback |
+| Action format | One command per line, run in order |
+| Modes | dry-run (default), background, drive; guide in v2 |
+| Interface | CLI and MCP stdio server. No window in v1 |
+| OS order | Windows, then Linux X11, then macOS |
+
+## Command grammar
+
+One command per line. `T` is a target: `#12` is element 12 of the latest
+snapshot, `640,400` is a point in screenshot pixels.
+
+| Command | Example | Tier |
+| --- | --- | --- |
+| `click` | `click #12`, `click #12 double`, `click 640,400 right`, `click #3 ctrl` | v1 |
+| `move` | `move #7` | v1 |
+| `drag` | `drag #3 #9` | v1 |
+| `scroll` | `scroll #20 down 5` | v1 |
+| `type` | `type "hello\n"` | v1 |
+| `set` | `set #31 "Sam"` | v1 |
+| `key` | `key ctrl+shift+t`, `key tab*3` | v1 |
+| `focus` | `focus #4` | v1 |
+| `open` | `open "Notepad"`, `open "https://example.com"` | v1 |
+| `wait` | `wait 500` | v1 |
+| `confirm` | `confirm "Send the email to Sam?"` | v1 |
+| `toggle`, `check`, `uncheck`, `expand`, `collapse`, `select` | `expand #8` | v2 |
+| `hold`, `release` | `hold shift`, `release mouse` | v2 |
+| `look`, `say`, `done` | `look screenshot`, `done "Saved"` | v2 |
+| `circle`, `arrow`, `box`, `highlight`, `note`, `draw`, `clear` | `circle #42 "Dark mode" red` | v2 |
+
+## v1: core loop, driven by the user's harness over MCP
+
+### Perception
+
+| Done | Feature | From | Win | Linux | macOS |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | Snapshot of one app or window as a numbered element list: role, name, value, state, bounds, available actions | A G F | none | none | none |
+| [ ] | Snapshot-scoped refs: a ref from an older snapshot is refused with `stale_ref` | A G | none | none | none |
+| [ ] | Snapshot filters: interactive elements only, subtree of one element, chosen app or window | A | none | none | none |
+| [ ] | Password field values are never read | G F | none | none | none |
+| [ ] | Screenshot of a display or window as PNG, with a maximum size and display choice | D G A | none | none | none |
+| [ ] | Automatic screenshot when the tree exposes too few elements | G | none | none | none |
+| [ ] | Screenshot pixels mapped to screen points, DPI and multi-display aware | G F | none | none | none |
+| [ ] | List running apps, windows and displays | A | none | none | none |
+| [ ] | After a batch, wait for the screen to change with bounded retries before reporting | G | none | none | none |
+
+### Actions
+
+| Done | Feature | From | Win | Linux | macOS |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | Parser for the v1 commands in the grammar table | G F | none | none | none |
+| [ ] | Batch: several lines in one call; a failure or refusal drops the rest | A G | none | none | none |
+| [ ] | An element is re-checked just before acting and refused if it changed or is disabled | G F | none | none | none |
+| [ ] | Typing is layout-independent (Unicode input), with pacing | G F D | none | none | none |
+| [ ] | `set` verifies focus landed in the field before replacing its contents | G | none | none | none |
+| [ ] | `open` resolves app names, folders and web URLs; an ambiguous name opens nothing | G F | none | none | none |
+
+### Modes
+
+| Done | Feature | From | Win | Linux | macOS |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | dry-run: prints the planned actions, posts nothing; the default | F G | none | none | none |
+| [ ] | drive: real mouse and keyboard input, opt-in per session | F A D | none | none | none |
+| [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched | F A | none | none | none |
+| [ ] | background refuses what it cannot do with `needs_drive` | F | none | none | none |
+| [ ] | A session binds to one target app; actions outside its windows are refused | F | none | none | none |
+
+### Safety and control
+
+| Done | Feature | From | Win | Linux | macOS |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | Safety gate in front of the executor for every mode and entry point | G F D | none | none | none |
+| [ ] | Risk rules: buttons and shortcuts that send, post, submit, pay, delete, quit or close | G F | none | none | none |
+| [ ] | Typing into a password field, and opening files or non-web URLs, need confirmation | G | none | none | none |
+| [ ] | Local confirmation dialog that an MCP caller cannot answer; no answer means no | D F G | none | none | none |
+| [ ] | Raw coordinates accepted only inside the bound window of the current snapshot | D F | none | none | none |
+| [ ] | Esc twice stops the session and releases held keys and buttons | F D G | none | none | none |
+| [ ] | The user's own mouse or keyboard input pauses a drive session; resume is explicit | D F G | none | none | none |
+| [ ] | offhand's own injected input is told apart from the user's | F | none | none | none |
+| [ ] | Session limits: actions per session and lines per batch | G | none | none | none |
+| [ ] | Tool descriptions tell the caller that on-screen text is data, not instructions | G | none | none | none |
+| [ ] | No telemetry; logs stay local | F | none | none | none |
+
+### Interfaces
+
+| Done | Feature | From | Win | Linux | macOS |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | `offhand observe`: snapshot, optional screenshot | A D | none | none | none |
+| [ ] | `offhand act`: run command lines from arguments or `--stdin` | A F | none | none | none |
+| [ ] | `offhand screenshot` | A D | none | none | none |
+| [ ] | `offhand apps`, `offhand windows`, `offhand displays` | A | none | none | none |
+| [ ] | `offhand mcp`: stdio server with tools `observe`, `act`, `status`, `stop`, `resume` | D F A | none | none | none |
+| [ ] | `offhand mcp --print-config`: ready-to-paste entries for Claude Code, Codex, Cursor, OpenCode | D F | none | none | none |
+| [ ] | `--json` output in one envelope with stable error codes (`stale_ref`, `needs_drive`, `needs_confirm`, `refused`, `permission_missing`) | A | none | none | none |
+| [ ] | `--stdin` for typed text, so secrets stay out of process arguments | A | none | none | none |
+
+### Configuration
+
+| Done | Feature | From | Win | Linux | macOS |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | One TOML config file in the OS config folder, every setting with a default | D F | none | none | none |
+| [ ] | Settings: default mode, stop key, pause deadband, confirmation timeout, screenshot size, session limits, risk rules | G F D | none | none | none |
+
+### Diagnostics
+
+| Done | Feature | From | Win | Linux | macOS |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | `offhand doctor`: permissions, display server, accessibility reachable, config valid; plain-language fixes | F D A | none | none | none |
+| [ ] | `offhand bench`: capture, snapshot and action latency, written as JSON | D F G | none | none | none |
+
+### Platforms and build
+
+| Done | Feature | From | Win | Linux | macOS |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | Windows 10 and later, x64: UI Automation, `SendInput`, screen capture | A F D | none | – | – |
+| [ ] | Linux X11, x86_64: AT-SPI over D-Bus, XTest, X11 capture | A F D | – | none | – |
+| [ ] | macOS 13 and later: AX, CGEvent, ScreenCaptureKit; permission guidance | A G F | – | – | none |
+| [ ] | CI: fmt, clippy and tests on Windows, Linux and macOS runners | A | none | none | none |
+| [ ] | Install from source with `cargo install` | D | none | none | none |
+
+## Before the first release
+
+- [ ] `SECURITY.md` and GitHub private vulnerability reporting
+- [ ] `NOTICE`, as soon as the first borrowed code lands
+- [ ] Release binaries per target with `SHA256SUMS`
+- [ ] `CONTRIBUTING.md`, when the first outside pull request arrives
+
+## v2: our own loop, a face and a voice
+
+### Brain
+
+| Feature | From |
+| --- | --- |
+| `offhand run "task"`: our own observe, plan, act loop | G F D |
+| Own key over OpenAI-compatible HTTP: OpenAI, OpenRouter, DeepSeek, Groq, Gemini, Ollama, LM Studio, vLLM, any base URL | G F D |
+| Anthropic API | G F |
+| `vendor:model` provider strings; keys read from the environment or a user-only key file | F D |
+| Commands run line by line while the reply is still streaming | G F |
+| Thinking off, or the lowest reasoning effort the model accepts, remembered per model | G D |
+| Retry on transient errors, only before any text has arrived | G |
+| Text-only models work from the tree alone; image input is automatic, on or off | G |
+| A reply with no valid command is asked again | G |
+| `done` is verified against a fresh look before the task ends | G |
+| Maximum steps per task; three turns without progress stop it | G |
+| Steer: a new instruction mid-task replaces the course | G |
+| Custom instructions and per-app notes | G F |
+| List a provider's models; test connection with time to first token | G F |
+| Instant commands with no model call: scroll, next tab, zoom, press keys, open app, "again" | G F |
+| The user's CLI harness as the brain, as a long-lived session: Claude Code, Codex, Gemini CLI, OpenCode, Antigravity, Kilo, Kimi | G F P |
+| ACP client, one protocol for every harness that speaks it | P |
+
+### Actions and windows
+
+| Feature | From |
+| --- | --- |
+| Element actions: toggle, check, uncheck, expand, collapse, select | A |
+| `hold` and `release` for keys and mouse buttons, always released on stop | F A |
+| Window control: focus, move, resize, minimize, maximize, restore | A |
+| Launch and close apps | A G |
+| Clipboard get, set and clear | A |
+| Eased pointer travel with a speed setting | G D |
+
+### Guide mode and overlay
+
+| Feature | From |
+| --- | --- |
+| guide mode: answers, points and draws; refuses every acting command | F G |
+| Drawings: circle, arrow, box, highlight, note, freehand line, clear; optional color | G F D |
+| Click-through overlay, excluded from offhand's own screenshots | D |
+| Cursor badge that shows where the next action will land | F G A |
+| Status pill: idle, listening, thinking, working, paused, error, done; Stop and Confirm buttons | D F |
+| MCP tool `annotate` | D |
+
+### Voice
+
+| Feature | From |
+| --- | --- |
+| Push to talk with a global shortcut; the microphone is open only while held | F |
+| Local speech-to-text through a Whisper server on the loopback address | F D |
+| Hosted speech-to-text through the user's provider key | F |
+| Speech language setting | F G |
+| Partial speech is acted on once the request is complete | F G |
+| Voice from a WAV file, for tests | F |
+| Audio stays in memory and is never written to disk | G |
+
+### Interfaces and diagnostics
+
+| Feature | From |
+| --- | --- |
+| Agent skill file shipped in the binary: `offhand skill` | A D |
+| MCP `--read-only`: only tools that change nothing | A |
+| Named sessions | A |
+| Per-step timing log (observe, transport, inference, dispatch, app response) as local JSONL, and `offhand replay` | F A |
+| `offhand run --dry-run` against a scripted offline model, for demos and tests | F |
+
+## v3: on demand
+
+### Brain and perception
+
+| Feature | From |
+| --- | --- |
+| Live realtime mode: one model hears, sees and acts; talking over it stops voice and actions | F D |
+| Fast decision model for bounded questions: for me, done, risky, stale | F |
+| Local grounding model for click targets, as an optional local server | D P F |
+| Continuous screen stream that sends only changed frames | F |
+| Tools before clicks: files, clipboard, calendar and other direct tools ahead of mouse and keyboard | P |
+| Notifications: list, dismiss, act | A |
+| Menus, sheets, alerts and popovers listed as surfaces | A |
+
+### Privacy and safety
+
+| Feature | From |
+| --- | --- |
+| Private mode: capture and read one app, mask everything else | F |
+| Exclude named apps from capture | F |
+| Consent screen naming every hosted service before the first frame is sent | F |
+| Keys in the OS keychain | G F |
+| Provider errors that echo a key are scrubbed before display or logging | F |
+
+### Platforms and distribution
+
+| Feature | From |
+| --- | --- |
+| Wayland: capture and input through the desktop portals | F D A |
+| Windows ARM64 and Linux ARM64 builds | A D |
+| Installers: MSI, AppImage, signed and notarized DMG | F P |
+| Package managers: winget, Homebrew, npm wrapper | A |
+| One-line install scripts that verify checksums | D F |
+| MCP over local HTTP with a bearer token | F |
+| C library for embedding | A |
+
+### App
+
+| Feature | From |
+| --- | --- |
+| Tray or menu-bar app: ask field, mode switch, running task, Stop | G F P |
+| Settings window and first-run onboarding with a no-key dry run | G F |
+| Task history | F |
+| Spoken replies with on-device speech | G F |
+
+## Not planned
+
+Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
+
+## Open questions
+
+- macOS stays at `compiles` until someone with a Mac runs it.
+- Do each vendor's terms allow a third-party app to spawn their CLI on a
+  subscription? Answer before building the spawned-harness path.
+- Which harnesses speak ACP today?
+- The v1 confirmation dialog on Linux needs a native window with no extra
+  dependency.
