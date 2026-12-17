@@ -23,4 +23,6 @@ mod drive_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+mod focus_tests;
+#[cfg(test)]
 mod held_tests;

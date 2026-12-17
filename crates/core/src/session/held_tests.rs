@@ -12,10 +12,12 @@ use crate::platform::{
     WindowHandle,
 };
 
-/// A fake whose input goes wrong once, after `good` events went through.
+/// A fake whose input goes wrong after `good` events went through, for
+/// `faults` calls in a row.
 struct Flaky {
     fake: FakePlatform,
     good: usize,
+    faults: usize,
     panics: bool,
 }
 
@@ -24,6 +26,7 @@ impl Flaky {
         Self {
             fake: fake(),
             good,
+            faults: 1,
             panics: false,
         }
     }
@@ -55,10 +58,10 @@ impl Platform for Flaky {
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
-        if self.fake.received().len() == self.good {
-            // Once only: the count stays here while the call fails, so
-            // move the mark out of reach.
-            self.good = usize::MAX;
+        // The count of events that went through stays at `good` while
+        // calls fail, so `faults` says how many of them do.
+        if self.fake.received().len() == self.good && self.faults > 0 {
+            self.faults -= 1;
             assert!(!self.panics, "the OS call blew up");
             self.fake
                 .fail_next(Error::new(ErrorCode::Io, "the OS said no"));
@@ -89,6 +92,26 @@ fn an_error_between_a_down_and_its_up_releases_the_button_and_the_key() {
             LEFT_DOWN,
             // The guard tries the failed release again, then the key.
             LEFT_UP,
+            InputEvent::KeyUp(CTRL),
+        ]
+    );
+}
+
+#[test]
+fn a_release_that_fails_on_the_way_out_does_not_drop_the_ones_after_it() {
+    // move, ctrl down, button down; the button's release fails, and fails
+    // again when the guard retries it. Ctrl is still let go.
+    let mut flaky = Flaky::after(3);
+    flaky.faults = 2;
+    let result = run(Mode::Drive, &mut flaky, "click #2 ctrl");
+
+    assert_eq!(stop_code(&result), Some(ErrorCode::Io));
+    assert_eq!(
+        flaky.posted(),
+        [
+            MOVE,
+            InputEvent::KeyDown(CTRL),
+            LEFT_DOWN,
             InputEvent::KeyUp(CTRL),
         ]
     );

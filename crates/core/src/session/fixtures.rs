@@ -36,7 +36,7 @@ pub(super) fn handle(id: u64) -> ElementHandle {
 /// #1 window  "Mail"
 /// #2 button  "Save draft"  press               middle 140,210
 /// #3 button  "Send"        press               middle 240,210
-/// #4 field   "To"          focus, set value    middle 200,115
+/// #4 field   "To"          focus, set value    middle 200,115, focused
 /// #5 button  "Archive"     press, disabled     middle 340,210
 /// #6 list    "Inbox"       scroll              middle -250,350
 /// #7 text    "3 unread"    no action, no place on screen
@@ -58,6 +58,7 @@ pub(super) fn tree() -> RawElement {
     send.capabilities = press;
     let mut to = node(4, Role::TextField, "To", Some((100, 100, 200, 30)));
     to.capabilities = edit;
+    to.state.focused = true;
     let mut archive = node(5, Role::Button, "Archive", Some((300, 200, 80, 20)));
     archive.capabilities = press;
     archive.state.enabled = false;
@@ -79,6 +80,16 @@ pub(super) fn tree_with(name: &str, change: impl FnOnce(&mut RawElement)) -> Raw
     let mut root = tree();
     let found = root.children.iter_mut().find(|child| child.name == name);
     change(found.expect("the fixture tree has an element with this name"));
+    root
+}
+
+/// `tree()` with keyboard focus on the element called `name` and on no
+/// other. An empty name leaves no element focused.
+pub(super) fn tree_focused_on(name: &str) -> RawElement {
+    let mut root = tree();
+    for child in &mut root.children {
+        child.state.focused = child.name == name;
+    }
     root
 }
 
