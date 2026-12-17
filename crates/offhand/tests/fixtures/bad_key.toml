@@ -1,0 +1,2 @@
+[safety]
+risk_keys = ["ctrl+nope"]

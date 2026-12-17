@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/offhand"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+repository = "https://github.com/YrFnS/offhand"
+
+[workspace.dependencies]
+offhand-core = { path = "crates/core" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+toml = "1.2.3"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+wildcard_enum_match_arm = "deny"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
+# panic stays "unwind": the guards that release held keys and buttons run
+# during unwinding.

@@ -1,0 +1,30 @@
+{
+  "command": "act",
+  "data": {
+    "mode": "dry-run",
+    "screen_read": false,
+    "steps": [
+      {
+        "command": "click #3 double",
+        "decision": "allow"
+      },
+      {
+        "command": "key ctrl+a alt+f4",
+        "decision": "confirm",
+        "reason": "`alt+f4` is a risk shortcut"
+      },
+      {
+        "command": "open \"C:\\\\tools\\\\run.exe\"",
+        "decision": "confirm",
+        "reason": "opens `C:\\tools\\run.exe`, which is neither an allowed address nor an app name"
+      },
+      {
+        "command": "confirm \"Send it?\"",
+        "decision": "confirm",
+        "reason": "Send it?"
+      }
+    ]
+  },
+  "ok": true,
+  "version": 1
+}

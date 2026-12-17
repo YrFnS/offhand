@@ -1,0 +1,6 @@
+dry-run: nothing was done
+no screen was read, so labels and password fields were not checked
+  allow    click #3 double
+  confirm  key ctrl+a alt+f4    (`alt+f4` is a risk shortcut)
+  confirm  open "C:\\tools\\run.exe"    (opens `C:\tools\run.exe`, which is neither an allowed address nor an app name)
+  confirm  confirm "Send it?"    (Send it?)

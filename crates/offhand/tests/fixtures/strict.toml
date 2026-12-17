@@ -1,0 +1,5 @@
+[limits]
+batch_lines = 1
+
+[safety]
+risk_keys = ["ctrl+s"]

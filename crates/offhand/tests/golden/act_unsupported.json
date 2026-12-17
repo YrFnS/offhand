@@ -1,0 +1,9 @@
+{
+  "command": "act",
+  "error": {
+    "code": "unsupported",
+    "message": "drive mode needs a platform backend, which this build does not have yet; use --mode dry-run"
+  },
+  "ok": false,
+  "version": 1
+}

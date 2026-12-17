@@ -1,0 +1,58 @@
+# Every config key with its default. `tests/config.rs` fails when a default
+# changes without this file changing too.
+
+default_mode = "dry-run"
+
+[limits]
+batch_lines = 50
+
+[safety]
+risk_words = [
+    "send",
+    "post",
+    "publish",
+    "submit",
+    "pay",
+    "buy",
+    "purchase",
+    "checkout",
+    "check out",
+    "place order",
+    "order now",
+    "subscribe",
+    "unsubscribe",
+    "transfer",
+    "withdraw",
+    "delete",
+    "remove",
+    "erase",
+    "discard",
+    "empty",
+    "uninstall",
+    "quit",
+    "exit",
+    "close",
+    "sign out",
+    "sign off",
+    "log out",
+    "log off",
+    "logout",
+    "shut down",
+    "restart",
+]
+risk_keys = [
+    "alt+f4",
+    "ctrl+f4",
+    "ctrl+q",
+    "ctrl+shift+q",
+    "ctrl+w",
+    "ctrl+shift+w",
+    "meta+q",
+    "meta+shift+q",
+    "meta+w",
+    "meta+shift+w",
+    "shift+delete",
+    "ctrl+enter",
+    "meta+enter",
+]
+open_schemes = ["http", "https"]
