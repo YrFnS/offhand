@@ -1,0 +1,130 @@
+//! UI Automation facts mapped onto core's role, state, capabilities and
+//! bounds. Nothing here calls the OS.
+
+use std::path::Path;
+
+use offhand_core::perception::{Bounds, Capabilities, Role, State};
+use windows::Win32::Foundation::RECT;
+use windows::Win32::UI::Accessibility::{
+    ExpandCollapseState, ExpandCollapseState_Collapsed, ExpandCollapseState_Expanded,
+    ExpandCollapseState_PartiallyExpanded, ToggleState, ToggleState_On, UIA_ButtonControlTypeId,
+    UIA_CONTROLTYPE_ID, UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId,
+    UIA_DataItemControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+    UIA_GroupControlTypeId, UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId,
+    UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId,
+    UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_PaneControlTypeId,
+    UIA_RadioButtonControlTypeId, UIA_SliderControlTypeId, UIA_SplitButtonControlTypeId,
+    UIA_TabItemControlTypeId, UIA_TextControlTypeId, UIA_TreeItemControlTypeId,
+    UIA_WindowControlTypeId,
+};
+
+/// The properties of one element that decide its state and capabilities.
+/// A pattern's own property is `None` when the element lacks the pattern.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Properties {
+    pub enabled: bool,
+    pub has_keyboard_focus: bool,
+    pub keyboard_focusable: bool,
+    pub password: bool,
+    /// The Invoke pattern is available.
+    pub invoke: bool,
+    /// Toggle pattern: its state.
+    pub toggle: Option<ToggleState>,
+    /// ExpandCollapse pattern: its state.
+    pub expand_collapse: Option<ExpandCollapseState>,
+    /// SelectionItem pattern: whether the element is selected.
+    pub selected: Option<bool>,
+    /// Value pattern: whether the value is read-only.
+    pub value_read_only: Option<bool>,
+    /// The Scroll pattern is available and can scroll along an axis.
+    pub scrollable: bool,
+}
+
+/// The control types core has a role for.
+const ROLES: [(UIA_CONTROLTYPE_ID, Role); 22] = [
+    (UIA_ButtonControlTypeId, Role::Button),
+    (UIA_SplitButtonControlTypeId, Role::Button),
+    (UIA_HyperlinkControlTypeId, Role::Link),
+    (UIA_EditControlTypeId, Role::TextField),
+    (UIA_CheckBoxControlTypeId, Role::CheckBox),
+    (UIA_RadioButtonControlTypeId, Role::RadioButton),
+    (UIA_ComboBoxControlTypeId, Role::ComboBox),
+    (UIA_ListControlTypeId, Role::List),
+    (UIA_ListItemControlTypeId, Role::ListItem),
+    (UIA_DataItemControlTypeId, Role::ListItem),
+    (UIA_MenuControlTypeId, Role::Menu),
+    (UIA_MenuBarControlTypeId, Role::Menu),
+    (UIA_MenuItemControlTypeId, Role::MenuItem),
+    (UIA_TabItemControlTypeId, Role::Tab),
+    (UIA_TreeItemControlTypeId, Role::TreeItem),
+    (UIA_SliderControlTypeId, Role::Slider),
+    (UIA_WindowControlTypeId, Role::Window),
+    (UIA_GroupControlTypeId, Role::Group),
+    (UIA_PaneControlTypeId, Role::Group),
+    (UIA_TextControlTypeId, Role::Text),
+    (UIA_ImageControlTypeId, Role::Image),
+    (UIA_DocumentControlTypeId, Role::Document),
+];
+
+/// The role for a control type. A type core has no role for, or one newer
+/// than `ROLES`, is `Other`.
+pub(crate) fn role(control_type: UIA_CONTROLTYPE_ID) -> Role {
+    ROLES
+        .iter()
+        .find(|(known, _)| *known == control_type)
+        .map_or(Role::Other, |(_, role)| *role)
+}
+
+pub(crate) fn state(properties: &Properties) -> State {
+    State {
+        enabled: properties.enabled,
+        focused: properties.has_keyboard_focus,
+        password: properties.password,
+        // A mixed check box is not checked.
+        checked: properties.toggle.map(|toggle| toggle == ToggleState_On),
+        expanded: properties.expand_collapse.and_then(expanded),
+        selected: properties.selected,
+    }
+}
+
+/// None for a leaf node, which has nothing to expand.
+fn expanded(state: ExpandCollapseState) -> Option<bool> {
+    if state == ExpandCollapseState_Expanded || state == ExpandCollapseState_PartiallyExpanded {
+        Some(true)
+    } else if state == ExpandCollapseState_Collapsed {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn capabilities(properties: &Properties) -> Capabilities {
+    Capabilities {
+        press: properties.invoke || properties.toggle.is_some() || properties.selected.is_some(),
+        focus: properties.keyboard_focusable,
+        set_value: properties.value_read_only == Some(false),
+        scroll: properties.scrollable,
+    }
+}
+
+/// The rectangle as bounds, or None when it covers no pixel: UI Automation
+/// reports an element with no place on screen as an empty rectangle.
+pub(crate) fn bounds(rect: RECT) -> Option<Bounds> {
+    let width = u32::try_from(rect.right.checked_sub(rect.left)?).ok()?;
+    let height = u32::try_from(rect.bottom.checked_sub(rect.top)?).ok()?;
+    (width > 0 && height > 0).then_some(Bounds {
+        x: rect.left,
+        y: rect.top,
+        width,
+        height,
+    })
+}
+
+/// A program's name as a person knows it: the file name of its image path
+/// without the extension.
+pub(crate) fn app_name(image_path: &str) -> String {
+    Path::new(image_path)
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}

@@ -1,0 +1,16 @@
+[package]
+name = "offhand-windows"
+description = "Windows platform for offhand: windows and element trees through UI Automation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Off Windows the crate is empty, so it depends on nothing there.
+[target.'cfg(windows)'.dependencies]
+offhand-core.workspace = true
+windows.workspace = true
+
+[lints]
+workspace = true
