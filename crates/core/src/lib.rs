@@ -8,5 +8,6 @@ pub mod error;
 pub mod modes;
 pub mod output;
 pub mod perception;
+pub mod platform;
 pub mod safety;
 pub mod text;

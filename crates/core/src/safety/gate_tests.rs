@@ -1,7 +1,7 @@
 use super::{Decision, RiskRules, check};
 use crate::actions::parse_line;
 use crate::config::Config;
-use crate::perception::Element;
+use crate::perception::{Capabilities, Element, Role, State};
 
 fn rules() -> RiskRules {
     Config::default().risk_rules().unwrap()
@@ -10,9 +10,16 @@ fn rules() -> RiskRules {
 fn element(name: &str, password: bool) -> Element {
     Element {
         id: 1,
-        role: "button".to_owned(),
+        depth: 0,
+        role: Role::Button,
         name: name.to_owned(),
-        password,
+        value: None,
+        state: State {
+            password,
+            ..State::default()
+        },
+        bounds: None,
+        capabilities: Capabilities::default(),
     }
 }
 

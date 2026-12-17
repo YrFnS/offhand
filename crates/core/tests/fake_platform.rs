@@ -1,0 +1,164 @@
+//! The fake platform, used the way another crate's tests would use it.
+
+use offhand_core::actions::{Button, Direction, Key, NamedKey};
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::perception::{Bounds, Role, Snapshot};
+use offhand_core::platform::fake::{FakePlatform, Received};
+use offhand_core::platform::{
+    ElementAction, ElementHandle, InputEvent, InputKey, Modifier, Platform, RawElement, Window,
+    WindowHandle,
+};
+
+fn window(handle: u64, title: &str) -> Window {
+    Window {
+        handle: WindowHandle(handle),
+        app: "Editor".to_owned(),
+        title: title.to_owned(),
+        // On a monitor left of the main one.
+        bounds: Bounds {
+            x: -1280,
+            y: 0,
+            width: 800,
+            height: 600,
+        },
+        focused: true,
+    }
+}
+
+fn root(handle: u64, name: &str) -> RawElement {
+    RawElement::new(ElementHandle(handle), Role::Window, name)
+}
+
+#[test]
+fn it_answers_from_its_script_through_the_trait() {
+    let mut fake = FakePlatform::new();
+    fake.set_window(window(7, "notes.txt"), root(70, "notes.txt"));
+    fake.set_window(window(8, "todo.txt"), root(80, "todo.txt"));
+    let platform: &mut dyn Platform = &mut fake;
+
+    assert_eq!(
+        platform.windows().unwrap(),
+        [window(7, "notes.txt"), window(8, "todo.txt")]
+    );
+    let snapshot = Snapshot::from_tree(platform.snapshot(WindowHandle(8)).unwrap());
+    assert_eq!(snapshot.handle(1), Some(ElementHandle(80)));
+}
+
+#[test]
+fn scripting_a_window_again_replaces_it() {
+    let mut fake = FakePlatform::new();
+    fake.set_window(window(7, "notes.txt"), root(70, "old"));
+    fake.set_window(window(7, "notes.txt *"), root(71, "new"));
+
+    assert_eq!(fake.windows().unwrap(), [window(7, "notes.txt *")]);
+    assert_eq!(fake.snapshot(WindowHandle(7)).unwrap(), root(71, "new"));
+}
+
+#[test]
+fn a_window_it_was_never_given_is_a_stale_ref() {
+    let error = FakePlatform::new().snapshot(WindowHandle(9)).unwrap_err();
+    assert_eq!(error.code, ErrorCode::StaleRef);
+}
+
+#[test]
+fn it_records_actions_and_input_events_in_order() {
+    let mut fake = FakePlatform::new();
+    let shift = InputKey::Modifier(Modifier::Shift);
+
+    fake.act(ElementHandle(70), &ElementAction::Press).unwrap();
+    fake.input(&InputEvent::KeyDown(shift)).unwrap();
+    fake.input(&InputEvent::ButtonDown(Button::Left)).unwrap();
+    fake.input(&InputEvent::ButtonUp(Button::Left)).unwrap();
+    fake.input(&InputEvent::KeyUp(shift)).unwrap();
+
+    assert_eq!(
+        fake.received(),
+        [
+            Received::Action(ElementHandle(70), ElementAction::Press),
+            Received::Input(InputEvent::KeyDown(shift)),
+            Received::Input(InputEvent::ButtonDown(Button::Left)),
+            Received::Input(InputEvent::ButtonUp(Button::Left)),
+            Received::Input(InputEvent::KeyUp(shift)),
+        ]
+    );
+}
+
+#[test]
+fn every_kind_of_action_and_event_is_recorded_as_sent() {
+    let mut fake = FakePlatform::new();
+    let actions = [
+        ElementAction::Press,
+        ElementAction::Focus,
+        ElementAction::SetValue("Sam".to_owned()),
+        ElementAction::Scroll {
+            direction: Direction::Down,
+            amount: 5,
+        },
+    ];
+    let mut events = vec![
+        InputEvent::PointerMove { x: -40, y: 300 },
+        InputEvent::Wheel {
+            direction: Direction::Up,
+            amount: 2,
+        },
+        InputEvent::Text("héllo\n".to_owned()),
+    ];
+    // Every key and each modifier goes down and comes up on its own.
+    for key in [
+        InputKey::Key(Key::Char('t')),
+        InputKey::Key(Key::Named(NamedKey::Enter)),
+        InputKey::Key(Key::Named(NamedKey::F(24))),
+        InputKey::Modifier(Modifier::Ctrl),
+        InputKey::Modifier(Modifier::Shift),
+        InputKey::Modifier(Modifier::Alt),
+        InputKey::Modifier(Modifier::Meta),
+    ] {
+        events.extend([InputEvent::KeyDown(key), InputEvent::KeyUp(key)]);
+    }
+
+    let mut expected = Vec::new();
+    for action in &actions {
+        fake.act(ElementHandle(3), action).unwrap();
+        expected.push(Received::Action(ElementHandle(3), action.clone()));
+    }
+    for event in &events {
+        fake.input(event).unwrap();
+        expected.push(Received::Input(event.clone()));
+    }
+    assert_eq!(fake.received(), expected);
+}
+
+#[test]
+fn an_injected_failure_fails_the_next_call_only() {
+    let mut fake = FakePlatform::new();
+    let down = InputEvent::KeyDown(InputKey::Key(Key::Char('a')));
+
+    fake.fail_next(Error::new(ErrorCode::PermissionMissing, "input is blocked"));
+    let error = fake.input(&down).unwrap_err();
+    assert_eq!(error.code, ErrorCode::PermissionMissing);
+    assert_eq!(error.message, "input is blocked");
+    assert!(fake.received().is_empty(), "a failed call posts nothing");
+
+    fake.input(&down).unwrap();
+    assert_eq!(fake.received(), [Received::Input(down)]);
+}
+
+#[test]
+fn an_injected_failure_reaches_every_method() {
+    let mut fake = FakePlatform::new();
+    fake.set_window(window(7, "notes.txt"), root(70, "notes.txt"));
+    let fail =
+        |fake: &mut FakePlatform| fake.fail_next(Error::new(ErrorCode::Io, "the OS said no"));
+
+    fail(&mut fake);
+    assert_eq!(fake.windows().unwrap_err().code, ErrorCode::Io);
+    fail(&mut fake);
+    assert_eq!(
+        fake.snapshot(WindowHandle(7)).unwrap_err().code,
+        ErrorCode::Io
+    );
+    fail(&mut fake);
+    let acted = fake.act(ElementHandle(70), &ElementAction::Focus);
+    assert_eq!(acted.unwrap_err().code, ErrorCode::Io);
+    assert!(fake.received().is_empty());
+}

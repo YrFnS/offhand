@@ -11,6 +11,8 @@ fn error_codes_keep_their_names() {
         (ErrorCode::InvalidCommand, "invalid_command"),
         (ErrorCode::InvalidConfig, "invalid_config"),
         (ErrorCode::Io, "io"),
+        (ErrorCode::PermissionMissing, "permission_missing"),
+        (ErrorCode::StaleRef, "stale_ref"),
         (ErrorCode::Unsupported, "unsupported"),
     ];
     for (code, name) in names {
