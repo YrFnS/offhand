@@ -131,7 +131,7 @@ impl TreeReader {
                 values.insert(id, value);
             }
         }
-        element(&tree, &mut values, next_handle)
+        element(&tree, &mut values, next_handle, false)
     }
 }
 
@@ -162,12 +162,16 @@ fn condition(
 }
 
 /// `node` and everything below it, parents numbered before children.
+/// `inside_password` is true below a password field: whatever sits inside
+/// one is treated as a password field too, so no part of it keeps a value.
 fn element(
     node: &IUIAutomationElement,
     values: &mut Values,
     next_handle: &mut u64,
+    inside_password: bool,
 ) -> Result<RawElement> {
-    let properties = properties(node)?;
+    let mut properties = properties(node)?;
+    properties.password |= inside_password;
     let handle = ElementHandle(*next_handle);
     *next_handle += 1;
     // The condition in `read` already left password fields out of `values`.
@@ -179,7 +183,7 @@ fn element(
     let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
     let children = cache::children(node)?
         .iter()
-        .map(|child| element(child, values, next_handle))
+        .map(|child| element(child, values, next_handle, properties.password))
         .collect::<Result<_>>()?;
     Ok(RawElement {
         handle,
