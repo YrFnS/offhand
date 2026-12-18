@@ -73,8 +73,12 @@ pub trait Platform {
     /// key ends the watch of the first.
     ///
     /// The watch only looks: the key reaches the person's app as it always
-    /// did, and nothing is kept of any other key. It returns at once. Of
-    /// presses nobody asked about, a platform keeps the latest 256 or more.
-    /// A platform that cannot watch `key` fails with `unsupported`.
+    /// did, and nothing is kept of any other key. It returns at once. A
+    /// platform that cannot watch `key` fails with `unsupported`.
+    ///
+    /// No press is dropped silently. A platform holds the presses nobody
+    /// has asked about yet, 256 of them or more; when one more arrives than
+    /// it holds, the watch is broken for good, and this call and every
+    /// later one for the key fail with `io`.
     fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error>;
 }
