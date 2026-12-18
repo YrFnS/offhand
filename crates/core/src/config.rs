@@ -180,7 +180,7 @@ pub struct Safety {
     pub confirm_millis: u32,
     /// The most characters that question shows of each text that came from
     /// the caller or the screen: the command, an element's name, the
-    /// reason. At least 1.
+    /// reason. At least 221, which shows the gate's longest reason whole.
     pub confirm_chars: usize,
     /// The key the person at the machine presses to stop a session for
     /// good: one key as a `key` line names it, with no modifier.

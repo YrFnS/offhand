@@ -126,6 +126,7 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
         // And with the least value that loads: 1, but for a setting whose
         // floor is higher.
         let one = match key {
+            "confirm_chars" => 221,
             "stop_millis" => 200,
             "stop_pace_millis" => 20,
             _ => 1,
@@ -139,7 +140,7 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
 
 #[test]
 fn a_file_sets_the_executor_settings() {
-    let text = "[actions]\nscroll_amount = 5\n\n[limits]\nwait_millis = 250\nchange_pause_millis = 100\nkey_repeats = 2\ntype_chars = 40\nsession_lines = 9\nrequest_millis = 100\n\n[safety]\nconfirm_millis = 2000\nconfirm_chars = 80\n\n[web]\npage_pause_millis = 20\n";
+    let text = "[actions]\nscroll_amount = 5\n\n[limits]\nwait_millis = 250\nchange_pause_millis = 100\nkey_repeats = 2\ntype_chars = 40\nsession_lines = 9\nrequest_millis = 100\n\n[safety]\nconfirm_millis = 2000\nconfirm_chars = 250\n\n[web]\npage_pause_millis = 20\n";
     let config = Config::from_toml(text).expect("a valid config");
     assert_eq!(config.actions.scroll_amount, 5);
     assert_eq!(config.limits.wait_millis, 250);
@@ -148,7 +149,7 @@ fn a_file_sets_the_executor_settings() {
     assert_eq!(config.limits.session_lines, 9);
     assert_eq!(config.limits.request_millis, 100);
     assert_eq!(config.safety.confirm_millis, 2000);
-    assert_eq!(config.safety.confirm_chars, 80);
+    assert_eq!(config.safety.confirm_chars, 250);
     assert_eq!(config.safety.risk_keys, Config::default().safety.risk_keys);
     assert_eq!(config.limits.batch_lines, 50, "what it does not name stays");
 }
