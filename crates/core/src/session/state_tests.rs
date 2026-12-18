@@ -115,15 +115,29 @@ fn toggle_and_select_act_whatever_the_element_says() {
 }
 
 #[test]
-fn a_state_that_cannot_be_read_refuses_the_line_and_changes_nothing() {
+fn a_box_that_does_not_say_whether_it_is_checked_refuses_the_line() {
     for mode in MODES {
-        for line in ["check #2", "uncheck #2", "expand #2", "collapse #2"] {
+        for line in ["check #2", "uncheck #2"] {
             let mut fake = fake_with(tree(None, None));
             let result = run(mode, &mut fake, line);
             let stop = result.stopped.expect("the line is refused");
             assert_eq!(stop.error.code, ErrorCode::Refused, "{line}");
             assert!(stop.error.message.contains("does not say"), "{stop:?}");
             assert!(fake.received().is_empty(), "{line}");
+        }
+    }
+}
+
+#[test]
+fn expand_and_collapse_act_on_an_element_that_is_partly_expanded() {
+    // It offers the action and reads as neither expanded nor collapsed.
+    for mode in [Mode::Background, Mode::Drive] {
+        for (line, action) in [
+            ("expand #2", ElementAction::Expand),
+            ("collapse #2", ElementAction::Collapse),
+        ] {
+            let (asked, stopped) = acts(mode, tree(None, None), line);
+            assert_eq!((asked, stopped), (vec![action], None), "{line}");
         }
     }
 }

@@ -12,9 +12,12 @@ use crate::platform::ElementAction;
 ///
 /// `unsupported` when the element does not offer the action, in every
 /// mode. `check`, `uncheck`, `expand` and `collapse` say how the element is
-/// to be left, so they act only on one that reads otherwise, and on one
-/// that does not say how it is they are `refused`: acting blind could undo
-/// what the line asks for.
+/// to be left, so they act only on one that reads otherwise. An element
+/// that offers the action and reads as neither state is in between, as a
+/// branch that is partly expanded: `expand` and `collapse` act on that one
+/// too, since each names where it ends. On a box that does not say whether
+/// it is checked, `check` and `uncheck` are `refused`: acting blind could
+/// undo what the line asks for.
 ///
 /// shortcut: one toggle is taken to check or uncheck, which a box with a
 /// third, mixed state need not obey; upgrade to reading the box back and
@@ -25,56 +28,41 @@ pub(super) fn step<'a>(spot: &Spot, verb: StateVerb) -> Result<Step<'a>, Error> 
         spot.element.state,
         spot.element.capabilities,
     );
-    // Whether the element offers the action, under which name, the action,
-    // and for a verb that names an end state: how it reads now, the state
-    // asked for and the word for it.
-    let (capable, offers, action, wanted) = match verb {
-        StateVerb::Toggle => (can.toggle, "toggle", ElementAction::Toggle, None),
-        StateVerb::Check => (
-            can.toggle,
-            "toggle",
-            ElementAction::Toggle,
-            Some((state.checked, true, "checked")),
-        ),
-        StateVerb::Uncheck => (
-            can.toggle,
-            "toggle",
-            ElementAction::Toggle,
-            Some((state.checked, false, "checked")),
-        ),
-        StateVerb::Expand => (
-            can.expand,
-            "expand or collapse",
-            ElementAction::Expand,
-            Some((state.expanded, true, "expanded")),
-        ),
-        StateVerb::Collapse => (
-            can.expand,
-            "expand or collapse",
-            ElementAction::Collapse,
-            Some((state.expanded, false, "expanded")),
-        ),
-        StateVerb::Select => (can.select, "select", ElementAction::Select, None),
+    let (capable, offers) = match verb {
+        StateVerb::Toggle | StateVerb::Check | StateVerb::Uncheck => (can.toggle, "toggle"),
+        StateVerb::Expand | StateVerb::Collapse => (can.expand, "expand or collapse"),
+        StateVerb::Select => (can.select, "select"),
     };
-    let verb = verb.word();
+    let word = verb.word();
     if !capable {
         return Err(Error::new(
             ErrorCode::Unsupported,
-            format!("#{id} offers no {offers} action, so `{verb}` cannot run on it"),
+            format!("#{id} offers no {offers} action, so `{word}` cannot run on it"),
         ));
     }
-    match wanted {
-        Some((None, _, word)) => Err(Error::new(
-            ErrorCode::Refused,
-            format!(
-                "#{id} does not say whether it is {word}, so `{verb}` cannot tell whether to \
-                 act; nothing ran"
-            ),
-        )),
-        Some((Some(now), asked, _)) if now == asked => Ok(Step::Already),
-        Some((Some(_), ..)) | None => Ok(Step::Act {
-            handle: spot.handle,
-            action,
-        }),
-    }
+    let act = |action| Step::Act {
+        handle: spot.handle,
+        action,
+    };
+    Ok(match verb {
+        StateVerb::Toggle => act(ElementAction::Toggle),
+        StateVerb::Select => act(ElementAction::Select),
+        StateVerb::Check | StateVerb::Uncheck => match state.checked {
+            None => {
+                return Err(Error::new(
+                    ErrorCode::Refused,
+                    format!(
+                        "#{id} does not say whether it is checked, so `{word}` cannot tell \
+                         whether to act; nothing ran"
+                    ),
+                ));
+            }
+            Some(now) if now == (verb == StateVerb::Check) => Step::Already,
+            Some(_) => act(ElementAction::Toggle),
+        },
+        StateVerb::Expand if state.expanded == Some(true) => Step::Already,
+        StateVerb::Collapse if state.expanded == Some(false) => Step::Already,
+        StateVerb::Expand => act(ElementAction::Expand),
+        StateVerb::Collapse => act(ElementAction::Collapse),
+    })
 }
