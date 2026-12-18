@@ -1,10 +1,12 @@
 //! The one session an MCP server holds for its whole life: one mode, the
 //! window the first `observe` that worked bound it to, and whether it is
 //! stopped: by the caller, or for good by the person at the machine, whose
-//! stop key core's session watches from the `observe` that binds it.
+//! stop key core's session watches from the `observe` that binds it. In
+//! drive mode the person's own mouse or keyboard pauses it, which core's
+//! session holds and `unpause` lifts.
 
 use offhand_core::actions::parse_batch;
-use offhand_core::config::{Actions, Config, Limits, Safety, ScreenshotSettings};
+use offhand_core::config::{Actions, Config, Drive, Limits, Safety, ScreenshotSettings};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::perception::{Filter, Picture};
@@ -14,6 +16,7 @@ use offhand_core::session::{BatchResult, Session};
 use offhand_core::text::printable;
 use serde_json::Value;
 
+use super::unpause;
 use crate::args::Pick;
 use crate::observe::{Advice, choose, print};
 use crate::window_form;
@@ -55,6 +58,8 @@ pub struct Holder {
     /// How the person at the machine is asked about a risky line.
     safety: Safety,
     screenshot: ScreenshotSettings,
+    /// How the person's own mouse and keyboard pause a drive session.
+    drive: Drive,
     bound: Option<Bound>,
     stopped: Option<Stopped>,
     /// Whether the reply now being written is owed a picture.
@@ -72,6 +77,7 @@ impl Holder {
             actions: config.actions.clone(),
             safety: config.safety.clone(),
             screenshot: config.screenshot.clone(),
+            drive: config.drive.clone(),
             bound: None,
             stopped: None,
             owed: false,
@@ -155,7 +161,8 @@ impl Holder {
                 self.limits.clone(),
                 self.actions.clone(),
             )
-            .with_confirmation(&self.safety),
+            .with_confirmation(&self.safety)
+            .with_person(&self.drive),
             number: 0,
             sparse: false,
         });
@@ -229,17 +236,42 @@ impl Holder {
                 "no snapshot is current; observe first",
             ));
         };
-        let result = bound.session.run(platform, snapshot, &batch);
+        let mut result = bound.session.run(platform, snapshot, &batch);
         if bound.session.stopped() {
             self.stopped = Some(Stopped::Person);
+        } else if bound.session.paused() {
+            unpause::advise(&mut result);
         }
         result
     }
 
+    /// Whether the person's own mouse or keyboard has paused the session.
+    fn paused(&self) -> bool {
+        (self.bound.as_ref()).is_some_and(|bound| bound.session.paused())
+    }
+
+    /// Lifts that pause, and nothing else: `refused` while the session is
+    /// stopped, when it is not paused, and when the person is still at the
+    /// mouse or the keyboard.
+    pub fn unpause(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
+        self.running()?;
+        let Some(bound) = &mut self.bound else {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                "the session is not paused, so there is no pause to lift",
+            ));
+        };
+        let lifted = bound.session.resume(platform);
+        if bound.session.stopped() {
+            self.stopped = Some(Stopped::Person);
+        }
+        lifted
+    }
+
     /// Four lines: the mode, the bound window, the current snapshot number,
-    /// and whether the session is stopped. It reads no screen and looks at
-    /// no key: of the person's stop it knows what the last `observe`, `act`
-    /// or `status_after_look` saw.
+    /// and whether the session is stopped or paused. It reads no screen and
+    /// looks at no key: of the person's stop it knows what the last
+    /// `observe`, `act` or `status_after_look` saw.
     pub fn status(&self) -> String {
         self.report(None)
     }
@@ -270,6 +302,9 @@ impl Holder {
             },
         );
         let state = match self.stopped {
+            None if self.paused() => {
+                "paused by the person's own mouse or keyboard; unpause lifts it when they say so"
+            }
             None => "running",
             Some(Stopped::Caller) => "stopped by the caller; resume lifts it",
             Some(Stopped::Person) => {

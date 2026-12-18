@@ -1,5 +1,5 @@
-//! The five tools: what `tools/list` says about each, and what `tools/call`
-//! does with its arguments.
+//! The six tools: what `tools/list` says about each, and what `tools/call`
+//! does with its arguments. `unpause` says its own part in `unpause`.
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
@@ -9,6 +9,7 @@ use offhand_core::text::{printable, shorten};
 use serde_json::{Map, Value, json};
 
 use super::holder::Holder;
+use super::unpause;
 use crate::act::screen_line;
 use crate::args::{Pick, role};
 
@@ -72,7 +73,7 @@ pub fn list() -> Value {
         {
             "name": "status",
             "description": "Report the mode, the bound window, the current snapshot number and \
-                whether the session is stopped. Reads no screen.",
+                whether the session is stopped or paused. Reads no screen.",
             "inputSchema": nothing,
         },
         {
@@ -85,6 +86,7 @@ pub fn list() -> Value {
             "description": "Lift the stop that the tool stop made.",
             "inputSchema": nothing,
         },
+        unpause::tool(&nothing),
     ] })
 }
 
@@ -111,6 +113,9 @@ pub fn call(
             "stopped".to_owned()
         }),
         "resume" => resume(args, holder),
+        "unpause" => (args.finish())
+            .and_then(|()| unpause::lift(holder, platform))
+            .map_err(Failed::from),
         _ => return None,
     };
     let (text, failed) = match outcome {
