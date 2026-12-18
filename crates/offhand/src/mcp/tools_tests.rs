@@ -1,4 +1,4 @@
-use offhand_core::config::Config;
+use offhand_core::config::{Config, Limits};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use serde_json::{Value, json};
@@ -252,6 +252,37 @@ fn status_still_answers_when_the_stop_key_cannot_be_watched() {
         out[2].0.ends_with("\nsnapshot 1\nrunning"),
         "the next look works"
     );
+}
+
+#[test]
+fn status_says_when_the_session_has_taken_up_its_lines() {
+    let limits = Limits {
+        session_lines: 2,
+        ..Limits::default()
+    };
+    let config = Config {
+        limits,
+        ..Config::default()
+    };
+    let script = [
+        observe_mail(),
+        act(1, "wait 1"),
+        ("status", json!({})),
+        act(1, "wait 1"),
+        ("status", json!({})),
+        act(1, "wait 1"),
+        ("observe", json!({})),
+    ];
+    let out = calls_on(Ok(&mut desktop()), BACKGROUND, &config, &script);
+    assert!(out[2].0.ends_with("\nsnapshot 1\nrunning"), "{out:?}");
+    let used_up = "\nsnapshot 1\nused up: the session has taken up every line \
+                   limits.session_lines allows, so act is refused until the server restarts";
+    assert!(!out[4].1 && out[4].0.ends_with(used_up), "{out:?}");
+    assert!(
+        out[5].1 && out[5].0.contains("limits.session_lines"),
+        "{out:?}"
+    );
+    assert!(out[6].0.starts_with("snapshot 2\n"), "it still observes");
 }
 
 #[test]
