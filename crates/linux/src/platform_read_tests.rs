@@ -276,6 +276,12 @@ fn a_list_is_read_and_the_value_of_a_password_field_is_not() {
     assert_eq!(hidden.value, None);
     assert_eq!(format!("{tree:?}").matches(secret).count(), 1);
     println!("RAN: the field that shows its text gives it, and the password field gives none");
+    // What a toolkit puts inside a password field is marked as the field.
+    let inside = flat(hidden);
+    let marked = |one: &&RawElement| one.state.password && one.value.is_none();
+    assert!(inside.iter().all(marked));
+    let below = inside.len() - 1;
+    println!("RAN: the password field has {below} elements inside it, each marked as it is");
 }
 
 /// Sends the signal `name` to the process `process`, one this test started.

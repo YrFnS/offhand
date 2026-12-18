@@ -51,6 +51,11 @@ fn anything_else_is_refused_and_says_why() {
         "unix:runtime=yes",
         "unix:",
         "unix:path=",
+        // A key that only ends as the key of a socket does is another key.
+        "unix:xpath=/tmp/bus",
+        "unix:nopath=/tmp/bus,guid=0f",
+        "unix:noabstract=/tmp/dbus-Xy12",
+        "unix:path",
         "unix:path=/tmp/a%2",
         "unix:path=/tmp/a%zz",
         "path=/tmp/bus",

@@ -206,6 +206,44 @@ fn a_bus_silent_from_the_first_line_is_given_up_on_at_the_limit() {
     assert_eq!(failed.code, ErrorCode::Io);
 }
 
+/// What `Bus::open` says of a bus that answers the first line of the
+/// handshake with `says` and then keeps the connection without a word,
+/// and how long it took to say so.
+fn greeted(test: &str, says: Vec<u8>) -> (String, Duration) {
+    let folder = env::temp_dir().join(format!("offhand-bus-{}-{test}", process::id()));
+    fs::create_dir_all(&folder).expect("a folder in the temporary folder");
+    let listener = UnixListener::bind(folder.join("bus")).expect("a socket in the folder");
+    spawn(move || {
+        let (mut taken, _) = listener.accept().ok()?;
+        let mut from = BufReader::new(taken.try_clone().ok()?);
+        from.read_line(&mut String::new()).ok()?;
+        taken.write_all(&says).ok()?;
+        // Until the other end closes.
+        from.read_to_end(&mut Vec::new()).ok()
+    });
+    let door = Door::File(folder.join("bus"));
+    let (failed, took) = ended(move || Bus::open(&door, LIMIT).err());
+    _ = fs::remove_dir_all(&folder);
+    let failed = failed.expect("no bus greets like this");
+    assert_eq!(failed.code, ErrorCode::Io);
+    (failed.message, took)
+}
+
+#[test]
+fn a_handshake_that_is_refused_or_has_no_end_is_given_up_on_at_once() {
+    let (said, took) = greeted("rejected", b"REJECTED EXTERNAL\r\n".to_vec());
+    let refused = "it did not take this user: REJECTED EXTERNAL";
+    assert!(said.contains(refused), "{said}");
+    assert!(took < LIMIT, "a refusal is waited on: {took:?}");
+
+    // More than any line of a handshake holds, and its end after that.
+    let mut long = vec![b'A'; 20 * 1024];
+    long.extend(b"\r\n");
+    let (said, took) = greeted("long", long);
+    assert!(said.contains("the bus sent no whole line"), "{said}");
+    assert!(took < LIMIT, "{took:?}");
+}
+
 #[test]
 fn no_bus_address_opens_a_tcp_connection() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a free port");
