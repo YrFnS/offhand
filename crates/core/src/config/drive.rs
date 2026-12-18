@@ -5,11 +5,11 @@ use serde::Deserialize;
 use crate::error::{Error, ErrorCode};
 
 /// The longest `pause_grace_millis` may be. The grace is for the hand that
-/// started the batch or answered a question: it lets go of the key or the
-/// button and comes to rest well inside a second, and the default is 300.
-/// Each millisecond more is one in which the person's own input does not
-/// pause a drive batch, and a batch shorter than the grace is not paused
-/// at all, because each batch starts the grace again.
+/// started the session's first batch or answered a question: it lets go of
+/// the key or the button and comes to rest well inside a second, and the
+/// default is 300. Each millisecond more is one in which the person's own
+/// input does not pause that batch, and a first batch shorter than the
+/// grace is not paused at all.
 const PAUSE_GRACE_MILLIS_MOST: u32 = 1000;
 
 /// The longest `pause_quiet_millis` may be. A longer quiet time would make
@@ -31,10 +31,11 @@ pub struct Drive {
     /// lets a bumped mouse pass, and with it a hand that moves the pointer
     /// away between offhand's own move and its click.
     pub pause_on_move: bool,
-    /// How long after a drive batch begins, and after the person has
-    /// answered a question, their input does not pause the session yet, in
-    /// milliseconds: the hand that made the last click is still moving. 0
-    /// counts their input from the first moment. At most
+    /// How long after the first drive batch of a session begins, and
+    /// after the person has answered a question, their input does not
+    /// pause the session yet, in milliseconds: the hand that made the last
+    /// click is still moving. Every later batch counts their input from
+    /// its first moment, as 0 makes the first one do. At most
     /// `PAUSE_GRACE_MILLIS_MOST`.
     pub pause_grace_millis: u32,
     /// How long a paused session listens when it is told to go on, in

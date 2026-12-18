@@ -18,12 +18,12 @@ const CTRL: InputKey = InputKey::Modifier(Modifier::Ctrl);
 const A: InputKey = InputKey::Key(Key::Char('a'));
 const TAB: InputKey = InputKey::Key(Key::Named(NamedKey::Tab));
 const WATCHED: [PersonWatch; 2] = [PersonWatch::Start { moves: true }, PersonWatch::End];
-const PAUSED: &str = "input that offhand did not post was seen: the person at the machine used \
+pub(super) const PAUSED: &str = "input that offhand did not post was seen: the person at the machine used \
                       their own mouse or keyboard, or another program posted input. The session \
                       is paused and runs no line until the person says it may go on";
 
 /// The `[drive]` settings with this grace time.
-fn grace(millis: u32) -> Drive {
+pub(super) fn grace(millis: u32) -> Drive {
     Drive {
         pause_grace_millis: millis,
         ..Drive::default()
@@ -32,7 +32,7 @@ fn grace(millis: u32) -> Drive {
 
 /// A session in `mode` with `drive`, which has observed and sleeps through
 /// the fake's clock.
-fn observed(mode: Mode, fake: &mut FakePlatform, drive: &Drive) -> (Session, u64) {
+pub(super) fn observed(mode: Mode, fake: &mut FakePlatform, drive: &Drive) -> (Session, u64) {
     let mut session = session(mode).with_person(drive).with_pause(fake.sleeper());
     let number = session.observe(fake).unwrap().0;
     (session, number)
@@ -49,7 +49,7 @@ fn taken_after(looks: usize, lines: &str) -> (BatchResult, FakePlatform, Session
     (result, fake, session)
 }
 
-fn is_paused_at(result: &BatchResult, line: usize) {
+pub(super) fn is_paused_at(result: &BatchResult, line: usize) {
     let stop = result.stopped.as_ref().expect("the batch stopped");
     assert_eq!((stop.line, stop.error.code), (line, ErrorCode::Refused));
     assert_eq!(stop.error.message, PAUSED);
