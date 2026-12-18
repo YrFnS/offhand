@@ -84,6 +84,9 @@ struct Kept {
 
 pub(crate) struct TreeReader {
     automation: IUIAutomation2,
+    /// True when `automation` reports its `AutoSetFocus` setting off, which
+    /// `new` asks for. `act::may_act` reads it.
+    auto_set_focus_off: bool,
     /// Fetches a whole subtree of the control view with `TREE_PROPERTIES`.
     tree_request: IUIAutomationCacheRequest,
     /// Fetches `VALUE_PROPERTIES` of one element.
@@ -109,6 +112,15 @@ impl TreeReader {
         unsafe { automation.SetConnectionTimeout(millis) }?;
         // SAFETY: `automation` is a live COM object, which is all the call needs.
         unsafe { automation.SetTransactionTimeout(millis) }?;
+        // While `AutoSetFocus` is on, UI Automation sets the focus to an
+        // element before it calls one of the element's patterns, and that
+        // brings the element's window to the front. A failure here is not
+        // one of the reader: `act::may_act` then keeps to the window in front.
+        // SAFETY: `automation` is a live COM object, which is all the call needs.
+        let turned_off = unsafe { automation.SetAutoSetFocus(false) };
+        // SAFETY: `automation` is a live COM object, which is all the call needs.
+        let reported = unsafe { automation.AutoSetFocus() };
+        let auto_set_focus_off = turned_off.is_ok() && reported.is_ok_and(|on| !on.as_bool());
 
         // The tree keeps each element's link to the live one, for acting.
         let tree_request = request(&automation, &TREE_PROPERTIES, AutomationElementMode_Full)?;
@@ -134,6 +146,7 @@ impl TreeReader {
         Ok(Self {
             value_request: request(&automation, &VALUE_PROPERTIES, AutomationElementMode_None)?,
             automation,
+            auto_set_focus_off,
             tree_request,
             element_request,
             has_readable_value,
@@ -177,6 +190,12 @@ impl TreeReader {
         *next_handle += live.len() as u64;
         self.handles.keep(hwnd, first, live);
         Ok(root)
+    }
+
+    /// Whether UI Automation leaves the focus alone when a pattern is
+    /// called: its `AutoSetFocus` setting is off.
+    pub(crate) fn auto_set_focus_off(&self) -> bool {
+        self.auto_set_focus_off
     }
 
     /// The window and the live element behind `handle`, or None when no

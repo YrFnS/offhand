@@ -5,24 +5,55 @@
 //! (see `common`). None presses "Copy", which would write the clipboard.
 //! The element names are the English ones.
 //!
-//! An action runs only in the window in front. Whether Character Map gets
-//! there when it starts is up to Windows, so each test prints which of its
-//! halves ran.
+//! Taking focus runs only in the window in front; every other action runs
+//! behind it too. Whether Character Map gets to the front when it starts
+//! is up to Windows, so each test prints which of its halves ran.
 
 #![cfg(windows)]
 
 mod common;
 
-use std::time::Instant;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
-use common::{FIELD, act, all, desktop, find, front, in_front, read, start, wait_for, windows};
+use common::{
+    CharacterMap, FIELD, act, all, desktop, find, front, in_front, read, start, wait_for, windows,
+};
 use offhand_core::actions::Direction;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::{Role, State};
 use offhand_core::platform::{ElementAction, ElementHandle, InputEvent, Platform, RawElement};
 use offhand_windows::WindowsPlatform;
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 const ADVANCED: &str = "Advanced view";
+/// A window that is going to come to the front does so within this.
+const SETTLE: Duration = Duration::from_millis(500);
+
+/// The handle of the foreground window, whoever's it is: only compared.
+fn foreground() -> usize {
+    // SAFETY: the call takes no argument.
+    unsafe { GetForegroundWindow() }.0 as usize
+}
+
+/// Acts on an element of a window that is not in front, and fails when the
+/// foreground window is another one afterwards.
+fn act_behind(
+    platform: &mut WindowsPlatform,
+    on: &RawElement,
+    action: ElementAction,
+) -> Result<(), Error> {
+    let before = foreground();
+    let result = act(platform, on, action);
+    sleep(SETTLE);
+    assert_eq!(foreground(), before, "the foreground window stays");
+    result
+}
+
+/// `act_behind` for an action that runs there: all but taking focus.
+fn does_behind(platform: &mut WindowsPlatform, on: &RawElement, action: ElementAction) {
+    act_behind(platform, on, action).expect("the action runs on a window that is not in front");
+}
 
 /// The open list of fonts, which can scroll.
 fn font_list(root: &RawElement) -> Option<&RawElement> {
@@ -103,9 +134,8 @@ fn presses_a_button_and_a_check_box() {
 #[ignore = "starts Character Map on the real desktop"]
 fn scrolls_a_list_and_selects_an_item() {
     let (_alone, mut platform) = desktop();
-    // A Character Map of its own for each half: the list of fonts opens,
-    // and stays open, only in the window in front, and scrolling it takes
-    // the window out of the front.
+    // A Character Map of its own for each half, so that neither starts
+    // from the list the other left open or closed.
     let with_open_list = |platform: &mut WindowsPlatform, half: &str| {
         let character_map = start(platform);
         if !in_front(platform, &character_map, half) {
@@ -137,8 +167,9 @@ fn scrolls_a_list_and_selects_an_item() {
             find(&scrolled, Role::ListItem, &top.name).bounds,
             top.bounds
         ),
-        // Windows moves the keyboard into the list to scroll it, and the
-        // list of a combo box closes when that happens.
+        // Seen while UI Automation's `AutoSetFocus` setting was on: it moved
+        // the keyboard into the list to scroll it, and the list of a combo
+        // box closes when that happens. With the setting off it stayed open.
         None => println!("the list closed when it scrolled, so its new place cannot be read"),
     }
 
@@ -193,18 +224,83 @@ fn a_handle_outlives_neither_its_snapshot_nor_its_element() {
     assert_eq!(refused(gone), ErrorCode::StaleRef);
 }
 
+/// Every action on a Character Map that is not in front: taking focus is
+/// refused, and each of the others takes effect. The foreground window
+/// stays the one it was through all of them.
+fn acts_behind(platform: &mut WindowsPlatform, character_map: &CharacterMap) {
+    let typed = |root: &RawElement| find(root, Role::TextField, FIELD).value.clone();
+    let shown = |item: &&RawElement| item.role == Role::ListItem && item.bounds.is_some();
+
+    let root = read(platform, character_map);
+    let select = find(&root, Role::Button, "Select");
+    let focus = act_behind(platform, select, ElementAction::Focus);
+    let focus = focus.expect_err("taking focus is refused");
+    assert_eq!(focus.code, ErrorCode::Unsupported, "{focus}");
+    let why = "not in front, and taking focus would bring it to the front";
+    assert!(focus.message.contains(why), "{focus}");
+    assert_eq!(facts(&read(platform, character_map)), facts(&root));
+
+    let root = read(platform, character_map);
+    let field = find(&root, Role::TextField, FIELD);
+    does_behind(platform, field, set("offhand"));
+    let root = read(platform, character_map);
+    assert_eq!(typed(&root).as_deref().map(str::trim_end), Some("offhand"));
+
+    // "Select" adds the chosen character to the field.
+    let select = find(&root, Role::Button, "Select");
+    does_behind(platform, select, ElementAction::Press);
+    let added = wait_for(|| {
+        let text = typed(&read(platform, character_map))?;
+        (text.trim_end() != "offhand").then_some(text)
+    });
+    let added = added.expect("pressing Select adds a character to the field");
+    assert!(added.contains("offhand"), "{added:?}");
+
+    let root = read(platform, character_map);
+    let open = find(&root, Role::Button, "Open");
+    does_behind(platform, open, ElementAction::Press);
+    let has_list = |root: &RawElement| font_list(root).is_some();
+    let root = wait_for(|| Some(read(platform, character_map)).filter(has_list));
+    let root = root.expect("the list of fonts opens");
+    let list = font_list(&root).expect("the open list of fonts can scroll");
+    let top = list.children.iter().find(shown);
+    let top = top.expect("the open list shows an item");
+    does_behind(platform, list, scroll(Direction::Down, 3));
+    let root = read(platform, character_map);
+    let list = font_list(&root).expect("the list stays open when it scrolls");
+    let moved = list.children.iter().find(|item| item.name == top.name);
+    assert_ne!(moved.and_then(|item| item.bounds), top.bounds);
+
+    // No item of the open list is pressed: a press goes through the item's
+    // Invoke, which closed the list and brought this window to the front,
+    // 5 times of 5.
+
+    // Last: it adds controls to the window.
+    let root = read(platform, character_map);
+    let advanced = find(&root, Role::CheckBox, ADVANCED);
+    assert_eq!(advanced.state.checked, Some(false));
+    does_behind(platform, advanced, ElementAction::Press);
+    let checked = wait_for(|| {
+        let root = read(platform, character_map);
+        let checked = find(&root, Role::CheckBox, ADVANCED).state.checked;
+        (checked == Some(true)).then_some(())
+    });
+    assert!(checked.is_some(), "pressing the check box checks it");
+}
+
 #[test]
 #[ignore = "starts two Character Maps on the real desktop"]
-fn acts_only_in_the_window_in_front() {
+fn acts_behind_the_window_in_front_but_takes_focus_only_in_it() {
     let (_alone, mut platform) = desktop();
-    // At most one of the two is in front, so one or both are refused.
+    // At most one of the two is in front, so one or both are acted on behind.
     let character_maps = [start(&mut platform), start(&mut platform)];
+    // Whichever of the two is going to come to the front is there by now.
+    sleep(4 * SETTLE);
     for (number, character_map) in character_maps.iter().enumerate() {
         let before = front(&mut platform);
-        let root = read(&mut platform, character_map);
-        let select = find(&root, Role::Button, "Select");
-        let field = find(&root, Role::TextField, FIELD);
         if before == Some(character_map.window) {
+            let root = read(&mut platform, character_map);
+            let select = find(&root, Role::Button, "Select");
             println!("RAN: Character Map {number} is in front, so focus moves inside it");
             act(&mut platform, select, ElementAction::Focus).unwrap();
             let after = read(&mut platform, character_map);
@@ -216,19 +312,11 @@ fn acts_only_in_the_window_in_front() {
                 } else {
                     "a window that is not ours"
                 };
-            println!("RAN: Character Map {number} is not in front ({whose} is), so all is refused");
-            let refusals = [
-                act(&mut platform, select, ElementAction::Press),
-                act(&mut platform, select, ElementAction::Focus),
-                act(&mut platform, field, set("x")),
-                act(&mut platform, field, scroll(Direction::Down, 1)),
-            ];
-            for refusal in refusals {
-                let error = refusal.expect_err("the action is refused");
-                assert_eq!(error.code, ErrorCode::Unsupported, "{error}");
-                assert!(error.message.contains("not in front"), "{error}");
-            }
-            assert_eq!(facts(&read(&mut platform, character_map)), facts(&root));
+            println!(
+                "RAN: Character Map {number} is not in front ({whose} is), so it is acted on \
+                 behind that window, and taking focus is refused"
+            );
+            acts_behind(&mut platform, character_map);
         }
         assert_eq!(front(&mut platform), before, "the window in front stays");
     }

@@ -2,12 +2,20 @@
 //! only. Nothing here posts input, moves the pointer or touches the
 //! clipboard.
 //!
-//! Every action is refused for a window that is not in front. Windows' own
-//! providers for classic controls (seen on Character Map's buttons, check
-//! box, text field and list) bring the element's window to the front when
-//! Invoke, Toggle, Select, SetValue, Scroll or SetFocus is called, and
-//! `Platform::act` must leave the focused window as it was. `may_act` is
-//! the one place that decides.
+//! `Platform::act` must leave the window in front as it was. Invoke, Toggle,
+//! Select, SetValue and Scroll do, on a window that is not in front too,
+//! once UI Automation's `AutoSetFocus` setting is off, which `TreeReader`
+//! asks for: while it is on, UI Automation itself sets the focus to an
+//! element before it calls one of the element's patterns, and that brings
+//! the element's window to the front (measured in `tests/foreground` on
+//! Win32, Windows Forms, WPF and Chromium controls). `SetFocus` brings the
+//! window to the front with either setting. So `Focus` is refused for a
+//! window that is not in front, and so is every action where the setting
+//! could not be turned off. `may_act` is the one place that decides.
+//!
+//! One Invoke is known to break this, with the setting off: on an item of
+//! Character Map's open list of fonts it closes the list and brings the
+//! window to the front (`tests/act.rs`). Nothing here refuses it yet.
 
 use std::iter::{RepeatN, repeat_n};
 
@@ -116,29 +124,48 @@ pub(crate) fn scroll_calls(
     possible.then(|| repeat_n(call, amount as usize))
 }
 
-/// Whether an action on an element of `window` may run now: only when the
-/// window is already in front, so that Windows bringing it forward changes
-/// nothing. A rule that tells apart the providers that do not bring their
-/// window forward belongs here.
-fn may_act(window: HWND) -> Result<(), Failed> {
-    if window_list::in_front(window) {
+/// Whether `action` may run now on an element of a window that is in front
+/// (`in_front`) or not, so that the window in front stays the one it is.
+/// In front, anything may: bringing that window forward changes nothing.
+/// Behind, taking focus never may, and the other actions may only when UI
+/// Automation's `AutoSetFocus` setting is off (`auto_set_focus_off`).
+pub(crate) fn may_act(
+    action: &ElementAction,
+    in_front: bool,
+    auto_set_focus_off: bool,
+) -> Result<(), Failed> {
+    if in_front {
         return Ok(());
     }
-    Err(unsupported(
-        "the element's window is not in front, and Windows would bring it to the front to do \
-         this; it can be done once that window is the one in front",
-    ))
+    match action {
+        ElementAction::Focus => Err(unsupported(
+            "the element's window is not in front, and taking focus would bring it to the \
+             front; it can be done once that window is the one in front",
+        )),
+        ElementAction::Press | ElementAction::SetValue(_) | ElementAction::Scroll { .. } => {
+            if auto_set_focus_off {
+                return Ok(());
+            }
+            Err(unsupported(
+                "the element's window is not in front, and UI Automation's AutoSetFocus \
+                 setting could not be turned off on this system, so doing this would bring \
+                 the window to the front; it can be done once that window is the one in front",
+            ))
+        }
+    }
 }
 
 /// Performs `action` on `element`, which `TreeReader::refresh` has just
-/// read and which sits in the window `window`. Each call to the element's
-/// app is bounded by the reader's timeout; a scroll makes one per step.
+/// read and which sits in the window `window`. `auto_set_focus_off` is the
+/// reader's. Each call to the element's app is bounded by the reader's
+/// timeout; a scroll makes one per step.
 pub(crate) fn perform(
     element: &IUIAutomationElement,
     window: HWND,
     action: &ElementAction,
+    auto_set_focus_off: bool,
 ) -> Result<(), Failed> {
-    may_act(window)?;
+    may_act(action, window_list::in_front(window), auto_set_focus_off)?;
     let properties = tree::properties(element)?;
     if !properties.enabled {
         return Err(unsupported("the element is disabled"));
