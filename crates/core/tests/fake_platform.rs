@@ -7,8 +7,8 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::{Bounds, Role, Snapshot};
 use offhand_core::platform::fake::{FakePlatform, Received};
 use offhand_core::platform::{
-    Answer, ElementAction, ElementHandle, InputEvent, InputKey, Modifier, Platform, RawElement,
-    Window, WindowHandle,
+    Answer, ElementAction, ElementHandle, InputEvent, InputKey, Modifier, PersonWatch, Platform,
+    RawElement, Window, WindowHandle,
 };
 
 fn window(handle: u64, title: &str) -> Window {
@@ -320,4 +320,28 @@ fn a_watched_key_reports_the_presses_scripted_for_each_call() {
     );
     assert_eq!(fake.watched(), [esc, f9]);
     assert!(fake.received().is_empty(), "a watch is no act");
+}
+
+#[test]
+fn the_watch_for_the_person_sees_what_is_scripted_and_forgets_it_at_an_answer() {
+    let mut fake = FakePlatform::new();
+    let look = |fake: &mut FakePlatform| fake.person_input(PersonWatch::Look).unwrap();
+    assert_eq!(look(&mut fake), None, "no watch runs yet");
+
+    let start = PersonWatch::Start { moves: true };
+    let began = fake.person_input(start).unwrap().expect("a watch");
+    assert_eq!(began.latest, None);
+    fake.person().acts_after(1, Duration::from_millis(40));
+    assert_eq!(look(&mut fake), Some(began), "one look sees nothing");
+    let seen = look(&mut fake).expect("the watch runs");
+    assert_eq!(seen.latest, Some(began.since + Duration::from_millis(40)));
+
+    // What they did while a question was open was their answer to it.
+    fake.confirm("May it?", Duration::ZERO).unwrap();
+    let after = look(&mut fake).expect("the watch runs");
+    assert!(after.latest.is_none() && after.since >= began.since);
+
+    assert_eq!(fake.person_input(PersonWatch::End).unwrap(), None);
+    assert_eq!(look(&mut fake), None);
+    assert_eq!(fake.person().asked(), [start, PersonWatch::End]);
 }
