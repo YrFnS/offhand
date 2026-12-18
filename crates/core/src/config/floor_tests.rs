@@ -188,6 +188,31 @@ fn a_stop_key_that_not_every_keyboard_has_is_refused() {
 }
 
 #[test]
+fn a_risk_word_with_no_letter_and_no_digit_is_refused() {
+    // Nothing, a space, punctuation, an emoji, and two characters that
+    // take no space, the second of them a letter by its Unicode class.
+    for (written, shown) in [
+        ("", ""),
+        (" ", " "),
+        ("?!", "?!"),
+        ("🗑", "🗑"),
+        ("\u{200b}", r"\u{200b}"),
+        ("\u{115f}", r"\u{115f}"),
+    ] {
+        assert_eq!(
+            refused(&format!("[safety]\nrisk_words = ['archive', '{written}']")),
+            format!(
+                "safety.risk_words names `{shown}`, which holds no letter and no digit and so \
+                 matches no name on a screen; write a word or a phrase, as in \
+                 risk_words = [\"archive\"]"
+            )
+        );
+    }
+    // Punctuation around a word, another script, and a digit alone load.
+    assert!(Config::from_toml("[safety]\nrisk_words = ['!archive!', 'حذف', '7']").is_ok());
+}
+
+#[test]
 fn more_presses_of_the_stop_key_than_five_are_refused() {
     for presses in [6, 255] {
         // With time enough for that many, so only their number is wrong.
@@ -234,12 +259,12 @@ fn the_defaults_load() {
 fn a_file_that_tunes_the_safety_rules_loads() {
     // Other words, one shortcut, no address that opens unasked, another
     // stop key pressed more often, and other waits.
-    let text = "[safety]\nrisk_words = [\"حذف\", \"  \"]\nrisk_keys = [\"ctrl+s\"]\n\
+    let text = "[safety]\nrisk_words = [\"حذف\", \"archive\"]\nrisk_keys = [\"ctrl+s\"]\n\
                 open_schemes = []\nconfirm_millis = 2000\nstop_key = \"f12\"\n\
                 stop_presses = 3\nstop_millis = 900\nstop_settle_millis = 250\n\
                 stop_pace_millis = 45\n";
     let safety = Config::from_toml(text).expect("a tuned config").safety;
-    assert_eq!(safety.risk_words, ["حذف", "  "]);
+    assert_eq!(safety.risk_words, ["حذف", "archive"]);
     assert_eq!(safety.risk_keys, ["ctrl+s"]);
     assert!(safety.open_schemes.is_empty());
     assert_eq!((safety.stop_key.as_str(), safety.stop_presses), ("f12", 3));
