@@ -47,6 +47,20 @@ no screen was read, so labels and password fields were not checked
   yours.
 - **drive**: takes the real mouse and keyboard.
 
+## Teach your agent
+
+`offhand skill` prints the skill file that ships in the binary: the loop, the
+modes, each command and each error code, for an agent that has never seen
+offhand. It writes no file, so redirect it to where your agent keeps its
+skills, in a folder named `offhand`. For Claude Code that is:
+
+```sh
+mkdir -p ~/.claude/skills/offhand && offhand skill > ~/.claude/skills/offhand/SKILL.md
+```
+
+Windows PowerShell 5 writes such a file as UTF-16: use PowerShell 7 or `cmd`
+there.
+
 ## Privacy
 
 offhand opens no network connection: no telemetry, no crash reports, no
