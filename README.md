@@ -11,8 +11,8 @@ through offhand. No bundled model, no account, no hosted service.
 accessibility tree, saves screenshots and acts on one window, from the command
 line or as an MCP server: in background mode behind the window you are using,
 or in drive mode with the real mouse and keyboard. Most of it has run on test
-windows only, and no whole drive line has been seen to run from the command
-line or the server yet. Linux and macOS have no platform yet, so there offhand
+windows only. In drive mode one line, a pointer move, has been seen to run
+through the server, and none from the command line yet. Linux and macOS have no platform yet, so there offhand
 shows a dry run and reads no screen; [`PLAN.md`](PLAN.md) says what ran and
 what did not.
 
