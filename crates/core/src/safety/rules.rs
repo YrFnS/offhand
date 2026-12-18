@@ -72,19 +72,23 @@ impl RiskRules {
         self.keys.contains(combo)
     }
 
-    /// True when `what` may open unasked: an address with an allowed scheme,
-    /// or a bare app name. A path, a file name, or text a shell would expand
-    /// is neither, and neither is text `open` refuses.
+    /// True when `what` may open unasked: an address with an allowed scheme
+    /// that names a host or one mailbox, as `https://example.com` and
+    /// `mailto:sam@example.com` do, or a bare app name. A path, a file name,
+    /// or text a shell would expand is neither, and neither is text `open`
+    /// refuses. Any other address is asked about, in an allowed scheme too:
+    /// what follows its colon may be anything to the scheme's app.
     ///
     /// What `what` is, `OpenTarget::of` says, which also makes what the
-    /// platform is handed: the gate has no reading of its own, so it cannot
-    /// take for an address what is opened as something else.
+    /// platform is handed, and which of the two kinds an address is,
+    /// `OpenTarget::plain_scheme` says: the gate has no reading of its own,
+    /// so it cannot take for an address what is opened as something else.
     pub fn opens_freely(&self, what: &str) -> bool {
         let Ok(target) = OpenTarget::of(what) else {
             return false;
         };
         match &target {
-            OpenTarget::Address(_) => target.scheme().is_some_and(|scheme| {
+            OpenTarget::Address(_) => target.plain_scheme().is_some_and(|scheme| {
                 let allowed = |allowed: &String| allowed.eq_ignore_ascii_case(scheme);
                 self.schemes.iter().any(allowed)
             }),
