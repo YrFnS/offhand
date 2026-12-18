@@ -648,8 +648,9 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   - An OS can give a closed window's handle to a later window. The mark
     holds the handle and cannot see that.
   - With `--json`, a batch that a line stopped prints `"ok": true` and
-    ends with 1, as `offhand doctor` does for a problem. Decide the two
-    together.
+    ends with 1, as `offhand doctor` does for a problem and
+    `offhand observe --screenshot` for a picture it did not write.
+    Decide the three together.
   - In text form a command that fails prints its message and no error
     code. A line that stopped a batch does print its code.
   - The command can never take a point in a real mode: it sends no
