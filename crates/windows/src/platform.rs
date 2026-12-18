@@ -372,4 +372,9 @@ impl Platform for WindowsPlatform {
     ) -> Result<(), Error> {
         crate::open::open(target, names, self.timeout)
     }
+
+    fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+        self.admit(hwnd(window))?;
+        Ok(window_list::shows_at(hwnd(window), x, y))
+    }
 }
