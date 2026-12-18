@@ -21,6 +21,17 @@ use crate::LinuxPlatform;
 const PATIENCE: Duration = Duration::from_secs(20);
 const DEMO: &str = "gtk3-demo";
 
+/// Set where the display is a virtual X server with openbox, as in CI:
+/// what that pair gives, the keyboard for the demo window, must then be
+/// seen, and a test fails where it would print `NOT VERIFIED`. A primary
+/// display and a scale other than 100% it does not give: those two stay
+/// `NOT VERIFIED` there.
+const REQUIRED: &str = "OFFHAND_REQUIRE_DISPLAY";
+
+fn required() -> bool {
+    std::env::var_os(REQUIRED).is_some()
+}
+
 /// A program this test started, stopped when the test ends, however it
 /// ends.
 struct Started(Child);
@@ -116,9 +127,20 @@ fn the_demo_window_is_listed_with_its_app_and_only_its_handle_is_taken() {
         "RAN: its window {} is listed with the title {:?} at {},{} {}x{}, on a display",
         handle.0, window.title, bounds.x, bounds.y, bounds.width, bounds.height
     );
-    if window.focused {
+    // A window manager gives a new window the keyboard a moment after it
+    // lists it.
+    let has_keyboard = |platform: &mut LinuxPlatform| {
+        let mut windows = platform.windows().ok()?.into_iter();
+        let shown = windows.find(|window| window.handle == handle)?;
+        shown.focused.then_some(())
+    };
+    if wait_for(|| has_keyboard(&mut platform)).is_some() {
         println!("RAN: it has the keyboard, and the listing says so");
     } else {
+        assert!(
+            !required(),
+            "the window manager did not give the demo the keyboard, and {REQUIRED} is set"
+        );
         println!("NOT VERIFIED: focus: the window manager did not give the demo the keyboard");
     }
 
