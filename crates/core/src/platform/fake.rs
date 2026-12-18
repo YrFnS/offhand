@@ -8,10 +8,12 @@ use std::time::{Duration, Instant};
 use super::action::ElementAction;
 use super::answer::Answer;
 use super::capture::{CaptureTarget, Captured};
+pub use super::fake_person::FakePerson;
 use super::input::{InputEvent, InputKey};
 use super::interface::Platform;
 use super::listing::{App, Display};
 use super::open::{OpenTarget, pick};
+use super::person::{PersonInput, PersonWatch};
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Window, WindowHandle};
 use crate::actions::Key;
@@ -36,7 +38,8 @@ pub enum Received {
 ///
 /// Nobody sits at this machine unless a test scripts them: a question
 /// with no answer scripted gets none, which is `Answer::TimedOut`, and a
-/// watched key is pressed only when a test scripts the press.
+/// watched key is pressed only when a test scripts the press. The same
+/// holds for the mouse and the keyboard as a whole: see `person`.
 #[derive(Debug, Default)]
 pub struct FakePlatform {
     scripted: Vec<(Window, RawElement)>,
@@ -49,6 +52,7 @@ pub struct FakePlatform {
     /// the desktop counts offhand's own presses.
     echo: Option<Duration>,
     echoed: Vec<Instant>,
+    person: FakePerson,
     pictures: Vec<(CaptureTarget, Captured)>,
     captured: Vec<CaptureTarget>,
     apps: Vec<App>,
@@ -141,6 +145,13 @@ impl FakePlatform {
     /// a press stamped `lag` after that post, beside what is scripted.
     pub fn echo(&mut self, lag: Duration) {
         self.echo = Some(lag);
+    }
+
+    /// The person's own mouse and keyboard, for a test to script, and what
+    /// the watch for them was asked. That watch is not one of the calls
+    /// `fail_next` and `fail_after` count: it fails by its own script.
+    pub const fn person(&mut self) -> &mut FakePerson {
+        &mut self.person
     }
 
     /// Every key a watch was started for, oldest first.
@@ -297,6 +308,7 @@ impl Platform for FakePlatform {
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
         self.injected_failure()?;
         self.asked.push((question.to_owned(), wait));
+        self.person.answered();
         Ok(self.answers.pop_front().unwrap_or(Answer::TimedOut))
     }
 
@@ -365,5 +377,9 @@ impl Platform for FakePlatform {
         };
         self.opened.push(opened);
         Ok(())
+    }
+
+    fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
+        self.person.input(watch)
     }
 }

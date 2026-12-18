@@ -7,12 +7,14 @@ mod action;
 mod answer;
 mod capture;
 pub mod fake;
+mod fake_person;
 mod input;
 mod interface;
 mod listing;
 mod open;
 #[cfg(test)]
 mod open_tests;
+mod person;
 mod tree;
 mod window;
 
@@ -23,5 +25,6 @@ pub use input::{InputEvent, InputKey, Modifier};
 pub use interface::Platform;
 pub use listing::{App, Display};
 pub use open::{OpenTarget, pick};
+pub use person::{PersonInput, PersonWatch};
 pub use tree::{ElementHandle, RawElement};
 pub use window::{Window, WindowHandle};

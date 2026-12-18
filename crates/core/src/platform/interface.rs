@@ -8,6 +8,7 @@ use super::capture::{CaptureTarget, Captured};
 use super::input::InputEvent;
 use super::listing::{App, Display};
 use super::open::OpenTarget;
+use super::person::{PersonInput, PersonWatch};
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Window, WindowHandle};
 use crate::actions::Key;
@@ -155,5 +156,35 @@ pub trait Platform {
             ErrorCode::Unsupported,
             "this platform cannot open apps, folders or addresses",
         ))
+    }
+
+    /// Watches the mouse and the keyboard for input that offhand did not
+    /// post: the person's own, or another program's, which no platform
+    /// tells from theirs. Core runs the watch while a drive batch posts
+    /// input and at no other time.
+    ///
+    /// `Start` begins a watch and `End` ends it; `Look` changes nothing.
+    /// Each returns what the watch that runs after the call has seen, and
+    /// None when none runs. A press of a key or a button and a turn of the
+    /// wheel count as input, and a move of the pointer when `Start` says
+    /// so. A release does not: its press was counted, or was made before
+    /// the watch looked. What `input` posts is never reported, and neither
+    /// is what the person does while `confirm` shows them a question, which
+    /// is their answer to it: when `confirm` returns, a running watch has
+    /// forgotten what it saw, and looks from that moment.
+    ///
+    /// The watch keeps the moment of the latest such input and nothing
+    /// else: never which key, where the pointer was or what was typed. It
+    /// holds back or changes nothing of what the person does.
+    ///
+    /// A platform that cannot tell its own input from the person's returns
+    /// None from `Start` too, and core then pauses for nobody. One that
+    /// can, and whose watch does not start or no longer runs, fails with
+    /// `io`.
+    ///
+    /// The body here is that of a platform that cannot tell.
+    fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
+        let _ = watch;
+        Ok(None)
     }
 }
