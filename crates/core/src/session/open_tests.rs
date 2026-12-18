@@ -192,10 +192,12 @@ fn their_yes_opens_nothing_by_a_shell_address() {
 
 /// What `open` on `text` opened and whom it asked, in drive mode under the
 /// table's rules, with the person's `answer` if they give one, and the code
-/// it stopped with.
+/// it stopped with. The machine has a folder at `text`, character for
+/// character, should that be a path.
 fn table_row(text: &str, answer: Option<Answer>) -> (Vec<OpenTarget>, usize, Option<ErrorCode>) {
     let mut fake = machine();
     fake.set_installed(&["Notepad", "Visual Studio Code"]);
+    fake.set_folders(&[text]);
     if let Some(answer) = answer {
         fake.answer(answer);
     }
@@ -227,7 +229,8 @@ fn nothing_the_table_refuses_or_asks_about_reaches_the_platform_unasked() {
         let whole = match kind {
             Read::Address => Some(OpenTarget::Address((*text).to_owned())),
             Read::App => Some(OpenTarget::App(text.trim().to_owned())),
-            Read::Folder | Read::Invalid | Read::Unsupported => None,
+            Read::Folder => Some(OpenTarget::Folder((*text).to_owned())),
+            Read::Invalid | Read::Unsupported => None,
         };
         // Nobody answers: what the gate asks about is not opened, and what
         // it lets through is handed on as the very text it judged.
@@ -242,11 +245,12 @@ fn nothing_the_table_refuses_or_asks_about_reaches_the_platform_unasked() {
             wrong.push(format!("{text:?}: {unasked:?}, not {expected:?}"));
         }
         // Their yes opens nothing that is refused, which nobody is asked
-        // about, and opens an address of another scheme as it was judged.
+        // about, and opens an address or a path that was asked about as the
+        // very text that was judged, the spaces around it too.
         let approved = table_row(text, Some(Answer::Yes));
         let expected = match (refusal, kind) {
             (Some(code), _) => (Vec::new(), 0, Some(code)),
-            (None, Read::Address) if *asks => (whole.into_iter().collect(), 1, None),
+            (None, Read::Address | Read::Folder) if *asks => (whole.into_iter().collect(), 1, None),
             (None, _) => continue,
         };
         if approved != expected {
