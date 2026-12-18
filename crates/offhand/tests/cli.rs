@@ -262,12 +262,12 @@ fn mcp(args: &[&str], messages: &[&str]) -> Output {
         .spawn()
         .expect("the offhand binary starts");
     let input: String = messages.iter().map(|line| format!("{line}\n")).collect();
-    child
-        .stdin
-        .take()
-        .expect("a piped stdin")
-        .write_all(input.as_bytes())
-        .expect("stdin accepts the messages");
+    let mut stdin = child.stdin.take().expect("a piped stdin");
+    // A server that refuses to start can exit before it has read anything.
+    let closed = |error: std::io::Error| error.kind() == std::io::ErrorKind::BrokenPipe;
+    let sent = stdin.write_all(input.as_bytes());
+    assert!(sent.map_or_else(closed, |()| true));
+    drop(stdin);
     child.wait_with_output().expect("the offhand binary exits")
 }
 
