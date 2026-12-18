@@ -51,6 +51,23 @@ fn an_address_is_given_to_the_shell_as_it_is() {
 }
 
 #[test]
+fn an_address_keeps_its_letter_case_and_the_slash_at_its_end() {
+    // A folder's path is rewritten for the shell, and an address is not.
+    for address in [
+        "HTTPS://Example.COM/Some/Path/",
+        "https://example.com/",
+        "MailTo:Sam@Example.com",
+        "ms-settings:Display",
+    ] {
+        assert_eq!(
+            resolve(&OpenTarget::Address(address.to_owned()), 10),
+            Ok(Launch::Address(address.to_owned())),
+            "{address}"
+        );
+    }
+}
+
+#[test]
 fn a_shell_address_is_given_to_nothing() {
     for address in [
         r"shell:AppsFolder\x",
