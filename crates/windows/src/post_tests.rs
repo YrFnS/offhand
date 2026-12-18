@@ -1,15 +1,17 @@
 //! Posted input: which messages a click, a text and a key become, and
 //! what a post that Windows refuses answers. Nothing here posts a message.
 
+use std::ffi::c_void;
+
 use offhand_core::actions::{Key, NamedKey};
 use offhand_core::error::ErrorCode;
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, ERROR_NOT_ENOUGH_QUOTA, POINT, RECT,
+    ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, ERROR_NOT_ENOUGH_QUOTA, HWND, POINT, RECT,
     WIN32_ERROR,
 };
 use windows::Win32::UI::WindowsAndMessaging::{WM_CHAR, WM_KEYDOWN, WM_KEYUP};
 
-use crate::post::{Message, only_there, place, pressed, send, typed};
+use crate::post::{Message, of_window, only_there, place, pressed, receiver, send, typed};
 
 const ENTER: usize = 0x0D;
 
@@ -110,5 +112,42 @@ fn a_full_queue_is_tried_again_and_another_refusal_says_how_much_was_queued() {
         let stopped = stopped.expect_err("Windows refused the third message");
         assert_eq!((stopped.code, tried), (code, 3), "{stopped}");
         assert!(stopped.message.contains("queued 2 of these 3"), "{stopped}");
+    }
+}
+
+/// A handle with this number. No call is made with it.
+fn window(number: usize) -> HWND {
+    HWND(number as *mut c_void)
+}
+
+#[test]
+fn text_and_keys_go_only_to_the_sessions_window_or_a_window_inside_it() {
+    let (session, inside, other) = (window(7), window(8), window(9));
+    // The window that is the element, then its top-level window.
+    assert_eq!(receiver(inside, session, session), Ok(inside));
+    assert_eq!(receiver(session, session, session), Ok(session));
+    for (own, root) in [(other, other), (inside, other), (inside, window(0))] {
+        let refused = receiver(own, root, session).expect_err("it is another window's");
+        assert_eq!(refused.code, ErrorCode::Refused, "{own:?} in {root:?}");
+        assert!(refused.message.contains("no keys were posted"), "{refused}");
+    }
+    // An element that is no window: whatever its root is said to be.
+    for root in [window(0), session] {
+        let none = receiver(window(0), root, session).expect_err("there is no window");
+        assert_eq!(none.code, ErrorCode::Unsupported);
+        assert!(none.message.contains("Nothing was posted"), "{none}");
+    }
+}
+
+#[test]
+fn an_element_of_another_window_or_of_no_snapshot_is_a_stale_ref() {
+    let (session, other) = (window(7), window(9));
+    assert_eq!(
+        of_window(Some((session, "element")), session),
+        Ok("element")
+    );
+    for live in [Some((other, "element")), None] {
+        let stale = of_window(live, session).expect_err("it is not the session's");
+        assert_eq!(stale.code, ErrorCode::StaleRef, "{live:?}");
     }
 }
