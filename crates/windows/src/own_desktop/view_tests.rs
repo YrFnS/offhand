@@ -2,13 +2,31 @@
 //! list of windows to act on. The window itself is made in the proof tests
 //! of `tests/own_watch.rs`, which are run by hand.
 
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT,
+    HTTRANSPARENT, MA_NOACTIVATE, WM_CLOSE, WM_MOUSEACTIVATE, WM_NCHITTEST, WS_EX_APPWINDOW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
-use super::view::{seen, style};
+use super::view::{seen, serve, style};
 use crate::window_list::in_switcher;
+
+/// What the watch window's procedure answers a message for no window.
+fn answer(message: u32) -> LRESULT {
+    // SAFETY: the procedure answers these three messages itself and
+    // touches no window for them, so the handle of none is enough.
+    unsafe { serve(HWND::default(), message, WPARAM(0), LPARAM(0)) }
+}
+
+#[test]
+fn a_click_that_reached_it_would_neither_activate_it_nor_stay_with_it() {
+    // Asked whether a click activates it: no, and the click goes on.
+    assert_eq!(answer(WM_MOUSEACTIVATE), LRESULT(MA_NOACTIVATE as isize));
+    // Asked what part of it is under the mouse: none, look under it.
+    assert_eq!(answer(WM_NCHITTEST), LRESULT(HTTRANSPARENT as isize));
+    // Asked to close: it has dealt with that, by doing nothing.
+    assert_eq!(answer(WM_CLOSE), LRESULT(0));
+}
 
 #[test]
 fn the_person_is_shown_the_desktop_only_by_a_served_window_that_is_there_to_be_seen() {

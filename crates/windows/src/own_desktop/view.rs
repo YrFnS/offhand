@@ -34,6 +34,8 @@
 //! it off the window each time it is asked.
 
 mod look;
+#[cfg(test)]
+mod look_tests;
 mod paint;
 mod place;
 #[cfg(test)]
