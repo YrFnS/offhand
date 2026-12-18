@@ -65,8 +65,8 @@ fn the_persons_input_pauses_a_drive_session_until_unpause() {
     let out = calls_on(Ok(&mut platform), Mode::Drive, &quick(), &script);
     let stopped = format!("ran 0 lines\nline 1 stopped the batch: {PAUSED}\ndropped 1 line");
     assert_eq!(out[1], failed(&stopped));
-    let paused = "\nsnapshot 1\npaused by the person's own mouse or keyboard; unpause lifts it \
-                  when they say so";
+    let paused = "\nsnapshot 1\npaused by the person's own mouse or keyboard, or by input \
+                  another program posted; unpause lifts it when the person says so";
     assert!(!out[2].1 && out[2].0.ends_with(paused), "{out:?}");
     assert!(!out[3].1 && out[3].0.starts_with("snapshot 2\n"), "{out:?}");
     assert_eq!(out[4], failed(PAUSED));

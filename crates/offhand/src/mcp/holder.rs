@@ -307,7 +307,8 @@ impl Holder {
         );
         let state = match self.stopped {
             None if self.paused() => {
-                "paused by the person's own mouse or keyboard; unpause lifts it when they say so"
+                "paused by the person's own mouse or keyboard, or by input another program \
+                 posted; unpause lifts it when the person says so"
             }
             None => "running",
             Some(Stopped::Caller) => "stopped by the caller; resume lifts it",
