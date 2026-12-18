@@ -4,6 +4,7 @@
 
 use offhand_core::config::{Corner, Watch};
 use offhand_core::perception::Bounds;
+use offhand_core::text::{escape, visible};
 
 /// What the watch window's caption begins with, and its title.
 pub(crate) const TITLE: &str = "offhand: the agent's desktop";
@@ -96,13 +97,22 @@ fn some(count: usize, thing: &str) -> String {
     format!("{count} {thing}{more}")
 }
 
+/// The name of a program as the caption writes it: inside quotes, with
+/// every character that could reorder the line or hide in it, and a quote
+/// of its own, as its escape. The name is the program's to choose, and the
+/// rest of the line is offhand's: written so, no name reads as offhand's
+/// own words, which are never inside quotes.
+fn named(app: &str) -> String {
+    format!("\"{}\"", visible(app).replace('"', &escape('"')))
+}
+
 /// The line at the top of the watch window: what it is, and the program in
 /// front of what it draws. When it draws nothing it says why: nothing is
 /// open, or programs run there and none has a window to draw, with their
 /// number, so that a desktop with something on it never reads as empty.
 pub(super) fn caption(scene: &Scene) -> String {
     match (&scene.app, scene.programs) {
-        (Some(app), _) => format!("{TITLE}: {app}"),
+        (Some(app), _) => format!("{TITLE}: {}", named(app)),
         (None, 0) => format!("{TITLE}: nothing is open"),
         (None, programs) => format!("{TITLE}: {}, no window to show", some(programs, "program")),
     }
