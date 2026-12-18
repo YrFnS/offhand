@@ -80,6 +80,24 @@ fn a_file_address_made_by_hand_is_given_to_nothing() {
 }
 
 #[test]
+fn an_address_made_by_hand_that_core_reads_as_none_is_given_to_nothing() {
+    // `OpenTarget::of` makes none of these an address. `resolve` reads the
+    // text with it again, looks at no path and opens nothing.
+    for address in [
+        r"https:\..\Windows",
+        r"https:C:\Windows",
+        r"ab:\Windows",
+        "https://user@host",
+        "https://exa\u{200b}mple.com",
+        r"C:\Windows",
+        "Notepad",
+    ] {
+        let refused = resolve(&OpenTarget::Address(address.to_owned()), 10).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::InvalidCommand, "{address}");
+    }
+}
+
+#[test]
 fn work_that_does_not_return_in_time_fails_and_says_it_may_still_open() {
     let slow = || {
         thread::sleep(Duration::from_millis(500));
