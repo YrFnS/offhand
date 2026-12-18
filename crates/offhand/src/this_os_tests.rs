@@ -44,3 +44,30 @@ fn the_watch_window_is_asked_for_on_the_agents_own_desktop_unless_turned_off() {
         assert_eq!(asks(&hidden, Desktop::Person, no_watch), None);
     }
 }
+
+#[test]
+fn a_watch_window_is_made_only_when_asked_for_and_one_that_failed_is_not_called_shown() {
+    use std::cell::Cell;
+
+    use offhand_core::desktop::Shown;
+    use offhand_core::error::{Error, ErrorCode};
+
+    use crate::this_os::shown;
+
+    // Counts the calls that would make the window.
+    let made = Cell::new(0);
+    let make = |result: Result<(), Error>| {
+        made.set(made.get() + 1);
+        result
+    };
+    // The person's desktop, and a run that turned it off: none is made.
+    assert_eq!(shown(None, || make(Ok(()))), None);
+    assert_eq!(shown(Some(false), || make(Ok(()))), Some(Shown::Off));
+    assert_eq!(made.get(), 0, "a watch window nobody asked for was made");
+    // Asked for: made once, and what is said is what became of it.
+    assert_eq!(shown(Some(true), || make(Ok(()))), Some(Shown::Yes));
+    assert_eq!(made.get(), 1);
+    let failed = Error::new(ErrorCode::Io, "Windows could not make the watch window: no");
+    let said = shown(Some(true), || make(Err(failed.clone())));
+    assert_eq!(said, Some(Shown::Failed(failed.message)));
+}

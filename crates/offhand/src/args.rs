@@ -37,6 +37,29 @@ pub enum Cli {
     Version,
 }
 
+impl Cli {
+    /// What an `act` or `mcp` line said of where it runs: the desktop
+    /// `--desktop` named, if it named one, and whether `--no-watch` was
+    /// given. Neither for any other command, which takes neither option.
+    pub const fn place(&self) -> (Option<Desktop>, bool) {
+        match self {
+            Self::ActOn(desktop, _) | Self::McpOn(desktop, _) => (Some(*desktop), false),
+            Self::ActNoWatch(desktop, _) | Self::McpNoWatch(desktop, _) => (*desktop, true),
+            Self::Act(_)
+            | Self::Apps(_)
+            | Self::Bench(_)
+            | Self::Displays(_)
+            | Self::Doctor(_)
+            | Self::Mcp(_)
+            | Self::Observe(_)
+            | Self::Screenshot(_)
+            | Self::Windows(_)
+            | Self::Help
+            | Self::Version => (None, false),
+        }
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ActArgs {
     /// One command line per entry.
