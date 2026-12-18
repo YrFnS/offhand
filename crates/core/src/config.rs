@@ -44,7 +44,7 @@ impl Default for Actions {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Limits {
-    /// The most commands one batch may hold.
+    /// The most commands one batch may hold. At least 1.
     pub batch_lines: usize,
     /// The most elements one snapshot prints. At least 1.
     pub snapshot_elements: usize,
@@ -301,6 +301,7 @@ impl Config {
         let (limits, safety) = (&config.limits, &config.safety);
         for (key, zero) in [
             ("actions.scroll_amount", config.actions.scroll_amount == 0),
+            ("limits.batch_lines", limits.batch_lines == 0),
             ("limits.snapshot_elements", limits.snapshot_elements == 0),
             (
                 "limits.snapshot_text_chars",

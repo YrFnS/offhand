@@ -105,6 +105,7 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
         ("limits", "type_chars"),
         ("limits", "set_chars"),
         ("limits", "scroll_steps"),
+        ("limits", "batch_lines"),
         ("limits", "session_lines"),
         ("limits", "request_millis"),
         ("safety", "confirm_millis"),
