@@ -3,11 +3,14 @@
 //! process holds one session: one window, one mode.
 
 mod holder;
+mod modern;
 mod protocol;
 mod tools;
 
 #[cfg(test)]
 mod holder_tests;
+#[cfg(test)]
+mod modern_tests;
 #[cfg(test)]
 mod protocol_tests;
 #[cfg(test)]

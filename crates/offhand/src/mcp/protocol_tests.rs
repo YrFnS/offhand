@@ -3,7 +3,7 @@ use offhand_core::modes::Mode;
 use serde_json::{Value, json};
 
 use super::protocol::MESSAGE_BYTES;
-use super::test_client::{exchange, hello, replies, request};
+use super::test_client::{exchange, hello, refused, replies, request, text};
 use crate::test_desktop::desktop;
 
 const PING: &str = r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#;
@@ -24,19 +24,6 @@ fn talk(messages: &[Value]) -> Vec<Value> {
 
 fn status(id: u32) -> Value {
     request(id, "tools/call", json!({ "name": "status" }))
-}
-
-fn text(reply: &Value) -> &str {
-    reply["result"]["content"][0]["text"].as_str().unwrap()
-}
-
-/// Checks that `reply` is an error response with `code` and returns its
-/// message.
-fn refused(reply: &Value, code: i64) -> &str {
-    assert_eq!(reply["jsonrpc"], "2.0", "{reply}");
-    assert_eq!(reply["error"]["code"], code, "{reply}");
-    assert!(reply.get("result").is_none(), "{reply}");
-    reply["error"]["message"].as_str().unwrap()
 }
 
 #[test]
@@ -119,10 +106,9 @@ fn initialize_without_a_revision_is_invalid_and_opens_nothing() {
 
 #[test]
 fn an_unknown_method_is_method_not_found() {
-    // What a client of revision 2026-07-28 asks first. Any error sends it
-    // back to `initialize`.
+    // Before `initialize` as after it.
     let out = talk(&[
-        request(1, "server/discover", json!({})),
+        request(1, "roots/list", json!({})),
         hello(),
         request(2, "resources/list", json!({})),
         request(
@@ -131,7 +117,7 @@ fn an_unknown_method_is_method_not_found() {
             json!({}),
         ),
     ]);
-    assert_eq!(refused(&out[0], -32601), "unknown method `server/discover`");
+    assert_eq!(refused(&out[0], -32601), "unknown method `roots/list`");
     assert_eq!(out[0]["id"], 1);
     assert_eq!(refused(&out[2], -32601), "unknown method `resources/list`");
     // A name is repeated short, with nothing in it that could hide.

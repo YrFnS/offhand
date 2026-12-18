@@ -27,6 +27,31 @@ pub fn hello() -> Value {
     request(0, "initialize", params)
 }
 
+/// A request of revision 2026-07-28: `params`, an object, with the `_meta`
+/// every such request carries.
+pub fn modern(id: impl Into<Value>, method: &str, mut params: Value) -> Value {
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": { "name": "test", "version": "0" },
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    request(id, method, params)
+}
+
+/// Checks that `reply` is an error response with `code` and returns its
+/// message.
+pub fn refused(reply: &Value, code: i64) -> &str {
+    assert_eq!(reply["jsonrpc"], "2.0", "{reply}");
+    assert_eq!(reply["error"]["code"], code, "{reply}");
+    assert!(reply.get("result").is_none(), "{reply}");
+    reply["error"]["message"].as_str().unwrap()
+}
+
+/// The text of the one piece of content in a tool's result.
+pub fn text(reply: &Value) -> &str {
+    reply["result"]["content"][0]["text"].as_str().unwrap()
+}
+
 /// Feeds `input` to a new server and returns every line it wrote. Each
 /// must be one JSON value, which is what keeps a reply on one line.
 pub fn exchange(
