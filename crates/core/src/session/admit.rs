@@ -6,7 +6,7 @@ use super::ask::{self, Asking};
 use super::fresh::{self, Spot};
 use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target};
 use crate::error::{Error, ErrorCode};
-use crate::perception::{Capabilities, Element, Snapshot};
+use crate::perception::{Bounds, Capabilities, Element, Role, Snapshot};
 use crate::platform::{ElementAction, ElementHandle, Platform, WindowHandle};
 use crate::safety::{self, Decision, RiskRules};
 
@@ -56,6 +56,21 @@ struct Seen {
     focused: Option<Element>,
     /// Each element the line names, in the order it names them.
     named: Vec<Spot>,
+}
+
+/// What a yes stands for: the role, the name and the password state of the
+/// element the person was shown. A named element is known by its handle; a
+/// focused one has none, so its place on screen stands in, and another
+/// field with the same role and name is another element.
+fn approved_for(seen: &Seen) -> Option<(Role, &str, bool, Option<Option<Bounds>>)> {
+    let place = seen.focused.as_ref().map(|focused| focused.bounds);
+    let element = seen.judged()?;
+    Some((
+        element.role,
+        element.name.as_str(),
+        element.state.password,
+        place,
+    ))
 }
 
 impl Seen {
@@ -151,8 +166,7 @@ pub(super) fn admit<'a>(
             };
             ask::approval(platform, asking, command, seen.judged(), &reason)?;
             let now = see(platform, window, snapshot, command)?;
-            let shown = |element: &Element| (element.role, element.name.clone());
-            if now.judged().map(shown) != seen.judged().map(shown) {
+            if approved_for(&now) != approved_for(&seen) {
                 return Err(Error::new(
                     ErrorCode::StaleRef,
                     "the element the line acts on is no longer the one the person at the \
