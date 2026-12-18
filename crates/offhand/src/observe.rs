@@ -1,15 +1,27 @@
-//! `offhand observe`: print a snapshot of one window. The MCP tool `observe`
-//! chooses its window and prints its snapshot with the same two functions,
-//! and gives its own advice when no one window can be chosen.
+//! `offhand observe`: print a snapshot of one window, and write a picture of
+//! it when asked. The MCP tool `observe` chooses its window and prints its
+//! snapshot with the same two functions, and gives its own advice when no
+//! one window can be chosen.
 
-use offhand_core::config::Limits;
+use offhand_core::config::{Config, Limits};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::{Filter, Snapshot};
-use offhand_core::platform::{Platform, Window};
+use offhand_core::platform::{CaptureTarget, Platform, Window};
+use offhand_core::text::printable;
 use serde_json::{Value, json};
 
 use crate::args::{ObserveArgs, Pick};
-use crate::window_form;
+use crate::{screenshot, window_form};
+
+/// What `offhand observe` prints.
+pub struct Observed {
+    pub text: String,
+    pub data: Value,
+    /// A picture was asked for and no file holds it. The snapshot is printed
+    /// all the same, and the command ends with 1, as `offhand screenshot`
+    /// does when it writes no picture.
+    pub no_picture: bool,
+}
 
 /// The text form and the JSON form of the window `args` choose, each with
 /// the snapshot's mark: the first line of the text, and `mark` in the JSON.
@@ -17,18 +29,47 @@ use crate::window_form;
 /// whatever the filters and the size cap print, and an element keeps its id
 /// under them, so a ref from a filtered list is good for the same mark. It
 /// is the mark of this window: the same elements in another have another.
+///
+/// With `--screenshot` the window's picture is written after the snapshot
+/// is read. The text ends with what `offhand screenshot` prints of a
+/// picture, and the JSON holds the same fields; when no picture was written
+/// the text ends with a line that starts `no picture`, and the JSON holds
+/// the error as `no_picture`.
 pub fn run(
     args: &ObserveArgs,
-    limits: &Limits,
+    config: &Config,
     platform: &mut dyn Platform,
-) -> Result<(String, Value), Error> {
+) -> Result<Observed, Error> {
     let window = choose(&args.pick, platform.windows()?, &COMMAND_LINE)?;
     let snapshot = Snapshot::from_tree(platform.snapshot(window.handle)?);
-    let (text, mut data) = print(&window, &snapshot, &args.filter, limits)?;
+    let (text, mut data) = print(&window, &snapshot, &args.filter, &config.limits)?;
     let mark = snapshot.mark(window.handle);
-    let text = format!("snapshot {mark}\n{text}");
+    let mut text = format!("snapshot {mark}\n{text}");
     data["mark"] = mark.into();
-    Ok((text, data))
+    let picture = args
+        .screenshot
+        .as_deref()
+        .map(|out| screenshot::save(CaptureTarget::Window(window.handle), out, config, platform));
+    let no_picture = matches!(picture, Some(Err(_)));
+    match picture {
+        None => {}
+        Some(Ok((lines, fields))) => {
+            text += &lines;
+            for (name, field) in fields.as_object().into_iter().flatten() {
+                data[name.as_str()] = field.clone();
+            }
+        }
+        Some(Err(error)) => {
+            let code = error.code.as_str();
+            text += &format!("no picture: {code}: {}\n", printable(&error.message));
+            data["no_picture"] = json!({ "code": code, "message": error.message });
+        }
+    }
+    Ok(Observed {
+        text,
+        data,
+        no_picture,
+    })
 }
 
 /// The text form, a line naming the window and then one line per element

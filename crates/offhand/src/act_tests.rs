@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use offhand_core::config::{Config, Limits};
+use offhand_core::config::Config;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::fake::{FakePlatform, Received};
 use offhand_core::platform::{ElementAction, ElementHandle, Platform, RawElement};
@@ -42,7 +42,8 @@ pub fn observed(platform: &mut FakePlatform, filters: &[&str]) -> (String, Strin
     let Cli::Observe(args) = parse(line.map(|arg| (*arg).to_owned())).unwrap() else {
         panic!("expected observe");
     };
-    let (text, data) = observe::run(&args, &Limits::default(), platform).unwrap();
+    let seen = observe::run(&args, &Config::default(), platform).unwrap();
+    let (text, data) = (seen.text, seen.data);
     let (first, rest) = text.split_once('\n').unwrap();
     let mark = first.strip_prefix("snapshot ").unwrap();
     assert_eq!(data["mark"], mark);

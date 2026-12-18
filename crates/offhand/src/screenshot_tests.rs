@@ -13,16 +13,16 @@ use crate::screenshot::run;
 use crate::test_desktop::{MAIL_TITLE, bare, desktop, golden, printed, window};
 
 /// A file in the temporary folder, removed when the test ends.
-struct Out(PathBuf);
+pub struct Out(pub PathBuf);
 
 impl Out {
-    fn new(test: &str) -> Self {
+    pub fn new(test: &str) -> Self {
         let name = format!("offhand-screenshot-{}-{test}.png", std::process::id());
         Self(std::env::temp_dir().join(name))
     }
 
     /// The size the PNG file says it has, or nothing when no file is there.
-    fn size(&self) -> Option<(u32, u32)> {
+    pub fn size(&self) -> Option<(u32, u32)> {
         let file = fs::read(&self.0).ok()?;
         assert_eq!(file[..8], *b"\x89PNG\r\n\x1a\n");
         let number =
@@ -57,7 +57,7 @@ fn picture(bounds: Bounds, width: u32, height: u32) -> Captured {
 
 /// The scripted desktop, where the mail window, 800 by 600 points on a
 /// display to the left, has a picture, and so has display 1.
-fn pictured() -> FakePlatform {
+pub fn pictured() -> FakePlatform {
     let mut platform = desktop();
     let mail = Bounds {
         x: -1280,
@@ -80,7 +80,7 @@ fn pictured() -> FakePlatform {
 }
 
 /// A config whose screenshots have at most `side` pixels on a side.
-fn capped(side: u32) -> Config {
+pub fn capped(side: u32) -> Config {
     let mut config = Config::default();
     config.screenshot.side_pixels = side;
     config

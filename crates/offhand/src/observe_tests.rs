@@ -1,25 +1,40 @@
-use offhand_core::config::Limits;
+use offhand_core::config::{Config, Limits};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::fake::FakePlatform;
-use serde_json::Value;
+use offhand_core::platform::{CaptureTarget, WindowHandle};
+use serde_json::{Value, json};
 
 use crate::args::{Cli, parse};
-use crate::observe::run;
+use crate::observe::{Observed, run};
+use crate::screenshot_tests::{Out, capped, pictured};
 use crate::test_desktop::{
     MAIL_TITLE, bare, desktop, golden, hostile_desktop, is_clean, printed, window,
 };
 
 /// Runs `offhand observe` with `options` against `platform`.
+fn seen_on(
+    platform: &mut FakePlatform,
+    config: &Config,
+    options: &[&str],
+) -> Result<Observed, Error> {
+    let line = ["observe"].iter().chain(options);
+    let Cli::Observe(args) = parse(line.map(|arg| (*arg).to_owned())).unwrap() else {
+        panic!("expected observe");
+    };
+    run(&args, config, platform)
+}
+
+/// What `seen_on` prints, under `limits`.
 fn observe_on(
     platform: &mut FakePlatform,
     limits: &Limits,
     options: &[&str],
 ) -> Result<(String, Value), Error> {
-    let line = ["observe"].iter().chain(options);
-    let Cli::Observe(args) = parse(line.map(|arg| (*arg).to_owned())).unwrap() else {
-        panic!("expected observe");
+    let config = Config {
+        limits: limits.clone(),
+        ..Config::default()
     };
-    run(&args, limits, platform)
+    seen_on(platform, &config, options).map(|seen| (seen.text, seen.data))
 }
 
 fn observe(options: &[&str]) -> Result<(String, Value), Error> {
@@ -188,4 +203,113 @@ fn a_platform_failure_keeps_its_code() {
     platform.fail_next(Error::new(ErrorCode::PermissionMissing, "no access"));
     let error = observe_on(&mut platform, &Limits::default(), &[]).unwrap_err();
     assert_eq!(error.code, ErrorCode::PermissionMissing);
+}
+
+#[test]
+fn screenshot_writes_the_picture_and_prints_where_its_pixels_are() {
+    let out = Out::new("observe");
+    let file = out.0.display().to_string();
+    let mut platform = pictured();
+    let options = ["--role", "button", "--screenshot", &file];
+    let seen = seen_on(&mut platform, &capped(400), &options).unwrap();
+    assert!(!seen.no_picture);
+    // The snapshot as without the option, then the lines `offhand
+    // screenshot` prints under its window.
+    let (snapshot, data) = observe(&["--role", "button"]).unwrap();
+    let alone = golden("screenshot.txt");
+    let (_, picture) = alone.split_once('\n').unwrap();
+    assert_eq!(seen.text, format!("{snapshot}{picture}"));
+    assert_eq!(seen.text, golden("observe_screenshot.txt"));
+    assert_eq!(
+        printed("observe", seen.data.clone()),
+        golden("observe_screenshot.json")
+    );
+    // The JSON is the snapshot's and the picture's fields, side by side.
+    let mut both = data;
+    for name in ["image", "captured", "scaled_down", "screen", "scale"] {
+        assert_ne!(seen.data[name], Value::Null, "{name}");
+        both[name] = seen.data[name].clone();
+    }
+    assert_eq!(seen.data, both);
+    // The longest side is the setting `screenshot.side_pixels`.
+    assert_eq!(out.size(), Some((400, 300)));
+    assert_eq!(
+        platform.captured(),
+        [CaptureTarget::Window(WindowHandle(103))]
+    );
+}
+
+#[test]
+fn without_screenshot_nothing_is_captured() {
+    let mut platform = pictured();
+    let seen = seen_on(&mut platform, &Config::default(), &[]).unwrap();
+    assert!(!seen.no_picture);
+    assert!(platform.captured().is_empty());
+    assert_eq!(printed("observe", seen.data), golden("observe.json"));
+}
+
+#[test]
+fn a_picture_that_cannot_be_taken_keeps_the_snapshot() {
+    let out = Out::new("observe-refused");
+    let file = out.0.display().to_string();
+    // The fake has no picture of this window, as of a minimised one.
+    let options = ["--window", "101", "--screenshot", &file];
+    let seen = seen_on(&mut pictured(), &Config::default(), &options).unwrap();
+    assert!(seen.no_picture);
+    let (snapshot, mut data) = observe(&["--window", "101"]).unwrap();
+    let said = "the window 101 shows no picture";
+    assert_eq!(
+        seen.text,
+        format!("{snapshot}no picture: unsupported: {said}\n")
+    );
+    data["no_picture"] = json!({ "code": "unsupported", "message": said });
+    assert_eq!(seen.data, data);
+    assert_eq!(out.size(), None);
+}
+
+#[test]
+fn a_picture_file_that_cannot_be_written_keeps_the_snapshot() {
+    let folder = Out::new("observe-absent-folder");
+    let file = folder.0.join("picture.png").display().to_string();
+    let seen = seen_on(
+        &mut pictured(),
+        &Config::default(),
+        &["--screenshot", &file],
+    )
+    .unwrap();
+    assert!(seen.no_picture);
+    assert_eq!(seen.data["no_picture"]["code"], "io");
+    assert_eq!(seen.data["snapshot"]["total"], 8);
+    let last = seen.text.lines().last().unwrap();
+    assert!(last.starts_with("no picture: io: "), "{last}");
+    assert!(last.contains("picture.png"), "{last}");
+}
+
+#[test]
+fn a_window_that_cannot_be_read_gets_no_picture() {
+    let out = Out::new("observe-no-window");
+    let file = out.0.display().to_string();
+    let mut platform = pictured();
+    let options = ["--app", "notepad", "--screenshot", &file];
+    let error = seen_on(&mut platform, &Config::default(), &options)
+        .err()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::InvalidArgs);
+    assert!(platform.captured().is_empty());
+    assert_eq!(out.size(), None);
+}
+
+#[test]
+fn screenshot_names_the_file_of_the_picture() {
+    let parsed = |options: &[&str]| {
+        let line = ["observe"].iter().chain(options);
+        parse(line.map(|arg| (*arg).to_owned()))
+    };
+    let Cli::Observe(args) = parsed(&["--screenshot", "w.png", "--json"]).unwrap() else {
+        panic!("expected observe");
+    };
+    assert_eq!(args.screenshot, Some("w.png".into()));
+    let error = parsed(&["--screenshot"]).unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidArgs);
+    assert_eq!(error.message, "--screenshot needs a value");
 }

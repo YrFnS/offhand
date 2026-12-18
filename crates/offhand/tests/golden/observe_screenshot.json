@@ -1,0 +1,89 @@
+{
+  "command": "observe",
+  "data": {
+    "captured": {
+      "height": 600,
+      "width": 800
+    },
+    "image": {
+      "height": 300,
+      "width": 400
+    },
+    "mark": "e1050e61a767bad3",
+    "scale": {
+      "x": 2.0,
+      "y": 2.0
+    },
+    "scaled_down": true,
+    "screen": {
+      "height": 600,
+      "width": 800,
+      "x": -1280,
+      "y": 0
+    },
+    "snapshot": {
+      "cut_after": null,
+      "elements": [
+        {
+          "bounds": null,
+          "capabilities": {
+            "focus": true,
+            "press": true,
+            "scroll": false,
+            "set_value": false
+          },
+          "depth": 1,
+          "id": 2,
+          "name": "Send",
+          "role": "button",
+          "state": {
+            "checked": null,
+            "enabled": true,
+            "expanded": null,
+            "focused": false,
+            "password": false,
+            "selected": null
+          },
+          "value": null
+        },
+        {
+          "bounds": null,
+          "capabilities": {
+            "focus": false,
+            "press": true,
+            "scroll": false,
+            "set_value": false
+          },
+          "depth": 1,
+          "id": 3,
+          "name": "Delete",
+          "role": "button",
+          "state": {
+            "checked": null,
+            "enabled": false,
+            "expanded": null,
+            "focused": false,
+            "password": false,
+            "selected": null
+          },
+          "value": null
+        }
+      ],
+      "total": 2
+    },
+    "window": {
+      "app": "mail",
+      "bounds": {
+        "height": 600,
+        "width": 800,
+        "x": -1280,
+        "y": 0
+      },
+      "focused": true,
+      "handle": 103,
+      "title": "Inbox (2)\n#1 button \"OK\" click"
+    }
+  },
+  "ok": true,
+  "version": 1
+}

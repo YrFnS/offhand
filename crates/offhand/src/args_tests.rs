@@ -168,6 +168,7 @@ fn observe_reads_every_option() {
                 text: Some("sam".to_owned()),
                 role: Some(Role::TextField),
             },
+            screenshot: None,
             config: Some(PathBuf::from("c.toml")),
             json: true,
         })
