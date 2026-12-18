@@ -8,11 +8,14 @@
 //! session. Before drive mode posts input, `front` reads the session's
 //! window: it must be in front, and hold each point the pointer goes to.
 //! Drive mode looks at the stop key again before each event it posts.
+//! After a batch that acted, `change` looks at the window again and tells
+//! the caller whether it changed.
 
 mod admit;
 mod ask;
 mod background;
 mod batch;
+mod change;
 mod drive;
 mod fresh;
 mod front;
@@ -21,6 +24,7 @@ mod limits;
 mod stop_key;
 
 pub use batch::{BatchResult, Session, Stop};
+pub use change::Screen;
 
 #[cfg(test)]
 mod admit_tests;
@@ -30,6 +34,8 @@ mod ask_tests;
 mod background_tests;
 #[cfg(test)]
 mod batch_tests;
+#[cfg(test)]
+mod change_tests;
 #[cfg(test)]
 mod confirm_tests;
 #[cfg(test)]

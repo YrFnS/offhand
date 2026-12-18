@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::fixtures::{
     batch, fail_after_the_stop_key, fake, handle, run, session, session_with, stop_code,
 };
-use super::{BatchResult, Stop};
+use super::{BatchResult, Screen, Stop};
 use crate::actions::{Key, NamedKey};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
@@ -127,7 +127,8 @@ fn lines_run_in_order_to_the_end() {
         BatchResult {
             done: 3,
             stopped: None,
-            dropped: 0
+            dropped: 0,
+            screen: Screen::Unchanged { looks: 3 },
         }
     );
     assert_eq!(
@@ -177,7 +178,8 @@ fn a_platform_error_stops_the_batch_with_its_own_code() {
         BatchResult {
             done: 0,
             stopped: Some(Stop { line: 1, error }),
-            dropped: 1
+            dropped: 1,
+            screen: Screen::NotLooked,
         }
     );
     assert!(fake.received().is_empty());
@@ -199,7 +201,8 @@ fn dry_run_posts_nothing_and_says_what_would_run() {
         BatchResult {
             done: 6,
             stopped: None,
-            dropped: 0
+            dropped: 0,
+            screen: Screen::NotLooked,
         }
     );
     assert!(fake.received().is_empty());

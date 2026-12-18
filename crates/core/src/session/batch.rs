@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use super::admit::{admit, named_elements};
 use super::ask::Asking;
+use super::change::{self, Screen};
 use super::stop_key::StopKey;
 use super::{background, drive, limits};
 use crate::actions::Command;
@@ -25,6 +26,9 @@ pub struct BatchResult {
     pub stopped: Option<Stop>,
     /// How many lines after the stopping one were dropped unrun.
     pub dropped: usize,
+    /// Whether the window changed after the lines that ran. Never a
+    /// failure: a batch whose lines all ran reports them as done.
+    pub screen: Screen,
 }
 
 /// The line a batch stopped at.
@@ -45,14 +49,15 @@ pub struct Stop {
 /// In those two modes the person can also stop the session for good, by
 /// pressing the stop key as `[safety]` says. The key is watched from the
 /// first `observe` or `run`, and looked at before every line, again when
-/// the line has passed its checks and is about to act, and through every
-/// `wait`. In drive mode it is also looked at before each event a line
-/// posts, so a stop cuts a line short: what the line holds down is let go,
-/// and what it has posted stays posted. A press of the stop key that a
-/// drive line posts itself is offhand's and stops nothing, and each event
-/// of that key is followed by a sleep of `safety.stop_pace_millis`. A
-/// session whose stop key cannot be watched runs no line. A dry run posts
-/// nothing and watches nothing.
+/// the line has passed its checks and is about to act, through every
+/// `wait`, and through the pauses between the looks at the window that
+/// follow a batch. In drive mode it is also looked at before each event a
+/// line posts, so a stop cuts a line short: what the line holds down is
+/// let go, and what it has posted stays posted. A press of the stop key
+/// that a drive line posts itself is offhand's and stops nothing, and each
+/// event of that key is followed by a sleep of `safety.stop_pace_millis`.
+/// A session whose stop key cannot be watched runs no line. A dry run
+/// posts nothing and watches nothing.
 pub struct Session {
     window: WindowHandle,
     mode: Mode,
@@ -145,6 +150,11 @@ impl Session {
     /// `snapshot` is not the current number, or when a line names an
     /// element and no snapshot is current; and with `refused` once the
     /// person has stopped the session.
+    ///
+    /// In background and drive mode, when a line that acts has run, it
+    /// then looks at the window again for a change, as `limits` bounds it
+    /// (see `change`), and the result says what it saw. That look replaces
+    /// no snapshot: every ref stays as valid or as stale as it was.
     pub fn run(
         &mut self,
         platform: &mut dyn Platform,
@@ -171,26 +181,44 @@ impl Session {
                 "the batch names an element and no snapshot is current; observe first",
             ));
         }
+        let mut stopped = None;
         for (index, command) in batch.iter().enumerate() {
             let ran = self
                 .may_act(platform)
                 .and_then(|()| self.line(platform, command));
             if let Err(error) = ran {
-                return Ok(BatchResult {
-                    done: index,
-                    stopped: Some(Stop {
-                        line: index + 1,
-                        error,
-                    }),
-                    dropped: batch.len() - index - 1,
+                stopped = Some(Stop {
+                    line: index + 1,
+                    error,
                 });
+                break;
             }
         }
+        let done = stopped.as_ref().map_or(batch.len(), |stop| stop.line - 1);
         Ok(BatchResult {
-            done: batch.len(),
-            stopped: None,
-            dropped: 0,
+            done,
+            dropped: batch.len() - done - usize::from(stopped.is_some()),
+            stopped,
+            screen: self.screen_after(platform, &batch[..done]),
         })
+    }
+
+    /// What the window shows once the lines in `ran` have run.
+    fn screen_after(&mut self, platform: &mut dyn Platform, ran: &[Command]) -> Screen {
+        let acted = match self.mode {
+            Mode::DryRun => false,
+            Mode::Background | Mode::Drive => ran.iter().any(change::acts),
+        };
+        match &self.snapshot {
+            Some(snapshot) if acted && !self.stop_key.stopped() => change::after_batch(
+                platform,
+                snapshot,
+                &self.limits,
+                &mut self.stop_key,
+                &mut *self.pause,
+            ),
+            Some(_) | None => Screen::NotLooked,
+        }
     }
 
     /// Whether the person at the machine has stopped this session with the

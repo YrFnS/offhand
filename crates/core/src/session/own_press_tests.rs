@@ -5,12 +5,12 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::fixtures::{batch, fake, session};
+use super::fixtures::{batch, fake, session, session_with};
 use super::stop_key::StopKey;
 use super::stop_key_tests::{is_stopped_at, quiet, watching};
 use super::{BatchResult, Session};
 use crate::actions::{Key, NamedKey};
-use crate::config::Safety;
+use crate::config::{Limits, Safety};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::{FakePlatform, Received};
@@ -218,7 +218,12 @@ fn each_own_event_of_the_stop_key_is_followed_by_the_pace_and_no_other_is() {
     let paused = Rc::new(RefCell::new(Vec::new()));
     let log = Rc::clone(&paused);
     let mut fake = fake();
-    let mut session = session(Mode::Drive)
+    // It takes no look at the window after a batch, which would sleep too.
+    let no_looks = Limits {
+        change_looks: 0,
+        ..Limits::default()
+    };
+    let mut session = session_with(Mode::Drive, no_looks)
         .with_confirmation(&safety)
         .with_pause(move |time| log.borrow_mut().push(time));
     let number = session.observe(&mut fake).unwrap().0;

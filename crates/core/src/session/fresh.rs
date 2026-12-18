@@ -59,7 +59,8 @@ pub(super) fn focused(platform: &mut dyn Platform, window: WindowHandle) -> Resu
     Ok(element(0, 0, now))
 }
 
-fn element(id: u32, depth: u32, now: RawElement) -> Element {
+/// `now` as a snapshot lists an element, under `id` at `depth`.
+pub(super) fn element(id: u32, depth: u32, now: RawElement) -> Element {
     Element {
         id,
         depth,
