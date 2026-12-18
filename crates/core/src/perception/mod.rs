@@ -3,11 +3,13 @@
 mod element;
 mod json_form;
 mod role;
+mod screenshot;
 mod snapshot;
 mod text_form;
 mod view;
 
 pub use element::{Bounds, Capabilities, Element, State};
 pub use role::Role;
+pub use screenshot::Screenshot;
 pub use snapshot::Snapshot;
 pub use view::{Filter, View};
