@@ -12,14 +12,14 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use offhand_core::error::ErrorCode;
+use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::{Bounds, Role};
 use offhand_core::platform::{Platform, RawElement, Window};
 
 use crate::LinuxPlatform;
 use crate::a11y_bus::{self, Named};
 use crate::atspi::{self, Fact, Node};
-use crate::bus::read;
+use crate::bus::{Bus, read};
 use crate::frame::{self, Shown};
 use crate::platform_tests::{
     PATIENCE, platform, required, start_with, turn, wait_for, window_manager,
@@ -181,17 +181,26 @@ fn a_window_is_read_with_its_buttons_fields_boxes_and_its_place() {
     println!("RAN: one read of its {count} elements took {fastest:?} at best of 5");
 }
 
-/// Writes `text` into the first element below the frame titled `title`
-/// that takes a text, through the accessibility bus: the test's own call.
-fn write(title: &str, process: u32, window: &Window, text: &str) {
+/// What the rule of `frame` says of a window of `process` titled `title`
+/// that draws in `inner`, with the connection it asked over.
+fn frame_of(title: &str, process: u32, inner: Bounds, outer: Bounds) -> (Bus, Result<Node, Error>) {
     let (mut bus, _) = a11y_bus::open(&Named::read(None), PATIENCE).expect("the bus");
     let window = Shown {
         title: title.to_owned(),
-        inner: window.bounds,
-        outer: window.bounds,
+        inner,
+        outer,
     };
-    let frame = frame::find(&mut bus, process, &window).expect("the demo's frame");
-    let mut level: Vec<Node> = vec![frame];
+    let found = frame::find(&mut bus, process, &window);
+    (bus, found)
+}
+
+/// Writes `text` into the first element below the frame titled `title`
+/// that takes a text, through the accessibility bus: the test's own call.
+fn write(title: &str, process: u32, window: &Window, text: &str) {
+    let inner = window.bounds;
+    let outer = xwininfo(window, true).unwrap_or(inner);
+    let (mut bus, frame) = frame_of(title, process, inner, outer);
+    let mut level: Vec<Node> = vec![frame.expect("the demo's frame")];
     while !level.is_empty() {
         for node in &level {
             let editable = "org.a11y.atspi.EditableText";
@@ -237,6 +246,20 @@ fn a_list_is_read_and_the_value_of_a_password_field_is_not() {
     let entries = start_with(DEMO, &["--run=entry_buffer"]);
     let title = "Entry Buffer";
     let (window, _) = shown(&mut platform, |window| window.title == title);
+    // A window of that process and title that is somewhere else is not
+    // taken for the demo's frame.
+    let beside = |place: Bounds| Bounds {
+        x: place.x + 7,
+        ..place
+    };
+    let inner = window.bounds;
+    let outer = xwininfo(&window, true).unwrap_or(inner);
+    let (_, refused) = frame_of(title, entries.0.id(), beside(inner), beside(outer));
+    let refused = refused.expect_err("the frame is at another place");
+    assert_eq!(refused.code, ErrorCode::Unsupported, "{refused:?}");
+    let said = &refused.message;
+    assert!(said.contains("is at another place"), "{said}");
+    println!("RAN: the frame titled {title:?} is not taken for a window 7 pixels beside it");
     // The demo's two fields show one text, and one of them hides it.
     let secret = "offhand-test-secret";
     write(title, entries.0.id(), &window, secret);

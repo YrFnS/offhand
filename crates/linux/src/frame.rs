@@ -8,16 +8,20 @@
 //!    holds a connection, so no other app is asked anything, and one that
 //!    hangs cannot stall the read of another's window.
 //! 2. Of the frames of those apps, the ones whose name is the window's
-//!    title, to the letter, are kept. One: it is the frame.
-//! 3. Several, or none (an app may name its frame otherwise than its
-//!    window, or not at all): of those, or of all, the ones whose place
-//!    on the screen is the window's are kept, either what the app draws
+//!    title, the whole of it and to the letter, are kept. One: it is the
+//!    frame when its place on the screen is the window's, or when its app
+//!    gives it no place. The window's place is either what the app draws
 //!    in or that with the window manager's frame around it
-//!    (`_NET_FRAME_EXTENTS`), since toolkits report one or the other.
-//!    One: it is the frame.
+//!    (`_NET_FRAME_EXTENTS`), since toolkits report one or the other. One
+//!    at another place is refused: a title is no proof, since any program
+//!    can give its window any title, and a frame that is somewhere else
+//!    is the frame of another window.
+//! 3. Several, or none (an app may name its frame otherwise than its
+//!    window, or not at all): of those, or of all, the ones at the
+//!    window's place are kept. One: it is the frame.
 //! 4. Anything else is refused with `unsupported`, and nothing is read:
 //!    no app of that process on the bus, or no single frame that the
-//!    title or the place picks out. A toolkit that gives no place on the
+//!    title and the place pick out. A toolkit that gives no place on the
 //!    screen, as GTK 4 gives none, is matched by its title alone: two of
 //!    its windows with one title are refused, and so is one whose frame
 //!    has another name.
@@ -60,6 +64,8 @@ pub(crate) enum Unmatched {
     NoneNamed(usize),
     /// This many have it, and their places do not tell them apart.
     Several(usize),
+    /// One has it, and is at another place than the window.
+    Elsewhere,
 }
 
 /// Which of `frames` is `window`, by steps 2 and 3 of the rule.
@@ -68,12 +74,16 @@ pub(crate) fn pick(window: &Shown, frames: &[Frame]) -> Result<usize, Unmatched>
     let named: Vec<(usize, &Frame)> = all()
         .filter(|(_, frame)| frame.name == window.title)
         .collect();
-    if let [(only, _)] = named.as_slice() {
-        return Ok(*only);
-    }
     let placed = |(_, frame): &(usize, &Frame)| {
         frame.place == Some(window.inner) || frame.place == Some(window.outer)
     };
+    if let [only] = named.as_slice() {
+        let (found, frame) = *only;
+        if frame.place.is_none() || placed(only) {
+            return Ok(found);
+        }
+        return Err(Unmatched::Elsewhere);
+    }
     let placed: Vec<(usize, &Frame)> = if named.is_empty() {
         all().filter(placed).collect()
     } else {
@@ -143,6 +153,11 @@ pub(crate) fn find(bus: &mut Bus, process: u32, window: &Shown) -> Result<Node, 
             "{named} accessible frames of the window's app (process {process}) have the \
              window's title `{title}`, and their places on the screen do not tell which of them \
              the window is"
+        ))),
+        Err(Unmatched::Elsewhere) => Err(refused(format!(
+            "the one accessible frame of the window's app (process {process}) that has the \
+             window's title `{title}` is at another place on the screen than the window, so \
+             nothing shows that it is the window"
         ))),
     }
 }
