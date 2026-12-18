@@ -2,6 +2,7 @@
 # changes without this file changing too.
 
 default_mode = "dry-run"
+default_desktop = "person"
 
 [actions]
 scroll_amount = 3

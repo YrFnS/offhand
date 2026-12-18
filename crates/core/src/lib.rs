@@ -4,6 +4,7 @@
 
 pub mod actions;
 pub mod config;
+pub mod desktop;
 pub mod error;
 pub mod modes;
 pub mod output;

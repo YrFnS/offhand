@@ -18,7 +18,7 @@ use crate::platform::{InputEvent, InputKey, Modifier, Platform, WindowHandle};
 
 pub(super) fn perform(
     platform: &mut dyn Platform,
-    window: WindowHandle,
+    window: Option<WindowHandle>,
     step: &Step<'_>,
     limits: &Limits,
     stop_key: &mut StopKey,
@@ -122,6 +122,7 @@ pub(super) fn perform(
     // so what it says is as fresh as it can be when the event goes out: a
     // person who brings another window forward while a line types gets
     // none of the rest of it.
+    let window = window.ok_or_else(super::own_desktop::no_window)?;
     let mut held = Held::new(platform);
     events.iter().try_for_each(|event| {
         stop_key.check(held.platform())?;

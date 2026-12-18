@@ -133,7 +133,11 @@ pub trait Platform {
     /// apps, the file manager or the address bar, and returns when the OS
     /// has taken the request: the window may come a moment later. It needs
     /// no window of the session and reads no screen. What opens takes the
-    /// keyboard focus, so core calls this in drive mode only.
+    /// keyboard focus, so core calls this in drive mode only, and in
+    /// background mode on the agent's own desktop, where a platform made
+    /// for that desktop starts the app there and takes nothing from the
+    /// person: one it cannot start there is `unsupported` or `refused`,
+    /// and is not started.
     ///
     /// An app is the one `pick` chooses among the names the OS lists the
     /// installed apps under, running or not, and what opens is the very
