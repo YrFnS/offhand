@@ -3,7 +3,7 @@
 
 use super::Config;
 use super::floor::CONFIRM_CHARS_LEAST;
-use crate::actions::parse_line;
+use crate::actions::{StateVerb, parse_line};
 use crate::error::ErrorCode;
 use crate::perception::{Capabilities, Element, Role, State};
 use crate::safety::{Decision, check};
@@ -133,6 +133,9 @@ fn longest_question_texts() -> (usize, usize) {
         (format!("focus #{far}"), None, None),
         (format!("wait {far}"), None, None),
     ];
+    for verb in StateVerb::ALL {
+        lines.push((format!("{} #{far}", verb.word()), Some(&risky), None));
+    }
     for (from, start) in &ends {
         let click = format!("click {from} double middle ctrl+shift+alt+meta");
         lines.push((click, *start, None));
