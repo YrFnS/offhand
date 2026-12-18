@@ -3,7 +3,7 @@
 //! stopped.
 
 use offhand_core::actions::parse_batch;
-use offhand_core::config::{Actions, Config, Limits};
+use offhand_core::config::{Actions, Config, Limits, Safety};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::perception::Filter;
@@ -45,6 +45,8 @@ pub struct Holder {
     rules: RiskRules,
     limits: Limits,
     actions: Actions,
+    /// How the person at the machine is asked about a risky line.
+    safety: Safety,
     bound: Option<Bound>,
     stopped: Option<Stopped>,
 }
@@ -58,6 +60,7 @@ impl Holder {
             rules: config.risk_rules()?,
             limits: config.limits.clone(),
             actions: config.actions.clone(),
+            safety: config.safety.clone(),
             bound: None,
             stopped: None,
         })
@@ -126,7 +129,8 @@ impl Holder {
                 self.rules.clone(),
                 self.limits.clone(),
                 self.actions.clone(),
-            ),
+            )
+            .with_confirmation(&self.safety),
             number: 0,
         });
         bound.window = listed;
