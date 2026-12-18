@@ -37,6 +37,7 @@ mod unpause_tests;
 
 use std::io;
 
+use offhand_core::desktop::Desktop;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Platform;
 
@@ -45,10 +46,11 @@ use crate::{config_file, this_os};
 
 /// Serves until standard input closes. Standard output carries protocol
 /// messages and nothing else. With `--print-config` it serves nothing and
-/// prints the harness entries instead.
-pub fn run(args: &McpArgs) -> Result<(), Error> {
+/// prints the harness entries instead. `desktop` is the one `--desktop`
+/// named, if it named one.
+pub fn run(args: &McpArgs, desktop: Option<Desktop>) -> Result<(), Error> {
     if args.print_config {
-        return print_config::run(args);
+        return print_config::run(args, desktop);
     }
     let config = config_file::load(args.config.as_deref())?;
     let mode = args.mode.unwrap_or(config.default_mode);
@@ -56,9 +58,13 @@ pub fn run(args: &McpArgs) -> Result<(), Error> {
     if args.read_only {
         holder = holder.read_only();
     }
+    // The desktop of the mode the session really has: a read-only one is
+    // a dry run, which no choice of desktop changes.
+    let desktop = Desktop::of_run(desktop, config.default_desktop, holder.mode())?;
+    let mut holder = holder.on_desktop(desktop)?;
     // With no platform the server still answers the protocol, and the
     // tools that need the screen say why they cannot have it.
-    let mut platform = this_os::platform(&config);
+    let mut platform = this_os::platform(&config, holder.desktop());
     let platform: Result<&mut dyn Platform, &Error> = match &mut platform {
         Ok(platform) => Ok(platform.as_mut()),
         Err(error) => Err(error),

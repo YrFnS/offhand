@@ -1,0 +1,2 @@
+# Background mode works on the agent's own desktop unless a run says otherwise.
+default_desktop = "own"

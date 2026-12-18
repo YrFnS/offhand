@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use offhand_core::desktop::Desktop;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::perception::{Filter, Role};
@@ -11,11 +12,15 @@ use offhand_core::platform::WindowHandle;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cli {
     Act(ActArgs),
+    /// `act` with `--desktop`: the desktop this run names.
+    ActOn(Desktop, ActArgs),
     Apps(ListArgs),
     Bench(BenchArgs),
     Displays(ListArgs),
     Doctor(DoctorArgs),
     Mcp(McpArgs),
+    /// `mcp` with `--desktop`: the desktop the server's session works on.
+    McpOn(Desktop, McpArgs),
     Observe(ObserveArgs),
     Screenshot(ScreenshotArgs),
     Windows(WindowsArgs),
@@ -135,13 +140,14 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
 }
 
 fn act(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
-    let mut parsed = ActArgs::default();
+    let (mut parsed, mut desktop) = (ActArgs::default(), None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(Cli::Help),
             "--json" => parsed.json = true,
             "--stdin" => parsed.stdin = true,
             "--mode" => parsed.mode = Some(value(&mut args, "--mode")?.parse()?),
+            "--desktop" => desktop = Some(value(&mut args, "--desktop")?.parse()?),
             "--config" => parsed.config = Some(PathBuf::from(value(&mut args, "--config")?)),
             "--window" => {
                 let handle = handle(&value(&mut args, "--window")?)?;
@@ -162,15 +168,19 @@ fn act(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
             "give command lines as arguments or pass --stdin, one or the other".to_owned(),
         ));
     }
-    Ok(Cli::Act(parsed))
+    Ok(match desktop {
+        Some(desktop) => Cli::ActOn(desktop, parsed),
+        None => Cli::Act(parsed),
+    })
 }
 
 fn mcp(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
-    let mut parsed = McpArgs::default();
+    let (mut parsed, mut desktop) = (McpArgs::default(), None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(Cli::Help),
             "--mode" => parsed.mode = Some(value(&mut args, "--mode")?.parse()?),
+            "--desktop" => desktop = Some(value(&mut args, "--desktop")?.parse()?),
             "--config" => parsed.config = Some(PathBuf::from(value(&mut args, "--config")?)),
             "--print-config" => parsed.print_config = true,
             "--read-only" => parsed.read_only = true,
@@ -188,7 +198,10 @@ fn mcp(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
             mode.as_str()
         )));
     }
-    Ok(Cli::Mcp(parsed))
+    Ok(match desktop {
+        Some(desktop) => Cli::McpOn(desktop, parsed),
+        None => Cli::Mcp(parsed),
+    })
 }
 
 fn doctor(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {

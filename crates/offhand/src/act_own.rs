@@ -1,0 +1,113 @@
+//! `offhand act` on the agent's own desktop.
+//!
+//! That desktop is made for the run and ends with it, and its apps with
+//! it. So it starts empty, and no `offhand observe` or `offhand windows`
+//! showed a window of it: there is no mark to hand back and no handle to
+//! name. The lines open the app themselves. The first lines, as far as they
+//! need no window (`open`, `wait`, `confirm`), run in a session that has
+//! none; then the window `--app` or `--title` names is chosen among those
+//! of that desktop and observed, and the rest of the lines run on it.
+//!
+//! A ref in those lines is from no snapshot the caller was shown, so it is
+//! theirs to know. A caller that must see the window first uses the MCP
+//! server, whose desktop lasts as long as the server does.
+
+use offhand_core::actions::Command;
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::Platform;
+use offhand_core::session::{BatchResult, Session, Stop};
+
+use crate::args::{ActArgs, Pick};
+use crate::observe::{Advice, choose};
+
+/// What to do when the window named is not on that desktop, or two are.
+const ADVICE: Advice = Advice {
+    none: " on the agent's own desktop; an `open` line opens its app there, and a `wait` line \
+           after it gives a slow window time",
+    several: "; name one by its title with --title",
+};
+
+/// `invalid_args` for the options that name a window something showed
+/// before the run: nothing did.
+pub fn check(args: &ActArgs) -> Result<(), Error> {
+    let option = match (&args.pick, &args.snapshot) {
+        (Pick::Keyboard | Pick::Handle(_) | Pick::App(_) | Pick::Title(_), Some(_)) => "--snapshot",
+        (Pick::Handle(_), None) => "--window",
+        (Pick::Keyboard | Pick::App(_) | Pick::Title(_), None) => return Ok(()),
+    };
+    Err(Error::new(
+        ErrorCode::InvalidArgs,
+        format!(
+            "{option} names a window that was shown before this run, and the agent's own \
+             desktop is made for the run, so nothing showed a window of it: leave {option} \
+             out, open the app with an `open` line, and name its window with --app or --title"
+        ),
+    ))
+}
+
+/// Whether a session with no window runs `command`.
+const fn needs_no_window(command: &Command) -> bool {
+    match command {
+        Command::Open { .. } | Command::Wait { .. } | Command::Confirm { .. } => true,
+        Command::Click { .. }
+        | Command::Move { .. }
+        | Command::Drag { .. }
+        | Command::Scroll { .. }
+        | Command::Type { .. }
+        | Command::Set { .. }
+        | Command::Key { .. }
+        | Command::Focus { .. }
+        | Command::State { .. } => false,
+    }
+}
+
+/// Runs `batch` in `session`, which has no window yet, on `platform`,
+/// which is the one made for that desktop. The result counts the lines of
+/// the whole batch, and says of the screen what the lines on the window
+/// saw.
+pub fn run(
+    mut session: Session,
+    platform: &mut dyn Platform,
+    pick: &Pick,
+    batch: &[Command],
+) -> Result<BatchResult, Error> {
+    let opening = batch
+        .iter()
+        .take_while(|line| needs_no_window(line))
+        .count();
+    let (opening, rest) = batch.split_at(opening);
+    // Before anything is opened: the lines that follow need a window, and
+    // none has the keyboard there, so it is named.
+    let named = match pick {
+        Pick::App(_) | Pick::Title(_) => true,
+        Pick::Keyboard | Pick::Handle(_) => false,
+    };
+    if !rest.is_empty() && !named {
+        return Err(Error::new(
+            ErrorCode::InvalidArgs,
+            "on the agent's own desktop no window has the keyboard: name the window the lines \
+             act on with --app or --title, after an `open` line that opens its app",
+        ));
+    }
+    let opened = session.run(platform, 0, opening)?;
+    if opened.stopped.is_some() || rest.is_empty() {
+        return Ok(BatchResult {
+            dropped: opened.dropped + rest.len(),
+            ..opened
+        });
+    }
+    // shortcut: the window must be there when the opening lines end; an
+    // app that shows its window later needs a `wait` line after its `open`.
+    let window = choose(pick, platform.windows()?, &ADVICE)?;
+    session.bind(window.handle)?;
+    let (number, _) = session.observe(platform)?;
+    let ran = session.run(platform, number, rest)?;
+    Ok(BatchResult {
+        done: opening.len() + ran.done,
+        stopped: ran.stopped.map(|stop| Stop {
+            line: opening.len() + stop.line,
+            error: stop.error,
+        }),
+        ..ran
+    })
+}

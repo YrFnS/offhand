@@ -9,6 +9,7 @@
 use std::path::{self, PathBuf};
 use std::{env, iter};
 
+use offhand_core::desktop::Desktop;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use serde_json::{Value, json};
@@ -56,8 +57,9 @@ const HARNESSES: [Harness; 4] = [
 ];
 
 /// Prints the entries for the executable that is running, with the mode,
-/// the config file and `--read-only` as this call named them. The config file need not exist.
-pub fn run(args: &McpArgs) -> Result<(), Error> {
+/// the desktop, the config file and `--read-only` as this call named them.
+/// The config file need not exist.
+pub fn run(args: &McpArgs, desktop: Option<Desktop>) -> Result<(), Error> {
     let exe = env::current_exe().map_err(|error| io(format!("finding offhand: {error}")))?;
     let config = match &args.config {
         Some(path) => {
@@ -67,20 +69,37 @@ pub fn run(args: &McpArgs) -> Result<(), Error> {
         }
         None => None,
     };
-    let shown = render(&unicode(exe)?, args.read_only, args.mode, config.as_deref());
+    let run = (args.mode, desktop);
+    let shown = render_on(&unicode(exe)?, args.read_only, run, config.as_deref());
     print!("{shown}");
     Ok(())
 }
 
-/// The whole output: for each harness a line naming it and its files, then
-/// its entry, with an empty line between any two parts.
+/// `render_on` for a call that named no desktop: what this module's tests
+/// render.
+#[cfg(test)]
 pub fn render(exe: &str, read_only: bool, mode: Option<Mode>, config: Option<&str>) -> String {
+    render_on(exe, read_only, (mode, None), config)
+}
+
+/// The whole output: for each harness a line naming it and its files, then
+/// its entry, with an empty line between any two parts. `run` is the mode
+/// and the desktop the call named.
+pub fn render_on(
+    exe: &str,
+    read_only: bool,
+    (mode, desktop): (Option<Mode>, Option<Desktop>),
+    config: Option<&str>,
+) -> String {
     let mut args = vec!["mcp".to_owned()];
     if read_only {
         args.push("--read-only".to_owned());
     }
     if let Some(mode) = mode {
         args.extend(["--mode".to_owned(), mode.as_str().to_owned()]);
+    }
+    if let Some(desktop) = desktop {
+        args.extend(["--desktop".to_owned(), desktop.as_str().to_owned()]);
     }
     if let Some(config) = config {
         args.extend(["--config".to_owned(), config.to_owned()]);
