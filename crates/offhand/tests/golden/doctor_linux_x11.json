@@ -1,0 +1,47 @@
+{
+  "command": "doctor",
+  "data": {
+    "checks": [
+      {
+        "fix": null,
+        "message": "there is no settings file, so the defaults are in use",
+        "name": "config",
+        "status": "ok"
+      },
+      {
+        "fix": "Use `offhand windows`, `offhand apps` and `offhand displays`, which work here. Nothing on this computer needs fixing.",
+        "message": "an X11 display answers at DISPLAY=:0, and on Linux this build of offhand only lists windows, apps and displays so far: it cannot read a window or act on one yet",
+        "name": "platform",
+        "status": "problem"
+      },
+      {
+        "fix": "Nothing to do here until the platform line says ok.",
+        "message": "not checked, because offhand only lists windows, apps and displays on this operating system so far",
+        "name": "screen reading",
+        "status": "unknown"
+      },
+      {
+        "fix": "Nothing to do here until the platform line says ok.",
+        "message": "not checked, because offhand only lists windows, apps and displays on this operating system so far",
+        "name": "acting behind the front window",
+        "status": "unknown"
+      },
+      {
+        "fix": "Nothing to do here until the platform line says ok.",
+        "message": "not checked, because offhand only lists windows, apps and displays on this operating system so far",
+        "name": "stop key",
+        "status": "unknown"
+      },
+      {
+        "fix": "Nothing to do here until the platform line says ok.",
+        "message": "not checked, because offhand only lists windows, apps and displays on this operating system so far",
+        "name": "administrator windows",
+        "status": "unknown"
+      }
+    ],
+    "problems": 1,
+    "unknown": 4
+  },
+  "ok": true,
+  "version": 1
+}

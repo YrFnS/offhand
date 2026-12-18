@@ -1,0 +1,58 @@
+use offhand_core::error::{Error, ErrorCode};
+
+use crate::x11::{Desktop, NoDisplay};
+
+fn absent(display: Option<&str>, wayland: bool) -> NoDisplay {
+    match Desktop::connect_to(display, wayland) {
+        Ok(_) => panic!("an X server answers at {display:?}"),
+        Err(absent) => absent,
+    }
+}
+
+#[test]
+fn no_display_named_is_a_wayland_session_or_none() {
+    assert_eq!(absent(None, false), NoDisplay::NoSession);
+    assert_eq!(absent(Some(""), false), NoDisplay::NoSession);
+    assert_eq!(absent(None, true), NoDisplay::WaylandOnly);
+    assert_eq!(absent(Some(""), true), NoDisplay::WaylandOnly);
+}
+
+#[test]
+fn a_display_no_server_answers_at_is_refused() {
+    // No server has a display number this high; one more is past the last
+    // TCP port; and plain words are no display.
+    for display in [":59535", ":59536", "no display"] {
+        let NoDisplay::Refused {
+            display: named,
+            error,
+        } = absent(Some(display), true)
+        else {
+            panic!("{display} is refused");
+        };
+        assert_eq!(named, display);
+        assert!(!error.is_empty(), "{display}");
+    }
+}
+
+#[test]
+fn each_absence_is_an_error_with_a_stable_code() {
+    let refused = NoDisplay::Refused {
+        display: ":7".to_owned(),
+        error: "no such file".to_owned(),
+    };
+    let error = Error::from(refused);
+    assert_eq!(error.code, ErrorCode::Io);
+    assert!(error.message.contains("DISPLAY=:7") && error.message.contains("no such file"));
+
+    let error = Error::from(NoDisplay::WaylandOnly);
+    assert_eq!(error.code, ErrorCode::Unsupported);
+    assert!(error.message.contains("Wayland") && error.message.contains("X11"));
+
+    // What an OS with no platform answers, to the letter.
+    let error = Error::from(NoDisplay::NoSession);
+    assert_eq!(error.code, ErrorCode::Unsupported);
+    assert_eq!(
+        error.message,
+        "offhand cannot read the screen on this OS yet"
+    );
+}
