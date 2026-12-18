@@ -96,6 +96,10 @@ fn a_screenshot_is_refused_where_no_platform_exists() {
         .arg(&file)
         .arg("--config")
         .arg(test_file("fixtures/empty.toml"))
+        // On Linux offhand has a platform where an X11 display is named,
+        // so the test for a computer without one names none.
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
         .output()
         .expect("the offhand binary runs");
     let shown = stdout(&output);

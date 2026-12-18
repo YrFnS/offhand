@@ -172,7 +172,11 @@ fn with_config(command: &str, config: &str) -> Output {
     let mut offhand = Command::new(env!("CARGO_BIN_EXE_offhand"));
     run(offhand
         .args([command, "--json", "--config"])
-        .arg(test_file(config)))
+        .arg(test_file(config))
+        // On Linux offhand has a platform where an X11 display is named,
+        // so the test for a computer without one names none.
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY"))
 }
 
 #[test]
@@ -244,6 +248,9 @@ fn mcp(args: &[&str], messages: &[&str]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_offhand"))
         .arg("mcp")
         .args(args)
+        // As in `with_config`: no display is named to the server.
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
