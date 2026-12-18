@@ -31,6 +31,8 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.safety.stop_millis, 600);
     assert_eq!(config.safety.stop_settle_millis, 100);
     assert_eq!(config.safety.stop_pace_millis, 30);
+    assert_eq!(config.web.page_reads, 6);
+    assert_eq!(config.web.page_pause_millis, 50);
     assert!(config.risk_rules().is_ok());
 }
 
@@ -51,6 +53,7 @@ fn the_defaults_are_the_golden_file() {
     assert_eq!(named("drive"), Some(1));
     assert_eq!(named("limits"), Some(13));
     assert_eq!(named("safety"), Some(10));
+    assert_eq!(named("web"), Some(2));
 }
 
 #[test]
@@ -107,6 +110,7 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
         ("safety", "stop_millis"),
         ("safety", "stop_settle_millis"),
         ("safety", "stop_pace_millis"),
+        ("web", "page_reads"),
     ] {
         let error = Config::from_toml(&format!("[{section}]\n{key} = 0"))
             .expect_err("a limit of nothing allows nothing");
@@ -243,4 +247,13 @@ fn a_file_sets_how_many_app_names_an_open_error_lists_and_may_set_none() {
         let error = names(text).expect_err("no such count of names");
         assert_eq!(error.code, ErrorCode::InvalidConfig, "{text}");
     }
+}
+
+#[test]
+fn a_file_sets_how_a_snapshot_waits_for_a_web_page() {
+    let web = |text: &str| Config::from_toml(text).map(|config| config.web);
+    let set = web("[web]\npage_reads = 1\npage_pause_millis = 0").expect("a valid config");
+    assert_eq!((set.page_reads, set.page_pause_millis), (1, 0));
+    let typo = web("[web]\npage_read = 2").expect_err("no such key");
+    assert_eq!(typo.code, ErrorCode::InvalidConfig);
 }

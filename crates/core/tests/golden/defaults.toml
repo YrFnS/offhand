@@ -84,3 +84,7 @@ stop_pace_millis = 30
 
 [screenshot]
 side_pixels = 1568
+
+[web]
+page_reads = 6
+page_pause_millis = 50
