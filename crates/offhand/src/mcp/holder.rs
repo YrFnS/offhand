@@ -199,18 +199,22 @@ impl Holder {
 
     /// A picture of the session's window whose base64 text holds at most
     /// `room` bytes. It is of the window the session is bound to and of
-    /// nothing else on screen, it is made in memory, and the session,
-    /// which this cannot change, keeps none.
-    pub fn picture(&self, platform: &mut dyn Platform, room: usize) -> Result<Picture, Error> {
+    /// nothing else on screen, and it is made in memory. No pixel of it is
+    /// kept: the session is told its size and the rectangle of the screen
+    /// it shows, which is what a point in `act` is a pixel of until the
+    /// next `observe`. A picture that fails tells it nothing.
+    pub fn picture(&mut self, platform: &mut dyn Platform, room: usize) -> Result<Picture, Error> {
         self.running()?;
-        let Some(bound) = &self.bound else {
+        let Some(bound) = &mut self.bound else {
             return Err(Error::new(
                 ErrorCode::StaleRef,
                 "no window is bound; observe first",
             ));
         };
         let captured = platform.capture(CaptureTarget::Window(bound.window.handle))?;
-        Picture::fitting(&captured, self.screenshot.side_pixels, room)
+        let picture = Picture::fitting(&captured, self.screenshot.side_pixels, room)?;
+        bound.session.pictured(picture.shot.shown());
+        Ok(picture)
     }
 
     /// Runs `commands`, one per line, against snapshot number `snapshot`.

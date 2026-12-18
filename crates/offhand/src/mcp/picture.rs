@@ -1,5 +1,7 @@
 //! The picture `observe` adds to its snapshot: of the session's window and
-//! nothing else, made in memory, sent once and kept nowhere.
+//! nothing else, made in memory, sent once and kept nowhere. What stays is
+//! its size and the place on screen it showed, so that a later `act` can
+//! name one of its pixels.
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Picture;

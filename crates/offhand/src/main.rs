@@ -15,6 +15,8 @@ mod window_form;
 mod windows;
 
 #[cfg(test)]
+mod act_point_tests;
+#[cfg(test)]
 mod act_screen_tests;
 #[cfg(test)]
 mod act_tests;
@@ -124,6 +126,9 @@ Options for act:
                                      drive need it: #ids are the ones that observe printed,
                                      and when the window's elements have changed since, no
                                      line runs and the answer is stale_ref: observe again
+                                     A point, as in `move 640,400`, is a pixel of the picture
+                                     the MCP server's observe returned. This command sends no
+                                     picture, so background and drive refuse a point here
                                      The command ends with 1 when a line stopped the batch
 
 Options for mcp:
