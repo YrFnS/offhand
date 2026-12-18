@@ -3,10 +3,10 @@
 Rules for every agent and contributor in this repository. [`PLAN.md`](PLAN.md)
 holds what to build and in what order.
 
-offhand is a desktop-control tool that an AI agent drives: one self-contained
-Rust binary for Windows, Linux and macOS, reached as a CLI and an MCP server.
-It ships no model and no hosted service. The brain is the user's own harness
-or API key.
+offhand is a desktop-control tool that an AI agent drives on Windows, Linux
+and macOS: its CLI and MCP server are one self-contained Rust binary, and the
+app window that `PLAN.md` puts in v2 is a second program. It ships no model
+and no hosted service. The brain is the user's own harness or API key.
 
 ## Scope
 
@@ -110,13 +110,16 @@ requirement.
 
 ## Gates
 
-Before every commit: `cargo fmt --check`, `cargo clippy --all-targets -- -D
-warnings`, `cargo test`. New logic (a parser, a gate rule, a protocol message)
-ships with its test.
+Before every commit: `cargo fmt --all --check`,
+`cargo clippy --workspace --all-targets --locked -- -D warnings` and
+`cargo test --workspace --locked`. New logic (a parser, a gate rule, a
+protocol message) ships with its test.
 
 CI runs the same three on Windows, Linux and macOS, plus `cargo deny check`
 (the dependency policy in `deny.toml`) and `scripts/check-commits.sh` (the Git
-rules below). `main` takes changes only through a pull request with CI green.
+rules below). Its Ubuntu job also runs the tests that need an X server, on a
+virtual one (Xvfb). `main` takes changes only through a pull request with CI
+green.
 
 ## Git
 
