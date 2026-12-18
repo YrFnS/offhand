@@ -63,8 +63,8 @@ Usage:
   offhand screenshot [options]      Save a picture of one window or one display as a PNG
                                     file, and print where its pixels are on screen
   offhand act [options] [LINE]...   Run command lines, one command per LINE
-  offhand mcp [options]             Serve observe, act, status, stop and resume to an
-                                    agent as MCP tools, on standard input and output
+  offhand mcp [options]             Serve observe, act, status, stop, resume and unpause
+                                    to an agent as MCP tools, on standard input and output
   offhand bench [options]           Time how long one window takes to list, read and
                                     capture, and print the size of its snapshot
   offhand doctor [options]          Check that offhand can work on this computer, and
