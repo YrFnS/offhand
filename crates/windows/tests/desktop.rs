@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use offhand_core::error::ErrorCode;
 use offhand_core::perception::Role;
 use offhand_core::platform::{
-    ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
+    ElementAction, ElementHandle, Platform, RawElement, Window, WindowHandle,
 };
 use offhand_windows::WindowsPlatform;
 
@@ -111,8 +111,6 @@ fn reads_the_window_of_character_map() {
 
     let press = platform.act(root.handle, &ElementAction::Press);
     assert_eq!(press.unwrap_err().code, ErrorCode::StaleRef);
-    let typed = platform.input(&InputEvent::Text("x".to_owned()));
-    assert_eq!(typed.unwrap_err().code, ErrorCode::Unsupported);
 
     drop(character_map);
     let gone = wait_for(|| platform.snapshot(window.handle).err())
