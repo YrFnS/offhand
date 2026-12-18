@@ -29,11 +29,12 @@ use offhand_core::platform::{ElementAction, Platform, WindowHandle};
 use offhand_windows::WindowsPlatform;
 use own_desk::{all, desktops, find, in_front, on_the_persons_desktop, runs, wait_for};
 use own_watch_desk::{
-    ALONE, Own, capturable, colours, differing, exists, own, person, pictured, same, watch_window,
+    ALONE, Own, capturable, colours, differing, exists, own, person, pictured, same, told,
+    watch_window,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    SW_HIDE, SW_SHOWMINNOACTIVE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
 #[test]
@@ -182,6 +183,49 @@ fn it_goes_with_the_platform_and_the_settings_place_it() {
     assert!(wait_for(|| (!runs(pid)).then_some(())).is_some());
     assert!(wait_for(|| (!desktops().contains(&name)).then_some(())).is_some());
     println!("RAN: {place:?}; the watch window was gone when the drop returned, {millis} ms");
+    same(before);
+}
+
+#[test]
+#[ignore = "shows the watch window on the real desktop, and hides and minimises it for a second each"]
+fn it_is_not_lost_to_a_program_that_closes_hides_or_minimises_it() {
+    let mut own = own();
+    // A second between two looks, so that a moment without it can be seen.
+    let look = Duration::from_secs(1);
+    let watch = Watch {
+        refresh_millis: 1000,
+        ..Watch::default()
+    };
+    let (window, place, _) = own.show(&watch);
+    assert!(own.platform.shown_to_person(), "shown from the start");
+
+    // Asked to close, as any program can ask it: it stays.
+    told(window, None);
+    sleep(Duration::from_millis(300));
+    assert!(exists(window), "a request to close it destroyed it");
+    assert!(own.platform.shown_to_person(), "after a request to close");
+
+    let mut said = Vec::new();
+    for (what, how) in [("hidden", SW_HIDE), ("minimised", SW_SHOWMINNOACTIVE)] {
+        told(window, Some(how));
+        // While it is gone the answer is no: asked over and over, with no
+        // wait, until the look that puts it right.
+        let (gone, mut seen_gone) = (Instant::now(), false);
+        while !seen_gone && gone.elapsed() < look / 2 {
+            seen_gone = !own.platform.shown_to_person();
+        }
+        assert!(seen_gone, "{what}, it was still said to be shown");
+        let back = wait_for(|| own.platform.shown_to_person().then(|| gone.elapsed()));
+        let back = back.unwrap_or_else(|| panic!("{what}, it never came back"));
+        assert!(back <= look * 2, "{what}, back only after {back:?}");
+        let now = watch_window().map(|seen| (seen.0, seen.1, seen.3));
+        assert_eq!(now, Some((window, place, true)), "{what}");
+        said.push(format!("{what}: back {} ms later", back.as_millis()));
+        same(own.before);
+    }
+    println!("RAN: a request to close left it; {}", said.join("; "));
+    let before = own.before;
+    drop(own);
     same(before);
 }
 

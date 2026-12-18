@@ -375,4 +375,8 @@ impl Platform for WindowsPlatform {
         let at = self.reader.at(window, x, y);
         at.map_err(|error| self.read_error(&error))
     }
+
+    fn shown_to_person(&mut self) -> bool {
+        self.person_is_shown()
+    }
 }

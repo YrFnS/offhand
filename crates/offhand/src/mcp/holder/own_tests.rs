@@ -269,6 +269,35 @@ fn status_says_whether_the_person_is_shown_the_agents_own_desktop() {
 }
 
 #[test]
+fn status_asks_the_platform_each_time_whether_the_person_is_shown_the_desktop_now() {
+    use offhand_core::desktop::Shown;
+
+    let mut platform = machine();
+    let mut holder = holder(&Config::default());
+    let rest = "window none\nsnapshot none\nrunning";
+    let said = |shown: &Shown| format!("{OWN}{BEGIN}\n{}\n{rest}", shown.said());
+    // The watch window was there when the server started.
+    holder.shown(Some(Shown::Yes));
+    platform.set_shown(true);
+    assert_eq!(holder.status_after_look(&mut platform), said(&Shown::Yes));
+    // It is lost, and `status` says so, for as long as it is.
+    platform.set_shown(false);
+    for _ in 0..2 {
+        assert_eq!(holder.status_after_look(&mut platform), said(&Shown::Lost));
+    }
+    // And it is back.
+    platform.set_shown(true);
+    assert_eq!(holder.status_after_look(&mut platform), said(&Shown::Yes));
+    // One that was turned off is not there, whatever a platform answers.
+    holder.shown(Some(Shown::Off));
+    assert_eq!(holder.status_after_look(&mut platform), said(&Shown::Off));
+    // A session that was never shown says nothing of it.
+    holder.shown(None);
+    let none = format!("{OWN}{BEGIN}\n{rest}");
+    assert_eq!(holder.status_after_look(&mut platform), none);
+}
+
+#[test]
 fn print_config_carries_no_watch_into_the_entry() {
     use crate::mcp::print_config::render_all;
 

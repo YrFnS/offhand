@@ -106,6 +106,9 @@ pub enum Shown {
     /// The platform could not make the watch window, in its own words. The
     /// session goes on unseen: this is no rule under Safety.
     Failed(String),
+    /// The watch window was there, and the platform, asked now, says the
+    /// person is not shown the desktop (see `Platform::shown_to_person`).
+    Lost,
 }
 
 impl Shown {
@@ -117,6 +120,23 @@ impl Shown {
                           by watch.show in the config or by --no-watch"
                 .to_owned(),
             Self::Failed(why) => format!("the person is not shown this desktop: {why}"),
+            Self::Lost => "the person is not shown this desktop: the watch window was there, is \
+                           lost, and has not been put back"
+                .to_owned(),
+        }
+    }
+
+    /// What is true now of a desktop this was said of, given the platform's
+    /// answer to `Platform::shown_to_person` at this moment. A watch window
+    /// that was there is lost when the answer is no, and found again when
+    /// it is yes. One that was turned off or never made stays so, whatever
+    /// the answer.
+    #[must_use]
+    pub fn now(self, shown: bool) -> Self {
+        match (self, shown) {
+            (Self::Yes | Self::Lost, true) => Self::Yes,
+            (Self::Yes | Self::Lost, false) => Self::Lost,
+            (kept @ (Self::Off | Self::Failed(_)), true | false) => kept,
         }
     }
 }

@@ -15,6 +15,13 @@ impl FakePlatform {
         self.covers = Some(covers.to_vec());
     }
 
+    /// Scripts whether the person is shown the agent's own desktop from
+    /// now on, which is what `shown_to_person` answers. It is not one of
+    /// the calls `fail_next` and `fail_after` count.
+    pub const fn set_shown(&mut self, shown: bool) {
+        self.shown = shown;
+    }
+
     /// True when one of the windows `set_covers` scripted holds the point.
     fn covered(&self, x: i32, y: i32) -> bool {
         let covers = self.covers.iter().flatten();

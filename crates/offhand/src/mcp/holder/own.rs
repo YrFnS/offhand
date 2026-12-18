@@ -78,6 +78,16 @@ impl Holder {
         self.own.shown = shown;
     }
 
+    /// Asks `platform` whether the person is shown the agent's own desktop
+    /// at this moment, so that `status` says what is true now and not what
+    /// was when the server started: a watch window that was there and is
+    /// not is lost, and one that is back is shown again.
+    pub(super) fn look_for_watch(&mut self, platform: &mut dyn Platform) {
+        if let Some(shown) = self.own.shown.take() {
+            self.own.shown = Some(shown.now(platform.shown_to_person()));
+        }
+    }
+
     /// The desktop the platform of this server is made for.
     pub const fn desktop(&self) -> Desktop {
         self.own.desktop

@@ -75,6 +75,8 @@ pub struct FakePlatform {
     /// The rectangles other windows cover, on a desktop that can say which
     /// window shows at a point. None on one that cannot.
     covers: Option<Vec<Bounds>>,
+    /// What `shown_to_person` answers: no, until `set_shown` says yes.
+    shown: bool,
 }
 
 impl FakePlatform {
@@ -374,6 +376,10 @@ impl Platform for FakePlatform {
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
         self.injected_failure()?;
         self.shows(window, x, y)
+    }
+
+    fn shown_to_person(&mut self) -> bool {
+        self.shown
     }
 
     fn element_at(
