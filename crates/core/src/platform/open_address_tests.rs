@@ -277,6 +277,27 @@ fn the_gate_lets_through_unasked_only_what_is_read_as_an_address_or_an_app() {
 }
 
 #[test]
+fn a_bad_port_is_said_to_be_the_port_and_a_bad_host_the_host() {
+    let message = |text: &str| OpenTarget::of(text).unwrap_err().message;
+    for text in [
+        "https://host:99999",
+        "https://host:80x",
+        "https://host:/x",
+        "https://host:+80",
+        "https://[::1]:",
+    ] {
+        let message = message(text);
+        assert!(message.contains("a port, a number from 0 to 65535"));
+        assert!(!message.contains("`@`"), "{message}");
+    }
+    for text in ["https://user@host", "https://user:pw@host", "https://..:80"] {
+        let message = message(text);
+        assert!(message.contains("with no `@` in it"), "{message}");
+        assert!(!message.contains("65535"), "{message}");
+    }
+}
+
+#[test]
 fn a_refusal_says_what_an_address_looks_like_and_shows_what_hides() {
     let error = OpenTarget::of("https:\\..\\Win\u{200b}dows").unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidCommand);

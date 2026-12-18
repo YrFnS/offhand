@@ -187,14 +187,7 @@ fn shape(scheme: &str, rest: &str) -> Result<Shape, &'static str> {
         Err("a `%` in an address is followed by two hex digits")
     } else if let Some(after) = rest.strip_prefix("//") {
         let end = after.find(['/', '?', '#']).unwrap_or(after.len());
-        if is_host(&after[..end]) {
-            Ok(Shape::Plain)
-        } else {
-            Err(
-                "`//` is followed by a host, as in example.com or example.com:8080, with no \
-                 `@` in it",
-            )
-        }
+        no_host(&after[..end]).map_or(Ok(Shape::Plain), Err)
     } else if names_host {
         Err("this scheme is followed by `//` and a host")
     } else if rest.starts_with('/') || drive {
@@ -220,17 +213,28 @@ fn is_mailbox(rest: &str) -> bool {
     one && !fields.contains(['#', '[', ']'])
 }
 
-/// True when `text`, which stands between `//` and the next `/`, `?` or
-/// `#`, is a host and at most a colon and a port number.
-fn is_host(text: &str) -> bool {
+/// Why `text`, which stands between `//` and the next `/`, `?` or `#`, is
+/// not a host and at most a colon and a port number, or nothing when it is.
+fn no_host(text: &str) -> Option<&'static str> {
     let (host, port) = match text.rsplit_once(':') {
         // A colon before a `]` is one of an IPv6 address's own.
         Some((host, port)) if !port.contains(']') => (host, Some(port)),
         Some(_) | None => (text, None),
     };
     let digits = |port: &str| port.bytes().all(|byte| byte.is_ascii_digit());
-    let port_fits = port.is_none_or(|port| digits(port) && port.parse::<u16>().is_ok());
-    names_a_host(host) && port_fits
+    if text.contains('@') || !names_a_host(host) {
+        Some(
+            "`//` is followed by a host, as in example.com or example.com:8080, with no `@` \
+             in it",
+        )
+    } else if port.is_some_and(|port| !(digits(port) && port.parse::<u16>().is_ok())) {
+        Some(
+            "the colon after the host is followed by a port, a number from 0 to 65535, as in \
+             example.com:8080",
+        )
+    } else {
+        None
+    }
 }
 
 /// True when `host` is written as a host is: names with one dot between
