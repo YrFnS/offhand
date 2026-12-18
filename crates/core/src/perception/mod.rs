@@ -3,6 +3,7 @@
 mod element;
 mod json_form;
 mod mark;
+mod picture;
 mod role;
 mod screenshot;
 mod snapshot;
@@ -10,6 +11,7 @@ mod text_form;
 mod view;
 
 pub use element::{Bounds, Capabilities, Element, State};
+pub use picture::{Picture, base64};
 pub use role::Role;
 pub use screenshot::Screenshot;
 pub use snapshot::Snapshot;
