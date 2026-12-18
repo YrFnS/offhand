@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use offhand_core::config::Limits;
 use offhand_core::error::ErrorCode;
-use offhand_core::platform::{OpenTarget, Platform};
+use offhand_core::platform::{OpenTarget, Platform, Posted, WindowHandle};
 use offhand_windows::WindowsPlatform;
 use windows::Win32::Foundation::{ERROR_INVALID_HANDLE, SetLastError};
 
 use super::desk;
-use super::own_desk::{in_front, same_front};
+use super::own_desk::{in_front, on_the_persons_desktop, same_front};
 
 /// A letter posted to a button is taken by its window as the access key of
 /// another control: before the rule, `type "s"` at "Select" pressed it.
@@ -37,6 +37,49 @@ fn a_character_is_refused_at_a_button_and_nothing_changes() {
         assert_eq!(desk.chosen(), chosen, "{line}");
     }
     println!("RAN: a character for a button was refused; the field and the choice stayed");
+    desk.end();
+}
+
+/// The platform's own checks, under the session's: a message goes only
+/// from a platform on a desktop of its own, only for a window which that
+/// desktop listed, and a click only where that window shows. The click is
+/// aimed far outside every display, so nothing takes it if a check fails.
+#[test]
+#[ignore = "makes a desktop of its own and starts Character Map on it"]
+fn the_platform_posts_only_to_a_window_its_own_desktop_listed() {
+    let far = Posted::Click {
+        x: -30_000,
+        y: -30_000,
+    };
+    let mut desk = desk(Limits::default());
+    let chosen = desk.chosen().to_owned();
+    let (theirs, session) = (WindowHandle(desk.front.0 as u64), desk.window.handle);
+
+    // A platform on the person's desktop posts nothing, to any window.
+    let click = far.clone();
+    let refused = on_the_persons_desktop(move || {
+        let persons = WindowsPlatform::new(Duration::from_secs(5));
+        let mut persons = persons.expect("UI Automation starts on the person's desktop");
+        [theirs, session].map(|window| persons.post(window, &click))
+    });
+    for refused in refused {
+        let refused = refused.expect_err("the person's desktop takes no message");
+        assert_eq!(refused.code, ErrorCode::Unsupported, "{refused}");
+    }
+
+    // The person's window in front is none the agent's desktop listed.
+    let refused = desk.platform.post(theirs, &far);
+    let refused = refused.expect_err("it is a window of the person's desktop");
+    assert_eq!(refused.code, ErrorCode::StaleRef, "{refused}");
+    // And where the session's window does not show, no click is posted.
+    let refused = desk.platform.post(session, &far);
+    let refused = refused.expect_err("nothing of the window is there");
+    assert_eq!(refused.code, ErrorCode::Refused, "{refused}");
+    assert!(refused.message.contains("not what shows"), "{refused}");
+
+    desk.observe();
+    assert_eq!(desk.chosen(), chosen);
+    println!("RAN: no post from the person's desktop, to their window, or off the session's");
     desk.end();
 }
 

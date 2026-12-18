@@ -102,6 +102,15 @@ fn a_text_field_that_can_be_written_takes_every_character() {
 }
 
 #[test]
+fn a_line_break_written_as_two_characters_is_posted_as_one() {
+    let mut fake = fake();
+    let lines = "focus #4\ntype \"a\\r\\nb\\rc\\n\"";
+    assert_eq!(run(&mut fake, lines), None);
+    // A carriage return alone stays one: the platform presses Enter for it.
+    assert_eq!(posted(&fake), [text(4, "a\nb\rc\n")]);
+}
+
+#[test]
 fn a_key_with_a_name_goes_to_a_target_that_is_no_text_field() {
     // "Save draft", #2, matches no risk word, so Enter and Space ask nobody.
     let names = "enter space tab escape backspace delete insert home end pageup pagedown up down \
