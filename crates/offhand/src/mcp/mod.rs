@@ -1,5 +1,5 @@
-//! `offhand mcp`: the tools `observe`, `act`, `status`, `stop` and `resume`,
-//! served to an agent's harness over standard input and output. One
+//! `offhand mcp`: the tools `observe`, `act`, `status`, `stop`, `resume` and
+//! `unpause`, served to an agent's harness over standard input and output. One
 //! process holds one session: one window, one mode.
 
 mod holder;
@@ -8,6 +8,7 @@ mod picture;
 mod print_config;
 mod protocol;
 mod tools;
+mod unpause;
 
 #[cfg(test)]
 mod act_screen_tests;
@@ -25,6 +26,8 @@ mod protocol_tests;
 mod test_client;
 #[cfg(test)]
 mod tools_tests;
+#[cfg(test)]
+mod unpause_tests;
 
 use std::io;
 

@@ -48,7 +48,7 @@ fn the_lifecycle_in_order() {
     assert_eq!(out.len(), 4, "{out:?}");
     assert_eq!(out[0], hello);
     assert_eq!(out[1]["id"], 1);
-    assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 5);
+    assert_eq!(out[1]["result"]["tools"].as_array().unwrap().len(), 6);
     assert_eq!(out[2], json!({ "jsonrpc": "2.0", "id": 2, "result": {} }));
     assert_eq!(out[3]["id"], "three");
     assert_eq!(out[3]["result"]["isError"], false);
