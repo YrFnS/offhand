@@ -7,6 +7,7 @@
 //! opens a network connection. No wait for the server is longer than the
 //! limit the caller sets, `limits.request_millis`.
 
+use std::ffi::OsStr;
 use std::fmt::Display;
 use std::path::Path;
 use std::time::Duration;
@@ -83,7 +84,7 @@ impl From<NoDisplay> for Error {
 /// the server for nothing but the connection, and waits for it no longer
 /// than `limit` at a time. `offhand doctor` reports it.
 pub fn display_server(limit: Duration) -> Result<String, NoDisplay> {
-    Desktop::connect(limit).map(|desktop| desktop.display)
+    Desktop::open(limit).map(|desktop| desktop.display)
 }
 
 /// The `io` error for a connection that broke.
@@ -124,15 +125,29 @@ pub(crate) struct Desktop {
 }
 
 impl Desktop {
-    /// Connects to the display the environment names. No wait for its
-    /// server, now or in a later request, is longer than `limit`.
-    pub(crate) fn connect(limit: Duration) -> Result<Self, NoDisplay> {
-        let named = |variable| env::var(variable).ok();
-        Self::connect_to(
-            named("DISPLAY").as_deref(),
-            named("WAYLAND_DISPLAY").is_some(),
-            limit,
-        )
+    /// Opens the display the environment names. No wait for its server,
+    /// now or in a later request, is longer than `limit`.
+    pub(crate) fn open(limit: Duration) -> Result<Self, NoDisplay> {
+        let wayland = env::var_os("WAYLAND_DISPLAY").is_some();
+        Self::connect_as(env::var_os("DISPLAY").as_deref(), wayland, limit)
+    }
+
+    /// Connects to `display`, as the environment holds `DISPLAY`: bytes
+    /// that need not be text. One that is not text names no display that
+    /// can be told, and it is set all the same, so it is refused by name.
+    pub(crate) fn connect_as(
+        display: Option<&OsStr>,
+        wayland: bool,
+        limit: Duration,
+    ) -> Result<Self, NoDisplay> {
+        match display.map(|display| display.to_str().ok_or(display)) {
+            Some(Err(bytes)) => Err(NoDisplay::Refused {
+                display: bytes.to_string_lossy().into_owned(),
+                error: "it is set, and is not text offhand can read (not valid UTF-8)".to_owned(),
+            }),
+            Some(Ok(display)) => Self::connect_to(Some(display), wayland, limit),
+            None => Self::connect_to(None, wayland, limit),
+        }
     }
 
     /// Connects to `display`, as `DISPLAY` spells one. `wayland` says
