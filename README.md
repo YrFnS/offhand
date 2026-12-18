@@ -18,9 +18,13 @@ actions under them have been seen to work on test windows, and the commands
 have not yet run from the command line or the server on a real window.
 `offhand mcp --read-only` is a server with only the two tools that change
 nothing, `observe` and `status`; it has run in tests only. On Linux
-(X11) offhand lists the windows, apps and displays and reads a window through
-the accessibility bus, and cannot act on a window or take a screenshot there
-yet; it has run only on GTK 3 test windows on a virtual display. macOS has no
+(X11) offhand lists the windows, apps and displays, reads a window through
+the accessibility bus and saves a screenshot of a display or a window, and
+cannot act on a window there yet. A window that another one covers gives a
+screenshot only where the X server keeps a picture of it, as it does under a
+compositing manager; elsewhere offhand says that it cannot, and never saves
+the window in front in its place. It has run only on GTK 3 test windows on a
+virtual display. macOS has no
 platform yet: there offhand shows a dry run and reads no window.
 [`PLAN.md`](PLAN.md) says what ran and what did not.
 
