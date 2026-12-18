@@ -31,6 +31,7 @@ use windows::core::w;
 
 use crate::WindowsPlatform;
 use crate::act::{Failed, alone};
+use crate::own_desktop::let_go;
 use crate::watch::Watch;
 
 /// Held by each test that makes a desktop. One at a time: with a platform
@@ -90,6 +91,26 @@ fn every_action_but_focus_may_run_there_once_auto_set_focus_is_off() {
         assert_eq!(code, ErrorCode::Unsupported);
         assert!(why.contains("the agent's own desktop"), "{why}");
     }
+}
+
+/// A process that was made suspended runs only in the job and only when
+/// its thread was let go: either failure is an error, on which `start` ends
+/// the process.
+#[test]
+fn an_app_runs_only_once_it_is_in_the_job_and_its_thread_was_let_go() {
+    assert_eq!(let_go(Ok(()), || 1), Ok(()));
+    // What `ResumeThread` gives when it fails.
+    let stuck = let_go(Ok(()), || u32::MAX).expect_err("the thread was not let go");
+    assert_eq!(stuck.code, ErrorCode::Io);
+    assert!(stuck.message.contains("so it was ended"), "{stuck}");
+    // In no job: the thread is not let go at all.
+    let denied = windows::core::Error::from_hresult(windows::core::HRESULT(-2_147_024_891));
+    let outside = let_go(Err(denied), || panic!("a process in no job must not run"));
+    let outside = outside.expect_err("the process is in no job");
+    assert!(
+        outside.message.contains("so it was not started"),
+        "{outside}"
+    );
 }
 
 #[test]
