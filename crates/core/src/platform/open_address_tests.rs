@@ -78,6 +78,12 @@ pub(crate) const TABLE: &[(&str, Read, bool)] = &[
     ("https://?x", Invalid, true),
     ("https://#x", Invalid, true),
     (r"https://host\path", Invalid, true),
+    ("HTTPS:host", Invalid, true),
+    ("HtTp:host", Invalid, true),
+    ("ftp:host", Invalid, true),
+    ("ws:host", Invalid, true),
+    ("wss:host", Invalid, true),
+    ("mailto:", Invalid, true),
     // A host that is someone's name and password, dots, or a drive.
     ("https://user@host", Invalid, true),
     ("https://user:pw@host", Invalid, true),
@@ -91,6 +97,7 @@ pub(crate) const TABLE: &[(&str, Read, bool)] = &[
     ("https://host:/x", Invalid, true),
     ("https://host:99999", Invalid, true),
     ("https://host:80x", Invalid, true),
+    ("https://host:+80", Invalid, true),
     // A host in brackets that is no IPv6 address.
     ("https://[..]/Windows", Invalid, true),
     ("https://[.]", Invalid, true),
@@ -148,6 +155,7 @@ pub(crate) const TABLE: &[(&str, Read, bool)] = &[
     (r"\\server\share", Folder, true),
     ("/home/sam", Folder, true),
     (r".\here", Folder, true),
+    (r" C:\Users\Sam ", Folder, true),
     // App names. One with a colon in it was asked about, and still is.
     ("Notepad", App, false),
     ("  Visual Studio Code ", App, false),
@@ -158,6 +166,8 @@ pub(crate) const TABLE: &[(&str, Read, bool)] = &[
     // Addresses in an allowed scheme, which open unasked.
     ("https://example.com", Address, false),
     ("https://example.com/a?b=c#d", Address, false),
+    ("https://example.com?x", Address, false),
+    ("https://example.com#x", Address, false),
     ("HTTPS://Example.COM/", Address, false),
     ("https://example.com:8443/x", Address, false),
     ("https://example.com./", Address, false),
@@ -221,6 +231,10 @@ pub(crate) const TABLE: &[(&str, Read, bool)] = &[
     ("ms-settings:display", Address, true),
     ("tel:+123", Address, true),
     ("Halo:Reach", Address, true),
+    // A listed scheme is the whole of a scheme, and no start of one.
+    ("abc://host/x", Address, true),
+    ("httpsx://example.com", Address, true),
+    ("mailtox:sam@example.com", Address, true),
     // A letter and a colon after the scheme are a drive where a path
     // follows them or nothing does, and part of a name anywhere else.
     ("urn:a:b", Address, true),
