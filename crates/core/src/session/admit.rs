@@ -71,17 +71,21 @@ type Judged<'a> = Option<(Role, &'a str, bool)>;
 /// What a yes stands for: each element the gate judged, as the person was
 /// asked about it. A named element is known by its handle; a focused one
 /// has none, so its place on screen stands in, and another field with the
-/// same role and name is another element. The element at a point is known
-/// by the point, and none there is not the same as one.
+/// same role and name is another element. The element at a point has no
+/// handle either, since a platform reads it by the point alone, so its
+/// place on screen stands in for it too: another with the same role and
+/// name that took the point while the question was open is another
+/// element, and none there is not the same as one.
 fn approved_for<'a>(
     seen: &'a Seen,
     command: &Command,
-) -> ([Judged<'a>; 2], Option<Option<Bounds>>) {
+) -> ([Judged<'a>; 2], Option<Option<Bounds>>, Vec<Option<Bounds>>) {
     let place = seen.focused.as_ref().map(|focused| focused.bounds);
     let facts =
         |element: &'a Element| (element.role, element.name.as_str(), element.state.password);
     let (element, end) = seen.judged(command);
-    ([element.map(facts), end.map(facts)], place)
+    let judged = [element.map(facts), end.map(facts)];
+    (judged, place, seen.points.places())
 }
 
 impl Seen {

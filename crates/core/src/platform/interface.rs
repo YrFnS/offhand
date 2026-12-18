@@ -207,9 +207,10 @@ pub trait Platform {
     /// right now, without its children: what a click there would land on,
     /// as far as the OS says. None when no element of `window` is there:
     /// nothing is, or what is there belongs to another window. It only
-    /// looks. Core judges the element by its role, its name and its state
-    /// and never acts through the handle it carries, so a platform need
-    /// not read its value, and never reads a password field's.
+    /// looks. Core judges the element by its role, its name and its state,
+    /// tells it from another that takes its place by its bounds, and never
+    /// acts through the handle it carries, so a platform need not read its
+    /// value, and never reads a password field's.
     ///
     /// The body here is that of a platform that cannot say what is at a
     /// point.
