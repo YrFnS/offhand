@@ -48,24 +48,6 @@ pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
             format!("safety.{key} {is}, and no setting switches off the rule that {rule}; {valid}"),
         ))
     };
-    if !rules.has_words() {
-        return refuse(
-            "risk_words",
-            "names no word",
-            ASKS,
-            "name at least one word or phrase, as in risk_words = [\"send\", \"delete\"], or \
-             leave the key out for the defaults",
-        );
-    }
-    if !rules.has_keys() {
-        return refuse(
-            "risk_keys",
-            "names no shortcut",
-            ASKS,
-            "name at least one shortcut, as in risk_keys = [\"alt+f4\", \"ctrl+enter\"], or \
-             leave the key out for the defaults",
-        );
-    }
     if safety.confirm_chars < CONFIRM_CHARS_LEAST {
         return refuse(
             "confirm_chars",

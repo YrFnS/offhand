@@ -7,6 +7,9 @@ use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::safety::RiskRules;
 
+mod built_in;
+#[cfg(test)]
+mod built_in_tests;
 mod drive;
 mod floor;
 #[cfg(test)]
@@ -168,9 +171,10 @@ impl Default for Web {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Safety {
-    /// Words or phrases that make a control risky to press. At least one.
+    /// Words or phrases that make a control risky to press, beside the
+    /// built-in ones, which always count.
     pub risk_words: Vec<String>,
-    /// Shortcuts that need approval. At least one.
+    /// Shortcuts that need approval, beside the built-in ones.
     pub risk_keys: Vec<String>,
     /// Address schemes `open` may use without approval: each a letter, then
     /// one or more of letters, digits, `+`, `-`, `.`. None asks about all.
@@ -225,57 +229,9 @@ impl Safety {
 
 impl Default for Safety {
     fn default() -> Self {
-        let words = [
-            "send",
-            "post",
-            "publish",
-            "submit",
-            "pay",
-            "buy",
-            "purchase",
-            "checkout",
-            "check out",
-            "place order",
-            "order now",
-            "subscribe",
-            "unsubscribe",
-            "transfer",
-            "withdraw",
-            "delete",
-            "remove",
-            "erase",
-            "discard",
-            "empty",
-            "uninstall",
-            "quit",
-            "exit",
-            "close",
-            "sign out",
-            "sign off",
-            "log out",
-            "log off",
-            "logout",
-            "shut down",
-            "restart",
-        ];
-        let keys = [
-            "alt+f4",
-            "ctrl+f4",
-            "ctrl+q",
-            "ctrl+shift+q",
-            "ctrl+w",
-            "ctrl+shift+w",
-            "meta+q",
-            "meta+shift+q",
-            "meta+w",
-            "meta+shift+w",
-            "shift+delete",
-            "ctrl+enter",
-            "meta+enter",
-        ];
         Self {
-            risk_words: words.map(str::to_owned).to_vec(),
-            risk_keys: keys.map(str::to_owned).to_vec(),
+            risk_words: Vec::new(),
+            risk_keys: Vec::new(),
             open_schemes: ["http", "https"].map(str::to_owned).to_vec(),
             confirm_millis: 30_000,
             confirm_chars: 300,
@@ -383,11 +339,14 @@ impl Config {
         Ok(config)
     }
 
+    /// The gate's risk rules: the built-in words and shortcuts, and after
+    /// them those `[safety]` adds.
     pub fn risk_rules(&self) -> Result<RiskRules, Error> {
+        let safety = &self.safety;
         RiskRules::new(
-            &self.safety.risk_words,
-            &self.safety.risk_keys,
-            &self.safety.open_schemes,
+            &built_in::with(&built_in::RISK_WORDS, &safety.risk_words),
+            &built_in::with(&built_in::RISK_KEYS, &safety.risk_keys),
+            &safety.open_schemes,
         )
     }
 }
