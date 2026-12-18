@@ -69,6 +69,13 @@ static OWN: AtomicU64 = AtomicU64::new(0);
 static MOVES: AtomicBool = AtomicBool::new(true);
 static EPOCH: OnceLock<Instant> = OnceLock::new();
 
+/// The whole microseconds from `EPOCH` to now: the one clock of every
+/// moment kept here, so two of them compare with no rounding between them.
+fn micros() -> u64 {
+    let micros = EPOCH.get_or_init(Instant::now).elapsed().as_micros();
+    u64::try_from(micros).unwrap_or(u64::MAX - 1)
+}
+
 /// The kind of an input event, which is all the hooks read of what the
 /// person did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,16 +126,12 @@ pub(crate) const fn mouse_kind(message: u32) -> Kind {
 
 /// Keeps what a hook saw: a count for offhand's own event, the moment for
 /// one that is not.
-fn note(verdict: Verdict) {
+pub(crate) fn note(verdict: Verdict) {
     match verdict {
         Verdict::Own => {
             OWN.fetch_add(1, Ordering::Relaxed);
         }
-        Verdict::Person => {
-            let micros = EPOCH.get_or_init(Instant::now).elapsed().as_micros();
-            let micros = u64::try_from(micros).unwrap_or(u64::MAX - 1);
-            LATEST.store(micros.saturating_add(1), Ordering::Relaxed);
-        }
+        Verdict::Person => LATEST.store(micros().saturating_add(1), Ordering::Relaxed),
         Verdict::Ignored => {}
     }
 }
@@ -202,8 +205,8 @@ fn hooks() -> windows::core::Result<(Hook, Hook)> {
 pub(crate) struct InputWatch {
     /// The thread that holds the hooks, kept for its drop.
     _thread: Thread,
-    /// Since when it has looked.
-    since: Instant,
+    /// Since when it has looked, in `micros`.
+    since: u64,
 }
 
 impl InputWatch {
@@ -211,6 +214,14 @@ impl InputWatch {
     /// `io` when Windows will not set them, and while a watch runs in this
     /// process or the thread of an earlier one has not ended.
     pub(crate) fn start(moves: bool) -> Result<Self, Error> {
+        Self::begin(moves, hooks)
+    }
+
+    /// `start`, with `set` to set the hooks: a test has no desktop to hook.
+    pub(crate) fn begin<H: 'static>(
+        moves: bool,
+        set: fn() -> windows::core::Result<H>,
+    ) -> Result<Self, Error> {
         let failed = |why: &str| {
             Error::new(
                 ErrorCode::Io,
@@ -225,11 +236,12 @@ impl InputWatch {
         MOVES.store(moves, Ordering::Relaxed);
         LATEST.store(0, Ordering::Relaxed);
         OWN.store(0, Ordering::Relaxed);
+        // Before the hooks are set, so that no hook is the one to set it.
         EPOCH.get_or_init(Instant::now);
-        let thread = Thread::start(claim, hooks).map_err(|why| failed(&why))?;
+        let thread = Thread::start(claim, set).map_err(|why| failed(&why))?;
         Ok(Self {
             _thread: thread,
-            since: Instant::now(),
+            since: micros(),
         })
     }
 
@@ -237,22 +249,23 @@ impl InputWatch {
     /// since then that was not offhand's.
     pub(crate) fn seen(&self) -> PersonInput {
         let epoch = *EPOCH.get_or_init(Instant::now);
-        let latest = match LATEST.load(Ordering::Relaxed) {
-            0 => None,
-            micros => Some(epoch + Duration::from_micros(micros - 1)),
-        };
+        let at = |micros| epoch + Duration::from_micros(micros);
+        // `LATEST` holds the moment plus one. `forget` leaves it be, so it
+        // can be from before `since`.
+        let latest = LATEST.load(Ordering::Relaxed).checked_sub(1);
         PersonInput {
-            since: self.since,
-            // An event from before a `forget` that was stored after it.
-            latest: latest.filter(|at| *at >= self.since),
+            since: at(self.since),
+            latest: latest.filter(|latest| *latest >= self.since).map(at),
         }
     }
 
-    /// Forgets what was seen, and looks from now: what the person did
-    /// until now was their answer to a question.
+    /// Looks from now: what the person did until now was their answer to a
+    /// question. It is one step and writes nothing the hooks write, so no
+    /// event falls between two steps and is lost; and `since` is on the
+    /// hooks' clock, so an event stamped at or after it always counts, one
+    /// in the very microsecond of this call included.
     pub(crate) fn forget(&mut self) {
-        LATEST.store(0, Ordering::Relaxed);
-        self.since = Instant::now();
+        self.since = micros();
     }
 
     /// Posts input through `post` and checks that the hooks saw an event of

@@ -1,5 +1,8 @@
-//! What the watch for the person's input makes of one event. The hooks
-//! themselves need a desktop: `tests/person.rs`.
+//! What the watch for the person's input makes of one event, and what it
+//! forgets. The hooks themselves need a desktop: `tests/person.rs`.
+
+use std::thread::sleep;
+use std::time::Duration;
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT_KEYBOARD, INPUT_MOUSE};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -8,7 +11,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::input::{keyboard, mouse};
-use crate::person::{Kind, MARK, Verdict, judge, mouse_kind};
+use crate::person::{InputWatch, Kind, MARK, Verdict, judge, mouse_kind, note};
+use crate::person_thread_tests::alone;
 
 const KINDS: [Kind; 3] = [Kind::Act, Kind::Release, Kind::Move];
 
@@ -70,4 +74,28 @@ fn every_event_offhand_posts_carries_the_mark() {
     assert_eq!(key.r#type, INPUT_KEYBOARD);
     // SAFETY: `keyboard` filled the keyboard field of the union.
     assert_eq!(unsafe { key.Anonymous.ki }.dwExtraInfo, MARK);
+}
+
+#[test]
+fn forgetting_forgives_what_came_before_and_loses_nothing_after() {
+    let _alone = alone();
+    // A watch with no hooks: the test notes what a hook would.
+    let mut watch = InputWatch::begin(true, || Ok(())).expect("a watch with no hooks starts");
+    assert_eq!(watch.seen().latest, None);
+    note(Verdict::Person);
+    assert!(watch.seen().latest.is_some());
+    // Their answer to a question, well before the question is over.
+    sleep(Duration::from_millis(2));
+    watch.forget();
+    assert_eq!(watch.seen().latest, None, "the answer is forgiven");
+
+    // An event right after a `forget` is stamped in its very microsecond
+    // more often than not, and counts every time.
+    for round in 0..10_000 {
+        watch.forget();
+        note(Verdict::Person);
+        let seen = watch.seen();
+        let counts = seen.latest.is_some_and(|at| at >= seen.since);
+        assert!(counts, "round {round}: an event after the forget was lost");
+    }
 }
