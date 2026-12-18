@@ -47,10 +47,12 @@ use crate::{config_file, this_os};
 /// Serves until standard input closes. Standard output carries protocol
 /// messages and nothing else. With `--print-config` it serves nothing and
 /// prints the harness entries instead. `desktop` is the one `--desktop`
-/// named, if it named one.
-pub fn run(args: &McpArgs, desktop: Option<Desktop>) -> Result<(), Error> {
+/// named, if it named one, and `no_watch` is `--no-watch`: a session on the
+/// agent's own desktop is shown to the person for as long as the server
+/// lasts, unless that or the config says not to.
+pub fn run(args: &McpArgs, desktop: Option<Desktop>, no_watch: bool) -> Result<(), Error> {
     if args.print_config {
-        return print_config::run(args, desktop);
+        return print_config::run(args, desktop, no_watch);
     }
     let config = config_file::load(args.config.as_deref())?;
     let mode = args.mode.unwrap_or(config.default_mode);
@@ -63,7 +65,11 @@ pub fn run(args: &McpArgs, desktop: Option<Desktop>) -> Result<(), Error> {
     let mut holder = holder.on_desktop(desktop, config.default_desktop)?;
     // With no platform the server still answers the protocol, and the
     // tools that need the screen say why they cannot have it.
-    let mut platform = this_os::platform(&config, holder.desktop());
+    let made = this_os::watched(&config, holder.desktop(), no_watch);
+    let mut platform = made.map(|(platform, shown)| {
+        holder.shown(shown);
+        platform
+    });
     let platform: Result<&mut dyn Platform, &Error> = match &mut platform {
         Ok(platform) => Ok(platform.as_mut()),
         Err(error) => Err(error),

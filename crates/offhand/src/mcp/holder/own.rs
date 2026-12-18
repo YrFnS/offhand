@@ -8,10 +8,11 @@
 //! answers that no snapshot is current.
 
 use offhand_core::actions::Command;
-use offhand_core::desktop::Desktop;
+use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{Platform, Window};
 use offhand_core::session::{BatchResult, Session};
+use offhand_core::text::printable;
 
 use super::{Bound, Holder, Stopped};
 
@@ -24,6 +25,9 @@ pub(super) struct Own {
     /// What `status` says of a session that is not on the desktop asked
     /// for (see `Desktop::set_aside`).
     aside: Option<&'static str>,
+    /// Whether the person is shown the agent's own desktop, once the
+    /// server has made its platform there.
+    shown: Option<Shown>,
 }
 
 impl Own {
@@ -41,11 +45,13 @@ impl Own {
     }
 
     /// The line `status` puts after the mode line for a session that is
-    /// not on the desktop asked for, and nothing for any other.
+    /// not on the desktop asked for, or for one on the agent's own that
+    /// says whether the person is shown it, and nothing for any other.
     pub(super) fn aside(&self) -> String {
-        self.aside
-            .map(|said| format!("{said}\n"))
-            .unwrap_or_default()
+        let aside = self.aside.map(str::to_owned);
+        let shown = self.shown.as_ref().map(|shown| printable(&shown.said()));
+        let lines = aside.into_iter().chain(shown);
+        lines.map(|said| format!("{said}\n")).collect()
     }
 }
 
@@ -64,6 +70,12 @@ impl Holder {
         self.own.desktop = Desktop::of_run(chosen, default, self.mode)?;
         self.own.aside = Desktop::set_aside(chosen, default, self.mode);
         Ok(self)
+    }
+
+    /// Records whether the person is shown the agent's own desktop, as
+    /// the platform made for it answered, for `status` to say.
+    pub fn shown(&mut self, shown: Option<Shown>) {
+        self.own.shown = shown;
     }
 
     /// The desktop the platform of this server is made for.

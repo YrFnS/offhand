@@ -320,3 +320,35 @@ fn apps_and_displays_read_their_two_options() {
         }
     }
 }
+
+#[test]
+fn act_and_mcp_take_no_watch_with_or_without_a_desktop_and_no_other_command_does() {
+    use offhand_core::desktop::Desktop;
+
+    let lines = || ActArgs {
+        lines: vec!["wait 1".to_owned()],
+        ..ActArgs::default()
+    };
+    let own = cli(&["act", "--no-watch", "--desktop", "own", "wait 1"]);
+    assert_eq!(own, Ok(Cli::ActNoWatch(Some(Desktop::Own), lines())));
+    // With no desktop named, the setting may still choose the agent's own.
+    let none = cli(&["act", "wait 1", "--no-watch"]);
+    assert_eq!(none, Ok(Cli::ActNoWatch(None, lines())));
+    let server = cli(&["mcp", "--desktop", "own", "--no-watch"]);
+    let expected = Cli::McpNoWatch(Some(Desktop::Own), McpArgs::default());
+    assert_eq!(server, Ok(expected));
+    let server = cli(&["mcp", "--no-watch"]);
+    assert_eq!(server, Ok(Cli::McpNoWatch(None, McpArgs::default())));
+    // It takes no value, and a line after `--` is a line.
+    let line = cli(&["act", "--", "--no-watch"]).unwrap();
+    assert!(matches!(line, Cli::Act(args) if args.lines == ["--no-watch"]));
+    for command in ["observe", "windows", "screenshot", "apps", "doctor"] {
+        let error = cli(&[command, "--no-watch"]).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidArgs, "{command}");
+    }
+    // The help names it for both, and says what the watch window is.
+    let help = crate::HELP.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(help.matches("--no-watch Do not show").count(), 2, "{help}");
+    assert!(help.contains("is never the active one, lets every click through"));
+    assert!(help.contains("--mode, --desktop, --no-watch, --config or --read-only"));
+}

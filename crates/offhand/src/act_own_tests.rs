@@ -261,3 +261,22 @@ fn a_run_that_is_not_on_the_desktop_asked_for_says_so() {
     assert_eq!(planned.to_text(), said);
     assert_eq!(planned.to_json()["desktop"], "person");
 }
+
+#[test]
+fn a_run_whose_watch_window_could_not_be_made_says_so_and_no_other_result_changes() {
+    use offhand_core::desktop::Shown;
+    use serde_json::json;
+
+    use crate::act_own::unseen;
+
+    let result = || ("ran 1 line\n".to_owned(), json!({ "done": 1 }));
+    let failed = Shown::Failed("Windows could not make the watch window: no".to_owned());
+    let (text, data) = unseen(Some(&failed), result());
+    let said = "the person is not shown this desktop: Windows could not make the watch window: no";
+    assert_eq!(text, format!("ran 1 line\n{said}\n"));
+    assert_eq!(data, json!({ "done": 1, "watch": said }));
+    // Shown, turned off, and a run on the person's desktop: as it was.
+    for shown in [Some(Shown::Yes), Some(Shown::Off), None] {
+        assert_eq!(unseen(shown.as_ref(), result()), result(), "{shown:?}");
+    }
+}

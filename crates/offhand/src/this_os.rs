@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use offhand_core::actions::Key;
 use offhand_core::config::Config;
-use offhand_core::desktop::Desktop;
+use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::Error;
 use offhand_core::platform::Platform;
 
@@ -34,12 +34,7 @@ pub(crate) fn maker(desktop: Desktop) -> Maker {
 pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, Error> {
     #[cfg(windows)]
     {
-        let millis = |millis: u32| Duration::from_millis(u64::from(millis));
-        let request = millis(config.limits.request_millis);
-        let mut platform = maker(desktop)(request)?;
-        platform.set_typing_pause(millis(config.drive.type_pause_millis));
-        platform.set_page_reads(config.web.page_reads, millis(config.web.page_pause_millis));
-        Ok(Box::new(platform))
+        Ok(Box::new(made(config, desktop)?))
     }
     #[cfg(target_os = "linux")]
     {
@@ -63,6 +58,60 @@ pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, 
             offhand_core::error::ErrorCode::Unsupported,
             "offhand cannot read the screen on this OS yet",
         ))
+    }
+}
+
+/// The Windows platform of `platform`, before it is boxed.
+#[cfg(windows)]
+fn made(config: &Config, desktop: Desktop) -> Result<offhand_windows::WindowsPlatform, Error> {
+    let millis = |millis: u32| Duration::from_millis(u64::from(millis));
+    let request = millis(config.limits.request_millis);
+    let mut platform = maker(desktop)(request)?;
+    platform.set_typing_pause(millis(config.drive.type_pause_millis));
+    platform.set_page_reads(config.web.page_reads, millis(config.web.page_pause_millis));
+    Ok(platform)
+}
+
+/// Whether a run on `desktop` asks for the watch window, which shows the
+/// agent's own desktop to the person: none on the person's, which they see
+/// already, and none when the `watch.show` setting or the run's own
+/// `--no-watch` turns it off.
+#[cfg(windows)]
+pub(crate) fn asks(config: &Config, desktop: Desktop, no_watch: bool) -> Option<bool> {
+    match desktop {
+        Desktop::Person => None,
+        Desktop::Own => Some(config.watch.show && !no_watch),
+    }
+}
+
+/// `platform`, and on the agent's own desktop whether the person is shown
+/// that desktop (see `asks`): the watch window is there until the platform
+/// is dropped. A watch window that cannot be made stops no run; what it
+/// returns says why there is none. None on the person's desktop.
+pub fn watched(
+    config: &Config,
+    desktop: Desktop,
+    no_watch: bool,
+) -> Result<(Box<dyn Platform>, Option<Shown>), Error> {
+    #[cfg(windows)]
+    {
+        let mut platform = made(config, desktop)?;
+        let shown = asks(config, desktop, no_watch).map(|asked| {
+            if !asked {
+                return Shown::Off;
+            }
+            match platform.show_own_desktop(&config.watch) {
+                Ok(()) => Shown::Yes,
+                Err(error) => Shown::Failed(error.message),
+            }
+        });
+        Ok((Box::new(platform), shown))
+    }
+    #[cfg(not(windows))]
+    {
+        // No other platform makes a desktop of its own yet.
+        let _ = no_watch;
+        Ok((platform(config, desktop)?, None))
     }
 }
 
