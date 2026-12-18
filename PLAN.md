@@ -1,6 +1,6 @@
 # Plan
 
-Status: pre-alpha. On Windows, `offhand windows` and `offhand observe` read the screen, and `offhand mcp` gives a harness `observe` and `act` on one window. A line the safety gate stops opens a question on the machine. In background mode a line acts on a window behind the one in front and leaves that one in front; drive mode posts no input yet. Pressing Esc twice is built to stop a session for good, but no real key press has been seen. `offhand act` on the command line is dry-run only.
+Status: pre-alpha. On Windows, `offhand doctor` says whether offhand can work on the computer, `offhand windows` and `offhand observe` read the screen, and `offhand mcp` gives a harness `observe` and `act` on one window. A line the safety gate stops opens a question on the machine. In background mode a line acts on a window behind the one in front and leaves that one in front; drive mode posts no input yet. Pressing Esc twice is built to stop a session for good, but no real key press has been seen. `offhand act` on the command line is dry-run only.
 
 This file lists every feature offhand plans to build, in build order. Tiers run
 top to bottom; inside a tier, areas run top to bottom. A feature outside this
@@ -87,7 +87,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
 | [x] | dry-run: prints the planned actions, posts nothing; the default | F G | works | compiles | compiles |
-| [ ] | drive: real mouse and keyboard input, opt-in per session. Core lays out the events and releases what it holds; no OS posts them yet | F A D | none | none | none |
+| [ ] | drive: real mouse and keyboard input, opt-in per session. Core lays out the events and releases what it holds, and refuses a line when the session's window is gone, is not in front, or does not hold a point the line moves the pointer to; no OS posts them yet | F A D | none | none | none |
 | [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched. Windows performs press, set and scroll behind the window in front and leaves it in front; taking focus, and a press on an element that can also be selected, need the window in front (see open questions). Through `offhand mcp --mode background` a press changed a Character Map behind another window | F A | works | none | none |
 | [ ] | background refuses what it cannot do with `needs_drive`. In core; `offhand mcp` reaches it | F | compiles | compiles | compiles |
 | [ ] | A session binds to one target app; actions outside its windows are refused. An `offhand mcp` server binds to the first window it reads, by handle, and refuses any other. On Windows a handle names the window of the process that had it when it was listed: once that window is gone the handle is refused as `stale_ref` | F | compiles | compiles | compiles |
@@ -132,7 +132,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | `offhand doctor`: permissions, display server, accessibility reachable, config valid; plain-language fixes | F D A | none | none | none |
+| [ ] | `offhand doctor`: permissions, display server, accessibility reachable, config valid; plain-language fixes. Windows: six checks (settings file, platform, screen reading, acting behind the front window, stop key, administrator windows), in text or JSON; it ends with 1 when one is a problem. Linux and macOS say that offhand has no platform there yet | F D A | works | compiles | compiles |
 | [ ] | `offhand bench`: capture, snapshot and action latency, and snapshot size in characters, written as JSON | D F G | none | none | none |
 
 ### Platforms and build
@@ -370,9 +370,25 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   window that has a password field.
 - Windows: a window title is cut at 511 characters before `--title` matches
   it.
-- Drive mode does not yet check that the bound window is in front, or that
-  the point it clicks is inside it. Both must exist before drive posts to a
-  real desktop.
+- Drive mode reads the session's window just before it posts input and
+  refuses a line when the window is gone, not in front, or does not hold a
+  point the line moves the pointer to. Still open before drive posts to a
+  real desktop:
+  - `scroll` with no element turns the wheel wherever the pointer already
+    is, which may be over another window. Refuse it in drive mode, or let
+    the platform say where the pointer is.
+  - A point inside the window's rectangle can be covered by another window
+    that stays on top.
+  - The window can leave the front between the read and the first event.
+  - The check has run on the fake platform only. Whether Windows reports a
+    window's bounds and its elements' bounds in one coordinate space, on a
+    scaled display and with the invisible border a window has, is not
+    checked.
+- `offhand doctor`: with `--json`, a run that finds a problem prints
+  `"ok": true` and ends with 1; the verdict is in `data.problems`. Decide
+  whether `ok` should follow the exit code. Not run as administrator; the
+  home folder in a path is shortened to `~` only when spelled as the
+  environment spells it.
 - Windows: a snapshot costs three requests, one of them only so that a
   password field's value is never asked for; it roughly doubles the time
   (Character Map: 27 elements in 84 to 148 ms). Measure on a large window
