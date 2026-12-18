@@ -274,6 +274,33 @@ fn stop_refuses_observe_and_act_until_resume() {
 }
 
 #[test]
+fn the_persons_stop_is_for_good_and_no_tool_lifts_it() {
+    let (mut platform, now, all) = (desktop(), Instant::now(), Filter::default());
+    let mut holder = Holder::new(BACKGROUND, &Config::default()).unwrap();
+    let mail = Pick::App("mail".to_owned());
+    holder.observe(&mut platform, &mail, &all).unwrap();
+    // The watch began with that observe; the person presses after it.
+    platform.press(&[now, now + Duration::from_millis(300)]);
+    let seen = holder.act(&mut platform, 1, "click #7\nclick #7").unwrap();
+    let said = "the person at the machine stopped the session with the stop key (esc); it runs nothing more";
+    assert_eq!(seen.stopped.unwrap().error.message, said);
+    let status = "\nstopped by the person at the machine; only restarting the server continues";
+    let refused = Error::new(
+        ErrorCode::Refused,
+        "the person at the machine stopped the session with the stop key; no tool lifts that stop, and only restarting the server continues",
+    );
+    let lifts: [fn(&mut Holder); 3] = [Holder::resume, Holder::stop, Holder::resume];
+    for lift in lifts {
+        lift(&mut holder);
+        assert!(holder.status().ends_with(status), "{}", holder.status());
+        let read = holder.observe(&mut platform, &mail, &all).unwrap_err();
+        let acted = holder.act(&mut platform, 1, "click #7").unwrap_err();
+        assert_eq!((&read, &acted), (&refused, &refused));
+    }
+    assert!(platform.received().is_empty());
+}
+
+#[test]
 fn status_before_any_observe_names_no_window() {
     let out = calls(&mut desktop(), Mode::DryRun, &[("status", json!({}))]);
     assert_eq!(
