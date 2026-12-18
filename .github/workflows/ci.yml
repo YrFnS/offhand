@@ -33,7 +33,8 @@ jobs:
       # with a window manager and GTK demo windows, which they start, and a
       # session bus of its own for the accessibility bus the windows are
       # read through. x11-utils is xwininfo, which says where a window is,
-      # and xprop.
+      # and xprop. The tests that take pictures need nothing more: the
+      # windows they cover, move and redirect they reach over X themselves.
       - if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
@@ -54,10 +55,11 @@ jobs:
             xvfb-run -a dbus-run-session -- cargo test --locked "${@:2}" -- --ignored --nocapture | tee "$RUNNER_TEMP/display-tests.log"
             grep "^test result: ok\. $1 passed; 0 failed" "$RUNNER_TEMP/display-tests.log"
           }
-          display_tests 5 -p offhand-linux --lib
+          display_tests 9 -p offhand-linux --lib
           display_tests 1 -p offhand --test linux_lists
           display_tests 1 -p offhand --test linux_local
           display_tests 1 -p offhand --test linux_observe
+          display_tests 1 -p offhand --test linux_screenshot
 
   # Known vulnerabilities, licenses and sources of every dependency (deny.toml).
   deny:
