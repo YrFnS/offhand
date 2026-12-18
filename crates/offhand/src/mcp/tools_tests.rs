@@ -22,6 +22,20 @@ fn the_tools_list_answer_is_a_contract() {
 }
 
 #[test]
+fn the_help_names_the_tools_the_server_lists() {
+    let list = super::tools::list();
+    let listed: Vec<&str> = (list["tools"].as_array().unwrap().iter())
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    // The help wraps its lines, so the words are compared, not the lines.
+    let help = crate::HELP.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (_, after) = help.split_once("offhand mcp [options] Serve ").unwrap();
+    let (named, _) = after.split_once(" to an agent as MCP tools").unwrap();
+    let named: Vec<&str> = named.split(", ").flat_map(|n| n.split(" and ")).collect();
+    assert_eq!(named, listed);
+}
+
+#[test]
 fn every_description_that_returns_screen_text_calls_it_data() {
     let out = replies(
         &mut desktop(),
