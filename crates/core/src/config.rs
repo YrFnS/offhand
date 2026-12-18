@@ -79,6 +79,12 @@ pub struct Limits {
     /// The longest one request to an app may take, in milliseconds, so a
     /// hung app fails a call instead of hanging it. At least 1.
     pub request_millis: u32,
+    /// The most times a batch that acted looks at its window again for a
+    /// change, before it reports that it saw none. 0 looks not at all.
+    pub change_looks: u32,
+    /// How long such a batch pauses between two of those looks, in
+    /// milliseconds. 0 looks again at once.
+    pub change_pause_millis: u32,
 }
 
 impl Default for Limits {
@@ -94,6 +100,8 @@ impl Default for Limits {
             scroll_steps: 100,
             session_lines: 500,
             request_millis: 3000,
+            change_looks: 3,
+            change_pause_millis: 150,
         }
     }
 }
