@@ -141,6 +141,25 @@ fn drive_posts_input_to_the_window_the_mark_names() {
     assert!(platform.received().iter().all(posted));
 }
 
+/// The person takes the mouse 300 ms into the batch, the default grace
+/// time: the command reports the pause as a batch that stopped.
+#[test]
+fn the_persons_own_input_ends_a_drive_batch_as_a_stop_does() {
+    let mut platform = desktop();
+    let (mark, _) = observed(&mut platform, &[]);
+    let at = std::time::Duration::from_millis(300);
+    platform.person().acts_after(0, at);
+    let options = ["--mode", "drive", "--window", "103", "--snapshot", &mark];
+    let lines = ["type \"hi\"", "click #2"];
+    let ran = act(&mut platform, &[&options[..], &lines[..]].concat()).unwrap();
+    assert!(ran.stopped() && platform.received().is_empty());
+    let paused = "drive: ran 0 lines\nline 1 stopped the batch: refused: input that offhand did \
+                  not post was seen: the person at the machine used their own mouse or keyboard, \
+                  or another program posted input. The session is paused and runs no line until \
+                  the person says it may go on\ndropped 1 line\n";
+    assert_eq!(ran.to_text(), paused);
+}
+
 /// The mark is the whole window's, and an element keeps its id under a
 /// filter: what `observe --role` printed as #7 is what `click #7` presses.
 #[test]

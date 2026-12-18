@@ -89,7 +89,8 @@ pub fn run<'p>(
     let window = choose(pick, platform.windows()?, &COMMAND_LINE)?;
     let limits = config.limits.clone();
     let mut session = Session::new(window.handle, mode, rules, limits, config.actions.clone())
-        .with_confirmation(&config.safety);
+        .with_confirmation(&config.safety)
+        .with_person(&config.drive);
     let (number, snapshot) = session.observe(platform)?;
     if snapshot.mark(window.handle) != mark {
         return Err(Error::new(
