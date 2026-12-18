@@ -801,18 +801,23 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     person, and on yes is opened as written, schemes that run a local
     handler included. The project's owner has been asked whether to refuse
     those instead.
-  - A bare app name, and an address whose scheme is in
-    `safety.open_schemes`, open with no question.
+  - A bare app name opens with no question, and so does an address whose
+    scheme is in `safety.open_schemes` when it names a host, as
+    `https://example.com` does, or one mailbox after `mailto:`. Any other
+    address in a listed scheme (`ms-settings:display`, `tel:+123`) asks the
+    person, as one whose scheme is not listed does, and on yes is opened
+    as written.
   - Text that starts with a scheme and a colon and is not in the shape of
     an address (`https:\..\Windows`, `https:C:\Windows`, `ab:/Windows`,
     `https://user@host`) is refused by core with `invalid_command` before
     anyone is asked, and a `file:` or `shell:` address with `unsupported`,
     so none reaches the shell. What the shell does with such text was not
     run, and nothing here depends on it.
-  - An address whose scheme names no host (`mailto:sam@example.com`, or
-    `ab:thing` where a file allows `ab`) is written as a file's stream on
-    NTFS is, `name:stream`. What the shell does with one whose scheme has
-    no app was not run.
+  - An address whose scheme names no host (`mailto:sam@example.com`,
+    `ab:thing`) is written as a file's stream on NTFS is, `name:stream`.
+    Of these only `mailto:` and one mailbox opens unasked, where a file
+    lists `mailto`. What the shell does with one whose scheme has no app
+    was not run.
   - A host is judged by how it is written, and not by the URL Standard's
     parser: letters, digits, `-`, `_` and dots, any character outside
     ASCII that shows, or an IPv6 address by its characters alone. A bad

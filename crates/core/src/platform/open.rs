@@ -9,7 +9,7 @@ use crate::text::{is_invisible, is_unprintable, printable, quote, visible};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenTarget {
     /// An address: a scheme of two characters or more, a colon and the
-    /// rest, the whole of it in the shape `malformed` asks for, as in
+    /// rest, the whole of it in a shape `shape` knows, as in
     /// `https://example.com`. Its scheme is neither `file` nor `shell`.
     Address(String),
     /// A folder, by its path: text that starts with a drive letter and a
@@ -53,12 +53,12 @@ impl OpenTarget {
                 if let Some(local) = Self::never_opened(scheme) {
                     return Err(local);
                 }
-                match malformed(scheme, rest) {
-                    Some(why) => invalid(&format!(
+                match shape(scheme, rest) {
+                    Err(why) => invalid(&format!(
                         "it starts as an address does, and {why}. An address is written as \
                          https://example.com/page or as mailto:sam@example.com"
                     )),
-                    None => Ok(Self::Address(what.to_owned())),
+                    Ok(Shape::Plain | Shape::Opaque) => Ok(Self::Address(what.to_owned())),
                 }
             }
             Some(_) | None if what.contains(['/', '\\']) => Ok(Self::Folder(what.to_owned())),
@@ -67,11 +67,20 @@ impl OpenTarget {
         }
     }
 
-    /// The scheme of an address, as it is written; nothing for a folder or
-    /// an app. The gate compares it with the schemes that open unasked.
-    pub fn scheme(&self) -> Option<&str> {
+    /// The scheme of an address that says by its shape whom it is for, as
+    /// that scheme is written: `scheme://host` and what follows, or
+    /// `mailto:` and one mailbox. Nothing for any other address, whose rest
+    /// only the scheme's app can read, and nothing for a folder or an app.
+    ///
+    /// Only an address with such a scheme may open unasked, and the gate
+    /// asks this which one it is: the shape is read here, by what `of`
+    /// reads it with, and nowhere else.
+    pub fn plain_scheme(&self) -> Option<&str> {
         match self {
-            Self::Address(address) => address.split_once(':').map(|(scheme, _)| scheme),
+            Self::Address(address) => {
+                let (scheme, rest) = address.split_once(':')?;
+                (shape(scheme, rest) == Ok(Shape::Plain)).then_some(scheme)
+            }
             Self::Folder(_) | Self::App(_) => None,
         }
     }
@@ -114,10 +123,23 @@ fn is_scheme(text: &str) -> bool {
 /// that took a scheme off the list would let a path pass for its address.
 const HOST_SCHEMES: [&str; 5] = ["ftp", "http", "https", "ws", "wss"];
 
-/// Why `rest`, the text after the colon of `scheme`, makes no address, or
-/// nothing when it makes one. The shape is that of the URL Standard's
-/// absolute URL string (url.spec.whatwg.org, "URL writing"), and narrower
-/// where a looser shape could be read as a path:
+/// What the shape of an address says of whom it is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// It names a host, as `scheme://host/page` does, or one mailbox, as
+    /// `mailto:sam@example.com` does.
+    Plain,
+    /// It names neither: what the rest is, only the scheme's app can say.
+    /// To a shell it may be a path, a stream of a file, a device or the
+    /// options of a program, and no list of such shapes is ever whole, so
+    /// such an address is never opened unasked.
+    Opaque,
+}
+
+/// The shape of the address that `rest`, the text after the colon of
+/// `scheme`, makes, or why it makes none. The shape is that of the URL
+/// Standard's absolute URL string (url.spec.whatwg.org, "URL writing"), and
+/// narrower where a looser shape could be read as a path:
 ///
 /// - Every character is one a URL holds as itself, `[`, `]`, `#`, or a `%`
 ///   before two hex digits. So none is a `\`, a quote, a space, a control
@@ -132,7 +154,7 @@ const HOST_SCHEMES: [&str; 5] = ["ftp", "http", "https", "ws", "wss"];
 ///   and a port number. It holds no `@`: the Standard's URL string has no
 ///   place for a person's name and password, which would stand where the
 ///   reader looks for the host.
-fn malformed(scheme: &str, rest: &str) -> Option<&'static str> {
+fn shape(scheme: &str, rest: &str) -> Result<Shape, &'static str> {
     let itself = |c: char| {
         if c.is_ascii() {
             c.is_ascii_alphanumeric() || "!$&'()*+,-./:;=?@_~%#[]".contains(c)
@@ -151,27 +173,47 @@ fn malformed(scheme: &str, rest: &str) -> Option<&'static str> {
     let mut start = rest.chars();
     let drive = start.next().is_some_and(|c| c.is_ascii_alphabetic()) && start.next() == Some(':');
     if rest.is_empty() {
-        Some("nothing follows the scheme")
+        Err("nothing follows the scheme")
     } else if !rest.chars().all(itself) {
-        Some(
+        Err(
             "an address holds no space, no `\\`, no quote and no character that hides or that a \
              URL leaves out; such a character is written as `%` and two hex digits",
         )
     } else if (bytes.iter().enumerate()).any(|(at, byte)| *byte == b'%' && !hex(at)) {
-        Some("a `%` in an address is followed by two hex digits")
+        Err("a `%` in an address is followed by two hex digits")
     } else if let Some(after) = rest.strip_prefix("//") {
         let end = after.find(['/', '?', '#']).unwrap_or(after.len());
-        (!is_host(&after[..end])).then_some(
-            "`//` is followed by a host, as in example.com or example.com:8080, with no `@` \
-             in it",
-        )
+        if is_host(&after[..end]) {
+            Ok(Shape::Plain)
+        } else {
+            Err(
+                "`//` is followed by a host, as in example.com or example.com:8080, with no \
+                 `@` in it",
+            )
+        }
     } else if names_host {
-        Some("this scheme is followed by `//` and a host")
+        Err("this scheme is followed by `//` and a host")
     } else if rest.starts_with('/') || drive {
-        Some("what follows the scheme starts as a path does")
+        Err("what follows the scheme starts as a path does")
+    } else if scheme.eq_ignore_ascii_case("mailto") && is_mailbox(rest) {
+        Ok(Shape::Plain)
     } else {
-        None
+        Ok(Shape::Opaque)
     }
+}
+
+/// True when `rest`, the text after `mailto:`, is one mailbox and at most a
+/// `?` and fields after it: a name of letters, digits, `.`, `_`, `+` and
+/// `-` that starts with a letter or a digit, an `@`, and a host.
+fn is_mailbox(rest: &str) -> bool {
+    let (mailbox, fields) = rest.split_once('?').unwrap_or((rest, ""));
+    let in_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-');
+    let one = mailbox.split_once('@').is_some_and(|(name, host)| {
+        name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && name.chars().all(in_name)
+            && names_a_host(host)
+    });
+    one && !fields.contains(['#', '[', ']'])
 }
 
 /// True when `text`, which stands between `//` and the next `/`, `?` or
@@ -184,9 +226,15 @@ fn is_host(text: &str) -> bool {
     };
     let digits = |port: &str| port.bytes().all(|byte| byte.is_ascii_digit());
     let port_fits = port.is_none_or(|port| digits(port) && port.parse::<u16>().is_ok());
+    names_a_host(host) && port_fits
+}
+
+/// True when `host` is written as a host is: names with one dot between
+/// two of them, or an IPv6 address in `[` and `]`.
+fn names_a_host(host: &str) -> bool {
     let in_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_') || !c.is_ascii();
     let name = |name: &str| !name.is_empty() && name.chars().all(in_name);
-    let host_fits = match host.strip_prefix('[').and_then(|v6| v6.strip_suffix(']')) {
+    match host.strip_prefix('[').and_then(|v6| v6.strip_suffix(']')) {
         Some(v6) => {
             !v6.is_empty()
                 && v6
@@ -195,8 +243,7 @@ fn is_host(text: &str) -> bool {
         }
         // One dot may end the host: `example.com.` is `example.com`.
         None => host.strip_suffix('.').unwrap_or(host).split('.').all(name),
-    };
-    host_fits && port_fits
+    }
 }
 
 /// The place in `names` of the one app that `wanted` names: the app whose

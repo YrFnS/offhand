@@ -24,11 +24,24 @@ pub(crate) enum Read {
 
 use Read::{Address, App, Folder, Invalid, Unsupported};
 
-/// The rules of the table: `https`, `mailto` and `ab` addresses open
+/// The schemes the table's rules list.
+const LISTED: [&str; 10] = [
+    "https",
+    "mailto",
+    "ab",
+    "search-ms",
+    "view-source",
+    "ssh",
+    "ms-msdt",
+    "javascript",
+    "con",
+    "cmd.exe",
+];
+
+/// The rules of the table: an address in a scheme of `LISTED` may open
 /// unasked.
 pub(crate) fn rules() -> RiskRules {
-    let schemes = ["https", "mailto", "ab"].map(str::to_owned);
-    RiskRules::new(&[], &[], &schemes).unwrap()
+    RiskRules::new(&[], &[], &LISTED.map(str::to_owned)).unwrap()
 }
 
 /// Each text, what it is read as, and whether the gate asks about it under
@@ -133,8 +146,49 @@ pub(crate) const TABLE: &[(&str, Read, bool)] = &[
     ("mailto:sam@example.com", Address, false),
     ("mailto:sam@example.com?subject=hi", Address, false),
     ("MailTo:sam@example.com", Address, false),
-    ("ab:thing", Address, false),
+    ("mailto:sam.b+tag_1-x@mail.example.com", Address, false),
     ("ab://host/x", Address, false),
+    // Addresses in a listed scheme that name no host, which are asked
+    // about: only the scheme's app can say what the rest is.
+    ("ab:thing", Address, true),
+    ("ab:%5CWindows", Address, true),
+    ("ab:../../Windows", Address, true),
+    ("ab:..", Address, true),
+    ("ab:%2FWindows", Address, true),
+    ("ab:%43:/Windows", Address, true),
+    ("ab:C%3A%5CWindows", Address, true),
+    ("ab:\u{ff23}:/Windows", Address, true),
+    ("ab:\u{ff3c}Windows", Address, true),
+    ("ab:thing:stream", Address, true),
+    ("ab::$DATA", Address, true),
+    ("ab:CON", Address, true),
+    ("ab:calc.exe", Address, true),
+    ("ab:--flag", Address, true),
+    ("ab:thing&calc", Address, true),
+    (
+        "search-ms:query=x&crumb=location:%5C%5Cattacker%5Cshare",
+        Address,
+        true,
+    ),
+    ("view-source:file:///C:/Windows/win.ini", Address, true),
+    ("ssh:-oProxyCommand=calc", Address, true),
+    ("ms-msdt:-id%20PCWDiagnostic", Address, true),
+    ("javascript:alert(1)", Address, true),
+    ("con:x", Address, true),
+    ("cmd.exe:x", Address, true),
+    // `mailto:` and more or less than one mailbox.
+    ("mailto:sam", Address, true),
+    ("mailto:@example.com", Address, true),
+    ("mailto:sam@", Address, true),
+    ("mailto:sam@@example.com", Address, true),
+    ("mailto:sam@example.com,kim@example.com", Address, true),
+    ("mailto:s%61m@example.com", Address, true),
+    ("mailto:sam@example.com:25", Address, true),
+    ("mailto:sam@example..com", Address, true),
+    ("mailto:sam@example.com#x", Address, true),
+    ("mailto:sam@example.com?body=[x]", Address, true),
+    ("mailto:?to=sam@example.com", Address, true),
+    ("mailto:-oProxyCommand=calc", Address, true),
     // Addresses in another scheme, which are asked about.
     ("http://example.com", Address, true),
     ("ftp://example.com/x", Address, true),
