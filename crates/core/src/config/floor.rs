@@ -35,8 +35,9 @@ const STOP_KEY_F_MOST: u8 = 12;
 const STOP_PRESSES_MOST: u8 = 5;
 
 /// The least time `safety.stop_millis` must leave for each press of the
-/// stop key after the first: the shortest double-click time the mouse
-/// settings of Windows offer, which is as fast as an OS asks a hand to be.
+/// stop key after the first: a third of the 600 ms the default leaves
+/// between its two presses, which is five presses a second. It is a
+/// judgement of what a hand does in a hurry, not a measured limit.
 const STOP_GAP_MILLIS_LEAST: u32 = 200;
 
 /// The length of the longest reason the gate words, beside the risk word
