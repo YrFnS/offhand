@@ -36,10 +36,32 @@ const NETWORK_NAMES: [&str; 11] = [
     "Pipes",
 ];
 
+/// x11rb's own ways to an X server, as its version 0.14.0 has them. Each
+/// takes a display name or a host and opens the connection itself, over TCP
+/// where the name says so, or turns a display name into the host and port
+/// to open: `x11rb::connect`, `RustConnection::connect`, `DefaultStream`
+/// with its `connect`, `XCBConnection` with its `connect` in `xcb_ffi`, and
+/// the parser `parse_display` with what it gives. Each is a whole name, so
+/// `connect_to_stream_with_auth_info`, which takes a stream offhand opened,
+/// is none of them, and neither is `connection` or `disconnect`.
+const X11RB_NAMES: [&str; 9] = [
+    "connect",
+    "DefaultStream",
+    "XCBConnection",
+    "xcb_ffi",
+    "parse_display",
+    "parse_display_with_file_exists_callback",
+    "ParsedDisplay",
+    "connect_instruction",
+    "ConnectAddress",
+];
+
 /// True for a listed name and for any name with `socket` in it, which covers
 /// `UdpSocket`, `ToSocketAddrs`, `SocketAddr` and the C socket calls.
 fn is_network_name(word: &str) -> bool {
-    NETWORK_NAMES.contains(&word) || word.to_ascii_lowercase().contains("socket")
+    NETWORK_NAMES.contains(&word)
+        || X11RB_NAMES.contains(&word)
+        || word.to_ascii_lowercase().contains("socket")
 }
 
 /// The length of the block comment `rest` starts with. They nest.
@@ -218,4 +240,27 @@ let network = internet + magnet;
 fn planet<'net_like>() {}
 "###;
     assert_eq!(network_lines(only_mentioned), [0_usize; 0]);
+}
+
+#[test]
+fn x11rbs_own_ways_to_a_server_are_network_names() {
+    let named = r#"let (conn, screen) = x11rb::connect(None)?;
+let (conn, screen) = RustConnection::connect(Some("localhost:1"))?;
+use x11rb::rust_connection::{DefaultStream, RustConnection};
+let (conn, screen) = XCBConnection::connect(None)?;
+use x11rb::xcb_ffi;
+let parsed = parse_display::parse_display(Some("example.com:0"))?;
+let parsed = parse_display_with_file_exists_callback(named, |_| false)?;
+fn host(parsed: &ParsedDisplay) -> &str { &parsed.host }
+for address in parsed.connect_instruction() {}
+let tcp = ConnectAddress::Hostname("localhost", 6001);
+"#;
+    assert_eq!(network_lines(named), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
+    let a_stream_offhand_opened = r#"use x11rb::connection::Connection;
+let conn = RustConnection::connect_to_stream_with_auth_info(stream, screen, kind, key)?;
+let desktop = Desktop::connect_to(Some(display), false, limit)?;
+let connected = stream.connect_addr(&named)?; disconnect(reconnect);
+"#;
+    assert_eq!(network_lines(a_stream_offhand_opened), [0_usize; 0]);
 }
