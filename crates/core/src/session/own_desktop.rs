@@ -6,9 +6,10 @@
 //! in `background`: every accessibility action but `focus`, and `open`.
 
 use super::batch::Session;
+use crate::actions::Command;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
-use crate::platform::WindowHandle;
+use crate::platform::{OpenTarget, WindowHandle};
 
 impl Session {
     /// Puts the session on `desktop`, as its mode allows: `invalid_args`
@@ -47,6 +48,25 @@ impl Session {
     /// another. What the session has counted and seen of the person stays.
     pub fn unbind(&mut self) {
         (self.window, self.snapshot, self.picture) = (None, None, None);
+    }
+}
+
+/// `unsupported` for an `open` that names no app, in a session on the
+/// agent's own desktop: a platform starts apps there and nothing else.
+/// `admit` asks this before the safety gate, so the person is not asked
+/// about a line that cannot run.
+pub(super) fn opens(desktop: Desktop, command: &Command) -> Result<(), Error> {
+    let (Desktop::Own, Command::Open { what }) = (desktop, command) else {
+        return Ok(());
+    };
+    match OpenTarget::of(what)? {
+        OpenTarget::App(_) => Ok(()),
+        OpenTarget::Address(_) | OpenTarget::Folder(_) => Err(Error::new(
+            ErrorCode::Unsupported,
+            "on the agent's own desktop `open` starts an app by its name. A folder, a file or \
+             an address is shown by an app of the person's, on their desktop, so nothing was \
+             opened and nobody was asked",
+        )),
     }
 }
 

@@ -232,10 +232,12 @@ pub(super) fn admit<'a>(
 
     // 2. A change of state the element does not offer is `unsupported`
     // here, before the gate: nobody is asked about a line that cannot run.
+    // So is an `open` of what the agent's own desktop does not open.
     let (element, end) = seen.judged(command);
     if let (Command::State { verb, .. }, Some(element)) = (command, element) {
         state::offered(element, *verb)?;
     }
+    super::own_desktop::opens(frame.desktop, command)?;
 
     // 3. The safety gate, then the person at the machine when it asks for
     // them. A yes covers this line, this once, and what they were shown:
