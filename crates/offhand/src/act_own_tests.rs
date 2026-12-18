@@ -329,6 +329,10 @@ fn the_result_of_a_run_says_when_the_person_was_not_shown_the_desktop() {
     let not_shown = "the person is not shown this desktop";
     let said = watched(&OWN, Some(failed), true).0;
     assert_eq!(said, format!("{ran}{not_shown}: no window\n"));
+    // It was made, and the platform, asked at the end, says it is gone.
+    let said = watched(&OWN, Some(Shown::Yes), false).0;
+    let lost = "the watch window was there, is lost, and has not been put back";
+    assert_eq!(said, format!("{ran}{not_shown}: {lost}\n"));
     // A platform that says nothing of a watch window: nothing is added.
     assert_eq!(watched(&OWN, None, false).0, ran);
 }
