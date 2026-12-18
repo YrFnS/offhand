@@ -1,4 +1,6 @@
-use super::fixtures::{MODES, fake_with, handle, run, run_after_change, stop_code, tree_with};
+use super::fixtures::{
+    MODES, fake, fake_with, handle, run, run_after_change, stop_code, tree_with,
+};
 use crate::error::ErrorCode;
 use crate::modes::Mode;
 use crate::platform::fake::Received;
@@ -196,6 +198,23 @@ fn the_gate_judges_the_element_as_it_does_for_a_press() {
             assert_eq!(fake.asked().len(), 1, "{verb}");
             assert!(fake.asked()[0].0.contains(&line), "{:?}", fake.asked());
             assert!(fake.received().is_empty(), "{verb}");
+        }
+    }
+}
+
+#[test]
+fn nobody_is_asked_about_a_line_the_element_cannot_perform() {
+    // "Send", #3, holds a risk word and offers none of the three actions.
+    for mode in MODES {
+        for verb in ["toggle", "check", "uncheck", "expand", "collapse", "select"] {
+            let mut fake = fake();
+            fake.answer(Answer::Yes);
+            let result = run(mode, &mut fake, &format!("{verb} #3"));
+            let stop = result.stopped.expect("the line is refused");
+            assert_eq!(stop.error.code, ErrorCode::Unsupported, "{mode:?} {verb}");
+            assert!(stop.error.message.contains("#3 offers no"), "{stop:?}");
+            assert!(fake.asked().is_empty(), "{mode:?} {verb}");
+            assert!(fake.received().is_empty(), "{mode:?} {verb}");
         }
     }
 }
