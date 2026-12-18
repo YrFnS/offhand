@@ -7,7 +7,8 @@
 //! One space per level of depth, the id, the role word, the name, `=` and
 //! the value, the states that differ from the ordinary case, then the
 //! commands the element accepts through accessibility: `click`, `set`,
-//! `scroll`, `focus`. An empty name is left out. A caller pays for every
+//! `scroll`, `focus`, `toggle` (and with it `check` and `uncheck`), `expand`
+//! (and with it `collapse`), `select`. An empty name is left out. A caller pays for every
 //! character, so nothing else is printed.
 
 use super::element::{Capabilities, Element, State};
@@ -58,7 +59,7 @@ fn line(text: &mut String, element: &Element, max_chars: usize) {
 /// Every state and command word, each with whether the element prints it.
 /// Both structs are taken apart by field, so a new field stops the build
 /// here.
-fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 12] {
+fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 15] {
     let State {
         enabled,
         focused,
@@ -72,6 +73,9 @@ fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 12]
         focus,
         set_value,
         scroll,
+        toggle,
+        expand,
+        select,
     } = capabilities;
     [
         (!enabled, "disabled"),
@@ -87,5 +91,8 @@ fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 12]
         (enabled && set_value, "set"),
         (enabled && scroll, "scroll"),
         (enabled && focus, "focus"),
+        (enabled && toggle, "toggle"),
+        (enabled && expand, "expand"),
+        (enabled && select, "select"),
     ]
 }

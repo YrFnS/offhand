@@ -50,6 +50,9 @@ fn element_json(element: &Element, max_chars: usize) -> Value {
         focus,
         set_value,
         scroll,
+        toggle,
+        expand,
+        select,
     } = capabilities;
     let bounds = bounds.map(|bounds| {
         let Bounds {
@@ -80,6 +83,9 @@ fn element_json(element: &Element, max_chars: usize) -> Value {
             "focus": focus,
             "set_value": set_value,
             "scroll": scroll,
+            "toggle": toggle,
+            "expand": expand,
+            "select": select,
         },
     })
 }
