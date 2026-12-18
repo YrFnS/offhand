@@ -43,7 +43,9 @@ impl Local {
     // as the server's queue of new connections is full; bound it once std
     // can connect a Unix socket with a limit.
     pub(crate) fn open(path: &Path, limit: Duration) -> Result<Self> {
-        let stream = match UnixStream::connect(path) {
+        // By address, and not by the call that x11rb's own ways to a server
+        // share their name with, which no file may name (`network_rules`).
+        let stream = match UnixStream::connect_addr(&SocketAddr::from_pathname(path)?) {
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 let named = SocketAddr::from_abstract_name(path.as_os_str().as_bytes())?;
                 // No file and no abstract socket: the file is the one a

@@ -43,7 +43,9 @@ const NETWORK_NAMES: [&str; 11] = [
 /// with its `connect`, `XCBConnection` with its `connect` in `xcb_ffi`, and
 /// the parser `parse_display` with what it gives. Each is a whole name, so
 /// `connect_to_stream_with_auth_info`, which takes a stream offhand opened,
-/// is none of them, and neither is `connection` or `disconnect`.
+/// is none of them, and neither is `connection` or `disconnect`. No file
+/// names one, the files in `ALLOWED` included: the one of them that opens a
+/// Unix socket does so with std, by `connect_addr`.
 const X11RB_NAMES: [&str; 9] = [
     "connect",
     "DefaultStream",
@@ -144,16 +146,22 @@ fn code_only(text: &str) -> String {
     code
 }
 
-/// The numbers, from 1, of the lines of `text` whose code names a network
-/// API.
-fn network_lines(text: &str) -> Vec<usize> {
+/// The numbers, from 1, of the lines of `text` whose code has a name that
+/// `named` is true for.
+fn lines_naming(text: &str, named: fn(&str) -> bool) -> Vec<usize> {
     let name = |c: char| c.is_alphanumeric() || c == '_';
     code_only(text)
         .lines()
         .enumerate()
-        .filter(|(_, line)| line.split(|c| !name(c)).any(is_network_name))
+        .filter(|(_, line)| line.split(|c| !name(c)).any(named))
         .map(|(index, _)| index + 1)
         .collect()
+}
+
+/// The numbers, from 1, of the lines of `text` whose code names a network
+/// API.
+fn network_lines(text: &str) -> Vec<usize> {
+    lines_naming(text, is_network_name)
 }
 
 fn workspace() -> PathBuf {
@@ -190,14 +198,19 @@ fn no_rust_file_names_a_network_api() {
             .expect("a file under the workspace root")
             .to_string_lossy()
             .replace('\\', "/");
-        if ALLOWED.contains(&shown.as_str()) {
-            continue;
-        }
+        // A file in ALLOWED may name std's network API, and is held to
+        // x11rb's names like every other: none opens a connection through
+        // x11rb.
+        let named: fn(&str) -> bool = if ALLOWED.contains(&shown.as_str()) {
+            |word| X11RB_NAMES.contains(&word)
+        } else {
+            is_network_name
+        };
         let text = fs::read_to_string(&path).expect("a readable source file");
         let lines: Vec<&str> = text.lines().collect();
         // A name put after the last line: finding it shows that no string or
         // comment was read as running on to the end of the file.
-        let mut numbers = network_lines(&format!("{text}\nnet"));
+        let mut numbers = lines_naming(&format!("{text}\nconnect"), named);
         assert!(
             numbers.pop().is_some_and(|last| last > lines.len()),
             "{shown} was not read to its end"
