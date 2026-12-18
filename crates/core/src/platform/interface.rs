@@ -9,6 +9,7 @@ use super::input::InputEvent;
 use super::listing::{App, Display};
 use super::open::OpenTarget;
 use super::person::{PersonInput, PersonWatch};
+use super::post::Posted;
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Window, WindowHandle};
 use crate::actions::Key;
@@ -245,5 +246,31 @@ pub trait Platform {
     /// The body here is that of a platform that shows the person nothing.
     fn shown_to_person(&mut self) -> bool {
         false
+    }
+
+    /// Posts `what` to `window`, or to a window inside it, as messages
+    /// addressed to that window: never as input to the desktop, so it
+    /// reaches no other window, and the person's pointer, keyboard focus
+    /// and front window stay as they are. Core calls this in background
+    /// mode on the agent's own desktop only, after the safety gate.
+    ///
+    /// A click goes to the innermost window of `window` at its point, and
+    /// is `refused` where another top-level window shows there. Text and
+    /// a key go to the window that is the element `to` itself; an element
+    /// that is drawn by its parent and has no window of its own is
+    /// `unsupported`, as is a character or a key the OS has no message for,
+    /// and then nothing of the call was posted.
+    ///
+    /// It returns when the OS has queued the messages. The app has not
+    /// said that it took them, and no OS call asks it: only a later read
+    /// of the window shows what they did.
+    ///
+    /// The body here is that of a platform that posts no messages.
+    fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
+        let _ = (window, what);
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "this platform cannot post input to one window",
+        ))
     }
 }
