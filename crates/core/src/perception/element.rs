@@ -10,7 +10,9 @@ pub struct State {
     pub focused: bool,
     /// True for a field that hides what is typed.
     pub password: bool,
-    /// None for an element that cannot be checked.
+    /// None for an element that cannot be checked, and for a box in a
+    /// third, mixed state, which is neither: that one has
+    /// `capabilities.toggle`.
     pub checked: Option<bool>,
     /// None for an element that cannot be expanded, and for one that is
     /// partly expanded, which is neither: that one has
