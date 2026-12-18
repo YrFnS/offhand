@@ -172,7 +172,8 @@ pub struct Safety {
     pub risk_words: Vec<String>,
     /// Shortcuts that need approval. At least one.
     pub risk_keys: Vec<String>,
-    /// Address schemes `open` may use without approval.
+    /// Address schemes `open` may use without approval, each of two letters
+    /// or more. None asks about every address.
     pub open_schemes: Vec<String>,
     /// How long the question to the person at the machine waits for an
     /// answer, in milliseconds, before it counts as a no. At least 1.

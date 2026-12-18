@@ -69,6 +69,29 @@ fn a_pace_that_outlasts_a_second_is_refused() {
 }
 
 #[test]
+fn a_one_letter_address_scheme_is_refused() {
+    // As written, with its colon, and beside schemes that are allowed.
+    for (list, letter) in [
+        ("[\"c\"]", 'c'),
+        ("[\"C:\"]", 'c'),
+        ("[\"https\", \"d:/\"]", 'd'),
+    ] {
+        assert_eq!(
+            refused(&format!("[safety]\nopen_schemes = {list}")),
+            format!(
+                "safety.open_schemes names `{letter}`, a one-letter name that is a drive \
+                 letter on Windows, so a path on that drive would open unasked, and no setting \
+                 switches off the rule that `open` asks before it opens a path; name schemes of \
+                 two letters or more, as in open_schemes = [\"http\", \"https\"]"
+            ),
+            "{list}"
+        );
+    }
+    let longer = "[safety]\nopen_schemes = [\"mailto\", \"ms-settings\", \"h2\"]";
+    assert!(Config::from_toml(longer).is_ok());
+}
+
+#[test]
 fn a_pace_shorter_than_two_looks_of_the_watch_is_refused() {
     for millis in [1, 19] {
         assert_eq!(
