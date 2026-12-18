@@ -93,7 +93,10 @@ Safety outranks speed and binary size.
 ## Configuration
 
 Anything a user could want changed (hotkeys, timeouts, limits, provider URLs,
-model names) is a setting with a default in the config file.
+model names) is a setting with a default in the config file. The rules under
+Safety are not settings: a setting may tune one of them (which words count as
+risky, which key stops, how long a question waits) and none turns one off,
+because the agent that offhand serves can edit the config file.
 
 ## Borrowed code
 
