@@ -1,15 +1,24 @@
 //! The connection to the X server, and the reads the listings share. Every
 //! request only reads, and the server answers each from what it holds
 //! itself, so a hung app cannot stall one.
+//!
+//! The server is one of this computer, reached through its Unix socket
+//! (`local`): a `DISPLAY` that names a host is refused, and nothing here
+//! opens a network connection.
 
-use std::env;
 use std::fmt::Display;
+use std::path::Path;
+use std::{env, fs};
 
 use offhand_core::error::{Error, ErrorCode};
 use x11rb::connection::Connection;
 use x11rb::errors::ReplyError;
 use x11rb::protocol::xproto::{Atom, AtomEnum, ConnectionExt, GetPropertyReply, Window};
+use x11rb::reexports::x11rb_protocol::xauth::{Family, get_auth};
 use x11rb::rust_connection::RustConnection;
+
+use crate::display_name::{self, Named, Unnamed};
+use crate::local::Local;
 
 x11rb::atom_manager! {
     /// The names the listings ask the server about.
@@ -28,6 +37,10 @@ pub enum NoDisplay {
     /// `DISPLAY` names a display, and no X server took the connection
     /// there. `error` holds the words of the failure.
     Refused { display: String, error: String },
+    /// `DISPLAY` names a host. Its display is one to reach over the
+    /// network, and offhand opens no network connection, so none was
+    /// tried.
+    NotLocal { display: String },
     /// `DISPLAY` names no display and `WAYLAND_DISPLAY` names one: a
     /// Wayland session that runs no X server for X11 apps.
     WaylandOnly,
@@ -41,6 +54,13 @@ impl From<NoDisplay> for Error {
             NoDisplay::Refused { display, error } => Self::new(
                 ErrorCode::Io,
                 format!("no X server took a connection at DISPLAY={display}: {error}"),
+            ),
+            NoDisplay::NotLocal { display } => Self::new(
+                ErrorCode::Unsupported,
+                format!(
+                    "offhand uses local displays only, and DISPLAY={display} names a host; \
+                     it opens no network connection"
+                ),
             ),
             NoDisplay::WaylandOnly => Self::new(
                 ErrorCode::Unsupported,
@@ -81,9 +101,19 @@ pub(crate) fn there<T>(reply: Result<T, ReplyError>) -> Result<Option<T>, Error>
     }
 }
 
+/// The key this user holds for the display `number` of this computer, as
+/// the file `XAUTHORITY` names keeps it, with the name of its kind. Both
+/// empty when there is none: the server then goes by who connects.
+fn key(number: u16) -> (Vec<u8>, Vec<u8>) {
+    // The file lists a local display under the name of this computer.
+    let host = fs::read("/proc/sys/kernel/hostname").unwrap_or_default();
+    let held = get_auth(Family::LOCAL, host.trim_ascii_end(), number);
+    held.ok().flatten().unwrap_or_default()
+}
+
 /// One screen of an X server.
 pub(crate) struct Desktop {
-    conn: RustConnection,
+    conn: RustConnection<Local>,
     pub(crate) root: Window,
     pub(crate) atoms: Atoms,
     /// What `DISPLAY` named.
@@ -110,19 +140,30 @@ impl Desktop {
                 NoDisplay::NoSession
             });
         };
+        match display_name::parse(display) {
+            Ok(named) => Self::connect_at(&named.door(), named, display),
+            Err(Unnamed::Host) => Err(NoDisplay::NotLocal {
+                display: display.to_owned(),
+            }),
+            Err(Unnamed::Unreadable) => Err(NoDisplay::Refused {
+                display: display.to_owned(),
+                error: "it is not written as a display of this computer is, such as :0".to_owned(),
+            }),
+        }
+    }
+
+    /// Connects to the X server that listens at the file `door`, for the
+    /// display `named`, which `DISPLAY` spells `display`.
+    pub(crate) fn connect_at(door: &Path, named: Named, display: &str) -> Result<Self, NoDisplay> {
         let refused = |error: String| NoDisplay::Refused {
             display: display.to_owned(),
             error,
         };
-        // x11rb adds 6000 to a display's number to get its TCP port, and
-        // panics when the sum is past the last port.
-        let parsed = x11rb::reexports::x11rb_protocol::parse_display::parse_display(Some(display));
-        let number = parsed.map_err(|error| refused(error.to_string()))?.display;
-        if number > u16::MAX - 6000 {
-            return Err(refused(format!("no display has the number {number}")));
-        }
-        let (conn, screen) =
-            x11rb::connect(Some(display)).map_err(|error| refused(error.to_string()))?;
+        let stream = Local::open(door).map_err(|error| refused(error.to_string()))?;
+        let (kind, key) = key(named.number);
+        let screen = named.screen;
+        let conn = RustConnection::connect_to_stream_with_auth_info(stream, screen, kind, key)
+            .map_err(|error| refused(error.to_string()))?;
         let root = conn.setup().roots.get(screen).map(|screen| screen.root);
         let root = root.ok_or_else(|| refused(format!("it has no screen {screen}")))?;
         let atoms = Atoms::new(&conn)
@@ -137,7 +178,7 @@ impl Desktop {
         })
     }
 
-    pub(crate) const fn conn(&self) -> &RustConnection {
+    pub(crate) const fn conn(&self) -> &RustConnection<Local> {
         &self.conn
     }
 

@@ -19,8 +19,8 @@ fn no_display_named_is_a_wayland_session_or_none() {
 
 #[test]
 fn a_display_no_server_answers_at_is_refused() {
-    // No server has a display number this high; one more is past the last
-    // TCP port; and plain words are no display.
+    // No server has a display number this high, so no socket is there; and
+    // plain words are no display.
     for display in [":59535", ":59536", "no display"] {
         let NoDisplay::Refused {
             display: named,
@@ -43,6 +43,17 @@ fn each_absence_is_an_error_with_a_stable_code() {
     let error = Error::from(refused);
     assert_eq!(error.code, ErrorCode::Io);
     assert!(error.message.contains("DISPLAY=:7") && error.message.contains("no such file"));
+
+    let not_local = NoDisplay::NotLocal {
+        display: "example.com:0".to_owned(),
+    };
+    let error = Error::from(not_local);
+    assert_eq!(error.code, ErrorCode::Unsupported);
+    assert_eq!(
+        error.message,
+        "offhand uses local displays only, and DISPLAY=example.com:0 names a host; it opens no \
+         network connection"
+    );
 
     let error = Error::from(NoDisplay::WaylandOnly);
     assert_eq!(error.code, ErrorCode::Unsupported);

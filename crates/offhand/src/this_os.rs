@@ -51,6 +51,10 @@ pub fn display_server() -> Option<DisplayServer> {
         let (x11, wayland) = match offhand_linux::display_server() {
             Ok(display) => (Some((display, Ok(()))), false),
             Err(NoDisplay::Refused { display, error }) => (Some((display, Err(error))), false),
+            Err(NoDisplay::NotLocal { display }) => {
+                let why = "offhand uses local displays only, and this one names a host";
+                (Some((display, Err(why.to_owned()))), false)
+            }
             Err(NoDisplay::WaylandOnly) => (None, true),
             Err(NoDisplay::NoSession) => (None, false),
         };
