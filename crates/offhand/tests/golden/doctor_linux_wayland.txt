@@ -1,0 +1,12 @@
+ok       config: there is no settings file, so the defaults are in use
+problem  platform: this is a Wayland session with no X11 display (DISPLAY is not set), and offhand needs X11
+         Log in to an X11 session, which a login screen often calls Xorg. On Linux offhand only lists windows, apps and displays so far.
+unknown  screen reading: not checked, because offhand only lists windows, apps and displays on this operating system so far
+         Nothing to do here until the platform line says ok.
+unknown  acting behind the front window: not checked, because offhand only lists windows, apps and displays on this operating system so far
+         Nothing to do here until the platform line says ok.
+unknown  stop key: not checked, because offhand only lists windows, apps and displays on this operating system so far
+         Nothing to do here until the platform line says ok.
+unknown  administrator windows: not checked, because offhand only lists windows, apps and displays on this operating system so far
+         Nothing to do here until the platform line says ok.
+1 problem found; 4 checks could not be made

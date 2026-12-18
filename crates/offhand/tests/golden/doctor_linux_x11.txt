@@ -1,0 +1,12 @@
+ok       config: there is no settings file, so the defaults are in use
+problem  platform: an X11 display answers at DISPLAY=:0, and on Linux this build of offhand only lists windows, apps and displays so far: it cannot read a window or act on one yet
+         Use `offhand windows`, `offhand apps` and `offhand displays`, which work here. Nothing on this computer needs fixing.
+unknown  screen reading: not checked, because offhand only lists windows, apps and displays on this operating system so far
+         Nothing to do here until the platform line says ok.
+unknown  acting behind the front window: not checked, because offhand only lists windows, apps and displays on this operating system so far
+         Nothing to do here until the platform line says ok.
+unknown  stop key: not checked, because offhand only lists windows, apps and displays on this operating system so far
+         Nothing to do here until the platform line says ok.
+unknown  administrator windows: not checked, because offhand only lists windows, apps and displays on this operating system so far
+         Nothing to do here until the platform line says ok.
+1 problem found; 4 checks could not be made

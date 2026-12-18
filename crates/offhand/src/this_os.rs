@@ -8,7 +8,7 @@ use offhand_core::config::Config;
 use offhand_core::error::Error;
 use offhand_core::platform::Platform;
 
-use crate::doctor::OsFacts;
+use crate::doctor::{DisplayServer, OsFacts};
 
 /// The platform for the OS this binary was built for, set up from the
 /// settings a platform has: the longest one request to an app may take,
@@ -24,7 +24,13 @@ pub fn platform(config: &Config) -> Result<Box<dyn Platform>, Error> {
         platform.set_page_reads(config.web.page_reads, millis(config.web.page_pause_millis));
         Ok(Box::new(platform))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        // The Linux platform only lists so far, and no setting reaches that.
+        let _ = config;
+        Ok(Box::new(offhand_linux::LinuxPlatform::new()?))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         // No platform crate takes it on this OS yet.
         let _ = config;
@@ -32,6 +38,27 @@ pub fn platform(config: &Config) -> Result<Box<dyn Platform>, Error> {
             offhand_core::error::ErrorCode::Unsupported,
             "offhand cannot read the screen on this OS yet",
         ))
+    }
+}
+
+/// What display server this computer runs, on an OS where offhand only
+/// lists windows, apps and displays so far, which is Linux. None on any
+/// other OS. It asks the server for a connection and for nothing else.
+pub fn display_server() -> Option<DisplayServer> {
+    #[cfg(target_os = "linux")]
+    {
+        use offhand_linux::NoDisplay;
+        let (x11, wayland) = match offhand_linux::display_server() {
+            Ok(display) => (Some((display, Ok(()))), false),
+            Err(NoDisplay::Refused { display, error }) => (Some((display, Err(error))), false),
+            Err(NoDisplay::WaylandOnly) => (None, true),
+            Err(NoDisplay::NoSession) => (None, false),
+        };
+        Some(DisplayServer { x11, wayland })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
     }
 }
 

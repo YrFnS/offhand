@@ -16,6 +16,12 @@ use serde_json::{Value, json};
 use crate::args::DoctorArgs;
 use crate::{config_file, this_os};
 
+mod listing;
+#[cfg(test)]
+mod listing_tests;
+
+pub use listing::DisplayServer;
+
 /// What was found of the settings file.
 pub enum ConfigFact {
     /// No file was named and none is in the OS config folder.
@@ -126,27 +132,32 @@ const BEHIND: &str = "acting behind the front window";
 const STOP_KEY: &str = "stop key";
 const ADMIN: &str = "administrator windows";
 
+/// The first check: what was found of the settings file.
+fn config_check(fact: &ConfigFact) -> Check {
+    match fact {
+        ConfigFact::Defaults => ok(
+            CONFIG,
+            "there is no settings file, so the defaults are in use",
+        ),
+        ConfigFact::Loaded(path) => ok(
+            CONFIG,
+            format!("the settings file {path} loads and every setting in it is valid"),
+        ),
+        ConfigFact::Bad(error) => problem(
+            CONFIG,
+            error,
+            "Correct the setting this names, or delete its line to get the default. The \
+             checks below ran with the defaults.",
+        ),
+    }
+}
+
 /// The checks, in the order they are printed.
 pub struct Report(Vec<Check>);
 
 impl Report {
     pub fn of(facts: &Facts) -> Self {
-        let config = match &facts.config {
-            ConfigFact::Defaults => ok(
-                CONFIG,
-                "there is no settings file, so the defaults are in use",
-            ),
-            ConfigFact::Loaded(path) => ok(
-                CONFIG,
-                format!("the settings file {path} loads and every setting in it is valid"),
-            ),
-            ConfigFact::Bad(error) => problem(
-                CONFIG,
-                error,
-                "Correct the setting this names, or delete its line to get the default. The \
-                 checks below ran with the defaults.",
-            ),
-        };
+        let config = config_check(&facts.config);
         let Some(os) = &facts.os else {
             let platform = problem(
                 PLATFORM,
@@ -315,6 +326,10 @@ pub fn run(args: &DoctorArgs) -> Report {
         }
         Err(error) => (Config::default(), ConfigFact::Bad(shown(&error.message))),
     };
+    // Where offhand only lists so far, the report is of the display server.
+    if let Some(display) = this_os::display_server() {
+        return Report::listing_only(&fact, &display);
+    }
     let request = Duration::from_millis(u64::from(config.limits.request_millis));
     Report::of(&Facts {
         config: fact,

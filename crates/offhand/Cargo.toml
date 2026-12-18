@@ -15,5 +15,8 @@ serde_json.workspace = true
 [target.'cfg(windows)'.dependencies]
 offhand-windows.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+offhand-linux.workspace = true
+
 [lints]
 workspace = true

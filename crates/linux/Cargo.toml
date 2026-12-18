@@ -1,0 +1,16 @@
+[package]
+name = "offhand-linux"
+description = "Linux platform for offhand: windows, apps and displays of an X11 desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Off Linux the crate is empty, so it depends on nothing there.
+[target.'cfg(target_os = "linux")'.dependencies]
+offhand-core.workspace = true
+x11rb.workspace = true
+
+[lints]
+workspace = true

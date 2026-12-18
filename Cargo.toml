@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/offhand", "crates/windows"]
+members = ["crates/core", "crates/linux", "crates/offhand", "crates/windows"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,11 +11,15 @@ repository = "https://github.com/YrFnS/offhand"
 
 [workspace.dependencies]
 offhand-core = { path = "crates/core" }
+offhand-linux = { path = "crates/linux" }
 offhand-windows = { path = "crates/windows" }
 miniz_oxide = "0.9.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 toml = "1.2.3"
+# The X11 protocol in Rust, with no C library under it. `randr` is the
+# extension that lists the displays.
+x11rb = { version = "0.14.0", features = ["randr"] }
 windows = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

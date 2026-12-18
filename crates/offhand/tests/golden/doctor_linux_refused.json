@@ -1,0 +1,47 @@
+{
+  "command": "doctor",
+  "data": {
+    "checks": [
+      {
+        "fix": null,
+        "message": "there is no settings file, so the defaults are in use",
+        "name": "config",
+        "status": "ok"
+      },
+      {
+        "fix": "Check that DISPLAY names the X server of your desktop session and that this user may connect to it. On Linux offhand only lists windows, apps and displays so far.",
+        "message": "no X server took a connection at DISPLAY=:7: I/O error: No such file or directory (os error 2)",
+        "name": "platform",
+        "status": "problem"
+      },
+      {
+        "fix": "Nothing to do here until the platform line says ok.",
+        "message": "not checked, because offhand only lists windows, apps and displays on this operating system so far",
+        "name": "screen reading",
+        "status": "unknown"
+      },
+      {
+        "fix": "Nothing to do here until the platform line says ok.",
+        "message": "not checked, because offhand only lists windows, apps and displays on this operating system so far",
+        "name": "acting behind the front window",
+        "status": "unknown"
+      },
+      {
+        "fix": "Nothing to do here until the platform line says ok.",
+        "message": "not checked, because offhand only lists windows, apps and displays on this operating system so far",
+        "name": "stop key",
+        "status": "unknown"
+      },
+      {
+        "fix": "Nothing to do here until the platform line says ok.",
+        "message": "not checked, because offhand only lists windows, apps and displays on this operating system so far",
+        "name": "administrator windows",
+        "status": "unknown"
+      }
+    ],
+    "problems": 1,
+    "unknown": 4
+  },
+  "ok": true,
+  "version": 1
+}
