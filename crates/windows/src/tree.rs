@@ -154,6 +154,13 @@ impl TreeReader {
         })
     }
 
+    /// Asks for the desktop's root element and lets it go: nothing of it
+    /// is read.
+    pub(crate) fn desktop(&self) -> Result<()> {
+        // SAFETY: `automation` is a live COM object, which is all the call needs.
+        unsafe { self.automation.GetRootElement() }.map(drop)
+    }
+
     /// The tree of the window `hwnd`, each element under a handle taken from
     /// `next_handle`. The handles of the window's earlier snapshot end here,
     /// whether or not this one succeeds, and so do those of closed windows.
