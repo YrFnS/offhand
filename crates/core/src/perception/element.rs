@@ -12,7 +12,9 @@ pub struct State {
     pub password: bool,
     /// None for an element that cannot be checked.
     pub checked: Option<bool>,
-    /// None for an element that cannot be expanded.
+    /// None for an element that cannot be expanded, and for one that is
+    /// partly expanded, which is neither: that one has
+    /// `capabilities.expand`.
     pub expanded: Option<bool>,
     /// None for an element that cannot be selected.
     pub selected: Option<bool>,
