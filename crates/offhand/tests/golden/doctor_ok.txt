@@ -1,0 +1,7 @@
+ok       config: there is no settings file, so the defaults are in use
+ok       platform: this build of offhand can read and act on this operating system
+ok       screen reading: the accessibility service of this system answers, so offhand can read what windows show
+ok       acting behind the front window: offhand can act on a window that is behind others and leave it there
+ok       stop key: offhand can watch for `esc`, the key that stops it
+ok       administrator windows: offhand does not run as administrator, so it cannot read the windows of programs that do, and it does not see the stop key while one of them is in front
+no problems found

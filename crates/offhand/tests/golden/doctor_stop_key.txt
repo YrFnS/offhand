@@ -1,0 +1,8 @@
+ok       config: there is no settings file, so the defaults are in use
+ok       platform: this build of offhand can read and act on this operating system
+ok       screen reading: the accessibility service of this system answers, so offhand can read what windows show
+ok       acting behind the front window: offhand can act on a window that is behind others and leave it there
+problem  stop key: offhand cannot watch for `ö`, the key that stops it: the watched key is a named key, a letter or a digit
+         Set safety.stop_key in the settings file to a named key such as esc or f12, a letter or a digit.
+ok       administrator windows: offhand runs as administrator, so it can act on every program, which is more than most uses need
+1 problem found

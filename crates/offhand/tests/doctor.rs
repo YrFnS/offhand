@@ -1,0 +1,122 @@
+//! Runs the built binary with `doctor`. What it prints for each set of
+//! facts is frozen beside its source; here the facts are this machine's, so
+//! the tests give it a settings file that is wrong and look only at what
+//! follows from that. The command posts no input and reads no window.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn offhand(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_offhand"))
+        .args(args)
+        .output()
+        .expect("the offhand binary runs")
+}
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join(name)
+}
+
+fn doctor(config: &str, more: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_offhand"))
+        .args(["doctor", "--config"])
+        .arg(fixture(config))
+        .args(more)
+        .output()
+        .expect("the offhand binary runs")
+}
+
+#[test]
+fn a_bad_settings_file_is_a_problem_that_names_the_key() {
+    for (file, key) in [("typo.toml", "defualt_mode"), ("bad_key.toml", "ctrl+nope")] {
+        let output = doctor(file, &[]);
+        assert_eq!(output.status.code(), Some(1), "{file}");
+        let shown = String::from_utf8_lossy(&output.stdout);
+        let first = shown.lines().next().expect("a first line");
+        assert!(first.starts_with("problem  config: "), "{file}");
+        assert!(first.contains(file) && first.contains(key), "{file}");
+        // Under it, what to do; then the other checks, which still ran.
+        assert!(
+            shown
+                .lines()
+                .nth(1)
+                .is_some_and(|fix| fix.starts_with("         "))
+        );
+        assert!(
+            shown.lines().any(|line| line.contains(" platform: ")),
+            "{file}"
+        );
+        assert!(
+            shown
+                .lines()
+                .last()
+                .is_some_and(|sum| sum.contains("problem"))
+        );
+    }
+}
+
+#[test]
+fn json_carries_the_same_checks_in_the_envelope() {
+    let output = doctor("typo.toml", &["--json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let printed: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("one JSON object");
+    assert_eq!(printed["command"], "doctor");
+    let checks = printed["data"]["checks"].as_array().expect("the checks");
+    let names: Vec<&str> = checks
+        .iter()
+        .map(|check| check["name"].as_str().expect("a name"))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "config",
+            "platform",
+            "screen reading",
+            "acting behind the front window",
+            "stop key",
+            "administrator windows",
+        ]
+    );
+    assert_eq!(checks[0]["status"], "problem");
+    let message = checks[0]["message"].as_str().expect("a message");
+    assert!(message.contains("defualt_mode"));
+    assert!(printed["data"]["problems"].as_u64() >= Some(1));
+}
+
+#[test]
+fn a_valid_settings_file_is_ok() {
+    let output = doctor("strict.toml", &[]);
+    let shown = String::from_utf8_lossy(&output.stdout);
+    let first = shown.lines().next().expect("a first line");
+    assert!(first.starts_with("ok       config: "));
+    assert!(first.contains("strict.toml"));
+}
+
+#[test]
+fn help_lists_the_command() {
+    for args in [&["help"][..], &["doctor", "--help"][..]] {
+        let output = offhand(args);
+        assert_eq!(output.status.code(), Some(0), "{args:?}");
+        let shown = String::from_utf8_lossy(&output.stdout);
+        assert!(shown.contains("offhand doctor [options]"), "{args:?}");
+        assert!(shown.contains("doctor changes nothing"), "{args:?}");
+    }
+}
+
+#[test]
+fn bad_arguments_exit_with_two() {
+    let output = offhand(&["doctor", "extra"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+
+    let output = offhand(&["doctor", "--json", "--fix"]);
+    assert_eq!(output.status.code(), Some(2));
+    let printed: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("one JSON object");
+    assert_eq!(printed["command"], "doctor");
+    assert_eq!(printed["error"]["code"], "invalid_args");
+}

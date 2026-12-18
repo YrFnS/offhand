@@ -5,7 +5,7 @@ use offhand_core::modes::Mode;
 use offhand_core::perception::{Filter, Role};
 use offhand_core::platform::WindowHandle;
 
-use crate::args::{ActArgs, Cli, McpArgs, ObserveArgs, Pick, WindowsArgs, parse};
+use crate::args::{ActArgs, Cli, DoctorArgs, McpArgs, ObserveArgs, Pick, WindowsArgs, parse};
 
 fn cli(args: &[&str]) -> Result<Cli, Error> {
     parse(args.iter().map(|arg| (*arg).to_owned()))
@@ -80,6 +80,33 @@ fn windows_reads_its_two_options() {
         })
     );
     assert_eq!(cli(&["windows", "-h"]).unwrap(), Cli::Help);
+}
+
+#[test]
+fn doctor_reads_its_two_options_and_nothing_else() {
+    assert_eq!(
+        cli(&["doctor"]).unwrap(),
+        Cli::Doctor(DoctorArgs::default())
+    );
+    assert_eq!(
+        cli(&["doctor", "--json", "--config", "c.toml"]).unwrap(),
+        Cli::Doctor(DoctorArgs {
+            config: Some(PathBuf::from("c.toml")),
+            json: true,
+        })
+    );
+    assert_eq!(cli(&["doctor", "--help"]).unwrap(), Cli::Help);
+    for bad in [
+        &["doctor", "--fix"][..],
+        &["doctor", "extra"][..],
+        &["doctor", "--config"][..],
+    ] {
+        assert_eq!(
+            cli(bad).unwrap_err().code,
+            ErrorCode::InvalidArgs,
+            "{bad:?}"
+        );
+    }
 }
 
 #[test]

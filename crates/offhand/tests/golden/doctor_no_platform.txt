@@ -1,0 +1,12 @@
+ok       config: the settings file ~/.config/offhand/config.toml loads and every setting in it is valid
+problem  platform: this build of offhand cannot read or act on this operating system yet
+         Use offhand on Windows, the one system it works on today. Nothing on this computer needs fixing.
+unknown  screen reading: not checked, because offhand does not support this operating system yet
+         Nothing to do here until the platform line says ok.
+unknown  acting behind the front window: not checked, because offhand does not support this operating system yet
+         Nothing to do here until the platform line says ok.
+unknown  stop key: not checked, because offhand does not support this operating system yet
+         Nothing to do here until the platform line says ok.
+unknown  administrator windows: not checked, because offhand does not support this operating system yet
+         Nothing to do here until the platform line says ok.
+1 problem found; 4 checks could not be made
