@@ -45,6 +45,16 @@ impl RiskRules {
         })
     }
 
+    /// Whether a word is left once the entries that hold none are dropped.
+    pub(crate) const fn has_words(&self) -> bool {
+        !self.words.is_empty()
+    }
+
+    /// Whether a shortcut is named.
+    pub(crate) const fn has_keys(&self) -> bool {
+        !self.keys.is_empty()
+    }
+
     /// The risk word or phrase that `label` contains as whole words.
     pub fn risky_word(&self, label: &str) -> Option<&str> {
         let label = format!(" {} ", normalize(label));

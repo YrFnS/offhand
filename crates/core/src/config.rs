@@ -8,6 +8,9 @@ use crate::modes::Mode;
 use crate::safety::RiskRules;
 
 mod drive;
+mod floor;
+#[cfg(test)]
+mod floor_tests;
 
 pub use drive::Drive;
 
@@ -165,9 +168,9 @@ impl Default for Web {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Safety {
-    /// Words or phrases that make a control risky to press.
+    /// Words or phrases that make a control risky to press. At least one.
     pub risk_words: Vec<String>,
-    /// Shortcuts that need approval.
+    /// Shortcuts that need approval. At least one.
     pub risk_keys: Vec<String>,
     /// Address schemes `open` may use without approval.
     pub open_schemes: Vec<String>,
@@ -373,7 +376,7 @@ impl Config {
             ));
         }
         config.drive.check()?;
-        config.risk_rules()?;
+        floor::check(&config.risk_rules()?)?;
         config.safety.watched_key()?;
         Ok(config)
     }
