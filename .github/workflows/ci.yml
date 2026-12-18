@@ -29,6 +29,16 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # Linux: the tests that need a display, on a private virtual X server
+      # with a window manager and one GTK demo window, which they start.
+      - if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes xvfb xauth openbox gtk-3-examples
+      - if: matrix.os == 'ubuntu-latest'
+        run: |
+          xvfb-run -a cargo test --locked -p offhand-linux --lib -- --ignored --nocapture
+          xvfb-run -a cargo test --locked -p offhand --test linux_lists -- --ignored --nocapture
 
   # Known vulnerabilities, licenses and sources of every dependency (deny.toml).
   deny:
