@@ -9,32 +9,32 @@
         "status": "ok"
       },
       {
-        "fix": "Run offhand inside an X11 desktop session. On Linux offhand only lists windows, apps and displays so far.",
+        "fix": "Run offhand inside an X11 desktop session. On Linux offhand lists and reads windows so far, and cannot act on one.",
         "message": "no display server was found: neither DISPLAY nor WAYLAND_DISPLAY is set",
         "name": "platform",
         "status": "problem"
       },
       {
-        "fix": "Nothing to do here until the platform line says ok.",
-        "message": "not checked, because offhand only lists windows, apps and displays on this operating system so far",
+        "fix": "Fix the platform line first, then run `offhand doctor` again.",
+        "message": "not checked, because no X11 display answered",
         "name": "screen reading",
         "status": "unknown"
       },
       {
         "fix": "Nothing to do here until the platform line says ok.",
-        "message": "not checked, because offhand only lists windows, apps and displays on this operating system so far",
+        "message": "not checked, because offhand cannot act on a window on this operating system yet",
         "name": "acting behind the front window",
         "status": "unknown"
       },
       {
         "fix": "Nothing to do here until the platform line says ok.",
-        "message": "not checked, because offhand only lists windows, apps and displays on this operating system so far",
+        "message": "not checked, because offhand cannot act on a window on this operating system yet",
         "name": "stop key",
         "status": "unknown"
       },
       {
         "fix": "Nothing to do here until the platform line says ok.",
-        "message": "not checked, because offhand only lists windows, apps and displays on this operating system so far",
+        "message": "not checked, because offhand cannot act on a window on this operating system yet",
         "name": "administrator windows",
         "status": "unknown"
       }
