@@ -27,6 +27,13 @@ const STOP_PACE_MILLIS_LEAST: u32 = 20;
 /// settings of Windows offer, which is as fast as an OS asks a hand to be.
 const STOP_GAP_MILLIS_LEAST: u32 = 200;
 
+/// The least `safety.confirm_chars` may be: the longest reason the gate
+/// words today, for a drag whose two ends both carry a risk word, with each
+/// label cut as the gate cuts it and the longest default risk word. The
+/// test `the_floor_of_the_question_holds_the_longest_reason` in
+/// `floor_tests` measures that reason and fails when one outgrows this.
+pub(super) const CONFIRM_CHARS_LEAST: usize = 221;
+
 const ASKS: &str = "sending, deleting and paying wait for a yes from the person at the machine";
 const STOPS: &str = "the stop key stops everything";
 
@@ -56,6 +63,21 @@ pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
             ASKS,
             "name at least one shortcut, as in risk_keys = [\"alt+f4\", \"ctrl+enter\"], or \
              leave the key out for the defaults",
+        );
+    }
+    if safety.confirm_chars < CONFIRM_CHARS_LEAST {
+        return refuse(
+            "confirm_chars",
+            &format!(
+                "is {}, too few characters for the question to show the command and the \
+                 reason it is asked",
+                safety.confirm_chars
+            ),
+            ASKS,
+            &format!(
+                "give {CONFIRM_CHARS_LEAST} or more, as in confirm_chars = {}",
+                Safety::default().confirm_chars
+            ),
         );
     }
     let drive =
