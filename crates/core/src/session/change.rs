@@ -54,8 +54,9 @@ pub(super) const fn acts(command: &Command) -> bool {
 /// Looks at the window of `snapshot` up to `limits.change_looks` times,
 /// until it differs from `snapshot`. Between two looks it sleeps
 /// `limits.change_pause_millis` as a `wait` line does, so the person's
-/// stop ends the waiting. It acts on nothing and leaves `snapshot` and
-/// the handles behind its refs as they were.
+/// stop ends the waiting; with no pause it still looks at the stop key
+/// before each look after the first. It acts on nothing and leaves
+/// `snapshot` and the handles behind its refs as they were.
 pub(super) fn after_batch(
     platform: &mut dyn Platform,
     snapshot: &Snapshot,
@@ -67,6 +68,9 @@ pub(super) fn after_batch(
     for looks in 0..limits.change_looks {
         let waited = match looks {
             0 => Ok(()),
+            // A wait of no time looks at no stop key, and a look can last
+            // long enough for the person to press it.
+            _ if pause.is_zero() => stop_key.check(platform),
             _ => stop_key.wait(platform, pause, sleep),
         };
         match waited.and_then(|()| differs(platform, snapshot, limits.snapshot_elements)) {

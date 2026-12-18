@@ -50,14 +50,14 @@ pub struct Stop {
 /// pressing the stop key as `[safety]` says. The key is watched from the
 /// first `observe` or `run`, and looked at before every line, again when
 /// the line has passed its checks and is about to act, through every
-/// `wait`, and through the pauses between the looks at the window that
-/// follow a batch. In drive mode it is also looked at before each event a
-/// line posts, so a stop cuts a line short: what the line holds down is
-/// let go, and what it has posted stays posted. A press of the stop key
-/// that a drive line posts itself is offhand's and stops nothing, and each
-/// event of that key is followed by a sleep of `safety.stop_pace_millis`.
-/// A session whose stop key cannot be watched runs no line. A dry run
-/// posts nothing and watches nothing.
+/// `wait`, and between the looks at the window that follow a batch,
+/// however short their pause. In drive mode it is also looked at before
+/// each event a line posts, so a stop cuts a line short: what the line
+/// holds down is let go, and what it has posted stays posted. A press of
+/// the stop key that a drive line posts itself is offhand's and stops
+/// nothing, and each event of that key is followed by a sleep of
+/// `safety.stop_pace_millis`. A session whose stop key cannot be watched
+/// runs no line. A dry run posts nothing and watches nothing.
 pub struct Session {
     window: WindowHandle,
     mode: Mode,

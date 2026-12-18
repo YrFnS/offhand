@@ -193,6 +193,40 @@ fn the_stop_key_ends_the_waiting_and_the_session() {
 }
 
 #[test]
+fn the_stop_key_is_looked_at_before_each_later_look_when_the_pause_is_zero() {
+    let limits = Limits {
+        change_looks: 4,
+        change_pause_millis: 0,
+        ..Limits::default()
+    };
+    // The person stops the session during look number `during`. Until
+    // then the stop key is looked at `unseen` times: twice by the line,
+    // then once before each look at the window after the first.
+    for (during, unseen) in (1..=4_u32).zip(2..) {
+        let mut fake = fake();
+        let (mut session, number) = observed(Mode::Background, &mut fake, limits.clone());
+        quiet(&mut fake, unseen);
+        fake.press(&moments([0, 300]));
+        let result = session.run(&mut fake, number, &batch("click #2")).unwrap();
+
+        assert_eq!((result.done, result.stopped, result.dropped), (1, None, 0));
+        assert_eq!(fake.slept(), millis(0), "no pause is slept");
+        // No look follows the last, so nothing looks at the stop key then.
+        if during == 4 {
+            assert_eq!(result.screen, Screen::Unchanged { looks: 4 });
+            assert!(!session.stopped());
+            continue;
+        }
+        let Screen::Unknown { looks, error } = result.screen else {
+            panic!("look {during}: the looking went on: {:?}", result.screen);
+        };
+        assert_eq!((looks, error.code), (during, ErrorCode::Refused));
+        assert!(error.message.contains("stopped the session"), "{error:?}");
+        assert!(session.stopped());
+    }
+}
+
+#[test]
 fn a_batch_that_did_not_act_does_not_look() {
     // The screen has changed since the snapshot, so a look would say so.
     let looked = |mode: Mode, lines: &str| {
