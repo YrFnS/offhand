@@ -25,6 +25,7 @@ work on the tier starts.
 | Perception | Accessibility tree first (UI Automation, AT-SPI, AX), screenshot as fallback |
 | Action format | One command per line, run in order |
 | Modes | dry-run (default), background, drive; guide in v2 |
+| The agent's own desktop | The owner's decision of 2026-12-18: the agent gets a place of its own to work, where it opens, uses, moves and closes its own windows while the person's pointer and keyboard focus stay where they are, and the person can watch. Built in v2, before the app window. Windows: background mode gains a second desktop object, which needs no install and no administrator step and is tied to no edition (run on Windows 11 Pro only); offhand never calls `SwitchDesktop`. A Remote Desktop child session would add real input, drag and a clipboard of its own, but needs Pro or better, an administrator step and an account password, so it is not the first route. That is what the outside projects Anode and BgDesk say of it; it was not run, and they are named for the idea only: no code of theirs is used. Linux X11: a nested or virtual X server, and not a second pointer on the real display through XInput2, whose support in the toolkits is uneven (from documentation). macOS can post events to one process and act behind other windows, but has no second pointer or focus, so it can match background mode only (also from documentation) |
 | Interface | CLI and MCP stdio server. No window in v1 |
 | App window | The toolkit is the owner's pick, and it is not made: the options are being researched. Whatever is picked must keep the one self-contained binary |
 | OS order | Windows, then Linux X11, then macOS |
@@ -192,6 +193,8 @@ its top left. A session that sent no such picture refuses a point.
 | `hold` and `release` for keys and mouse buttons, always released on stop | F A |
 | Window control: focus, move, resize, minimize, maximize, restore | A |
 | Launch and close apps | A G |
+| An own desktop for background mode, on Windows. The idea is the project owner's (2026-12-18, see Decisions) and comes from none of the projects. Background mode can run its apps on a desktop of their own, which the person's screen is never switched to, so the person's pointer, keyboard focus and front window stay theirs while the agent works. offhand makes the desktop, starts each app on it inside a job that ends the apps when offhand ends, and lists, reads, acts on and captures their windows there. Accessibility actions and `set` work there as on the person's desktop. There, background mode also runs what it refuses on the person's desktop: a click that no accessibility action performs, `type` and a plain `key`, sent as posted window messages, and `open`. `move`, `drag` and a key combination (`key ctrl+t`) are refused there with `needs_drive`. `open` refuses a packaged app and an app that is already running on the person's desktop. A small window on the person's desktop that is never activated shows the agent's window live. offhand never switches the input desktop. It is no sandbox: the apps run in the person's own session and share its clipboard. Nothing is built; what a trial measured is in the open questions | – |
+| The same on Linux X11, also the owner's idea: background mode runs its apps on a nested or virtual X server that offhand finds installed and does not ship (Xephyr draws the server in a window, Xvfb draws it nowhere). That server has its own pointer and focus, and XTEST there is real input, so `move`, `drag`, `type` and key combinations work there. From documentation, not run. Wayland has no equal short of a nested compositor. macOS has no second pointer or focus: there background mode stays as it is, and no such row is planned for it | – |
 | Clipboard get, set and clear | A |
 | Eased pointer travel with a speed setting | G D |
 
@@ -312,7 +315,7 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   Forms, WPF and Chromium. Still open:
   - Taking focus brings the window forward with either setting, so `focus`
     is refused behind the front window. `type` and `key` need focus, so they
-    stay drive-only.
+    stay drive-only on the person's desktop.
   - A press through Invoke on an item of an open Win32 list still brought
     the window forward (5 of 5), so a press on an element that offers both
     Invoke and SelectionItem is refused behind the front window. That rule
@@ -329,6 +332,56 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     nothing (0 of 5). A batch now says when it saw no change; that has not
     been run against this radio button.
   - Whether the window is in front is read once, then the action runs.
+- Windows, the agent's own desktop (v2; nothing is built): on 2026-12-18 a
+  trial ran offhand's own reading, acting and capture code on a desktop made
+  with `CreateDesktopW`, on Windows 11 Pro (10.0.26300), with Character Map
+  as the app and the owner at work on the machine. `SwitchDesktop` was
+  never called, by rule. What it found, and what is still open:
+  - Listing: the window is listed from a thread or a process on that
+    desktop, and offhand's listing from the person's desktop does not see
+    it. Reading across desktops works only while the process holds a
+    handle to the desktop.
+  - Reading: 27 elements in 51 to 75 ms, the medians of three runs of 10
+    reads; the same app on the person's desktop read in 67 to 90 ms.
+  - Accessibility actions (press, set a value, toggle a check box, expand,
+    select 1 of 162 list items) took effect in 1 to 2.5 ms. In two runs of
+    30 s, with a watcher looking every 3 ms, the person's front window and
+    focus changed 0 times.
+  - Focus: offhand's `focus` was refused by its own rule, as no window is
+    ever in front there. Focus set through UI Automation worked and took
+    2.0 s; a posted click focused at once.
+  - Capture: a picture of a window (`PrintWindow`) held real content, in
+    16.5 to 36.5 ms (medians of 20 frames). A capture of the whole display
+    from that desktop was denied.
+  - Input: `SendInput` from a process on that desktop is refused (error 5)
+    and nothing arrives on either desktop. Posted window messages arrive:
+    characters, plain keys and clicks took effect. A posted drag selected
+    text in a standard edit field and failed on a rich edit field and on a
+    title bar. The desktop has no pointer and no front window, and each
+    thread has its own focus.
+  - Window control: move, resize, minimise, restore and close worked. An
+    app started by a process that lives on that desktop lands there
+    (`open` took 0.8 and 1.3 s); started from a thread that only joined
+    the desktop, it landed on the person's desktop.
+  - Limits seen: Calculator, a packaged app, opened on the person's
+    desktop, in front. An app that allows one instance sees the instance
+    on the person's desktop and cannot adopt its window. The clipboard is
+    shared between the desktops. Without a job object, apps keep running
+    unseen after offhand exits; in a job that ends its processes when it
+    closes, they end.
+  - Watching: a window on the person's desktop that is never activated
+    showed the agent's window live, as a DWM thumbnail (no cost per frame
+    in offhand) and as painted captures (21.5 ms a capture and 0.4 ms to
+    paint), with the front window unchanged.
+  - Not run: WPF, Windows Forms, WinUI 3, Chromium, Electron, a browser,
+    File Explorer and file dialogs there, menus and tooltips, a real
+    single-instance app, elevated apps, a second display, a scaled
+    display, a clipboard write. These decide whether the Remote Desktop
+    child session is needed as a second route (see Decisions). The shared
+    clipboard and apps that allow one instance are known limits of the
+    second desktop, not open.
+  - Linux and macOS: nothing was run. What the rows and the Decisions
+    table say of them is from documentation.
 - Windows: the desktop tests are run by hand; CI does not run them, so CI
   cannot tell if the `AutoSetFocus` setting stayed on. With nobody at the
   desk Windows sometimes will not bring a new window to the front, and the
