@@ -28,54 +28,8 @@ change_looks = 3
 change_pause_millis = 150
 
 [safety]
-risk_words = [
-    "send",
-    "post",
-    "publish",
-    "submit",
-    "pay",
-    "buy",
-    "purchase",
-    "checkout",
-    "check out",
-    "place order",
-    "order now",
-    "subscribe",
-    "unsubscribe",
-    "transfer",
-    "withdraw",
-    "delete",
-    "remove",
-    "erase",
-    "discard",
-    "empty",
-    "uninstall",
-    "quit",
-    "exit",
-    "close",
-    "sign out",
-    "sign off",
-    "log out",
-    "log off",
-    "logout",
-    "shut down",
-    "restart",
-]
-risk_keys = [
-    "alt+f4",
-    "ctrl+f4",
-    "ctrl+q",
-    "ctrl+shift+q",
-    "ctrl+w",
-    "ctrl+shift+w",
-    "meta+q",
-    "meta+shift+q",
-    "meta+w",
-    "meta+shift+w",
-    "shift+delete",
-    "ctrl+enter",
-    "meta+enter",
-]
+risk_words = []
+risk_keys = []
 open_schemes = ["http", "https"]
 confirm_millis = 30000
 confirm_chars = 300

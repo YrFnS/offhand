@@ -2,10 +2,11 @@
 //! a rule still loads.
 
 use super::Config;
+use super::built_in::RISK_WORDS;
+use super::built_in_tests::named;
 use super::floor::CONFIRM_CHARS_LEAST;
 use crate::actions::{StateVerb, parse_line};
 use crate::error::ErrorCode;
-use crate::perception::{Capabilities, Element, Role, State};
 use crate::safety::{Decision, check};
 
 /// The message `text` is refused with. It must be refused as a bad config.
@@ -13,33 +14,6 @@ fn refused(text: &str) -> String {
     let error = Config::from_toml(text).expect_err("the value turns a safety rule off");
     assert_eq!(error.code, ErrorCode::InvalidConfig, "{text}");
     error.message
-}
-
-#[test]
-fn a_list_of_risk_words_that_names_none_is_refused() {
-    // Empty, and empty once the entries with no word in them are dropped:
-    // a blank, punctuation, a character that takes no space.
-    for list in ["[]", "[\"\"]", "[\" \", \"?!\", \"\\u200b\"]"] {
-        assert_eq!(
-            refused(&format!("[safety]\nrisk_words = {list}")),
-            "safety.risk_words names no word, and no setting switches off the rule that \
-             sending, deleting and paying wait for a yes from the person at the machine; name \
-             at least one word or phrase, as in risk_words = [\"send\", \"delete\"], or leave \
-             the key out for the defaults",
-            "{list}"
-        );
-    }
-}
-
-#[test]
-fn a_list_of_risk_keys_that_names_none_is_refused() {
-    assert_eq!(
-        refused("[safety]\nrisk_keys = []"),
-        "safety.risk_keys names no shortcut, and no setting switches off the rule that \
-         sending, deleting and paying wait for a yes from the person at the machine; name at \
-         least one shortcut, as in risk_keys = [\"alt+f4\", \"ctrl+enter\"], or leave the key \
-         out for the defaults"
-    );
 }
 
 #[test]
@@ -98,24 +72,13 @@ fn longest_question_texts() -> (usize, usize) {
     let config = Config::from_toml(&format!("[safety]\nrisk_keys = [\"{longest_key}\"]"));
     let config = config.expect("a tuned config");
     let rules = config.risk_rules().unwrap();
-    let word = config.safety.risk_words.iter();
-    let word = word.max_by_key(|word| word.chars().count()).unwrap();
-    let named = |name: String, password: bool| Element {
-        id: 1,
-        depth: 0,
-        role: Role::Button,
-        name,
-        value: None,
-        state: State {
-            password,
-            ..State::default()
-        },
-        bounds: None,
-        capabilities: Capabilities::default(),
-    };
-    let risky = named(format!("{word} {}", "x".repeat(200)), false);
-    let harmless = named("y".repeat(200), false);
-    let secret = named("z".repeat(200), true);
+    let word = RISK_WORDS
+        .iter()
+        .max_by_key(|word| word.chars().count())
+        .unwrap();
+    let risky = named(&format!("{word} {}", "x".repeat(200)), false);
+    let harmless = named(&"y".repeat(200), false);
+    let secret = named(&"z".repeat(200), true);
     let (far, point) = (u32::MAX, format!("{},{}", u32::MAX, u32::MAX));
     // Each end of a press or a drag: a point nothing is known of, an
     // element with a risk word in its name, and one with none.
