@@ -8,7 +8,7 @@ use super::admit::Step;
 use super::point::Place;
 use super::stop_key::StopKey;
 use super::{own_input, state};
-use crate::actions::Button;
+use crate::actions::{Button, Modifiers};
 use crate::config::Limits;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
@@ -59,10 +59,7 @@ pub(super) fn perform(
             double,
             modifiers,
         } => {
-            let plain = match button {
-                Button::Left => !double && modifiers.is_empty(),
-                Button::Right | Button::Middle => false,
-            };
+            let plain = plain_click(*button, *double, *modifiers);
             match (desktop, on) {
                 (Desktop::Person | Desktop::Own, Place::Element(on))
                     if plain && on.element.capabilities.press =>
@@ -116,6 +113,14 @@ pub(super) fn perform(
         } => own_input::keys(platform, window, *to, presses),
         Step::Type { on: None, .. } => Err(keyboard(desktop, "`type`")),
         Step::Key { on: None, .. } => Err(keyboard(desktop, "`key`")),
+    }
+}
+
+/// True for a single left click with no modifier: the one a press is.
+pub(super) fn plain_click(button: Button, double: bool, modifiers: Modifiers) -> bool {
+    match button {
+        Button::Left => !double && modifiers.is_empty(),
+        Button::Right | Button::Middle => false,
     }
 }
 

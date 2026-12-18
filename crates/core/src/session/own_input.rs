@@ -36,9 +36,12 @@
 //!    it. What it did shows in the batch's look at the window (`change`),
 //!    and in the next `observe`, which is what a caller checks a typed
 //!    text against before it presses anything that uses the text.
-//! 5. What stays refused, with nothing posted: `move`, `drag`, a `scroll`
-//!    that names a point or nothing, and a key with a modifier, which a
-//!    posted key cannot hold down. All are `needs_drive`.
+//! 5. What stays refused, with nothing posted: `move`, `drag`, a click
+//!    that is not a plain left one, a `scroll` that names a point or
+//!    nothing, and a key with a modifier, which a posted key cannot hold
+//!    down. All are `needs_drive`, before anything is read and before the
+//!    gate (`performs`): the person is not asked about a line that cannot
+//!    run, however risky the name of what it names.
 //! 6. Never on the person's desktop. Only a session whose desktop is
 //!    `Desktop::Own` gets here, and that is a background session.
 //! 7. Speed. A text goes to the platform `CHUNK` characters to a call,
@@ -51,13 +54,13 @@
 use std::iter;
 
 use super::admit;
-use super::background::needs_drive;
+use super::background::{needs_drive, plain_click};
 use super::drive;
 use super::fresh;
 use super::own_desktop::no_window;
 use super::point::{Frame, Place};
 use super::stop_key::StopKey;
-use crate::actions::{Command, Key, KeyPress};
+use crate::actions::{Command, Key, KeyPress, Target};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::perception::{Element, Role, Snapshot};
@@ -67,15 +70,18 @@ use crate::platform::{ElementHandle, Platform, Posted, WindowHandle};
 // shortcut: a constant; make it a setting when an app needs another size.
 const CHUNK: usize = 100;
 
+/// Why a click that is not a plain left one is not posted.
+const NOT_PLAIN: &str = "only a plain left click is posted to a window: no other button, no \
+                         double click and no modifier key";
+
 /// The element a `type` or `key` line acts on, which the safety gate
 /// judges: the one that holds keyboard focus, or on the agent's own desktop
 /// the typing target, read again and with the handle its keys are posted
 /// to. None for any other line.
 ///
-/// There, a key with a modifier is `needs_drive` before anything is read,
-/// a line with no target is `refused`, and so is one that sends a character
-/// to a target that is no text field (`takes`): nobody is asked about a
-/// line that cannot run.
+/// There, a line with no target is `refused`, and so is one that sends a
+/// character to a target that is no text field (`takes`): nobody is asked
+/// about a line that cannot run.
 pub(super) fn keys_to(
     platform: &mut dyn Platform,
     frame: Frame,
@@ -100,7 +106,6 @@ pub(super) fn keys_to(
         Desktop::Person => Ok(Some((admit::focused(platform, frame, verb)?, None))),
         Desktop::Own => {
             frame.window.ok_or_else(no_window)?;
-            plain(presses)?;
             let id = frame.typing.ok_or_else(|| {
                 Error::new(
                     ErrorCode::Refused,
@@ -173,6 +178,43 @@ fn takes(target: &Element, what: &str) -> Result<(), Error> {
     ))
 }
 
+/// `needs_drive` for a line that a session on `desktop`, the agent's own,
+/// cannot perform whatever is on screen: `move` and `drag`, a click that is
+/// not a plain left one, a `scroll` at a point or at nothing, and a key
+/// with a modifier. `admit` asks this first, before anything is read and
+/// before the safety gate, so the person is never asked about such a line.
+pub(super) fn performs(desktop: Desktop, command: &Command) -> Result<(), Error> {
+    let Desktop::Own = desktop else {
+        return Ok(());
+    };
+    let why = match command {
+        Command::Move { .. } => "`move` moves the pointer",
+        Command::Drag { .. } => "`drag` moves the pointer",
+        Command::Click {
+            button,
+            double,
+            modifiers,
+            ..
+        } if !plain_click(*button, *double, *modifiers) => NOT_PLAIN,
+        Command::Scroll {
+            target: Some(Target::Point { .. }),
+            ..
+        } => "only the pointer reaches a point",
+        Command::Scroll { target: None, .. } => "a scroll with no element",
+        Command::Key { presses } => return plain(presses),
+        Command::Click { .. }
+        | Command::Scroll { .. }
+        | Command::Type { .. }
+        | Command::Set { .. }
+        | Command::Focus { .. }
+        | Command::State { .. }
+        | Command::Open { .. }
+        | Command::Wait { .. }
+        | Command::Confirm { .. } => return Ok(()),
+    };
+    Err(needs_drive(Desktop::Own, why))
+}
+
 /// The typing target once `command` has run in a session on `desktop`.
 pub(super) const fn target_after(
     desktop: Desktop,
@@ -209,11 +251,7 @@ pub(super) fn click(
     plain: bool,
 ) -> Result<(), Error> {
     if !plain {
-        return Err(needs_drive(
-            Desktop::Own,
-            "only a plain left click is posted to a window: no other button, no double click \
-             and no modifier key",
-        ));
+        return Err(needs_drive(Desktop::Own, NOT_PLAIN));
     }
     let (x, y) = match on {
         Place::Point(at) => (at.x, at.y),

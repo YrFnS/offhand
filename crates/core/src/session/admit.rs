@@ -226,7 +226,9 @@ pub(super) fn admit<'a>(
     asking: Option<Asking>,
 ) -> Result<Step<'a>, Error> {
     // 1. Every element the line acts on is read again, and the checks below
-    // judge those answers.
+    // judge those answers. A line the agent's own desktop never performs
+    // stops before that.
+    own_input::performs(frame.desktop, command)?;
     let mut seen = see(platform, frame, snapshot, command)?;
 
     // 2. A change of state the element does not offer is `unsupported`
