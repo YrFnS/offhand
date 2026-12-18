@@ -1,6 +1,6 @@
 # Plan
 
-Status: pre-alpha. On Windows, `offhand windows` and `offhand observe` read the screen, and `offhand mcp` gives a harness `observe` and `act` on one window. A line the safety gate stops opens a question on the machine. In background mode a line acts on a window behind the one in front and leaves that one in front; drive mode posts no input yet. `offhand act` on the command line is dry-run only.
+Status: pre-alpha. On Windows, `offhand windows` and `offhand observe` read the screen, and `offhand mcp` gives a harness `observe` and `act` on one window. A line the safety gate stops opens a question on the machine. In background mode a line acts on a window behind the one in front and leaves that one in front; drive mode posts no input yet. Pressing Esc twice is built to stop a session for good, but no real key press has been seen. `offhand act` on the command line is dry-run only.
 
 This file lists every feature offhand plans to build, in build order. Tiers run
 top to bottom; inside a tier, areas run top to bottom. A feature outside this
@@ -90,7 +90,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | [ ] | drive: real mouse and keyboard input, opt-in per session. Core lays out the events and releases what it holds; no OS posts them yet | F A D | none | none | none |
 | [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched. Windows performs press, set and scroll behind the window in front and leaves it in front; taking focus, and a press on an element that can also be selected, need the window in front (see open questions). Through `offhand mcp --mode background` a press changed a Character Map behind another window | F A | works | none | none |
 | [ ] | background refuses what it cannot do with `needs_drive`. In core; `offhand mcp` reaches it | F | compiles | compiles | compiles |
-| [ ] | A session binds to one target app; actions outside its windows are refused. An `offhand mcp` server binds to the first window it reads, by handle, and refuses any other; it does not hold the window's process yet | F | compiles | compiles | compiles |
+| [ ] | A session binds to one target app; actions outside its windows are refused. An `offhand mcp` server binds to the first window it reads, by handle, and refuses any other. On Windows a handle names the window of the process that had it when it was listed: once that window is gone the handle is refused as `stale_ref` | F | compiles | compiles | compiles |
 
 ### Safety and control
 
@@ -101,7 +101,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | [ ] | Typing into a password field, and opening files or addresses outside the allowed schemes, need confirmation. `open` works; a password field is judged as it is read again when the line runs. No real password field has been tried | G | compiles | compiles | compiles |
 | [ ] | Local confirmation dialog that an MCP caller cannot answer; no answer means no. Windows: a system message box, default No, closes itself at `safety.confirm_millis`; no offhand process reads or acts on an offhand window. Seen opening and timing out through the server; nobody has clicked yes yet (see open questions) | D F G | compiles | none | none |
 | [ ] | Raw coordinates accepted only inside the bound window of the current snapshot | D F | none | none | none |
-| [ ] | Esc twice stops the session and releases held keys and buttons | F D G | none | none | none |
+| [ ] | Esc twice stops the session and releases held keys and buttons. The key, the number of presses and the time they must fit in are settings. Core looks before each line, again before an admitted line acts, and through a `wait`; the stop is for good, and no tool of `offhand mcp` lifts it. A session whose key cannot be watched runs nothing. Windows watches the one key by asking for its state every 10 ms, with no keyboard hook; no real press has been seen | F D G | compiles | none | none |
 | [ ] | The user's own mouse or keyboard input pauses a drive session; resume is explicit | D F G | none | none | none |
 | [ ] | offhand's own injected input is told apart from the user's | F | none | none | none |
 | [ ] | Session limits: actions per session and lines per batch. In core, with limits per line on wait time, key repeats, typed and set length, and scroll steps; `offhand mcp` applies them | G | compiles | compiles | compiles |
@@ -330,9 +330,40 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   account and syncs their extensions into it; the flags were seen to work
   once, on Edge 159. Check before running that test on a newer Edge.
 - Windows: a window handle can be given to a new window after the old one
-  closes. A session, and `observe` between listing and reading, should hold
-  the window's process as well as its handle and refuse when they no longer
-  match. This belongs to the "session binds to one target app" row.
+  closes. A handle is now refused unless its window belongs to the process,
+  told by id and start time, that had it when it was listed. Still open:
+  - A process that closes a window and gives a new one of its own the same
+    handle is not told apart.
+  - The owner is checked, then the window is read: two steps, with a moment
+    between them. `offhand mcp` has the same moment between its check of the
+    bound window and the listing that follows.
+  - A window whose process cannot be opened is refused with `io`, so a
+    window of a program run as administrator cannot be read at all.
+  - Real handle reuse has not been observed; a test seam and a closed window
+    stand in for it.
+- The stop key, on Windows:
+  - No real key press has been seen, because nothing may inject one. With a
+    person at the desk, run
+    `OFFHAND_PERSON_SECONDS=30 cargo test -p offhand-windows --test stop_key -- --ignored --nocapture`,
+    press Esc twice, and expect `RAN`. Then hold Esc between the two
+    presses: it should still count two.
+  - Windows reports the key as not down while the window in front belongs
+    to a program run as administrator, on the secure desktop and on a locked
+    screen (from its documentation, not measured). A stop pressed there is
+    not seen, and offhand cannot tell that it is blind.
+  - A tap shorter than the 10 ms between two looks is caught only by a bit
+    that another program asking about the same key can take first.
+  - A line is not interrupted midway: `key tab*50` runs to its end. Decide
+    before drive mode posts real input.
+  - The watch cannot tell a key offhand posts from one the person presses,
+    so once drive posts input, `key esc*2` would stop its own session.
+  - More than 256 presses of the stop key between two calls break the watch
+    for good, and the session then runs nothing until it is restarted. With
+    Esc as the key, a long idle session beside an editor can reach that.
+  - If the watch cannot start at the first `observe` and starts at a later
+    call, presses made in between are not seen.
+  - The tool `status` now asks the platform for presses, so it is no longer
+    free of OS calls. It still reads no screen.
 - Windows: a part inside a password field that the OS does not itself mark as
   a password has its value requested and then dropped before anything leaves
   the crate. To never request it, read values one element at a time in a
