@@ -380,6 +380,33 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     child session is needed as a second route (see Decisions). The shared
     clipboard and apps that allow one instance are known limits of the
     second desktop, not open.
+  - Known limits of the part that is built. Nothing works around them:
+    - `open` there refuses a packaged app and a program that already runs
+      on the person's desktop by looking at the Start menu entry's own
+      `.exe`. An entry whose program is a host or a launcher is not caught:
+      a program that asks the shell, COM or package activation to show
+      something (Control Panel's `control.exe`, an installer through
+      `msiexec.exe`, a launcher that hands off to an instance already
+      running) can put a window on the person's desktop, outside the job.
+      A review counted 31 of 103 classic entries on this machine that start
+      a host or a launcher. None was started, so nobody has seen it happen;
+      the owner may try one.
+    - A program that starts between the look at the running processes and
+      the start is not caught.
+    - An app's name opens with no question, as in drive mode, and on the
+      agent's own desktop nobody sees the app: a command shell (`cmd.exe`,
+      `powershell.exe`) starts unseen. Nothing can be typed into it while
+      `type` is refused there. For the owner to decide before `type` runs
+      there: does `open` there ask first, or refuse such programs?
+    - `offhand act` makes the desktop for one run, so on it a line names an
+      element of a snapshot the caller was never shown. Each element is read
+      again when its line runs and judged by the role and name it has then,
+      so a risky name still asks; a caller can still press a control it did
+      not mean. `offhand mcp` is the route that shows the snapshot first.
+    - The source test that forbids `SwitchDesktop` searches the code for
+      that name. A link name written with an escape would pass it.
+    - No test holds that an app is started suspended, so that it runs
+      nothing before it is in the job.
   - Linux and macOS: nothing was run. What the rows and the Decisions
     table say of them is from documentation.
 - Windows: the desktop tests are run by hand; CI does not run them, so CI
