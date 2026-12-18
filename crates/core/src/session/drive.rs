@@ -96,7 +96,7 @@ pub(super) fn perform(
     let mut held = Held::new(platform);
     events.iter().try_for_each(|event| {
         stop_key.check(held.platform())?;
-        held.post(event)
+        stop_key.posting(event, || held.post(event))
     })
 }
 

@@ -48,8 +48,10 @@ pub struct Stop {
 /// the line has passed its checks and is about to act, and through every
 /// `wait`. In drive mode it is also looked at before each event a line
 /// posts, so a stop cuts a line short: what the line holds down is let go,
-/// and what it has posted stays posted. A session whose stop key cannot be
-/// watched runs no line. A dry run posts nothing and watches nothing.
+/// and what it has posted stays posted. A press of the stop key that a
+/// drive line posts itself is offhand's and stops nothing. A session whose
+/// stop key cannot be watched runs no line. A dry run posts nothing and
+/// watches nothing.
 pub struct Session {
     window: WindowHandle,
     mode: Mode,
