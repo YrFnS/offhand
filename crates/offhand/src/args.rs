@@ -1,12 +1,17 @@
 //! Command-line argument parsing.
 
+mod values;
+
 use std::path::PathBuf;
 
 use offhand_core::desktop::Desktop;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
-use offhand_core::perception::{Filter, Role};
+use offhand_core::perception::Filter;
 use offhand_core::platform::WindowHandle;
+
+pub use self::values::role;
+use self::values::{display, element, handle, runs};
 
 /// What the user asked for.
 #[derive(Debug, PartialEq, Eq)]
@@ -324,26 +329,6 @@ fn bench(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
     Ok(Cli::Bench(parsed))
 }
 
-/// How many times `bench` measures each step.
-fn runs(text: &str) -> Result<u32, Error> {
-    let count = text.parse().ok().filter(|count| *count > 0);
-    count.ok_or_else(|| {
-        invalid(format!(
-            "--runs needs a count of runs, 1 or more, not `{text}`"
-        ))
-    })
-}
-
-/// A display's number, which counts from 1.
-fn display(text: &str) -> Result<u32, Error> {
-    let number = text.parse().ok().filter(|number| *number > 0);
-    number.ok_or_else(|| {
-        invalid(format!(
-            "--display needs the number of a display, such as 1, not `{text}`"
-        ))
-    })
-}
-
 /// Records the window that was asked for. Asking twice is an error.
 fn pick(current: &mut Pick, asked: Pick) -> Result<(), Error> {
     if *current != Pick::Keyboard {
@@ -353,30 +338,6 @@ fn pick(current: &mut Pick, asked: Pick) -> Result<(), Error> {
     }
     *current = asked;
     Ok(())
-}
-
-fn handle(text: &str) -> Result<WindowHandle, Error> {
-    text.parse().map(WindowHandle).map_err(|_| {
-        invalid(format!(
-            "--window needs a handle from `offhand windows`, not `{text}`"
-        ))
-    })
-}
-
-/// An element id, written `#7` or `7`.
-fn element(text: &str) -> Result<u32, Error> {
-    text.strip_prefix('#').unwrap_or(text).parse().map_err(|_| {
-        invalid(format!(
-            "--within needs an element id such as #7, not `{text}`"
-        ))
-    })
-}
-
-pub fn role(word: &str) -> Result<Role, Error> {
-    Role::parse(word).ok_or_else(|| {
-        let words: Vec<&str> = Role::ALL.iter().map(|role| role.word()).collect();
-        invalid(format!("unknown role `{word}`; use {}", words.join(", ")))
-    })
 }
 
 fn unexpected(arg: &str) -> Error {
