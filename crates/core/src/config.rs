@@ -15,6 +15,7 @@ pub struct Config {
     /// The mode used when a call names none.
     pub default_mode: Mode,
     pub actions: Actions,
+    pub drive: Drive,
     pub limits: Limits,
     pub safety: Safety,
     pub screenshot: ScreenshotSettings,
@@ -32,6 +33,24 @@ pub struct Actions {
 impl Default for Actions {
     fn default() -> Self {
         Self { scroll_amount: 3 }
+    }
+}
+
+/// How drive mode posts real input.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Drive {
+    /// How long a `type` line waits after each character it types, in
+    /// milliseconds, so that a slow app reads each one. 0 types without a
+    /// wait.
+    pub type_pause_millis: u32,
+}
+
+impl Default for Drive {
+    fn default() -> Self {
+        Self {
+            type_pause_millis: 5,
+        }
     }
 }
 

@@ -20,6 +20,7 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.limits.session_lines, 500);
     assert_eq!(config.limits.request_millis, 3000);
     assert_eq!(config.actions.scroll_amount, 3);
+    assert_eq!(config.drive.type_pause_millis, 5);
     assert_eq!(config.safety.confirm_millis, 30_000);
     assert_eq!(config.safety.confirm_chars, 300);
     assert_eq!(config.safety.stop_key, "esc");
@@ -44,6 +45,7 @@ fn the_defaults_are_the_golden_file() {
             .and_then(|value| value.as_table().map(toml::Table::len))
     };
     assert_eq!(named("actions"), Some(1));
+    assert_eq!(named("drive"), Some(1));
     assert_eq!(named("limits"), Some(10));
     assert_eq!(named("safety"), Some(10));
 }
@@ -161,4 +163,13 @@ fn a_file_sets_how_the_person_stops_a_session() {
     let error = Config::from_toml("[safety]\nstop_presses = 256").expect_err("too many");
     assert_eq!(error.code, ErrorCode::InvalidConfig);
     assert!(error.message.contains("stop_presses"), "{}", error.message);
+}
+
+#[test]
+fn a_file_sets_the_pause_between_typed_characters() {
+    let pause = |text: &str| Config::from_toml(text).map(|config| config.drive.type_pause_millis);
+    assert_eq!(pause("[drive]\ntype_pause_millis = 40"), Ok(40));
+    assert_eq!(pause("[drive]\ntype_pause_millis = 0"), Ok(0), "no pause");
+    let typo = pause("[drive]\ntype_pause = 40").expect_err("no such key");
+    assert_eq!(typo.code, ErrorCode::InvalidConfig);
 }
