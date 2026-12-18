@@ -19,8 +19,8 @@
 //! The hooks are there only while an `InputWatch` lives: core starts one
 //! for a drive batch, and for the moment a resume listens. Not in
 //! background mode, not in a dry run, and never for the life of a server.
-//! Dropping the watch removes both hooks, and so does the end of its
-//! thread, however that comes.
+//! They are removed when the watch's thread ends, however that comes, and
+//! dropping the watch ends it: `person_thread` says how that is certain.
 //!
 //! While the hooks are there, each event of the person's waits for this
 //! process to answer before its app gets it: a switch to the hook thread
@@ -35,22 +35,23 @@
 //! raw input reports an injected event or its mark. Another program that
 //! posts input with the same mark passes for offhand.
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{OnceLock, mpsc};
-use std::thread::{self, JoinHandle, sleep};
+use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::PersonInput;
 use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, HC_ACTION, HHOOK, HOOKPROC, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
-    LLKHF_UP, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-    SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WINDOWS_HOOK_ID,
-    WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONUP, WM_USER, WM_XBUTTONUP,
+    CallNextHookEx, HC_ACTION, HHOOK, HOOKPROC, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLKHF_UP,
+    LLMHF_INJECTED, MSLLHOOKSTRUCT, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
+    WH_MOUSE_LL, WINDOWS_HOOK_ID, WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
+    WM_XBUTTONUP,
 };
+
+use crate::person_thread::{Claim, Thread};
 
 /// The value every event offhand posts carries in `dwExtraInfo`: the
 /// letters "OFFH". The hooks know offhand's own events by it.
@@ -66,9 +67,6 @@ static LATEST: AtomicU64 = AtomicU64::new(0);
 static OWN: AtomicU64 = AtomicU64::new(0);
 /// Whether a move of the pointer counts.
 static MOVES: AtomicBool = AtomicBool::new(true);
-/// Set while a watch lives: the hooks write to the statics above, so one
-/// process has one watch at a time.
-static RUNNING: AtomicBool = AtomicBool::new(false);
 static EPOCH: OnceLock<Instant> = OnceLock::new();
 
 /// The kind of an input event, which is all the hooks read of what the
@@ -194,83 +192,45 @@ impl Drop for Hook {
     }
 }
 
-/// The thread of a watch: sets both hooks, says through `ready` whether it
-/// could, and then takes messages, which is when Windows calls the hooks,
-/// until it is told to quit. The hooks are removed when it returns or
-/// panics.
-fn watch(ready: &mpsc::Sender<Result<u32, windows::core::Error>>) {
-    let hooks = Hook::set(WH_KEYBOARD_LL, Some(keyboard))
-        .and_then(|keys| Ok((keys, Hook::set(WH_MOUSE_LL, Some(mouse))?)));
-    let mut message = MSG::default();
-    // SAFETY: `message` is a live `MSG` for the call to fill. A first call
-    // like this one makes Windows give the thread a message queue, which
-    // the message that ends the watch is posted to.
-    _ = unsafe { PeekMessageW(&raw mut message, None, WM_USER, WM_USER, PM_NOREMOVE) };
-    // SAFETY: the call takes no argument.
-    let thread = unsafe { GetCurrentThreadId() };
-    let hooks = match hooks {
-        Ok(hooks) => {
-            _ = ready.send(Ok(thread));
-            hooks
-        }
-        Err(error) => {
-            _ = ready.send(Err(error));
-            return;
-        }
-    };
-    // SAFETY: `message` is a live `MSG` for each call to fill. The call
-    // returns 0 for the message that ends the watch and -1 for an error.
-    while unsafe { GetMessageW(&raw mut message, None, 0, 0) }.0 > 0 {}
-    drop(hooks);
+/// Both hooks of a watch.
+fn hooks() -> windows::core::Result<(Hook, Hook)> {
+    let keys = Hook::set(WH_KEYBOARD_LL, Some(keyboard))?;
+    Ok((keys, Hook::set(WH_MOUSE_LL, Some(mouse))?))
 }
 
-/// A running watch. Dropping it removes the hooks and ends its thread.
+/// A running watch. Dropping it ends its thread, and with it the hooks.
 pub(crate) struct InputWatch {
-    thread: Option<JoinHandle<()>>,
-    /// The thread's id, for the message that ends it.
-    id: u32,
+    /// The thread that holds the hooks, kept for its drop.
+    _thread: Thread,
     /// Since when it has looked.
     since: Instant,
 }
 
 impl InputWatch {
     /// Sets the hooks. `moves` says whether a move of the pointer counts.
-    /// `io` when Windows will not set them, or when a watch already runs
-    /// in this process.
+    /// `io` when Windows will not set them, and while a watch runs in this
+    /// process or the thread of an earlier one has not ended.
     pub(crate) fn start(moves: bool) -> Result<Self, Error> {
-        let failed = |why: String| {
+        let failed = |why: &str| {
             Error::new(
                 ErrorCode::Io,
                 format!("Windows could not start the watch for the person's own input: {why}"),
             )
         };
-        if RUNNING.swap(true, Ordering::SeqCst) {
-            return Err(failed("one already runs in this process".to_owned()));
-        }
+        let Some(claim) = Claim::take() else {
+            return Err(failed(
+                "one already runs in this process, or the thread of an earlier one has not ended",
+            ));
+        };
         MOVES.store(moves, Ordering::Relaxed);
         LATEST.store(0, Ordering::Relaxed);
         OWN.store(0, Ordering::Relaxed);
         EPOCH.get_or_init(Instant::now);
-        let (ready, started) = mpsc::channel();
-        let spawned = thread::Builder::new()
-            .name("offhand input watch".to_owned())
-            .spawn(move || watch(&ready));
-        let outcome = match spawned {
-            Ok(thread) => match started.recv() {
-                Ok(Ok(id)) => {
-                    return Ok(Self {
-                        thread: Some(thread),
-                        id,
-                        since: Instant::now(),
-                    });
-                }
-                Ok(Err(error)) => failed(error.message()),
-                Err(_) => failed("its thread ended before it began".to_owned()),
-            },
-            Err(error) => failed(error.to_string()),
-        };
-        RUNNING.store(false, Ordering::SeqCst);
-        Err(outcome)
+        let thread = Thread::start(claim, hooks).map_err(|why| failed(&why))?;
+        Ok(Self {
+            _thread: thread,
+            since: Instant::now(),
+        })
     }
 
     /// Since when the watch has looked, and the moment of the latest event
@@ -314,22 +274,5 @@ impl InputWatch {
             sleep(Duration::from_millis(1));
         }
         Ok(())
-    }
-}
-
-impl Drop for InputWatch {
-    fn drop(&mut self) {
-        // SAFETY: the call takes numbers and no pointer.
-        let told = unsafe { PostThreadMessageW(self.id, WM_QUIT, WPARAM(0), LPARAM(0)) };
-        if let Some(thread) = self.thread.take() {
-            // A thread that could not be told would never end: it is left
-            // to itself, and the process's end removes its hooks. Its
-            // queue was made before it gave its id, so this does not
-            // happen while it runs.
-            if told.is_ok() || thread.is_finished() {
-                _ = thread.join();
-            }
-        }
-        RUNNING.store(false, Ordering::SeqCst);
     }
 }
