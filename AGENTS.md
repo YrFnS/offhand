@@ -91,6 +91,9 @@ Safety outranks speed and binary size.
   that only a person at the machine can give. An MCP caller cannot confirm.
 - Esc twice stops everything and releases held keys and buttons. The user's
   own mouse or keyboard input pauses the session.
+- On a desktop of its own, background mode posts input only while the user is
+  shown that desktop: a setting can turn the view off, and posted input goes
+  with it.
 - Password field values stay unread, unlogged and unsent.
 - No telemetry. Screen content and text leave the machine only to the provider
   the user configured.

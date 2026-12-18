@@ -149,7 +149,8 @@ Options for act:
                                      an app, --app or --title names its window for the lines
                                      after them, and --window and --snapshot are refused.
                                      Nothing holds the keyboard there: `focus #N` names the
-                                     text field that the `type` and `key` lines after it go to.
+                                     text field that the `type` and `key` lines after it go
+                                     to, and only while the watch window shows that desktop.
                                      Refused with --mode drive; a dry run takes no notice
   --no-watch                         Do not show the agent's own desktop to the person. A run
                                      there shows it for as long as it lasts, in a small watch

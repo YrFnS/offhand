@@ -59,7 +59,7 @@ pub fn list() -> Value {
                 `toggle`, and `collapse` for one that lists `expand`; each leaves it as the word \
                 says. On the agent's own desktop nothing holds the keyboard: `focus #4` names \
                 the text field that the `type` and `key` lines after it go to, until the next \
-                observe. `#id` names an element of the snapshot whose number \
+                observe, and only while the watch window shows that desktop. `#id` names an element of the snapshot whose number \
                 you pass. `x,y`, as in `move 640,400`, names a pixel of the picture the latest \
                 observe returned, counted from its top left; with no such picture it is refused, \
                 so observe with `screenshot` first. The first line that fails or is refused \
