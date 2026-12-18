@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use offhand_core::actions::Key;
 use offhand_core::config::Config;
+use offhand_core::desktop::Desktop;
 use offhand_core::error::Error;
 use offhand_core::platform::Platform;
 
@@ -13,13 +14,18 @@ use crate::doctor::{DisplayServer, OsFacts};
 /// The platform for the OS this binary was built for, set up from the
 /// settings a platform has: the longest one request to an app may take,
 /// the wait after each typed character, and how a snapshot waits for a web
-/// page.
-pub fn platform(config: &Config) -> Result<Box<dyn Platform>, Error> {
+/// page. On `Desktop::Own` it makes a desktop of its own and works there
+/// until it is dropped, the calling thread with it.
+pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, Error> {
     #[cfg(windows)]
     {
+        use offhand_windows::WindowsPlatform;
         let millis = |millis: u32| Duration::from_millis(u64::from(millis));
-        let mut platform =
-            offhand_windows::WindowsPlatform::new(millis(config.limits.request_millis))?;
+        let request = millis(config.limits.request_millis);
+        let mut platform = match desktop {
+            Desktop::Person => WindowsPlatform::new(request)?,
+            Desktop::Own => WindowsPlatform::on_own_desktop(request)?,
+        };
         platform.set_typing_pause(millis(config.drive.type_pause_millis));
         platform.set_page_reads(config.web.page_reads, millis(config.web.page_pause_millis));
         Ok(Box::new(platform))
@@ -29,12 +35,19 @@ pub fn platform(config: &Config) -> Result<Box<dyn Platform>, Error> {
         // The Linux platform only lists so far, and of the settings only
         // the longest wait for one answer reaches that.
         let request = Duration::from_millis(u64::from(config.limits.request_millis));
-        Ok(Box::new(offhand_linux::LinuxPlatform::new(request)?))
+        match desktop {
+            Desktop::Person => Ok(Box::new(offhand_linux::LinuxPlatform::new(request)?)),
+            Desktop::Own => Err(Error::new(
+                offhand_core::error::ErrorCode::Unsupported,
+                "offhand makes a desktop of its own on Windows only so far; choose --desktop \
+                 person",
+            )),
+        }
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         // No platform crate takes it on this OS yet.
-        let _ = config;
+        let _ = (config, desktop);
         Err(Error::new(
             offhand_core::error::ErrorCode::Unsupported,
             "offhand cannot read the screen on this OS yet",

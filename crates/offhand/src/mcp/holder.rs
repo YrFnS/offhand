@@ -21,6 +21,10 @@ use crate::args::Pick;
 use crate::observe::{Advice, choose, print};
 use crate::window_form;
 
+mod own;
+#[cfg(test)]
+mod own_tests;
+
 /// An MCP caller has no `offhand windows` and no `--window`: it has the
 /// argument `window`, and the handles the message lists.
 const ADVICE: Advice = Advice {
@@ -66,6 +70,8 @@ pub struct Holder {
     owed: bool,
     /// Whether the server offers only the tools that change nothing.
     read_only: bool,
+    /// The desktop the session works on, and what that asks of it (`own`).
+    own: own::Own,
 }
 
 impl Holder {
@@ -84,6 +90,7 @@ impl Holder {
             stopped: None,
             owed: false,
             read_only: false,
+            own: own::Own::default(),
         })
     }
 
@@ -167,20 +174,12 @@ impl Holder {
             focused: false,
             ..window.clone()
         };
-        let bound = self.bound.get_or_insert_with(|| Bound {
-            window: listed.clone(),
-            session: Session::new(
-                window.handle,
-                self.mode,
-                self.rules.clone(),
-                self.limits.clone(),
-                self.actions.clone(),
-            )
-            .with_confirmation(&self.safety)
-            .with_person(&self.drive),
-            number: 0,
-            sparse: false,
-        });
+        if first {
+            self.bound = Some(self.bind(&listed)?);
+        }
+        let Some(bound) = &mut self.bound else {
+            return Err(own::no_window());
+        };
         bound.window = listed;
         let read = match bound.session.observe(platform) {
             Ok((number, snapshot)) => {
@@ -195,7 +194,7 @@ impl Holder {
             self.stopped = Some(Stopped::Person);
         }
         if first && read.is_err() {
-            self.bound = None;
+            self.unbind();
         }
         read
     }
@@ -247,13 +246,10 @@ impl Holder {
                 "no commands were given",
             ));
         }
-        // Core's session exists once a window is bound. Before that the
-        // answer is the one it gives a batch with no current snapshot.
+        // Before a window is bound, only a session on the agent's own
+        // desktop has lines to run: the ones that open its app.
         let Some(bound) = &mut self.bound else {
-            return Err(Error::new(
-                ErrorCode::StaleRef,
-                "no snapshot is current; observe first",
-            ));
+            return self.act_unbound(platform, snapshot, &batch);
         };
         let mut result = bound.session.run(platform, snapshot, &batch);
         if bound.session.stopped() {
@@ -352,8 +348,9 @@ impl Holder {
             }
         };
         format!(
-            "mode {}{}\nwindow {window}\nsnapshot {snapshot}\n{state}{unwatched}",
+            "mode {}{}{}\nwindow {window}\nsnapshot {snapshot}\n{state}{unwatched}",
             self.mode.as_str(),
+            self.own.note(),
             read_only::note(self.read_only)
         )
     }

@@ -12,6 +12,7 @@ use std::io::Read;
 
 use offhand_core::actions::{Command, parse_batch};
 use offhand_core::config::Config;
+use offhand_core::desktop::Desktop;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::platform::Platform;
@@ -42,19 +43,39 @@ pub struct Ran {
     result: BatchResult,
 }
 
-/// `screen` is asked for the platform only by a real mode, once the
-/// arguments, the config and the lines have passed.
+/// `run_on` for a command line that names no desktop, with a platform
+/// that is the same whatever the desktop: what this module's tests run.
+#[cfg(test)]
 pub fn run<'p>(
     args: &ActArgs,
     stdin: &mut dyn Read,
     screen: impl FnOnce(&Config) -> Result<&'p mut dyn Platform, Error>,
 ) -> Result<Outcome, Error> {
+    run_on(args, None, stdin, |config, _| screen(config))
+}
+
+/// `screen` is asked for the platform only by a real mode, once the
+/// arguments, the config and the lines have passed, and is told which
+/// desktop the platform is for: the one `--desktop` chose, or with none
+/// the `default_desktop` setting (see `Desktop::of_run`).
+pub fn run_on<'p>(
+    args: &ActArgs,
+    chosen: Option<Desktop>,
+    stdin: &mut dyn Read,
+    screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
+) -> Result<Outcome, Error> {
     let config = config_file::load(args.config.as_deref())?;
     let rules = config.risk_rules()?;
     let mode = args.mode.unwrap_or(config.default_mode);
-    let target = match mode {
-        Mode::DryRun => None,
-        Mode::Background | Mode::Drive => Some(target(args, mode)?),
+    let desktop = Desktop::of_run(chosen, config.default_desktop, mode)?;
+    let target = match (mode, desktop) {
+        (Mode::DryRun, Desktop::Person | Desktop::Own) => None,
+        (Mode::Background | Mode::Drive, Desktop::Person) => Some(target(args, mode)?),
+        // That desktop is made for this run, so no mark names a window of it.
+        (Mode::Background | Mode::Drive, Desktop::Own) => {
+            crate::act_own::check(args)?;
+            Some((&args.pick, ""))
+        }
     };
     let text = if args.stdin {
         let mut text = String::new();
@@ -85,12 +106,21 @@ pub fn run<'p>(
             .collect();
         return Ok(Outcome::Planned(Plan { mode, steps }));
     };
-    let platform = screen(&config)?;
-    let window = choose(pick, platform.windows()?, &COMMAND_LINE)?;
+    let platform = screen(&config, desktop)?;
     let limits = config.limits.clone();
-    let mut session = Session::new(window.handle, mode, rules, limits, config.actions.clone())
+    let session = Session::unbound(mode, rules, limits, config.actions.clone())
         .with_confirmation(&config.safety)
-        .with_person(&config.drive);
+        .with_person(&config.drive)
+        .on_desktop(desktop)?;
+    let mut session = match desktop {
+        Desktop::Person => session,
+        Desktop::Own => {
+            let result = crate::act_own::run(session, platform, pick, &batch)?;
+            return Ok(Outcome::Ran(Ran { mode, result }));
+        }
+    };
+    let window = choose(pick, platform.windows()?, &COMMAND_LINE)?;
+    session.bind(window.handle)?;
     let (number, snapshot) = session.observe(platform)?;
     if snapshot.mark(window.handle) != mark {
         return Err(Error::new(

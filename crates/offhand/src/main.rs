@@ -1,6 +1,7 @@
 //! The `offhand` command line.
 
 mod act;
+mod act_own;
 mod apps;
 mod args;
 mod bench;
@@ -14,6 +15,8 @@ mod this_os;
 mod window_form;
 mod windows;
 
+#[cfg(test)]
+mod act_own_tests;
 #[cfg(test)]
 mod act_point_tests;
 #[cfg(test)]
@@ -44,13 +47,14 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use offhand_core::config::Config;
+use offhand_core::desktop::Desktop;
 use offhand_core::error::Error;
 use offhand_core::output;
 use offhand_core::platform::Platform;
 use offhand_core::text::printable;
 use serde_json::Value;
 
-use crate::args::Cli;
+use crate::args::{ActArgs, Cli, McpArgs};
 
 const HELP: &str = "\
 offhand: let an AI agent use your computer while you keep using it
@@ -135,19 +139,32 @@ Options for act:
                                      the MCP server's observe returned. This command sends no
                                      picture, so background and drive refuse a point here
                                      The command ends with 1 when a line stopped the batch
+  --desktop <person|own>             Where background mode works (default: default_desktop
+                                     in the config, else person): on the person's desktop, or
+                                     on the agent's own, which their screen never shows. The
+                                     agent's own is made for this run, empty, and ends with
+                                     it, and so do the apps on it. So the first lines `open`
+                                     an app, --app or --title names its window for the lines
+                                     after them, and --window and --snapshot are refused.
+                                     Refused with --mode drive; a dry run takes no notice
 
 Options for mcp:
   --mode <dry-run|background|drive>  How the server's one session acts, for its whole life
                                      (default: from the config, else dry-run). The first
                                      window its observe tool chooses is its window for good
+  --desktop <person|own>             Where a background session works, as for act. The agent's
+                                     own desktop lasts as long as the server: act opens an
+                                     app there with snapshot 0, then observe takes its window
+                                     by `app` or `title`. What background mode cannot do
+                                     there is needs_drive, and drive mode does not go there
   --read-only                        Serve observe and status only, the tools that change
                                      nothing; the session is a dry run. Refused with
                                      --mode background and --mode drive
   --print-config                     Print the entry that starts this server, for Claude
                                      Code, Codex, Cursor and OpenCode, ready to paste into
                                      the harness's config file, and start no server. A
-                                     --mode, --config or --read-only given with it goes
-                                     into the entry
+                                     --mode, --desktop, --config or --read-only given with
+                                     it goes into the entry
 
 apps prints one line for each running app that has a window: its name in quotes, which
 is the name --app takes; `pid`, the id of its process; and `windows`, how many windows it
@@ -214,21 +231,8 @@ fn main() -> ExitCode {
             println!("offhand {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        Cli::Act(args) => {
-            let mut held = None;
-            let result = act::run(&args, &mut std::io::stdin().lock(), |config| {
-                Ok(held.insert(this_os::platform(config)?).as_mut())
-            });
-            let stopped = result.as_ref().is_ok_and(act::Outcome::stopped);
-            let printed = report(
-                "act",
-                args.json,
-                result.map(|outcome| (outcome.to_text(), outcome.to_json())),
-            );
-            // The batch started, so its JSON says `ok`; a line that stopped
-            // it decides how the command ends.
-            if stopped { ExitCode::FAILURE } else { printed }
-        }
+        Cli::Act(args) => act(&args, None),
+        Cli::ActOn(desktop, args) => act(&args, Some(desktop)),
         Cli::Apps(args) => {
             let result = on_screen(args.config.as_deref(), |_, platform| apps::run(platform));
             report("apps", args.json, result)
@@ -257,14 +261,8 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
-        Cli::Mcp(args) => match mcp::run(&args) {
-            Ok(()) => ExitCode::SUCCESS,
-            // Standard output is the protocol's, so the reason goes to a person.
-            Err(error) => {
-                eprintln!("offhand: {}", printable(&error.message));
-                ExitCode::FAILURE
-            }
-        },
+        Cli::Mcp(args) => serve(&args, None),
+        Cli::McpOn(desktop, args) => serve(&args, Some(desktop)),
         Cli::Observe(args) => {
             let result = on_screen(args.config.as_deref(), |config, platform| {
                 observe::run(&args, config, platform)
@@ -294,6 +292,36 @@ fn main() -> ExitCode {
     }
 }
 
+/// `offhand act`, on the desktop `--desktop` named, if it named one.
+fn act(args: &ActArgs, desktop: Option<Desktop>) -> ExitCode {
+    let mut held = None;
+    let stdin = &mut std::io::stdin().lock();
+    let result = act::run_on(args, desktop, stdin, |config, desktop| {
+        Ok(held.insert(this_os::platform(config, desktop)?).as_mut())
+    });
+    let stopped = result.as_ref().is_ok_and(act::Outcome::stopped);
+    let printed = report(
+        "act",
+        args.json,
+        result.map(|outcome| (outcome.to_text(), outcome.to_json())),
+    );
+    // The batch started, so its JSON says `ok`; a line that stopped
+    // it decides how the command ends.
+    if stopped { ExitCode::FAILURE } else { printed }
+}
+
+/// `offhand mcp`, on the desktop `--desktop` named, if it named one.
+fn serve(args: &McpArgs, desktop: Option<Desktop>) -> ExitCode {
+    match mcp::run(args, desktop) {
+        Ok(()) => ExitCode::SUCCESS,
+        // Standard output is the protocol's, so the reason goes to a person.
+        Err(error) => {
+            eprintln!("offhand: {}", printable(&error.message));
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Runs a command that reads the screen: loads the config, then the
 /// platform for this OS.
 fn on_screen<T>(
@@ -301,7 +329,7 @@ fn on_screen<T>(
     run: impl FnOnce(&Config, &mut dyn Platform) -> Result<T, Error>,
 ) -> Result<T, Error> {
     let config = config_file::load(config)?;
-    let mut platform = this_os::platform(&config)?;
+    let mut platform = this_os::platform(&config, Desktop::Person)?;
     run(&config, platform.as_mut())
 }
 

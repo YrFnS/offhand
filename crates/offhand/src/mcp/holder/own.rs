@@ -1,0 +1,125 @@
+//! The server's session on the agent's own desktop.
+//!
+//! That desktop starts empty, so there the session opens its app before it
+//! has a window: `act` runs the lines that need none (`open`, `wait`,
+//! `confirm`) in a core session with no window, against snapshot 0, and the
+//! first `observe` that works gives that same session its window. On the
+//! person's desktop nothing changes: before the first `observe`, `act`
+//! answers that no snapshot is current.
+
+use offhand_core::actions::Command;
+use offhand_core::desktop::Desktop;
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::{Platform, Window};
+use offhand_core::session::{BatchResult, Session};
+
+use super::{Bound, Holder, Stopped};
+
+/// The desktop a server's session works on, and on the agent's own the
+/// core session that has run lines before any window was bound.
+#[derive(Default)]
+pub(super) struct Own {
+    desktop: Desktop,
+    opening: Option<Session>,
+}
+
+impl Own {
+    /// What the mode line of `status` adds on the agent's own desktop.
+    pub(super) const fn note(&self) -> &'static str {
+        match self.desktop {
+            Desktop::Person => "",
+            Desktop::Own => {
+                " on the agent's own desktop, which starts empty: `open` an app with act, \
+                 snapshot 0, then observe its window by `app` or `title`"
+            }
+        }
+    }
+}
+
+/// What a holder answers when it has no bound window where it just made
+/// one, which does not happen.
+pub(super) fn no_window() -> Error {
+    Error::new(ErrorCode::StaleRef, "no window is bound; observe first")
+}
+
+impl Holder {
+    /// Puts the server's session on `desktop`, as its mode allows (see
+    /// `Desktop::in_mode`). Call it after `read_only`, which sets the mode.
+    pub fn on_desktop(mut self, desktop: Desktop) -> Result<Self, Error> {
+        self.own.desktop = desktop.in_mode(self.mode)?;
+        Ok(self)
+    }
+
+    /// The desktop the platform of this server is made for.
+    pub const fn desktop(&self) -> Desktop {
+        self.own.desktop
+    }
+
+    /// The core session that has run lines already, or a new one with no
+    /// window, set up as the server's.
+    fn session(&mut self) -> Result<Session, Error> {
+        if let Some(opening) = self.own.opening.take() {
+            return Ok(opening);
+        }
+        let (rules, limits) = (self.rules.clone(), self.limits.clone());
+        Session::unbound(self.mode, rules, limits, self.actions.clone())
+            .with_confirmation(&self.safety)
+            .with_person(&self.drive)
+            .on_desktop(self.own.desktop)
+    }
+
+    /// The session, given `window` for good.
+    pub(super) fn bind(&mut self, window: &Window) -> Result<Bound, Error> {
+        let mut session = self.session()?;
+        session.bind(window.handle)?;
+        Ok(Bound {
+            window: window.clone(),
+            session,
+            number: 0,
+            sparse: false,
+        })
+    }
+
+    /// Undoes a binding whose first read failed, so the next `observe`
+    /// chooses anew. A session that ran lines before keeps what it counted
+    /// and what it saw of the person; any other is dropped, as it always
+    /// was.
+    pub(super) fn unbind(&mut self) {
+        let Some(mut bound) = self.bound.take() else {
+            return;
+        };
+        match self.own.desktop {
+            Desktop::Person => {}
+            Desktop::Own => {
+                bound.session.unbind();
+                self.own.opening = Some(bound.session);
+            }
+        }
+    }
+
+    /// `act` before a window is bound.
+    pub(super) fn act_unbound(
+        &mut self,
+        platform: &mut dyn Platform,
+        snapshot: u64,
+        batch: &[Command],
+    ) -> Result<BatchResult, Error> {
+        match self.own.desktop {
+            // Core's session exists once a window is bound. Before that the
+            // answer is the one it gives a batch with no current snapshot.
+            Desktop::Person => Err(Error::new(
+                ErrorCode::StaleRef,
+                "no snapshot is current; observe first",
+            )),
+            Desktop::Own => {
+                let mut session = self.session()?;
+                let result = session.run(platform, snapshot, batch);
+                if session.stopped() {
+                    self.stopped = Some(Stopped::Person);
+                }
+                self.own.opening = Some(session);
+                result
+            }
+        }
+    }
+}
