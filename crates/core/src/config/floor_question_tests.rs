@@ -47,6 +47,13 @@ fn a_longer_risk_word_asks_for_a_longer_question() {
     let long = format!("[safety]\nrisk_words = [\"{}\"]", "w".repeat(60));
     assert_eq!(refused(&long), too_short(300, 319, 319));
     assert!(Config::from_toml(&format!("{long}\nconfirm_chars = 319")).is_ok());
+    // A word is as long as its characters, not its bytes: twelve Cyrillic
+    // letters are one more than the longest built-in word, in 24 bytes.
+    let cyrillic = |chars: usize| {
+        format!("[safety]\nrisk_words = [\"удалитьнавек\"]\nconfirm_chars = {chars}")
+    };
+    assert_eq!(refused(&cyrillic(222)), too_short(222, 223, 300));
+    assert!(Config::from_toml(&cyrillic(223)).is_ok());
     // A shorter word than the built-in ones changes nothing.
     assert!(Config::from_toml("[safety]\nrisk_words = [\"x\"]\nconfirm_chars = 221").is_ok());
 }
