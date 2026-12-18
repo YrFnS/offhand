@@ -342,11 +342,21 @@ fn a_yes_covers_the_element_that_was_at_the_point() {
     let renamed = tree_with("Send", |send| send.name = "Delete everything".to_owned());
     let gone = tree_with("Send", |send| send.bounds = None);
     let end_renamed = tree_with("Save draft", |save| save.name = "Send".to_owned());
+    // Another element with the role and the name of the one that was
+    // there, at another place that holds the point too.
+    let other = |name: &str, x| {
+        tree_with(name, |button| {
+            button.handle = ElementHandle(990);
+            button.bounds = button.bounds.map(|bounds| Bounds { x, ..bounds });
+        })
+    };
     for (next, line) in [
         (renamed, "click 640,210"),
         // The window's own element is there now, which is another one.
         (gone, "click 640,210"),
         (end_renamed, "drag 640,210 540,210"),
+        (other("Send", 230), "click 640,210"),
+        (other("Save draft", 130), "drag 640,210 540,210"),
     ] {
         let (stopped, desk) = run_as_the_screen_becomes(next, line);
         assert_eq!(stopped, Some(Error::new(ErrorCode::StaleRef, stale)));

@@ -189,6 +189,14 @@ impl Points {
         self.under.get(place)?.as_ref()
     }
 
+    /// Where on screen the element at each point of a line that presses
+    /// is, in the line's order. None where none is named, and for one
+    /// with no place.
+    pub fn places(&self) -> Vec<Option<Bounds>> {
+        let place = |under: &Option<Element>| under.as_ref()?.bounds;
+        self.under.iter().map(place).collect()
+    }
+
     /// `refused` when a press lands on a disabled element, as it is for a
     /// numbered one.
     pub fn none_disabled(&self) -> Result<(), Error> {
