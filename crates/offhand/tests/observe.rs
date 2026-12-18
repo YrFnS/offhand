@@ -29,10 +29,23 @@ fn with_picture(test: &str, config: &str) -> (Output, PathBuf) {
         .arg(&file)
         .arg("--config")
         .arg(test_file(config))
+        // No display is named to the binary, so that it reads no screen on
+        // a Linux computer that has one.
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
         .output()
         .expect("the offhand binary runs");
     (output, file)
 }
+
+/// Why offhand reads no screen: on Linux, no X11 display is named to it;
+/// on macOS, it has no platform yet.
+#[cfg(not(windows))]
+const NO_SCREEN: &str = if cfg!(target_os = "linux") {
+    "no X11 display was found: DISPLAY is not set; run offhand inside an X11 desktop session"
+} else {
+    "offhand cannot read the screen on this OS yet"
+};
 
 #[test]
 fn help_lists_the_option() {
@@ -69,6 +82,6 @@ fn a_screenshot_is_refused_where_no_platform_exists() {
     let shown = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1));
     assert!(shown.contains(r#""code": "unsupported""#), "{shown}");
-    assert!(shown.contains("cannot read the screen on this OS yet"));
+    assert!(shown.contains(NO_SCREEN), "{shown}");
     assert!(!file.exists());
 }
