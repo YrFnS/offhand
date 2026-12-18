@@ -4,17 +4,21 @@ use std::time::Duration;
 
 use super::admit::Step;
 use super::point::Place;
+use super::state;
 use crate::actions::Button;
+use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::platform::{ElementAction, Platform};
 
 pub(super) fn perform(
     platform: &mut dyn Platform,
     step: &Step<'_>,
+    limits: &Limits,
     pause: &mut dyn FnMut(&mut dyn Platform, Duration) -> Result<(), Error>,
 ) -> Result<(), Error> {
     match step {
         Step::Act { handle, action } => platform.act(*handle, action),
+        Step::Check { on, checked } => state::check(platform, on, *checked, limits, pause),
         Step::Wait(time) => pause(platform, *time),
         Step::Approved | Step::Already => Ok(()),
         // An accessibility action acts on an element, and a point names none.

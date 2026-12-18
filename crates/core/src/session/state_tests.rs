@@ -42,11 +42,12 @@ fn acts(mode: Mode, tree: RawElement, line: &str) -> (Vec<ElementAction>, Option
     (asked, stop_code(&result))
 }
 
+/// `check` and `uncheck` toggle too, and then read the box back: see
+/// `state_check_tests`.
 #[test]
-fn each_verb_is_one_accessibility_action_in_background_and_in_drive() {
+fn toggle_expand_collapse_and_select_are_one_accessibility_action_each() {
     let lines = [
         ("toggle #2", ElementAction::Toggle),
-        ("check #2", ElementAction::Toggle),
         ("expand #2", ElementAction::Expand),
         ("select #2", ElementAction::Select),
     ];
@@ -55,14 +56,8 @@ fn each_verb_is_one_accessibility_action_in_background_and_in_drive() {
             let (asked, stopped) = acts(mode, tree(Some(false), Some(false)), line);
             assert_eq!((asked, stopped), (vec![action.clone()], None), "{line}");
         }
-        let lines = [
-            ("uncheck #2", ElementAction::Toggle),
-            ("collapse #2", ElementAction::Collapse),
-        ];
-        for (line, action) in &lines {
-            let (asked, stopped) = acts(mode, tree(Some(true), Some(true)), line);
-            assert_eq!((asked, stopped), (vec![action.clone()], None), "{line}");
-        }
+        let (asked, stopped) = acts(mode, tree(Some(true), Some(true)), "collapse #2");
+        assert_eq!((asked, stopped), (vec![ElementAction::Collapse], None));
     }
 }
 
@@ -110,20 +105,6 @@ fn toggle_and_select_act_whatever_the_element_says() {
             });
             let (asked, stopped) = acts(Mode::Background, tree, line);
             assert_eq!((asked, stopped), (vec![action], None), "{line}, {state:?}");
-        }
-    }
-}
-
-#[test]
-fn a_box_that_does_not_say_whether_it_is_checked_refuses_the_line() {
-    for mode in MODES {
-        for line in ["check #2", "uncheck #2"] {
-            let mut fake = fake_with(tree(None, None));
-            let result = run(mode, &mut fake, line);
-            let stop = result.stopped.expect("the line is refused");
-            assert_eq!(stop.error.code, ErrorCode::Refused, "{line}");
-            assert!(stop.error.message.contains("does not say"), "{stop:?}");
-            assert!(fake.received().is_empty(), "{line}");
         }
     }
 }
@@ -223,7 +204,7 @@ fn the_gate_judges_the_element_as_it_does_for_a_press() {
 fn a_yes_lets_the_line_act() {
     let mut fake = fake_with(risky());
     fake.answer(Answer::Yes);
-    let result = run(Mode::Background, &mut fake, "check #3");
+    let result = run(Mode::Background, &mut fake, "toggle #3");
     assert_eq!(result.stopped, None);
     let toggle = Received::Action(handle(3), ElementAction::Toggle);
     assert_eq!(fake.received(), [toggle]);
