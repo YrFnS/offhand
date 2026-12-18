@@ -22,6 +22,8 @@ const CAPTION: u32 = 22;
 pub(super) struct Found {
     /// The window's handle, as a number.
     pub window: usize,
+    /// The id of its process.
+    pub process: u32,
     /// Whether its process is one offhand started on that desktop, or one
     /// of those started: one the desktop's job holds.
     pub held: bool,
@@ -41,23 +43,33 @@ pub(super) struct Found {
 pub(super) struct Scene {
     pub windows: Vec<(usize, Bounds)>,
     pub app: Option<String>,
+    /// How many programs run on that desktop, drawn or not: the processes
+    /// of its job, and each other process with a window there.
+    pub programs: usize,
 }
 
 /// The rule for which windows are shown. `found` is every window of the
-/// desktop that is not hidden, from the front to the back. Shown is each
-/// one of a program offhand started there, the lists, menus and dialogs
-/// such a program opens with it, unless it is minimised or covers no
-/// pixel: all of them, each in its place, and not only the one a session
-/// is bound to, so that a program opened there cannot run unseen behind
-/// another. A window that can never be the active one is shown only where
-/// it touches the others: a menu or a tip by its window is, and the input
-/// indicator Windows draws in a corner of such a desktop, in the program's
-/// own process, is not, which would make the picture as large as the
-/// display and the program a speck in it.
-pub(super) fn scene(found: Vec<Found>) -> Scene {
-    let shown = found
-        .into_iter()
-        .filter(|window| window.held && !window.minimised);
+/// desktop that is not hidden, from the front to the back, and `running`
+/// how many processes the desktop's job holds. Shown is each window there,
+/// whoever started its program, with the lists, menus and dialogs it
+/// opens, unless it is minimised or covers no pixel: all of them, each in
+/// its place, and not only the one a session is bound to or those of the
+/// programs offhand started, so that nothing on that desktop runs unseen
+/// behind another or because another program put it there. A window that
+/// can never be the active one is shown only where it touches the others:
+/// a menu or a tip by its window is, and the input indicator Windows draws
+/// in a corner of such a desktop, in the program's own process, is not,
+/// which would make the picture as large as the display and the program a
+/// speck in it.
+pub(super) fn scene(found: Vec<Found>, running: usize) -> Scene {
+    let mut others: Vec<u32> = found
+        .iter()
+        .filter(|window| !window.held)
+        .map(|window| window.process)
+        .collect();
+    others.sort_unstable();
+    others.dedup();
+    let shown = found.into_iter().filter(|window| !window.minimised);
     let mut shown: Vec<(Found, Bounds)> = shown
         .filter_map(|window| window.bounds.map(|bounds| (window, bounds)))
         .collect();
@@ -74,6 +86,25 @@ pub(super) fn scene(found: Vec<Found>) -> Scene {
             .into_iter()
             .map(|(window, bounds)| (window.window, bounds))
             .collect(),
+        programs: running + others.len(),
+    }
+}
+
+/// `count` of a thing, by its name for one: "1 program", "2 programs".
+fn some(count: usize, thing: &str) -> String {
+    let more = if count == 1 { "" } else { "s" };
+    format!("{count} {thing}{more}")
+}
+
+/// The line at the top of the watch window: what it is, and the program in
+/// front of what it draws. When it draws nothing it says why: nothing is
+/// open, or programs run there and none has a window to draw, with their
+/// number, so that a desktop with something on it never reads as empty.
+pub(super) fn caption(scene: &Scene) -> String {
+    match (&scene.app, scene.programs) {
+        (Some(app), _) => format!("{TITLE}: {app}"),
+        (None, 0) => format!("{TITLE}: nothing is open"),
+        (None, programs) => format!("{TITLE}: {}, no window to show", some(programs, "program")),
     }
 }
 

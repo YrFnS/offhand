@@ -29,8 +29,8 @@ use offhand_core::platform::{ElementAction, Platform, WindowHandle};
 use offhand_windows::WindowsPlatform;
 use own_desk::{all, desktops, find, in_front, on_the_persons_desktop, runs, wait_for};
 use own_watch_desk::{
-    ALONE, Own, capturable, colours, differing, exists, own, person, pictured, same, told,
-    watch_window,
+    ALONE, Own, Stranger, capturable, colours, differing, exists, own, person, pictured, same,
+    told, watch_window,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     SW_HIDE, SW_SHOWMINNOACTIVE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
@@ -226,6 +226,36 @@ fn it_is_not_lost_to_a_program_that_closes_hides_or_minimises_it() {
     println!("RAN: a request to close left it; {}", said.join("; "));
     let before = own.before;
     drop(own);
+    same(before);
+}
+
+#[test]
+#[ignore = "shows the watch window on the real desktop for a few seconds"]
+fn a_program_offhand_did_not_start_there_is_drawn_like_any_other() {
+    let _alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+    let before = person();
+    let platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5));
+    let mut platform = platform.expect("Windows makes a desktop and UI Automation starts");
+    let shown = platform.show_own_desktop(&Watch::default());
+    shown.expect("the watch window is made");
+    // Nothing is open there, and nothing is drawn: the caption alone.
+    let (_, empty, ..) = watch_window().expect("it is on their desktop");
+    assert!(empty.height < 60, "something is drawn already: {empty:?}");
+
+    let name = platform.own_desktop().expect("a desktop").to_owned();
+    let stranger = Stranger::start(&name);
+    let drawn = wait_for(|| watch_window().filter(|seen| seen.1.height > empty.height * 4));
+    let (_, drawn, ..) = drawn.expect("the watch window draws the program nobody asked for");
+    let apps = platform.apps().expect("the desktop's apps are listed");
+    same(before);
+    drop(stranger);
+    let gone = wait_for(|| watch_window().filter(|seen| seen.1 == empty));
+    assert!(gone.is_some(), "it is drawn after it ended");
+    println!(
+        "RAN: {empty:?} became {drawn:?}; offhand lists {} apps there",
+        apps.len()
+    );
+    drop(platform);
     same(before);
 }
 
