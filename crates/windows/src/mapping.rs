@@ -7,15 +7,15 @@ use offhand_core::perception::{Bounds, Capabilities, Role, State};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::Accessibility::{
     ExpandCollapseState, ExpandCollapseState_Collapsed, ExpandCollapseState_Expanded,
-    ExpandCollapseState_PartiallyExpanded, ToggleState, ToggleState_On, UIA_ButtonControlTypeId,
-    UIA_CONTROLTYPE_ID, UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId,
-    UIA_DataItemControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
-    UIA_GroupControlTypeId, UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId,
-    UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId,
-    UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_PaneControlTypeId,
-    UIA_RadioButtonControlTypeId, UIA_SliderControlTypeId, UIA_SplitButtonControlTypeId,
-    UIA_TabItemControlTypeId, UIA_TextControlTypeId, UIA_TreeItemControlTypeId,
-    UIA_WindowControlTypeId,
+    ExpandCollapseState_LeafNode, ToggleState, ToggleState_Off, ToggleState_On,
+    UIA_ButtonControlTypeId, UIA_CONTROLTYPE_ID, UIA_CheckBoxControlTypeId,
+    UIA_ComboBoxControlTypeId, UIA_DataItemControlTypeId, UIA_DocumentControlTypeId,
+    UIA_EditControlTypeId, UIA_GroupControlTypeId, UIA_HyperlinkControlTypeId,
+    UIA_ImageControlTypeId, UIA_ListControlTypeId, UIA_ListItemControlTypeId,
+    UIA_MenuBarControlTypeId, UIA_MenuControlTypeId, UIA_MenuItemControlTypeId,
+    UIA_PaneControlTypeId, UIA_RadioButtonControlTypeId, UIA_SliderControlTypeId,
+    UIA_SplitButtonControlTypeId, UIA_TabItemControlTypeId, UIA_TextControlTypeId,
+    UIA_TreeItemControlTypeId, UIA_WindowControlTypeId,
 };
 
 /// The properties of one element that decide its state and capabilities.
@@ -80,10 +80,20 @@ pub(crate) fn state(properties: &Properties) -> State {
         enabled: properties.enabled,
         focused: properties.has_keyboard_focus,
         password: properties.password,
-        // A mixed check box is not checked.
-        checked: properties.toggle.map(|toggle| toggle == ToggleState_On),
+        checked: properties.toggle.and_then(checked),
         expanded: properties.expand_collapse.and_then(expanded),
         selected: properties.selected,
+    }
+}
+
+/// None for a box in its third, mixed state, which is neither.
+fn checked(state: ToggleState) -> Option<bool> {
+    if state == ToggleState_On {
+        Some(true)
+    } else if state == ToggleState_Off {
+        Some(false)
+    } else {
+        None
     }
 }
 
@@ -93,9 +103,10 @@ pub(crate) fn value_may_be_read(properties: &Properties) -> bool {
     !properties.password && properties.value_read_only.is_some()
 }
 
-/// None for a leaf node, which has nothing to expand.
+/// None for a leaf node, which has nothing to expand, and for an element
+/// that is partly expanded, which is neither.
 fn expanded(state: ExpandCollapseState) -> Option<bool> {
-    if state == ExpandCollapseState_Expanded || state == ExpandCollapseState_PartiallyExpanded {
+    if state == ExpandCollapseState_Expanded {
         Some(true)
     } else if state == ExpandCollapseState_Collapsed {
         Some(false)
@@ -112,7 +123,8 @@ pub(crate) fn capabilities(properties: &Properties) -> Capabilities {
         scroll: properties.scrollable,
         toggle: properties.toggle.is_some(),
         // A leaf node has the pattern and nothing to expand.
-        expand: properties.expand_collapse.and_then(expanded).is_some(),
+        expand: (properties.expand_collapse)
+            .is_some_and(|state| state != ExpandCollapseState_LeafNode),
         select: properties.selected.is_some(),
     }
 }

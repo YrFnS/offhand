@@ -117,7 +117,7 @@ fn a_value_is_read_only_outside_a_password_field() {
 }
 
 #[test]
-fn only_an_on_toggle_is_checked() {
+fn a_mixed_toggle_is_neither_checked_nor_unchecked() {
     let checked = |toggle| {
         state(&Properties {
             toggle,
@@ -128,11 +128,12 @@ fn only_an_on_toggle_is_checked() {
     assert_eq!(checked(None), None);
     assert_eq!(checked(Some(ToggleState_On)), Some(true));
     assert_eq!(checked(Some(ToggleState_Off)), Some(false));
-    assert_eq!(checked(Some(ToggleState_Indeterminate)), Some(false));
+    // Core tells it from an element that cannot be checked by `toggle`.
+    assert_eq!(checked(Some(ToggleState_Indeterminate)), None);
 }
 
 #[test]
-fn a_leaf_node_cannot_be_expanded() {
+fn a_leaf_node_and_a_partly_expanded_element_are_neither_expanded_nor_collapsed() {
     let expanded = |expand_collapse| {
         state(&Properties {
             expand_collapse,
@@ -142,11 +143,9 @@ fn a_leaf_node_cannot_be_expanded() {
     };
     assert_eq!(expanded(None), None);
     assert_eq!(expanded(Some(ExpandCollapseState_Expanded)), Some(true));
-    assert_eq!(
-        expanded(Some(ExpandCollapseState_PartiallyExpanded)),
-        Some(true)
-    );
     assert_eq!(expanded(Some(ExpandCollapseState_Collapsed)), Some(false));
+    // Core tells the two apart by `expand`, which only the second has.
+    assert_eq!(expanded(Some(ExpandCollapseState_PartiallyExpanded)), None);
     assert_eq!(expanded(Some(ExpandCollapseState_LeafNode)), None);
 }
 
