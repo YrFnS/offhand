@@ -809,24 +809,41 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   - Every window the window manager manages is listed, in the order they
     were first shown: a panel or a desktop window too, and not front to
     back as on Windows.
-  - The X connection is a local Unix socket only, with a timeout. offhand
-    reads `DISPLAY` itself and takes a display with no host, or the host
-    `unix`: it opens `/tmp/.X11-unix/X<n>`, or the abstract socket of the
-    same name when that file is absent, and nothing falls back to TCP. A
-    `DISPLAY` that names a host is refused with `unsupported`, `localhost`
-    too, so a display forwarded over SSH is not listed. Every wait for the
-    server ends after `limits.request_millis` with `io`. Still open: the
-    connecting itself has no limit, since std has none for a Unix socket,
-    so a server whose queue of new connections is full is waited for; an
-    answer that comes in pieces may take one limit a piece; and no real X
-    server has been reached through its abstract socket, only a test's
-    own listener.
+  - The X connection is a local Unix socket only, with a timeout on each
+    wait. offhand reads `DISPLAY` itself and takes a display with no host,
+    or the host `unix`: it opens `/tmp/.X11-unix/X<n>`, or the abstract
+    socket of the same name when that file is absent, and nothing falls
+    back to TCP. A `DISPLAY` that names a host is refused with
+    `unsupported`, `localhost` too, so a display forwarded over SSH is not
+    listed. Each single wait for the server ends after
+    `limits.request_millis` with `io`, and that is all the limit bounds.
+    Still open:
+    - The connecting itself has no limit, since std has none for a Unix
+      socket, so a server whose queue of new connections is full is waited
+      for.
+    - An answer that arrives slowly, a byte at a time, starts a new wait
+      with each byte, so a whole answer, and the command that asked for
+      it, has no bound.
+    - With no socket file there, offhand tries the abstract socket of the
+      same name, and sends the X authority cookie it holds for that
+      display to whatever process listens there. Any process of this
+      computer can listen at that name while no X server does. That is a
+      matter between the users of one computer and not a network one:
+      nothing leaves the computer.
+    - No real X server has been reached through its abstract socket, only
+      a test's own listener.
   - With neither `DISPLAY` nor `WAYLAND_DISPLAY` set, the error says that
     no X11 display was found and names `DISPLAY`, with the code
-    `unsupported`. The binary's tests for a computer whose screen offhand
-    cannot read name no display to it, so they hold on a Linux computer
-    that has one; `tests/doctor.rs` still runs `offhand doctor` with the
-    display of the computer it runs on, and connects to it.
+    `unsupported`; a `DISPLAY` that is not valid UTF-8 is refused by name,
+    as set and not readable, with `io`. No test that runs by default
+    reaches the display of the computer it runs on: the tests that start
+    the binary on a command that looks for a display, `tests/doctor.rs`
+    and `tests/mcp_read_only.rs` among them, take `DISPLAY` and
+    `WAYLAND_DISPLAY` away from it, and `tests/linux_local.rs` names
+    displays that have no X server. The whole workspace, run in WSL under
+    a virtual X server that logged every connection, opened none. Only
+    the three ignored display tests connect, to the display `DISPLAY`
+    names where they are run, which is to be a virtual one.
 - The app window: the project's owner picked Slint on 2026-12-18, and the
   Decisions table holds the pick. Research that day built nine trial
   windows on Windows 11, as windows-gnu builds with offhand's release
