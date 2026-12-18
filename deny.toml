@@ -10,6 +10,44 @@ ignore = []
 allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
 confidence-threshold = 0.8
 
+[bans]
+# offhand sends nothing anywhere (AGENTS.md, Safety: "No telemetry"), so a
+# crate that would bring a network client, telemetry, crash reports or an
+# update check fails the check, however deep in the tree it arrives. A crate
+# that opens sockets through std alone is caught only when named here. The
+# same rule for our own code: crates/core/tests/network_rules.rs.
+deny = [
+    # HTTP clients.
+    { crate = "reqwest", reason = "HTTP client; offhand sends nothing over a network" },
+    { crate = "ureq", reason = "HTTP client; offhand sends nothing over a network" },
+    { crate = "minreq", reason = "HTTP client on std sockets; offhand sends nothing over a network" },
+    { crate = "isahc", reason = "HTTP client on libcurl; offhand sends nothing over a network" },
+    { crate = "curl-sys", reason = "libcurl itself, under `curl` and isahc; offhand sends nothing over a network" },
+    { crate = "hyper", reason = "HTTP client and server, under reqwest, tonic and axum" },
+    { crate = "http", reason = "HTTP request and response types: hyper, reqwest and isahc need it, so it catches an HTTP stack not named here" },
+    # TLS stacks: only a network connection needs one.
+    { crate = "rustls", reason = "TLS stack; only a network connection needs one" },
+    { crate = "native-tls", reason = "TLS through the OS; only a network connection needs one" },
+    { crate = "openssl-sys", reason = "OpenSSL itself, under `openssl`; only a network connection needs it" },
+    # Sockets, the event loops that drive them, and DNS.
+    { crate = "socket2", reason = "socket setup; tokio's `net` feature, curl and tonic need it" },
+    { crate = "async-io", reason = "event loop of async-std and smol, there to drive sockets" },
+    { crate = "hickory-proto", reason = "DNS protocol, under hickory-resolver" },
+    # Telemetry and crash reports.
+    { crate = "opentelemetry", reason = "telemetry API that the OpenTelemetry SDK and exporters build on; offhand has no telemetry" },
+    { crate = "sentry-core", reason = "core of the Sentry crash and error reporter; offhand reports nothing" },
+    { crate = "minidump-writer", reason = "writes a crash dump of the process's memory, which holds screen text, for a crash reporter" },
+    # Update checks. PLAN.md, Not planned: auto-updater.
+    { crate = "self_update", reason = "downloads and replaces the binary; an auto-updater is not planned" },
+    { crate = "update-informer", reason = "asks a registry for a newer version at run time; offhand makes no update check" },
+]
+
+# tokio without sockets is not a network path; its `net` feature is.
+[[bans.features]]
+crate = "tokio"
+deny = ["net"]
+reason = "tokio's sockets; offhand sends nothing over a network"
+
 [sources]
 # crates.io only: no git dependencies, no other registries.
 unknown-registry = "deny"
