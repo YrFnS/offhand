@@ -94,14 +94,16 @@ fn placed(tree: &RawElement, window: &Window, frame: bool) {
     println!("RAN: the frame of {title:?} is where xwininfo says: {place:?}");
 }
 
-/// What is said of each element with `role` and `name`: whether it is
-/// enabled, and whether it is checked.
-fn said(all: &[&RawElement], role: Role, name: &str) -> Vec<(bool, Option<bool>)> {
+/// Holds an element with `role` and `name` to be there in each of
+/// `states`: whether it is enabled, and whether it is checked. How many
+/// more a version of the demo has is not held.
+fn said(all: &[&RawElement], role: Role, name: &str, states: &[(bool, Option<bool>)]) {
     let is = |one: &&&RawElement| one.role == role && one.name == name;
     let state = |one: &&RawElement| (one.state.enabled, one.state.checked);
-    let mut said: Vec<_> = all.iter().filter(is).map(state).collect();
-    said.sort_unstable();
-    said
+    let said: Vec<_> = all.iter().filter(is).map(state).collect();
+    for state in states {
+        assert!(said.contains(state), "no {name} is {state:?}: {said:?}");
+    }
 }
 
 #[test]
@@ -130,7 +132,7 @@ fn a_window_is_read_with_its_buttons_fields_boxes_and_its_place() {
         (true, Some(false)),
         (true, Some(true)),
     ];
-    assert_eq!(said(&all, Role::Button, "togglebutton"), both);
+    said(&all, Role::Button, "togglebutton", &both);
 
     // Greyed and not, each mixed, not checked and checked.
     let six = [
@@ -141,8 +143,8 @@ fn a_window_is_read_with_its_buttons_fields_boxes_and_its_place() {
         (true, Some(false)),
         (true, Some(true)),
     ];
-    assert_eq!(said(&all, Role::CheckBox, "checkbutton"), six);
-    assert_eq!(said(&all, Role::RadioButton, "radiobutton"), six);
+    said(&all, Role::CheckBox, "checkbutton", &six);
+    said(&all, Role::RadioButton, "radiobutton", &six);
     let boxes = all.iter().filter(|one| one.role == Role::CheckBox);
     let pressed = |one: &&RawElement| one.capabilities.toggle && one.capabilities.press;
     assert!(boxes.clone().all(pressed));
@@ -150,10 +152,10 @@ fn a_window_is_read_with_its_buttons_fields_boxes_and_its_place() {
     let fields = all.iter().filter(|one| one.role == Role::TextField);
     let holds_entry = |one: &&&RawElement| one.value.as_deref() == Some("entry");
     let entries: Vec<_> = fields.filter(holds_entry).collect();
-    let [greyed, entry] = entries[..] else {
-        panic!("two fields hold `entry`, not {}", entries.len());
-    };
-    assert!(!greyed.state.enabled && entry.state.enabled);
+    // One that is greyed and one that is not, in the version this ran on.
+    assert!(entries.iter().any(|one| !one.state.enabled));
+    let entry = entries.iter().find(|one| one.state.enabled);
+    let entry = entry.expect("a field that holds `entry` and is not greyed");
     assert!(entry.capabilities.set_value && entry.capabilities.focus && !entry.state.password);
     let sliders = all.iter().filter(|one| one.role == Role::Slider);
     let at_fifty = |one: &&RawElement| one.value.as_deref() == Some("50");
@@ -175,7 +177,9 @@ fn a_window_is_read_with_its_buttons_fields_boxes_and_its_place() {
         let again = platform.snapshot(window.handle);
         let again = again.expect("the window is read again");
         fastest = fastest.min(began.elapsed());
-        assert_eq!(flat(&again).len(), all.len());
+        // The same window; how many elements it has a moment later is
+        // the demo's to say.
+        assert_eq!((again.role, &again.name), (tree.role, &tree.name));
     }
     let count = all.len();
     println!("RAN: one read of its {count} elements took {fastest:?} at best of 5");
@@ -267,20 +271,24 @@ fn a_list_is_read_and_the_value_of_a_password_field_is_not() {
     let tree = tree.expect("the window is read");
     let all = flat(&tree);
     let is_field = |one: &&&RawElement| one.role == Role::TextField;
-    let fields: Vec<_> = all.iter().filter(is_field).collect();
-    let [plain, hidden] = fields[..] else {
-        panic!("the demo has two fields, not {}", fields.len());
-    };
-    assert_eq!(plain.value.as_deref(), Some(secret));
-    assert!(!plain.state.password && hidden.state.password);
-    assert_eq!(hidden.value, None);
-    assert_eq!(format!("{tree:?}").matches(secret).count(), 1);
+    let (hidden, plain): (Vec<_>, Vec<_>) = all
+        .iter()
+        .filter(is_field)
+        .partition(|one| one.state.password);
+    // The text is in each field that shows it and nowhere else in what was
+    // read, however many fields a version of the demo has.
+    assert!(!plain.is_empty() && !hidden.is_empty());
+    let shows = |one: &&&RawElement| one.value.as_deref() == Some(secret);
+    let showing = plain.iter().filter(shows).count();
+    assert!(showing > 0, "no field shows the text");
+    let read = format!("{tree:?}");
+    assert_eq!(read.matches(secret).count(), showing);
     println!("RAN: the field that shows its text gives it, and the password field gives none");
     // What a toolkit puts inside a password field is marked as the field.
-    let inside = flat(hidden);
+    let inside: Vec<_> = hidden.iter().flat_map(|one| flat(one)).collect();
     let marked = |one: &&RawElement| one.state.password && one.value.is_none();
     assert!(inside.iter().all(marked));
-    let below = inside.len() - 1;
+    let below = inside.len() - hidden.len();
     println!("RAN: the password field has {below} elements inside it, each marked as it is");
 }
 

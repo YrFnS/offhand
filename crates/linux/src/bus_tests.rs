@@ -222,26 +222,30 @@ fn greeted(test: &str, says: Vec<u8>) -> (String, Duration) {
         from.read_to_end(&mut Vec::new()).ok()
     });
     let door = Door::File(folder.join("bus"));
-    let (failed, took) = ended(move || Bus::open(&door, LIMIT).err());
+    let (failed, took) = ended(move || Bus::open(&door, PATIENT).err());
     _ = fs::remove_dir_all(&folder);
     let failed = failed.expect("no bus greets like this");
     assert_eq!(failed.code, ErrorCode::Io);
     (failed.message, took)
 }
 
+/// A limit long enough that a busy computer ends a call that waits for
+/// nothing well before it.
+const PATIENT: Duration = Duration::from_secs(2);
+
 #[test]
 fn a_handshake_that_is_refused_or_has_no_end_is_given_up_on_at_once() {
     let (said, took) = greeted("rejected", b"REJECTED EXTERNAL\r\n".to_vec());
     let refused = "it did not take this user: REJECTED EXTERNAL";
     assert!(said.contains(refused), "{said}");
-    assert!(took < LIMIT, "a refusal is waited on: {took:?}");
+    assert!(took < PATIENT / 2, "a refusal is waited on: {took:?}");
 
     // More than any line of a handshake holds, and its end after that.
     let mut long = vec![b'A'; 20 * 1024];
     long.extend(b"\r\n");
     let (said, took) = greeted("long", long);
     assert!(said.contains("the bus sent no whole line"), "{said}");
-    assert!(took < LIMIT, "{took:?}");
+    assert!(took < PATIENT / 2, "{took:?}");
 }
 
 #[test]

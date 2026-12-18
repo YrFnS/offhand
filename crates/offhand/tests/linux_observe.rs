@@ -88,9 +88,15 @@ fn the_binary_reads_the_demo_window_by_its_app_and_by_its_handle() {
     managed.expect("offhand lists the windows once a window manager runs");
     let _demo = start(DEMO);
 
-    // A window is listed a moment before its app says what is in it.
+    // A window is listed a moment before its app says what is in it, and
+    // the app may go on filling it: two reads in a row with one mark.
     let by_app = ["observe", "--app", DEMO];
-    let read = wait_for(|| offhand(&by_app, None).ok());
+    let mark_of = |text: String| text.lines().next().map(str::to_owned);
+    let read = wait_for(|| {
+        let first = offhand(&by_app, None).ok().and_then(mark_of)?;
+        let second = offhand(&by_app, None).ok().and_then(mark_of)?;
+        (first == second).then_some(first)
+    });
     read.expect("offhand reads the demo's window");
     let windows = json(&offhand(&["windows", "--json"], None).expect("the windows"));
     let windows = windows["data"]["windows"].as_array().expect("a list");
@@ -106,8 +112,14 @@ fn the_binary_reads_the_demo_window_by_its_app_and_by_its_handle() {
     assert_eq!(lines[2], format!("#1 window {title}"));
     let buttons = lines.iter().filter(|line| line.contains(" button "));
     assert!(buttons.count() > 0, "{text}");
+    // The same window read the same way has the same mark, in another
+    // process too. The rest of the text is not held to be the same: which
+    // element has the keyboard may change between two reads.
     let by_handle = offhand(&["observe", "--window", &handle], None);
-    assert_eq!(by_handle.as_ref(), Ok(&text));
+    let by_handle = by_handle.expect("the window is read by its handle");
+    let again: Vec<&str> = by_handle.lines().take(2).collect();
+    assert_eq!(again[0], lines[0], "the mark");
+    assert!(again[1].starts_with(&head), "{} is not {head}", again[1]);
 
     let printed = json(&offhand(&[&by_app[..], &["--json"]].concat(), None).expect("JSON"));
     assert_eq!(printed["command"], "observe");
@@ -115,7 +127,6 @@ fn the_binary_reads_the_demo_window_by_its_app_and_by_its_handle() {
     assert_eq!(printed["data"]["mark"], mark);
     let elements = printed["data"]["snapshot"]["elements"].as_array();
     let elements = elements.expect("the elements");
-    assert_eq!(elements.len(), lines.len() - 2);
     let frame = &elements[0];
     assert_eq!(frame["role"], "window");
     assert_eq!(&frame["name"], title);
