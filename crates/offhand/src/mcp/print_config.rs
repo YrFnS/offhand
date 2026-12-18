@@ -55,8 +55,8 @@ const HARNESSES: [Harness; 4] = [
     },
 ];
 
-/// Prints the entries for the executable that is running, with the mode
-/// and the config file this call named. The config file need not exist.
+/// Prints the entries for the executable that is running, with the mode,
+/// the config file and `--read-only` as this call named them. The config file need not exist.
 pub fn run(args: &McpArgs) -> Result<(), Error> {
     let exe = env::current_exe().map_err(|error| io(format!("finding offhand: {error}")))?;
     let config = match &args.config {
@@ -67,14 +67,18 @@ pub fn run(args: &McpArgs) -> Result<(), Error> {
         }
         None => None,
     };
-    print!("{}", render(&unicode(exe)?, args.mode, config.as_deref()));
+    let shown = render(&unicode(exe)?, args.read_only, args.mode, config.as_deref());
+    print!("{shown}");
     Ok(())
 }
 
 /// The whole output: for each harness a line naming it and its files, then
 /// its entry, with an empty line between any two parts.
-pub fn render(exe: &str, mode: Option<Mode>, config: Option<&str>) -> String {
+pub fn render(exe: &str, read_only: bool, mode: Option<Mode>, config: Option<&str>) -> String {
     let mut args = vec!["mcp".to_owned()];
+    if read_only {
+        args.push("--read-only".to_owned());
+    }
     if let Some(mode) = mode {
         args.extend(["--mode".to_owned(), mode.as_str().to_owned()]);
     }

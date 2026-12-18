@@ -61,7 +61,7 @@ pub fn request(
             "supportedVersions": supported(),
             "capabilities": { "tools": {} },
         }))),
-        "tools/list" => Ok(kept(tools::list())),
+        "tools/list" => Ok(kept(tools::offered(holder))),
         "tools/call" => call(params, holder, platform).map(complete),
         other => Err(unknown_method(other)),
     }

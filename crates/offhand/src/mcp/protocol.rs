@@ -16,7 +16,7 @@ use offhand_core::text::{printable, shorten};
 use serde_json::{Map, Value, json};
 
 use super::holder::Holder;
-use super::{modern, picture, tools};
+use super::{modern, picture, read_only, tools};
 
 /// The revisions with a handshake that this server speaks, newest first.
 /// The older one differs in nothing this server sends or reads.
@@ -209,7 +209,7 @@ fn request(
         "tools/list" | "tools/call" if !*initialized => {
             Err(refuse(INVALID_REQUEST, "send `initialize` first"))
         }
-        "tools/list" => Ok(tools::list()),
+        "tools/list" => Ok(tools::offered(holder)),
         "tools/call" => call(params, holder, platform),
         other => Err(unknown_method(other)),
     }
@@ -253,7 +253,8 @@ pub fn server_info() -> Value {
 }
 
 /// `tools/call`. A tool that fails is a result that says so; only a call
-/// that names no tool of ours is an error.
+/// that names no tool this server offers is an error, which on a read-only
+/// server says that it is one.
 pub fn call(
     mut params: Map<String, Value>,
     holder: &mut Holder,
@@ -270,8 +271,13 @@ pub fn call(
         Some(Value::Object(arguments)) => arguments,
         Some(_) => return Err(refuse(INVALID_PARAMS, "`arguments` must be an object")),
     };
-    tools::call(&name, arguments, holder, platform)
-        .ok_or_else(|| refuse(INVALID_PARAMS, format!("unknown tool `{}`", named(&name))))
+    let note = read_only::note(holder.is_read_only());
+    tools::call(&name, arguments, holder, platform).ok_or_else(|| {
+        refuse(
+            INVALID_PARAMS,
+            format!("unknown tool `{}`{note}", named(&name)),
+        )
+    })
 }
 
 /// A name the caller sent, short and safe to repeat in an error.

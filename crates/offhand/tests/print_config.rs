@@ -64,8 +64,22 @@ fn the_entry_carries_the_mode_and_an_absolute_config_path() {
 }
 
 #[test]
+fn the_entry_carries_read_only() {
+    for args in [&["--read-only"][..], &["--read-only", "--mode", "dry-run"]] {
+        let output = print_config(args);
+        assert_eq!(output.status.code(), Some(0), "{args:?}");
+        let line = first_line(&output);
+        assert_eq!(line[1..3], ["mcp", "--read-only"], "{args:?}");
+        assert_eq!(line.len(), 1 + 1 + args.len(), "{line:?}");
+    }
+}
+
+#[test]
 fn bad_arguments_exit_with_two_and_print_nothing() {
     for args in [
+        // An entry that would start no server is not printed.
+        &["--read-only", "--mode", "background"][..],
+        &["--mode", "drive", "--read-only"][..],
         &["--mode", "fast"][..],
         &["--mode"][..],
         &["--config"][..],
