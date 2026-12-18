@@ -60,7 +60,9 @@ impl WindowsPlatform {
     /// (`set_page_reads`); an action makes two, and a scroll one more for
     /// each step after the first; a read of one element makes two; a read
     /// of the focused element makes one for it and one for each element
-    /// above it, then two when it is inside the window asked about.
+    /// above it, then two when it is inside the window asked about; a read
+    /// of the element at a point makes the same but for the last, which
+    /// is one.
     ///
     /// It also makes the process per-monitor DPI aware (version 2) when
     /// nothing has set an awareness yet, so that window bounds and element
@@ -376,5 +378,21 @@ impl Platform for WindowsPlatform {
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
         self.admit(hwnd(window))?;
         Ok(window_list::shows_at(hwnd(window), x, y))
+    }
+
+    fn element_at(
+        &mut self,
+        window: WindowHandle,
+        x: i32,
+        y: i32,
+    ) -> Result<Option<RawElement>, Error> {
+        let window = hwnd(window);
+        self.admit(window)?;
+        // Where another window is on top, nothing is asked of its app.
+        if !window_list::shows_at(window, x, y) {
+            return Ok(None);
+        }
+        let at = self.reader.at(window, x, y);
+        at.map_err(|error| self.read_error(&error))
     }
 }
