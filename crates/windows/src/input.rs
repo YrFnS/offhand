@@ -10,6 +10,9 @@
 //! documentation neither the count `SendInput` returns nor the last error
 //! says so. An event Windows did not take is an error here; an event it
 //! took and then dropped is not seen.
+//!
+//! Every event posted here carries `person::MARK`, by which the watch for
+//! the person's own input knows it as offhand's.
 
 use std::thread::sleep;
 use std::time::Duration;
@@ -30,6 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SM_YVIRTUALSCREEN, WHEEL_DELTA,
 };
 
+use crate::person::MARK;
 use crate::watch::virtual_key;
 
 /// The rectangle around every display, in the pixels the pointer moves in.
@@ -134,17 +138,27 @@ pub(crate) fn all_taken(taken: u32, posted: usize) -> Result<(), Error> {
     ))
 }
 
-fn mouse(event: MOUSEINPUT) -> INPUT {
+/// `event` as offhand's own: every mouse event posted goes through here.
+pub(crate) fn mouse(event: MOUSEINPUT) -> INPUT {
+    let mi = MOUSEINPUT {
+        dwExtraInfo: MARK,
+        ..event
+    };
     INPUT {
         r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 { mi: event },
+        Anonymous: INPUT_0 { mi },
     }
 }
 
-fn keyboard(event: KEYBDINPUT) -> INPUT {
+/// `event` as offhand's own: every key event posted goes through here.
+pub(crate) fn keyboard(event: KEYBDINPUT) -> INPUT {
+    let ki = KEYBDINPUT {
+        dwExtraInfo: MARK,
+        ..event
+    };
     INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: event },
+        Anonymous: INPUT_0 { ki },
     }
 }
 

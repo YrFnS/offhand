@@ -1,0 +1,73 @@
+//! What the watch for the person's input makes of one event. The hooks
+//! themselves need a desktop: `tests/person.rs`.
+
+use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT_KEYBOARD, INPUT_MOUSE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
+};
+
+use crate::input::{keyboard, mouse};
+use crate::person::{Kind, MARK, Verdict, judge, mouse_kind};
+
+const KINDS: [Kind; 3] = [Kind::Act, Kind::Release, Kind::Move];
+
+#[test]
+fn an_injected_event_with_the_mark_is_offhands_own_whatever_its_kind() {
+    for kind in KINDS {
+        for moves in [false, true] {
+            assert_eq!(judge(true, MARK, kind, moves), Verdict::Own, "{kind:?}");
+        }
+    }
+}
+
+#[test]
+fn an_event_without_the_mark_is_not_offhands() {
+    // The person's own, another program's, and one that carries the number
+    // without Windows saying it was injected.
+    for (injected, extra) in [(false, 0), (true, 0), (true, MARK + 1), (false, MARK)] {
+        let judged = |kind, moves| judge(injected, extra, kind, moves);
+        assert_eq!(judged(Kind::Act, false), Verdict::Person);
+        assert_eq!(judged(Kind::Act, true), Verdict::Person);
+        assert_eq!(judged(Kind::Move, true), Verdict::Person);
+        assert_eq!(
+            judged(Kind::Move, false),
+            Verdict::Ignored,
+            "a bumped mouse"
+        );
+        // The press was counted, or came before the watch looked.
+        assert_eq!(judged(Kind::Release, false), Verdict::Ignored);
+        assert_eq!(judged(Kind::Release, true), Verdict::Ignored);
+    }
+}
+
+#[test]
+fn a_mouse_message_is_a_move_a_release_or_an_act() {
+    assert_eq!(mouse_kind(WM_MOUSEMOVE), Kind::Move);
+    for up in [WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP, WM_XBUTTONUP] {
+        assert_eq!(mouse_kind(up), Kind::Release, "{up}");
+    }
+    let acts = [
+        WM_LBUTTONDOWN,
+        WM_RBUTTONDOWN,
+        WM_MBUTTONDOWN,
+        WM_XBUTTONDOWN,
+        WM_MOUSEWHEEL,
+        WM_MOUSEHWHEEL,
+    ];
+    for act in acts {
+        assert_eq!(mouse_kind(act), Kind::Act, "{act}");
+    }
+}
+
+#[test]
+fn every_event_offhand_posts_carries_the_mark() {
+    let pointer = mouse(Default::default());
+    assert_eq!(pointer.r#type, INPUT_MOUSE);
+    // SAFETY: `mouse` filled the mouse field of the union.
+    assert_eq!(unsafe { pointer.Anonymous.mi }.dwExtraInfo, MARK);
+    let key = keyboard(Default::default());
+    assert_eq!(key.r#type, INPUT_KEYBOARD);
+    // SAFETY: `keyboard` filled the keyboard field of the union.
+    assert_eq!(unsafe { key.Anonymous.ki }.dwExtraInfo, MARK);
+}
