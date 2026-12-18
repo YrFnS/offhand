@@ -13,14 +13,17 @@ use offhand_core::platform::{
     CaptureTarget, ElementAction, OpenTarget, Platform, Window, WindowHandle,
 };
 use offhand_windows::WindowsPlatform;
-use windows::Win32::Foundation::{FILETIME, HWND, LPARAM, RECT, WPARAM};
-use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::System::Threading::{
+    CreateProcessW, GetCurrentProcess, GetProcessTimes, PROCESS_CREATION_FLAGS,
+    PROCESS_INFORMATION, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GUITHREADINFO, GWL_EXSTYLE, GetGUIThreadInfo, GetWindowLongW, GetWindowRect,
     GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW, SHOW_WINDOW_CMD,
     SetWindowDisplayAffinity, ShowWindowAsync, WINDOW_DISPLAY_AFFINITY, WM_CLOSE,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::{PCWSTR, PWSTR, w};
 
 use crate::own_desk::{find, in_front, on_the_persons_desktop, same_front, wait_for};
 
@@ -96,6 +99,58 @@ pub fn told(window: usize, how: Option<SHOW_WINDOW_CMD>) {
             }
         }
     });
+}
+
+/// A Character Map on a desktop of offhand's that offhand did not start:
+/// this test did, as any program may, so no job of offhand's holds it.
+/// Dropping it ends it, which nothing else would.
+pub struct Stranger(PROCESS_INFORMATION);
+
+impl Stranger {
+    pub fn start(desktop: &str) -> Self {
+        let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+        let (mut line, mut desktop) = (wide("charmap.exe"), wide(desktop));
+        let startup = STARTUPINFOW {
+            cb: size_of::<STARTUPINFOW>() as u32,
+            lpDesktop: PWSTR(desktop.as_mut_ptr()),
+            ..Default::default()
+        };
+        let mut made = PROCESS_INFORMATION::default();
+        let (line, none) = (PWSTR(line.as_mut_ptr()), PROCESS_CREATION_FLAGS(0));
+        // SAFETY: the command line and the desktop's name each end in a
+        // zero and outlive the call, which may write to the line and to
+        // `made`; `startup` says its own size.
+        unsafe {
+            let (startup, made) = (&raw const startup, &raw mut made);
+            CreateProcessW(
+                None,
+                Some(line),
+                None,
+                None,
+                false,
+                none,
+                None,
+                None,
+                startup,
+                made,
+            )
+        }
+        .expect("Character Map starts on the desktop named");
+        Self(made)
+    }
+}
+
+impl Drop for Stranger {
+    fn drop(&mut self) {
+        // SAFETY: both handles came from `CreateProcessW`, name the process
+        // this test started and no other, and are closed once, here.
+        unsafe {
+            _ = TerminateProcess(self.0.hProcess, 0);
+            WaitForSingleObject(self.0.hProcess, 5000);
+            _ = CloseHandle(self.0.hThread);
+            _ = CloseHandle(self.0.hProcess);
+        }
+    }
 }
 
 /// Lets the watch window into captures of the display, or keeps it out.

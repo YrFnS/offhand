@@ -28,7 +28,10 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
 };
-use windows::Win32::System::JobObjects::IsProcessInJob;
+use windows::Win32::System::JobObjects::{
+    IsProcessInJob, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JobObjectBasicAccountingInformation,
+    QueryInformationJobObject,
+};
 use windows::Win32::System::StationsAndDesktops::HDESK;
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -39,7 +42,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-use super::place::{Found, Layout, Scene, TITLE, layout, scene};
+use super::place::{Found, Layout, Scene, caption, layout, scene};
 use crate::{mapping, window_list};
 
 /// The looks of one watch window, and the thumbnails it draws.
@@ -77,7 +80,7 @@ impl Look {
     /// when that look changed anything, and why the person is not shown
     /// the desktop when it could not put the window where it belongs.
     pub(super) fn again(&mut self) -> Result<Option<(String, u32)>, String> {
-        let seen = scene(found(self.desktop, self.job));
+        let seen = scene(found(self.desktop, self.job), running(self.job));
         let (work, dpi) = main_display().ok_or("Windows did not say where the main display is")?;
         let laid = layout(&seen.windows, work, dpi, &self.watch);
         let first = self.last.is_none();
@@ -135,10 +138,7 @@ impl Look {
         // SAFETY: the window is this thread's own; no rectangle asks for
         // the whole of it to be painted again, caption and background.
         _ = unsafe { InvalidateRect(Some(self.window), None, true) };
-        let said = match &seen.app {
-            Some(app) => format!("{TITLE}: {app}"),
-            None => format!("{TITLE}: nothing is open"),
-        };
+        let said = caption(&seen);
         self.last = Some((seen, laid.clone()));
         Ok(Some((said, laid.caption)))
     }
@@ -179,19 +179,46 @@ pub(super) fn placing(first: bool, on_top: bool) -> (Option<HWND>, SET_WINDOW_PO
     }
 }
 
+/// How many processes `job` holds now: the programs offhand started on the
+/// desktop and those they started, with a window or without. A job that
+/// will not say holds none.
+fn running(job: HANDLE) -> usize {
+    let mut counted = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+    // SAFETY: this class of information is one structure of that type, and
+    // the pointer and size passed are those of `counted`.
+    let asked = unsafe {
+        QueryInformationJobObject(
+            Some(job),
+            JobObjectBasicAccountingInformation,
+            (&raw mut counted).cast(),
+            size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+            None,
+        )
+    };
+    asked.map_or(0, |()| counted.ActiveProcesses as usize)
+}
+
 /// Every window of `desktop` that is not hidden, from the front to the
-/// back, with whether `job` holds its process. None of these calls waits
-/// on the app that owns a window. A desktop that cannot be listed has none.
+/// back, with whether `job` holds its process: of any program but offhand
+/// itself, whose windows are shown to nobody. None of these calls waits on
+/// the app that owns a window. A desktop that cannot be listed has none.
 fn found(desktop: HDESK, job: HANDLE) -> Vec<Found> {
     let listed = window_list::top_level(Some(desktop)).unwrap_or_default();
     let shown = listed.into_iter().filter(|&hwnd| window_list::shown(hwnd));
-    shown
-        .map(|hwnd| {
-            let (held, app) = maker(hwnd, job);
+    let made = shown.map(|hwnd| {
+        let mut process = 0_u32;
+        // SAFETY: the pointer is to `process`, which the call fills.
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut process)) };
+        (hwnd, process)
+    });
+    made.filter(|&(_, process)| process != std::process::id())
+        .map(|(hwnd, process)| {
+            let (held, app) = maker(process, job);
             // SAFETY: a handle that names no window makes the call return 0.
             let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
             Found {
                 window: hwnd.0 as usize,
+                process,
                 held,
                 active: style & WS_EX_NOACTIVATE.0 == 0,
                 // SAFETY: a handle that names no window makes the call
@@ -204,12 +231,9 @@ fn found(desktop: HDESK, job: HANDLE) -> Vec<Found> {
         .collect()
 }
 
-/// Whether `job` holds the process that made `hwnd`, and the name of its
+/// Whether `job` holds `process`, which made a window, and the name of its
 /// program. A process Windows will not open is held by no job of offhand's.
-fn maker(hwnd: HWND, job: HANDLE) -> (bool, String) {
-    let mut process = 0_u32;
-    // SAFETY: the pointer is to `process`, which the call fills.
-    unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut process)) };
+fn maker(process: u32, job: HANDLE) -> (bool, String) {
     // SAFETY: the call takes no pointer; an id that names no process fails.
     let opened = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) };
     let Ok(handle) = opened else {

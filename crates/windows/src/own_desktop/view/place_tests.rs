@@ -4,7 +4,7 @@
 use offhand_core::config::{Corner, Watch};
 use offhand_core::perception::Bounds;
 
-use super::place::{Found, Layout, Scene, layout, scene};
+use super::place::{Found, Layout, Scene, caption, layout, scene};
 
 const fn bounds(x: i32, y: i32, width: u32, height: u32) -> Bounds {
     Bounds {
@@ -21,6 +21,7 @@ const WORK: Bounds = bounds(0, 0, 1920, 1040);
 fn found(window: usize, app: &str, bounds: Bounds) -> Found {
     Found {
         window,
+        process: 1,
         held: true,
         active: true,
         minimised: false,
@@ -45,30 +46,42 @@ fn bottom(layout: &Layout) -> i64 {
     i64::from(layout.window.y) + i64::from(layout.window.height)
 }
 
+/// A window of a program offhand did not start: one the job does not hold.
+fn stranger(window: usize, process: u32, app: &str, bounds: Bounds) -> Found {
+    Found {
+        process,
+        held: false,
+        ..found(window, app, bounds)
+    }
+}
+
 #[test]
-fn every_window_of_a_program_offhand_started_is_shown_back_to_front() {
+fn every_window_of_the_desktop_is_shown_back_to_front_whoever_started_its_program() {
     let list = bounds(86, 136, 321, 722);
     let main = bounds(22, 65, 477, 430);
     let other = bounds(600, 100, 300, 200);
     // From the front to the back, as Windows lists them.
-    let seen = scene(vec![
-        found(3, "charmap", list),
-        found(1, "charmap", main),
-        found(2, "cmd", other),
-    ]);
-    // Not only the one a session is bound to: all three, the front last.
+    let seen = scene(
+        vec![
+            found(3, "charmap", list),
+            found(1, "charmap", main),
+            stranger(2, 77, "cmd", other),
+        ],
+        1,
+    );
+    // Not only the one a session is bound to, and not only those of the
+    // programs offhand started: all three, the front last.
     assert_eq!(seen.windows, [(2, other), (1, main), (3, list)]);
     assert_eq!(seen.app.as_deref(), Some("charmap"));
+    // A program nobody but another program started, alone and in front.
+    let alone = scene(vec![stranger(2, 77, "cmd", other)], 0);
+    assert_eq!(alone.windows, [(2, other)]);
+    assert_eq!(caption(&alone), "offhand: the agent's desktop: cmd");
 }
 
 #[test]
-fn a_window_of_no_program_offhand_started_a_minimised_and_an_empty_one_are_left_out() {
+fn a_minimised_window_and_one_that_covers_no_pixel_are_left_out() {
     let main = bounds(22, 65, 477, 430);
-    // What Windows puts on every desktop, in no job of offhand's.
-    let indicator = Found {
-        held: false,
-        ..found(9, "", bounds(2462, 1342, 50, 50))
-    };
     let minimised = Found {
         minimised: true,
         ..found(8, "charmap", bounds(-32000, -32000, 160, 28))
@@ -77,11 +90,43 @@ fn a_window_of_no_program_offhand_started_a_minimised_and_an_empty_one_are_left_
         bounds: None,
         ..found(7, "charmap", main)
     };
-    let seen = scene(vec![indicator, minimised, found(1, "charmap", main), empty]);
+    let seen = scene(vec![minimised, found(1, "charmap", main), empty], 1);
     assert_eq!(seen.windows, [(1, main)]);
     assert_eq!(seen.app.as_deref(), Some("charmap"));
     // A desktop with nothing to show yet.
-    assert_eq!(scene(Vec::new()), Scene::default());
+    assert_eq!(scene(Vec::new(), 0), Scene::default());
+}
+
+#[test]
+fn a_desktop_with_programs_and_no_window_to_draw_never_reads_as_empty() {
+    let title = "offhand: the agent's desktop";
+    assert_eq!(
+        caption(&scene(Vec::new(), 0)),
+        format!("{title}: nothing is open")
+    );
+    // A program offhand started that has no window yet, or none at all.
+    let one = scene(Vec::new(), 1);
+    assert_eq!((one.windows.len(), one.programs), (0, 1));
+    assert_eq!(
+        caption(&one),
+        format!("{title}: 1 program, no window to show")
+    );
+    // Its only window minimised; and with it a program offhand did not
+    // start, twice minimised: two programs, counted once each.
+    let minimised = |found| Found {
+        minimised: true,
+        ..found
+    };
+    let at = bounds(-32000, -32000, 160, 28);
+    let ours = minimised(found(1, "charmap", at));
+    assert_eq!(scene(vec![ours.clone()], 1).programs, 1);
+    let theirs = [5, 6].map(|window| minimised(stranger(window, 77, "cmd", at)));
+    let both = scene(vec![ours, theirs[0].clone(), theirs[1].clone()], 1);
+    assert_eq!((both.windows.len(), both.programs), (0, 2));
+    assert_eq!(
+        caption(&both),
+        format!("{title}: 2 programs, no window to show")
+    );
 }
 
 #[test]
@@ -95,14 +140,27 @@ fn a_window_that_is_never_the_active_one_is_shown_only_where_it_touches_the_othe
     // the program's own process and in front of it; and a tip by a button.
     let indicator = never(9, bounds(2462, 1342, 50, 50));
     let tip = never(4, bounds(480, 480, 120, 24));
-    let seen = scene(vec![indicator.clone(), tip, found(1, "charmap", main)]);
+    let seen = scene(vec![indicator.clone(), tip, found(1, "charmap", main)], 1);
     assert_eq!(seen.windows, [(1, main), (4, bounds(480, 480, 120, 24))]);
     // The program in front is one whose window can be.
     assert_eq!(seen.app.as_deref(), Some("charmap"));
     // One that shares only an edge touches; with nothing to touch, none is.
     let edge = never(5, bounds(499, 65, 10, 10));
-    assert_eq!(scene(vec![edge, found(1, "", main)]).windows.len(), 2);
-    assert_eq!(scene(vec![indicator]), Scene::default());
+    assert_eq!(scene(vec![edge, found(1, "", main)], 1).windows.len(), 2);
+    let alone = scene(vec![indicator.clone()], 1);
+    assert_eq!(
+        (alone.windows.len(), alone.app, alone.programs),
+        (0, None, 1)
+    );
+    // The same of a program offhand did not start: its indicator is left
+    // out, and it is still a program that runs there.
+    let theirs = Found {
+        process: 77,
+        held: false,
+        ..indicator
+    };
+    let alone = scene(vec![theirs], 0);
+    assert_eq!((alone.windows.len(), alone.programs), (0, 1));
 }
 
 #[test]
