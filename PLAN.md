@@ -803,6 +803,20 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     those instead.
   - A bare app name, and an address whose scheme is in
     `safety.open_schemes`, open with no question.
+  - Text that starts with a scheme and a colon and is not in the shape of
+    an address (`https:\..\Windows`, `https:C:\Windows`, `ab:/Windows`,
+    `https://user@host`) is refused by core with `invalid_command` before
+    anyone is asked, and a `file:` or `shell:` address with `unsupported`,
+    so none reaches the shell. What the shell does with such text was not
+    run, and nothing here depends on it.
+  - An address whose scheme names no host (`mailto:sam@example.com`, or
+    `ab:thing` where a file allows `ab`) is written as a file's stream on
+    NTFS is, `name:stream`. What the shell does with one whose scheme has
+    no app was not run.
+  - A host is judged by how it is written, and not by the URL Standard's
+    parser: letters, digits, `-`, `_` and dots, any character outside
+    ASCII that shows, or an IPv6 address by its characters alone. A bad
+    host of that shape goes to the scheme's app as an address.
   - In one run of three the opened window was not seen to take the
     keyboard.
   - Not run on a real desktop: a folder, an address, a packaged (Store)
