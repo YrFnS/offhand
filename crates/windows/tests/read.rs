@@ -2,9 +2,9 @@
 //! hand with `cargo test -p offhand-windows -- --ignored --nocapture`.
 //!
 //! Each test starts its own Character Map and reads that one window (see
-//! `common`). A value is set and focus is moved through `act`, which works
-//! only in the window in front, so each test prints which of its halves
-//! ran.
+//! `common`). A value is set and focus is moved through `act`. Focus moves
+//! only in the window in front, and these tests set a value only there
+//! too, so each test prints which of its halves ran.
 
 #![cfg(windows)]
 

@@ -1,5 +1,5 @@
 //! UI Automation called directly: the calls `act.rs` makes, without its
-//! refusal for a window that is not in front. Only elements of a window a
+//! refusals for a window that is not in front. Only elements of a window a
 //! test started are looked for or read.
 
 use windows::Win32::Foundation::HWND;
@@ -63,8 +63,8 @@ pub struct Uia {
 }
 
 impl Uia {
-    /// UI Automation as `TreeReader` makes it, which leaves `AutoSetFocus`
-    /// as it comes, or with that setting off when `auto_set_focus` is
+    /// UI Automation with `AutoSetFocus` as it comes, on, or with that
+    /// setting off, as `TreeReader` makes it, when `auto_set_focus` is
     /// false. While it is on, UI Automation itself sets the focus to an
     /// element before it calls one of the element's patterns.
     pub fn new(auto_set_focus: bool) -> Self {
