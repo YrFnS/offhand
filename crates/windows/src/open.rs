@@ -159,9 +159,18 @@ pub(crate) fn resolve(target: &OpenTarget, names: usize) -> Result<Launch, Error
             // of this computer, so one that was made another way gets no
             // further than here. Core says which schemes those are.
             let scheme = address.split_once(':').map_or("", |(scheme, _)| scheme);
-            match OpenTarget::never_opened(scheme.trim()) {
-                Some(refused) => Err(refused),
-                None => Ok(Launch::Address(address.clone())),
+            if let Some(refused) = OpenTarget::never_opened(scheme.trim()) {
+                return Err(refused);
+            }
+            // The shell is given as an address only what core reads as one,
+            // character for character, so an address made another way than
+            // by `OpenTarget::of` gets no further either.
+            match OpenTarget::of(address)? {
+                OpenTarget::Address(read) => Ok(Launch::Address(read)),
+                OpenTarget::Folder(_) | OpenTarget::App(_) => Err(Error::new(
+                    ErrorCode::InvalidCommand,
+                    format!("`{}` is not written as an address", printable(address)),
+                )),
             }
         }
         OpenTarget::Folder(path) => folder(path),
