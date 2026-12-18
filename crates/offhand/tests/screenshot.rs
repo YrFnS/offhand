@@ -86,6 +86,15 @@ fn the_config_is_read_before_the_screen() {
     assert!(!file.exists());
 }
 
+/// Why offhand reads no screen: on Linux, no X11 display is named to it;
+/// on macOS, it has no platform yet.
+#[cfg(not(windows))]
+const NO_SCREEN: &str = if cfg!(target_os = "linux") {
+    "no X11 display was found: DISPLAY is not set; run offhand inside an X11 desktop session"
+} else {
+    "offhand cannot read the screen on this OS yet"
+};
+
 /// offhand captures the screen on Windows only, so far.
 #[cfg(not(windows))]
 #[test]
@@ -105,6 +114,6 @@ fn a_screenshot_is_refused_where_no_platform_exists() {
     let shown = stdout(&output);
     assert_eq!(output.status.code(), Some(1));
     assert!(shown.contains(r#""code": "unsupported""#), "{shown}");
-    assert!(shown.contains("cannot read the screen on this OS yet"));
+    assert!(shown.contains(NO_SCREEN), "{shown}");
     assert!(!file.exists());
 }

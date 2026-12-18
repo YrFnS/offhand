@@ -226,6 +226,14 @@ fn observe_and_windows_read_the_config_before_the_screen() {
     }
 }
 
+/// Why offhand reads no screen: Linux with no display named, or macOS.
+#[cfg(not(windows))]
+const NO_SCREEN: &str = if cfg!(target_os = "linux") {
+    "no X11 display was found: DISPLAY is not set; run offhand inside an X11 desktop session"
+} else {
+    "offhand cannot read the screen on this OS yet"
+};
+
 /// offhand reads the screen on Windows only, so far.
 #[cfg(not(windows))]
 #[test]
@@ -235,7 +243,7 @@ fn reading_the_screen_is_refused_where_no_platform_exists() {
         let shown = stdout(&output);
         assert_eq!(output.status.code(), Some(1), "{command}");
         assert!(shown.contains(r#""code": "unsupported""#), "{shown}");
-        assert!(shown.contains("cannot read the screen on this OS yet"));
+        assert!(shown.contains(NO_SCREEN), "{shown}");
     }
 }
 
@@ -387,9 +395,6 @@ fn mcp_screen_tools_are_refused_where_no_platform_exists() {
     for reply in &mcp_replies(&output)[1..] {
         assert_eq!(reply["result"]["isError"], true, "{reply}");
         let text = reply["result"]["content"][0]["text"].as_str();
-        assert_eq!(
-            text,
-            Some("unsupported: offhand cannot read the screen on this OS yet")
-        );
+        assert_eq!(text, Some(format!("unsupported: {NO_SCREEN}").as_str()));
     }
 }

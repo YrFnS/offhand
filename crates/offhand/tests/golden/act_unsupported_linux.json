@@ -1,0 +1,9 @@
+{
+  "command": "act",
+  "error": {
+    "code": "unsupported",
+    "message": "no X11 display was found: DISPLAY is not set; run offhand inside an X11 desktop session"
+  },
+  "ok": false,
+  "version": 1
+}
