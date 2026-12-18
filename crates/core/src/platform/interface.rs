@@ -7,6 +7,7 @@ use super::answer::Answer;
 use super::capture::{CaptureTarget, Captured};
 use super::input::InputEvent;
 use super::listing::{App, Display};
+use super::open::OpenTarget;
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Window, WindowHandle};
 use crate::actions::Key;
@@ -124,6 +125,35 @@ pub trait Platform {
         Err(Error::new(
             ErrorCode::Unsupported,
             "this platform cannot list the displays",
+        ))
+    }
+
+    /// Opens what `target` names, as the person would from the list of
+    /// apps, the file manager or the address bar, and returns when the OS
+    /// has taken the request: the window may come a moment later. It needs
+    /// no window of the session and reads no screen. What opens takes the
+    /// keyboard focus, so core calls this in drive mode only.
+    ///
+    /// An app is the one `pick` chooses among the names the OS lists the
+    /// installed apps under, running or not, and what opens is the very
+    /// entry that was picked. A folder is named by its whole path and must
+    /// be there. An address goes to the app the OS has for its scheme. The
+    /// text of `target` is never run as a command and never handed to a
+    /// program as an argument.
+    ///
+    /// Beside the codes above, it fails with `invalid_command` when the
+    /// target names nothing that is there to open: no app or more than
+    /// one, or no folder. That error lists `names` app names at most, the
+    /// setting `limits.open_names`: the names are read and matched here,
+    /// and core is never given them. A file that is not a folder is
+    /// `unsupported`, and is not opened.
+    ///
+    /// The body here is that of a platform that opens nothing.
+    fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
+        let _ = (target, names);
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "this platform cannot open apps, folders or addresses",
         ))
     }
 }

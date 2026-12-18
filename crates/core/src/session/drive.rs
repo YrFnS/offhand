@@ -16,6 +16,7 @@ pub(super) fn perform(
     platform: &mut dyn Platform,
     window: WindowHandle,
     step: &Step<'_>,
+    open_names: usize,
     stop_key: &mut StopKey,
     sleep: &mut dyn FnMut(Duration),
 ) -> Result<(), Error> {
@@ -31,6 +32,9 @@ pub(super) fn perform(
         Step::Act { handle, action } => return platform.act(*handle, action),
         Step::Wait(time) => return stop_key.wait(platform, *time, sleep),
         Step::Approved => return Ok(()),
+        // The platform opens it: no input is posted, and the session's
+        // window need not be in front.
+        Step::Open(target) => return platform.open(target, open_names),
         Step::Click {
             on,
             button,

@@ -18,6 +18,7 @@ key_repeats = 50
 type_chars = 10000
 set_chars = 10000
 scroll_steps = 100
+open_names = 10
 session_lines = 500
 request_millis = 3000
 change_looks = 3

@@ -11,6 +11,7 @@ use super::capture::{CaptureTarget, Captured};
 use super::input::{InputEvent, InputKey};
 use super::interface::Platform;
 use super::listing::{App, Display};
+use super::open::{OpenTarget, pick};
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Window, WindowHandle};
 use crate::actions::Key;
@@ -51,6 +52,10 @@ pub struct FakePlatform {
     pictures: Vec<(CaptureTarget, Captured)>,
     apps: Vec<App>,
     displays: Vec<Display>,
+    /// The names `open` finds apps under, running or not.
+    installed: Vec<String>,
+    folders: Vec<String>,
+    opened: Vec<OpenTarget>,
     /// How many calls go through before the one that fails, and its error.
     failure: Option<(usize, Error)>,
     /// How long the session under test has slept in all, as `sleeper`
@@ -160,6 +165,25 @@ impl FakePlatform {
     /// before. A fake with none scripted is a desktop with no display.
     pub fn set_displays(&mut self, displays: Vec<Display>) {
         self.displays = displays;
+    }
+
+    /// Scripts the apps installed on this machine, running or not, by the
+    /// names `open` finds them under, in place of those scripted before. A
+    /// new fake has none.
+    pub fn set_installed(&mut self, names: &[&str]) {
+        self.installed = names.iter().map(|&name| name.to_owned()).collect();
+    }
+
+    /// Scripts the folders this machine has, by their paths, in place of
+    /// those scripted before. A new fake has none, and no file.
+    pub fn set_folders(&mut self, paths: &[&str]) {
+        self.folders = paths.iter().map(|&path| path.to_owned()).collect();
+    }
+
+    /// Everything `open` opened, oldest first. An app is listed under the
+    /// name the machine has for it, not the one it was asked for by.
+    pub fn opened(&self) -> &[OpenTarget] {
+        &self.opened
     }
 
     /// Where every `Platform` method starts: the screens whose time has
@@ -313,5 +337,25 @@ impl Platform for FakePlatform {
     fn displays(&mut self) -> Result<Vec<Display>, Error> {
         self.injected_failure()?;
         Ok(self.displays.clone())
+    }
+
+    fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
+        self.injected_failure()?;
+        let opened = match target {
+            // Every scheme has an app on this machine.
+            OpenTarget::Address(_) => target.clone(),
+            OpenTarget::Folder(path) if self.folders.contains(path) => target.clone(),
+            OpenTarget::Folder(path) => {
+                return Err(Error::new(
+                    ErrorCode::InvalidCommand,
+                    format!("no folder is at `{path}`"),
+                ));
+            }
+            OpenTarget::App(name) => {
+                OpenTarget::App(self.installed[pick(&self.installed, name, names)?].clone())
+            }
+        };
+        self.opened.push(opened);
+        Ok(())
     }
 }
