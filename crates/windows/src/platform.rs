@@ -270,17 +270,14 @@ impl Platform for WindowsPlatform {
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
-        if self.own.is_some() {
-            return Err(crate::own_desktop::no_input());
-        }
         let post = || crate::input::post(event, self.typing_pause);
         // A wheel of no notches posts nothing.
         let nothing = matches!(event, InputEvent::Wheel { amount: 0, .. });
-        match &self.person {
+        crate::own_desktop::posts(self.own.is_some(), || match &self.person {
             // A watch that runs must see what offhand posts go by.
             Some(person) if !nothing => person.posting(post),
             Some(_) | None => post(),
-        }
+        })
     }
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {

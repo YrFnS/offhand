@@ -307,14 +307,18 @@ pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
         .unwrap_or_else(|_| Err(ended(&"it ended early")))
 }
 
-/// What posting input answers on the agent's own desktop: real input goes
-/// to the desktop the person's screen shows, whoever posts it.
-pub(crate) fn no_input() -> Error {
-    Error::new(
-        ErrorCode::Unsupported,
-        "mouse and keyboard input reaches the person's desktop only, and this session works on \
-         the agent's own",
-    )
+/// Posts input with `post`, unless the platform is on the agent's own
+/// desktop: real input goes to the desktop the person's screen shows,
+/// whoever posts it, so there nothing is posted and the answer says why.
+pub(crate) fn posts(on_own: bool, post: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {
+    if on_own {
+        return Err(Error::new(
+            ErrorCode::Unsupported,
+            "mouse and keyboard input reaches the person's desktop only, and this session works \
+             on the agent's own",
+        ));
+    }
+    post()
 }
 
 /// What a capture of a whole display answers on the agent's own desktop.

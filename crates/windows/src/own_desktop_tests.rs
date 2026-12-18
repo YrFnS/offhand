@@ -31,7 +31,7 @@ use windows::core::w;
 
 use crate::WindowsPlatform;
 use crate::act::{Failed, alone};
-use crate::own_desktop::let_go;
+use crate::own_desktop::{let_go, posts};
 use crate::watch::Watch;
 
 /// Held by each test that makes a desktop. One at a time: with a platform
@@ -91,6 +91,17 @@ fn every_action_but_focus_may_run_there_once_auto_set_focus_is_off() {
         assert_eq!(code, ErrorCode::Unsupported);
         assert!(why.contains("the agent's own desktop"), "{why}");
     }
+}
+
+/// Input posted from a platform on the agent's own desktop would land on
+/// the person's, so none is posted there.
+#[test]
+fn no_input_is_posted_from_the_agents_own_desktop() {
+    assert_eq!(posts(false, || Ok(())), Ok(()));
+    let refused = posts(true, || panic!("input was posted to the person's desktop"));
+    let refused = refused.expect_err("nothing is posted");
+    assert_eq!(refused.code, ErrorCode::Unsupported);
+    assert!(refused.message.contains("the agent's own"), "{refused}");
 }
 
 /// A process that was made suspended runs only in the job and only when
