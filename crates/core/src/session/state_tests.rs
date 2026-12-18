@@ -1,15 +1,18 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::Screen;
 use super::fixtures::{
-    MODES, batch, fake, fake_with, handle, run, run_after_change, session_with, stop_code,
-    tree_with,
+    self, MODES, batch, fake, fake_with, handle, run, run_after_change, session_with, show,
+    stop_code, tree_with, window,
 };
+use crate::actions::Key;
 use crate::config::Limits;
-use crate::error::ErrorCode;
+use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::platform::fake::Received;
-use crate::platform::{Answer, ElementAction, RawElement};
+use crate::platform::fake::{FakePlatform, Received};
+use crate::platform::{
+    Answer, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
+};
 
 /// "Save draft", #2, as a box that can be toggled, expanded and selected.
 /// None is a state the element does not say.
@@ -259,6 +262,105 @@ fn a_yes_lets_the_line_act() {
     assert_eq!(result.stopped, None);
     let toggle = Received::Action(handle(3), ElementAction::Toggle);
     assert_eq!(fake.received(), [toggle]);
+}
+
+#[test]
+fn a_yes_lets_check_toggle_the_box_and_read_it_back() {
+    let pause = Duration::from_millis(150);
+    for mode in [Mode::Background, Mode::Drive] {
+        // The box shows what the toggle did one pause after it was sent,
+        // or never: the line is done when the box reads checked, and not
+        // at the toggle.
+        for (shows, done) in [(true, 1), (false, 0)] {
+            let mut fake = fake_with(risky());
+            fake.answer(Answer::Yes);
+            let mut session = session_with(mode, Limits::default()).with_pause(fake.sleeper());
+            let number = session.observe(&mut fake).unwrap().0;
+            let checked = tree_with("Send", |element| {
+                element.capabilities.toggle = true;
+                element.state.checked = Some(shows);
+            });
+            fake.set_window_after(pause, window(), checked);
+            let result = session.run(&mut fake, number, &batch("check #3")).unwrap();
+            let code = [Some(ErrorCode::Unsupported), None][done];
+            assert_eq!((result.done, stop_code(&result)), (done, code), "{mode:?}");
+            assert_eq!(fake.asked().len(), 1, "{mode:?}");
+            let toggle = Received::Action(handle(3), ElementAction::Toggle);
+            assert_eq!(fake.received(), [toggle], "{mode:?}");
+        }
+    }
+}
+
+/// A desktop whose person says yes, and whose screen is `next` from the
+/// moment they have answered.
+struct Answered {
+    fake: FakePlatform,
+    next: Option<RawElement>,
+}
+
+impl Platform for Answered {
+    fn windows(&mut self) -> Result<Vec<Window>, Error> {
+        self.fake.windows()
+    }
+
+    fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
+        self.fake.snapshot(window)
+    }
+
+    fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        self.fake.focused(window)
+    }
+
+    fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
+        self.fake.element(element)
+    }
+
+    fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
+        self.fake.act(element, action)
+    }
+
+    fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
+        self.fake.input(event)
+    }
+
+    fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
+        let answer = self.fake.confirm(question, wait)?;
+        if let Some(next) = self.next.take() {
+            show(&mut self.fake, next);
+        }
+        Ok(answer)
+    }
+
+    fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {
+        self.fake.presses(key)
+    }
+}
+
+#[test]
+fn an_element_that_lost_the_action_while_the_person_decided_is_unsupported() {
+    // "Send", #3, reads as neither state, so each of the six would act. By
+    // the person's yes it is the same button and offers none of the three.
+    let offering = || {
+        tree_with("Send", |element| {
+            element.capabilities.toggle = true;
+            element.capabilities.expand = true;
+            element.capabilities.select = true;
+        })
+    };
+    for mode in [Mode::Background, Mode::Drive] {
+        for verb in ["toggle", "check", "uncheck", "expand", "collapse", "select"] {
+            let mut fake = fake_with(offering());
+            fake.answer(Answer::Yes);
+            let next = Some(fixtures::tree());
+            let mut screen = Answered { fake, next };
+            let result = run(mode, &mut screen, &format!("{verb} #3"));
+            let stop = result.stopped.expect("the line is refused");
+            assert_eq!(stop.error.code, ErrorCode::Unsupported, "{mode:?} {verb}");
+            assert!(stop.error.message.contains("#3 offers no"), "{stop:?}");
+            assert_eq!(screen.fake.asked().len(), 1, "{mode:?} {verb}");
+            assert!(screen.fake.received().is_empty(), "{mode:?} {verb}");
+        }
+    }
 }
 
 #[test]
