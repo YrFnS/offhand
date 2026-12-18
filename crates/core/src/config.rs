@@ -190,10 +190,11 @@ pub struct Safety {
     /// more for each character a risk word of the file has beyond 11.
     pub confirm_chars: usize,
     /// The key the person at the machine presses to stop a session for
-    /// good: one key as a `key` line names it, with no modifier.
+    /// good: one key as a `key` line names it, with no modifier. A letter,
+    /// a digit, a named key, or `f1` to `f12`.
     pub stop_key: String,
-    /// How many presses of `stop_key` stop the session. At least 1, and
-    /// fewer than the 256 unread presses a platform is sure to keep.
+    /// How many presses of `stop_key` stop the session. At least 1, at most
+    /// 5.
     pub stop_presses: u8,
     /// The longest time from the first of those presses to the last, in
     /// milliseconds. At least 1, and 200 for each press after the first.

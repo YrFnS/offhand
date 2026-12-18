@@ -137,16 +137,50 @@ fn a_pace_shorter_than_two_looks_of_the_watch_is_refused() {
 }
 
 #[test]
+fn a_stop_key_that_not_every_keyboard_has_is_refused() {
+    let file = |key: &str| format!("[safety]\nstop_key = '{key}'");
+    // The function keys past F12, a letter of one layout, punctuation.
+    for key in ["f13", "F24", "é", ";", "quote"] {
+        assert_eq!(
+            refused(&file(key)),
+            format!(
+                "safety.stop_key `{key}` is a key that not every keyboard has, and no setting \
+                 switches off the rule that the stop key stops everything; name a letter, a \
+                 digit, a named key such as esc, tab or home, or f1 to f12, as in \
+                 stop_key = \"esc\""
+            )
+        );
+    }
+    for key in [
+        "esc", "q", "Q", "7", "f1", "F12", "tab", "space", "pagedown", "left",
+    ] {
+        assert!(Config::from_toml(&file(key)).is_ok(), "{key}");
+    }
+}
+
+#[test]
+fn more_presses_of_the_stop_key_than_five_are_refused() {
+    for presses in [6, 255] {
+        // With time enough for that many, so only their number is wrong.
+        let file = format!("[safety]\nstop_presses = {presses}\nstop_millis = 60000");
+        assert_eq!(
+            refused(&file),
+            format!(
+                "safety.stop_presses is {presses}, more presses than a person makes in a \
+                 hurry, and no setting switches off the rule that the stop key stops \
+                 everything; give 1 to 5, as in stop_presses = 2"
+            )
+        );
+    }
+    assert!(Config::from_toml("[safety]\nstop_presses = 5\nstop_millis = 800").is_ok());
+}
+
+#[test]
 fn presses_of_the_stop_key_faster_than_a_hand_are_refused() {
     let timing = |presses: u32, millis: u32| {
         format!("[safety]\nstop_presses = {presses}\nstop_millis = {millis}")
     };
-    for (presses, millis, least) in [
-        (2, 1, 200),
-        (2, 199, 200),
-        (3, 399, 400),
-        (255, 600, 50_800),
-    ] {
+    for (presses, millis, least) in [(2, 1, 200), (2, 199, 200), (3, 399, 400), (5, 799, 800)] {
         assert_eq!(
             refused(&timing(presses, millis)),
             format!(
