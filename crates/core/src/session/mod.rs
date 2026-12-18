@@ -72,6 +72,8 @@ mod open_tests;
 #[cfg(test)]
 mod own_desktop_tests;
 #[cfg(test)]
+mod own_input_stop_tests;
+#[cfg(test)]
 mod own_input_tests;
 #[cfg(test)]
 mod own_input_text_tests;

@@ -110,7 +110,7 @@ pub(super) fn perform(
         Step::Key {
             presses,
             on: Some(to),
-        } => own_input::keys(platform, window, *to, presses),
+        } => own_input::keys(platform, window, *to, presses, stop_key),
         Step::Type { on: None, .. } => Err(keyboard(desktop, "`type`")),
         Step::Key { on: None, .. } => Err(keyboard(desktop, "`key`")),
     }
