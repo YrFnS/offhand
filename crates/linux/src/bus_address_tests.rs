@@ -1,0 +1,68 @@
+use std::path::PathBuf;
+
+use offhand_core::error::ErrorCode;
+
+use crate::bus_address::door;
+use crate::local::Door;
+
+fn file(path: &str) -> Result<Door, ErrorCode> {
+    Ok(Door::File(PathBuf::from(path)))
+}
+
+fn named(addresses: &str) -> Result<Door, ErrorCode> {
+    door(addresses).map_err(|refused| refused.code)
+}
+
+#[test]
+fn a_local_bus_is_taken_by_its_file_or_its_abstract_name() {
+    assert_eq!(named("unix:path=/run/user/7/bus"), file("/run/user/7/bus"));
+    // As the accessibility bus gives its own, and with the pairs turned.
+    let given = "unix:path=/run/user/1000/at-spi/bus_0,guid=0f3c5a";
+    assert_eq!(named(given), file("/run/user/1000/at-spi/bus_0"));
+    assert_eq!(named("unix:guid=0f3c5a,path=/tmp/bus"), file("/tmp/bus"));
+    let abstract_name = Ok(Door::Abstract(b"/tmp/dbus-Xy12".to_vec()));
+    assert_eq!(named("unix:abstract=/tmp/dbus-Xy12,guid=0f"), abstract_name);
+    // A byte an address may not hold as itself is spelled in hex.
+    assert_eq!(named("unix:path=/tmp/a%20b%2cc%3D"), file("/tmp/a b,c="));
+    let bytes = Ok(Door::Abstract(vec![0xff, b'a']));
+    assert_eq!(named("unix:abstract=%ffa"), bytes);
+}
+
+#[test]
+fn of_several_addresses_the_first_local_one_is_taken() {
+    assert_eq!(named("unix:path=/a;unix:path=/b"), file("/a"));
+    assert_eq!(named("tcp:host=localhost,port=1;unix:path=/b"), file("/b"));
+    assert_eq!(named("nonsense;;unix:path=/b;"), file("/b"));
+}
+
+#[test]
+fn anything_else_is_refused_and_says_why() {
+    for other in [
+        "",
+        "tcp:host=127.0.0.1,port=4000",
+        "tcp:host=localhost,port=4000,family=ipv6",
+        "nonce-tcp:host=localhost,port=4000,noncefile=/tmp/nonce",
+        "unixexec:path=/bin/true",
+        "autolaunch:",
+        "launchd:env=DBUS_LAUNCHD_SESSION_BUS_SOCKET",
+        // The folders in which a server makes a socket up: no socket's name.
+        "unix:dir=/tmp",
+        "unix:tmpdir=/tmp",
+        "unix:runtime=yes",
+        "unix:",
+        "unix:path=",
+        "unix:path=/tmp/a%2",
+        "unix:path=/tmp/a%zz",
+        "path=/tmp/bus",
+        "/tmp/bus",
+        "UNIX:path=/tmp/bus",
+    ] {
+        assert_eq!(named(other), Err(ErrorCode::Unsupported), "{other}");
+    }
+    let refused = door("tcp:host=example.com,port=4000").expect_err("a host");
+    assert_eq!(
+        refused.message,
+        "offhand uses local buses only, and the bus address `tcp:host=example.com,port=4000` \
+         names no Unix socket of this computer; it opens no network connection"
+    );
+}

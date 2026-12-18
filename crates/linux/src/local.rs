@@ -1,15 +1,15 @@
-//! The one way offhand reaches an X server: a Unix socket of this computer.
-//! Nothing here can open a connection to another one, and no other file of
-//! the crate opens a connection at all. Every wait on the socket ends when
-//! the limit the caller gives has passed, so a server that stops answering
-//! costs one such wait and not the command.
+//! The one way offhand reaches an X server or a D-Bus bus: a Unix socket of
+//! this computer. Nothing here can open a connection to another one, and no
+//! other file of the crate opens a connection at all. Every wait on the
+//! socket ends when the limit the caller gives has passed, so a server that
+//! stops answering costs one such wait and not the command.
 
 use std::cell::{Cell, RefCell};
-use std::io::{Error, ErrorKind, Read, Result, Write};
+use std::io::{BufRead, BufReader, Error, ErrorKind, Read, Result, Write};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{SocketAddr, UnixStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use x11rb::rust_connection::{PollMode, Stream};
@@ -70,19 +70,22 @@ impl Local {
         loop {
             match call() {
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(error)
-                    if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
-                {
-                    let waited = self.limit.as_millis();
-                    return Err(Error::new(
-                        ErrorKind::TimedOut,
-                        format!("no answer within {waited} ms (limits.request_millis)"),
-                    ));
-                }
-                done => return done,
+                done => return done.map_err(|error| late(error, self.limit)),
             }
         }
     }
+}
+
+/// `error` with a wait that reached `limit` put in words.
+fn late(error: Error, limit: Duration) -> Error {
+    if !matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) {
+        return error;
+    }
+    let waited = limit.as_millis();
+    Error::new(
+        ErrorKind::TimedOut,
+        format!("no answer within {waited} ms (limits.request_millis)"),
+    )
 }
 
 impl Stream for Local {
@@ -124,5 +127,67 @@ impl Stream for Local {
             ));
         }
         self.waited(|| (&self.stream).write(buf))
+    }
+}
+
+/// A Unix socket of this computer, as the address of a bus names one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Door {
+    /// The file it listens at.
+    File(PathBuf),
+    /// Its abstract name, which is no file.
+    Abstract(Vec<u8>),
+}
+
+/// A connection to the Unix socket of a D-Bus bus, written to and read
+/// from in turn. Each wait on it ends after the limit it was opened with.
+pub(crate) struct Wire {
+    /// Reads ahead, so that a run of short answers costs one read.
+    stream: BufReader<UnixStream>,
+    limit: Duration,
+}
+
+impl Wire {
+    /// Connects to the socket `door` names, and to no other.
+    // shortcut: the connecting itself has no limit, as in `Local::open`.
+    pub(crate) fn open(door: &Door, limit: Duration) -> Result<Self> {
+        let named = match door {
+            Door::File(path) => SocketAddr::from_pathname(path)?,
+            Door::Abstract(name) => SocketAddr::from_abstract_name(name)?,
+        };
+        let stream = UnixStream::connect_addr(&named)?;
+        stream.set_read_timeout(Some(limit))?;
+        stream.set_write_timeout(Some(limit))?;
+        Ok(Self {
+            stream: BufReader::new(stream),
+            limit,
+        })
+    }
+
+    /// Writes all of `bytes`.
+    pub(crate) fn send(&mut self, bytes: &[u8]) -> Result<()> {
+        let written = self.stream.get_mut().write_all(bytes);
+        written.map_err(|error| late(error, self.limit))
+    }
+
+    /// Reads until `into` is full. A bus that closed first is an error.
+    pub(crate) fn fill(&mut self, into: &mut [u8]) -> Result<()> {
+        let read = self.stream.read_exact(into);
+        read.map_err(|error| late(error, self.limit))
+    }
+
+    /// Reads one line of at most `most` bytes, without the line break that
+    /// ends it.
+    pub(crate) fn line(&mut self, most: u64) -> Result<String> {
+        let mut line = Vec::new();
+        let read = (&mut self.stream).take(most).read_until(b'\n', &mut line);
+        read.map_err(|error| late(error, self.limit))?;
+        if line.pop() != Some(b'\n') {
+            return Err(Error::new(
+                ErrorKind::InvalidData,
+                "the bus sent no whole line",
+            ));
+        }
+        Ok(String::from_utf8_lossy(&line).trim_end().to_owned())
     }
 }

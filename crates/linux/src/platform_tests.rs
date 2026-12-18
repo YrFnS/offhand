@@ -1,7 +1,11 @@
 //! The platform on a real X server. Ignored by default; run under a
-//! private virtual server, so that nothing shows on a desktop:
-//! `xvfb-run -a cargo test -p offhand-linux --lib -- --ignored --nocapture`.
-//! It needs `openbox` and `gtk3-demo` (Debian: `openbox`, `gtk-3-examples`).
+//! private virtual server with a session bus of its own, so that nothing
+//! shows on a desktop and no bus of a desktop is asked:
+//! `xvfb-run -a dbus-run-session -- cargo test -p offhand-linux --lib --
+//! --ignored --nocapture`.
+//! It needs `openbox`, `gtk3-demo`, the accessibility bus and `xprop`
+//! (Debian: `openbox`, `gtk-3-examples`, `at-spi2-core`, `dbus`,
+//! `x11-utils`).
 //!
 //! The first test starts a window manager, when the display has none, and
 //! one GTK demo window, reads what the listings say of that window and
@@ -10,16 +14,26 @@
 //! names and never on a Wayland desktop. Nothing is done to the window.
 
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::perception::Role;
 use offhand_core::platform::{App, Platform, Window, WindowHandle};
 
 use crate::LinuxPlatform;
 
-const PATIENCE: Duration = Duration::from_secs(20);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
 const DEMO: &str = "gtk3-demo";
+
+/// The tests that start programs on the display take turns: each counts
+/// the windows of the programs it started.
+static TURN: Mutex<()> = Mutex::new(());
+
+pub(crate) fn turn() -> MutexGuard<'static, ()> {
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Set where the display is a virtual X server with openbox, as in CI:
 /// what that pair gives, the keyboard for the demo window, must then be
@@ -28,13 +42,13 @@ const DEMO: &str = "gtk3-demo";
 /// `NOT VERIFIED` there.
 const REQUIRED: &str = "OFFHAND_REQUIRE_DISPLAY";
 
-fn required() -> bool {
+pub(crate) fn required() -> bool {
     std::env::var_os(REQUIRED).is_some()
 }
 
 /// A program this test started, stopped when the test ends, however it
 /// ends.
-struct Started(Child);
+pub(crate) struct Started(pub(crate) Child);
 
 impl Drop for Started {
     fn drop(&mut self) {
@@ -44,7 +58,12 @@ impl Drop for Started {
 }
 
 fn start(program: &str) -> Started {
+    start_with(program, &[])
+}
+
+pub(crate) fn start_with(program: &str, arguments: &[&str]) -> Started {
     let started = Command::new(program)
+        .args(arguments)
         .env("GDK_BACKEND", "x11")
         .env_remove("WAYLAND_DISPLAY")
         .stdout(Stdio::null())
@@ -54,7 +73,7 @@ fn start(program: &str) -> Started {
 }
 
 /// Asks again until `ask` answers or patience runs out.
-fn wait_for<T>(mut ask: impl FnMut() -> Option<T>) -> Option<T> {
+pub(crate) fn wait_for<T>(mut ask: impl FnMut() -> Option<T>) -> Option<T> {
     let deadline = Instant::now() + PATIENCE;
     loop {
         let answer = ask();
@@ -65,20 +84,55 @@ fn wait_for<T>(mut ask: impl FnMut() -> Option<T>) -> Option<T> {
     }
 }
 
-fn platform() -> LinuxPlatform {
+pub(crate) fn platform() -> LinuxPlatform {
     LinuxPlatform::new(PATIENCE).expect("an X server answers at DISPLAY; run this under xvfb-run")
 }
 
 fn code(refused: Result<impl Sized, Error>, call: &str) -> ErrorCode {
     let Err(error) = refused else {
-        panic!("{call} answers, and no window can be read on Linux yet");
+        panic!("{call} answers where it must refuse");
     };
     error.code
+}
+
+/// The window manager a test started, stopped when the test ends.
+pub(crate) struct Manager(Started);
+
+impl Manager {
+    fn start() -> Self {
+        Self(start("openbox"))
+    }
+}
+
+impl Drop for Manager {
+    fn drop(&mut self) {
+        // One that ended itself found another: the display's own.
+        if !matches!(self.0.0.try_wait(), Ok(None)) {
+            return;
+        }
+        _ = self.0.0.kill();
+        _ = self.0.0.wait();
+        // A stopped window manager leaves its list of windows on the root
+        // window, and the next test would take the display for a managed
+        // one and open its window before a window manager is there.
+        let listed = ["-root", "-remove", "_NET_CLIENT_LIST"];
+        _ = Command::new("xprop").args(listed).status();
+    }
+}
+
+/// A window manager for the display, when it has none: a display with no
+/// window manager has no list of windows.
+pub(crate) fn window_manager(platform: &mut LinuxPlatform) -> Option<Manager> {
+    let started = platform.windows().is_err().then(Manager::start);
+    let managed = wait_for(|| platform.windows().ok());
+    managed.expect("the window manager publishes its list of windows");
+    started
 }
 
 #[test]
 #[ignore = "starts a window manager and a GTK demo on the X display"]
 fn the_demo_window_is_listed_with_its_app_and_only_its_handle_is_taken() {
+    let _turn = turn();
     let mut platform = platform();
     // A display with no window manager has no list of windows.
     let window_manager = match platform.windows() {
@@ -86,7 +140,7 @@ fn the_demo_window_is_listed_with_its_app_and_only_its_handle_is_taken() {
         Err(error) => {
             assert_eq!(error.code, ErrorCode::Unsupported, "{error}");
             println!("RAN: with no window manager, listing answers unsupported: {error}");
-            Some(start("openbox"))
+            Some(Manager::start())
         }
     };
     let managed = wait_for(|| platform.windows().ok());
@@ -144,11 +198,10 @@ fn the_demo_window_is_listed_with_its_app_and_only_its_handle_is_taken() {
         println!("NOT VERIFIED: focus: the window manager did not give the demo the keyboard");
     }
 
-    // A listed window is let through, to a platform that reads none yet.
-    assert_eq!(
-        code(platform.snapshot(handle), "snapshot"),
-        ErrorCode::Unsupported
-    );
+    // A listed window is let through: its elements are read, and which of
+    // them has the keyboard is not said yet.
+    let read = platform.snapshot(handle);
+    assert_eq!(read.expect("the listed window is read").role, Role::Window);
     assert_eq!(
         code(platform.focused(handle), "focused"),
         ErrorCode::Unsupported
@@ -158,7 +211,7 @@ fn the_demo_window_is_listed_with_its_app_and_only_its_handle_is_taken() {
         let refused = platform.snapshot(WindowHandle(unlisted));
         assert_eq!(code(refused, "snapshot"), ErrorCode::StaleRef, "{unlisted}");
     }
-    println!("RAN: the listed handle is let through, and four unlisted ones are stale_ref");
+    println!("RAN: the listed handle is let through and read, four unlisted ones are stale_ref");
 
     platform.hand_to_another(handle);
     assert_eq!(
@@ -172,10 +225,8 @@ fn the_demo_window_is_listed_with_its_app_and_only_its_handle_is_taken() {
     println!("RAN: a handle whose id went to a window of a later process is stale_ref");
     // A new listing is the truth for the handles it holds.
     platform.windows().unwrap();
-    assert_eq!(
-        code(platform.snapshot(handle), "snapshot"),
-        ErrorCode::Unsupported
-    );
+    let read = platform.snapshot(handle);
+    read.expect("the window of the new listing is read");
 
     drop(demo);
     let gone = wait_for(|| own(&mut platform).is_none().then_some(()));

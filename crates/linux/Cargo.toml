@@ -10,7 +10,9 @@ repository.workspace = true
 # Off Linux the crate is empty, so it depends on nothing there.
 [target.'cfg(target_os = "linux")'.dependencies]
 offhand-core.workspace = true
+serde.workspace = true
 x11rb.workspace = true
+zbus.workspace = true
 
 [lints]
 workspace = true

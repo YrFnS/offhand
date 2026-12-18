@@ -26,8 +26,10 @@ use crate::local::Local;
 x11rb::atom_manager! {
     /// The names the listings ask the server about.
     pub(crate) Atoms: AtomsCookie {
+        AT_SPI_BUS,
         _NET_ACTIVE_WINDOW,
         _NET_CLIENT_LIST,
+        _NET_FRAME_EXTENTS,
         UTF8_STRING,
         _NET_WM_NAME,
         _NET_WM_PID,
