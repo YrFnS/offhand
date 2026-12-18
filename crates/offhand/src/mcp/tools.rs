@@ -54,7 +54,10 @@ pub fn list() -> Value {
             "name": "act",
             "description": "Run commands on the observed window, one per line, in order: \
                 `click #3`, `set #4 \"text\"`, `focus #4`, `scroll #5 down 3`, `type \"text\"`, \
-                `key ctrl+a`, `wait 500`. `#id` names an element of the snapshot whose number \
+                `key ctrl+a`, `wait 500`, `toggle #6`, `check #6`, `uncheck #6`, `expand #7`, \
+                `collapse #7`, `select #8`. `check` and `uncheck` are for an element that lists \
+                `toggle`, and `collapse` for one that lists `expand`; each leaves it as the word \
+                says. `#id` names an element of the snapshot whose number \
                 you pass. `x,y`, as in `move 640,400`, names a pixel of the picture the latest \
                 observe returned, counted from its top left; with no such picture it is refused, \
                 so observe with `screenshot` first. The first line that fails or is refused \
