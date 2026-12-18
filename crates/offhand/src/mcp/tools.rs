@@ -100,10 +100,7 @@ pub fn call(
             holder.stop();
             "stopped".to_owned()
         }),
-        "resume" => bare(args, || {
-            holder.resume();
-            "resumed".to_owned()
-        }),
+        "resume" => resume(args, holder),
         _ => return None,
     };
     let (text, failed) = match outcome {
@@ -201,6 +198,15 @@ fn act(
 fn bare(args: Args, run: impl FnOnce() -> String) -> Result<String, Failed> {
     args.finish()?;
     Ok(run())
+}
+
+/// Lifts the caller's own stop. After the person's stop it says that
+/// nothing was lifted.
+fn resume(args: Args, holder: &mut Holder) -> Result<String, Failed> {
+    args.finish()?;
+    holder.resume();
+    holder.running()?;
+    Ok("resumed".to_owned())
 }
 
 fn lines(count: usize) -> String {
