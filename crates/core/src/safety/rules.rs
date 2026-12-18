@@ -2,6 +2,7 @@
 
 use crate::actions::KeyCombo;
 use crate::error::{Error, ErrorCode};
+use crate::platform::OpenTarget;
 use crate::text::is_invisible;
 
 /// Risk rules, built from the `[safety]` section of the config.
@@ -73,17 +74,24 @@ impl RiskRules {
 
     /// True when `what` may open unasked: an address with an allowed scheme,
     /// or a bare app name. A path, a file name, or text a shell would expand
-    /// is neither.
+    /// is neither, and neither is text `open` refuses.
+    ///
+    /// What `what` is, `OpenTarget::of` says, which also makes what the
+    /// platform is handed: the gate has no reading of its own, so it cannot
+    /// take for an address what is opened as something else.
     pub fn opens_freely(&self, what: &str) -> bool {
-        match what.split_once(':') {
-            Some((scheme, rest)) => {
-                !rest.is_empty()
-                    && self
-                        .schemes
-                        .iter()
-                        .any(|allowed| allowed.eq_ignore_ascii_case(scheme))
-            }
-            None => !what.trim().is_empty() && !what.contains(['/', '\\', '.', '~', '%', '$']),
+        let Ok(target) = OpenTarget::of(what) else {
+            return false;
+        };
+        match &target {
+            OpenTarget::Address(_) => target.scheme().is_some_and(|scheme| {
+                let allowed = |allowed: &String| allowed.eq_ignore_ascii_case(scheme);
+                self.schemes.iter().any(allowed)
+            }),
+            OpenTarget::Folder(_) => false,
+            // A colon in a name was asked about before one reading served
+            // the gate and the platform, and still is.
+            OpenTarget::App(name) => !name.contains(['.', '~', '%', '$', ':']),
         }
     }
 }

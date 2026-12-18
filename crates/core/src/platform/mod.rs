@@ -13,6 +13,8 @@ mod interface;
 mod listing;
 mod open;
 #[cfg(test)]
+pub(crate) mod open_address_tests;
+#[cfg(test)]
 mod open_tests;
 mod person;
 mod tree;

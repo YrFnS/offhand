@@ -3,10 +3,12 @@
 
 use super::fixtures::{self, MODES, SCROLL, WINDOW, batch, stop_code};
 use super::{BatchResult, Screen, Session};
+use crate::actions::Command;
 use crate::config::{Actions, Limits};
 use crate::error::ErrorCode;
 use crate::modes::Mode;
 use crate::platform::fake::FakePlatform;
+use crate::platform::open_address_tests::{self as table, Read};
 use crate::platform::{Answer, OpenTarget};
 use crate::safety::RiskRules;
 
@@ -163,14 +165,15 @@ fn their_yes_opens_nothing_by_a_shell_address() {
         r#"open "SHELL:startup""#,
         r#"open "Shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}""#,
     ] {
-        // Its scheme is not an allowed one, so the person is asked first.
+        // Its scheme is not an allowed one, and it is refused all the same
+        // before anyone is asked: a yes would open none of it.
         let mut fake = machine();
-        assert_eq!(stops(&mut fake, line), ErrorCode::NeedsConfirm, "{line}");
+        assert_eq!(stops(&mut fake, line), ErrorCode::Unsupported, "{line}");
         let mut fake = machine();
         fake.answer(Answer::Yes);
         assert_eq!(stops(&mut fake, line), ErrorCode::Unsupported, "{line}");
-        // They were asked once, and nothing was opened or posted.
-        assert_eq!(fake.asked().len(), 1, "{line}");
+        // They were not asked, and nothing was opened or posted.
+        assert_eq!(fake.asked().len(), 0, "{line}");
         assert!(fake.received().is_empty(), "{line}");
     }
     // A session that lets `shell` addresses open unasked opens none either.
@@ -185,6 +188,72 @@ fn their_yes_opens_nothing_by_a_shell_address() {
         .unwrap();
     assert_eq!(stop_code(&result), Some(ErrorCode::Unsupported));
     assert!(fake.opened().is_empty() && fake.asked().is_empty());
+}
+
+/// What `open` on `text` opened and whom it asked, in drive mode under the
+/// table's rules, with the person's `answer` if they give one, and the code
+/// it stopped with.
+fn table_row(text: &str, answer: Option<Answer>) -> (Vec<OpenTarget>, usize, Option<ErrorCode>) {
+    let mut fake = machine();
+    fake.set_installed(&["Notepad", "Visual Studio Code"]);
+    if let Some(answer) = answer {
+        fake.answer(answer);
+    }
+    let actions = Actions {
+        scroll_amount: SCROLL,
+    };
+    let limits = Limits::default();
+    let mut session = Session::new(WINDOW, Mode::Drive, table::rules(), limits, actions);
+    let command = Command::Open {
+        what: text.to_owned(),
+    };
+    let result = session.run(&mut fake, 0, &[command]).unwrap();
+    (
+        fake.opened().to_vec(),
+        fake.asked().len(),
+        stop_code(&result),
+    )
+}
+
+#[test]
+fn nothing_the_table_refuses_or_asks_about_reaches_the_platform_unasked() {
+    let mut wrong = Vec::new();
+    for (text, kind, asks) in table::TABLE {
+        let refusal = match kind {
+            Read::Invalid => Some(ErrorCode::InvalidCommand),
+            Read::Unsupported => Some(ErrorCode::Unsupported),
+            Read::Address | Read::Folder | Read::App => None,
+        };
+        let whole = match kind {
+            Read::Address => Some(OpenTarget::Address((*text).to_owned())),
+            Read::App => Some(OpenTarget::App(text.trim().to_owned())),
+            Read::Folder | Read::Invalid | Read::Unsupported => None,
+        };
+        // Nobody answers: what the gate asks about is not opened, and what
+        // it lets through is handed on as the very text it judged.
+        let unasked = table_row(text, None);
+        let expected = if *asks {
+            let code = refusal.unwrap_or(ErrorCode::NeedsConfirm);
+            (Vec::new(), usize::from(refusal.is_none()), Some(code))
+        } else {
+            (whole.clone().into_iter().collect(), 0, None)
+        };
+        if unasked != expected {
+            wrong.push(format!("{text:?}: {unasked:?}, not {expected:?}"));
+        }
+        // Their yes opens nothing that is refused, which nobody is asked
+        // about, and opens an address of another scheme as it was judged.
+        let approved = table_row(text, Some(Answer::Yes));
+        let expected = match (refusal, kind) {
+            (Some(code), _) => (Vec::new(), 0, Some(code)),
+            (None, Read::Address) if *asks => (whole.into_iter().collect(), 1, None),
+            (None, _) => continue,
+        };
+        if approved != expected {
+            wrong.push(format!("{text:?}, yes: {approved:?}, not {expected:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]

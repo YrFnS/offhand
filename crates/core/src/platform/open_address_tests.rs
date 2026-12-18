@@ -1,0 +1,213 @@
+//! What `open` reads a text as, and whether the gate asks about it: one
+//! table, read here by `OpenTarget::of` and by the gate, and run through a
+//! session in `session/open_tests.rs`.
+
+use super::open::OpenTarget;
+use crate::actions::Command;
+use crate::error::ErrorCode;
+use crate::safety::{Decision, RiskRules, check};
+
+/// What a text is read as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Read {
+    /// An address, handed on as the very text.
+    Address,
+    /// A path, handed on as the very text.
+    Folder,
+    /// An app's name, without the spaces around it.
+    App,
+    /// Refused with `invalid_command`: nothing is handed on.
+    Invalid,
+    /// Refused with `unsupported`: nothing is handed on.
+    Unsupported,
+}
+
+use Read::{Address, App, Folder, Invalid, Unsupported};
+
+/// The rules of the table: `https`, `mailto` and `ab` addresses open
+/// unasked.
+pub(crate) fn rules() -> RiskRules {
+    let schemes = ["https", "mailto", "ab"].map(str::to_owned);
+    RiskRules::new(&[], &[], &schemes).unwrap()
+}
+
+/// Each text, what it is read as, and whether the gate asks about it under
+/// `rules`. The gate asks about every text that is refused, and in a
+/// session the refusal comes first, so nobody is asked.
+pub(crate) const TABLE: &[(&str, Read, bool)] = &[
+    // The three a verifier found opening unasked, and their kin.
+    (r"https:\..\Windows", Invalid, true),
+    (r"https:C:\Windows", Invalid, true),
+    (r"ab:\Windows", Invalid, true),
+    ("https:/../Windows", Invalid, true),
+    ("https:C:/Windows", Invalid, true),
+    ("ab:/Windows", Invalid, true),
+    ("ab:C:/Windows", Invalid, true),
+    ("ab:///Windows", Invalid, true),
+    // In any letter case.
+    (r"HtTpS:\..\Windows", Invalid, true),
+    (r"HTTPS:C:\Windows", Invalid, true),
+    (r"AB:\Windows", Invalid, true),
+    // With bytes written as `%` and two hex digits.
+    ("https:%5C..%5CWindows", Invalid, true),
+    ("https:%2F%2Fexample.com", Invalid, true),
+    ("https://%2e%2e/Windows", Invalid, true),
+    ("https://example.com%5Cx", Invalid, true),
+    ("https://example.com/%zz", Invalid, true),
+    ("https://example.com/100%", Invalid, true),
+    ("https%3A//example.com", Folder, true),
+    // A scheme that takes a host, without `//` and a host.
+    ("https:/host", Invalid, true),
+    ("https:host", Invalid, true),
+    ("https:///x", Invalid, true),
+    ("https://", Invalid, true),
+    ("https:", Invalid, true),
+    ("https://?x", Invalid, true),
+    ("https://#x", Invalid, true),
+    (r"https://host\path", Invalid, true),
+    // A host that is someone's name and password, dots, or a drive.
+    ("https://user@host", Invalid, true),
+    ("https://user:pw@host", Invalid, true),
+    ("https://example.com@evil.example", Invalid, true),
+    ("https://.", Invalid, true),
+    ("https://..", Invalid, true),
+    ("https://../Windows", Invalid, true),
+    ("https://.../x", Invalid, true),
+    ("https://a..b", Invalid, true),
+    ("https://C:/Windows", Invalid, true),
+    ("https://host:/x", Invalid, true),
+    ("https://host:99999", Invalid, true),
+    ("https://host:80x", Invalid, true),
+    // Space, and characters that show as nothing or reorder the line.
+    (" https://example.com", Folder, true),
+    ("https://example.com ", Invalid, true),
+    ("https://example.com/a b", Invalid, true),
+    ("https://exa\tmple.com", Invalid, true),
+    ("https://example.com/\r\nx", Invalid, true),
+    ("https://exa\u{200b}mple.com", Invalid, true),
+    ("https://example.com/\u{200b}", Invalid, true),
+    ("https://example.com/\u{202e}", Invalid, true),
+    ("https://example.com/\u{a0}", Invalid, true),
+    ("mailto:sam\u{feff}@example.com", Invalid, true),
+    // Characters a URL leaves out.
+    ("https://example.com/\"", Invalid, true),
+    ("https://example.com/a|b", Invalid, true),
+    ("https://example.com/<a>", Invalid, true),
+    ("https://example.com/a^b", Invalid, true),
+    ("https://example.com/a`b", Invalid, true),
+    ("https://example.com/{a}", Invalid, true),
+    // A thing on this computer, by a scheme.
+    ("file:///C:/Windows", Unsupported, true),
+    (r"FILE:C:\Windows", Unsupported, true),
+    ("file://server/share", Unsupported, true),
+    ("file:", Unsupported, true),
+    ("shell:startup", Unsupported, true),
+    // Paths: one letter before a colon is a drive.
+    (r"C:\Windows", Folder, true),
+    ("C:/Windows", Folder, true),
+    ("c:", Folder, true),
+    (r"\\server\share", Folder, true),
+    ("/home/sam", Folder, true),
+    (r".\here", Folder, true),
+    // App names. One with a colon in it was asked about, and still is.
+    ("Notepad", App, false),
+    ("  Visual Studio Code ", App, false),
+    ("Halo : Reach", App, true),
+    ("3D: Viewer", App, true),
+    ("Paint.NET", App, true),
+    ("Halo: Reach", Invalid, true),
+    // Addresses in an allowed scheme, which open unasked.
+    ("https://example.com", Address, false),
+    ("https://example.com/a?b=c#d", Address, false),
+    ("HTTPS://Example.COM/", Address, false),
+    ("https://example.com:8443/x", Address, false),
+    ("https://example.com./", Address, false),
+    ("https://sub.example.co.uk/a/../b", Address, false),
+    ("https://127.0.0.1:8080/", Address, false),
+    ("https://[::1]:8080/", Address, false),
+    ("https://my_host/", Address, false),
+    ("https://xn--bcher-kva.example/", Address, false),
+    ("https://بغداد.example/طريق", Address, false),
+    ("https://example.com/?q=a%20b&filter[x]=1", Address, false),
+    ("https://example.com/%5C..%5CWindows", Address, false),
+    ("mailto:sam@example.com", Address, false),
+    ("mailto:sam@example.com?subject=hi", Address, false),
+    ("MailTo:sam@example.com", Address, false),
+    ("ab:thing", Address, false),
+    ("ab://host/x", Address, false),
+    // Addresses in another scheme, which are asked about.
+    ("http://example.com", Address, true),
+    ("ftp://example.com/x", Address, true),
+    ("ms-settings:display", Address, true),
+    ("tel:+123", Address, true),
+    ("Halo:Reach", Address, true),
+];
+
+/// What `OpenTarget::of` makes of `text`, and the text it hands on.
+fn read(text: &str) -> (Read, Option<String>) {
+    match OpenTarget::of(text) {
+        Ok(OpenTarget::Address(address)) => (Address, Some(address)),
+        Ok(OpenTarget::Folder(path)) => (Folder, Some(path)),
+        Ok(OpenTarget::App(name)) => (App, Some(name)),
+        Err(error) if error.code == ErrorCode::Unsupported => (Unsupported, None),
+        Err(error) => {
+            assert_eq!(error.code, ErrorCode::InvalidCommand, "{text:?}");
+            (Invalid, None)
+        }
+    }
+}
+
+fn asks(text: &str) -> bool {
+    let command = Command::Open {
+        what: text.to_owned(),
+    };
+    matches!(check(&command, None, None, &rules()), Decision::Confirm(_))
+}
+
+#[test]
+fn every_text_is_read_as_the_table_says_and_handed_on_as_it_was_judged() {
+    let mut wrong = Vec::new();
+    for (text, kind, _) in TABLE {
+        let (found, handed) = read(text);
+        let whole = match kind {
+            Address | Folder => Some((*text).to_owned()),
+            App => Some(text.trim().to_owned()),
+            Invalid | Unsupported => None,
+        };
+        if (found, &handed) != (*kind, &whole) {
+            wrong.push(format!("{text:?} is {found:?} {handed:?}, not {kind:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_gate_asks_as_the_table_says() {
+    let mut wrong = Vec::new();
+    for (text, _, asked) in TABLE {
+        if asks(text) != *asked {
+            wrong.push(format!("{text:?}: asks is {}, not {asked}", !asked));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_gate_lets_through_unasked_only_what_is_read_as_an_address_or_an_app() {
+    for (text, ..) in TABLE {
+        let (found, _) = read(text);
+        assert!(
+            asks(text) || matches!(found, Address | App),
+            "{text:?} is {found:?} and opens unasked"
+        );
+    }
+}
+
+#[test]
+fn a_refusal_says_what_an_address_looks_like_and_shows_what_hides() {
+    let error = OpenTarget::of("https:\\..\\Win\u{200b}dows").unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidCommand);
+    for part in ["https://example.com", "mailto:sam@example.com", "\\u{200b}"] {
+        assert!(error.message.contains(part), "{}", error.message);
+    }
+}
