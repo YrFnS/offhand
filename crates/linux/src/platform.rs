@@ -37,10 +37,12 @@ fn not_yet(what: &str) -> Error {
 
 impl LinuxPlatform {
     /// Connects to the X server `DISPLAY` names. Where none is named or
-    /// none answers, the error says which (`NoDisplay`).
-    pub fn new() -> Result<Self, Error> {
+    /// none answers, the error says which (`NoDisplay`). `request` is the
+    /// longest one wait for the server may take, now and in every later
+    /// call; a server silent for longer is an `io` error.
+    pub fn new(request: Duration) -> Result<Self, Error> {
         Ok(Self {
-            desktop: Desktop::connect()?,
+            desktop: Desktop::connect(request)?,
             listed: HashMap::new(),
         })
     }

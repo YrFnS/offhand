@@ -1,6 +1,8 @@
 //! The one way offhand reaches an X server: a Unix socket of this computer.
 //! Nothing here can open a connection to another one, and no other file of
-//! the crate opens a connection at all.
+//! the crate opens a connection at all. Every wait on the socket ends when
+//! the limit the caller gives has passed, so a server that stops answering
+//! costs one such wait and not the command.
 
 use std::cell::{Cell, RefCell};
 use std::io::{Error, ErrorKind, Read, Result, Write};
@@ -8,6 +10,7 @@ use std::os::linux::net::SocketAddrExt;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{SocketAddr, UnixStream};
 use std::path::Path;
+use std::time::Duration;
 
 use x11rb::rust_connection::{PollMode, Stream};
 use x11rb::utils::RawFdContainer;
@@ -18,23 +21,28 @@ const AHEAD: usize = 4096;
 
 /// A connection to the Unix socket of an X server, as x11rb's stream.
 ///
-/// x11rb waits in `poll` and expects `read` and `write` never to wait. std
-/// has no call that only waits for a socket, so here the socket itself
-/// waits: `poll` reads ahead what the server sent and `read` hands that
-/// out, and `write` waits for room.
+/// x11rb waits in `poll`, for as long as it takes, and expects `read` and
+/// `write` never to wait. std has no call that only waits for a socket, so
+/// here the socket itself waits, up to the limit: `poll` reads ahead what
+/// the server sent and `read` hands that out, and `write` waits for room.
 pub(crate) struct Local {
     stream: UnixStream,
     /// What `poll` read and `read` has not handed out yet.
     ahead: RefCell<Vec<u8>>,
     /// Whether the server closed the connection.
     closed: Cell<bool>,
+    limit: Duration,
 }
 
 impl Local {
     /// Connects to the socket file `path`, or, when no such file is there,
     /// to the abstract socket of the same name, which an X server on Linux
-    /// may listen on as well.
-    pub(crate) fn open(path: &Path) -> Result<Self> {
+    /// may listen on as well. Each later wait for the server ends after
+    /// `limit`.
+    // shortcut: the connecting itself has no limit, and waits for as long
+    // as the server's queue of new connections is full; bound it once std
+    // can connect a Unix socket with a limit.
+    pub(crate) fn open(path: &Path, limit: Duration) -> Result<Self> {
         let stream = match UnixStream::connect(path) {
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 let named = SocketAddr::from_abstract_name(path.as_os_str().as_bytes())?;
@@ -44,20 +52,33 @@ impl Local {
             }
             opened => opened?,
         };
+        stream.set_read_timeout(Some(limit))?;
+        stream.set_write_timeout(Some(limit))?;
         Ok(Self {
             stream,
             ahead: RefCell::new(Vec::new()),
             closed: Cell::new(false),
+            limit,
         })
     }
-}
 
-/// `call` made again for as long as a signal cuts it short.
-fn whole(mut call: impl FnMut() -> Result<usize>) -> Result<usize> {
-    loop {
-        match call() {
-            Err(error) if error.kind() == ErrorKind::Interrupted => {}
-            done => return done,
+    /// `call` made again for as long as a signal cuts it short, with the
+    /// error of a wait that reached the limit put in words.
+    fn waited(&self, mut call: impl FnMut() -> Result<usize>) -> Result<usize> {
+        loop {
+            match call() {
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+                {
+                    let waited = self.limit.as_millis();
+                    return Err(Error::new(
+                        ErrorKind::TimedOut,
+                        format!("no answer within {waited} ms (limits.request_millis)"),
+                    ));
+                }
+                done => return done,
+            }
         }
     }
 }
@@ -69,7 +90,7 @@ impl Stream for Local {
             return Ok(());
         }
         let mut read = vec![0; AHEAD];
-        let count = whole(|| (&self.stream).read(&mut read))?;
+        let count = self.waited(|| (&self.stream).read(&mut read))?;
         read.truncate(count);
         self.closed.set(count == 0);
         *self.ahead.borrow_mut() = read;
@@ -100,6 +121,6 @@ impl Stream for Local {
                 "offhand passes no file to the X server",
             ));
         }
-        whole(|| (&self.stream).write(buf))
+        self.waited(|| (&self.stream).write(buf))
     }
 }

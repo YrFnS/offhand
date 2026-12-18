@@ -55,7 +55,7 @@ fn wait_for<T>(mut ask: impl FnMut() -> Option<T>) -> Option<T> {
 }
 
 fn platform() -> LinuxPlatform {
-    LinuxPlatform::new().expect("an X server answers at DISPLAY; run this under xvfb-run")
+    LinuxPlatform::new(PATIENCE).expect("an X server answers at DISPLAY; run this under xvfb-run")
 }
 
 fn code(refused: Result<impl Sized, Error>, call: &str) -> ErrorCode {

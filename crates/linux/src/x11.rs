@@ -4,10 +4,12 @@
 //!
 //! The server is one of this computer, reached through its Unix socket
 //! (`local`): a `DISPLAY` that names a host is refused, and nothing here
-//! opens a network connection.
+//! opens a network connection. No wait for the server is longer than the
+//! limit the caller sets, `limits.request_millis`.
 
 use std::fmt::Display;
 use std::path::Path;
+use std::time::Duration;
 use std::{env, fs};
 
 use offhand_core::error::{Error, ErrorCode};
@@ -78,9 +80,10 @@ impl From<NoDisplay> for Error {
 }
 
 /// The display `DISPLAY` names, when an X server answers there. It asks
-/// the server for nothing but the connection. `offhand doctor` reports it.
-pub fn display_server() -> Result<String, NoDisplay> {
-    Desktop::connect().map(|desktop| desktop.display)
+/// the server for nothing but the connection, and waits for it no longer
+/// than `limit` at a time. `offhand doctor` reports it.
+pub fn display_server(limit: Duration) -> Result<String, NoDisplay> {
+    Desktop::connect(limit).map(|desktop| desktop.display)
 }
 
 /// The `io` error for a connection that broke.
@@ -121,18 +124,24 @@ pub(crate) struct Desktop {
 }
 
 impl Desktop {
-    /// Connects to the display the environment names.
-    pub(crate) fn connect() -> Result<Self, NoDisplay> {
+    /// Connects to the display the environment names. No wait for its
+    /// server, now or in a later request, is longer than `limit`.
+    pub(crate) fn connect(limit: Duration) -> Result<Self, NoDisplay> {
         let named = |variable| env::var(variable).ok();
         Self::connect_to(
             named("DISPLAY").as_deref(),
             named("WAYLAND_DISPLAY").is_some(),
+            limit,
         )
     }
 
     /// Connects to `display`, as `DISPLAY` spells one. `wayland` says
     /// whether the session names a Wayland display.
-    pub(crate) fn connect_to(display: Option<&str>, wayland: bool) -> Result<Self, NoDisplay> {
+    pub(crate) fn connect_to(
+        display: Option<&str>,
+        wayland: bool,
+        limit: Duration,
+    ) -> Result<Self, NoDisplay> {
         let Some(display) = display.filter(|display| !display.is_empty()) else {
             return Err(if wayland {
                 NoDisplay::WaylandOnly
@@ -141,7 +150,7 @@ impl Desktop {
             });
         };
         match display_name::parse(display) {
-            Ok(named) => Self::connect_at(&named.door(), named, display),
+            Ok(named) => Self::connect_at(&named.door(), named, display, limit),
             Err(Unnamed::Host) => Err(NoDisplay::NotLocal {
                 display: display.to_owned(),
             }),
@@ -154,12 +163,17 @@ impl Desktop {
 
     /// Connects to the X server that listens at the file `door`, for the
     /// display `named`, which `DISPLAY` spells `display`.
-    pub(crate) fn connect_at(door: &Path, named: Named, display: &str) -> Result<Self, NoDisplay> {
+    pub(crate) fn connect_at(
+        door: &Path,
+        named: Named,
+        display: &str,
+        limit: Duration,
+    ) -> Result<Self, NoDisplay> {
         let refused = |error: String| NoDisplay::Refused {
             display: display.to_owned(),
             error,
         };
-        let stream = Local::open(door).map_err(|error| refused(error.to_string()))?;
+        let stream = Local::open(door, limit).map_err(|error| refused(error.to_string()))?;
         let (kind, key) = key(named.number);
         let screen = named.screen;
         let conn = RustConnection::connect_to_stream_with_auth_info(stream, screen, kind, key)
