@@ -5,7 +5,7 @@ mod snapshot_sample;
 
 use offhand_core::actions::{Command, parse_line};
 use offhand_core::config::Limits;
-use offhand_core::perception::{Filter, Role, Snapshot};
+use offhand_core::perception::{Capabilities, Filter, Role, Snapshot};
 use offhand_core::platform::{ElementHandle, RawElement};
 use serde_json::Value;
 use snapshot_sample::sample;
@@ -29,6 +29,30 @@ fn the_json_form_is_the_golden_file() {
     let golden: Value = serde_json::from_str(include_str!("golden/snapshot.json"))
         .expect("the golden snapshot is JSON");
     assert_eq!(view.to_json(), golden);
+}
+
+#[test]
+fn a_disabled_element_lists_no_command() {
+    let mut root = RawElement::new(ElementHandle(1), Role::CheckBox, "Remember me");
+    // Every capability by name: a new one stops the build here.
+    root.capabilities = Capabilities {
+        press: true,
+        focus: true,
+        set_value: true,
+        scroll: true,
+        toggle: true,
+        expand: true,
+        select: true,
+    };
+    let text = |root: RawElement| {
+        let snapshot = Snapshot::from_tree(root);
+        let view = snapshot.view(&Filter::default(), &Limits::default());
+        view.expect("no subtree is named").to_text()
+    };
+    let enabled = "#1 checkbox \"Remember me\" click set scroll focus toggle expand select\n";
+    assert_eq!(text(root.clone()), enabled);
+    root.state.enabled = false;
+    assert_eq!(text(root), "#1 checkbox \"Remember me\" disabled\n");
 }
 
 #[test]
