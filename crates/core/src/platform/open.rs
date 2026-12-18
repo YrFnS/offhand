@@ -147,8 +147,8 @@ enum Shape {
 /// - A scheme that names a host, in any letter case, is followed by `//`
 ///   and that host: without them the rest is a path and no address.
 /// - Any other scheme is followed by `//` and a host too, or by text that
-///   starts with neither a `/` nor a drive letter and its colon, each of
-///   which starts a path.
+///   starts with neither a `/` nor a drive: a letter and a colon, then a
+///   `/`, a `?`, a `#` or nothing. Each of the two starts a path.
 /// - A host is names of letters, digits, `-` and `_` with one dot between
 ///   two of them, or an IPv6 address in `[` and `]`, then at most a colon
 ///   and a port number. It holds no `@`: the Standard's URL string has no
@@ -170,8 +170,12 @@ fn shape(scheme: &str, rest: &str) -> Result<Shape, &'static str> {
     let names_host = HOST_SCHEMES
         .iter()
         .any(|host| scheme.eq_ignore_ascii_case(host));
+    // What the Standard calls starting with a Windows drive letter, less
+    // the `\` no address holds: in `urn:a:b` the `a:` is part of a name.
     let mut start = rest.chars();
-    let drive = start.next().is_some_and(|c| c.is_ascii_alphabetic()) && start.next() == Some(':');
+    let drive = start.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && start.next() == Some(':')
+        && start.next().is_none_or(|c| matches!(c, '/' | '?' | '#'));
     if rest.is_empty() {
         Err("nothing follows the scheme")
     } else if !rest.chars().all(itself) {

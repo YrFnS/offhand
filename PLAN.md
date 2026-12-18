@@ -813,6 +813,16 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     anyone is asked, and a `file:` or `shell:` address with `unsupported`,
     so none reaches the shell. What the shell does with such text was not
     run, and nothing here depends on it.
+  - That reading is strict, and refuses valid addresses that no yes can
+    open, which were asked about and then opened before it: a name before
+    the host (`ssh://user@host`, `sftp://sam@host/`,
+    `git+ssh://git@github.com/x/y`), a `/` with no host before it
+    (`msteams:/l/meetup-join/19:meeting_x`, `onenote:///C:/notes/a.one`,
+    `ldap:///o=x`), a `|` (`ms-word:ofe|u|https://example.com/a.docx`),
+    more than one host (`mongodb://h1,h2/db`), and a `%` in the host
+    (`https://%65xample.com`). Nobody has asked for these. The option that
+    stays open is to read them as addresses that are always asked about
+    and never opened unasked. Not built.
   - An address whose scheme names no host (`mailto:sam@example.com`,
     `ab:thing`) is written as a file's stream on NTFS is, `name:stream`.
     Of these only `mailto:` and one mailbox opens unasked, where a file
