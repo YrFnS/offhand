@@ -142,6 +142,13 @@ pub fn passed(text: &str) -> (String, bool) {
     (text.to_owned(), false)
 }
 
+/// A result of `act` that passed with exactly this text and then, having
+/// acted, looked at a screen that does not change: the fake's, as often as
+/// the default config allows.
+pub fn acted(text: &str) -> (String, bool) {
+    passed(&format!("{text}\nno screen change seen in 3 looks"))
+}
+
 /// The text of the failure that `arguments` end `tool` in, on the mail
 /// window after one `observe`.
 pub fn failure(tool: &str, arguments: Value) -> String {
