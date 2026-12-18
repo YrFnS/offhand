@@ -12,7 +12,12 @@ accessibility tree, saves screenshots and acts on one window, from the command
 line or as an MCP server: in background mode behind the window you are using,
 or in drive mode with the real mouse and keyboard. Most of it has run on test
 windows only. In drive mode, clicks, typing and keys have been seen to run
-through the server, and a move and a click from the command line. On Linux
+through the server, and a move and a click from the command line. Six more
+commands toggle, check, uncheck, expand, collapse and select an element: the
+actions under them have been seen to work on test windows, and the commands
+have not yet run from the command line or the server on a real window.
+`offhand mcp --read-only` is a server with only the two tools that change
+nothing, `observe` and `status`; it has run in tests only. On Linux
 (X11) offhand only lists the windows, apps and displays so far, and macOS has
 no platform yet: on both it shows a dry run and reads no window.
 [`PLAN.md`](PLAN.md) says what ran and what did not.
