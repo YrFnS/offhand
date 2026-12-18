@@ -12,6 +12,10 @@ const COMMANDS: [&str; 2] = ["apps", "displays"];
 fn offhand(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_offhand"))
         .args(args)
+        // On Linux offhand has a platform where an X11 display is named,
+        // so the test for a computer without one names none.
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
         .output()
         .expect("the offhand binary runs")
 }

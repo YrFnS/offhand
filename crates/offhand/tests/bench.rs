@@ -29,6 +29,10 @@ fn bench_with(config: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_offhand"))
         .args(["bench", "--json", "--window", "1", "--config"])
         .arg(test_file(config))
+        // On Linux offhand has a platform where an X11 display is named,
+        // so the test for a computer without one names none.
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
         .output()
         .expect("the offhand binary runs")
 }
