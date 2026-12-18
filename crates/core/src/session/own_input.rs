@@ -298,17 +298,26 @@ pub(super) fn text(
 }
 
 /// Posts each of `presses` to the typing target `to`, as often as it
-/// repeats. Nothing is posted when one of them holds a modifier.
+/// repeats, with a look at the stop key before each key after the first,
+/// as between the parts of a text. Nothing is posted when one of them holds
+/// a modifier.
 pub(super) fn keys(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
     to: ElementHandle,
     presses: &[KeyPress],
+    stop_key: &mut StopKey,
 ) -> Result<(), Error> {
     plain(presses)?;
     let window = window.ok_or_else(no_window)?;
-    presses
+    let keys = presses
         .iter()
-        .flat_map(|press| iter::repeat_n(press.combo.key, usize::from(press.repeat)))
-        .try_for_each(|key| platform.post(window, &Posted::Key { to, key }))
+        .flat_map(|press| iter::repeat_n(press.combo.key, usize::from(press.repeat)));
+    for (index, key) in keys.enumerate() {
+        if index > 0 {
+            stop_key.check(platform)?;
+        }
+        platform.post(window, &Posted::Key { to, key })?;
+    }
+    Ok(())
 }
