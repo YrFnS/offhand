@@ -123,8 +123,14 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
         // With no pause between the looks for a change, which the least
         // `wait_millis` would not hold, and none between the reads for a
         // web page, which the least `request_millis` would not hold.
+        // And with the least value that loads: 1, but for a setting whose
+        // floor is higher.
+        let one = match key {
+            "stop_millis" => 200,
+            _ => 1,
+        };
         let least = format!(
-            "limits.change_pause_millis = 0\nweb.page_pause_millis = 0\n{section}.{key} = 1"
+            "limits.change_pause_millis = 0\nweb.page_pause_millis = 0\n{section}.{key} = {one}"
         );
         assert!(Config::from_toml(&least).is_ok(), "{key}");
     }

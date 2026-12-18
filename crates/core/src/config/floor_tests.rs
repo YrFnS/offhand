@@ -69,6 +69,32 @@ fn a_pace_that_outlasts_a_second_is_refused() {
 }
 
 #[test]
+fn presses_of_the_stop_key_faster_than_a_hand_are_refused() {
+    let timing = |presses: u32, millis: u32| {
+        format!("[safety]\nstop_presses = {presses}\nstop_millis = {millis}")
+    };
+    for (presses, millis, least) in [
+        (2, 1, 200),
+        (2, 199, 200),
+        (3, 399, 400),
+        (255, 600, 50_800),
+    ] {
+        assert_eq!(
+            refused(&timing(presses, millis)),
+            format!(
+                "safety.stop_millis leaves {millis} ms for {presses} presses of the stop key, \
+                 faster than a hand presses, and no setting switches off the rule that the stop \
+                 key stops everything; give at least {least}, which is 200 for each press after \
+                 the first, or ask for fewer presses in safety.stop_presses"
+            )
+        );
+        assert!(Config::from_toml(&timing(presses, least)).is_ok());
+    }
+    // One press stops at once, however short the time.
+    assert!(Config::from_toml(&timing(1, 1)).is_ok());
+}
+
+#[test]
 fn the_defaults_load() {
     assert_eq!(Config::from_toml(""), Ok(Config::default()));
 }
