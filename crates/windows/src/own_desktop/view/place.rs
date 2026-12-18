@@ -1,0 +1,200 @@
+//! Which windows of the agent's own desktop the watch window shows, where
+//! on the person's display it sits, and where in it each of them is drawn.
+//! Arithmetic only: nothing here calls the OS.
+
+use offhand_core::config::{Corner, Watch};
+use offhand_core::perception::Bounds;
+
+/// The dots to the inch of a display at a scale of 100 percent. The three
+/// lengths below are pixels on such a display, and grow with the scale.
+const UNIT_DPI: u32 = 96;
+/// The gap between the watch window and the edges of the display.
+const MARGIN: u32 = 16;
+/// The height of the line that says what the watch window is.
+const CAPTION: u32 = 22;
+/// The least width of the watch window, held to its longest side: what
+/// that line needs to be read.
+const CAPTION_WIDTH: u32 = 240;
+
+/// One top-level window of the agent's own desktop that is not hidden, as
+/// a look found it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Found {
+    /// The window's handle, as a number.
+    pub window: usize,
+    /// Whether its process is one offhand started on that desktop, or one
+    /// of those started: one the desktop's job holds.
+    pub held: bool,
+    /// Whether it can be made the active window. An overlay, a tip and
+    /// some menus are made so that they never are.
+    pub active: bool,
+    pub minimised: bool,
+    /// Its rectangle on that desktop, or none when it covers no pixel.
+    pub bounds: Option<Bounds>,
+    /// The name of its program.
+    pub app: String,
+}
+
+/// What the watch window shows: windows of the agent's own desktop from
+/// the one at the back to the one in front, and the program of that last.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(super) struct Scene {
+    pub windows: Vec<(usize, Bounds)>,
+    pub app: Option<String>,
+}
+
+/// The rule for which windows are shown. `found` is every window of the
+/// desktop that is not hidden, from the front to the back. Shown is each
+/// one of a program offhand started there, the lists, menus and dialogs
+/// such a program opens with it, unless it is minimised or covers no
+/// pixel: all of them, each in its place, and not only the one a session
+/// is bound to, so that a program opened there cannot run unseen behind
+/// another. A window that can never be the active one is shown only where
+/// it touches the others: a menu or a tip by its window is, and the input
+/// indicator Windows draws in a corner of such a desktop, in the program's
+/// own process, is not, which would make the picture as large as the
+/// display and the program a speck in it.
+pub(super) fn scene(found: Vec<Found>) -> Scene {
+    let shown = found
+        .into_iter()
+        .filter(|window| window.held && !window.minimised);
+    let mut shown: Vec<(Found, Bounds)> = shown
+        .filter_map(|window| window.bounds.map(|bounds| (window, bounds)))
+        .collect();
+    // Drawn in this order, so the one in front comes last.
+    shown.reverse();
+    let active = shown.iter().filter(|(window, _)| window.active);
+    let active: Vec<(usize, Bounds)> = active.map(|(window, at)| (window.window, *at)).collect();
+    let around = frame(&active);
+    shown.retain(|(window, at)| window.active || around.is_some_and(|all| touch(all, *at)));
+    let front = shown.iter().rev().find(|(window, _)| window.active);
+    Scene {
+        app: front.map(|(window, _)| window.app.clone()),
+        windows: shown
+            .into_iter()
+            .map(|(window, bounds)| (window.window, bounds))
+            .collect(),
+    }
+}
+
+/// Where a side that starts at `start` and is `size` long ends.
+fn far(start: i32, size: u32) -> i64 {
+    i64::from(start) + i64::from(size)
+}
+
+/// Whether two rectangles share a pixel or an edge.
+fn touch(one: Bounds, other: Bounds) -> bool {
+    i64::from(one.x) <= far(other.x, other.width)
+        && i64::from(other.x) <= far(one.x, one.width)
+        && i64::from(one.y) <= far(other.y, other.height)
+        && i64::from(other.y) <= far(one.y, one.height)
+}
+
+/// Where the watch window is and where it draws each window of a scene.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Layout {
+    /// The watch window's rectangle on the person's display.
+    pub window: Bounds,
+    /// The height of the line at its top that says what it is.
+    pub caption: u32,
+    /// For each window of the scene, in its order, the rectangle inside
+    /// the watch window it is drawn in: left, top, right, bottom.
+    pub parts: Vec<(usize, [i32; 4])>,
+}
+
+/// `pixels` of a display at 100 percent, on a display with `dpi` dots to
+/// the inch.
+fn scaled(pixels: u32, dpi: u32) -> u32 {
+    let scaled =
+        (u64::from(pixels) * u64::from(dpi) + u64::from(UNIT_DPI / 2)) / u64::from(UNIT_DPI);
+    u32::try_from(scaled).unwrap_or(u32::MAX)
+}
+
+/// The smallest rectangle that holds every window of `windows`.
+fn frame(windows: &[(usize, Bounds)]) -> Option<Bounds> {
+    let left = windows.iter().map(|(_, bounds)| bounds.x).min()?;
+    let top = windows.iter().map(|(_, bounds)| bounds.y).min()?;
+    let right = windows.iter().map(|(_, b)| far(b.x, b.width)).max()?;
+    let bottom = windows.iter().map(|(_, b)| far(b.y, b.height)).max()?;
+    Some(Bounds {
+        x: left,
+        y: top,
+        width: u32::try_from(right - i64::from(left)).unwrap_or(u32::MAX),
+        height: u32::try_from(bottom - i64::from(top)).unwrap_or(u32::MAX),
+    })
+}
+
+/// Lays the watch window out on a display whose work area, the part no
+/// taskbar covers, is `work`, and which has `dpi` dots to the inch.
+///
+/// The windows are drawn where they are on their own desktop, in the
+/// smallest rectangle that holds them all, made smaller until it fits
+/// under the caption and never larger than life. The watch window is as
+/// large as that picture and its caption, and no side of it is longer than
+/// `side_pixels` at the display's scale, or than the display leaves room
+/// for. With no window to draw it is the caption alone.
+pub(super) fn layout(windows: &[(usize, Bounds)], work: Bounds, dpi: u32, watch: &Watch) -> Layout {
+    let margin = scaled(MARGIN, dpi);
+    let room = |length: u32| length.saturating_sub(2 * margin).max(1);
+    let most = scaled(watch.side_pixels, dpi)
+        .min(room(work.width))
+        .min(room(work.height));
+    let caption = scaled(CAPTION, dpi).min(most);
+    let frame = frame(windows);
+    let scale = frame.map_or(1.0, |frame| {
+        let across = f64::from(most) / f64::from(frame.width.max(1));
+        let down = f64::from(most - caption) / f64::from(frame.height.max(1));
+        across.min(down).min(1.0)
+    });
+    // Rounded, and never past the edge of the room there is: the cast
+    // takes a number between 0 and `most`.
+    let length = |pixels: i64| (pixels as f64 * scale).round().clamp(0.0, f64::from(most)) as u32;
+    let (across, down) = frame.map_or((0, 0), |frame| {
+        (
+            length(i64::from(frame.width)),
+            length(i64::from(frame.height)),
+        )
+    });
+    let (width, height) = (
+        across.max(scaled(CAPTION_WIDTH, dpi).min(most)),
+        caption + down.min(most - caption),
+    );
+    // The gap to the edge, or what a display too small for it leaves.
+    let place = |start: i32, length: u32, size: u32, far: bool| {
+        let gap = i64::from(margin.min(length.saturating_sub(size) / 2));
+        let from_start = if far {
+            i64::from(length) - gap - i64::from(size)
+        } else {
+            gap
+        };
+        i32::try_from(i64::from(start) + from_start).unwrap_or(start)
+    };
+    let (right, bottom) = match watch.corner {
+        Corner::TopLeft => (false, false),
+        Corner::TopRight => (true, false),
+        Corner::BottomLeft => (false, true),
+        Corner::BottomRight => (true, true),
+    };
+    let origin = frame.map_or((0, 0), |frame| (i64::from(frame.x), i64::from(frame.y)));
+    let edge = |at: i64, origin: i64| length(at - origin) as i32;
+    let parts = windows.iter().map(|&(window, bounds)| {
+        let top = caption as i32;
+        let part = [
+            edge(i64::from(bounds.x), origin.0),
+            top + edge(i64::from(bounds.y), origin.1),
+            edge(i64::from(bounds.x) + i64::from(bounds.width), origin.0),
+            top + edge(i64::from(bounds.y) + i64::from(bounds.height), origin.1),
+        ];
+        (window, part)
+    });
+    Layout {
+        window: Bounds {
+            x: place(work.x, work.width, width, right),
+            y: place(work.y, work.height, height, bottom),
+            width,
+            height,
+        },
+        caption,
+        parts: parts.collect(),
+    }
+}
