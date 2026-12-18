@@ -89,8 +89,9 @@ fn screen(reading: Option<&Result<bool, Unread>>) -> Check {
         problem(
             SCREEN,
             format!("offhand got no answer from the accessibility bus: {error}"),
-            "Log out and in again, which starts the accessibility bus anew. If \
-             AT_SPI_BUS_ADDRESS is set, it must name a Unix socket of this computer.",
+            "Log out and in again, which starts the accessibility bus anew. Where \
+             AT_SPI_BUS_ADDRESS or DBUS_SESSION_BUS_ADDRESS is set, each must name a Unix socket \
+             of this computer.",
         )
     }
 }

@@ -40,7 +40,7 @@ pub(crate) struct Named {
     /// `DBUS_SESSION_BUS_ADDRESS`.
     pub(crate) session: Option<String>,
     /// `XDG_RUNTIME_DIR`, the folder a session bus listens in when no
-    /// variable names it.
+    /// variable names it, or when an address says so (`unix:runtime=yes`).
     pub(crate) runtime: Option<String>,
 }
 
@@ -100,7 +100,9 @@ impl From<NoBus> for Error {
 /// A connection to the session bus.
 fn session(named: &Named, limit: Duration) -> Result<Bus, NoBus> {
     let door = match (&named.session, &named.runtime) {
-        (Some(address), _) => bus_address::door(address).map_err(NoBus::Failed)?,
+        (Some(address), runtime) => {
+            bus_address::door(address, runtime.as_deref()).map_err(NoBus::Failed)?
+        }
         (None, Some(runtime)) => Door::File(PathBuf::from(runtime).join("bus")),
         (None, None) => {
             let unset = "neither DBUS_SESSION_BUS_ADDRESS nor XDG_RUNTIME_DIR is set";
@@ -113,8 +115,9 @@ fn session(named: &Named, limit: Duration) -> Result<Bus, NoBus> {
 /// A connection to the accessibility bus, and the one to the session bus
 /// when that was asked where it is.
 pub(crate) fn open(named: &Named, limit: Duration) -> Result<(Bus, Option<Bus>), NoBus> {
+    let runtime = named.runtime.as_deref();
     if let Some(address) = named.variable.as_ref().or(named.property.as_ref()) {
-        let door = bus_address::door(address).map_err(NoBus::Failed)?;
+        let door = bus_address::door(address, runtime).map_err(NoBus::Failed)?;
         let bus = Bus::open(&door, limit).map_err(NoBus::Failed)?;
         return Ok((bus, None));
     }
@@ -128,7 +131,7 @@ pub(crate) fn open(named: &Named, limit: Duration) -> Result<(Bus, Option<Bus>),
         answer => answer.and_then(|answer| read::<String>(&answer)),
     };
     let address = address.ok_or_else(|| NoBus::Failed(lost("it named no accessibility bus")))?;
-    let door = bus_address::door(&address).map_err(NoBus::Failed)?;
+    let door = bus_address::door(&address, runtime).map_err(NoBus::Failed)?;
     let bus = Bus::open(&door, limit).map_err(NoBus::Failed)?;
     Ok((bus, Some(session)))
 }

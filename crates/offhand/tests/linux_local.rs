@@ -186,6 +186,9 @@ fn no_bus_address_makes_the_binary_open_a_tcp_connection() {
             assert_eq!(checks[2]["status"], "problem", "{variable}={form}: {said}");
             assert!(said.contains("offhand uses local buses only"), "{said}");
             assert!(said.contains(form.as_str()), "{said}");
+            // What to do names the variable that holds the address.
+            let fix = checks[2]["fix"].as_str().expect("a fix");
+            assert!(fix.contains(variable), "{variable}: {fix}");
         }
     }
     sleep(Duration::from_millis(50));
