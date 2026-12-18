@@ -8,7 +8,7 @@ use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetForegroundWindow,
+    EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetForegroundWindow,
     GetShellWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsWindow, IsWindowVisible, WINDOW_EX_STYLE, WS_EX_APPWINDOW,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
@@ -52,6 +52,16 @@ pub(crate) fn list() -> Result<Vec<Window>> {
 pub(crate) fn exists(hwnd: HWND) -> bool {
     // SAFETY: the call accepts any value and only answers whether it is a window.
     unsafe { IsWindow(Some(hwnd)) }.as_bool()
+}
+
+/// True when `hwnd` and the foreground window are in the same top-level
+/// window. The keyboard is in that window and no other.
+pub(crate) fn in_front(hwnd: HWND) -> bool {
+    // SAFETY: a handle that names no window makes the call return null.
+    let top = |hwnd| unsafe { GetAncestor(hwnd, GA_ROOT) };
+    // SAFETY: the call takes no argument.
+    let front = top(unsafe { GetForegroundWindow() });
+    !front.is_invalid() && front == top(hwnd)
 }
 
 /// The task switcher's rule: a window marked as an app window, or else one

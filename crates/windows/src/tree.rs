@@ -1,5 +1,6 @@
 //! Reads one window's element tree through UI Automation, in three requests
-//! however many elements the window has.
+//! however many elements the window has, and keeps the live element behind
+//! each handle it gives out.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -9,24 +10,27 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    AutomationElementMode_None, CUIAutomation8, ExpandCollapseState, IUIAutomation2,
-    IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement, ToggleState,
-    TreeScope_Subtree, UIA_BoundingRectanglePropertyId, UIA_CONTROLTYPE_ID,
-    UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_HasKeyboardFocusPropertyId, UIA_IsEnabledPropertyId,
+    AutomationElementMode, AutomationElementMode_Full, AutomationElementMode_None, CUIAutomation8,
+    ExpandCollapseState, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition,
+    IUIAutomationElement, ToggleState, TreeScope_Subtree, UIA_BoundingRectanglePropertyId,
+    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
+    UIA_HasKeyboardFocusPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
     UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsInvokePatternAvailablePropertyId,
     UIA_IsKeyboardFocusablePropertyId, UIA_IsPasswordPropertyId,
     UIA_IsScrollPatternAvailablePropertyId, UIA_IsSelectionItemPatternAvailablePropertyId,
     UIA_IsTogglePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId,
-    UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId,
-    UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollVerticallyScrollablePropertyId,
-    UIA_SelectionItemIsSelectedPropertyId, UIA_ToggleToggleStatePropertyId,
-    UIA_ValueIsReadOnlyPropertyId, UIA_ValueValuePropertyId,
+    UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId,
+    UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollPatternId,
+    UIA_ScrollVerticallyScrollablePropertyId, UIA_SelectionItemIsSelectedPropertyId,
+    UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId,
+    UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId, UIA_ValueValuePropertyId,
 };
 use windows::core::Result;
 
 use crate::cache;
+use crate::handles::Handles;
 use crate::mapping::{self, Properties};
+use crate::window_list;
 
 /// What the tree request fetches for every element. An element's value is
 /// absent on purpose: see `TreeReader::read`.
@@ -55,6 +59,16 @@ const TREE_PROPERTIES: [UIA_PROPERTY_ID; 20] = [
 
 const VALUE_PROPERTIES: [UIA_PROPERTY_ID; 2] = [UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId];
 
+/// The patterns an action goes through. Fetching a pattern reads none of
+/// its properties, so the Value pattern here asks for no value.
+const ACTION_PATTERNS: [UIA_PATTERN_ID; 5] = [
+    UIA_InvokePatternId,
+    UIA_TogglePatternId,
+    UIA_SelectionItemPatternId,
+    UIA_ValuePatternId,
+    UIA_ScrollPatternId,
+];
+
 /// Values of the elements that have one, by runtime id.
 type Values = HashMap<Vec<i32>, String>;
 
@@ -64,8 +78,12 @@ pub(crate) struct TreeReader {
     tree_request: IUIAutomationCacheRequest,
     /// Fetches `VALUE_PROPERTIES` of one element.
     value_request: IUIAutomationCacheRequest,
+    /// Fetches `TREE_PROPERTIES` and `ACTION_PATTERNS` of one element.
+    element_request: IUIAutomationCacheRequest,
     /// Matches an element that has a value and is not a password field.
     has_readable_value: IUIAutomationCondition,
+    /// The live elements of each window's latest snapshot.
+    handles: Handles<HWND, IUIAutomationElement>,
 }
 
 impl TreeReader {
@@ -82,7 +100,8 @@ impl TreeReader {
         // SAFETY: `automation` is a live COM object, which is all the call needs.
         unsafe { automation.SetTransactionTimeout(millis) }?;
 
-        let tree_request = request(&automation, &TREE_PROPERTIES)?;
+        // The tree keeps each element's link to the live one, for acting.
+        let tree_request = request(&automation, &TREE_PROPERTIES, AutomationElementMode_Full)?;
         // SAFETY: `automation` is a live COM object, which is all the call needs.
         let control_view = unsafe { automation.ControlViewCondition() }?;
         // SAFETY: both are live COM objects, which is all the call needs.
@@ -96,21 +115,32 @@ impl TreeReader {
         let has_readable_value =
             unsafe { automation.CreateAndCondition(&not_password, &has_value) }?;
 
+        let element_request = request(&automation, &TREE_PROPERTIES, AutomationElementMode_Full)?;
+        for pattern in ACTION_PATTERNS {
+            // SAFETY: `element_request` is a live COM object, which is all the call needs.
+            unsafe { element_request.AddPattern(pattern) }?;
+        }
+
         Ok(Self {
-            value_request: request(&automation, &VALUE_PROPERTIES)?,
+            value_request: request(&automation, &VALUE_PROPERTIES, AutomationElementMode_None)?,
             automation,
             tree_request,
+            element_request,
             has_readable_value,
+            handles: Handles::new(),
         })
     }
 
     /// The tree of the window `hwnd`, each element under a handle taken from
-    /// `next_handle`.
+    /// `next_handle`. The handles of the window's earlier snapshot end here,
+    /// whether or not this one succeeds, and so do those of closed windows.
     ///
     /// The values come from a second query that the OS answers only for
     /// elements that are not password fields, so a password's value is
     /// never asked for. The two answers are joined by runtime id.
-    pub(crate) fn read(&self, hwnd: HWND, next_handle: &mut u64) -> Result<RawElement> {
+    pub(crate) fn read(&mut self, hwnd: HWND, next_handle: &mut u64) -> Result<RawElement> {
+        self.handles
+            .forget(|window| window == hwnd || !window_list::exists(window));
         // SAFETY: `automation` is a live COM object; a handle that names no
         // window makes the call fail, not misbehave.
         let window = unsafe { self.automation.ElementFromHandle(hwnd) }?;
@@ -131,20 +161,40 @@ impl TreeReader {
                 values.insert(id, value);
             }
         }
-        element(&tree, &mut values, next_handle, false)
+        let first = *next_handle;
+        let mut live = Vec::new();
+        let root = element(&tree, &mut values, first, &mut live, false)?;
+        *next_handle += live.len() as u64;
+        self.handles.keep(hwnd, first, live);
+        Ok(root)
+    }
+
+    /// The window and the live element behind `handle`, or None when no
+    /// window's latest snapshot gave that handle out.
+    pub(crate) fn live(&self, handle: ElementHandle) -> Option<(HWND, &IUIAutomationElement)> {
+        self.handles.find(handle.0)
+    }
+
+    /// `element` as it is now, with `TREE_PROPERTIES` and `ACTION_PATTERNS`
+    /// in its cache: one request to its app.
+    pub(crate) fn refresh(&self, element: &IUIAutomationElement) -> Result<IUIAutomationElement> {
+        // SAFETY: both are live COM objects, which is all the call needs.
+        unsafe { element.BuildUpdatedCache(&self.element_request) }
     }
 }
 
-/// A cache request for `properties` that keeps no link to the live element:
-/// reading needs none.
+/// A cache request for `properties`. `mode` says whether each element it
+/// returns keeps its link to the live one, which acting needs and reading
+/// does not.
 fn request(
     automation: &IUIAutomation2,
     properties: &[UIA_PROPERTY_ID],
+    mode: AutomationElementMode,
 ) -> Result<IUIAutomationCacheRequest> {
     // SAFETY: `automation` is a live COM object, which is all the call needs.
     let request = unsafe { automation.CreateCacheRequest() }?;
     // SAFETY: `request` is a live COM object, which is all the call needs.
-    unsafe { request.SetAutomationElementMode(AutomationElementMode_None) }?;
+    unsafe { request.SetAutomationElementMode(mode) }?;
     for &property in properties {
         // SAFETY: `request` is a live COM object, which is all the call needs.
         unsafe { request.AddProperty(property) }?;
@@ -161,19 +211,21 @@ fn condition(
     unsafe { automation.CreatePropertyCondition(property, &VARIANT::from(wanted)) }
 }
 
-/// `node` and everything below it, parents numbered before children.
+/// `node` and everything below it, parents numbered before children: an
+/// element's handle is `first` plus its place in `live`, where it is kept.
 /// `inside_password` is true below a password field: whatever sits inside
 /// one is treated as a password field too, so no part of it keeps a value.
 fn element(
     node: &IUIAutomationElement,
     values: &mut Values,
-    next_handle: &mut u64,
+    first: u64,
+    live: &mut Vec<IUIAutomationElement>,
     inside_password: bool,
 ) -> Result<RawElement> {
     let mut properties = properties(node)?;
     properties.password |= inside_password;
-    let handle = ElementHandle(*next_handle);
-    *next_handle += 1;
+    let handle = ElementHandle(first + live.len() as u64);
+    live.push(node.clone());
     // The condition in `read` already left password fields out of `values`.
     let value = if properties.password || properties.value_read_only.is_none() {
         None
@@ -183,7 +235,7 @@ fn element(
     let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
     let children = cache::children(node)?
         .iter()
-        .map(|child| element(child, values, next_handle, properties.password))
+        .map(|child| element(child, values, first, live, properties.password))
         .collect::<Result<_>>()?;
     Ok(RawElement {
         handle,
@@ -197,7 +249,7 @@ fn element(
     })
 }
 
-fn properties(node: &IUIAutomationElement) -> Result<Properties> {
+pub(crate) fn properties(node: &IUIAutomationElement) -> Result<Properties> {
     let flag = |property| cache::flag(node, property);
     let number = |property| cache::number(node, property);
     Ok(Properties {
