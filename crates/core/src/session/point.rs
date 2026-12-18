@@ -20,19 +20,22 @@
 use super::Session;
 use super::fresh::{self, Spot};
 use crate::actions::{Command, Target};
+use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Bounds, Element, Shown};
 use crate::platform::{Platform, WindowHandle};
 
 /// The session's window, what the picture it last sent of it showed, and
-/// the mode the session acts on it in.
+/// the mode and the desktop the session acts on it in.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Frame {
-    pub window: WindowHandle,
+    /// None while the session has no window yet (see `own_desktop`).
+    pub window: Option<WindowHandle>,
     /// None when the current snapshot came with no picture.
     pub picture: Option<Shown>,
     pub mode: Mode,
+    pub desktop: Desktop,
 }
 
 /// Where a line acts: an element as it was read just now, or a point.
@@ -169,12 +172,13 @@ impl Points {
                 ),
             ));
         }
-        let at = locate(platform, frame.window, picture, &pixels)?;
+        let window = frame.window.ok_or_else(super::own_desktop::no_window)?;
+        let at = locate(platform, window, picture, &pixels)?;
         let mut under = Vec::new();
         if presses(command) {
             for at in &at {
                 // An error is no answer, and no answer is asked about.
-                let read = platform.element_at(frame.window, at.x, at.y);
+                let read = platform.element_at(window, at.x, at.y);
                 under.push(read.ok().flatten().map(|raw| fresh::element(0, 0, raw)));
             }
         }

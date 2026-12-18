@@ -59,7 +59,8 @@ pub(super) enum Step<'a> {
     /// The element already is as the line asks: nothing is left to do.
     Already,
     /// `open`: the kind of thing the line names. Nothing has looked yet
-    /// whether it is there; the platform does, in drive mode.
+    /// whether it is there; the platform does, in drive mode and in
+    /// background mode on the agent's own desktop.
     Open(OpenTarget),
     Wait(Duration),
     /// A `confirm` line the person at the machine said yes to: nothing is
@@ -176,8 +177,9 @@ fn see(
 /// mode posts no keys, so there the answer is the one it gives with focus
 /// inside.
 fn focused(platform: &mut dyn Platform, frame: Frame, verb: &str) -> Result<Element, Error> {
-    fresh::focused(platform, frame.window)?.ok_or_else(|| match frame.mode {
-        Mode::Background => background::keyboard(verb),
+    let window = frame.window.ok_or_else(super::own_desktop::no_window)?;
+    fresh::focused(platform, window)?.ok_or_else(|| match frame.mode {
+        Mode::Background => background::keyboard(frame.desktop, verb),
         Mode::DryRun | Mode::Drive => Error::new(
             ErrorCode::Refused,
             "keyboard focus is outside the session's window, so the keys would go to another one",

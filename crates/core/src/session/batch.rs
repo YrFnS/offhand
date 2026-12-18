@@ -7,38 +7,17 @@ use super::admit::{Step, admit, named_elements};
 use super::ask::Asking;
 use super::change::{self, Screen};
 use super::pause::Pause;
+use super::result::{BatchResult, Stop};
 use super::stop_key::StopKey;
-use super::{background, drive, limits, point};
+use super::{background, drive, limits, own_desktop, point};
 use crate::actions::Command;
 use crate::config::{Actions, Drive, Limits, Safety};
+use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Shown, Snapshot};
 use crate::platform::{Platform, WindowHandle};
 use crate::safety::RiskRules;
-
-/// What became of a batch that was allowed to start.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BatchResult {
-    /// How many lines ran, counted from the first. In dry-run: how many
-    /// passed every check and would run.
-    pub done: usize,
-    /// The line that stopped the batch. None when every line ran.
-    pub stopped: Option<Stop>,
-    /// How many lines after the stopping one were dropped unrun.
-    pub dropped: usize,
-    /// Whether the window changed after the lines that ran. Never a
-    /// failure: a batch whose lines all ran reports them as done.
-    pub screen: Screen,
-}
-
-/// The line a batch stopped at.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stop {
-    /// The line's place in the batch; the first line is 1.
-    pub line: usize,
-    pub error: Error,
-}
 
 /// One window driven in one mode. The caller keeps the platform and lends
 /// it to each call.
@@ -65,8 +44,11 @@ pub struct Stop {
 /// line held down let go, and no batch runs until `resume`. A paused
 /// session still observes.
 pub struct Session {
-    window: WindowHandle,
-    mode: Mode,
+    /// None for a session `unbound` made, until `bind` gives it a window.
+    pub(super) window: Option<WindowHandle>,
+    /// Where its apps run, which says what background mode performs.
+    pub(super) desktop: Desktop,
+    pub(super) mode: Mode,
     rules: RiskRules,
     limits: Limits,
     actions: Actions,
@@ -97,8 +79,19 @@ impl Session {
         limits: Limits,
         actions: Actions,
     ) -> Self {
+        let mut session = Self::unbound(mode, rules, limits, actions);
+        session.window = Some(window);
+        session
+    }
+
+    /// `new`, with no window yet: a session that opens its app first, as
+    /// one on the agent's own desktop must (see `own_desktop`). Until
+    /// `bind` it runs the lines that need no window, `open`, `wait` and
+    /// `confirm`, and fails every other, and `observe`, with `stale_ref`.
+    pub fn unbound(mode: Mode, rules: RiskRules, limits: Limits, actions: Actions) -> Self {
         Self {
-            window,
+            window: None,
+            desktop: Desktop::Person,
             mode,
             rules,
             limits,
@@ -156,7 +149,7 @@ impl Session {
         }
         // The platform ends the old handles' life with this call.
         (self.snapshot, self.picture) = (None, None);
-        let tree = platform.snapshot(self.window)?;
+        let tree = platform.snapshot(self.window.ok_or_else(own_desktop::no_window)?)?;
         self.number += 1;
         let snapshot: &Snapshot = self.snapshot.insert(Snapshot::from_tree(tree));
         Ok((self.number, snapshot))
@@ -347,6 +340,7 @@ impl Session {
             window: self.window,
             picture: self.picture,
             mode: self.mode,
+            desktop: self.desktop,
         };
         let step = admit(
             platform,
@@ -379,7 +373,7 @@ impl Session {
         } else {
             let mut pause =
                 |platform: &mut dyn Platform, time| stop_key.wait(platform, time, &mut *sleep);
-            background::perform(platform, &step, limits, &mut pause)
+            background::perform(platform, &step, limits, self.desktop, &mut pause)
         };
         performed.map(|()| already)
     }

@@ -1,0 +1,60 @@
+//! A session on the agent's own desktop, and one with no window yet.
+//!
+//! The agent's own desktop starts empty, so a session there cannot be
+//! given a window when it is made: it is made `unbound`, opens its app, and
+//! is given the window with `bind`. What background mode performs there is
+//! in `background`: every accessibility action but `focus`, and `open`.
+
+use super::batch::Session;
+use crate::desktop::Desktop;
+use crate::error::{Error, ErrorCode};
+use crate::platform::WindowHandle;
+
+impl Session {
+    /// Puts the session on `desktop`, as its mode allows: `invalid_args`
+    /// for the agent's own desktop in drive mode, and in a dry run the
+    /// session stays on the person's (see `Desktop::in_mode`).
+    pub fn on_desktop(mut self, desktop: Desktop) -> Result<Self, Error> {
+        self.desktop = desktop.in_mode(self.mode)?;
+        Ok(self)
+    }
+
+    /// The desktop the session works on.
+    pub const fn desktop(&self) -> Desktop {
+        self.desktop
+    }
+
+    /// Whether the session has a window.
+    pub const fn bound(&self) -> bool {
+        self.window.is_some()
+    }
+
+    /// Gives a session that has no window its window. `refused` for one
+    /// that has: a session is one window from then on.
+    pub fn bind(&mut self, window: WindowHandle) -> Result<(), Error> {
+        if self.bound() {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                "the session has its window already, and a session is one window",
+            ));
+        }
+        self.window = Some(window);
+        Ok(())
+    }
+
+    /// Takes the window back, and the snapshot of it: for a caller whose
+    /// first read of the window failed, so that the session can be given
+    /// another. What the session has counted and seen of the person stays.
+    pub fn unbind(&mut self) {
+        (self.window, self.snapshot, self.picture) = (None, None, None);
+    }
+}
+
+/// What a session with no window answers when it is asked to read one or
+/// to act on one.
+pub(super) fn no_window() -> Error {
+    Error::new(
+        ErrorCode::StaleRef,
+        "the session has no window yet: `open` an app first, then choose its window",
+    )
+}

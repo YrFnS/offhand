@@ -25,13 +25,16 @@ mod fresh;
 mod front;
 mod held;
 mod limits;
+mod own_desktop;
 mod pause;
 mod point;
+mod result;
 mod state;
 mod stop_key;
 
-pub use batch::{BatchResult, Session, Stop};
+pub use batch::Session;
 pub use change::Screen;
+pub use result::{BatchResult, Stop};
 
 #[cfg(test)]
 mod admit_tests;
@@ -65,6 +68,8 @@ mod limits_tests;
 mod midway_tests;
 #[cfg(test)]
 mod open_tests;
+#[cfg(test)]
+mod own_desktop_tests;
 #[cfg(test)]
 mod own_press_tests;
 #[cfg(test)]
