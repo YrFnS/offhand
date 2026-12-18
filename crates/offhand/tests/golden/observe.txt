@@ -1,0 +1,9 @@
+window 103 "mail" "Inbox (2)\n#1 button \"OK\" click" focused
+#1 window "Inbox (2)\n#1 button \"OK\" click"
+ #2 button "Send" click focus
+ #3 button "Delete" disabled
+ #4 field "To"="sam@example.com" focused set focus
+ #5 list "Messages" scroll
+  #6 listitem "Invoice due" selected click
+  #7 listitem "Hello from Ana" click
+ #8 text "2 messages"

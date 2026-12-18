@@ -1,0 +1,9 @@
+{
+  "command": "observe",
+  "error": {
+    "code": "invalid_args",
+    "message": "unknown role `wizard`; use button, link, field, checkbox, radio, combobox, list, listitem, menu, menuitem, tab, treeitem, slider, window, dialog, group, text, image, document, other"
+  },
+  "ok": false,
+  "version": 1
+}

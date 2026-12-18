@@ -1,0 +1,45 @@
+{
+  "command": "windows",
+  "data": {
+    "windows": [
+      {
+        "app": "notepad",
+        "bounds": {
+          "height": 600,
+          "width": 800,
+          "x": 0,
+          "y": 0
+        },
+        "focused": false,
+        "handle": 101,
+        "title": "notes.txt - Notepad"
+      },
+      {
+        "app": "Notepad",
+        "bounds": {
+          "height": 600,
+          "width": 800,
+          "x": 0,
+          "y": 0
+        },
+        "focused": false,
+        "handle": 102,
+        "title": "todo.txt - Notepad"
+      },
+      {
+        "app": "mail",
+        "bounds": {
+          "height": 600,
+          "width": 800,
+          "x": -1280,
+          "y": 0
+        },
+        "focused": true,
+        "handle": 103,
+        "title": "Inbox (2)\n#1 button \"OK\" click"
+      }
+    ]
+  },
+  "ok": true,
+  "version": 1
+}

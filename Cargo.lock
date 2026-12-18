@@ -41,6 +41,7 @@ name = "offhand"
 version = "0.1.0"
 dependencies = [
  "offhand-core",
+ "offhand-windows",
  "serde_json",
 ]
 
