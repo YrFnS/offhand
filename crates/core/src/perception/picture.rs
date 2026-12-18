@@ -1,6 +1,7 @@
 //! The picture that goes with a snapshot when a window's tree says too
 //! little: when one is due, and a PNG of it short enough to send.
 
+use super::element::Bounds;
 use super::screenshot::Screenshot;
 use super::snapshot::Snapshot;
 use crate::error::{Error, ErrorCode};
@@ -65,8 +66,7 @@ impl Picture {
         loop {
             let shot = Screenshot::new(captured.clone(), side)?;
             let png = shot.to_png();
-            // Four characters for every three bytes, the last ones padded.
-            let length = png.len().div_ceil(3) * 4;
+            let length = text_bytes(png.len());
             if length <= room {
                 return Ok(Self {
                     shot,
@@ -88,13 +88,38 @@ impl Picture {
             shrinks += 1;
         }
     }
+
+    /// The fewest bytes the base64 text of a picture holds: that of one
+    /// black pixel, which no other picture packs smaller than. `fitting`
+    /// gives no picture when the room is less.
+    pub fn least() -> usize {
+        let pixel = Captured {
+            bounds: Bounds {
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1,
+            },
+            width: 1,
+            height: 1,
+            rgb: vec![0; 3],
+        };
+        let shot = Screenshot::new(pixel, 1).expect("one pixel of three bytes fits its size");
+        text_bytes(shot.to_png().len())
+    }
+}
+
+/// How many bytes `bytes` bytes are in base64: four characters for every
+/// three bytes, the last ones padded.
+const fn text_bytes(bytes: usize) -> usize {
+    bytes.div_ceil(3) * 4
 }
 
 /// `bytes` in base64 as RFC 4648 writes it: letters, digits, `+` and `/`,
 /// padded with `=` to a multiple of four characters.
 pub fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    let mut text = String::with_capacity(text_bytes(bytes.len()));
     for group in bytes.chunks(3) {
         // The bytes of the group from the top of 24 bits, zeros after them.
         let bits = group
