@@ -4,10 +4,11 @@ use std::time::Duration;
 
 use super::ask::{self, Asking};
 use super::fresh::{self, Spot};
+use super::point::{Frame, Place, Points};
 use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target};
 use crate::error::{Error, ErrorCode};
 use crate::perception::{Bounds, Capabilities, Element, Role, Snapshot};
-use crate::platform::{ElementAction, ElementHandle, OpenTarget, Platform, WindowHandle};
+use crate::platform::{ElementAction, ElementHandle, OpenTarget, Platform};
 use crate::safety::{self, Decision, RiskRules};
 
 /// A line that passed every check. `admit` is the only place one is made,
@@ -15,22 +16,22 @@ use crate::safety::{self, Decision, RiskRules};
 #[derive(Debug)]
 pub(super) enum Step<'a> {
     Click {
-        on: Spot,
+        on: Place,
         button: Button,
         double: bool,
         modifiers: Modifiers,
     },
     Move {
-        to: Spot,
+        to: Place,
     },
     Drag {
-        from: Spot,
-        to: Spot,
+        from: Place,
+        to: Place,
     },
     Scroll {
         /// None names no place. Background and drive mode refuse it: the
         /// wheel would turn wherever the pointer is.
-        on: Option<Spot>,
+        on: Option<Place>,
         direction: Direction,
         amount: u32,
     },
@@ -60,6 +61,8 @@ struct Seen {
     focused: Option<Element>,
     /// Each element the line names, in the order it names them.
     named: Vec<Spot>,
+    /// Each point the line names, and what a press there lands on.
+    points: Points,
 }
 
 /// The role, the name and the password state of an element the gate judged.
@@ -68,7 +71,8 @@ type Judged<'a> = Option<(Role, &'a str, bool)>;
 /// What a yes stands for: each element the gate judged, as the person was
 /// asked about it. A named element is known by its handle; a focused one
 /// has none, so its place on screen stands in, and another field with the
-/// same role and name is another element.
+/// same role and name is another element. The element at a point is known
+/// by the point, and none there is not the same as one.
 fn approved_for<'a>(
     seen: &'a Seen,
     command: &Command,
@@ -88,7 +92,7 @@ impl Seen {
                 let read = self.named.iter().find(|spot| spot.element.id == *id);
                 read.map(|spot| &spot.element)
             }
-            Target::Point { .. } => None,
+            Target::Point { x, y } => self.points.under(*x, *y),
         }
     }
 
@@ -96,10 +100,10 @@ impl Seen {
     /// which the person is shown, then the one a drag ends on.
     fn judged(&self, command: &Command) -> (Option<&Element>, Option<&Element>) {
         match command {
+            Command::Click { target, .. } => (self.at(target), None),
             Command::Drag { from, to } => (self.at(from), self.at(to)),
             Command::Type { .. } | Command::Key { .. } => (self.focused.as_ref(), None),
-            Command::Click { .. }
-            | Command::Move { .. }
+            Command::Move { .. }
             | Command::Scroll { .. }
             | Command::Set { .. }
             | Command::Focus { .. }
@@ -114,15 +118,16 @@ impl Seen {
 /// that holds focus now, whatever the snapshot said, and otherwise each
 /// element the line names, which must still be what the snapshot listed. A
 /// read the platform cannot answer stops the line: a guess would let it
-/// past the gate unjudged.
+/// past the gate unjudged. Each point the line names is mapped into the
+/// window as it is now (see `point`).
 fn see(
     platform: &mut dyn Platform,
-    window: WindowHandle,
+    frame: Frame,
     snapshot: Option<&Snapshot>,
     command: &Command,
 ) -> Result<Seen, Error> {
     let focused = match command {
-        Command::Type { .. } | Command::Key { .. } => Some(fresh::focused(platform, window)?),
+        Command::Type { .. } | Command::Key { .. } => Some(fresh::focused(platform, frame.window)?),
         Command::Click { .. }
         | Command::Move { .. }
         | Command::Drag { .. }
@@ -137,7 +142,12 @@ fn see(
         .into_iter()
         .map(|id| fresh::named(platform, snapshot, id))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Seen { focused, named })
+    let points = Points::read(platform, frame, command)?;
+    Ok(Seen {
+        focused,
+        named,
+        points,
+    })
 }
 
 /// The ids of the elements a line names, in the order it names them.
@@ -165,13 +175,14 @@ pub(super) fn named_elements(command: &Command) -> Vec<u32> {
 }
 
 /// Checks one line against the screen as it is now and the risk rules.
+/// `frame` is the session's window and the picture a point is a pixel of,
 /// `snapshot` says which elements the line's ids name, and `scroll_amount`
 /// is what a `scroll` with no amount turns the wheel by. `asking` is how
 /// the person at the machine is asked about a line the gate stops; None,
 /// in a dry run, asks nobody and stops the line there.
 pub(super) fn admit<'a>(
     platform: &mut dyn Platform,
-    window: WindowHandle,
+    frame: Frame,
     snapshot: Option<&Snapshot>,
     command: &'a Command,
     rules: &RiskRules,
@@ -180,7 +191,7 @@ pub(super) fn admit<'a>(
 ) -> Result<Step<'a>, Error> {
     // 1. Every element the line acts on is read again, and the checks below
     // judge those answers.
-    let mut seen = see(platform, window, snapshot, command)?;
+    let mut seen = see(platform, frame, snapshot, command)?;
 
     // 2. The safety gate, then the person at the machine when it asks for
     // them. A yes covers this line, this once, and what they were shown:
@@ -194,7 +205,7 @@ pub(super) fn admit<'a>(
                 return Err(Error::new(ErrorCode::NeedsConfirm, reason));
             };
             ask::approval(platform, asking, command, element, &reason)?;
-            let now = see(platform, window, snapshot, command)?;
+            let now = see(platform, frame, snapshot, command)?;
             if approved_for(&now, command) != approved_for(&seen, command) {
                 return Err(Error::new(
                     ErrorCode::StaleRef,
@@ -206,7 +217,11 @@ pub(super) fn admit<'a>(
             true
         }
     };
-    let Seen { focused, named } = seen;
+    let Seen {
+        focused,
+        named,
+        points,
+    } = seen;
 
     // 3. None of them is disabled.
     if focused.is_some_and(|element| !element.state.enabled) {
@@ -221,6 +236,7 @@ pub(super) fn admit<'a>(
             format!("#{} is disabled", disabled.element.id),
         ));
     }
+    points.none_disabled()?;
 
     let spot = |id: u32| {
         let read = named.iter().find(|spot| spot.element.id == id);
@@ -228,11 +244,8 @@ pub(super) fn admit<'a>(
             .expect("check 1 read every element the line names")
     };
     let place = |target: &Target| match target {
-        Target::Element(id) => Ok(spot(*id)),
-        Target::Point { .. } => Err(Error::new(
-            ErrorCode::Unsupported,
-            "a point is a screenshot pixel, and screenshots are not built yet; name an element",
-        )),
+        Target::Element(id) => Place::Element(spot(*id)),
+        Target::Point { x, y } => Place::Point(points.place(*x, *y)),
     };
     Ok(match command {
         Command::Click {
@@ -241,22 +254,22 @@ pub(super) fn admit<'a>(
             double,
             modifiers,
         } => Step::Click {
-            on: place(target)?,
+            on: place(target),
             button: *button,
             double: *double,
             modifiers: *modifiers,
         },
-        Command::Move { target } => Step::Move { to: place(target)? },
+        Command::Move { target } => Step::Move { to: place(target) },
         Command::Drag { from, to } => Step::Drag {
-            from: place(from)?,
-            to: place(to)?,
+            from: place(from),
+            to: place(to),
         },
         Command::Scroll {
             target,
             direction,
             amount,
         } => Step::Scroll {
-            on: target.as_ref().map(place).transpose()?,
+            on: target.as_ref().map(place),
             direction: *direction,
             amount: amount.unwrap_or(scroll_amount),
         },

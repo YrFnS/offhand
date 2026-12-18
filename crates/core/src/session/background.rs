@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use super::admit::Step;
+use super::point::Place;
 use crate::actions::Button;
 use crate::error::{Error, ErrorCode};
 use crate::platform::{ElementAction, Platform};
@@ -16,8 +17,17 @@ pub(super) fn perform(
         Step::Act { handle, action } => platform.act(*handle, action),
         Step::Wait(time) => pause(platform, *time),
         Step::Approved => Ok(()),
+        // An accessibility action acts on an element, and a point names none.
         Step::Click {
-            on,
+            on: Place::Point(_),
+            ..
+        }
+        | Step::Scroll {
+            on: Some(Place::Point(_)),
+            ..
+        } => Err(needs_drive("only the pointer reaches a point")),
+        Step::Click {
+            on: Place::Element(on),
             button,
             double,
             modifiers,
@@ -35,7 +45,7 @@ pub(super) fn perform(
             platform.act(on.handle, &ElementAction::Press)
         }
         Step::Scroll {
-            on: Some(on),
+            on: Some(Place::Element(on)),
             direction,
             amount,
         } => {

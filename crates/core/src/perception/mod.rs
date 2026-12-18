@@ -13,6 +13,6 @@ mod view;
 pub use element::{Bounds, Capabilities, Element, State};
 pub use picture::{Picture, base64};
 pub use role::Role;
-pub use screenshot::Screenshot;
+pub use screenshot::{Screenshot, Shown};
 pub use snapshot::Snapshot;
 pub use view::{Filter, View};

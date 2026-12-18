@@ -138,17 +138,6 @@ fn a_drag_is_judged_where_it_ends_too() {
 }
 
 #[test]
-fn a_point_target_is_not_built_yet() {
-    for line in ["move 10,20", "scroll 640,400 down"] {
-        stops(line, ErrorCode::Unsupported);
-    }
-    // The gate comes first, and nothing says what is at a point.
-    for line in ["click 640,400", "drag #2 300,400", "drag 1,2 #2"] {
-        stops(line, ErrorCode::NeedsConfirm);
-    }
-}
-
-#[test]
 fn set_and_focus_need_the_capability() {
     // A button holds no value, and plain text takes no focus.
     stops(r#"set #2 "Sam""#, ErrorCode::Unsupported);

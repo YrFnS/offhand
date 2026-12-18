@@ -1,0 +1,311 @@
+//! A point a line names is a pixel of the picture the session last sent
+//! of its window.
+//!
+//! `640,400` counts pixels from the top left of that picture. The session
+//! keeps none of its pixels, only what `Shown` holds: the picture's size
+//! and the rectangle of the screen it showed, which is the window's, as a
+//! platform captures a window. `Session::pictured` is told that, and the
+//! next `observe` forgets it: a picture belongs to the snapshot it came
+//! with.
+//!
+//! A pixel is a place in the window, not on the screen: it is mapped onto
+//! the window's rectangle as the platform lists it when the line runs, so
+//! a window that moved takes its points with it, and no pixel maps to a
+//! point outside the window. A window that is no longer the size the
+//! picture showed makes the picture stale. Where the platform can say,
+//! the window must also be the one that shows at the point. All of it is
+//! checked when the line is admitted, in every mode, so a dry run reports
+//! it, and again before each event drive mode posts.
+
+use super::Session;
+use super::fresh::{self, Spot};
+use crate::actions::{Command, Target};
+use crate::error::{Error, ErrorCode};
+use crate::perception::{Bounds, Element, Shown};
+use crate::platform::{Platform, WindowHandle};
+
+/// The session's window and what the picture it last sent of it showed.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Frame {
+    pub window: WindowHandle,
+    /// None when the current snapshot came with no picture.
+    pub picture: Option<Shown>,
+}
+
+/// Where a line acts: an element as it was read just now, or a point.
+#[derive(Debug, Clone)]
+pub(super) enum Place {
+    Element(Spot),
+    Point(At),
+}
+
+/// A pixel a line names, and the screen point it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct At {
+    /// The screen point in the middle of the pixel, with the window where
+    /// it was when the line was admitted.
+    pub x: i32,
+    pub y: i32,
+    /// The pixel as the line wrote it, and the picture it is a pixel of:
+    /// what maps it again before each event.
+    pixel: (u32, u32),
+    picture: Shown,
+}
+
+impl Session {
+    /// Tells the session what the picture just sent of its window showed:
+    /// its size in pixels and the rectangle of the screen. A point a line
+    /// names is a pixel of that picture from here on. The next `observe`
+    /// forgets it, so call this after the `observe` the picture goes with.
+    ///
+    /// It does nothing while no snapshot is current: a picture is of the
+    /// window a snapshot read.
+    pub const fn pictured(&mut self, shown: Shown) {
+        if self.snapshot.is_some() {
+            self.picture = Some(shown);
+        }
+    }
+}
+
+/// The pixels a line names, as it wrote them and in its order: both ends
+/// of a drag count.
+fn named(command: &Command) -> Vec<(u32, u32)> {
+    let targets = match command {
+        Command::Click { target, .. } | Command::Move { target } => vec![*target],
+        Command::Drag { from, to } => vec![*from, *to],
+        Command::Scroll { target, .. } => target.iter().copied().collect(),
+        // These name an element, the focused one, or no place at all.
+        Command::Set { .. }
+        | Command::Focus { .. }
+        | Command::Type { .. }
+        | Command::Key { .. }
+        | Command::Open { .. }
+        | Command::Wait { .. }
+        | Command::Confirm { .. } => Vec::new(),
+    };
+    targets
+        .into_iter()
+        .filter_map(|target| match target {
+            Target::Element(_) => None,
+            Target::Point { x, y } => Some((x, y)),
+        })
+        .collect()
+}
+
+/// True for a line that presses a mouse button where it points.
+const fn presses(command: &Command) -> bool {
+    match command {
+        Command::Click { .. } | Command::Drag { .. } => true,
+        Command::Move { .. }
+        | Command::Scroll { .. }
+        | Command::Set { .. }
+        | Command::Focus { .. }
+        | Command::Type { .. }
+        | Command::Key { .. }
+        | Command::Open { .. }
+        | Command::Wait { .. }
+        | Command::Confirm { .. } => false,
+    }
+}
+
+fn no_picture() -> Error {
+    Error::new(
+        ErrorCode::StaleRef,
+        "a point is a pixel of a picture of the window, and the session sent none with its \
+         current snapshot; call observe with `screenshot: true` and name a pixel of that picture",
+    )
+}
+
+/// `stale_ref`, before any line of `batch` runs, when one of them names a
+/// point and the session's current snapshot came with no picture: a pixel
+/// of no picture names no place, as an element of no snapshot does.
+pub(super) fn need_a_picture(picture: Option<&Shown>, batch: &[Command]) -> Result<(), Error> {
+    if picture.is_some() || batch.iter().all(|command| named(command).is_empty()) {
+        return Ok(());
+    }
+    Err(no_picture())
+}
+
+/// The points of one line, as the screen has them when the line runs.
+#[derive(Debug, Default)]
+pub(super) struct Points {
+    at: Vec<At>,
+    /// For a line that presses a mouse button: the element at each of
+    /// `at`. None where the platform names none of the window's.
+    under: Vec<Option<Element>>,
+}
+
+impl Points {
+    /// Maps every pixel `command` names into the window as it is now, and
+    /// for a line that presses a mouse button reads what is there.
+    ///
+    /// `stale_ref` with no picture, or with one of a window that has
+    /// another size now; `invalid_command` for a pixel the picture lacks;
+    /// `refused` where another window shows. What is at a point is never
+    /// an error: where the platform cannot say, or names no element of
+    /// the window, the safety gate is told that nothing is known.
+    pub fn read(
+        platform: &mut dyn Platform,
+        frame: Frame,
+        command: &Command,
+    ) -> Result<Self, Error> {
+        let pixels = named(command);
+        if pixels.is_empty() {
+            return Ok(Self::default());
+        }
+        let picture = frame.picture.ok_or_else(no_picture)?;
+        if let Some((x, y)) = pixels.iter().find(|(x, y)| picture.point(*x, *y).is_none()) {
+            return Err(Error::new(
+                ErrorCode::InvalidCommand,
+                format!(
+                    "the picture has no pixel {x},{y}: it is {} by {} pixels, counted from 0,0 \
+                     at its top left",
+                    picture.width, picture.height
+                ),
+            ));
+        }
+        let at = locate(platform, frame.window, picture, &pixels)?;
+        let mut under = Vec::new();
+        if presses(command) {
+            for at in &at {
+                // An error is no answer, and no answer is asked about.
+                let read = platform.element_at(frame.window, at.x, at.y);
+                under.push(read.ok().flatten().map(|raw| fresh::element(0, 0, raw)));
+            }
+        }
+        Ok(Self { at, under })
+    }
+
+    /// Where the pixel `x,y` of the line is on screen.
+    pub fn place(&self, x: u32, y: u32) -> At {
+        let read = self.at.iter().find(|at| at.pixel == (x, y));
+        *read.expect("`read` placed every point the line names")
+    }
+
+    /// The element at the pixel `x,y`, when the line presses a mouse
+    /// button there and the platform named one.
+    pub fn under(&self, x: u32, y: u32) -> Option<&Element> {
+        let place = self.at.iter().position(|at| at.pixel == (x, y))?;
+        self.under.get(place)?.as_ref()
+    }
+
+    /// `refused` when a press lands on a disabled element, as it is for a
+    /// numbered one.
+    pub fn none_disabled(&self) -> Result<(), Error> {
+        let disabled = |under: &Option<Element>| {
+            let under = under.as_ref();
+            under.is_some_and(|element| !element.state.enabled)
+        };
+        match self.under.iter().position(disabled) {
+            Some(place) => {
+                let (x, y) = self.at[place].pixel;
+                Err(Error::new(
+                    ErrorCode::Refused,
+                    format!("the element at the point {x},{y} is disabled"),
+                ))
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+/// Before an event of a line that names `points` is posted: the window is
+/// read again, and each point must still be where the line was laid out
+/// for, and still show. `stale_ref` when the window moved meanwhile.
+pub(super) fn check(
+    platform: &mut dyn Platform,
+    window: WindowHandle,
+    points: &[At],
+) -> Result<(), Error> {
+    let Some(first) = points.first() else {
+        return Ok(());
+    };
+    let pixels: Vec<_> = points.iter().map(|at| at.pixel).collect();
+    // One line's points are all pixels of one picture.
+    if locate(platform, window, first.picture, &pixels)?.as_slice() == points {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::StaleRef,
+        "the session's window moved while the line ran, so the rest of the line was not posted; \
+         observe again",
+    ))
+}
+
+/// Reads `window` as it is right now and maps each of `pixels`, which
+/// `picture` has, onto its rectangle. `stale_ref` when the window is no
+/// longer listed, or is not the size `picture` showed; `refused` when the
+/// platform says another window shows at a point. A platform that cannot
+/// say which window shows leaves the rectangle to decide alone.
+fn locate(
+    platform: &mut dyn Platform,
+    window: WindowHandle,
+    picture: Shown,
+    pixels: &[(u32, u32)],
+) -> Result<Vec<At>, Error> {
+    let listed = platform.windows()?;
+    let now = listed
+        .iter()
+        .find(|listed| listed.handle == window)
+        .map(|now| now.bounds)
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::StaleRef,
+                "the session's window is gone; observe again",
+            )
+        })?;
+    let then = picture.bounds;
+    if (now.width, now.height) != (then.width, then.height) {
+        return Err(Error::new(
+            ErrorCode::StaleRef,
+            format!(
+                "the session's window is {} by {} now and was {} by {} in the picture, so a \
+                 pixel of that picture is no longer a place in it; observe again with \
+                 `screenshot: true`",
+                now.width, now.height, then.width, then.height
+            ),
+        ));
+    }
+    // The picture, where the window is now.
+    let moved = Shown {
+        bounds: Bounds {
+            x: now.x,
+            y: now.y,
+            ..then
+        },
+        ..picture
+    };
+    let mut at = Vec::new();
+    for &(x, y) in pixels {
+        // A pixel the picture has is inside the window: the two are one
+        // size. Only a window at the far edge of what a screen point can
+        // say has a pixel with no point.
+        let (to_x, to_y) = moved.point(x, y).ok_or_else(|| {
+            Error::new(
+                ErrorCode::Refused,
+                format!("the pixel {x},{y} of the picture is on no screen"),
+            )
+        })?;
+        let shows = match platform.shows_at(window, to_x, to_y) {
+            Ok(shows) => shows,
+            Err(cannot_say) if cannot_say.code == ErrorCode::Unsupported => true,
+            Err(error) => return Err(error),
+        };
+        if !shows {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                format!(
+                    "another window shows at the point {x},{y}, over the session's window; a \
+                     point is taken only where the observed window shows"
+                ),
+            ));
+        }
+        at.push(At {
+            x: to_x,
+            y: to_y,
+            pixel: (x, y),
+            picture,
+        });
+    }
+    Ok(at)
+}
