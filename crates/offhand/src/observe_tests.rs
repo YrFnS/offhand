@@ -213,6 +213,7 @@ fn screenshot_writes_the_picture_and_prints_where_its_pixels_are() {
     let options = ["--role", "button", "--screenshot", &file];
     let seen = seen_on(&mut platform, &capped(400), &options).unwrap();
     assert!(!seen.no_picture);
+    assert_eq!(seen.exit_code(), 0);
     // The snapshot as without the option, then the lines `offhand
     // screenshot` prints under its window.
     let (snapshot, data) = observe(&["--role", "button"]).unwrap();
@@ -244,6 +245,7 @@ fn without_screenshot_nothing_is_captured() {
     let mut platform = pictured();
     let seen = seen_on(&mut platform, &Config::default(), &[]).unwrap();
     assert!(!seen.no_picture);
+    assert_eq!(seen.exit_code(), 0);
     assert!(platform.captured().is_empty());
     assert_eq!(printed("observe", seen.data), golden("observe.json"));
 }
@@ -256,6 +258,8 @@ fn a_picture_that_cannot_be_taken_keeps_the_snapshot() {
     let options = ["--window", "101", "--screenshot", &file];
     let seen = seen_on(&mut pictured(), &Config::default(), &options).unwrap();
     assert!(seen.no_picture);
+    // The command ends with 1, though the snapshot is printed.
+    assert_eq!(seen.exit_code(), 1);
     let (snapshot, mut data) = observe(&["--window", "101"]).unwrap();
     let said = "the window 101 shows no picture";
     assert_eq!(
@@ -278,6 +282,7 @@ fn a_picture_file_that_cannot_be_written_keeps_the_snapshot() {
     )
     .unwrap();
     assert!(seen.no_picture);
+    assert_eq!(seen.exit_code(), 1);
     assert_eq!(seen.data["no_picture"]["code"], "io");
     assert_eq!(seen.data["snapshot"]["total"], 8);
     let last = seen.text.lines().last().unwrap();
