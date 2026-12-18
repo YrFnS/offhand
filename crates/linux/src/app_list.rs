@@ -8,16 +8,19 @@ use offhand_core::platform::App;
 ///
 /// Two windows are of one app when the same process is behind both: the
 /// same id and the same start, because an id alone may be a later
-/// process's. Of a process `/proc` does not show only the id is known, so
-/// its windows are one app by that id, and never the app of a process that
-/// was read. A window that carries no process id counts for no app.
+/// process's. A window counts for no app when it carries no process id, or
+/// one of a process `/proc` does not show: the id is what the window's own
+/// app wrote, so it may name a process that ended or never was, and only a
+/// process that is there is a running app.
 pub(crate) fn count<'a>(
     windows: impl Iterator<Item = (Option<u32>, Option<u64>, &'a str)>,
 ) -> Vec<App> {
     // Beside each app, when its process started; its id is in the app.
-    let mut apps: Vec<(Option<u64>, App)> = Vec::new();
+    let mut apps: Vec<(u64, App)> = Vec::new();
     for (pid, started, name) in windows {
-        let Some(pid) = pid else { continue };
+        let (Some(pid), Some(started)) = (pid, started) else {
+            continue;
+        };
         let mut listed = apps.iter_mut();
         match listed.find(|(began, app)| *began == started && app.pid == pid) {
             Some((_, app)) => app.windows += 1,

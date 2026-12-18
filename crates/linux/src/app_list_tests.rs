@@ -48,16 +48,17 @@ fn a_later_process_with_the_same_id_is_another_app() {
 }
 
 #[test]
-fn a_process_that_cannot_be_read_is_an_app_by_its_id_alone() {
+fn a_window_that_names_a_process_that_is_not_there_counts_for_no_app() {
+    // A window may carry any number: the id of a process that ended, or of
+    // one on another computer.
     let windows = [
         (Some(7), None, ""),
         (Some(7), Some(100), "editor"),
         (Some(7), None, ""),
+        (Some(9), None, ""),
     ];
-    assert_eq!(
-        count(windows.into_iter()),
-        [app("", 7, 2), app("editor", 7, 1)]
-    );
+    assert_eq!(count(windows.into_iter()), [app("editor", 7, 1)]);
+    assert_eq!(count([(Some(9), None, "")].into_iter()), []);
 }
 
 #[test]
