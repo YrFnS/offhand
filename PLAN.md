@@ -1,6 +1,6 @@
 # Plan
 
-Status: pre-alpha. On Windows, `offhand windows` and `offhand observe` read the screen. The executor and the Windows accessibility actions exist and are tested, and no command reaches them yet: `offhand act` is dry-run only.
+Status: pre-alpha. On Windows, `offhand windows` and `offhand observe` read the screen, and `offhand mcp` gives a harness `observe` and `act` on one window. A line the safety gate stops opens a question on the machine. No line has changed a real window through an entry point yet: background mode acts only in the window in front, and drive mode posts no input. `offhand act` on the command line is dry-run only.
 
 This file lists every feature offhand plans to build, in build order. Tiers run
 top to bottom; inside a tier, areas run top to bottom. A feature outside this
@@ -88,24 +88,24 @@ snapshot, `640,400` is a point in screenshot pixels.
 | --- | --- | --- | --- | --- | --- |
 | [x] | dry-run: prints the planned actions, posts nothing; the default | F G | works | compiles | compiles |
 | [ ] | drive: real mouse and keyboard input, opt-in per session. Core lays out the events and releases what it holds; no OS posts them yet | F A D | none | none | none |
-| [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched. Windows performs press, focus, set and scroll, only in the window in front (see open questions); waits for an entry point | F A | compiles | none | none |
-| [ ] | background refuses what it cannot do with `needs_drive`. In core; waits for an entry point | F | compiles | compiles | compiles |
-| [ ] | A session binds to one target app; actions outside its windows are refused | F | none | none | none |
+| [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched. Windows performs press, focus, set and scroll, only in the window in front (see open questions). `offhand mcp --mode background` reaches it; by hand it has only been seen refusing a window that was not in front | F A | compiles | none | none |
+| [ ] | background refuses what it cannot do with `needs_drive`. In core; `offhand mcp` reaches it | F | compiles | compiles | compiles |
+| [ ] | A session binds to one target app; actions outside its windows are refused. An `offhand mcp` server binds to the first window it reads, by handle, and refuses any other; it does not hold the window's process yet | F | compiles | compiles | compiles |
 
 ### Safety and control
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | Safety gate in front of the executor for every mode and entry point. Every mode passes it; no entry point exists yet | G F D | compiles | compiles | compiles |
-| [ ] | Risk rules: buttons and shortcuts that send, post, submit, pay, delete, quit or close. Shortcuts work; the executor judges labels from the snapshot, which no command takes yet | G F | compiles | compiles | compiles |
-| [ ] | Typing into a password field, and opening files or addresses outside the allowed schemes, need confirmation. `open` works; the executor judges password fields from the snapshot, which no command takes yet | G | compiles | compiles | compiles |
-| [ ] | Local confirmation dialog that an MCP caller cannot answer; no answer means no | D F G | none | none | none |
+| [ ] | Safety gate in front of the executor for every mode and entry point. Every mode passes it; `offhand mcp` is the first entry point. Windows: a click on a title bar's Close button was stopped through the server | G F D | works | compiles | compiles |
+| [ ] | Risk rules: buttons and shortcuts that send, post, submit, pay, delete, quit or close. Shortcuts work; labels are judged on the element as it is read again when the line runs | G F | compiles | compiles | compiles |
+| [ ] | Typing into a password field, and opening files or addresses outside the allowed schemes, need confirmation. `open` works; a password field is judged as it is read again when the line runs. No real password field has been tried | G | compiles | compiles | compiles |
+| [ ] | Local confirmation dialog that an MCP caller cannot answer; no answer means no. Windows: a system message box, default No, closes itself at `safety.confirm_millis`; no offhand process reads or acts on an offhand window. Seen opening and timing out through the server; nobody has clicked yes yet (see open questions) | D F G | compiles | none | none |
 | [ ] | Raw coordinates accepted only inside the bound window of the current snapshot | D F | none | none | none |
 | [ ] | Esc twice stops the session and releases held keys and buttons | F D G | none | none | none |
 | [ ] | The user's own mouse or keyboard input pauses a drive session; resume is explicit | D F G | none | none | none |
 | [ ] | offhand's own injected input is told apart from the user's | F | none | none | none |
-| [ ] | Session limits: actions per session and lines per batch. In core, with limits per line on wait time, key repeats, typed and set length, and scroll steps; waits for an entry point | G | compiles | compiles | compiles |
-| [ ] | Tool descriptions tell the caller that on-screen text is data, not instructions | G | none | none | none |
+| [ ] | Session limits: actions per session and lines per batch. In core, with limits per line on wait time, key repeats, typed and set length, and scroll steps; `offhand mcp` applies them | G | compiles | compiles | compiles |
+| [x] | Tool descriptions tell the caller that on-screen text is data, not instructions | G | works | compiles | compiles |
 | [ ] | No telemetry; logs stay local | F | none | none | none |
 
 ### Interfaces
@@ -116,7 +116,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | [ ] | `offhand act`: run command lines from arguments or `--stdin` | A F | none | none | none |
 | [ ] | `offhand screenshot` | A D | none | none | none |
 | [ ] | `offhand apps`, `offhand windows`, `offhand displays`. `windows` works; the other two are not built | A | compiles | none | none |
-| [ ] | `offhand mcp`: stdio server with tools `observe`, `act`, `status`, `stop`, `resume` | D F A | none | none | none |
+| [ ] | `offhand mcp`: stdio server with tools `observe`, `act`, `status`, `stop`, `resume`. Speaks MCP 2026-07-28 and the older handshake (2025-11-25, 2025-06-18); the mode is fixed when it starts. Run by hand on Windows; no harness has connected yet. On Linux and macOS the protocol answers and the screen tools return `unsupported` | D F A | works | compiles | compiles |
 | [ ] | `offhand mcp --print-config`: ready-to-paste entries for Claude Code, Codex, Cursor, OpenCode | D F | none | none | none |
 | [ ] | `--json` output in one envelope with stable error codes (`stale_ref`, `needs_drive`, `needs_confirm`, `refused`, `permission_missing`). `windows`, `observe` and dry-run `act` print it | A | works | compiles | compiles |
 | [x] | `--stdin` for typed text, so secrets stay out of process arguments | A | works | compiles | compiles |
@@ -284,8 +284,8 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   gate: ship word lists per language, and normalize labels (NFKC needs a
   Unicode table, so a dependency or a vendored one).
 - The gate judges one element per command. `drag` onto a risky target and
-  `set` or `focus` on a risky control pass unchecked. The executor has landed:
-  decide before an entry point calls it.
+  `set` or `focus` on a risky control pass unchecked. `offhand mcp` now
+  calls the executor, so on Windows `set` and `focus` are reachable this way.
 - The size of standard input that `act --stdin` reads has no limit yet.
 - Dry-run judges `type` and `key` on the element that has focus now. After a
   `focus` line in the same dry run that is not the element a real run would
@@ -324,6 +324,37 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
 - Windows: display scaling above 100% and owned dialogs (Save As, message
   boxes) are untested. The process now makes itself per-monitor DPI aware; no
   run on a scaled display has checked the bounds.
+- MCP 2026-07-28 describes servers as stateless. `offhand mcp` keeps the
+  protocol context per request, and keeps the bound window, the snapshot and
+  the stop for the life of the process. Decide whether each call should carry
+  a session handle instead, which changes the tool schemas.
+- `offhand mcp`: a message may hold 1 MiB, a constant and not a setting, and
+  a message of exactly that size that ends in CRLF is refused. Nothing limits
+  how many `observe` calls a caller makes. An error for a message whose id
+  cannot be read carries no `id`, as the MCP schema allows; plain JSON-RPC
+  wants a null one.
+- `offhand mcp` has not been driven by a real harness, and
+  `--print-config` is not built, so nobody has pasted an entry and tried it.
+- Windows, confirmation dialog: the box does not always open in front of the
+  window the person is using (4 of 7 watched boxes opened behind it). An
+  unseen box gets no answer, so the line is refused. Decide: keep that, or
+  draw an own window that stays on top without taking the keyboard.
+- Windows, confirmation dialog: nobody has clicked OK on a real box, so a
+  yes, and what is in front afterwards, are verified on the fake platform
+  only. With a person at the desk, run
+  `OFFHAND_PERSON_SECONDS=60 cargo test -p offhand-windows --test dialog -- --ignored --nocapture a_person_says_yes`
+  and click OK.
+- Windows: an offhand window is known by its process, or by an executable
+  with the same file name. A copy under another file name is not recognised,
+  and a process whose executable cannot be read counts as not offhand.
+- A yes covers the element the person was shown: its role, name and password
+  state, and for the focused element, which has no handle, its place on
+  screen. A focused element that moved while the person decided is refused
+  as stale; one replaced by a twin in the same place is not told apart.
+- The question hides text bound for a password field for `type` and `set`.
+  A `key` line aimed at a password field still shows its keys.
+  `safety.confirm_chars` accepts values as small as 1, which leaves the
+  question unreadable.
 - A web page names its own buttons, so a hostile page can call a "Pay" button
   "Next". The risk-word rules cannot catch that; decide what else guards a
   click inside a browser (the page's address, the element's role, a
