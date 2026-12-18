@@ -320,16 +320,32 @@ fn mcp_serves_the_protocol_and_its_tools() {
     assert_eq!(replies[2]["result"], status);
 }
 
+/// Revision 2026-07-28, with no handshake, in the mode the command line names.
 #[test]
-fn mcp_takes_its_mode_from_the_command_line() {
-    let status = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status"}}"#;
+fn mcp_serves_revision_2026_07_28_with_no_handshake() {
+    let meta = r#""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}"#;
+    let ask = |id: u8, method: &str, name: &str| {
+        format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"{method}","params":{{{name}{meta}}}}}"#)
+    };
+    let messages = [
+        ask(1, "server/discover", ""),
+        ask(2, "tools/list", ""),
+        ask(3, "tools/call", r#""name":"status","#),
+    ];
     let output = mcp(
         &["--mode", "background", "--config", &empty_config()],
-        &[MCP_HELLO[0], status],
+        &messages.each_ref().map(String::as_str),
     );
+    assert!(output.status.success());
     let replies = mcp_replies(&output);
-    let text = replies[1]["result"]["content"][0]["text"].as_str();
-    assert!(text.is_some_and(|text| text.starts_with("mode background\n")));
+    for (reply, name) in replies.iter().zip(["discover", "tools_list_2026_07_28"]) {
+        let golden = golden(&format!("mcp_{name}.json"));
+        let expected = golden.replace("{version}", env!("CARGO_PKG_VERSION"));
+        assert_eq!(format!("{:#}\n", reply["result"]), expected);
+    }
+    assert_eq!(replies[2]["result"]["resultType"], "complete");
+    let text = replies[2]["result"]["content"][0]["text"].as_str();
+    assert!(text.is_some_and(|text| text.starts_with("mode background\nwindow none\n")));
 }
 
 #[test]
