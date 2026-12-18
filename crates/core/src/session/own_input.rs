@@ -44,7 +44,14 @@
 //!    run, however risky the name of what it names.
 //! 6. Never on the person's desktop. Only a session whose desktop is
 //!    `Desktop::Own` gets here, and that is a background session.
-//! 7. Speed. A text goes to the platform `CHUNK` characters to a call,
+//! 7. Only while the person is shown that desktop. The platform is asked
+//!    (`Platform::shown_to_person`) before the gate, so nobody is asked
+//!    about a line that cannot run, and again before every post: the first
+//!    of a line, each part of a text and each key. A no is `refused`, and a
+//!    line it stops part way says how much was posted. A setting can turn
+//!    the watch window off, and posted input goes with it; none lets posted
+//!    input run unseen. An accessibility action is not posted input.
+//! 8. Speed. A text goes to the platform `CHUNK` characters to a call,
 //!    with a look at the stop key between two calls, and no pause: the
 //!    platform reads the target again for each call, which a busy app
 //!    answers late, and no run showed that more is needed. A line that
@@ -242,6 +249,68 @@ fn plain(presses: &[KeyPress]) -> Result<(), Error> {
     })
 }
 
+/// `refused` while the person is not shown the agent's own desktop: posted
+/// input runs there only while the watch window is there to be seen, and
+/// no setting lets it run unseen. Asked of the platform each time, at the
+/// moment before a post: a window that was there a moment ago is no answer.
+fn shown(platform: &mut dyn Platform) -> Result<(), Error> {
+    if platform.shown_to_person() {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::Refused,
+        "on the agent's own desktop `type`, `key` and a posted click run only while the watch \
+         window shows that desktop to the person, and it is not there now. The setting \
+         `watch.show` turns it on, and it stays off for a run started with `--no-watch`",
+    ))
+}
+
+/// `refused` for a line that would be posted on `desktop`, the agent's own,
+/// while the person is not shown it: `type`, `key`, a click at a point, and
+/// a click on `element` when it offers no press action. `admit` asks this
+/// before the safety gate, so the person is not asked about a line that
+/// cannot run. Nothing is asked of the platform for any other line, or on
+/// the person's desktop.
+pub(super) fn seen_by_person(
+    platform: &mut dyn Platform,
+    desktop: Desktop,
+    command: &Command,
+    element: Option<&Element>,
+) -> Result<(), Error> {
+    let posted = match (desktop, command) {
+        (Desktop::Person, _) => false,
+        (Desktop::Own, Command::Type { .. } | Command::Key { .. }) => true,
+        (Desktop::Own, Command::Click { target, .. }) => match target {
+            Target::Point { .. } => true,
+            Target::Element(_) => element.is_some_and(|element| !element.capabilities.press),
+        },
+        (
+            Desktop::Own,
+            Command::Move { .. }
+            | Command::Drag { .. }
+            | Command::Scroll { .. }
+            | Command::Set { .. }
+            | Command::Focus { .. }
+            | Command::State { .. }
+            | Command::Open { .. }
+            | Command::Wait { .. }
+            | Command::Confirm { .. },
+        ) => false,
+    };
+    if posted { shown(platform) } else { Ok(()) }
+}
+
+/// `error`, for a line that stopped part way, with how much of it was
+/// posted before: `sent` of its `all` `things`.
+fn after(sent: usize, all: usize, things: &str, error: Error) -> Error {
+    if sent == 0 {
+        return error;
+    }
+    let message = &error.message;
+    let told = format!("the first {sent} of the {all} {things} were posted, and then: {message}");
+    Error::new(error.code, told)
+}
+
 /// Posts a click at `on`: the pixel, or the middle of the element. `plain`
 /// says that it is a single left click with no modifier.
 pub(super) fn click(
@@ -260,13 +329,16 @@ pub(super) fn click(
             (aim.x, aim.y)
         }
     };
-    platform.post(window.ok_or_else(no_window)?, &Posted::Click { x, y })
+    let window = window.ok_or_else(no_window)?;
+    shown(platform)?;
+    platform.post(window, &Posted::Click { x, y })
 }
 
 /// Posts `text` to the typing target `to`, `CHUNK` characters to a call,
 /// with a look at the stop key before each call after the first: a stop
-/// ends the line there, and what was posted stays posted. A line break
-/// written as two characters is one, as in drive mode.
+/// ends the line there, and what was posted stays posted. So does a watch
+/// window that is gone before a call (`shown`). A line break written as
+/// two characters is one, as in drive mode.
 pub(super) fn text(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
@@ -281,26 +353,17 @@ pub(super) fn text(
             stop_key.check(platform)?;
         }
         let text = chunk.iter().collect();
-        let posted = platform.post(window, &Posted::Text { to, text });
-        posted.map_err(|error| match index * CHUNK {
-            0 => error,
-            sent => Error::new(
-                error.code,
-                format!(
-                    "the first {sent} of the {} characters were posted, and then: {}",
-                    characters.len(),
-                    error.message
-                ),
-            ),
-        })?;
+        let posted =
+            shown(platform).and_then(|()| platform.post(window, &Posted::Text { to, text }));
+        posted.map_err(|error| after(index * CHUNK, characters.len(), "characters", error))?;
     }
     Ok(())
 }
 
 /// Posts each of `presses` to the typing target `to`, as often as it
 /// repeats, with a look at the stop key before each key after the first,
-/// as between the parts of a text. Nothing is posted when one of them holds
-/// a modifier.
+/// as between the parts of a text, and at the watch window before every
+/// key. Nothing is posted when one of them holds a modifier.
 pub(super) fn keys(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
@@ -310,6 +373,7 @@ pub(super) fn keys(
 ) -> Result<(), Error> {
     plain(presses)?;
     let window = window.ok_or_else(no_window)?;
+    let all = presses.iter().map(|press| usize::from(press.repeat)).sum();
     let keys = presses
         .iter()
         .flat_map(|press| iter::repeat_n(press.combo.key, usize::from(press.repeat)));
@@ -317,7 +381,8 @@ pub(super) fn keys(
         if index > 0 {
             stop_key.check(platform)?;
         }
-        platform.post(window, &Posted::Key { to, key })?;
+        let posted = shown(platform).and_then(|()| platform.post(window, &Posted::Key { to, key }));
+        posted.map_err(|error| after(index, all, "keys", error))?;
     }
     Ok(())
 }
