@@ -243,14 +243,44 @@ fn names_a_host(host: &str) -> bool {
     let in_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_') || !c.is_ascii();
     let name = |name: &str| !name.is_empty() && name.chars().all(in_name);
     match host.strip_prefix('[').and_then(|v6| v6.strip_suffix(']')) {
-        Some(v6) => {
-            !v6.is_empty()
-                && v6
-                    .chars()
-                    .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.'))
-        }
+        Some(v6) => is_v6(v6),
         // One dot may end the host: `example.com.` is `example.com`.
         None => host.strip_suffix('.').unwrap_or(host).split('.').all(name),
+    }
+}
+
+/// True when `text`, from between `[` and `]`, is written as an IPv6
+/// address is: eight groups of one to four hex digits with a colon between
+/// two of them, where one `::` may stand for one group or more, and the
+/// last two may be an IPv4 address, four numbers up to 255 with dots.
+/// Whether a group or a number is in its shortest form is not looked at,
+/// and a zone after a `%` is no part of one, as in the URL Standard.
+fn is_v6(text: &str) -> bool {
+    let hex = |group: &str| group.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let group = |group: &str| (1..=4).contains(&group.len()) && hex(group);
+    let digits = |number: &str| number.bytes().all(|byte| byte.is_ascii_digit());
+    let number = |number: &str| digits(number) && number.parse::<u8>().is_ok();
+    let v4 = |tail: &str| tail.split('.').count() == 4 && tail.split('.').all(number);
+    let sides: Vec<&str> = text.split("::").collect();
+    let mut groups = 0;
+    for (place, side) in sides.iter().enumerate() {
+        // A side with nothing in it is where the `::` stands at an end.
+        let parts: Vec<&str> = side.split(':').filter(|_| !side.is_empty()).collect();
+        for (at, part) in parts.iter().enumerate() {
+            let last = place + 1 == sides.len() && at + 1 == parts.len();
+            if group(part) {
+                groups += 1;
+            } else if last && v4(part) {
+                groups += 2;
+            } else {
+                return false;
+            }
+        }
+    }
+    match sides.len() {
+        1 => groups == 8,
+        2 => groups <= 7,
+        _ => false,
     }
 }
 

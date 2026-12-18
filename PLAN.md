@@ -830,7 +830,8 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     was not run.
   - A host is judged by how it is written, and not by the URL Standard's
     parser: letters, digits, `-`, `_` and dots, any character outside
-    ASCII that shows, or an IPv6 address by its characters alone. A bad
+    ASCII that shows, or in brackets an IPv6 address by its groups, one
+    `::` and an IPv4 tail, whose shortest form is not asked for. A bad
     host of that shape goes to the scheme's app as an address.
   - In one run of three the opened window was not seen to take the
     keyboard.
