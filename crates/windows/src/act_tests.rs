@@ -48,14 +48,22 @@ fn only_taking_focus_needs_the_window_in_front_once_auto_set_focus_is_off() {
             direction: Direction::Down,
             amount: 1,
         },
+        ElementAction::Toggle,
+        ElementAction::Expand,
+        ElementAction::Collapse,
+        ElementAction::Select,
     ];
     for action in &actions {
         // Every action by name: a new one stops the build here, and then
         // belongs in `actions` too.
         let leaves_the_front_alone = match action {
-            ElementAction::Press | ElementAction::SetValue(_) | ElementAction::Scroll { .. } => {
-                true
-            }
+            ElementAction::Press
+            | ElementAction::SetValue(_)
+            | ElementAction::Scroll { .. }
+            | ElementAction::Toggle
+            | ElementAction::Expand
+            | ElementAction::Collapse
+            | ElementAction::Select => true,
             ElementAction::Focus => false,
         };
         for in_front in [false, true] {
