@@ -16,13 +16,21 @@
 //! the session too. In background mode and in a dry run nothing is
 //! watched. A platform that cannot tell its own input from the person's
 //! pauses for nobody, and no result says that it looked.
+//!
+//! The grace time excuses a hand that is still moving after something
+//! only the person did: the request that started the session's first
+//! drive batch, and an answer to a question. A later batch begins when
+//! its caller says, which says nothing of the person, so their input
+//! counts from its first moment: a caller that cuts its work into short
+//! batches posts nothing more beside a person who uses the mouse or the
+//! keyboard than one that sends a long one.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::stop_key::StopKey;
 use crate::config::{Drive, Safety};
 use crate::error::{Error, ErrorCode};
-use crate::platform::{PersonWatch, Platform};
+use crate::platform::{PersonInput, PersonWatch, Platform};
 
 /// The longest a `wait` line sleeps between two looks for the person's
 /// input: the slice in which `StopKey::wait` looks at the stop key.
@@ -78,8 +86,14 @@ impl Drop for Watching<'_> {
 pub(super) struct Pause {
     /// Whether a move of the pointer alone counts as the person's input.
     moves: bool,
-    /// How long after the watch began to look their input does not count.
+    /// How long their input does not count after the session's first
+    /// batch began and after they answered a question.
     grace: Duration,
+    /// Whether a batch of this session has been watched.
+    begun: bool,
+    /// Since when the watch of a batch after the first looks. Input since
+    /// then has no grace, until an answer moves the watch on from it.
+    bare: Option<Instant>,
     /// How long a resume listens before it lifts the pause.
     quiet: Duration,
     /// How long presses of the stop key may take to stop the session: a
@@ -97,6 +111,8 @@ impl Pause {
         let mut pause = Self {
             moves: false,
             grace: Duration::ZERO,
+            begun: false,
+            bare: None,
             quiet: Duration::ZERO,
             stop_within: Duration::ZERO,
             paused: false,
@@ -131,30 +147,47 @@ impl Pause {
 
     /// Starts the watch for one batch when `drives`, and for nothing
     /// otherwise. `refused` when the platform has a watch that does not
-    /// start.
+    /// start. The first watch of a session has the grace time from its
+    /// start, and no later one has.
     pub fn watch<'a>(
-        &self,
+        &mut self,
         platform: &'a mut dyn Platform,
         drives: bool,
     ) -> Result<Watching<'a>, Error> {
         let start = PersonWatch::Start { moves: self.moves };
-        let runs = drives
-            && platform
+        let seen = if drives {
+            platform
                 .person_input(start)
                 .map_err(|error| cannot_watch(&error))?
-                .is_some();
-        Ok(Watching { platform, runs })
+        } else {
+            None
+        };
+        if let Some(seen) = seen {
+            self.bare = self.begun.then_some(seen.since);
+            self.begun = true;
+        }
+        Ok(Watching {
+            platform,
+            runs: seen.is_some(),
+        })
     }
 
     /// A look at what the watch has seen: `refused`, and the session
-    /// paused, once the person used their mouse or keyboard after the
-    /// grace time. `Ok` while no watch runs.
+    /// paused, once the person used their mouse or keyboard and no grace
+    /// time excuses it. `Ok` while no watch runs.
     pub fn check(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
         let seen = platform
             .person_input(PersonWatch::Look)
             .map_err(|error| cannot_watch(&error))?;
-        let counts = |seen: crate::platform::PersonInput| {
-            seen.latest.is_some_and(|at| at >= seen.since + self.grace)
+        let counts = |seen: PersonInput| {
+            // A watch that has moved on from where a later batch began
+            // looks since an answer, which has the grace time as the
+            // first batch has.
+            let grace = match self.bare {
+                Some(began) if seen.since <= began => Duration::ZERO,
+                Some(_) | None => self.grace,
+            };
+            seen.latest.is_some_and(|at| at >= seen.since + grace)
         };
         self.paused |= seen.is_some_and(counts);
         self.refuses()

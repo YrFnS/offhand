@@ -68,6 +68,8 @@ mod open_tests;
 #[cfg(test)]
 mod own_press_tests;
 #[cfg(test)]
+mod pause_grace_tests;
+#[cfg(test)]
 mod pause_tests;
 #[cfg(test)]
 mod point_fixtures;
