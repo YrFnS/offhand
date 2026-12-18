@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::action::ElementAction;
 use super::answer::Answer;
+use super::capture::{CaptureTarget, Captured};
 use super::input::{InputEvent, InputKey};
 use super::interface::Platform;
 use super::tree::{ElementHandle, RawElement};
@@ -42,6 +43,7 @@ pub struct FakePlatform {
     /// the desktop counts offhand's own presses.
     echo: Option<Duration>,
     echoed: Vec<Instant>,
+    pictures: Vec<(CaptureTarget, Captured)>,
     /// How many calls go through before the one that fails, and its error.
     failure: Option<(usize, Error)>,
 }
@@ -107,6 +109,14 @@ impl FakePlatform {
     /// Every key a watch was started for, oldest first.
     pub fn watched(&self) -> &[Key] {
         &self.watched
+    }
+
+    /// Scripts the picture `capture` gives of `target`, in place of any
+    /// scripted for it before. A window or a display with no picture
+    /// scripted has none to give.
+    pub fn set_picture(&mut self, target: CaptureTarget, picture: Captured) {
+        self.pictures.retain(|(of, _)| *of != target);
+        self.pictures.push((target, picture));
     }
 
     fn injected_failure(&mut self) -> Result<(), Error> {
@@ -218,5 +228,27 @@ impl Platform for FakePlatform {
         pressed.append(&mut self.echoed);
         pressed.sort();
         Ok(pressed)
+    }
+
+    fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
+        self.injected_failure()?;
+        let scripted = self.pictures.iter().find(|(of, _)| *of == target);
+        if let Some((_, picture)) = scripted {
+            return Ok(picture.clone());
+        }
+        Err(match target {
+            CaptureTarget::Window(window) => match self.tree(window) {
+                // As a minimised window on a real desktop.
+                Ok(_) => Error::new(
+                    ErrorCode::Unsupported,
+                    format!("the window {} shows no picture", window.0),
+                ),
+                Err(gone) => gone,
+            },
+            CaptureTarget::Display(number) => Error::new(
+                ErrorCode::StaleRef,
+                format!("no display has the number {number}"),
+            ),
+        })
     }
 }

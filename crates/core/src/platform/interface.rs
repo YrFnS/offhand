@@ -4,11 +4,12 @@ use std::time::{Duration, Instant};
 
 use super::action::ElementAction;
 use super::answer::Answer;
+use super::capture::{CaptureTarget, Captured};
 use super::input::InputEvent;
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Window, WindowHandle};
 use crate::actions::Key;
-use crate::error::Error;
+use crate::error::{Error, ErrorCode};
 
 /// One operating system, as core sees it: it reports facts and performs
 /// acts, and decides nothing. Core checks the safety gate and the mode
@@ -81,4 +82,23 @@ pub trait Platform {
     /// it holds, the watch is broken for good, and this call and every
     /// later one for the key fail with `io`.
     fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error>;
+
+    /// The pixels of one window or one display, as they are right now. A
+    /// window is captured as itself, whatever covers it on screen; a
+    /// display is captured as the person sees it. It only looks: it posts
+    /// no input and leaves the pointer, the focused window and the
+    /// clipboard as they were.
+    ///
+    /// It fails with `unsupported` when the OS will not give the pixels:
+    /// the window is minimised, or its app keeps its content out of
+    /// captures. A display number that names no display is `stale_ref`.
+    ///
+    /// The body here is that of a platform that captures nothing.
+    fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
+        let _ = target;
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "this platform cannot take a picture of the screen",
+        ))
+    }
 }

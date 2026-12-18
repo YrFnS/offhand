@@ -17,6 +17,7 @@ pub struct Config {
     pub actions: Actions,
     pub limits: Limits,
     pub safety: Safety,
+    pub screenshot: ScreenshotSettings,
 }
 
 /// What a command does when its line leaves a choice open.
@@ -75,6 +76,21 @@ impl Default for Limits {
             session_lines: 500,
             request_millis: 3000,
         }
+    }
+}
+
+/// How a picture of the screen is taken.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ScreenshotSettings {
+    /// The most pixels the longer side of a screenshot holds. A larger
+    /// capture is scaled down to it. At least 1.
+    pub side_pixels: u32,
+}
+
+impl Default for ScreenshotSettings {
+    fn default() -> Self {
+        Self { side_pixels: 1568 }
     }
 }
 
@@ -235,6 +251,7 @@ impl Config {
             ("safety.stop_millis", safety.stop_millis == 0),
             ("safety.stop_settle_millis", safety.stop_settle_millis == 0),
             ("safety.stop_pace_millis", safety.stop_pace_millis == 0),
+            ("screenshot.side_pixels", config.screenshot.side_pixels == 0),
         ] {
             if zero {
                 return Err(Error::new(
