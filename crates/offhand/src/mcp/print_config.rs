@@ -57,9 +57,9 @@ const HARNESSES: [Harness; 4] = [
 ];
 
 /// Prints the entries for the executable that is running, with the mode,
-/// the desktop, the config file and `--read-only` as this call named them.
-/// The config file need not exist.
-pub fn run(args: &McpArgs, desktop: Option<Desktop>) -> Result<(), Error> {
+/// the desktop, `--no-watch`, the config file and `--read-only` as this
+/// call named them. The config file need not exist.
+pub fn run(args: &McpArgs, desktop: Option<Desktop>, no_watch: bool) -> Result<(), Error> {
     let exe = env::current_exe().map_err(|error| io(format!("finding offhand: {error}")))?;
     let config = match &args.config {
         Some(path) => {
@@ -70,7 +70,8 @@ pub fn run(args: &McpArgs, desktop: Option<Desktop>) -> Result<(), Error> {
         None => None,
     };
     let run = (args.mode, desktop);
-    let shown = render_on(&unicode(exe)?, args.read_only, run, config.as_deref());
+    let exe = unicode(exe)?;
+    let shown = render_all(&exe, args.read_only, run, no_watch, config.as_deref());
     print!("{shown}");
     Ok(())
 }
@@ -82,13 +83,27 @@ pub fn render(exe: &str, read_only: bool, mode: Option<Mode>, config: Option<&st
     render_on(exe, read_only, (mode, None), config)
 }
 
-/// The whole output: for each harness a line naming it and its files, then
-/// its entry, with an empty line between any two parts. `run` is the mode
-/// and the desktop the call named.
+/// `render_all` for a call without `--no-watch`: what the tests of a
+/// desktop render.
+#[cfg(test)]
 pub fn render_on(
     exe: &str,
     read_only: bool,
+    run: (Option<Mode>, Option<Desktop>),
+    config: Option<&str>,
+) -> String {
+    render_all(exe, read_only, run, false, config)
+}
+
+/// The whole output: for each harness a line naming it and its files, then
+/// its entry, with an empty line between any two parts. `run` is the mode
+/// and the desktop the call named, and `no_watch` whether it had
+/// `--no-watch`.
+pub fn render_all(
+    exe: &str,
+    read_only: bool,
     (mode, desktop): (Option<Mode>, Option<Desktop>),
+    no_watch: bool,
     config: Option<&str>,
 ) -> String {
     let mut args = vec!["mcp".to_owned()];
@@ -100,6 +115,9 @@ pub fn render_on(
     }
     if let Some(desktop) = desktop {
         args.extend(["--desktop".to_owned(), desktop.as_str().to_owned()]);
+    }
+    if no_watch {
+        args.push("--no-watch".to_owned());
     }
     if let Some(config) = config {
         args.extend(["--config".to_owned(), config.to_owned()]);

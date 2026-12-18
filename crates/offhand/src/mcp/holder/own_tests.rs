@@ -236,3 +236,46 @@ fn mcp_takes_the_desktop_as_an_option_and_prints_it_into_the_entry() {
     let plain = render_on("offhand", false, (Some(Mode::Background), None), None);
     assert!(!plain.contains("--desktop"));
 }
+
+#[test]
+fn status_says_whether_the_person_is_shown_the_agents_own_desktop() {
+    use offhand_core::desktop::Shown;
+
+    let mut holder = holder(&Config::default());
+    let rest = "window none\nsnapshot none\nrunning";
+    // Before the server has made its platform, and on the person's desktop.
+    assert_eq!(holder.status(), format!("{OWN}{BEGIN}\n{rest}"));
+    let said = [
+        (
+            Shown::Yes,
+            "the person is shown this desktop in a watch window on theirs",
+        ),
+        (
+            Shown::Off,
+            "the person is not shown this desktop: the watch window is turned off, by \
+             watch.show in the config or by --no-watch",
+        ),
+        (
+            Shown::Failed("Windows could not make the watch window: no".to_owned()),
+            "the person is not shown this desktop: Windows could not make the watch window: no",
+        ),
+    ];
+    for (shown, line) in said {
+        holder.shown(Some(shown));
+        assert_eq!(holder.status(), format!("{OWN}{BEGIN}\n{line}\n{rest}"));
+    }
+    holder.shown(None);
+    assert_eq!(holder.status(), format!("{OWN}{BEGIN}\n{rest}"));
+}
+
+#[test]
+fn print_config_carries_no_watch_into_the_entry() {
+    use crate::mcp::print_config::render_all;
+
+    let run = (Some(Mode::Background), Some(Desktop::Own));
+    let shown = render_all("offhand", false, run, true, Some("c.toml"));
+    let args = r#"["mcp", "--mode", "background", "--desktop", "own", "--no-watch", "--config", "c.toml"]"#;
+    assert!(shown.contains(&format!("args = {args}")), "{shown}");
+    assert_eq!(shown.matches("\"--no-watch\"").count(), 4, "{shown}");
+    assert!(!render_all("offhand", false, run, false, None).contains("--no-watch"));
+}

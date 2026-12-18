@@ -19,6 +19,8 @@ pub enum Cli {
     Act(ActArgs),
     /// `act` with `--desktop`: the desktop this run names.
     ActOn(Desktop, ActArgs),
+    /// `act` with `--no-watch`, and the desktop this run names, if any.
+    ActNoWatch(Option<Desktop>, ActArgs),
     Apps(ListArgs),
     Bench(BenchArgs),
     Displays(ListArgs),
@@ -26,6 +28,8 @@ pub enum Cli {
     Mcp(McpArgs),
     /// `mcp` with `--desktop`: the desktop the server's session works on.
     McpOn(Desktop, McpArgs),
+    /// `mcp` with `--no-watch`, and the desktop it names, if any.
+    McpNoWatch(Option<Desktop>, McpArgs),
     Observe(ObserveArgs),
     Screenshot(ScreenshotArgs),
     Windows(WindowsArgs),
@@ -145,12 +149,13 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
 }
 
 fn act(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
-    let (mut parsed, mut desktop) = (ActArgs::default(), None);
+    let (mut parsed, mut desktop, mut no_watch) = (ActArgs::default(), None, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(Cli::Help),
             "--json" => parsed.json = true,
             "--stdin" => parsed.stdin = true,
+            "--no-watch" => no_watch = true,
             "--mode" => parsed.mode = Some(value(&mut args, "--mode")?.parse()?),
             "--desktop" => desktop = Some(value(&mut args, "--desktop")?.parse()?),
             "--config" => parsed.config = Some(PathBuf::from(value(&mut args, "--config")?)),
@@ -174,16 +179,18 @@ fn act(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         ));
     }
     Ok(match desktop {
+        _ if no_watch => Cli::ActNoWatch(desktop, parsed),
         Some(desktop) => Cli::ActOn(desktop, parsed),
         None => Cli::Act(parsed),
     })
 }
 
 fn mcp(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
-    let (mut parsed, mut desktop) = (McpArgs::default(), None);
+    let (mut parsed, mut desktop, mut no_watch) = (McpArgs::default(), None, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(Cli::Help),
+            "--no-watch" => no_watch = true,
             "--mode" => parsed.mode = Some(value(&mut args, "--mode")?.parse()?),
             "--desktop" => desktop = Some(value(&mut args, "--desktop")?.parse()?),
             "--config" => parsed.config = Some(PathBuf::from(value(&mut args, "--config")?)),
@@ -204,6 +211,7 @@ fn mcp(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         )));
     }
     Ok(match desktop {
+        _ if no_watch => Cli::McpNoWatch(desktop, parsed),
         Some(desktop) => Cli::McpOn(desktop, parsed),
         None => Cli::Mcp(parsed),
     })

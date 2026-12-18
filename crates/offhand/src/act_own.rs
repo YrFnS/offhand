@@ -13,9 +13,12 @@
 //! server, whose desktop lasts as long as the server does.
 
 use offhand_core::actions::Command;
+use offhand_core::desktop::Shown;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Platform;
 use offhand_core::session::{BatchResult, Session, Stop};
+use offhand_core::text::printable;
+use serde_json::Value;
 
 use crate::args::{ActArgs, Pick};
 use crate::observe::{Advice, choose};
@@ -43,6 +46,23 @@ pub fn check(args: &ActArgs) -> Result<(), Error> {
              out, open the app with an `open` line, and name its window with --app or --title"
         ),
     ))
+}
+
+/// A run's result, as text and as JSON, with one sentence more when the
+/// person was to be shown the agent's own desktop and the watch window
+/// could not be made: the last line of the text, and `watch` in the JSON.
+/// The run went on unseen, and says so. Any other result is as it was.
+pub fn unseen(shown: Option<&Shown>, (mut text, mut data): (String, Value)) -> (String, Value) {
+    match shown {
+        Some(failed @ Shown::Failed(_)) => {
+            let said = failed.said();
+            text.push_str(&printable(&said));
+            text.push('\n');
+            data["watch"] = Value::from(said);
+        }
+        Some(Shown::Yes | Shown::Off) | None => {}
+    }
+    (text, data)
 }
 
 /// Whether a session with no window runs `command`.

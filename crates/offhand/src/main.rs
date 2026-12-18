@@ -149,6 +149,13 @@ Options for act:
                                      an app, --app or --title names its window for the lines
                                      after them, and --window and --snapshot are refused.
                                      Refused with --mode drive; a dry run takes no notice
+  --no-watch                         Do not show the agent's own desktop to the person. A run
+                                     there shows it for as long as it lasts, in a small watch
+                                     window in a corner of their main display. That window
+                                     is never the active one, lets every click through to
+                                     what is under it, and is in no picture and no list of
+                                     windows offhand gives. The [watch] table of the config
+                                     sets it: show, corner, side_pixels, refresh_millis, on_top
 
 Options for mcp:
   --mode <dry-run|background|drive>  How the server's one session acts, for its whole life
@@ -159,14 +166,17 @@ Options for mcp:
                                      app there with snapshot 0, then observe takes its window
                                      by `app` or `title`. What background mode cannot do
                                      there is needs_drive, and drive mode does not go there
-  --read-only                        Serve observe and status only, the tools that change
+  --no-watch                         Do not show the agent's own desktop to the person, as
+                                     for act. The watch window lasts as long as the server,
+                                     and status says whether the person is shown the desktop
+  --read-only                      Serve observe and status only, the tools that change
                                      nothing; the session is a dry run. Refused with
                                      --mode background and --mode drive
   --print-config                     Print the entry that starts this server, for Claude
                                      Code, Codex, Cursor and OpenCode, ready to paste into
                                      the harness's config file, and start no server. A
-                                     --mode, --desktop, --config or --read-only given with
-                                     it goes into the entry
+                                     --mode, --desktop, --no-watch, --config or --read-only
+                                     given with it goes into the entry
 
 apps prints one line for each running app that has a window: its name in quotes, which
 is the name --app takes; `pid`, the id of its process; and `windows`, how many windows it
@@ -233,8 +243,9 @@ fn main() -> ExitCode {
             println!("offhand {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        Cli::Act(args) => act(&args, None),
-        Cli::ActOn(desktop, args) => act(&args, Some(desktop)),
+        Cli::Act(args) => act(&args, None, false),
+        Cli::ActOn(desktop, args) => act(&args, Some(desktop), false),
+        Cli::ActNoWatch(desktop, args) => act(&args, desktop, true),
         Cli::Apps(args) => {
             let result = on_screen(args.config.as_deref(), |_, platform| apps::run(platform));
             report("apps", args.json, result)
@@ -263,8 +274,9 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
-        Cli::Mcp(args) => serve(&args, None),
-        Cli::McpOn(desktop, args) => serve(&args, Some(desktop)),
+        Cli::Mcp(args) => serve(&args, None, false),
+        Cli::McpOn(desktop, args) => serve(&args, Some(desktop), false),
+        Cli::McpNoWatch(desktop, args) => serve(&args, desktop, true),
         Cli::Observe(args) => {
             let result = on_screen(args.config.as_deref(), |config, platform| {
                 observe::run(&args, config, platform)
@@ -294,27 +306,33 @@ fn main() -> ExitCode {
     }
 }
 
-/// `offhand act`, on the desktop `--desktop` named, if it named one.
-fn act(args: &ActArgs, desktop: Option<Desktop>) -> ExitCode {
-    let mut held = None;
+/// `offhand act`, on the desktop `--desktop` named, if it named one. On
+/// the agent's own the person is shown that desktop for as long as the run
+/// lasts, unless `no_watch` or the config says not to.
+fn act(args: &ActArgs, desktop: Option<Desktop>, no_watch: bool) -> ExitCode {
+    let (mut held, mut shown) = (None, None);
     let stdin = &mut std::io::stdin().lock();
     let result = act::run_on(args, desktop, stdin, |config, desktop| {
-        Ok(held.insert(this_os::platform(config, desktop)?).as_mut())
+        let (platform, watch) = this_os::watched(config, desktop, no_watch)?;
+        shown = watch;
+        Ok(held.insert(platform).as_mut())
     });
     let stopped = result.as_ref().is_ok_and(act::Outcome::stopped);
     let printed = report(
         "act",
         args.json,
-        result.map(|outcome| (outcome.to_text(), outcome.to_json())),
+        result
+            .map(|outcome| act_own::unseen(shown.as_ref(), (outcome.to_text(), outcome.to_json()))),
     );
     // The batch started, so its JSON says `ok`; a line that stopped
     // it decides how the command ends.
     if stopped { ExitCode::FAILURE } else { printed }
 }
 
-/// `offhand mcp`, on the desktop `--desktop` named, if it named one.
-fn serve(args: &McpArgs, desktop: Option<Desktop>) -> ExitCode {
-    match mcp::run(args, desktop) {
+/// `offhand mcp`, on the desktop `--desktop` named, if it named one, with
+/// the watch window as for `act`, for as long as the server lasts.
+fn serve(args: &McpArgs, desktop: Option<Desktop>, no_watch: bool) -> ExitCode {
+    match mcp::run(args, desktop, no_watch) {
         Ok(()) => ExitCode::SUCCESS,
         // Standard output is the protocol's, so the reason goes to a person.
         Err(error) => {
