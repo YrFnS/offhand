@@ -58,6 +58,10 @@ use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
 
 use crate::platform::WindowsPlatform;
 
+mod view;
+#[cfg(test)]
+mod view_tests;
+
 /// How many desktops this process has made, so that each has its own name.
 static MADE: AtomicU32 = AtomicU32::new(0);
 
@@ -72,6 +76,8 @@ pub(crate) struct OwnDesktop {
     /// The desktop the thread that made this one was on, and goes back to.
     /// Not ours to close.
     came_from: HDESK,
+    /// The window that shows this desktop to the person, when one does.
+    view: Option<view::View>,
 }
 
 fn failed(to: &str, error: &windows::core::Error) -> Error {
@@ -134,6 +140,7 @@ impl OwnDesktop {
             name,
             job: HANDLE::default(),
             came_from: came_from.unwrap_or_default(),
+            view: None,
         };
         // SAFETY: the handle is the open one made above. Windows refuses
         // when this thread has a window or a hook on the desktop it is on.
@@ -239,6 +246,8 @@ impl OwnDesktop {
 
 impl Drop for OwnDesktop {
     fn drop(&mut self) {
+        // The watch window goes first: its thread reads these handles.
+        self.view = None;
         // SAFETY: each handle was opened in `make` and is closed here once;
         // a job that was never made is skipped. The thread leaves the
         // desktop first, since Windows closes none a thread is on; a thread

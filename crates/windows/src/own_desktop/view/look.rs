@@ -1,0 +1,241 @@
+//! One look at the agent's own desktop, from the thread of the watch
+//! window on the person's: which windows it has and where, and with that
+//! where the watch window sits and what it draws where.
+//!
+//! The drawing is the compositor's. Each window shown is a thumbnail the
+//! Desktop Window Manager draws into the watch window from the picture it
+//! already keeps of that window, at the display's own rate. offhand copies
+//! no pixel and asks the window's app for nothing, so no look and no frame
+//! waits on an app or makes one wait: an app that hangs hangs nothing here,
+//! and a line that acts there is never held up by the watch window.
+//!
+//! Measured on Windows 11 Pro (10.0.26300), with Character Map on the
+//! agent's own desktop: a thumbnail of a window on another desktop draws,
+//! and follows the window with no call from offhand; listing that desktop
+//! took 0.5 ms and laying out three to five thumbnails 0.9 to 1.7 ms.
+
+use std::ffi::c_void;
+
+use offhand_core::config::Watch;
+use offhand_core::perception::Bounds;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{
+    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
+    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DWMWA_EXTENDED_FRAME_BOUNDS,
+    DwmGetWindowAttribute, DwmRegisterThumbnail, DwmUnregisterThumbnail,
+    DwmUpdateThumbnailProperties,
+};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+};
+use windows::Win32::System::JobObjects::IsProcessInJob;
+use windows::Win32::System::StationsAndDesktops::HDESK;
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, HWND_TOP, HWND_TOPMOST,
+    IsIconic, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowPos, WS_EX_NOACTIVATE,
+};
+use windows::core::BOOL;
+
+use super::place::{Found, Layout, Scene, layout, scene};
+use crate::{mapping, window_list};
+
+/// What the watch window's caption begins with.
+pub(crate) const TITLE: &str = "offhand: the agent's desktop";
+
+/// The looks of one watch window, and the thumbnails it draws.
+pub(super) struct Look {
+    /// The watch window, which the thread that looks made.
+    window: HWND,
+    /// The agent's own desktop and the job of its apps. Both are the
+    /// platform's, which ends this thread before it closes them.
+    desktop: HDESK,
+    job: HANDLE,
+    watch: Watch,
+    /// One for each window drawn, in the order they are drawn in.
+    thumbnails: Vec<isize>,
+    /// What the last look found and laid out, once one has.
+    last: Option<(Scene, Layout)>,
+}
+
+impl Look {
+    pub(super) const fn new(window: HWND, desktop: usize, job: usize, watch: Watch) -> Self {
+        Self {
+            window,
+            desktop: HDESK(desktop as *mut c_void),
+            job: HANDLE(job as *mut c_void),
+            watch,
+            thumbnails: Vec::new(),
+            last: None,
+        }
+    }
+
+    /// Looks, and when anything is other than at the last look, moves the
+    /// watch window to where it now belongs, without activating it, and
+    /// draws in it what is there now. The first look shows it. It gives
+    /// the caption to draw when that look changed anything.
+    pub(super) fn again(&mut self) -> Option<(String, u32)> {
+        let seen = scene(found(self.desktop, self.job));
+        let (work, dpi) = main_display()?;
+        let laid = layout(&seen.windows, work, dpi, &self.watch);
+        let first = self.last.is_none();
+        if self.last.as_ref() == Some(&(seen.clone(), laid.clone())) {
+            return None;
+        }
+        self.clear();
+        let place = laid.window;
+        let (above, order) = match (first, self.watch.on_top) {
+            (true, true) => (Some(HWND_TOPMOST), SWP_SHOWWINDOW),
+            (true, false) => (Some(HWND_TOP), SWP_SHOWWINDOW),
+            (false, true | false) => (None, SWP_NOZORDER),
+        };
+        let (width, height) = (place.width as i32, place.height as i32);
+        // SAFETY: the window is this thread's own and alive. The call
+        // moves and shows it and, by its flag, does not activate it.
+        _ = unsafe {
+            let flags = SWP_NOACTIVATE | order;
+            SetWindowPos(self.window, above, place.x, place.y, width, height, flags)
+        };
+        for &(source, [left, top, right, bottom]) in &laid.parts {
+            let source = HWND(source as *mut c_void);
+            // SAFETY: the destination is this thread's own window; a
+            // source that names no window any more makes the call fail.
+            let Ok(thumbnail) = (unsafe { DwmRegisterThumbnail(self.window, source) }) else {
+                // Gone since it was listed: the next look draws without it.
+                continue;
+            };
+            self.thumbnails.push(thumbnail);
+            let properties = DWM_THUMBNAIL_PROPERTIES {
+                dwFlags: DWM_TNP_RECTDESTINATION
+                    | DWM_TNP_VISIBLE
+                    | DWM_TNP_OPACITY
+                    | DWM_TNP_SOURCECLIENTAREAONLY,
+                rcDestination: RECT {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                },
+                opacity: u8::MAX,
+                fVisible: true.into(),
+                fSourceClientAreaOnly: false.into(),
+                ..DWM_THUMBNAIL_PROPERTIES::default()
+            };
+            // SAFETY: the thumbnail was registered just above, and the
+            // pointer is to `properties`, which the call only reads.
+            _ = unsafe { DwmUpdateThumbnailProperties(thumbnail, &raw const properties) };
+        }
+        // SAFETY: the window is this thread's own; no rectangle asks for
+        // the whole of it to be painted again, caption and background.
+        _ = unsafe { InvalidateRect(Some(self.window), None, true) };
+        let said = match &seen.app {
+            Some(app) => format!("{TITLE}: {app}"),
+            None => format!("{TITLE}: nothing is open"),
+        };
+        self.last = Some((seen, laid.clone()));
+        Some((said, laid.caption))
+    }
+
+    /// Takes every thumbnail out of the watch window.
+    fn clear(&mut self) {
+        for thumbnail in self.thumbnails.drain(..) {
+            // SAFETY: each was registered by `again` and goes once, here.
+            _ = unsafe { DwmUnregisterThumbnail(thumbnail) };
+        }
+    }
+}
+
+impl Drop for Look {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+/// Every window of `desktop` that is not hidden, from the front to the
+/// back, with whether `job` holds its process. None of these calls waits
+/// on the app that owns a window. A desktop that cannot be listed has none.
+fn found(desktop: HDESK, job: HANDLE) -> Vec<Found> {
+    let listed = window_list::top_level(Some(desktop)).unwrap_or_default();
+    let shown = listed.into_iter().filter(|&hwnd| window_list::shown(hwnd));
+    shown
+        .map(|hwnd| {
+            let (held, app) = maker(hwnd, job);
+            // SAFETY: a handle that names no window makes the call return 0.
+            let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+            Found {
+                window: hwnd.0 as usize,
+                held,
+                active: style & WS_EX_NOACTIVATE.0 == 0,
+                // SAFETY: a handle that names no window makes the call
+                // return false.
+                minimised: unsafe { IsIconic(hwnd) }.as_bool(),
+                bounds: bounds(hwnd),
+                app,
+            }
+        })
+        .collect()
+}
+
+/// Whether `job` holds the process that made `hwnd`, and the name of its
+/// program. A process Windows will not open is held by no job of offhand's.
+fn maker(hwnd: HWND, job: HANDLE) -> (bool, String) {
+    let mut process = 0_u32;
+    // SAFETY: the pointer is to `process`, which the call fills.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut process)) };
+    // SAFETY: the call takes no pointer; an id that names no process fails.
+    let opened = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) };
+    let Ok(handle) = opened else {
+        return (false, String::new());
+    };
+    let mut held = BOOL::default();
+    // SAFETY: both handles are open, and the pointer is to `held`.
+    let asked = unsafe { IsProcessInJob(handle, Some(job), &raw mut held) };
+    let path = window_list::image_path(handle);
+    // SAFETY: `handle` came from `OpenProcess` above and is closed once.
+    _ = unsafe { CloseHandle(handle) };
+    let app = path.as_deref().map(mapping::app_name).unwrap_or_default();
+    (asked.is_ok() && held.as_bool(), app)
+}
+
+/// The rectangle the compositor draws `hwnd` in: the window's own without
+/// the unseen border Windows puts around one that can be resized, which is
+/// also what a thumbnail of it shows. None for one that covers no pixel.
+fn bounds(hwnd: HWND) -> Option<Bounds> {
+    let mut rect = RECT::default();
+    // SAFETY: this attribute is one `RECT`, and the pointer and size
+    // passed are those of `rect`.
+    let framed = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut rect).cast(),
+            size_of::<RECT>() as u32,
+        )
+    };
+    if framed.is_err() {
+        // SAFETY: the pointer is to `rect`, which the call fills.
+        unsafe { GetWindowRect(hwnd, &raw mut rect) }.ok()?;
+    }
+    mapping::bounds(rect)
+}
+
+/// The part of the person's main display that no taskbar covers, and the
+/// display's dots to the inch.
+fn main_display() -> Option<(Bounds, u32)> {
+    // SAFETY: the call takes a point by value; the main display is the
+    // one that holds the point 0,0, and the flag names it for any other.
+    let monitor = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..MONITORINFO::default()
+    };
+    // SAFETY: the pointer is to `info`, whose first field holds its size.
+    if !unsafe { GetMonitorInfoW(monitor, &raw mut info) }.as_bool() {
+        return None;
+    }
+    let (mut across, mut down) = (0_u32, 0_u32);
+    // SAFETY: both pointers are to numbers the call fills.
+    unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut across, &raw mut down) }.ok()?;
+    Some((mapping::bounds(info.rcWork)?, across))
+}

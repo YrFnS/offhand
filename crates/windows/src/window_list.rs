@@ -196,7 +196,7 @@ pub(crate) fn in_switcher(style: WINDOW_EX_STYLE, owned: bool) -> bool {
 /// Every top-level window of `desktop`, or with none of the calling
 /// thread's desktop. Windows lists another desktop's windows to a process
 /// that holds a handle to that desktop, whatever desktop the thread is on.
-fn top_level(desktop: Option<HDESK>) -> Result<Vec<HWND>> {
+pub(crate) fn top_level(desktop: Option<HDESK>) -> Result<Vec<HWND>> {
     unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
         // SAFETY: `found` is the pointer `top_level` gave `EnumWindows`,
         // which calls back only on that thread and before it returns, so
@@ -227,7 +227,7 @@ fn top_level(desktop: Option<HDESK>) -> Result<Vec<HWND>> {
 
 /// True for a window that is on screen: visible, not hidden by the
 /// compositor (a suspended app, another virtual desktop), not the desktop.
-fn shown(hwnd: HWND) -> bool {
+pub(crate) fn shown(hwnd: HWND) -> bool {
     // SAFETY: a handle that names no window makes the call return false.
     let visible = unsafe { IsWindowVisible(hwnd) }.as_bool();
     // SAFETY: the call takes no argument.
