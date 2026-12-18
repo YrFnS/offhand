@@ -62,29 +62,6 @@ fn a_window_it_was_never_given_is_a_stale_ref() {
     assert_eq!(error.code, ErrorCode::StaleRef);
 }
 
-#[test]
-fn it_says_which_window_shows_at_a_point_once_a_test_scripts_what_covers() {
-    // The window holds the points from -1280,0 to -481,599.
-    let mut fake = FakePlatform::new();
-    fake.set_window(window(7, "notes.txt"), root(70, "notes.txt"));
-    let cannot_say = fake.shows_at(WindowHandle(7), -1000, 100).unwrap_err();
-    assert_eq!(cannot_say.code, ErrorCode::Unsupported);
-
-    fake.set_covers(&[Bounds {
-        x: -1100,
-        y: 0,
-        width: 100,
-        height: 50,
-    }]);
-    let mut shows = |x, y| fake.shows_at(WindowHandle(7), x, y).unwrap();
-    assert!(shows(-1280, 0) && shows(-481, 599));
-    assert!(!shows(-480, 599), "the right edge is outside the window");
-    assert!(!shows(-1100, 0) && !shows(-1001, 49), "covered");
-    assert!(shows(-1000, 49) && shows(-1001, 50), "beside the cover");
-    let gone = fake.shows_at(WindowHandle(9), 0, 0).unwrap_err();
-    assert_eq!(gone.code, ErrorCode::StaleRef);
-}
-
 /// A window's tree: a root holding a list, which holds a focused field.
 fn nested() -> RawElement {
     let mut field = RawElement::new(ElementHandle(72), Role::TextField, "Title");

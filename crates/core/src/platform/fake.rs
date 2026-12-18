@@ -20,6 +20,7 @@ use crate::actions::Key;
 use crate::error::{Error, ErrorCode};
 use crate::perception::Bounds;
 
+mod point;
 mod sleep;
 
 /// One act the fake was asked to perform.
@@ -183,14 +184,6 @@ impl FakePlatform {
     /// those scripted before. A new fake has none, and no file.
     pub fn set_folders(&mut self, paths: &[&str]) {
         self.folders = paths.iter().map(|&path| path.to_owned()).collect();
-    }
-
-    /// Makes this a desktop that can say which window shows at a point, as
-    /// a new fake cannot: a scripted window shows at each point of its
-    /// rectangle that none of `covers` holds. Each of them is a window that
-    /// is not listed and stays on top.
-    pub fn set_covers(&mut self, covers: &[Bounds]) {
-        self.covers = Some(covers.to_vec());
     }
 
     /// Everything `open` opened, oldest first. An app is listed under the
@@ -380,19 +373,16 @@ impl Platform for FakePlatform {
 
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
         self.injected_failure()?;
-        let Some(covers) = &self.covers else {
-            return Err(Error::new(
-                ErrorCode::Unsupported,
-                "this desktop cannot say which window shows at a point",
-            ));
-        };
-        let listed = self.scripted.iter().find(|(w, _)| w.handle == window);
-        let (listed, _) = listed.ok_or_else(|| {
-            Error::new(
-                ErrorCode::StaleRef,
-                format!("no window has the handle {}", window.0),
-            )
-        })?;
-        Ok(listed.bounds.holds(x, y) && !covers.iter().any(|cover| cover.holds(x, y)))
+        self.shows(window, x, y)
+    }
+
+    fn element_at(
+        &mut self,
+        window: WindowHandle,
+        x: i32,
+        y: i32,
+    ) -> Result<Option<RawElement>, Error> {
+        self.injected_failure()?;
+        self.under(window, x, y)
     }
 }

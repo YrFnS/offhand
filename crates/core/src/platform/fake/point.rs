@@ -1,0 +1,72 @@
+//! What the scripted desktop says of a screen point: whether a window
+//! shows there, and which element of a window is there.
+
+use super::{FakePlatform, without_children};
+use crate::error::{Error, ErrorCode};
+use crate::perception::Bounds;
+use crate::platform::{RawElement, Window, WindowHandle};
+
+impl FakePlatform {
+    /// Makes this a desktop that can say which window shows at a point, as
+    /// a new fake cannot: a scripted window shows at each point of its
+    /// rectangle that none of `covers` holds. Each of them is a window that
+    /// is not listed and stays on top.
+    pub fn set_covers(&mut self, covers: &[Bounds]) {
+        self.covers = Some(covers.to_vec());
+    }
+
+    /// True when one of the windows `set_covers` scripted holds the point.
+    fn covered(&self, x: i32, y: i32) -> bool {
+        let covers = self.covers.iter().flatten();
+        covers.into_iter().any(|cover| cover.holds(x, y))
+    }
+
+    fn listed(&self, window: WindowHandle) -> Result<&Window, Error> {
+        let listed = self.scripted.iter().find(|(w, _)| w.handle == window);
+        listed.map(|(listed, _)| listed).ok_or_else(|| {
+            Error::new(
+                ErrorCode::StaleRef,
+                format!("no window has the handle {}", window.0),
+            )
+        })
+    }
+
+    /// What `Platform::shows_at` answers.
+    pub(super) fn shows(&self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+        if self.covers.is_none() {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "this desktop cannot say which window shows at a point",
+            ));
+        }
+        Ok(self.listed(window)?.bounds.holds(x, y) && !self.covered(x, y))
+    }
+
+    /// What `Platform::element_at` answers: the last element of the
+    /// window's scripted tree, in tree order, whose place on screen holds
+    /// the point, so an element comes before the window it is inside.
+    /// None where a window scripted with `set_covers` is on top.
+    pub(super) fn under(
+        &self,
+        window: WindowHandle,
+        x: i32,
+        y: i32,
+    ) -> Result<Option<RawElement>, Error> {
+        let tree = self.tree(window)?;
+        if self.covered(x, y) {
+            return Ok(None);
+        }
+        Ok(last_at(tree, x, y).map(without_children))
+    }
+}
+
+/// The last element at or below `node`, in tree order, whose place on
+/// screen holds the point.
+fn last_at(node: &RawElement, x: i32, y: i32) -> Option<&RawElement> {
+    let held = |node: &&RawElement| node.bounds.is_some_and(|bounds| bounds.holds(x, y));
+    let below = node.children.iter().rev();
+    below
+        .into_iter()
+        .find_map(|child| last_at(child, x, y))
+        .or_else(|| Some(node).filter(held))
+}
