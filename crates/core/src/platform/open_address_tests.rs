@@ -195,6 +195,25 @@ pub(crate) const TABLE: &[(&str, Read, bool)] = &[
     ("ms-settings:display", Address, true),
     ("tel:+123", Address, true),
     ("Halo:Reach", Address, true),
+    // A letter and a colon after the scheme are a drive where a path
+    // follows them or nothing does, and part of a name anywhere else.
+    ("urn:a:b", Address, true),
+    ("spotify:t:abc", Address, true),
+    ("ab:c:d", Address, true),
+    ("ab:C:", Invalid, true),
+    ("ab:C:?x", Invalid, true),
+    ("ab:C:#x", Invalid, true),
+    // Valid addresses the reading refuses all the same, which no yes
+    // opens: PLAN.md lists them under its open questions.
+    ("ssh://user@host", Invalid, true),
+    ("sftp://sam@host/", Invalid, true),
+    ("git+ssh://git@github.com/x/y", Invalid, true),
+    ("msteams:/l/meetup-join/19:meeting_x", Invalid, true),
+    ("ms-word:ofe|u|https://example.com/a.docx", Invalid, true),
+    ("onenote:///C:/notes/a.one", Invalid, true),
+    ("ldap:///o=x", Invalid, true),
+    ("mongodb://h1,h2/db", Invalid, true),
+    ("https://%65xample.com", Invalid, true),
 ];
 
 /// What `OpenTarget::of` makes of `text`, and the text it hands on.
