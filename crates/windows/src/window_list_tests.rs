@@ -3,7 +3,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetDesktopWindow, WINDOW_EX_STYLE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
-use crate::window_list::{in_switcher, ours};
+use crate::listed::Seen;
+use crate::window_list::{in_switcher, maker};
 
 const PLAIN: WINDOW_EX_STYLE = WINDOW_EX_STYLE(0);
 
@@ -31,6 +32,11 @@ fn the_desktop_and_no_window_at_all_are_not_ours() {
     // SAFETY: the call takes no argument.
     let desktop = unsafe { GetDesktopWindow() };
     assert!(!desktop.is_invalid());
-    assert!(!ours(desktop), "the desktop belongs to Windows");
-    assert!(!ours(HWND::default()));
+    assert!(!maker(desktop).ours(), "the desktop belongs to Windows");
+    assert!(!maker(HWND::default()).ours());
+}
+
+#[test]
+fn no_window_at_all_is_seen_as_gone() {
+    assert_eq!(maker(HWND::default()).seen(), Seen::Gone);
 }

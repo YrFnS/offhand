@@ -1,5 +1,5 @@
-//! Reading one element on the real desktop. Ignored by default; run by
-//! hand with `cargo test -p offhand-windows -- --ignored --nocapture`.
+//! Reading one element, and a window that closed, on the real desktop.
+//! Ignored by default; run by hand with `cargo test -p offhand-windows -- --ignored --nocapture`.
 //!
 //! Each test starts its own Character Map and reads that one window (see
 //! `common`). A value is set and focus is moved through `act`. Focus moves
@@ -176,4 +176,39 @@ fn reads_the_focused_element_of_the_window_in_front() {
         gone.expect_err("the window is gone").code,
         ErrorCode::StaleRef
     );
+}
+
+#[test]
+#[ignore = "starts Character Map on the real desktop"]
+fn the_handle_of_a_closed_window_names_nothing() {
+    let (_alone, mut platform) = desktop();
+    let character_map = start(&mut platform);
+    let window = character_map.window;
+    read(&mut platform, &character_map);
+    let asked = platform.focused(window);
+    asked.expect("the window that was listed can be asked about");
+    println!(
+        "RAN: Character Map, window {}, was listed and read",
+        window.0
+    );
+
+    // Nothing lists the windows between the close and these two calls, so
+    // the handle is judged by what the listing above remembered of it.
+    drop(character_map);
+    let gone = wait_for(|| platform.snapshot(window).err());
+    let gone = [
+        gone.expect("a closed window cannot be read"),
+        platform.focused(window).expect_err("the window is gone"),
+    ];
+    for error in gone {
+        assert_eq!(error.code, ErrorCode::StaleRef);
+        let advice = "; list the windows again";
+        assert!(error.message.ends_with(advice), "{}", error.message);
+    }
+    let listed = windows(&mut platform);
+    assert!(listed.iter().all(|listed| listed.handle != window));
+    // That listing does not hold the handle, so it still names nothing.
+    let gone = platform.snapshot(window).expect_err("no listing holds it");
+    assert_eq!(gone.code, ErrorCode::StaleRef);
+    println!("RAN: once closed, snapshot and focused refused the handle, and no listing held it");
 }

@@ -1,15 +1,19 @@
+use std::time::Duration;
+
 use offhand_core::config::{Config, Limits, Safety};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::perception::Filter;
-use offhand_core::platform::fake::Received;
-use offhand_core::platform::{Answer, ElementAction, ElementHandle};
+use offhand_core::platform::fake::{FakePlatform, Received};
+use offhand_core::platform::{
+    Answer, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
+};
 use serde_json::json;
 
 use super::holder::Holder;
 use super::test_client::{BACKGROUND, act, calls, calls_on, failed, observe_mail, passed};
 use crate::args::Pick;
-use crate::test_desktop::{desktop, window};
+use crate::test_desktop::{bare, desktop, window};
 
 #[test]
 fn the_first_window_observed_is_the_sessions_window_for_good() {
@@ -275,4 +279,90 @@ fn status_before_any_observe_names_no_window() {
         out,
         [passed("mode dry-run\nwindow none\nsnapshot none\nrunning")]
     );
+}
+
+/// A fake that keeps a real platform's word on window handles: a handle
+/// names the window that was listed under it, and reading it fails with
+/// `stale_ref` once another window has it, until a new listing gives it
+/// out again. The app stands in for the process that made the window.
+struct Relisting {
+    fake: FakePlatform,
+    listed: Vec<Window>,
+}
+
+impl Relisting {
+    fn still_listed(&mut self, window: WindowHandle) -> Result<(), Error> {
+        let app = |windows: &[Window]| {
+            let found = windows.iter().find(|listed| listed.handle == window);
+            found.map(|listed| listed.app.clone())
+        };
+        let (listed, now) = (app(&self.listed), app(&self.fake.windows()?));
+        if listed.is_some() && listed == now {
+            return Ok(());
+        }
+        let gone = format!("no window has the handle {}", window.0);
+        Err(Error::new(ErrorCode::StaleRef, gone))
+    }
+}
+
+impl Platform for Relisting {
+    fn windows(&mut self) -> Result<Vec<Window>, Error> {
+        self.listed = self.fake.windows()?;
+        Ok(self.listed.clone())
+    }
+
+    fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
+        self.still_listed(window)?;
+        self.fake.snapshot(window)
+    }
+
+    fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        self.still_listed(window)?;
+        self.fake.focused(window)
+    }
+
+    fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
+        self.fake.element(element)
+    }
+
+    fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
+        self.fake.act(element, action)
+    }
+
+    fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
+        self.fake.input(event)
+    }
+
+    fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
+        self.fake.confirm(question, wait)
+    }
+}
+
+#[test]
+fn a_new_window_with_the_bound_windows_handle_is_not_the_sessions_window() {
+    let mut platform = Relisting {
+        fake: desktop(),
+        listed: Vec::new(),
+    };
+    let mut holder = Holder::new(BACKGROUND, &Config::default()).unwrap();
+    let all = Filter::default();
+    let notes = Pick::Handle(WindowHandle(101));
+    holder.observe(&mut platform, &notes, &all).unwrap();
+    // The session's window is read again while it is the same window.
+    let (number, ..) = holder
+        .observe(&mut platform, &Pick::Keyboard, &all)
+        .unwrap();
+    assert_eq!(number, 2);
+
+    // It closes, and the OS gives its handle to a window of another app.
+    let bank = window(101, "bank", "Transfer");
+    platform.fake.set_window(bank, bare("Transfer"));
+    for pick in [Pick::Keyboard, notes, Pick::App("bank".to_owned())] {
+        let error = holder.observe(&mut platform, &pick, &all).unwrap_err();
+        assert_eq!(error.code, ErrorCode::StaleRef, "{pick:?}");
+        assert_eq!(error.message, "no window has the handle 101");
+    }
+    let still =
+        "mode background\nwindow 101 \"notepad\" \"notes.txt - Notepad\"\nsnapshot 2\nrunning";
+    assert_eq!(holder.status(), still);
 }

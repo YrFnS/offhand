@@ -15,10 +15,15 @@ mod dpi;
 mod handles;
 #[cfg(test)]
 mod handles_tests;
+mod listed;
+#[cfg(test)]
+mod listed_tests;
 mod mapping;
 #[cfg(test)]
 mod mapping_tests;
 mod platform;
+#[cfg(test)]
+mod platform_tests;
 mod tree;
 mod window_list;
 #[cfg(test)]

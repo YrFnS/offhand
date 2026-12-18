@@ -15,6 +15,11 @@ use crate::error::Error;
 /// just before, so those checks judge the screen as it is and not as a
 /// snapshot remembered it.
 ///
+/// A window handle names the window that `windows` listed under it, and
+/// never a later window that the OS gave the same number: once the listed
+/// window is gone, a platform fails every use of its handle with
+/// `stale_ref`, until a new listing gives the number out again.
+///
 /// The trait has no `Send` or `Sync` bound: an OS accessibility object can
 /// be tied to the thread that made it.
 ///
