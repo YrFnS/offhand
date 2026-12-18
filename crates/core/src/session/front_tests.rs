@@ -24,11 +24,20 @@ struct Listing {
     fake: FakePlatform,
     listed: Result<Vec<Window>, Error>,
     reads: usize,
+    /// After this many reads the window is listed behind another one.
+    leaves: Option<usize>,
 }
 
 impl Platform for Listing {
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.reads += 1;
+        if self.leaves.is_some_and(|leaves| self.reads > leaves) {
+            let behind = Window {
+                focused: false,
+                ..window()
+            };
+            return Ok(vec![behind]);
+        }
         self.listed.clone()
     }
 
@@ -72,6 +81,7 @@ fn run_listing(
         fake: fake(),
         listed,
         reads: 0,
+        leaves: None,
     };
     // For a `confirm` line; no other line here asks anything.
     platform.fake.answer(Answer::Yes);
@@ -207,7 +217,28 @@ fn a_window_in_front_takes_a_click_inside_it_and_a_key() {
     posted.push(Received::Input(InputEvent::KeyDown(tab)));
     posted.push(Received::Input(InputEvent::KeyUp(tab)));
     assert_eq!(platform.fake.received(), posted);
-    assert_eq!(platform.reads, 2, "one look for each line that posts");
+    assert_eq!(platform.reads, 5, "one look before each event");
+}
+
+#[test]
+fn a_window_that_leaves_the_front_midway_gets_none_of_the_rest() {
+    // The person brings another window forward after two characters.
+    let mut platform = Listing {
+        fake: fake(),
+        listed: Ok(vec![window()]),
+        reads: 0,
+        leaves: Some(2),
+    };
+    let mut session = session(Mode::Drive);
+    let (number, _) = session.observe(&mut platform).unwrap();
+    let lines = batch("type \"hello\"\nkey tab");
+    let result = session.run(&mut platform, number, &lines).unwrap();
+    let stopped = result.stopped.map(|stop| stop.error);
+    assert_eq!(stopped, Some(Error::new(ErrorCode::Refused, BEHIND)));
+    assert_eq!(result.done, 0);
+    let typed = |text: &str| Received::Input(InputEvent::Text(text.to_owned()));
+    assert_eq!(platform.fake.received(), [typed("h"), typed("e")]);
+    assert_eq!(platform.reads, 3, "the third look saw it gone");
 }
 
 #[test]
@@ -269,6 +300,7 @@ fn the_look_comes_after_the_layout_and_after_the_stop_key() {
         fake: fake(),
         listed: Ok(vec![window()]),
         reads: 0,
+        leaves: None,
     };
     let mut session = session(Mode::Drive);
     let (number, _) = session.observe(&mut platform).unwrap();
