@@ -174,9 +174,9 @@ impl Default for Web {
 #[serde(default, deny_unknown_fields)]
 pub struct Safety {
     /// Words or phrases that make a control risky to press, beside the
-    /// built-in ones, which always count.
+    /// fixed ones for sending, paying and deleting, which always count.
     pub risk_words: Vec<String>,
-    /// Shortcuts that need approval, beside the built-in ones.
+    /// Shortcuts that need approval, beside the fixed ones.
     pub risk_keys: Vec<String>,
     /// Address schemes `open` may use without approval: each a letter, then
     /// one or more of letters, digits, `+`, `-`, `.`. None asks about all.
@@ -234,8 +234,8 @@ impl Safety {
 impl Default for Safety {
     fn default() -> Self {
         Self {
-            risk_words: Vec::new(),
-            risk_keys: Vec::new(),
+            risk_words: built_in::DEFAULT_WORDS.map(str::to_owned).to_vec(),
+            risk_keys: built_in::DEFAULT_KEYS.map(str::to_owned).to_vec(),
             open_schemes: ["http", "https"].map(str::to_owned).to_vec(),
             confirm_millis: 30_000,
             confirm_chars: 300,
@@ -348,8 +348,8 @@ impl Config {
     pub fn risk_rules(&self) -> Result<RiskRules, Error> {
         let safety = &self.safety;
         RiskRules::new(
-            &built_in::with(&built_in::RISK_WORDS, &safety.risk_words),
-            &built_in::with(&built_in::RISK_KEYS, &safety.risk_keys),
+            &built_in::with(&built_in::FIXED_WORDS, &safety.risk_words),
+            &built_in::with(&built_in::FIXED_KEYS, &safety.risk_keys),
             &safety.open_schemes,
         )
     }

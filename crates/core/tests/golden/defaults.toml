@@ -28,8 +28,38 @@ change_looks = 3
 change_pause_millis = 150
 
 [safety]
-risk_words = []
-risk_keys = []
+# Beside the words below, these always count and no setting removes them:
+# send, post, publish, submit, pay, buy, purchase, checkout, check out,
+# place order, order now, subscribe, transfer, withdraw, delete, remove,
+# erase, discard, empty.
+risk_words = [
+    "unsubscribe",
+    "uninstall",
+    "quit",
+    "exit",
+    "close",
+    "sign out",
+    "sign off",
+    "log out",
+    "log off",
+    "logout",
+    "shut down",
+    "restart",
+]
+# Beside the shortcuts below, these always count and no setting removes
+# them: shift+delete, ctrl+enter, meta+enter.
+risk_keys = [
+    "alt+f4",
+    "ctrl+f4",
+    "ctrl+q",
+    "ctrl+shift+q",
+    "ctrl+w",
+    "ctrl+shift+w",
+    "meta+q",
+    "meta+shift+q",
+    "meta+w",
+    "meta+shift+w",
+]
 open_schemes = ["http", "https"]
 confirm_millis = 30000
 confirm_chars = 300
