@@ -25,8 +25,10 @@ const STOP_OWN_MILLIS_MOST: u32 = 1000;
 const STOP_PACE_MILLIS_LEAST: u32 = 20;
 
 /// The last function key `safety.stop_key` may be. A key the person does
-/// not have stops nothing: every keyboard in common use has the letters,
-/// the digits, the keys core names and F1 to F12, and few have F13 to F24.
+/// not have stops nothing. Which keys are allowed is a judgement, not a
+/// count of keyboards: the letters, the digits, the keys core names and F1
+/// to F12 are keys of a full-size keyboard, and a compact or a laptop
+/// board puts some of them behind Fn. F13 to F24 are left out.
 const STOP_KEY_F_MOST: u8 = 12;
 
 /// The most `safety.stop_presses` may be. At the least time between two
