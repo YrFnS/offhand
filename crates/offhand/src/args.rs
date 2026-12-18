@@ -11,6 +11,7 @@ use offhand_core::platform::WindowHandle;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cli {
     Act(ActArgs),
+    Bench(BenchArgs),
     Doctor(DoctorArgs),
     Mcp(McpArgs),
     Observe(ObserveArgs),
@@ -72,6 +73,16 @@ pub struct ScreenshotArgs {
     pub json: bool,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct BenchArgs {
+    /// The window to measure.
+    pub pick: Pick,
+    /// How many times each step is measured: one at least.
+    pub runs: u32,
+    pub config: Option<PathBuf>,
+    pub json: bool,
+}
+
 /// Which window `observe` reads.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub enum Pick {
@@ -91,6 +102,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
     };
     match command.as_str() {
         "act" => act(args),
+        "bench" => bench(args),
         "doctor" => doctor(args),
         "mcp" => mcp(args),
         "observe" => observe(args),
@@ -216,6 +228,40 @@ fn screenshot(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
     let missing = || invalid("screenshot needs --out <file.png>, the file to write".to_owned());
     parsed.out = out.ok_or_else(missing)?;
     Ok(Cli::Screenshot(parsed))
+}
+
+fn bench(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
+    let mut parsed = BenchArgs {
+        runs: crate::bench::DEFAULT_RUNS,
+        ..BenchArgs::default()
+    };
+    while let Some(arg) = args.next() {
+        let option = arg.as_str();
+        match option {
+            "--help" | "-h" => return Ok(Cli::Help),
+            "--json" => parsed.json = true,
+            "--config" => parsed.config = Some(PathBuf::from(value(&mut args, option)?)),
+            "--window" => {
+                let handle = handle(&value(&mut args, option)?)?;
+                pick(&mut parsed.pick, Pick::Handle(handle))?;
+            }
+            "--app" => pick(&mut parsed.pick, Pick::App(value(&mut args, option)?))?,
+            "--title" => pick(&mut parsed.pick, Pick::Title(value(&mut args, option)?))?,
+            "--runs" => parsed.runs = runs(&value(&mut args, option)?)?,
+            other => return Err(unexpected(other)),
+        }
+    }
+    Ok(Cli::Bench(parsed))
+}
+
+/// How many times `bench` measures each step.
+fn runs(text: &str) -> Result<u32, Error> {
+    let count = text.parse().ok().filter(|count| *count > 0);
+    count.ok_or_else(|| {
+        invalid(format!(
+            "--runs needs a count of runs, 1 or more, not `{text}`"
+        ))
+    })
 }
 
 /// A display's number, which counts from 1.

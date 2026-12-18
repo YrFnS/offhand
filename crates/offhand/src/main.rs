@@ -2,6 +2,7 @@
 
 mod act;
 mod args;
+mod bench;
 mod config_file;
 mod doctor;
 mod mcp;
@@ -13,6 +14,8 @@ mod windows;
 
 #[cfg(test)]
 mod args_tests;
+#[cfg(test)]
+mod bench_tests;
 #[cfg(test)]
 mod doctor_tests;
 #[cfg(test)]
@@ -26,6 +29,7 @@ mod windows_tests;
 
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Instant;
 
 use offhand_core::config::Config;
 use offhand_core::error::Error;
@@ -47,6 +51,8 @@ Usage:
   offhand act [options] [LINE]...   Run command lines, one command per LINE
   offhand mcp [options]             Serve observe, act, status, stop and resume to an
                                     agent as MCP tools, on standard input and output
+  offhand bench [options]           Time how long one window takes to list, read and
+                                    capture, and print the size of its snapshot
   offhand doctor [options]          Check that offhand can work on this computer, and
                                     say what to do about each thing that is wrong
   offhand help                      Show this text
@@ -83,6 +89,18 @@ Options for screenshot:
                                      of the picture starts at the screen point
                                      screen x + x * scale, screen y + y * scale
 
+Options for bench:
+  --window, --app, --title           Choose the window as for observe. With none of them,
+                                     the window that has the keyboard
+  --runs <count>                     Measure each step this many times (default: 5)
+                                     It prints the fastest, the median and the slowest time
+                                     of each step, in milliseconds: `windows` lists the open
+                                     windows, `snapshot` reads the window's elements, `text`
+                                     builds the text observe prints, `element` reads one
+                                     element again as is done just before an action, and
+                                     `capture` takes the window's picture and keeps none.
+                                     It acts on nothing and writes no file
+
 Options for act:
   --mode <dry-run|background|drive>  How to act (default: from the config, else dry-run)
   --stdin                            Read command lines from standard input
@@ -96,7 +114,8 @@ Options for mcp:
                                      the harness's config file, and start no server. A
                                      --mode or --config given with it goes into the entry
 
-In this build, windows, observe, screenshot and mcp read the screen, on Windows only. act
+In this build, windows, observe, screenshot, bench and mcp read the screen, on Windows
+only. act
 works in dry-run only: it shows what would happen and does nothing. mcp acts
 in background mode, through accessibility; drive mode has no real input yet.
 
@@ -119,7 +138,7 @@ fn main() -> ExitCode {
             let command = command.as_str();
             matches!(
                 command,
-                "act" | "doctor" | "observe" | "screenshot" | "windows"
+                "act" | "bench" | "doctor" | "observe" | "screenshot" | "windows"
             )
         })
         .filter(|_| args.iter().any(|arg| arg == "--json"))
@@ -154,6 +173,13 @@ fn main() -> ExitCode {
                 args.json,
                 result.map(|plan| (plan.to_text(), plan.to_json())),
             )
+        }
+        Cli::Bench(args) => {
+            let started = Instant::now();
+            let result = on_screen(args.config.as_deref(), |config, platform| {
+                bench::run(&args, &config.limits, platform, &mut || started.elapsed())
+            });
+            report("bench", args.json, result)
         }
         Cli::Doctor(args) => {
             let found = doctor::run(&args);

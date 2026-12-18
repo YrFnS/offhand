@@ -1,0 +1,53 @@
+{
+  "command": "bench",
+  "data": {
+    "millis": {
+      "capture": {
+        "fastest": 12.0,
+        "median": 13.25,
+        "slowest": 15.0
+      },
+      "element": {
+        "fastest": 2.1,
+        "median": 2.5,
+        "slowest": 9.999
+      },
+      "snapshot": {
+        "fastest": 84.0,
+        "median": 101.5,
+        "slowest": 148.0
+      },
+      "text": {
+        "fastest": 0.29,
+        "median": 0.305,
+        "slowest": 0.31
+      },
+      "windows": {
+        "fastest": 0.9,
+        "median": 1.0,
+        "slowest": 1.2
+      }
+    },
+    "reread": 2,
+    "runs": 3,
+    "snapshot": {
+      "chars": 285,
+      "elements": 8,
+      "printed": 8
+    },
+    "window": {
+      "app": "mail",
+      "bounds": {
+        "height": 600,
+        "width": 800,
+        "x": -1280,
+        "y": 0
+      },
+      "focused": true,
+      "handle": 103,
+      "title": "Inbox (2)\n#1 button \"OK\" click"
+    }
+  },
+  "ok": true,
+  "version": 1
+}

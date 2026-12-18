@@ -1,0 +1,10 @@
+window 103 "mail" "Inbox (2)\n#1 button \"OK\" click" focused
+snapshot 8 elements, 8 printed, 285 characters
+element #2 read again
+3 runs, in milliseconds
+             fastest     median    slowest
+windows        0.900      1.000      1.200
+snapshot      84.000    101.500    148.000
+text           0.290      0.305      0.310
+element        2.100      2.500      9.999
+capture       12.000     13.250     15.000
