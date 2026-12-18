@@ -48,6 +48,9 @@ mod open_tests;
 mod person;
 #[cfg(test)]
 mod person_tests;
+mod person_thread;
+#[cfg(test)]
+mod person_thread_tests;
 mod platform;
 #[cfg(test)]
 mod platform_tests;
