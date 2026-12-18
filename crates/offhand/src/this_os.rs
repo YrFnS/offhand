@@ -12,7 +12,8 @@ use crate::doctor::OsFacts;
 
 /// The platform for the OS this binary was built for, set up from the
 /// settings a platform has: the longest one request to an app may take,
-/// and the wait after each typed character.
+/// the wait after each typed character, and how a snapshot waits for a web
+/// page.
 pub fn platform(config: &Config) -> Result<Box<dyn Platform>, Error> {
     #[cfg(windows)]
     {
@@ -20,6 +21,7 @@ pub fn platform(config: &Config) -> Result<Box<dyn Platform>, Error> {
         let mut platform =
             offhand_windows::WindowsPlatform::new(millis(config.limits.request_millis))?;
         platform.set_typing_pause(millis(config.drive.type_pause_millis));
+        platform.set_page_reads(config.web.page_reads, millis(config.web.page_pause_millis));
         Ok(Box::new(platform))
     }
     #[cfg(not(windows))]
