@@ -50,6 +50,7 @@ pub struct FakePlatform {
     echo: Option<Duration>,
     echoed: Vec<Instant>,
     pictures: Vec<(CaptureTarget, Captured)>,
+    captured: Vec<CaptureTarget>,
     apps: Vec<App>,
     displays: Vec<Display>,
     /// The names `open` finds apps under, running or not.
@@ -153,6 +154,12 @@ impl FakePlatform {
     pub fn set_picture(&mut self, target: CaptureTarget, picture: Captured) {
         self.pictures.retain(|(of, _)| *of != target);
         self.pictures.push((target, picture));
+    }
+
+    /// The target of every call to `capture`, oldest first, also of a call
+    /// that failed or had no picture to give.
+    pub fn captured(&self) -> &[CaptureTarget] {
+        &self.captured
     }
 
     /// Scripts the apps `apps` lists, in place of any scripted before. The
@@ -308,6 +315,7 @@ impl Platform for FakePlatform {
     }
 
     fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
+        self.captured.push(target);
         self.injected_failure()?;
         let scripted = self.pictures.iter().find(|(of, _)| *of == target);
         if let Some((_, picture)) = scripted {
