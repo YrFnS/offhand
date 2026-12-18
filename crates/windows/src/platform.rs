@@ -296,4 +296,19 @@ impl Platform for WindowsPlatform {
         self.watch = Some(Watch::start(key)?);
         Ok(Vec::new())
     }
+
+    fn capture(
+        &mut self,
+        target: offhand_core::platform::CaptureTarget,
+    ) -> Result<offhand_core::platform::Captured, Error> {
+        use offhand_core::platform::CaptureTarget;
+        match target {
+            // offhand's own window is refused here too, like every read.
+            CaptureTarget::Window(window) => {
+                self.admit(hwnd(window))?;
+                crate::capture::window(hwnd(window), self.timeout)
+            }
+            CaptureTarget::Display(number) => crate::capture::display(number),
+        }
+    }
 }

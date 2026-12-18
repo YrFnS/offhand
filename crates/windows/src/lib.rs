@@ -1,8 +1,9 @@
 //! The Windows platform: lists the open windows, reads one window's element
 //! tree and acts on its elements, all through UI Automation, and asks the
 //! person at the machine a question in a message box. It also watches one
-//! key of the person's keyboard, by looking and never by posting input. Off
-//! Windows the crate is empty.
+//! key of the person's keyboard, by looking and never by posting input, and
+//! takes a picture of one window or one display through GDI. Off Windows
+//! the crate is empty.
 
 #![cfg(windows)]
 
@@ -10,6 +11,9 @@ mod act;
 #[cfg(test)]
 mod act_tests;
 mod cache;
+mod capture;
+#[cfg(test)]
+mod capture_tests;
 mod com;
 mod dialog;
 mod dpi;
