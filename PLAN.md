@@ -462,8 +462,9 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     10 ms watch and have not been measured on a desktop; `key esc*50` has
     not been run there; a person's press goes unseen in place of an own
     press the watch missed; a `type` whose line break is the stop key
-    (`stop_key = "enter"`) is not covered; the pace has no upper bound and
-    is outside `limits.wait_millis`. The mark that offhand's events now
+    (`stop_key = "enter"`) is not covered; the pace, which a config
+    may set from 20 to 1,000 ms, is outside `limits.wait_millis`. The
+    mark that offhand's events now
     carry could take the place of this counting: not built.
   - More than 256 presses of the stop key between two calls break the watch
     for good, and the session then runs nothing until it is restarted. With
@@ -695,9 +696,6 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   A `key` line aimed at a password field still shows its keys. For `set`
   on a password field the reason reads `types into a password field`,
   though `set` types nothing.
-  `safety.confirm_chars` accepts values as small as 1, which leaves the
-  question unreadable. A low value also cuts the end of a drag's reason,
-  which names both of its ends.
 - A web page names its own buttons, so a hostile page can call a "Pay" button
   "Next". The risk-word rules cannot catch that; decide what else guards a
   click inside a browser (the page's address, the element's role, a
