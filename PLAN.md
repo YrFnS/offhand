@@ -1,6 +1,6 @@
 # Plan
 
-Status: pre-alpha. On Windows, `offhand windows` and `offhand observe` read the screen, and `offhand mcp` gives a harness `observe` and `act` on one window. A line the safety gate stops opens a question on the machine. No line has changed a real window through an entry point yet: background mode acts only in the window in front, and drive mode posts no input. `offhand act` on the command line is dry-run only.
+Status: pre-alpha. On Windows, `offhand windows` and `offhand observe` read the screen, and `offhand mcp` gives a harness `observe` and `act` on one window. A line the safety gate stops opens a question on the machine. In background mode a line acts on a window behind the one in front and leaves that one in front; drive mode posts no input yet. `offhand act` on the command line is dry-run only.
 
 This file lists every feature offhand plans to build, in build order. Tiers run
 top to bottom; inside a tier, areas run top to bottom. A feature outside this
@@ -58,7 +58,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
 | [ ] | Snapshot of one app or window as a numbered element list: role, name, value, state, bounds, available actions. Windows: `offhand observe` prints it | A G F | works | none | none |
-| [ ] | Snapshot-scoped refs: a ref from an older snapshot is refused with `stale_ref`. In core; waits for an entry point | A G | compiles | compiles | compiles |
+| [ ] | Snapshot-scoped refs: a ref from an older snapshot is refused with `stale_ref`. `offhand mcp` refuses them | A G | works | compiles | compiles |
 | [ ] | Snapshot filters: interactive elements only, subtree of one element, chosen app or window. Windows: `offhand observe` takes them | A | works | compiles | compiles |
 | [ ] | Snapshot text is one short line per element; JSON only on request. Windows: `offhand observe` | – | works | compiles | compiles |
 | [ ] | Snapshot size cap, a setting; a cut snapshot says where it was cut. Windows: `offhand observe` | – | works | compiles | compiles |
@@ -76,8 +76,8 @@ snapshot, `640,400` is a point in screenshot pixels.
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
 | [x] | Parser for the v1 commands in the grammar table | G F | works | compiles | compiles |
-| [ ] | Batch: several lines in one call; a failure or refusal drops the rest. In core; waits for an entry point | A G | compiles | compiles | compiles |
-| [ ] | An element is re-checked just before acting and refused if it changed or is disabled. In core, and Windows answers the read; waits for an entry point | G F | compiles | compiles | compiles |
+| [ ] | Batch: several lines in one call; a failure or refusal drops the rest. `offhand mcp` runs them | A G | works | compiles | compiles |
+| [ ] | An element is re-checked just before acting and refused if it changed or is disabled. In core, and Windows answers the read; `offhand mcp` reaches it | G F | compiles | compiles | compiles |
 | [ ] | Typing is layout-independent (Unicode input), with pacing | G F D | none | none | none |
 | [ ] | `set` verifies focus landed in the field before replacing its contents | G | none | none | none |
 | [ ] | `open` resolves app names, folders and web URLs; an ambiguous name opens nothing | G F | none | none | none |
@@ -88,7 +88,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | --- | --- | --- | --- | --- | --- |
 | [x] | dry-run: prints the planned actions, posts nothing; the default | F G | works | compiles | compiles |
 | [ ] | drive: real mouse and keyboard input, opt-in per session. Core lays out the events and releases what it holds; no OS posts them yet | F A D | none | none | none |
-| [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched. Windows performs press, focus, set and scroll, only in the window in front (see open questions). `offhand mcp --mode background` reaches it; by hand it has only been seen refusing a window that was not in front | F A | compiles | none | none |
+| [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched. Windows performs press, set and scroll behind the window in front and leaves it in front; taking focus, and a press on an element that can also be selected, need the window in front (see open questions). Through `offhand mcp --mode background` a press changed a Character Map behind another window | F A | works | none | none |
 | [ ] | background refuses what it cannot do with `needs_drive`. In core; `offhand mcp` reaches it | F | compiles | compiles | compiles |
 | [ ] | A session binds to one target app; actions outside its windows are refused. An `offhand mcp` server binds to the first window it reads, by handle, and refuses any other; it does not hold the window's process yet | F | compiles | compiles | compiles |
 
@@ -117,7 +117,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | [ ] | `offhand screenshot` | A D | none | none | none |
 | [ ] | `offhand apps`, `offhand windows`, `offhand displays`. `windows` works; the other two are not built | A | compiles | none | none |
 | [ ] | `offhand mcp`: stdio server with tools `observe`, `act`, `status`, `stop`, `resume`. Speaks MCP 2026-07-28 and the older handshake (2025-11-25, 2025-06-18); the mode is fixed when it starts. Run by hand on Windows; no harness has connected yet. On Linux and macOS the protocol answers and the screen tools return `unsupported` | D F A | works | compiles | compiles |
-| [ ] | `offhand mcp --print-config`: ready-to-paste entries for Claude Code, Codex, Cursor, OpenCode | D F | none | none | none |
+| [x] | `offhand mcp --print-config`: ready-to-paste entries for Claude Code, Codex, Cursor, OpenCode. Formats read from each tool's documentation on 2026-12-18 | D F | works | compiles | compiles |
 | [ ] | `--json` output in one envelope with stable error codes (`stale_ref`, `needs_drive`, `needs_confirm`, `refused`, `permission_missing`). `windows`, `observe` and dry-run `act` print it | A | works | compiles | compiles |
 | [x] | `--stdin` for typed text, so secrets stay out of process arguments | A | works | compiles | compiles |
 
@@ -290,20 +290,45 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
 - Dry-run judges `type` and `key` on the element that has focus now. After a
   `focus` line in the same dry run that is not the element a real run would
   type into, so a dry run can allow what the real run stops for confirmation.
-- Windows, background mode: the system's own providers for classic controls
-  bring the element's window to the front when an accessibility action is
-  called (measured on Character Map: press, toggle, set value and scroll, 5 of
-  5 each). So every action is refused with `unsupported` unless the window is
-  already in front, which leaves background mode unable to act behind the
-  user's window. Decide: keep the refusal; refuse per UI framework after
-  measuring WPF, WinUI and browser controls; or post window messages to the
-  control, a different mechanism.
-- Windows: the desktop tests are run by hand, and the halves that need the
-  test window in front ran only once, on earlier code. Reading the focused
-  element has not returned an element on a real desktop yet. Run
+- Windows, background mode: a window came to the front on an accessibility
+  action because of UI Automation's own `AutoSetFocus` setting, which offhand
+  now turns off. Measured with the window behind another one, five runs per
+  cell (`crates/windows/tests/foreground`): press, toggle, select, set value
+  and scroll left the front window alone and took effect on Win32, Windows
+  Forms, WPF and Chromium. Still open:
+  - Taking focus brings the window forward with either setting, so `focus`
+    is refused behind the front window. `type` and `key` need focus, so they
+    stay drive-only.
+  - A press through Invoke on an item of an open Win32 list still brought
+    the window forward (5 of 5), so a press on an element that offers both
+    Invoke and SelectionItem is refused behind the front window. That rule
+    is wider than the one case seen; measure tabs, tree items and list items
+    in the other frameworks. Windows may perform that press as a synthesized
+    click, which would move the pointer even in front: not checked.
+  - Not measured: WinUI 3, modern .NET, minimised or elevated windows, other
+    virtual desktops. Only Character Map has been acted on through
+    `Platform::act`; the other frameworks through raw pattern calls.
+  - In front, UI Automation no longer focuses an element before acting on
+    it. The in-front tests pass; an app that needs focus first has not been
+    met.
+  - Select on a Windows Forms radio button returned success and changed
+    nothing (0 of 5). A press that reports success without effect needs the
+    "wait for the screen to change" row.
+  - Whether the window is in front is read once, then the action runs.
+- Windows: the desktop tests are run by hand; CI does not run them, so CI
+  cannot tell if the `AutoSetFocus` setting stayed on. With nobody at the
+  desk Windows sometimes will not bring a new window to the front, and the
+  halves that need that are skipped: one (setting a value in front) has not
+  run on current code. Run
   `cargo test -p offhand-windows --test read --test act -- --ignored --nocapture`
-  with a person at the desk and expect every line to say `RAN`. CI does not
-  run these; try them on the Windows runner.
+  with a person at the desk and expect every line to say `RAN`.
+- Chromium (Edge 159): a page's elements were missing from the first read
+  and present in the second, about 150 ms later. `observe` does not read
+  twice yet.
+- The Chromium measurement starts Edge on a new profile. Without three
+  extra flags Edge signs that profile in to the Windows user's Microsoft
+  account and syncs their extensions into it; the flags were seen to work
+  once, on Edge 159. Check before running that test on a newer Edge.
 - Windows: a window handle can be given to a new window after the old one
   closes. A session, and `observe` between listing and reading, should hold
   the window's process as well as its handle and refuse when they no longer
@@ -333,8 +358,12 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   how many `observe` calls a caller makes. An error for a message whose id
   cannot be read carries no `id`, as the MCP schema allows; plain JSON-RPC
   wants a null one.
-- `offhand mcp` has not been driven by a real harness, and
-  `--print-config` is not built, so nobody has pasted an entry and tried it.
+- `offhand mcp` has not been driven by a real harness. Claude Code read the
+  entry `--print-config` prints and showed the right command; nobody has
+  approved it there, and Codex, Cursor and OpenCode have not loaded theirs.
+  OpenCode's schema now puts servers under `mcp.servers`; an older OpenCode
+  may want the former shape. Cursor's documentation address now leads to a
+  page named Grok Build that describes the same file.
 - Windows, confirmation dialog: the box does not always open in front of the
   window the person is using (4 of 7 watched boxes opened behind it). An
   unseen box gets no answer, so the line is refused. Decide: keep that, or
@@ -359,6 +388,3 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   "Next". The risk-word rules cannot catch that; decide what else guards a
   click inside a browser (the page's address, the element's role, a
   screenshot shown in the confirmation).
-- Does Chrome build a page's tree as soon as offhand asks, or does it need a
-  nudge? Chromium turns accessibility on "on demand"; the first Windows
-  snapshot of a browser answers it.
