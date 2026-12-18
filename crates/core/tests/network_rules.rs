@@ -1,0 +1,212 @@
+//! Enforces "No telemetry" in `AGENTS.md`: offhand's own code, tests
+//! included, names no network API. `deny.toml` holds the same rule for the
+//! crates offhand depends on.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Files that may name a network API, as paths from the workspace root with
+/// `/` between folders, each with its reason beside it. Empty: offhand sends
+/// nothing anywhere.
+const ALLOWED: [&str; 0] = [];
+
+/// Names that open or address a network connection: std's, and the Windows
+/// API folders `Networking` (sockets, HTTP) and `Pipes`. `net` is the module
+/// itself, so `use std::{fs, net}` and another crate's `net` module count too.
+const NETWORK_NAMES: [&str; 11] = [
+    "net",
+    "TcpStream",
+    "TcpListener",
+    "IpAddr",
+    "Ipv4Addr",
+    "Ipv6Addr",
+    "UnixStream",
+    "UnixListener",
+    "UnixDatagram",
+    "Networking",
+    "Pipes",
+];
+
+/// True for a listed name and for any name with `socket` in it, which covers
+/// `UdpSocket`, `ToSocketAddrs`, `SocketAddr` and the C socket calls.
+fn is_network_name(word: &str) -> bool {
+    NETWORK_NAMES.contains(&word) || word.to_ascii_lowercase().contains("socket")
+}
+
+/// The length of the block comment `rest` starts with. They nest.
+fn block_comment(rest: &[char]) -> usize {
+    let (mut depth, mut at) = (0_usize, 0);
+    while at < rest.len() {
+        match &rest[at..] {
+            ['/', '*', ..] => (depth, at) = (depth + 1, at + 2),
+            ['*', '/', ..] if depth == 1 => return at + 2,
+            ['*', '/', ..] => (depth, at) = (depth - 1, at + 2),
+            _ => at += 1,
+        }
+    }
+    rest.len()
+}
+
+/// The length of the string `rest` starts with, up to the first quote that
+/// no backslash escapes.
+fn string(rest: &[char]) -> usize {
+    let mut at = 1;
+    while at < rest.len() {
+        match rest[at] {
+            '\\' => at += 2,
+            '"' => return at + 1,
+            _ => at += 1,
+        }
+    }
+    rest.len()
+}
+
+/// The length of the raw string `rest` starts with: `r`, some `#`, a quote,
+/// and on to a quote with as many `#` after it. 0 for `r#name`, which is a
+/// name and not a string.
+fn raw_string(rest: &[char]) -> usize {
+    let hashes = |from: usize| rest[from..].iter().take_while(|&&c| c == '#').count();
+    let opening = hashes(1);
+    if rest.get(1 + opening) != Some(&'"') {
+        return 0;
+    }
+    (2 + opening..rest.len())
+        .find(|&at| rest[at] == '"' && hashes(at + 1) >= opening)
+        .map_or(rest.len(), |at| at + 1 + opening)
+}
+
+/// The length of the comment, string or character literal `rest` starts
+/// with, or 0 when it starts with code. `'a` alone is a lifetime: code.
+fn not_code(rest: &[char]) -> usize {
+    let up_to = |end: char, from: usize| {
+        let found = rest[from..].iter().position(|&c| c == end);
+        found.map_or(rest.len(), |at| from + at)
+    };
+    match rest {
+        ['/', '/', ..] => up_to('\n', 0),
+        ['/', '*', ..] => block_comment(rest),
+        ['"', ..] => string(rest),
+        ['r', '"' | '#', ..] => raw_string(rest),
+        ['\'', '\\', _, ..] => (up_to('\'', 3) + 1).min(rest.len()),
+        ['\'', _, '\'', ..] => 3,
+        _ => 0,
+    }
+}
+
+/// `text` with every comment, string and character literal blanked, so that
+/// a name counts only where it is code. Line breaks stay where they were.
+fn code_only(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut code = String::new();
+    let mut at = 0;
+    while at < chars.len() {
+        let skipped = not_code(&chars[at..]);
+        if skipped == 0 {
+            code.push(chars[at]);
+            at += 1;
+        } else {
+            code.push(' ');
+            code.extend(chars[at..at + skipped].iter().filter(|&&c| c == '\n'));
+            at += skipped;
+        }
+    }
+    code
+}
+
+/// The numbers, from 1, of the lines of `text` whose code names a network
+/// API.
+fn network_lines(text: &str) -> Vec<usize> {
+    let name = |c: char| c.is_alphanumeric() || c == '_';
+    code_only(text)
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.split(|c| !name(c)).any(is_network_name))
+        .map(|(index, _)| index + 1)
+        .collect()
+}
+
+fn workspace() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("the core crate sits two folders below the workspace root")
+        .to_path_buf()
+}
+
+fn rust_files(folder: &Path, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(folder).expect("a readable source folder") {
+        let path = entry.expect("a readable folder entry").path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|name| name != "target") {
+                rust_files(&path, found);
+            }
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            found.push(path);
+        }
+    }
+}
+
+#[test]
+fn no_rust_file_names_a_network_api() {
+    let root = workspace();
+    let mut paths = Vec::new();
+    rust_files(&root.join("crates"), &mut paths);
+    assert!(!paths.is_empty(), "no Rust files under crates");
+    let mut found = Vec::new();
+    for path in paths {
+        let shown = path
+            .strip_prefix(&root)
+            .expect("a file under the workspace root")
+            .to_string_lossy()
+            .replace('\\', "/");
+        if ALLOWED.contains(&shown.as_str()) {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("a readable source file");
+        let lines: Vec<&str> = text.lines().collect();
+        // A name put after the last line: finding it shows that no string or
+        // comment was read as running on to the end of the file.
+        let mut numbers = network_lines(&format!("{text}\nnet"));
+        assert!(
+            numbers.pop().is_some_and(|last| last > lines.len()),
+            "{shown} was not read to its end"
+        );
+        for number in numbers {
+            found.push(format!("{shown}:{number}: {}", lines[number - 1].trim()));
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "offhand sends nothing anywhere (AGENTS.md, Safety: \"No telemetry\"; README.md, \
+         Privacy), so its own code names no network API. These lines do: {found:#?}\n\
+         A network path the plan calls for is listed in ALLOWED in \
+         crates/core/tests/network_rules.rs with its reason, in the commit that adds it. \
+         A name that only looks like one (a variable called `net`) gets another name."
+    );
+}
+
+#[test]
+fn a_network_name_counts_only_in_code() {
+    let named = r##"use std::net::TcpStream;
+use std::{fs, net};
+let bound = std::net::UdpSocket::bind(at);
+let made = unsafe { libc::socket(family, kind, 0) };
+use windows::Win32::Networking::WinSock::WSAStartup;
+use windows::Win32::System::Pipes::CreateNamedPipeW;
+let page = "https://example.com"; let open = TcpStream::connect(at);
+let quote = '"'; let listener = TcpListener::bind(at); let other = '"';
+fn held<'a>(text: &'a str) -> &'a str { tokio::net::lookup_host(text) }
+"##;
+    assert_eq!(network_lines(named), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+
+    let only_mentioned = r###"// A comment may say std::net and TcpStream.
+/* So may a block comment: UdpSocket, /* nested: net */ and net again. */
+let text = "std::net::TcpStream, \" and still net";
+let raw = r#"a "net" in a raw string"#; let r#type = br"net";
+let (quote, escaped, slash) = ('"', '\'', '\\'); // net
+let network = internet + magnet;
+/// Doc text: `ToSocketAddrs`.
+fn planet<'net_like>() {}
+"###;
+    assert_eq!(network_lines(only_mentioned), [0_usize; 0]);
+}
