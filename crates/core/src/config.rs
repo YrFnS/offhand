@@ -19,6 +19,7 @@ pub struct Config {
     pub limits: Limits,
     pub safety: Safety,
     pub screenshot: ScreenshotSettings,
+    pub web: Web,
 }
 
 /// What a command does when its line leaves a choice open.
@@ -132,6 +133,29 @@ pub struct ScreenshotSettings {
 impl Default for ScreenshotSettings {
     fn default() -> Self {
         Self { side_pixels: 1568 }
+    }
+}
+
+/// How a snapshot waits for a web page. A browser builds the elements of
+/// a page only once something asks for them, so the first read of its
+/// window asks and finds the browser's own frame without the page.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Web {
+    /// The most times one snapshot reads a browser's window while no page
+    /// is in what it read. 1 reads once and never again. At least 1.
+    pub page_reads: u32,
+    /// How long a snapshot waits before each of those further reads, in
+    /// milliseconds. 0 reads again at once.
+    pub page_pause_millis: u32,
+}
+
+impl Default for Web {
+    fn default() -> Self {
+        Self {
+            page_reads: 6,
+            page_pause_millis: 50,
+        }
     }
 }
 
@@ -293,6 +317,7 @@ impl Config {
             ("safety.stop_settle_millis", safety.stop_settle_millis == 0),
             ("safety.stop_pace_millis", safety.stop_pace_millis == 0),
             ("screenshot.side_pixels", config.screenshot.side_pixels == 0),
+            ("web.page_reads", config.web.page_reads == 0),
         ] {
             if zero {
                 return Err(Error::new(
