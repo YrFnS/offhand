@@ -1,0 +1,265 @@
+//! The windows a measurement runs on. Each is started here, found by the
+//! process that owns it, and stopped by that process's id. Nothing here
+//! brings a window to the front or reads a window it did not start: of any
+//! other window it takes the handle, whether it is shown, and the id of the
+//! process that owns it, no more.
+
+use std::fs;
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, FindWindowExW, GA_ROOTOWNER, GW_OWNER, GetAncestor, GetForegroundWindow,
+    GetWindow, GetWindowThreadProcessId, IsWindowVisible,
+};
+use windows::core::{BOOL, PCWSTR, w};
+
+pub const PATIENCE: Duration = Duration::from_secs(15);
+/// The window that shows a packaged app's content inside its frame.
+const CORE_WINDOW: PCWSTR = w!("Windows.UI.Core.CoreWindow");
+const CALCULATORS: [&str; 2] = ["CalculatorApp.exe", "Calculator.exe"];
+
+/// A window of ours, whose process is stopped when the test ends, however
+/// it ends.
+pub struct Started {
+    pub window: HWND,
+    stop: Stop,
+}
+
+enum Stop {
+    /// The process this test program started owns the window.
+    Child(Child),
+    /// Calculator, which Windows started for us, by its process id.
+    Calculator(u32),
+    /// Edge, with the folder that holds its profile and its page.
+    Edge(Child, PathBuf),
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        match &mut self.stop {
+            Stop::Child(process) => stop(process),
+            Stop::Calculator(process) => {
+                let id = process.to_string();
+                _ = quiet("taskkill.exe").args(["/PID", &id, "/F"]).status();
+                // Gone before the next one starts, which must find none running.
+                let gone = || CALCULATORS.iter().all(|image| running(image).is_empty());
+                _ = wait_for(Duration::from_secs(5), || gone().then_some(()));
+            }
+            Stop::Edge(browser, folder) => {
+                stop(browser);
+                // The browser's other processes, known by the folder in
+                // their command line, which no other Edge was given.
+                let ours = format!(
+                    "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | \
+                     Where-Object {{ $_.CommandLine -and $_.CommandLine.Contains('{}') }} | \
+                     ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}",
+                    folder.display()
+                );
+                _ = powershell(&ours).stderr(Stdio::null()).status();
+                // A process that has just been stopped holds its files a moment longer.
+                let removed = || fs::remove_dir_all(&*folder).ok();
+                _ = wait_for(Duration::from_secs(5), removed);
+            }
+        }
+    }
+}
+
+fn stop(process: &mut Child) {
+    _ = process.kill();
+    _ = process.wait();
+}
+
+/// A command that opens no console window and prints nothing.
+fn quiet(program: &str) -> Command {
+    let mut command = Command::new(program);
+    command.creation_flags(CREATE_NO_WINDOW.0);
+    command.stdin(Stdio::null()).stdout(Stdio::null());
+    command
+}
+
+fn powershell(script: &str) -> Command {
+    let mut command = quiet("powershell.exe");
+    command.args(["-NoProfile", "-STA", "-Command", script]);
+    command
+}
+
+/// Asks again until `ask` answers or `patience` runs out.
+pub fn wait_for<T>(patience: Duration, mut ask: impl FnMut() -> Option<T>) -> Option<T> {
+    let deadline = Instant::now() + patience;
+    loop {
+        let answer = ask();
+        if answer.is_some() || Instant::now() > deadline {
+            return answer;
+        }
+        sleep(Duration::from_millis(100));
+    }
+}
+
+pub fn foreground() -> HWND {
+    // SAFETY: the call takes no argument.
+    unsafe { GetForegroundWindow() }
+}
+
+/// True when `window`, or a window it owns such as a dialog, is in front.
+pub fn in_front(window: HWND) -> bool {
+    let front = foreground();
+    // SAFETY: a handle that names no window makes the call return null.
+    front == window || unsafe { GetAncestor(front, GA_ROOTOWNER) } == window
+}
+
+fn top_level() -> Vec<HWND> {
+    unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
+        // SAFETY: `found` is the pointer `top_level` gave `EnumWindows`,
+        // which calls back only on that thread and before it returns, so
+        // the vector is alive and nothing else touches it.
+        let found = unsafe { &mut *(found.0 as *mut Vec<HWND>) };
+        found.push(hwnd);
+        true.into()
+    }
+
+    let mut found: Vec<HWND> = Vec::new();
+    // SAFETY: `collect` turns the parameter back into the vector it points
+    // to, and the vector outlives the call.
+    _ = unsafe { EnumWindows(Some(collect), LPARAM(&raw mut found as isize)) };
+    found
+}
+
+/// The id of the process that made the window, or zero for a handle that
+/// names no window.
+fn process(hwnd: HWND) -> u32 {
+    let mut process = 0_u32;
+    // SAFETY: the pointer is to `process`, which the call fills.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut process)) };
+    process
+}
+
+/// The visible window of the process `id` that no other window owns: its
+/// own, or the frame Windows puts around a packaged app.
+fn window_of(id: u32) -> Option<HWND> {
+    let shows = |&hwnd: &HWND| {
+        // SAFETY: a handle that names no window makes each call fail.
+        let (visible, owned) = unsafe { (IsWindowVisible(hwnd), GetWindow(hwnd, GW_OWNER)) };
+        // SAFETY: as above, and the class name is a literal that ends in a zero.
+        let content = unsafe { FindWindowExW(Some(hwnd), None, CORE_WINDOW, PCWSTR::null()) };
+        let holds = process(hwnd) == id || content.is_ok_and(|content| process(content) == id);
+        visible.as_bool() && owned.is_err() && holds
+    };
+    wait_for(PATIENCE, || top_level().into_iter().find(shows))
+}
+
+fn started(mut process: Child, what: &str) -> Started {
+    let Some(window) = window_of(process.id()) else {
+        stop(&mut process);
+        panic!("{what} opens a window");
+    };
+    Started {
+        window,
+        stop: Stop::Child(process),
+    }
+}
+
+pub fn character_map() -> Started {
+    let process = Command::new("charmap.exe").spawn();
+    started(
+        process.expect("Windows ships Character Map"),
+        "Character Map",
+    )
+}
+
+/// A window that the PowerShell `script` builds and shows until it is stopped.
+pub fn scripted(script: &str) -> Started {
+    let process = powershell(script).spawn();
+    started(process.expect("Windows ships PowerShell"), "the script")
+}
+
+/// The ids of the processes that run the program `image`.
+fn running(image: &str) -> Vec<u32> {
+    let filter = format!("IMAGENAME eq {image}");
+    let mut list = quiet("tasklist.exe");
+    list.args(["/FI", &filter, "/FO", "CSV", "/NH"]);
+    let listed = list.stdout(Stdio::piped()).output();
+    let listed =
+        String::from_utf8_lossy(&listed.expect("Windows ships tasklist").stdout).into_owned();
+    let id = |line: &str| line.split("\",\"").nth(1)?.parse().ok();
+    listed.lines().filter_map(id).collect()
+}
+
+/// Calculator, unless one is running already: that one is not ours.
+pub fn calculator() -> Result<Started, &'static str> {
+    let calculators = || CALCULATORS.iter().flat_map(|image| running(image)).next();
+    if calculators().is_some() {
+        return Err("a Calculator that this test did not start is running");
+    }
+    // This program only asks Windows to start the app, then ends.
+    let asked = Command::new("calc.exe").status();
+    asked.map_err(|_| "calc.exe did not run")?;
+    let id = wait_for(PATIENCE, calculators).ok_or("no Calculator process appeared")?;
+    let stop = Stop::Calculator(id);
+    match window_of(id) {
+        Some(window) => Ok(Started { window, stop }),
+        None => {
+            drop(Started {
+                window: HWND::default(),
+                stop,
+            });
+            Err("Calculator opened no window")
+        }
+    }
+}
+
+/// Edge on a profile of its own in a new temporary folder, showing `page`.
+pub fn edge(page: &str) -> Result<Started, &'static str> {
+    let program = ["ProgramFiles(x86)", "ProgramFiles"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(|folder| PathBuf::from(folder).join("Microsoft/Edge/Application/msedge.exe"))
+        .find(|program| program.exists())
+        .ok_or("Edge is not installed")?;
+    let folder = std::env::temp_dir().join(format!("offhand-foreground-{}", std::process::id()));
+    let file = folder.join("page.html");
+    let written = fs::create_dir_all(&folder).and_then(|()| fs::write(&file, page));
+    written.map_err(|_| "the temporary folder could not be written")?;
+    let mut profile = std::ffi::OsString::from("--user-data-dir=");
+    profile.push(folder.join("profile"));
+    // Without the last three, Edge signs a new profile in to the Microsoft
+    // account of the person logged on to Windows, also in a guest window,
+    // then syncs that person's extensions into it and opens their pages.
+    // With them, a profile was seen to stay without an account (Edge 159).
+    let browser = Command::new(program)
+        .arg(profile)
+        .arg("--no-first-run")
+        .arg("--disable-features=msImplicitSignin")
+        .arg("--disable-sync")
+        .arg("--disable-extensions")
+        .arg(&file)
+        .spawn()
+        .map_err(|_| "Edge did not start")?;
+    let id = browser.id();
+    // From here on, dropping this stops Edge and removes the folder.
+    let mut started = Started {
+        window: HWND::default(),
+        stop: Stop::Edge(browser, folder),
+    };
+    started.window = window_of(id).ok_or("Edge opened no window")?;
+    Ok(started)
+}
+
+/// Gets `target` out of the front in the one way allowed: opening one more
+/// Character Map and leaving it to Windows whether that comes to the
+/// front. True when `target` is not in front.
+pub fn behind(target: HWND, cover: &mut Option<Started>) -> bool {
+    if !in_front(target) {
+        return true;
+    }
+    let newer = character_map();
+    let left = wait_for(Duration::from_secs(3), || (!in_front(target)).then_some(()));
+    // The older one is not in front now, so closing it moves nothing.
+    *cover = Some(newer);
+    left.is_some()
+}

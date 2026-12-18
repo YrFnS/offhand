@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- A page for the foreground measurement. Each control's id is its AutomationId. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>offhand measurement (web page)</title>
+</head>
+<body>
+  <p><button id="btn">clicks 0</button></p>
+  <p><label><input type="checkbox" id="chk"> Check</label></p>
+  <p>
+    <label><input type="radio" name="pick" id="r1" checked> One</label>
+    <label><input type="radio" name="pick" id="r2"> Two</label>
+  </p>
+  <p><input type="text" id="txt" aria-label="Text"></p>
+  <p><select id="lst" size="5" aria-label="List"></select></p>
+  <script>
+    let clicks = 0;
+    const button = document.getElementById("btn");
+    button.addEventListener("click", () => { button.textContent = "clicks " + ++clicks; });
+    const list = document.getElementById("lst");
+    for (let item = 1; item <= 100; item++) {
+      list.add(new Option("item " + item));
+    }
+  </script>
+</body>
+</html>
