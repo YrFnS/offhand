@@ -9,6 +9,7 @@ use super::fresh::Spot;
 use crate::actions::StateVerb;
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
+use crate::perception::Element;
 use crate::platform::{ElementAction, Platform};
 
 /// The most toggles one `check` or `uncheck` sends. A box with a third,
@@ -16,33 +17,37 @@ use crate::platform::{ElementAction, Platform};
 /// is two toggles away at most.
 const TOGGLES: u32 = 2;
 
-/// What `verb` comes to on the element as it was read just now.
-///
-/// `unsupported` when the element does not offer the action, in every
-/// mode. `check`, `uncheck`, `expand` and `collapse` say how the element is
-/// to be left, so they act only on one that reads otherwise. An element
-/// that offers the action and reads as neither state is in between, as a
-/// box in a third, mixed state and a branch that is partly expanded: all
-/// four act on that one too, since each names where it ends.
-pub(super) fn step<'a>(spot: Spot, verb: StateVerb) -> Result<Step<'a>, Error> {
-    let (id, state, can) = (
-        spot.element.id,
-        spot.element.state,
-        spot.element.capabilities,
-    );
+/// `unsupported` when `element` does not offer the action `verb` goes
+/// through, in every mode. `admit` asks this before the safety gate, so
+/// nobody is asked to approve a line that cannot run.
+pub(super) fn offered(element: &Element, verb: StateVerb) -> Result<(), Error> {
+    let can = element.capabilities;
     let (capable, offers) = match verb {
         StateVerb::Toggle | StateVerb::Check | StateVerb::Uncheck => (can.toggle, "toggle"),
         StateVerb::Expand | StateVerb::Collapse => (can.expand, "expand or collapse"),
         StateVerb::Select => (can.select, "select"),
     };
-    if !capable {
-        let word = verb.word();
-        return Err(Error::new(
-            ErrorCode::Unsupported,
-            format!("#{id} offers no {offers} action, so `{word}` cannot run on it"),
-        ));
+    if capable {
+        return Ok(());
     }
-    let handle = spot.handle;
+    let (id, word) = (element.id, verb.word());
+    Err(Error::new(
+        ErrorCode::Unsupported,
+        format!("#{id} offers no {offers} action, so `{word}` cannot run on it"),
+    ))
+}
+
+/// What `verb` comes to on the element as it was read just now, which
+/// offers the action (see `offered`).
+///
+/// `check`, `uncheck`, `expand` and `collapse` say how the element is to be
+/// left, so they act only on one that reads otherwise. An element that
+/// reads as neither state is in between, as a box in a third, mixed state
+/// and a branch that is partly expanded: all four act on that one too,
+/// since each names where it ends.
+pub(super) fn step<'a>(spot: Spot, verb: StateVerb) -> Result<Step<'a>, Error> {
+    offered(&spot.element, verb)?;
+    let (state, handle) = (spot.element.state, spot.handle);
     let act = |action| Step::Act { handle, action };
     Ok(match verb {
         StateVerb::Toggle => act(ElementAction::Toggle),

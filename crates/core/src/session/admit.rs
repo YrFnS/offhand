@@ -228,11 +228,17 @@ pub(super) fn admit<'a>(
     // judge those answers.
     let mut seen = see(platform, frame, snapshot, command)?;
 
-    // 2. The safety gate, then the person at the machine when it asks for
+    // 2. A change of state the element does not offer is `unsupported`
+    // here, before the gate: nobody is asked about a line that cannot run.
+    let (element, end) = seen.judged(command);
+    if let (Command::State { verb, .. }, Some(element)) = (command, element) {
+        state::offered(element, *verb)?;
+    }
+
+    // 3. The safety gate, then the person at the machine when it asks for
     // them. A yes covers this line, this once, and what they were shown:
     // the screen is read again, and an element that is no longer that one
     // stops the line.
-    let (element, end) = seen.judged(command);
     let approved = match safety::check(command, element, end, rules) {
         Decision::Allow => false,
         Decision::Confirm(reason) => {
@@ -258,7 +264,7 @@ pub(super) fn admit<'a>(
         points,
     } = seen;
 
-    // 3. None of them is disabled.
+    // 4. None of them is disabled.
     if focused.is_some_and(|element| !element.state.enabled) {
         return Err(Error::new(
             ErrorCode::Refused,
