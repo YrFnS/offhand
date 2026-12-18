@@ -177,7 +177,13 @@ fn a_window() -> Vec<Thing> {
         Thing {
             offers: EDITS,
             text: "hunter2",
+            children: &["/secret/deeper"],
             ..thing("/secret/inside", 61, "", ENTRY)
+        },
+        Thing {
+            offers: EDITS,
+            text: "hunter2",
+            ..thing("/secret/deeper", 61, "", ENTRY)
         },
         Thing {
             offers: &["Component", "Value"],
@@ -198,12 +204,12 @@ fn a_window_is_read_as_what_its_app_says_of_it() {
     let all = flat(&tree);
     // A handle each, in the order read: a level at a time.
     let handles: Vec<u64> = all.iter().map(|one| one.handle.0).collect();
-    assert_eq!(handles, [1, 2, 3, 4, 5, 6, 9, 7, 8]);
+    assert_eq!(handles, [1, 2, 3, 4, 5, 6, 9, 10, 7, 8]);
 
     let [frame, boxed, mixed, greyed, entry, rest @ ..] = &all[..] else {
         panic!("{} elements", all.len());
     };
-    let [secret, inside, slider, later] = rest else {
+    let [secret, inside, deeper, slider, later] = rest else {
         panic!("{} elements", all.len());
     };
     assert_eq!((frame.role, frame.name.as_str()), (Role::Window, ""));
@@ -240,8 +246,8 @@ fn a_window_is_read_as_what_its_app_says_of_it() {
     assert_eq!((later.bounds, later.state.checked), (None, Some(false)));
 
     // A password field's value is not asked for, and neither is that of
-    // what is inside it.
-    for hidden in [secret, inside] {
+    // what is inside it, however deep.
+    for hidden in [secret, inside, deeper] {
         assert_eq!(hidden.role, Role::TextField);
         assert!(hidden.state.password && hidden.value.is_none());
     }
@@ -349,7 +355,7 @@ fn an_app_that_goes_away_ends_the_read_and_an_element_that_does_is_left_out() {
     let fake = app("closed", things);
     let all = tree(&fake, 100).expect("the tree is read");
     let all = flat(&all);
-    assert_eq!(all.len(), 8);
+    assert_eq!(all.len(), 9);
     let entry = |one: &&RawElement| one.value.as_deref() == Some("entry");
     assert!(!all.iter().any(entry));
 }
