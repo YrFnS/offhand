@@ -1,6 +1,7 @@
 //! The one session an MCP server holds for its whole life: one mode, the
 //! window the first `observe` that worked bound it to, and whether it is
-//! stopped.
+//! stopped: by the caller, or for good by the person at the machine, whose
+//! stop key core's session watches from the `observe` that binds it.
 
 use offhand_core::actions::parse_batch;
 use offhand_core::config::{Actions, Config, Limits, Safety};
@@ -29,6 +30,9 @@ const ADVICE: Advice = Advice {
 enum Stopped {
     /// The caller asked, with the tool `stop`.
     Caller,
+    /// The person at the machine pressed the stop key. Core's session
+    /// holds that stop too, and nothing lifts it there either.
+    Person,
 }
 
 /// The window a session is bound to and the core session that acts on it.
@@ -155,6 +159,9 @@ impl Holder {
             }
             Err(error) => Err(error),
         };
+        if bound.session.stopped() {
+            self.stopped = Some(Stopped::Person);
+        }
         if first && read.is_err() {
             self.bound = None;
         }
@@ -184,7 +191,11 @@ impl Holder {
                 "no snapshot is current; observe first",
             ));
         };
-        bound.session.run(platform, snapshot, &batch)
+        let result = bound.session.run(platform, snapshot, &batch);
+        if bound.session.stopped() {
+            self.stopped = Some(Stopped::Person);
+        }
+        result
     }
 
     /// Four lines: the mode, the bound window, the current snapshot number,
@@ -202,6 +213,9 @@ impl Holder {
         let state = match self.stopped {
             None => "running",
             Some(Stopped::Caller) => "stopped by the caller; resume lifts it",
+            Some(Stopped::Person) => {
+                "stopped by the person at the machine; only restarting the server continues"
+            }
         };
         format!(
             "mode {}\nwindow {window}\nsnapshot {snapshot}\n{state}",
@@ -209,15 +223,20 @@ impl Holder {
         )
     }
 
-    /// Makes `observe` and `act` fail with `refused` until `resume`.
+    /// Makes `observe` and `act` fail with `refused` until `resume`. The
+    /// person's stop stays the person's: the caller's own could be lifted.
     pub const fn stop(&mut self) {
-        self.stopped = Some(Stopped::Caller);
+        match self.stopped {
+            Some(Stopped::Caller) | None => self.stopped = Some(Stopped::Caller),
+            Some(Stopped::Person) => {}
+        }
     }
 
     /// Lifts the caller's own stop, and no other kind.
     pub const fn resume(&mut self) {
         match self.stopped {
             Some(Stopped::Caller) | None => self.stopped = None,
+            Some(Stopped::Person) => {}
         }
     }
 
@@ -227,6 +246,11 @@ impl Holder {
             Some(Stopped::Caller) => Err(Error::new(
                 ErrorCode::Refused,
                 "the session is stopped; the tool resume lifts the stop",
+            )),
+            Some(Stopped::Person) => Err(Error::new(
+                ErrorCode::Refused,
+                "the person at the machine stopped the session with the stop key; no tool lifts \
+                 that stop, and only restarting the server continues",
             )),
         }
     }
