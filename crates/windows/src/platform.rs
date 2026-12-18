@@ -193,10 +193,11 @@ impl Platform for WindowsPlatform {
             return Err(unknown(element));
         };
         not_ours(window)?;
+        let setting_off = self.reader.auto_set_focus_off();
         self.reader
             .refresh(live)
             .map_err(crate::act::Failed::from)
-            .and_then(|fresh| crate::act::perform(&fresh, window, action))
+            .and_then(|fresh| crate::act::perform(&fresh, window, action, setting_off))
             .map_err(|failed| match failed {
                 crate::act::Failed::Element(code, why) => Error::new(code, why),
                 crate::act::Failed::Os(error) => self.io_error(&error, "act on the element"),

@@ -1,5 +1,6 @@
 use offhand_core::actions::Direction;
 use offhand_core::error::ErrorCode;
+use offhand_core::platform::ElementAction;
 use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL};
 use windows::Win32::UI::Accessibility::{
     ScrollAmount_NoAmount, ScrollAmount_SmallDecrement, ScrollAmount_SmallIncrement,
@@ -8,13 +9,52 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::{Error, HRESULT};
 
-use crate::act::{Failed, Press, press, scroll_calls};
+use crate::act::{Failed, Press, may_act, press, scroll_calls};
 use crate::mapping::Properties;
 
 fn code_of(os: u32) -> Option<ErrorCode> {
     match Failed::from(Error::from_hresult(HRESULT(os as i32))) {
         Failed::Element(code, _) => Some(code),
         Failed::Os(_) => None,
+    }
+}
+
+#[test]
+fn only_taking_focus_needs_the_window_in_front_once_auto_set_focus_is_off() {
+    let actions = [
+        ElementAction::Press,
+        ElementAction::Focus,
+        ElementAction::SetValue("x".to_owned()),
+        ElementAction::Scroll {
+            direction: Direction::Down,
+            amount: 1,
+        },
+    ];
+    for action in &actions {
+        // Every action by name: a new one stops the build here, and then
+        // belongs in `actions` too.
+        let leaves_the_front_alone = match action {
+            ElementAction::Press | ElementAction::SetValue(_) | ElementAction::Scroll { .. } => {
+                true
+            }
+            ElementAction::Focus => false,
+        };
+        for in_front in [false, true] {
+            for setting_off in [false, true] {
+                let may = in_front || (setting_off && leaves_the_front_alone);
+                let why = match may_act(action, in_front, setting_off) {
+                    Ok(()) => None,
+                    Err(Failed::Element(ErrorCode::Unsupported, why)) => Some(why),
+                    Err(other) => panic!("{action:?} is refused as unsupported, not {other:?}"),
+                };
+                let case = format!("{action:?}, in front {in_front}, setting off {setting_off}");
+                assert_eq!(why.is_none(), may, "{case}");
+                let Some(why) = why else { continue };
+                assert!(why.contains("not in front"), "{case}: {why}");
+                let blames_focus = why.contains("taking focus would bring it to the front");
+                assert_eq!(blames_focus, !leaves_the_front_alone, "{case}: {why}");
+            }
+        }
     }
 }
 
