@@ -9,9 +9,13 @@ use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, ERROR_NOT_ENOUGH_QUOTA, HWND, POINT, RECT,
     WIN32_ERROR,
 };
-use windows::Win32::UI::WindowsAndMessaging::{WM_CHAR, WM_KEYDOWN, WM_KEYUP};
+use windows::Win32::UI::WindowsAndMessaging::{
+    WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
+};
 
-use crate::post::{Message, of_window, only_there, place, pressed, receiver, send, typed};
+use crate::post::{
+    Message, clicked, of_window, only_there, place, pressed, receiver, send, shows, typed,
+};
 
 const ENTER: usize = 0x0D;
 
@@ -149,5 +153,35 @@ fn an_element_of_another_window_or_of_no_snapshot_is_a_stale_ref() {
     for live in [Some((other, "element")), None] {
         let stale = of_window(live, session).expect_err("it is not the session's");
         assert_eq!(stale.code, ErrorCode::StaleRef, "{live:?}");
+    }
+}
+
+#[test]
+fn a_carriage_return_and_a_line_feed_are_each_enter_once() {
+    let enter = pressed(Key::Named(NamedKey::Enter)).expect("Enter has a code");
+    assert_eq!(typed("\r"), Ok(enter.to_vec()));
+    assert_eq!(typed("\n"), Ok(enter.to_vec()));
+}
+
+#[test]
+fn a_click_is_the_left_button_down_and_held_then_up_at_one_place() {
+    let place = (20 << 16) | 10;
+    // Down says in its parameter that the left button is held: 1.
+    let wanted = [(WM_LBUTTONDOWN, 1, place), (WM_LBUTTONUP, 0, place)];
+    assert_eq!(clicked(place), wanted);
+}
+
+#[test]
+fn a_click_is_refused_where_another_window_shows_or_none() {
+    let (session, other) = (window(7), window(9));
+    assert_eq!(shows(session, session, (3, 4)), Ok(()));
+    for top in [other, window(0)] {
+        let refused = shows(top, session, (3, 4)).expect_err("it is not the session's");
+        assert_eq!(refused.code, ErrorCode::Refused, "{top:?}");
+        assert!(refused.message.contains("the point (3, 4)"), "{refused}");
+        assert!(
+            refused.message.ends_with("No click was posted"),
+            "{refused}"
+        );
     }
 }

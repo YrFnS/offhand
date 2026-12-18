@@ -29,6 +29,17 @@ fn stopped_before(line: &str, at: usize) -> Vec<Posted> {
 }
 
 #[test]
+fn the_stop_key_is_looked_at_before_every_part_of_a_long_text() {
+    // Five parts: four of 100 characters and one of 50.
+    let long: String = ('a'..='z').cycle().take(450).collect();
+    let line = format!("type \"{long}\"");
+    for at in 2..=5 {
+        let parts = stopped_before(&line, at);
+        assert_eq!(parts.len(), at - 1, "stopped before part {at}");
+    }
+}
+
+#[test]
 fn the_stop_key_is_looked_at_before_every_repeat_of_a_key() {
     let tab = key(4, NamedKey::Tab);
     for at in 2..=6 {
