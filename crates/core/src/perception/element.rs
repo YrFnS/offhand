@@ -42,6 +42,18 @@ pub struct Bounds {
     pub height: u32,
 }
 
+impl Bounds {
+    /// True when the rectangle holds the screen point (`x`, `y`). Its left
+    /// and top edges are inside it; its right and bottom edges, at
+    /// `x + width` and `y + height`, are not.
+    pub fn holds(&self, x: i32, y: i32) -> bool {
+        let within = |start: i32, size: u32, at: i32| {
+            (0..i64::from(size)).contains(&(i64::from(at) - i64::from(start)))
+        };
+        within(self.x, self.width, x) && within(self.y, self.height, y)
+    }
+}
+
 /// The accessibility actions an element supports, one flag per
 /// `platform::ElementAction`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -187,4 +187,19 @@ pub trait Platform {
         let _ = watch;
         Ok(None)
     }
+
+    /// Whether `window` is the top-level window that shows at the screen
+    /// point (`x`, `y`) right now: the one a click there goes to. False
+    /// when another top-level window is on top of it there, of another
+    /// app or of its own, and when no window is there. It only looks.
+    ///
+    /// The body here is that of a platform that cannot say which window
+    /// shows at a point.
+    fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+        let _ = (window, x, y);
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "this platform cannot say which window shows at a point",
+        ))
+    }
 }
