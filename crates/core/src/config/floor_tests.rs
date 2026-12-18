@@ -39,6 +39,36 @@ fn a_list_of_risk_keys_that_names_none_is_refused() {
 }
 
 #[test]
+fn a_settle_time_that_outlasts_a_second_is_refused() {
+    for millis in [1001, u32::MAX] {
+        assert_eq!(
+            refused(&format!("[safety]\nstop_settle_millis = {millis}")),
+            format!(
+                "safety.stop_settle_millis is {millis}, and no setting switches off the rule \
+                 that the stop key stops everything; give 1000 or less, as in \
+                 stop_settle_millis = 100"
+            )
+        );
+    }
+    assert!(Config::from_toml("[safety]\nstop_settle_millis = 1000").is_ok());
+}
+
+#[test]
+fn a_pace_that_outlasts_a_second_is_refused() {
+    for millis in [1001, u32::MAX] {
+        assert_eq!(
+            refused(&format!("[safety]\nstop_pace_millis = {millis}")),
+            format!(
+                "safety.stop_pace_millis is {millis}, and no setting switches off the rule \
+                 that the stop key stops everything; give 1000 or less, as in \
+                 stop_pace_millis = 30"
+            )
+        );
+    }
+    assert!(Config::from_toml("[safety]\nstop_pace_millis = 1000").is_ok());
+}
+
+#[test]
 fn the_defaults_load() {
     assert_eq!(Config::from_toml(""), Ok(Config::default()));
 }

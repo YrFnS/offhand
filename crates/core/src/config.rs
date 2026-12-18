@@ -192,13 +192,14 @@ pub struct Safety {
     pub stop_millis: u32,
     /// How long after offhand itself posts `stop_key`, in drive mode, a
     /// press of that key still counts as offhand's own and not the
-    /// person's, in milliseconds. At least 1.
+    /// person's, in milliseconds. At least 1, at most 1000.
     pub stop_settle_millis: u32,
     /// How long drive mode sleeps after each event of `stop_key` that
     /// offhand itself posts, in milliseconds, so that the key stays down,
     /// and then up, long enough for the platform's watch to report each of
     /// those presses as one. It must be longer than the time between two
-    /// looks of that watch, which is 10 ms on Windows. At least 1.
+    /// looks of that watch, which is 10 ms on Windows. At least 1, at most
+    /// 1000.
     pub stop_pace_millis: u32,
 }
 
@@ -376,7 +377,7 @@ impl Config {
             ));
         }
         config.drive.check()?;
-        floor::check(&config.risk_rules()?)?;
+        floor::check(&config.safety, &config.risk_rules()?)?;
         config.safety.watched_key()?;
         Ok(config)
     }

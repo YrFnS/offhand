@@ -3,15 +3,25 @@
 //! offhand serves can edit the config file. Each check here refuses a value
 //! that would leave a rule with nothing in it.
 
+use super::Safety;
 use crate::error::{Error, ErrorCode};
 use crate::safety::RiskRules;
 
-const ASKS: &str = "sending, deleting and paying wait for a yes from the person at the machine";
+/// The most `safety.stop_settle_millis` and `safety.stop_pace_millis` may
+/// be. For the pace, a key offhand pressed stays down and nothing looks at
+/// the stop key; for the settle time, a press of the person's can pass for
+/// one of offhand's own. A second is a hundred looks of a watch that looks
+/// every 10 ms, as the one on Windows does: an own press it has not
+/// reported by then, it never will.
+const STOP_OWN_MILLIS_MOST: u32 = 1000;
 
-/// Fails when a value of `[safety]` turns a rule off. `rules` are the risk
+const ASKS: &str = "sending, deleting and paying wait for a yes from the person at the machine";
+const STOPS: &str = "the stop key stops everything";
+
+/// Fails when a value of `safety` turns a rule off. `rules` are the risk
 /// rules built from it. An error names the setting, the rule, and a value
 /// that is allowed.
-pub(super) fn check(rules: &RiskRules) -> Result<(), Error> {
+pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
     let refuse = |key: &str, is: &str, rule: &str, valid: &str| {
         Err(Error::new(
             ErrorCode::InvalidConfig,
@@ -35,6 +45,28 @@ pub(super) fn check(rules: &RiskRules) -> Result<(), Error> {
             "name at least one shortcut, as in risk_keys = [\"alt+f4\", \"ctrl+enter\"], or \
              leave the key out for the defaults",
         );
+    }
+    let defaults = Safety::default();
+    for (key, millis, default) in [
+        (
+            "stop_settle_millis",
+            safety.stop_settle_millis,
+            defaults.stop_settle_millis,
+        ),
+        (
+            "stop_pace_millis",
+            safety.stop_pace_millis,
+            defaults.stop_pace_millis,
+        ),
+    ] {
+        if millis > STOP_OWN_MILLIS_MOST {
+            return refuse(
+                key,
+                &format!("is {millis}"),
+                STOPS,
+                &format!("give {STOP_OWN_MILLIS_MOST} or less, as in {key} = {default}"),
+            );
+        }
     }
     Ok(())
 }
