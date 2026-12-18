@@ -4,22 +4,28 @@
 use std::time::Duration;
 
 use offhand_core::actions::Key;
+use offhand_core::config::Config;
 use offhand_core::error::Error;
 use offhand_core::platform::Platform;
 
 use crate::doctor::OsFacts;
 
-/// The platform for the OS this binary was built for. `request` is the
-/// longest one request to an app may take.
-pub fn platform(request: Duration) -> Result<Box<dyn Platform>, Error> {
+/// The platform for the OS this binary was built for, set up from the
+/// settings a platform has: the longest one request to an app may take,
+/// and the wait after each typed character.
+pub fn platform(config: &Config) -> Result<Box<dyn Platform>, Error> {
     #[cfg(windows)]
     {
-        Ok(Box::new(offhand_windows::WindowsPlatform::new(request)?))
+        let millis = |millis: u32| Duration::from_millis(u64::from(millis));
+        let mut platform =
+            offhand_windows::WindowsPlatform::new(millis(config.limits.request_millis))?;
+        platform.set_typing_pause(millis(config.drive.type_pause_millis));
+        Ok(Box::new(platform))
     }
     #[cfg(not(windows))]
     {
         // No platform crate takes it on this OS yet.
-        let _ = request;
+        let _ = config;
         Err(Error::new(
             offhand_core::error::ErrorCode::Unsupported,
             "offhand cannot read the screen on this OS yet",
