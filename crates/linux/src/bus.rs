@@ -5,11 +5,14 @@
 //! to open a socket of its own.
 //!
 //! Calls go out several at once and their answers are read as they come,
-//! so a tree costs a few trips and not one for each fact. No wait for a
-//! byte of an answer is longer than the limit the connection was opened
-//! with, `limits.request_millis`: a bus, or an app behind it, that stops
-//! answering ends the call with `io`. A connection that failed is not used
-//! again.
+//! so a tree costs a few trips and not one for each fact. The answers to
+//! what went out at once all come within the limit the connection was
+//! opened with, `limits.request_millis`, counted from the moment the calls
+//! were sent and whatever else arrives meanwhile: a bus, or an app behind
+//! it, that stops answering, answers a byte at a time or sends what nobody
+//! asked for without end, ends the call with `io` at that moment. So does
+//! a message longer than `MESSAGE_MOST`, before it is read. A connection
+//! that failed is not used again.
 //!
 //! A bus hands a connection whatever any other connection sends it, so a
 //! message is the answer to a call only when it names that call and comes
@@ -41,7 +44,19 @@ pub(crate) const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const AT_ONCE: usize = 100;
 
 /// The longest line of the handshake that is read.
-const LINE: u64 = 16 * 1024;
+const LINE: usize = 16 * 1024;
+
+/// The longest message that is read, in bytes. D-Bus allows one of 128
+/// MiB, and the header says the length before the rest comes, so a bus or
+/// an app could have offhand set that much aside with 16 bytes. The
+/// longest answer a tree needs lists the children of one element, at most
+/// 60 bytes a child as GTK 3 names them (the app's name, such as `:1.42`,
+/// and a path such as `/org/a11y/atspi/accessible/12345`, each with its
+/// length, padded): 0.7 MiB for the 12,036 elements of the largest window
+/// read so far if one element held them all, and 3 MiB for the 50,000 a
+/// read stops at. This is five times that; a field that holds more text
+/// than this ends the read of its window.
+const MESSAGE_MOST: usize = 16 * 1024 * 1024;
 
 /// How much of a message says how long the message is.
 const HEAD: usize = 16;
@@ -82,8 +97,9 @@ pub(crate) struct Bus {
 }
 
 impl Bus {
-    /// Connects to the bus at `door` as the user offhand runs as. No wait
-    /// for the bus, now or in a later call, is longer than `limit`.
+    /// Connects to the bus at `door` as the user offhand runs as. What the
+    /// bus says to each thing it is sent, now and in every later call,
+    /// comes within `limit` or not at all.
     pub(crate) fn open(door: &Door, limit: Duration) -> Result<Self, Error> {
         let mut wire = Wire::open(door, limit).map_err(lost)?;
         // The byte that comes before the first line, then `AUTH EXTERNAL`
@@ -234,8 +250,14 @@ impl Bus {
     fn next(&mut self) -> Result<Message, Error> {
         let mut bytes = vec![0; HEAD];
         self.wire.fill(&mut bytes).map_err(lost)?;
-        // `zbus` refuses a length over what D-Bus allows, 128 MiB.
+        // `zbus` refuses a length over what D-Bus allows.
         let (_, length) = PrimaryHeader::parse_with_len(&bytes).map_err(lost)?;
+        if length > MESSAGE_MOST {
+            return Err(lost(format!(
+                "it sent a message of {length} bytes, and offhand reads none longer than \
+                 {MESSAGE_MOST}"
+            )));
+        }
         bytes.resize(length.max(HEAD), 0);
         self.wire.fill(&mut bytes[HEAD..]).map_err(lost)?;
         Message::from_parts(bytes, &mut Vec::new()).map_err(lost)

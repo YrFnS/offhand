@@ -1,9 +1,12 @@
 //! Calls and their answers, against the fake bus of `bus_tests`: which
 //! message is the answer to a call, and which is dropped.
 
+use std::io::Write;
 use std::num::NonZeroU32;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::sleep;
+use std::time::Duration;
 
 use offhand_core::error::ErrorCode;
 use zbus::message::Message;
@@ -93,6 +96,64 @@ fn a_bus_that_stops_answering_ends_the_call_at_the_limit() {
     let silent = "no answer within 200 ms (limits.request_millis)";
     assert!(failed.message.contains(silent), "{}", failed.message);
     assert!(took >= LIMIT && took < LIMIT * 10, "{took:?}");
+}
+
+/// A bus that never answers `call` and sends, by what was asked, an answer
+/// a byte at a time, signals without end, or the head of a message that
+/// says it is 100 MiB long.
+fn unending(call: &Message, to: &mut dyn Write) -> Option<Message> {
+    match member(call).as_str() {
+        "Drip" => {
+            let answer = back(call, &"slow".repeat(10_000))?;
+            for byte in answer.data().bytes() {
+                to.write_all(&[*byte]).ok()?;
+                sleep(Duration::from_millis(5));
+            }
+            None
+        }
+        "Flood" => {
+            let signal = Message::signal("/a", "org.example.I", "Changed").sender(OWNER);
+            let signal = signal.build(&"again and again").ok()?;
+            loop {
+                to.write_all(signal.data().bytes()).ok()?;
+            }
+        }
+        "Huge" => {
+            // A method return, low byte first, of the protocol's version 1,
+            // then the length of its body, its number and no header field.
+            let mut head = vec![b'l', 2, 0, 1];
+            for number in [100_u32 << 20, 1, 0] {
+                head.extend(number.to_le_bytes());
+            }
+            to.write_all(&head).ok()?;
+            None
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn a_bus_that_drips_floods_or_sends_too_much_ends_the_call_at_the_limit() {
+    for kind in ["Drip", "Flood", "Huge"] {
+        let fake = Fake::raw("unending", unending);
+        let door = fake.door();
+        let (failed, took) = ended(move || {
+            let mut bus = Bus::open(&door, LIMIT).expect("the bus takes the connection");
+            let call = call(&mut bus, OWNER, kind, "text");
+            bus.answers(&[call]).expect_err("no answer comes")
+        });
+        assert_eq!(failed.code, ErrorCode::Io, "{kind}");
+        let said = &failed.message;
+        if kind == "Huge" {
+            // 100 MiB and the 16 bytes that say so, refused before the wait.
+            assert!(said.contains("a message of 104857616 bytes"), "{said}");
+            assert!(took < LIMIT, "{took:?}");
+        } else {
+            let silent = "no answer within 200 ms (limits.request_millis)";
+            assert!(said.contains(silent), "{kind}: {said}");
+            assert!(took >= LIMIT && took < LIMIT * 10, "{kind}: {took:?}");
+        }
+    }
 }
 
 /// What a bus hands a connection beside the answer to `call`: a signal,

@@ -5,12 +5,12 @@
 //! stops answering costs one such wait and not the command.
 
 use std::cell::{Cell, RefCell};
-use std::io::{BufRead, BufReader, Error, ErrorKind, Read, Result, Write};
+use std::io::{BufReader, Error, ErrorKind, Read, Result, Write};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{SocketAddr, UnixStream};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use x11rb::rust_connection::{PollMode, Stream};
 use x11rb::utils::RawFdContainer;
@@ -140,11 +140,16 @@ pub(crate) enum Door {
 }
 
 /// A connection to the Unix socket of a D-Bus bus, written to and read
-/// from in turn. Each wait on it ends after the limit it was opened with.
+/// from in turn. All that is read after one `send` comes within the limit
+/// the connection was opened with, counted from that `send`: a bus that
+/// sends a byte now and then, or more and more that nobody asked for, is
+/// given up on at the same moment as one that sends nothing.
 pub(crate) struct Wire {
     /// Reads ahead, so that a run of short answers costs one read.
     stream: BufReader<UnixStream>,
     limit: Duration,
+    /// When the wait for what the bus says to the last `send` is over.
+    until: Instant,
 }
 
 impl Wire {
@@ -156,38 +161,64 @@ impl Wire {
             Door::Abstract(name) => SocketAddr::from_abstract_name(name)?,
         };
         let stream = UnixStream::connect_addr(&named)?;
-        stream.set_read_timeout(Some(limit))?;
         stream.set_write_timeout(Some(limit))?;
         Ok(Self {
             stream: BufReader::new(stream),
             limit,
+            until: Instant::now() + limit,
         })
     }
 
-    /// Writes all of `bytes`.
+    /// Writes all of `bytes`, and starts the wait for what the bus says
+    /// to them.
+    // shortcut: each single write waits up to the limit, so a bus that
+    // takes what is sent a few bytes at a time is waited on for longer;
+    // bound the whole write once more is sent at once than a socket holds
+    // unread (100 calls are some 20 kB).
     pub(crate) fn send(&mut self, bytes: &[u8]) -> Result<()> {
+        self.until = Instant::now() + self.limit;
         let written = self.stream.get_mut().write_all(bytes);
         written.map_err(|error| late(error, self.limit))
     }
 
-    /// Reads until `into` is full. A bus that closed first is an error.
+    /// Reads until `into` is full, or the wait is over. A bus that closed
+    /// first is an error.
     pub(crate) fn fill(&mut self, into: &mut [u8]) -> Result<()> {
-        let read = self.stream.read_exact(into);
-        read.map_err(|error| late(error, self.limit))
+        let mut filled = 0;
+        while filled < into.len() {
+            let left = self.until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(late(ErrorKind::TimedOut.into(), self.limit));
+            }
+            // What was read ahead is handed out without a wait.
+            if self.stream.buffer().is_empty() {
+                self.stream.get_ref().set_read_timeout(Some(left))?;
+            }
+            match self.stream.read(&mut into[filled..]) {
+                Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
+                Ok(count) => filled += count,
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) => return Err(late(error, self.limit)),
+            }
+        }
+        Ok(())
     }
 
     /// Reads one line of at most `most` bytes, without the line break that
     /// ends it.
-    pub(crate) fn line(&mut self, most: u64) -> Result<String> {
+    pub(crate) fn line(&mut self, most: usize) -> Result<String> {
         let mut line = Vec::new();
-        let read = (&mut self.stream).take(most).read_until(b'\n', &mut line);
-        read.map_err(|error| late(error, self.limit))?;
-        if line.pop() != Some(b'\n') {
-            return Err(Error::new(
-                ErrorKind::InvalidData,
-                "the bus sent no whole line",
-            ));
+        let mut byte = [0];
+        while line.len() < most {
+            self.fill(&mut byte)?;
+            if byte[0] == b'\n' {
+                return Ok(String::from_utf8_lossy(&line).trim_end().to_owned());
+            }
+            line.push(byte[0]);
         }
-        Ok(String::from_utf8_lossy(&line).trim_end().to_owned())
+        Err(Error::new(
+            ErrorKind::InvalidData,
+            "the bus sent no whole line",
+        ))
     }
 }
