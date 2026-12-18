@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use crate::actions::Key;
 use crate::config::Safety;
 use crate::error::{Error, ErrorCode};
-use crate::platform::Platform;
+use crate::platform::{InputEvent, InputKey, Platform};
 
 /// The longest a `wait` line sleeps between two looks at the stop key. A
 /// stop ends a wait within 100 ms, and a sleep can overrun.
@@ -28,6 +28,12 @@ pub(super) struct StopKey {
     key: Result<Key, Error>,
     count: usize,
     within: Duration,
+    /// How long after offhand's own event of the key a press of it still
+    /// counts as offhand's.
+    settle: Duration,
+    /// The moments in which offhand itself was posting the key, first and
+    /// last included. None until it posts it.
+    own: Option<(Instant, Instant)>,
     /// The latest presses that a later one could still complete, oldest
     /// first: fewer than `count`.
     recent: Vec<Instant>,
@@ -41,6 +47,8 @@ impl StopKey {
             // A loaded config holds no zero; a hand-made one might.
             count: usize::from(safety.stop_presses).max(1),
             within: Duration::from_millis(u64::from(safety.stop_millis)),
+            settle: Duration::from_millis(u64::from(safety.stop_settle_millis)),
+            own: None,
             recent: Vec::new(),
             stopped: false,
         }
@@ -72,7 +80,10 @@ impl StopKey {
             let pressed = platform
                 .presses(key)
                 .map_err(|error| cannot_watch(&error))?;
-            self.recent.extend(pressed);
+            // offhand's own presses, as `posting` noted them, are left out.
+            let own = self.own.map(|(first, last)| first..=last);
+            let persons = |press: &Instant| own.as_ref().is_none_or(|own| !own.contains(press));
+            self.recent.extend(pressed.into_iter().filter(persons));
             self.stopped = is_stop(&self.recent, self.count, self.within);
             let spare = self.recent.len().saturating_sub(self.count - 1);
             self.recent.drain(..spare);
@@ -87,6 +98,40 @@ impl StopKey {
             ));
         }
         Ok(())
+    }
+
+    /// Posts one event of a drive line through `post`. The watch cannot
+    /// tell a key offhand posts from one the person presses, so when the
+    /// event is the stop key itself going down or up, the moments around
+    /// it are noted as offhand's own: from just before the first such
+    /// event to the settle time after the latest. `check` leaves out the
+    /// presses stamped inside them. An event more than the settle time
+    /// after the one before it begins new moments.
+    ///
+    /// shortcut: a press the person makes inside those moments is not seen,
+    /// and they must press again; upgrade when a platform can tell its own
+    /// input from the person's.
+    pub fn posting(
+        &mut self,
+        event: &InputEvent,
+        post: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let own = self.key.as_ref().is_ok_and(|key| {
+            let key = InputKey::Key(*key);
+            *event == InputEvent::KeyDown(key) || *event == InputEvent::KeyUp(key)
+        });
+        if !own {
+            return post();
+        }
+        let now = Instant::now();
+        let first = match self.own {
+            Some((first, last)) if now <= last => first,
+            Some(_) | None => now,
+        };
+        // Noted also when the post fails: the key may have gone out.
+        let posted = post();
+        self.own = Some((first, Instant::now() + self.settle));
+        posted
     }
 
     /// A `wait` line: sleeps `time` through `sleep`, in slices with a look

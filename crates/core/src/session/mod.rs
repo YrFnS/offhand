@@ -49,4 +49,6 @@ mod limits_tests;
 #[cfg(test)]
 mod midway_tests;
 #[cfg(test)]
+mod own_press_tests;
+#[cfg(test)]
 mod stop_key_tests;

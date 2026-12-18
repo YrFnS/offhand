@@ -73,3 +73,4 @@ confirm_chars = 300
 stop_key = "esc"
 stop_presses = 2
 stop_millis = 600
+stop_settle_millis = 100

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::action::ElementAction;
 use super::answer::Answer;
-use super::input::InputEvent;
+use super::input::{InputEvent, InputKey};
 use super::interface::Platform;
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Window, WindowHandle};
@@ -38,6 +38,10 @@ pub struct FakePlatform {
     asked: Vec<(String, Duration)>,
     pressed: VecDeque<Vec<Instant>>,
     watched: Vec<Key>,
+    /// How long after a post of the watched key its press is stamped, when
+    /// the desktop counts offhand's own presses.
+    echo: Option<Duration>,
+    echoed: Vec<Instant>,
     /// How many calls go through before the one that fails, and its error.
     failure: Option<(usize, Error)>,
 }
@@ -90,6 +94,14 @@ impl FakePlatform {
     /// person pressed nothing.
     pub fn press(&mut self, moments: &[Instant]) {
         self.pressed.push_back(moments.to_vec());
+    }
+
+    /// Makes this desktop count the keys offhand posts, as a real one does:
+    /// its watch cannot tell them from the person's. From now on, each time
+    /// `input` posts the watched key going down, the next `presses` reports
+    /// a press stamped `lag` after that post, beside what is scripted.
+    pub fn echo(&mut self, lag: Duration) {
+        self.echo = Some(lag);
     }
 
     /// Every key a watch was started for, oldest first.
@@ -179,6 +191,11 @@ impl Platform for FakePlatform {
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
         self.injected_failure()?;
+        if let (Some(lag), Some(key)) = (self.echo, self.watched.last())
+            && *event == InputEvent::KeyDown(InputKey::Key(*key))
+        {
+            self.echoed.push(Instant::now() + lag);
+        }
         self.received.push(Received::Input(event.clone()));
         Ok(())
     }
@@ -197,6 +214,9 @@ impl Platform for FakePlatform {
             self.watched.push(key);
             return Ok(Vec::new());
         }
-        Ok(self.pressed.pop_front().unwrap_or_default())
+        let mut pressed = self.pressed.pop_front().unwrap_or_default();
+        pressed.append(&mut self.echoed);
+        pressed.sort();
+        Ok(pressed)
     }
 }

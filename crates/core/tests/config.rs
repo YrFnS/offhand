@@ -25,6 +25,7 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.safety.stop_key, "esc");
     assert_eq!(config.safety.stop_presses, 2);
     assert_eq!(config.safety.stop_millis, 600);
+    assert_eq!(config.safety.stop_settle_millis, 100);
     assert!(config.risk_rules().is_ok());
 }
 
@@ -43,7 +44,7 @@ fn the_defaults_are_the_golden_file() {
     };
     assert_eq!(named("actions"), Some(1));
     assert_eq!(named("limits"), Some(10));
-    assert_eq!(named("safety"), Some(8));
+    assert_eq!(named("safety"), Some(9));
 }
 
 #[test]
@@ -98,6 +99,7 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
         ("safety", "confirm_chars"),
         ("safety", "stop_presses"),
         ("safety", "stop_millis"),
+        ("safety", "stop_settle_millis"),
     ] {
         let error = Config::from_toml(&format!("[{section}]\n{key} = 0"))
             .expect_err("a limit of nothing allows nothing");
@@ -146,10 +148,11 @@ fn the_stop_key_is_one_key_with_no_modifier() {
 
 #[test]
 fn a_file_sets_how_the_person_stops_a_session() {
-    let text = "[safety]\nstop_key = \"f12\"\nstop_presses = 3\nstop_millis = 900\n";
+    let text = "[safety]\nstop_key = \"f12\"\nstop_presses = 3\nstop_millis = 900\nstop_settle_millis = 250\n";
     let safety = Config::from_toml(text).expect("a valid config").safety;
     assert_eq!(safety.stop_key, "f12");
     assert_eq!((safety.stop_presses, safety.stop_millis), (3, 900));
+    assert_eq!(safety.stop_settle_millis, 250);
     let error = Config::from_toml("[safety]\nstop_presses = 256").expect_err("too many");
     assert_eq!(error.code, ErrorCode::InvalidConfig);
     assert!(error.message.contains("stop_presses"), "{}", error.message);

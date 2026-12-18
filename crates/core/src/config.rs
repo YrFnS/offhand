@@ -103,6 +103,10 @@ pub struct Safety {
     /// The longest time from the first of those presses to the last, in
     /// milliseconds. At least 1.
     pub stop_millis: u32,
+    /// How long after offhand itself posts `stop_key`, in drive mode, a
+    /// press of that key still counts as offhand's own and not the
+    /// person's, in milliseconds. At least 1.
+    pub stop_settle_millis: u32,
 }
 
 impl Safety {
@@ -183,6 +187,7 @@ impl Default for Safety {
             stop_key: "esc".to_owned(),
             stop_presses: 2,
             stop_millis: 600,
+            stop_settle_millis: 100,
         }
     }
 }
@@ -221,6 +226,7 @@ impl Config {
             ("safety.confirm_chars", safety.confirm_chars == 0),
             ("safety.stop_presses", safety.stop_presses == 0),
             ("safety.stop_millis", safety.stop_millis == 0),
+            ("safety.stop_settle_millis", safety.stop_settle_millis == 0),
         ] {
             if zero {
                 return Err(Error::new(
