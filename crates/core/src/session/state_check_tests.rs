@@ -4,8 +4,9 @@
 use std::time::Duration;
 
 use super::fixtures::{batch, fake_with, handle, session_with, stop_code, tree, tree_with, window};
-use super::{BatchResult, Screen};
-use crate::config::Limits;
+use super::stop_key_tests::{is_stopped_at, moments, quiet};
+use super::{BatchResult, Screen, Session};
+use crate::config::{Drive, Limits};
 use crate::error::ErrorCode;
 use crate::modes::Mode;
 use crate::perception::Role;
@@ -210,6 +211,54 @@ fn a_batch_that_stopped_at_a_line_that_toggled_does_not_say_nothing_was_to_chang
         assert_eq!(stop_code(&result), Some(ErrorCode::Unsupported));
         // As after any line that fails midway: it did not look.
         assert_eq!(result.screen, Screen::NotLooked, "{mode:?}");
+    }
+}
+
+/// A session that has observed a mixed box two toggles away from checked:
+/// it reads unchecked a pause after the first toggle, and checked a pause
+/// after that. A person's own input counts from the first moment.
+fn waiting_for_the_box(mode: Mode) -> (Session, u64, FakePlatform) {
+    let mut fake = fake_with(check_box(None));
+    let at_once = Drive {
+        pause_grace_millis: 0,
+        ..Drive::default()
+    };
+    let mut session = session_with(mode, Limits::default())
+        .with_person(&at_once)
+        .with_pause(fake.sleeper());
+    let number = session.observe(&mut fake).unwrap().0;
+    fake.set_window_after(PAUSE, window(), check_box(Some(false)));
+    fake.set_window_after(PAUSE * 2, window(), check_box(Some(true)));
+    (session, number, fake)
+}
+
+#[test]
+fn the_persons_input_while_a_drive_line_waits_for_the_box_pauses_it() {
+    let (mut session, number, mut fake) = waiting_for_the_box(Mode::Drive);
+    // The line's two looks see nothing. The third is the first of the wait
+    // for the box, 50 ms after the toggle.
+    fake.person().acts_after(2, Duration::ZERO);
+    let result = session.run(&mut fake, number, &batch("check #2")).unwrap();
+    let stop = result.stopped.expect("the line is paused");
+    assert_eq!(stop.error.code, ErrorCode::Refused);
+    let paused = "The session is paused and runs no line";
+    assert!(stop.error.message.contains(paused), "{stop:?}");
+    assert!(session.paused() && !session.stopped());
+    assert_eq!((result.done, toggles(&fake)), (0, 1), "no second toggle");
+}
+
+#[test]
+fn the_stop_key_while_a_line_waits_for_the_box_stops_it() {
+    for mode in ACTING {
+        let (mut session, number, mut fake) = waiting_for_the_box(mode);
+        // The line's two looks at the key see no press. The third is the
+        // first of the wait for the box, 50 ms after the toggle.
+        quiet(&mut fake, 2);
+        fake.press(&moments([0, 300]));
+        let result = session.run(&mut fake, number, &batch("check #2")).unwrap();
+        is_stopped_at(&result, 1);
+        assert!(session.stopped(), "{mode:?}");
+        assert_eq!((result.done, toggles(&fake)), (0, 1), "{mode:?}");
     }
 }
 
