@@ -113,6 +113,42 @@ fn revision_2026_07_28_lists_the_same_two_tools() {
     assert_eq!(replies[1]["error"]["message"], message, "{}", replies[1]);
 }
 
+/// Revision 2025-06-18, the oldest handshake, reaches the same two tools.
+#[test]
+fn revision_2025_06_18_lists_the_same_two_tools() {
+    let hello = HELLO.replace("2025-11-25", "2025-06-18");
+    let list = r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#;
+    let config = test_file("fixtures/empty.toml").display().to_string();
+    let output = mcp(&["--read-only", "--config", &config], &[&hello, list]);
+    assert!(output.status.success());
+    let replies = replies(&output);
+    assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
+    let tools = replies[1]["result"]["tools"].as_array();
+    let names: Vec<&Value> = tools
+        .into_iter()
+        .flatten()
+        .map(|tool| &tool["name"])
+        .collect();
+    assert_eq!(names, ["observe", "status"], "{}", replies[1]);
+}
+
+/// The flag outranks a default in the config file: the file names a mode
+/// that acts, and the server starts all the same, with a dry-run session.
+/// Only a mode on the command line contradicts the flag.
+#[test]
+fn it_overrides_a_mode_that_the_config_file_names() {
+    let config = test_file("fixtures/background.toml").display().to_string();
+    let args = ["--read-only", "--config", &config];
+    let output = mcp(&args, &[HELLO, &call(2, "status")]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{said}");
+    let replies = replies(&output);
+    assert_eq!(replies.len(), 2, "{replies:?}");
+    let text = format!("mode dry-run{READ_ONLY}\nwindow none\nsnapshot none\nrunning");
+    let status = json!({ "content": [{ "type": "text", "text": text }], "isError": false });
+    assert_eq!(replies[1]["result"], status);
+}
+
 #[test]
 fn it_is_refused_beside_a_mode_that_acts() {
     for mode in ["background", "drive"] {
