@@ -21,7 +21,10 @@ pub enum Decision {
 pub fn check(command: &Command, element: Option<&Element>, rules: &RiskRules) -> Decision {
     let reason = match command {
         Command::Confirm { question } => Some(printable(question)),
-        Command::Click { .. } => element.and_then(|element| risky_label(element, rules)),
+        // A drag presses the button where it starts, as a click does.
+        Command::Click { .. } | Command::Drag { .. } => {
+            element.and_then(|element| risky_label(element, rules))
+        }
         Command::Type { text } => element.and_then(|element| risky_typing(text, element, rules)),
         Command::Set { .. } => element.and_then(password_field),
         Command::Key { presses } => risky_keys(presses, element, rules),
@@ -32,7 +35,6 @@ pub fn check(command: &Command, element: Option<&Element>, rules: &RiskRules) ->
             )
         }),
         Command::Move { .. }
-        | Command::Drag { .. }
         | Command::Scroll { .. }
         | Command::Focus { .. }
         | Command::Wait { .. } => None,
