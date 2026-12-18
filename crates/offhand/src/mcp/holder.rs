@@ -1,0 +1,216 @@
+//! The one session an MCP server holds for its whole life: one mode, the
+//! window the first `observe` that worked bound it to, and whether it is
+//! stopped.
+
+use offhand_core::actions::parse_batch;
+use offhand_core::config::{Actions, Config, Limits};
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::modes::Mode;
+use offhand_core::perception::Filter;
+use offhand_core::platform::{Platform, Window};
+use offhand_core::safety::RiskRules;
+use offhand_core::session::{BatchResult, Session};
+use serde_json::Value;
+
+use crate::args::Pick;
+use crate::observe::{Advice, choose, print};
+use crate::window_form;
+
+/// An MCP caller has no `offhand windows` and no `--window`: it has the
+/// argument `window`, and the handles the message lists.
+const ADVICE: Advice = Advice {
+    none: "",
+    several: "; pass one of these handles as `window`",
+};
+
+/// Why a session is stopped. `resume` lifts only the kinds its match says
+/// it may, so a new kind stops the build there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stopped {
+    /// The caller asked, with the tool `stop`.
+    Caller,
+}
+
+/// The window a session is bound to and the core session that acts on it.
+struct Bound {
+    /// As the latest `observe` listed it.
+    window: Window,
+    session: Session,
+    /// The number of the latest snapshot.
+    number: u64,
+}
+
+pub struct Holder {
+    mode: Mode,
+    rules: RiskRules,
+    limits: Limits,
+    actions: Actions,
+    bound: Option<Bound>,
+    stopped: Option<Stopped>,
+}
+
+impl Holder {
+    /// `mode` is fixed here: the person who starts the server chooses it,
+    /// and no tool changes it.
+    pub fn new(mode: Mode, config: &Config) -> Result<Self, Error> {
+        Ok(Self {
+            mode,
+            rules: config.risk_rules()?,
+            limits: config.limits.clone(),
+            actions: config.actions.clone(),
+            bound: None,
+            stopped: None,
+        })
+    }
+
+    pub const fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// Reads the window `pick` names into a new snapshot and returns its
+    /// number, its text form and its JSON form. The window of the first
+    /// `observe` that works is the session's window from then on: naming
+    /// another is `refused`, and naming none reads that window again.
+    pub fn observe(
+        &mut self,
+        platform: &mut dyn Platform,
+        pick: &Pick,
+        filter: &Filter,
+    ) -> Result<(u64, String, Value), Error> {
+        self.running()?;
+        let bound_to = self.bound.as_ref().map(|bound| bound.window.handle);
+        let again;
+        let pick = match (pick, bound_to) {
+            (Pick::Keyboard, Some(handle)) => {
+                again = Pick::Handle(handle);
+                &again
+            }
+            (Pick::Keyboard, None) | (Pick::Handle(_) | Pick::App(_) | Pick::Title(_), _) => pick,
+        };
+        let window = choose(pick, platform.windows()?, &ADVICE)?;
+        if let Some(bound) = &self.bound
+            && bound.window.handle != window.handle
+        {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                format!(
+                    "this session is bound to the window {}; another window needs another offhand mcp server",
+                    window_form::text(&bound.window, self.limits.snapshot_text_chars)
+                ),
+            ));
+        }
+        self.read(platform, &window, filter)
+    }
+
+    /// The part of `observe` that follows the choice of `window`. A first
+    /// read that fails binds nothing, so the next `observe` chooses anew.
+    /// Apart from `observe` so that a test can fail the read alone.
+    pub(super) fn read(
+        &mut self,
+        platform: &mut dyn Platform,
+        window: &Window,
+        filter: &Filter,
+    ) -> Result<(u64, String, Value), Error> {
+        let first = self.bound.is_none();
+        // `status` reads no screen, so the window it names says nothing of
+        // the keyboard.
+        let listed = Window {
+            focused: false,
+            ..window.clone()
+        };
+        let bound = self.bound.get_or_insert_with(|| Bound {
+            window: listed.clone(),
+            session: Session::new(
+                window.handle,
+                self.mode,
+                self.rules.clone(),
+                self.limits.clone(),
+                self.actions.clone(),
+            ),
+            number: 0,
+        });
+        bound.window = listed;
+        let read = match bound.session.observe(platform) {
+            Ok((number, snapshot)) => {
+                bound.number = number;
+                print(window, snapshot, filter, &self.limits)
+                    .map(|(text, data)| (number, text, data))
+            }
+            Err(error) => Err(error),
+        };
+        if first && read.is_err() {
+            self.bound = None;
+        }
+        read
+    }
+
+    /// Runs `commands`, one per line, against snapshot number `snapshot`.
+    pub fn act(
+        &mut self,
+        platform: &mut dyn Platform,
+        snapshot: u64,
+        commands: &str,
+    ) -> Result<BatchResult, Error> {
+        self.running()?;
+        let batch = parse_batch(commands, self.limits.batch_lines)?;
+        if batch.is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidCommand,
+                "no commands were given",
+            ));
+        }
+        // Core's session exists once a window is bound. Before that the
+        // answer is the one it gives a batch with no current snapshot.
+        let Some(bound) = &mut self.bound else {
+            return Err(Error::new(
+                ErrorCode::StaleRef,
+                "no snapshot is current; observe first",
+            ));
+        };
+        bound.session.run(platform, snapshot, &batch)
+    }
+
+    /// Four lines: the mode, the bound window, the current snapshot number,
+    /// and whether the session is stopped. It reads no screen.
+    pub fn status(&self) -> String {
+        let (window, snapshot) = self.bound.as_ref().map_or_else(
+            || ("none".to_owned(), "none".to_owned()),
+            |bound| {
+                (
+                    window_form::text(&bound.window, self.limits.snapshot_text_chars),
+                    bound.number.to_string(),
+                )
+            },
+        );
+        let state = match self.stopped {
+            None => "running",
+            Some(Stopped::Caller) => "stopped by the caller; resume lifts it",
+        };
+        format!(
+            "mode {}\nwindow {window}\nsnapshot {snapshot}\n{state}",
+            self.mode.as_str()
+        )
+    }
+
+    /// Makes `observe` and `act` fail with `refused` until `resume`.
+    pub const fn stop(&mut self) {
+        self.stopped = Some(Stopped::Caller);
+    }
+
+    /// Lifts the caller's own stop, and no other kind.
+    pub const fn resume(&mut self) {
+        match self.stopped {
+            Some(Stopped::Caller) | None => self.stopped = None,
+        }
+    }
+
+    fn running(&self) -> Result<(), Error> {
+        match self.stopped {
+            None => Ok(()),
+            Some(Stopped::Caller) => Err(Error::new(
+                ErrorCode::Refused,
+                "the session is stopped; the tool resume lifts the stop",
+            )),
+        }
+    }
+}

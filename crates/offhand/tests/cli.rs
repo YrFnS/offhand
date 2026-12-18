@@ -246,3 +246,139 @@ fn reading_the_screen_is_refused_where_no_platform_exists() {
         assert!(shown.contains("cannot read the screen on this OS yet"));
     }
 }
+
+// `offhand mcp`. Everything a tool does is tested against a scripted
+// desktop, beside its source; these start the real server.
+
+/// Starts `offhand mcp` with `args`, sends it `messages`, one per line,
+/// closes its standard input and waits for it to exit.
+fn mcp(args: &[&str], messages: &[&str]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_offhand"))
+        .arg("mcp")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the offhand binary starts");
+    let input: String = messages.iter().map(|line| format!("{line}\n")).collect();
+    child
+        .stdin
+        .take()
+        .expect("a piped stdin")
+        .write_all(input.as_bytes())
+        .expect("stdin accepts the messages");
+    child.wait_with_output().expect("the offhand binary exits")
+}
+
+/// Every line the server wrote. Each must be one JSON value.
+fn mcp_replies(output: &Output) -> Vec<serde_json::Value> {
+    stdout(output)
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a line of JSON"))
+        .collect()
+}
+
+const MCP_HELLO: [&str; 2] = [
+    r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}"#,
+    r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+];
+
+fn empty_config() -> String {
+    test_file("fixtures/empty.toml").display().to_string()
+}
+
+#[test]
+fn mcp_serves_the_protocol_and_its_tools() {
+    let output = mcp(
+        &["--config", &empty_config()],
+        &[
+            MCP_HELLO[0],
+            MCP_HELLO[1],
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{}}}"#,
+        ],
+    );
+    // The server exits cleanly when its input closes.
+    assert!(output.status.success());
+    let replies = mcp_replies(&output);
+    assert_eq!(replies.len(), 3, "{replies:?}");
+    assert_eq!(replies[0]["id"], 1);
+    assert_eq!(replies[0]["result"]["protocolVersion"], "2025-11-25");
+    assert_eq!(
+        replies[0]["result"]["capabilities"],
+        serde_json::json!({ "tools": {} })
+    );
+    assert_eq!(
+        format!("{:#}\n", replies[1]["result"]),
+        golden("mcp_tools_list.json")
+    );
+    let status = serde_json::json!({
+        "content": [{ "type": "text", "text": "mode dry-run\nwindow none\nsnapshot none\nrunning" }],
+        "isError": false,
+    });
+    assert_eq!(replies[2]["result"], status);
+}
+
+#[test]
+fn mcp_takes_its_mode_from_the_command_line() {
+    let status = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status"}}"#;
+    let output = mcp(
+        &["--mode", "background", "--config", &empty_config()],
+        &[MCP_HELLO[0], status],
+    );
+    let replies = mcp_replies(&output);
+    let text = replies[1]["result"]["content"][0]["text"].as_str();
+    assert!(text.is_some_and(|text| text.starts_with("mode background\n")));
+}
+
+#[test]
+fn mcp_startup_errors_go_to_standard_error_alone() {
+    let output = mcp(&["--mode", "turbo"], &[]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown mode `turbo`"));
+
+    let output = mcp(&["--json"], &[]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+
+    let absent = test_file("fixtures/absent.toml").display().to_string();
+    let output = mcp(&["--config", &absent], &[MCP_HELLO[0]]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("absent.toml"));
+}
+
+#[test]
+fn help_names_mcp_and_its_options() {
+    for args in [&["help"][..], &["mcp", "--help"][..]] {
+        let shown = stdout(&offhand(args));
+        assert!(shown.contains("offhand mcp"), "{args:?}");
+        assert!(shown.contains("Options for mcp:"), "{args:?}");
+    }
+}
+
+/// With no platform crate the server still serves; the tools that need the
+/// screen say why they cannot have it.
+#[cfg(not(windows))]
+#[test]
+fn mcp_screen_tools_are_refused_where_no_platform_exists() {
+    let output = mcp(
+        &["--config", &empty_config()],
+        &[
+            MCP_HELLO[0],
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"observe","arguments":{"app":"none"}}}"#,
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"act","arguments":{"snapshot":1,"commands":"wait 1"}}}"#,
+        ],
+    );
+    assert!(output.status.success());
+    for reply in &mcp_replies(&output)[1..] {
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        let text = reply["result"]["content"][0]["text"].as_str();
+        assert_eq!(
+            text,
+            Some("unsupported: offhand cannot read the screen on this OS yet")
+        );
+    }
+}

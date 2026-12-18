@@ -11,6 +11,7 @@ use offhand_core::platform::WindowHandle;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cli {
     Act(ActArgs),
+    Mcp(McpArgs),
     Observe(ObserveArgs),
     Windows(WindowsArgs),
     Help,
@@ -25,6 +26,13 @@ pub struct ActArgs {
     pub mode: Option<Mode>,
     pub config: Option<PathBuf>,
     pub json: bool,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct McpArgs {
+    /// How the server's one session acts, for its whole life.
+    pub mode: Option<Mode>,
+    pub config: Option<PathBuf>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -61,6 +69,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
     };
     match command.as_str() {
         "act" => act(args),
+        "mcp" => mcp(args),
         "observe" => observe(args),
         "windows" => windows(args),
         "help" | "--help" | "-h" => Ok(Cli::Help),
@@ -91,6 +100,19 @@ fn act(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         ));
     }
     Ok(Cli::Act(parsed))
+}
+
+fn mcp(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
+    let mut parsed = McpArgs::default();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--help" | "-h" => return Ok(Cli::Help),
+            "--mode" => parsed.mode = Some(value(&mut args, "--mode")?.parse()?),
+            "--config" => parsed.config = Some(PathBuf::from(value(&mut args, "--config")?)),
+            other => return Err(unexpected(other)),
+        }
+    }
+    Ok(Cli::Mcp(parsed))
 }
 
 fn windows(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
@@ -158,7 +180,7 @@ fn element(text: &str) -> Result<u32, Error> {
     })
 }
 
-fn role(word: &str) -> Result<Role, Error> {
+pub fn role(word: &str) -> Result<Role, Error> {
     Role::parse(word).ok_or_else(|| {
         let words: Vec<&str> = Role::ALL.iter().map(|role| role.word()).collect();
         invalid(format!("unknown role `{word}`; use {}", words.join(", ")))

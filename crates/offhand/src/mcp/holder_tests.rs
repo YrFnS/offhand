@@ -1,0 +1,255 @@
+use offhand_core::config::{Config, Limits};
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::modes::Mode;
+use offhand_core::perception::Filter;
+use offhand_core::platform::fake::Received;
+use offhand_core::platform::{ElementAction, ElementHandle};
+use serde_json::json;
+
+use super::holder::Holder;
+use super::test_client::{BACKGROUND, act, calls, calls_on, failed, observe_mail, passed};
+use crate::args::Pick;
+use crate::test_desktop::{desktop, window};
+
+#[test]
+fn the_first_window_observed_is_the_sessions_window_for_good() {
+    let notes = "window 101 \"notepad\" \"notes.txt - Notepad\"";
+    let bound = format!(
+        "refused: this session is bound to the {notes}; another window needs another offhand mcp server"
+    );
+    let out = calls(
+        &mut desktop(),
+        BACKGROUND,
+        &[
+            ("observe", json!({ "window": 101 })),
+            // The bound window, though the mail window has the keyboard.
+            ("observe", json!({})),
+            // The bound window by another name.
+            ("observe", json!({ "title": "NOTES" })),
+            ("observe", json!({ "app": "mail" })),
+            ("observe", json!({ "window": 102 })),
+            ("status", json!({})),
+        ],
+    );
+    let listed = format!("{notes}\n#1 window \"notes.txt - Notepad\"");
+    assert_eq!(out[0], passed(&format!("snapshot 1\n{listed}")));
+    assert_eq!(out[1], passed(&format!("snapshot 2\n{listed}")));
+    assert_eq!(out[2], passed(&format!("snapshot 3\n{listed}")));
+    assert_eq!(out[3], failed(&bound));
+    assert_eq!(out[4], failed(&bound));
+    let status = format!("mode background\n{notes}\nsnapshot 3\nrunning");
+    assert_eq!(out[5], passed(&status));
+}
+
+#[test]
+fn a_first_read_that_fails_binds_no_window() {
+    let mut platform = desktop();
+    let mut holder = Holder::new(BACKGROUND, &Config::default()).unwrap();
+    let all = Filter::default();
+    let notes = window(101, "notepad", "notes.txt - Notepad");
+    // The window is chosen, and the read of its elements is what fails.
+    platform.fail_next(Error::new(ErrorCode::PermissionMissing, "no access"));
+    let error = holder.read(&mut platform, &notes, &all).unwrap_err();
+    assert_eq!(error.code, ErrorCode::PermissionMissing);
+    let unbound = "mode background\nwindow none\nsnapshot none\nrunning";
+    assert_eq!(holder.status(), unbound);
+
+    // So another window can still become the session's window.
+    let mail = Pick::App("mail".to_owned());
+    let (number, text, _) = holder.observe(&mut platform, &mail, &all).unwrap();
+    assert_eq!(number, 1);
+    assert!(text.starts_with("window 103 "), "{text}");
+
+    // A later read that fails leaves the session with its window.
+    platform.fail_next(Error::new(ErrorCode::PermissionMissing, "no access"));
+    let mail = window(103, "mail", "Inbox");
+    holder.read(&mut platform, &mail, &all).unwrap_err();
+    assert!(holder.status().contains("\nwindow 103 "));
+    let error = holder.observe(&mut platform, &Pick::Handle(notes.handle), &all);
+    assert_eq!(error.unwrap_err().code, ErrorCode::Refused);
+}
+
+#[test]
+fn a_first_observe_that_fails_binds_no_window() {
+    let out = calls(
+        &mut desktop(),
+        BACKGROUND,
+        &[
+            ("observe", json!({ "window": 101, "within": 99 })),
+            ("status", json!({})),
+            observe_mail(),
+        ],
+    );
+    assert_eq!(
+        out[0],
+        failed("invalid_args: the snapshot has no element #99")
+    );
+    assert!(out[1].0.contains("\nwindow none\n"), "{out:?}");
+    assert!(out[2].0.starts_with("snapshot 1\nwindow 103 "), "{out:?}");
+}
+
+#[test]
+fn choosing_a_window_fails_in_words_an_mcp_caller_can_use() {
+    let out = calls(
+        &mut desktop(),
+        BACKGROUND,
+        &[
+            ("observe", json!({ "app": "notepad" })),
+            ("observe", json!({ "title": "paint" })),
+            ("observe", json!({ "window": 999 })),
+        ],
+    );
+    let several = "invalid_args: more than one window belongs to the app `notepad`: 101, 102; \
+                   pass one of these handles as `window`";
+    assert_eq!(out[0], failed(several));
+    assert_eq!(
+        out[1],
+        failed("invalid_args: no window has `paint` in its title")
+    );
+    assert_eq!(out[2], failed("invalid_args: no window has the handle 999"));
+}
+
+#[test]
+fn act_runs_the_lines_through_the_session() {
+    let mut platform = desktop();
+    let lines = "set #4 \"ana@example.com\"\n\nclick #7";
+    let out = calls(&mut platform, BACKGROUND, &[observe_mail(), act(1, lines)]);
+    assert_eq!(out[1], passed("ran 2 lines"));
+    let set = ElementAction::SetValue("ana@example.com".to_owned());
+    assert_eq!(
+        platform.received(),
+        [
+            Received::Action(ElementHandle(4), set),
+            Received::Action(ElementHandle(7), ElementAction::Press),
+        ]
+    );
+}
+
+#[test]
+fn dry_run_checks_the_lines_and_does_nothing() {
+    let mut platform = desktop();
+    let out = calls(
+        &mut platform,
+        Mode::DryRun,
+        &[
+            observe_mail(),
+            act(1, "click #7"),
+            act(1, "click #7\nfocus #8"),
+        ],
+    );
+    assert_eq!(out[1], passed("would run 1 line"));
+    let stopped = "would run 1 line\nline 2 stopped the batch: unsupported: #8 cannot take focus\ndropped 0 lines";
+    assert_eq!(out[2], failed(stopped));
+    assert!(platform.received().is_empty());
+}
+
+#[test]
+fn act_before_any_observe_is_a_stale_ref() {
+    let mut platform = desktop();
+    let out = calls(
+        &mut platform,
+        BACKGROUND,
+        &[act(0, "wait 1"), act(1, "click #7")],
+    );
+    let stale = failed("stale_ref: no snapshot is current; observe first");
+    assert_eq!(out, [stale.clone(), stale]);
+    assert!(platform.received().is_empty());
+}
+
+#[test]
+fn act_with_a_stale_snapshot_number_runs_nothing() {
+    let mut platform = desktop();
+    let out = calls(
+        &mut platform,
+        BACKGROUND,
+        &[observe_mail(), ("observe", json!({})), act(1, "click #7")],
+    );
+    let stale = "stale_ref: snapshot 1 is not the current one (2); observe again";
+    assert_eq!(out[2], failed(stale));
+    assert!(platform.received().is_empty());
+}
+
+#[test]
+fn a_line_the_gate_stops_reaches_the_caller_and_not_the_platform() {
+    let mut platform = desktop();
+    let out = calls(
+        &mut platform,
+        BACKGROUND,
+        &[observe_mail(), act(1, "click #2\nclick #7")],
+    );
+    let stopped = "ran 0 lines\nline 1 stopped the batch: needs_confirm: \"Send\" matches the risk word `send`\ndropped 1 line";
+    assert_eq!(out[1], failed(stopped));
+    assert!(platform.received().is_empty());
+}
+
+#[test]
+fn a_batch_reports_where_it_stopped_and_what_it_dropped() {
+    let mut platform = desktop();
+    let lines = "click #7\nfocus #8\nwait 1\nwait 1";
+    let out = calls(&mut platform, BACKGROUND, &[observe_mail(), act(1, lines)]);
+    let stopped =
+        "ran 1 line\nline 2 stopped the batch: unsupported: #8 cannot take focus\ndropped 2 lines";
+    assert_eq!(out[1], failed(stopped));
+    assert_eq!(platform.received().len(), 1);
+}
+
+#[test]
+fn the_batch_limit_comes_from_the_config() {
+    let config = Config {
+        limits: Limits {
+            batch_lines: 1,
+            ..Limits::default()
+        },
+        ..Config::default()
+    };
+    let calls = [observe_mail(), act(1, "wait 1\nwait 1")];
+    let out = calls_on(Ok(&mut desktop()), BACKGROUND, &config, &calls);
+    let over = "invalid_command: the batch holds more than 1 commands";
+    assert_eq!(out[1], failed(over));
+}
+
+#[test]
+fn stop_refuses_observe_and_act_until_resume() {
+    let mut platform = desktop();
+    let stopped = failed("refused: the session is stopped; the tool resume lifts the stop");
+    let out = calls(
+        &mut platform,
+        BACKGROUND,
+        &[
+            observe_mail(),
+            ("stop", json!({})),
+            ("observe", json!({})),
+            act(1, "click #7"),
+            ("status", json!({})),
+            ("stop", json!({})),
+            ("resume", json!({})),
+            act(1, "click #7"),
+            ("observe", json!({})),
+            ("resume", json!({})),
+        ],
+    );
+    assert_eq!(out[1], passed("stopped"));
+    assert_eq!(out[2], stopped);
+    assert_eq!(out[3], stopped);
+    assert!(
+        out[4]
+            .0
+            .ends_with("\nsnapshot 1\nstopped by the caller; resume lifts it")
+    );
+    assert_eq!(out[5], passed("stopped"));
+    assert_eq!(out[6], passed("resumed"));
+    // The snapshot from before the stop is still the current one.
+    assert_eq!(out[7], passed("ran 1 line"));
+    assert!(out[8].0.starts_with("snapshot 2\n"), "{out:?}");
+    assert_eq!(out[9], passed("resumed"));
+    assert_eq!(platform.received().len(), 1);
+}
+
+#[test]
+fn status_before_any_observe_names_no_window() {
+    let out = calls(&mut desktop(), Mode::DryRun, &[("status", json!({}))]);
+    assert_eq!(
+        out,
+        [passed("mode dry-run\nwindow none\nsnapshot none\nrunning")]
+    );
+}
