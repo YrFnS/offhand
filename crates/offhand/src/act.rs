@@ -79,7 +79,7 @@ pub fn run<'p>(
             .into_iter()
             .map(|command| {
                 // No snapshot exists in a dry run, so the gate judges the command alone.
-                let decision = check(&command, None, &rules);
+                let decision = check(&command, None, None, &rules);
                 (command, decision)
             })
             .collect();

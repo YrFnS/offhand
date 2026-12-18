@@ -62,27 +62,51 @@ struct Seen {
     named: Vec<Spot>,
 }
 
-/// What a yes stands for: the role, the name and the password state of the
-/// element the person was shown. A named element is known by its handle; a
-/// focused one has none, so its place on screen stands in, and another
-/// field with the same role and name is another element.
-fn approved_for(seen: &Seen) -> Option<(Role, &str, bool, Option<Option<Bounds>>)> {
+/// The role, the name and the password state of an element the gate judged.
+type Judged<'a> = Option<(Role, &'a str, bool)>;
+
+/// What a yes stands for: each element the gate judged, as the person was
+/// asked about it. A named element is known by its handle; a focused one
+/// has none, so its place on screen stands in, and another field with the
+/// same role and name is another element.
+fn approved_for<'a>(
+    seen: &'a Seen,
+    command: &Command,
+) -> ([Judged<'a>; 2], Option<Option<Bounds>>) {
     let place = seen.focused.as_ref().map(|focused| focused.bounds);
-    let element = seen.judged()?;
-    Some((
-        element.role,
-        element.name.as_str(),
-        element.state.password,
-        place,
-    ))
+    let facts =
+        |element: &'a Element| (element.role, element.name.as_str(), element.state.password);
+    let (element, end) = seen.judged(command);
+    ([element.map(facts), end.map(facts)], place)
 }
 
 impl Seen {
-    /// The element the safety gate judges and the person is shown: the
-    /// focused one, or the first one named.
-    fn judged(&self) -> Option<&Element> {
-        let first_named = self.named.first().map(|spot| &spot.element);
-        self.focused.as_ref().or(first_named)
+    /// The element at `target`, as it was read.
+    fn at(&self, target: &Target) -> Option<&Element> {
+        match target {
+            Target::Element(id) => {
+                let read = self.named.iter().find(|spot| spot.element.id == *id);
+                read.map(|spot| &spot.element)
+            }
+            Target::Point { .. } => None,
+        }
+    }
+
+    /// The elements the safety gate judges: the one the line acts on,
+    /// which the person is shown, then the one a drag ends on.
+    fn judged(&self, command: &Command) -> (Option<&Element>, Option<&Element>) {
+        match command {
+            Command::Drag { from, to } => (self.at(from), self.at(to)),
+            Command::Type { .. } | Command::Key { .. } => (self.focused.as_ref(), None),
+            Command::Click { .. }
+            | Command::Move { .. }
+            | Command::Scroll { .. }
+            | Command::Set { .. }
+            | Command::Focus { .. }
+            | Command::Open { .. }
+            | Command::Wait { .. }
+            | Command::Confirm { .. } => (self.named.first().map(|spot| &spot.element), None),
+        }
     }
 }
 
@@ -162,15 +186,16 @@ pub(super) fn admit<'a>(
     // them. A yes covers this line, this once, and what they were shown:
     // the screen is read again, and an element that is no longer that one
     // stops the line.
-    let approved = match safety::check(command, seen.judged(), rules) {
+    let (element, end) = seen.judged(command);
+    let approved = match safety::check(command, element, end, rules) {
         Decision::Allow => false,
         Decision::Confirm(reason) => {
             let Some(asking) = asking else {
                 return Err(Error::new(ErrorCode::NeedsConfirm, reason));
             };
-            ask::approval(platform, asking, command, seen.judged(), &reason)?;
+            ask::approval(platform, asking, command, element, &reason)?;
             let now = see(platform, window, snapshot, command)?;
-            if approved_for(&now) != approved_for(&seen) {
+            if approved_for(&now, command) != approved_for(&seen, command) {
                 return Err(Error::new(
                     ErrorCode::StaleRef,
                     "the element the line acts on is no longer the one the person at the \

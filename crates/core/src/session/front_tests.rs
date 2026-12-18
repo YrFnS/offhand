@@ -118,7 +118,7 @@ fn refuses(listed: &Result<Vec<Window>, Error>, lines: &[&str], code: ErrorCode,
 const POSTING: [&str; 6] = [
     "click #2",
     "move #2",
-    "drag #2 #3",
+    "drag #2 #6",
     "scroll #6 down",
     r#"type "hi""#,
     "key tab",
