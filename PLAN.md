@@ -1,6 +1,6 @@
 # Plan
 
-Status: pre-alpha. On Windows, `offhand doctor` says whether offhand can work on the computer, `offhand windows` and `offhand observe` read the screen, and `offhand mcp` gives a harness `observe` and `act` on one window. A line the safety gate stops opens a question on the machine. `offhand screenshot` saves a picture of one window or one display. In background mode a line acts on a window behind the one in front and leaves that one in front. Drive mode posts real mouse and keyboard input, only while the session's window is in front; a whole drive line has not been seen to run through `offhand mcp` yet. Pressing Esc twice stops a session for good; the watch has seen key presses posted through Windows, not yet a key on a keyboard. `offhand act` on the command line is dry-run only.
+Status: pre-alpha. On Windows, `offhand doctor` says whether offhand can work on the computer; `offhand apps`, `offhand displays`, `offhand windows` and `offhand observe` read the screen; `offhand screenshot` saves a picture of one window or one display; `offhand bench` times the steps of reading one window; and `offhand mcp` gives a harness `observe` and `act` on one window. `offhand act` runs lines in background and drive mode, on the window and the snapshot that `offhand observe` named, and stays a dry run unless a mode is chosen. A line the safety gate stops opens a question on the machine. In background mode a line acts on a window behind the one in front and leaves that one in front. Drive mode posts real mouse and keyboard input, only while the session's window is in front, and its `open` opens an app, a folder or an address; a whole drive line has not been seen to run through `offhand mcp` or `offhand act` yet. A batch that acted says whether its window was seen to change. A web page in Edge was read and acted on as part of its browser's window, through the platform and not yet through the `offhand` binary. Pressing Esc twice stops a session for good; the watch has seen key presses posted through Windows, not yet a key on a keyboard. offhand opens no network connection; the dependency policy and a source test fail when that changes. Linux and macOS have no platform crate: there every command that reads the screen answers `unsupported`.
 
 This file lists every feature offhand plans to build, in build order. Tiers run
 top to bottom; inside a tier, areas run top to bottom. A feature outside this
@@ -58,37 +58,37 @@ snapshot, `640,400` is a point in screenshot pixels.
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
 | [ ] | Snapshot of one app or window as a numbered element list: role, name, value, state, bounds, available actions. Windows: `offhand observe` prints it | A G F | works | none | none |
-| [ ] | Snapshot-scoped refs: a ref from an older snapshot is refused with `stale_ref`. `offhand mcp` refuses them | A G | works | compiles | compiles |
+| [ ] | Snapshot-scoped refs: a ref from an older snapshot is refused with `stale_ref`. `offhand mcp` refuses them. Two runs of `offhand act` share no memory, so `offhand observe` prints a mark of its snapshot, a 64-bit hash over the window's handle and each element's number, role and name, and `offhand act --snapshot <mark>` runs nothing and answers `stale_ref` when the window no longer reads that way. Windows: an old mark and a wrong mark were refused | A G | works | compiles | compiles |
 | [ ] | Snapshot filters: interactive elements only, subtree of one element, chosen app or window. Windows: `offhand observe` takes them | A | works | compiles | compiles |
 | [ ] | Snapshot text is one short line per element; JSON only on request. Windows: `offhand observe` | – | works | compiles | compiles |
 | [ ] | Snapshot size cap, a setting; a cut snapshot says where it was cut. Windows: `offhand observe` | – | works | compiles | compiles |
 | [ ] | Snapshot of only the elements matching a text or role, so finding one control needs no full snapshot. Windows: `offhand observe --text` and `--role` | – | works | compiles | compiles |
-| [ ] | Web pages through the same tree: the active tab of Chrome, Edge and Firefox, in the user's own profile | – | none | none | none |
+| [ ] | Web pages through the same tree: the active tab of Chrome, Edge and Firefox, in the user's own profile. A browser builds a page's elements only once something asks, so Windows reads a browser-engine window again until its page is in the tree, at most `web.page_reads` times with `web.page_pause_millis` before each further read. Edge 159 on a temporary profile, one small local page, through the platform: the first snapshot held the page (89 elements, 41 of the page), and a button, a link and a check box were pressed and a field set, with the window in front and behind another. Not run: Chrome, Firefox, the user's own profile, a real or loading page, `offhand observe` or `offhand mcp` against a browser (see open questions) | – | works | none | none |
 | [ ] | Password field values are never read. Core drops them; Windows does not ask for the value of a field it marks as a password. No run against a real password field yet | G F | compiles | none | none |
 | [ ] | Screenshot of a display or window as PNG, with a maximum size and display choice. Windows: `offhand screenshot` takes a window as itself, also when it is covered or off screen, or one display; the longest side is the setting `screenshot.side_pixels`. One display at 100% is all that has run | D G A | works | compiles | compiles |
 | [ ] | Automatic screenshot when the tree exposes too few elements | G | none | none | none |
 | [ ] | Screenshot pixels mapped to screen points, DPI and multi-display aware. Core maps a pixel to the screen point in its middle, and `offhand screenshot` prints the captured rectangle and the scale. Not run on a scaled display or with more than one | G F | compiles | compiles | compiles |
-| [ ] | List running apps, windows and displays. Windows: `offhand windows` lists windows; apps and displays are not built | A | compiles | none | none |
-| [ ] | After a batch, wait for the screen to change with bounded retries before reporting | G | none | none | none |
+| [ ] | List running apps, windows and displays. Windows: `offhand windows` lists the windows, `offhand apps` the running apps that have a window (name, process id, how many windows) and `offhand displays` the displays (number, bounds, scale percent, primary). Ran with one display, 2560x1440 at 100%; not with more than one display or a scaled one | A | works | none | none |
+| [ ] | After a batch, wait for the screen to change with bounded retries before reporting. After a batch that acted, core looks at the window again, up to `limits.change_looks` times (0 turns it off) with `limits.change_pause_millis` between two looks, and the result says changed, unchanged, unknown or not looked, with the number of looks: the last line of `offhand act` and of the MCP tool `act`, and `screen` in `offhand act --json`. A look reads again the elements the snapshot listed, not the whole window, so an element that newly appeared is not seen. Windows, a Character Map of 28 elements, medians of 10: a click whose change shows at once was seen at the first look in 10 to 15 ms; a batch that changes nothing took about 350 ms, 300 of it the pauses. Not measured on a large window | G | works | compiles | compiles |
 
 ### Actions
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
 | [x] | Parser for the v1 commands in the grammar table | G F | works | compiles | compiles |
-| [ ] | Batch: several lines in one call; a failure or refusal drops the rest. `offhand mcp` runs them | A G | works | compiles | compiles |
+| [ ] | Batch: several lines in one call; a failure or refusal drops the rest. `offhand mcp` runs them, and so does `offhand act` in background and drive mode | A G | works | compiles | compiles |
 | [ ] | An element is re-checked just before acting and refused if it changed or is disabled. In core, and Windows answers the read; `offhand mcp` reaches it | G F | compiles | compiles | compiles |
 | [ ] | Typing is layout-independent (Unicode input), with pacing. Windows types each character as a Unicode key event and waits `drive.type_pause_millis` after it; text with accented, Arabic and non-BMP characters was read back as typed from a Character Map field, through the platform and not yet through a drive line | G F D | compiles | none | none |
-| [ ] | `set` verifies focus landed in the field before replacing its contents | G | none | none | none |
-| [ ] | `open` resolves app names, folders and web URLs; an ambiguous name opens nothing | G F | none | none | none |
+| [ ] | `set` verifies focus landed in the field before replacing its contents. The row does not fit offhand as built: `set` uses no keyboard in any mode and writes the value through the element's own accessibility action, so no focus is involved. The risk the row names is in `focus` or a click followed by `type` or `key` (see open questions) | G | none | none | none |
+| [ ] | `open` resolves app names, folders and web URLs; an ambiguous name opens nothing. Drive mode only; background answers `needs_drive`. Core tells an address, a folder and an app apart by how the text is written, never opens a `file:` or `shell:` address, and picks an app by its whole name; `limits.open_names` bounds how many names an error lists (0 lists none). Windows picks among the Start menu's names and launches the picked item by its own identity, so no text built from a name reaches the shell, and every shell call is bounded by `limits.request_millis`. Character Map was opened by name on the real desktop, through the platform: the call took 250 to 340 ms and its window was listed about 1.4 to 1.6 s after the call; a part of a name and an unknown name were refused and started nothing. Not run on a real desktop: a folder, an address, a packaged (Store) app, an `open` line in a drive session | G F | works | none | none |
 
 ### Modes
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
 | [x] | dry-run: prints the planned actions, posts nothing; the default | F G | works | compiles | compiles |
-| [ ] | drive: real mouse and keyboard input, opt-in per session. Core lays out the events and releases what it holds, and refuses a line when the session's window is gone, is not in front, or does not hold a point the line moves the pointer to. It reads the window before every event, so a line ends where its window leaves the front. A `scroll` that names no element is refused. Windows posts the events with `SendInput`: pointer, click, wheel, keys and typing were seen on a Character Map through the platform. Through `offhand mcp --mode drive` only refusals have been seen, with the window not in front | F A D | compiles | none | none |
-| [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched. Windows performs press, set and scroll behind the window in front and leaves it in front; taking focus, and a press on an element that can also be selected, need the window in front (see open questions). Through `offhand mcp --mode background` a press changed a Character Map behind another window | F A | works | none | none |
+| [ ] | drive: real mouse and keyboard input, opt-in per session. Core lays out the events and releases what it holds, and refuses a line when the session's window is gone, is not in front, or does not hold a point the line moves the pointer to. It reads the window before every event, so a line ends where its window leaves the front. A `scroll` that names no element is refused. Windows posts the events with `SendInput`: pointer, click, wheel, keys and typing were seen on a Character Map through the platform. Through `offhand mcp --mode drive` only refusals have been seen, with the window not in front, and no drive line has been seen to run through `offhand act --mode drive` | F A D | compiles | none | none |
+| [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched. Windows performs press, set and scroll behind the window in front and leaves it in front; taking focus, and a press on an element that can also be selected, need the window in front (see open questions). Through `offhand mcp --mode background` a press changed a Character Map behind another window, and `offhand act --mode background` acted on a Character Map the test started | F A | works | none | none |
 | [ ] | background refuses what it cannot do with `needs_drive`. In core; `offhand mcp` reaches it | F | compiles | compiles | compiles |
 | [ ] | A session binds to one target app; actions outside its windows are refused. An `offhand mcp` server binds to the first window it reads, by handle, and refuses any other. On Windows a handle names the window of the process that had it when it was listed: once that window is gone the handle is refused as `stale_ref` | F | compiles | compiles | compiles |
 
@@ -98,7 +98,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | --- | --- | --- | --- | --- | --- |
 | [ ] | Safety gate in front of the executor for every mode and entry point. Every mode passes it; `offhand mcp` is the first entry point. Windows: a click on a title bar's Close button was stopped through the server | G F D | works | compiles | compiles |
 | [ ] | Risk rules: buttons and shortcuts that send, post, submit, pay, delete, quit or close. Shortcuts work; labels are judged on the element as it is read again when the line runs | G F | compiles | compiles | compiles |
-| [ ] | Typing into a password field, and opening files or addresses outside the allowed schemes, need confirmation. `open` works; a password field is judged as it is read again when the line runs. No real password field has been tried | G | compiles | compiles | compiles |
+| [ ] | Typing into a password field, and opening files or addresses outside the allowed schemes, need confirmation. `open` works; a password field is judged as it is read again when the line runs. No real password field has been tried. `open` now opens no file: core refuses a `file:` or `shell:` address, and Windows a path that is a file | G | compiles | compiles | compiles |
 | [ ] | Local confirmation dialog that an MCP caller cannot answer; no answer means no. Windows: a system message box, default No, closes itself at `safety.confirm_millis`; no offhand process reads or acts on an offhand window. Seen opening and timing out through the server; nobody has clicked yes yet (see open questions) | D F G | compiles | none | none |
 | [ ] | Raw coordinates accepted only inside the bound window of the current snapshot | D F | none | none | none |
 | [ ] | Esc twice stops the session and releases held keys and buttons. The key, the number of presses and the time they must fit in are settings. Core looks before each line, again before an admitted line acts, through a `wait`, and in drive mode before every event, so a long line ends midway; the stop is for good, and no tool of `offhand mcp` lifts it. A session whose key cannot be watched runs nothing. A press offhand itself posts in drive mode is left out, one for each it posted, and its own presses of the key are spaced so each is counted. Windows watches the one key by asking for its state every 10 ms, with no keyboard hook; it saw two presses posted through Windows, 300 ms apart. A key on a keyboard has not been tried | F D G | works | none | none |
@@ -106,19 +106,19 @@ snapshot, `640,400` is a point in screenshot pixels.
 | [ ] | offhand's own injected input is told apart from the user's | F | none | none | none |
 | [ ] | Session limits: actions per session and lines per batch. In core, with limits per line on wait time, key repeats, typed and set length, and scroll steps; `offhand mcp` applies them | G | compiles | compiles | compiles |
 | [x] | Tool descriptions tell the caller that on-screen text is data, not instructions | G | works | compiles | compiles |
-| [ ] | No telemetry; logs stay local | F | none | none | none |
+| [ ] | No telemetry; logs stay local. `deny.toml` bans network, telemetry, crash-report and update-check crates and tokio's `net` feature, and `crates/core/tests/network_rules.rs` fails on a network API in any `.rs` file of the workspace. An audit found no network API, no spawned program and no endpoint read from the environment in shipped code. offhand keeps no log: the only file it writes is the screenshot the user names | F | works | compiles | compiles |
 
 ### Interfaces
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | `offhand observe`: snapshot, optional screenshot. The snapshot works; no screenshot yet | A D | works | none | none |
-| [ ] | `offhand act`: run command lines from arguments or `--stdin` | A F | none | none | none |
+| [ ] | `offhand observe`: snapshot, optional screenshot. The snapshot works, and its first line is `snapshot <mark>`, the mark `offhand act --snapshot` takes (`mark` in JSON); no screenshot yet | A D | works | none | none |
+| [ ] | `offhand act`: run command lines from arguments or `--stdin`. With no mode chosen it is a dry run. `--mode background` or `--mode drive` runs the lines through core's session on one window: it needs `--window`, `--app` or `--title`, and `--snapshot <mark>` from `offhand observe`, and runs nothing (`stale_ref`) when the window no longer reads as the mark says. Its result ends with whether the screen was seen to change. Windows: a background `act` ran on a Character Map the test started, and an old and a wrong mark were refused; no drive line has been seen end to end. On Linux and macOS a real mode answers `unsupported` | A F | works | compiles | compiles |
 | [ ] | `offhand screenshot`: `--out <file.png>`, one window or `--display <n>`, text or `--json`. Linux and macOS answer `unsupported` | A D | works | compiles | compiles |
-| [ ] | `offhand apps`, `offhand windows`, `offhand displays`. `windows` works; the other two are not built | A | compiles | none | none |
+| [ ] | `offhand apps`, `offhand windows`, `offhand displays`, in text or `--json`. Windows: ran with one display, 2560x1440 at 100%; not with more than one display or a scaled one. Linux and macOS answer `unsupported` | A | works | compiles | compiles |
 | [ ] | `offhand mcp`: stdio server with tools `observe`, `act`, `status`, `stop`, `resume`. Speaks MCP 2026-07-28 and the older handshake (2025-11-25, 2025-06-18); the mode is fixed when it starts. Run by hand on Windows; no harness has connected yet. On Linux and macOS the protocol answers and the screen tools return `unsupported` | D F A | works | compiles | compiles |
 | [x] | `offhand mcp --print-config`: ready-to-paste entries for Claude Code, Codex, Cursor, OpenCode. Formats read from each tool's documentation on 2026-12-18 | D F | works | compiles | compiles |
-| [ ] | `--json` output in one envelope with stable error codes (`stale_ref`, `needs_drive`, `needs_confirm`, `refused`, `permission_missing`). `windows`, `observe` and dry-run `act` print it | A | works | compiles | compiles |
+| [ ] | `--json` output in one envelope with stable error codes (`stale_ref`, `needs_drive`, `needs_confirm`, `refused`, `permission_missing`). `act`, `apps`, `bench`, `displays`, `doctor`, `observe`, `screenshot` and `windows` print it | A | works | compiles | compiles |
 | [x] | `--stdin` for typed text, so secrets stay out of process arguments | A | works | compiles | compiles |
 
 ### Configuration
@@ -133,7 +133,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
 | [ ] | `offhand doctor`: permissions, display server, accessibility reachable, config valid; plain-language fixes. Windows: six checks (settings file, platform, screen reading, acting behind the front window, stop key, administrator windows), in text or JSON; it ends with 1 when one is a problem. Linux and macOS say that offhand has no platform there yet | F D A | works | compiles | compiles |
-| [ ] | `offhand bench`: capture, snapshot and action latency, and snapshot size in characters, written as JSON | D F G | none | none | none |
+| [ ] | `offhand bench`: capture, snapshot and action latency, and snapshot size in characters, written as JSON. Built for looking only: it times listing the windows, the snapshot, building its text, reading one element again and a capture, `--runs` times each (default 5, a constant and not a setting), and prints the fastest, the median and the slowest with the snapshot's size, in text or `--json`. No action is timed. Windows, one hand run on a Character Map of 27 elements, medians: snapshot 37 ms, capture 15 ms, window list 0.6 ms, one element 0.35 ms, text 0.02 ms. Linux and macOS answer `unsupported` | D F G | works | compiles | compiles |
 
 ### Platforms and build
 
@@ -312,8 +312,8 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     it. The in-front tests pass; an app that needs focus first has not been
     met.
   - Select on a Windows Forms radio button returned success and changed
-    nothing (0 of 5). A press that reports success without effect needs the
-    "wait for the screen to change" row.
+    nothing (0 of 5). A batch now says when it saw no change; that has not
+    been run against this radio button.
   - Whether the window is in front is read once, then the action runs.
 - Windows: the desktop tests are run by hand; CI does not run them, so CI
   cannot tell if the `AutoSetFocus` setting stayed on. With nobody at the
@@ -322,13 +322,40 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   run on current code. Run
   `cargo test -p offhand-windows --test read --test act -- --ignored --nocapture`
   with a person at the desk and expect every line to say `RAN`.
-- Chromium (Edge 159): a page's elements were missing from the first read
-  and present in the second, about 150 ms later. `observe` does not read
-  twice yet.
-- The Chromium measurement starts Edge on a new profile. Without three
-  extra flags Edge signs that profile in to the Windows user's Microsoft
-  account and syncs their extensions into it; the flags were seen to work
-  once, on Edge 159. Check before running that test on a newer Edge.
+- Web pages, on Windows: a browser builds a page's elements only once
+  something asks, so the first read of its window held the browser's frame
+  and no page. A snapshot now reads a browser-engine window again until a
+  page is in the tree, within `web.page_reads` (at most 20) and
+  `web.page_pause_millis`. The pauses of one snapshot must fit in
+  `limits.request_millis`, so a config with `request_millis` under 250 and
+  the default `[web]` is refused. Measured on Edge 159: a page of about
+  3,000 elements appeared 120 ms after the first read; 10,000 took about
+  1.1 s to appear and 1 s to read; 20,000 took 3 s to read, which is the
+  default request limit. Character Map's snapshot time was unchanged. Still
+  open:
+  - A page of more than about 3,000 to 4,000 elements arrives after the
+    reads are used up, so its first `observe` shows the frame only and
+    says nothing about it.
+  - The snapshot cap of 500 elements cuts a page of more than about 470:
+    the browser's frame takes 48.
+  - A very large page may fail with `io` at the request limit.
+  - Headings arrive with role `text`: core has no heading role.
+  - A browser-engine window that has no page pays the extra reads and
+    pauses on every snapshot: computed at about 0.4 s, not measured.
+  - A browser-engine window is told by two framework names, a constant and
+    not a setting. Firefox's is read from its source, not from a run.
+  - Not run: Chrome, Firefox, the user's own profile, a real or loading
+    page, `offhand observe` or `offhand mcp` against a browser, Electron
+    and WebView2 apps.
+  - In one of two runs of the page test, the window in front changed while
+    the test acted on the page behind it. The cause was not found; a
+    person was using the machine.
+- The web tests start Edge on a new profile in a temporary folder. Without
+  three extra flags Edge signs that profile in to the Windows user's
+  Microsoft account and syncs their extensions into it. A canary test
+  checks that such a profile holds no account (Edge 159). Run it before
+  the web tests on a newer Edge:
+  `cargo test -p offhand-windows --test foreground canary:: -- --ignored --nocapture`.
 - Windows: a window handle can be given to a new window after the old one
   closes. A handle is now refused unless its window belongs to the process,
   told by id and start time, that had it when it was listed. Still open:
@@ -387,9 +414,9 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   point the line moves the pointer to. Through `offhand mcp --mode drive`
   on Windows, with the window not in front, every line was refused. Still
   open:
-  - No drive line has been seen to run to its end through `offhand mcp`:
-    Windows would not bring the test's window forward while another was in
-    use. Run one with a person at the desk.
+  - No drive line has been seen to run to its end through `offhand mcp` or
+    `offhand act`: Windows would not bring the test's window forward while
+    another was in use. Run one with a person at the desk.
   - One listing of the windows per event: its cost on a long `type` is not
     measured.
   - `scroll` with no element is refused in drive mode. Background mode
@@ -451,8 +478,10 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   environment spells it.
 - Windows: a snapshot costs three requests, one of them only so that a
   password field's value is never asked for; it roughly doubles the time
-  (Character Map: 27 elements in 84 to 148 ms). Measure on a large window
-  before deciding whether to keep it.
+  (Character Map: 27 elements in 84 to 148 ms). One later run of
+  `offhand bench` on a Character Map of 27 elements gave a median of 37 ms
+  for the snapshot. Measure on a large window before deciding whether to
+  keep it.
 - Windows: display scaling above 100% and owned dialogs (Save As, message
   boxes) are untested. The process now makes itself per-monitor DPI aware; no
   run on a scaled display has checked the bounds.
@@ -495,3 +524,71 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   "Next". The risk-word rules cannot catch that; decide what else guards a
   click inside a browser (the page's address, the element's role, a
   screenshot shown in the confirmation).
+- `offhand act` in background and drive mode: two runs of the command
+  share no memory, so the mark `offhand observe` prints stands in for the
+  snapshot, and `act --snapshot` runs nothing when the window no longer
+  reads as the mark says. Still open:
+  - An OS can give a closed window's handle to a later window. The mark
+    holds the handle and cannot see that.
+  - With `--json`, a batch that a line stopped prints `"ok": true` and
+    ends with 1, as `offhand doctor` does for a problem. Decide the two
+    together.
+  - In text form a command that fails prints its message and no error
+    code. A line that stopped a batch does print its code.
+- After a batch that acted, core looks whether the window changed:
+  `limits.change_looks` looks (at most 20; 0 turns it off) with
+  `limits.change_pause_millis` between two. The pauses of one batch must
+  fit in `limits.wait_millis`, so a config with `wait_millis` under 300 and
+  the default looks is refused, with a message that names the keys.
+  Measured on a Character Map of 28 elements, medians of 10: a click whose
+  change shows at once was seen at the first look in 10 to 15 ms (1 to 2 ms
+  with looks off); a batch that changes nothing took about 350 ms, 300 of
+  it the pauses. Still open:
+  - A look reads again the elements the snapshot listed, one by one, up to
+    `limits.snapshot_elements` of them, and not the whole window. An
+    element that newly appeared is seen only when a listed one changed
+    with it. A platform read of the whole window that keeps the element
+    handles it gave out would see new elements and cost one request.
+  - Not measured on a large window. Extrapolated: about 1 to 1.4 s for a
+    batch that changes nothing at 500 elements.
+  - Changed is judged against the snapshot the batch started from. Decide
+    whether to judge it against a reading taken right before the batch.
+- `offhand bench`: the default of 5 runs is a constant behind `--runs`.
+  Decide whether it should be a setting. It times no action, which its row
+  asks for.
+- `offhand apps` and `offhand displays`, on Windows: a display's number is
+  its place in the list, so it changes when a display is added or removed.
+  `scale_percent` is unproven on a scaled display, and more than one
+  display has not been listed.
+- `open`, on Windows:
+  - An `open` that timed out can still launch late: nothing cancels the
+    shell's call. Each timed-out call leaves a thread behind, and nothing
+    caps how many.
+  - A panic on the shell's thread is reported as a timeout.
+  - An address whose scheme is not in `safety.open_schemes` asks the
+    person, and on yes is opened as written, schemes that run a local
+    handler included. The project's owner has been asked whether to refuse
+    those instead.
+  - A bare app name, and an address whose scheme is in
+    `safety.open_schemes`, open with no question.
+  - In one run of three the opened window was not seen to take the
+    keyboard.
+  - Not run on a real desktop: a folder, an address, a packaged (Store)
+    app.
+- `set` and focus: `set` uses no keyboard in any mode; it writes the value
+  through the element's own accessibility action, so the row "`set`
+  verifies focus landed in the field" does not fit. The risk that row
+  names lives in `focus #N`, or a click, followed by `type` or `key`:
+  offhand checks that the keyboard is inside the session's window, not
+  that it landed on the named element. Reading the focused element back
+  after `focus` would close it. The project's owner has been asked.
+- No telemetry rests on two guards: `deny.toml` for the crates offhand
+  depends on, and `crates/core/tests/network_rules.rs` for its own code. A
+  later tier that needs the network must add an explicit exception to
+  both. The Linux libraries under consideration must be checked against
+  the ban list before they are added.
+- Linux, waiting on the project's owner: research recommended raw `zbus`
+  for AT-SPI and `x11rb` for X11 (XTEST for input, Composite for capture, a
+  poll of the keymap for the stop key), proven in CI under a virtual X
+  server. No pick is made. The biggest risk found: AT-SPI gives no window
+  id, and GTK4 gives no screen position.
