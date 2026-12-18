@@ -220,6 +220,12 @@ impl TreeReader {
     /// engine made a part of costs one request and no wait.
     fn tree(&self, window: &IUIAutomationElement) -> Result<IUIAutomationElement> {
         let mut reads = 1;
+        // Nothing in this loop looks at the stop key, so the config bounds
+        // its reads, and their pauses together to what one request may
+        // take. With the defaults it ends after at most 18 250 ms: six
+        // reads that each take the whole 3000 ms of `limits.request_millis`
+        // and five pauses of 50 ms. The two other requests of `read` make
+        // that 24 250 ms for one snapshot.
         loop {
             // SAFETY: both are live COM objects, which is all the call needs.
             let tree = unsafe { window.BuildUpdatedCache(&self.tree_request) }?;
