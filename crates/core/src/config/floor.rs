@@ -6,6 +6,7 @@
 use super::Safety;
 use crate::error::{Error, ErrorCode};
 use crate::safety::RiskRules;
+use crate::text::printable;
 
 /// The most `safety.stop_settle_millis` and `safety.stop_pace_millis` may
 /// be. For the pace, a key offhand pressed stays down and nothing looks at
@@ -91,6 +92,26 @@ pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
             ),
             "`open` asks before it opens a path",
             "name schemes of two letters or more, as in open_schemes = [\"http\", \"https\"]",
+        );
+    }
+    // The shape `OpenTarget::of` takes for the scheme of an address. The
+    // gate compares an entry with the text before the first colon, so any
+    // other entry can only match text that is no address.
+    let shaped = |scheme: &&String| {
+        let rest = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
+        scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(rest)
+    };
+    if let Some(entry) = rules.schemes().iter().find(|scheme| !shaped(scheme)) {
+        return refuse(
+            "open_schemes",
+            &format!(
+                "names `{}`, which is not a scheme, so text that is a path could pass for an \
+                 address and open unasked",
+                printable(entry)
+            ),
+            "`open` asks before it opens a path",
+            "a scheme is a letter followed by letters, digits, `+`, `-` or `.`, as in \
+             open_schemes = [\"http\", \"https\"]",
         );
     }
     // A `u8` of presses: the product fits.
