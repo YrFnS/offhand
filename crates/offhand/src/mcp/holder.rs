@@ -4,11 +4,11 @@
 //! stop key core's session watches from the `observe` that binds it.
 
 use offhand_core::actions::parse_batch;
-use offhand_core::config::{Actions, Config, Limits, Safety};
+use offhand_core::config::{Actions, Config, Limits, Safety, ScreenshotSettings};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
-use offhand_core::perception::Filter;
-use offhand_core::platform::{Platform, Window};
+use offhand_core::perception::{Filter, Picture};
+use offhand_core::platform::{CaptureTarget, Platform, Window};
 use offhand_core::safety::RiskRules;
 use offhand_core::session::{BatchResult, Session};
 use offhand_core::text::printable;
@@ -43,6 +43,8 @@ struct Bound {
     session: Session,
     /// The number of the latest snapshot.
     number: u64,
+    /// Whether that snapshot says too little, so that a picture is due.
+    sparse: bool,
 }
 
 pub struct Holder {
@@ -52,6 +54,7 @@ pub struct Holder {
     actions: Actions,
     /// How the person at the machine is asked about a risky line.
     safety: Safety,
+    screenshot: ScreenshotSettings,
     bound: Option<Bound>,
     stopped: Option<Stopped>,
 }
@@ -66,6 +69,7 @@ impl Holder {
             limits: config.limits.clone(),
             actions: config.actions.clone(),
             safety: config.safety.clone(),
+            screenshot: config.screenshot.clone(),
             bound: None,
             stopped: None,
         })
@@ -150,11 +154,13 @@ impl Holder {
             )
             .with_confirmation(&self.safety),
             number: 0,
+            sparse: false,
         });
         bound.window = listed;
         let read = match bound.session.observe(platform) {
             Ok((number, snapshot)) => {
                 bound.number = number;
+                bound.sparse = snapshot.says_too_little(self.screenshot.few_elements);
                 print(window, snapshot, filter, &self.limits)
                     .map(|(text, data)| (number, text, data))
             }
@@ -167,6 +173,27 @@ impl Holder {
             self.bound = None;
         }
         read
+    }
+
+    /// A picture of the session's window whose base64 text holds at most
+    /// `room` bytes, when the caller `asked` for one or the latest snapshot
+    /// says too little. None when no picture is due. It is of the window
+    /// the session is bound to and of nothing else on screen, it is made
+    /// in memory, and the session, which this cannot change, keeps none.
+    pub fn picture(
+        &self,
+        platform: &mut dyn Platform,
+        asked: bool,
+        room: usize,
+    ) -> Option<Result<Picture, Error>> {
+        let bound = self.bound.as_ref()?;
+        if !(asked || bound.sparse) {
+            return None;
+        }
+        let target = CaptureTarget::Window(bound.window.handle);
+        let side = self.screenshot.side_pixels;
+        let taken = self.running().and_then(|()| platform.capture(target));
+        Some(taken.and_then(|captured| Picture::fitting(&captured, side, room)))
     }
 
     /// Runs `commands`, one per line, against snapshot number `snapshot`.

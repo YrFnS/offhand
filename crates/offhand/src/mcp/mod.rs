@@ -4,6 +4,7 @@
 
 mod holder;
 mod modern;
+mod picture;
 mod print_config;
 mod protocol;
 mod tools;
@@ -14,6 +15,8 @@ mod act_screen_tests;
 mod holder_tests;
 #[cfg(test)]
 mod modern_tests;
+#[cfg(test)]
+mod picture_tests;
 #[cfg(test)]
 mod print_config_tests;
 #[cfg(test)]

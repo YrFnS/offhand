@@ -88,12 +88,19 @@ pub fn replies(platform: &mut FakePlatform, messages: &[Value]) -> Vec<Value> {
 
 /// Opens a session and calls each tool with its arguments. Returns the
 /// text of each result and whether it reports a failure.
+///
+/// A result here is its text and nothing else, so no `observe` adds a
+/// picture of its own accord, however little the scripted window holds:
+/// `picture_tests` has the calls that get one.
 pub fn calls_on(
     platform: Result<&mut dyn Platform, &Error>,
     mode: Mode,
     config: &Config,
     calls: &[(&str, Value)],
 ) -> Vec<(String, bool)> {
+    let mut config = config.clone();
+    config.screenshot.few_elements = 0;
+    let config = &config;
     let mut input = format!("{}\n", hello());
     for (id, (name, arguments)) in calls.iter().enumerate() {
         let params = json!({ "name": name, "arguments": arguments });
