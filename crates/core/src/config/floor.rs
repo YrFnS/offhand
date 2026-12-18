@@ -4,6 +4,7 @@
 //! that would leave a rule with nothing in it.
 
 use super::Safety;
+use crate::actions::{Key, NamedKey};
 use crate::error::{Error, ErrorCode};
 use crate::safety::RiskRules;
 use crate::text::printable;
@@ -22,6 +23,16 @@ const STOP_OWN_MILLIS_MOST: u32 = 1000;
 /// even when a look comes late; a press the watch misses hides one of the
 /// person's.
 const STOP_PACE_MILLIS_LEAST: u32 = 20;
+
+/// The last function key `safety.stop_key` may be. A key the person does
+/// not have stops nothing: every keyboard in common use has the letters,
+/// the digits, the keys core names and F1 to F12, and few have F13 to F24.
+const STOP_KEY_F_MOST: u8 = 12;
+
+/// The most `safety.stop_presses` may be. At the least time between two
+/// presses, `STOP_GAP_MILLIS_LEAST`, five take 800 ms; a sixth would make
+/// the fastest stop a config can ask for take a second.
+const STOP_PRESSES_MOST: u8 = 5;
 
 /// The least time `safety.stop_millis` must leave for each press of the
 /// stop key after the first: the shortest double-click time the mouse
@@ -104,6 +115,55 @@ pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
             "`open` asks before it opens a path",
             "a scheme is a letter followed by letters, digits, `+`, `-` or `.`, as in \
              open_schemes = [\"http\", \"https\"]",
+        );
+    }
+    let common = match safety.watched_key()? {
+        Key::Char(c) => c.is_ascii_alphanumeric(),
+        Key::Named(NamedKey::F(number)) => number <= STOP_KEY_F_MOST,
+        Key::Named(
+            NamedKey::Enter
+            | NamedKey::Tab
+            | NamedKey::Escape
+            | NamedKey::Space
+            | NamedKey::Backspace
+            | NamedKey::Delete
+            | NamedKey::Insert
+            | NamedKey::Home
+            | NamedKey::End
+            | NamedKey::PageUp
+            | NamedKey::PageDown
+            | NamedKey::Up
+            | NamedKey::Down
+            | NamedKey::Left
+            | NamedKey::Right,
+        ) => true,
+    };
+    if !common {
+        return refuse(
+            "stop_key",
+            &format!(
+                "`{}` is a key that not every keyboard has",
+                printable(&safety.stop_key)
+            ),
+            STOPS,
+            &format!(
+                "name a letter, a digit, a named key such as esc, tab or home, or f1 to \
+                 f{STOP_KEY_F_MOST}, as in stop_key = \"esc\""
+            ),
+        );
+    }
+    if safety.stop_presses > STOP_PRESSES_MOST {
+        return refuse(
+            "stop_presses",
+            &format!(
+                "is {}, more presses than a person makes in a hurry",
+                safety.stop_presses
+            ),
+            STOPS,
+            &format!(
+                "give 1 to {STOP_PRESSES_MOST}, as in stop_presses = {}",
+                Safety::default().stop_presses
+            ),
         );
     }
     // A `u8` of presses: the product fits.
