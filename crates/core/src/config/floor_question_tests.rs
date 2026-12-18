@@ -65,6 +65,7 @@ fn longest_question_texts(config: &Config, word: &str) -> (usize, usize) {
     let names = [
         named(&format!("{word} {}", "x".repeat(200)), false),
         named(&format!("{} {word}", "\u{202e}".repeat(200)), false),
+        named(&format!("{} {word}", "\u{200b}".repeat(200)), false),
         named(
             &format!("{}\u{7}{} {word}", "x".repeat(57), "x".repeat(200)),
             false,
@@ -90,6 +91,10 @@ fn longest_question_texts(config: &Config, word: &str) -> (usize, usize) {
     for (from, start) in &ends {
         for verb in StateVerb::ALL {
             lines.push((format!("{} #{far}", verb.word()), *start, None));
+        }
+        // A key, and typed text, that press the element the keyboard is on.
+        for line in ["key enter", "key space", "type \"a b\""] {
+            lines.push((line.to_owned(), *start, None));
         }
         let click = format!("click {from} double middle ctrl+shift+alt+meta");
         lines.push((click, *start, None));
