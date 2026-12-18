@@ -74,6 +74,10 @@ pub struct Limits {
     pub set_chars: usize,
     /// The most steps one `scroll` line may ask for. At least 1.
     pub scroll_steps: u32,
+    /// The most app names the error of one `open` line lists, when its text
+    /// picks no app or more than one. 0 lists none, only how many there
+    /// are.
+    pub open_names: usize,
     /// The most lines one session may take up in its life. At least 1.
     pub session_lines: usize,
     /// The longest one request to an app may take, in milliseconds, so a
@@ -107,6 +111,7 @@ impl Default for Limits {
             type_chars: 10_000,
             set_chars: 10_000,
             scroll_steps: 100,
+            open_names: 10,
             session_lines: 500,
             request_millis: 3000,
             change_looks: 3,

@@ -7,7 +7,7 @@ use super::fresh::{self, Spot};
 use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target};
 use crate::error::{Error, ErrorCode};
 use crate::perception::{Bounds, Capabilities, Element, Role, Snapshot};
-use crate::platform::{ElementAction, ElementHandle, Platform, WindowHandle};
+use crate::platform::{ElementAction, ElementHandle, OpenTarget, Platform, WindowHandle};
 use crate::safety::{self, Decision, RiskRules};
 
 /// A line that passed every check. `admit` is the only place one is made,
@@ -45,6 +45,9 @@ pub(super) enum Step<'a> {
         handle: ElementHandle,
         action: ElementAction,
     },
+    /// `open`: the kind of thing the line names. Nothing has looked yet
+    /// whether it is there; the platform does, in drive mode.
+    Open(OpenTarget),
     Wait(Duration),
     /// A `confirm` line the person at the machine said yes to: nothing is
     /// left to do, and the batch goes on.
@@ -247,12 +250,7 @@ pub(super) fn admit<'a>(
             "take focus",
         )?,
         Command::Wait { millis } => Step::Wait(Duration::from_millis(u64::from(*millis))),
-        Command::Open { .. } => {
-            return Err(Error::new(
-                ErrorCode::Unsupported,
-                "`open` is not built yet",
-            ));
-        }
+        Command::Open { what } => Step::Open(OpenTarget::of(what)?),
         // The gate above stops every `confirm` until a person says yes;
         // this arm says the same, so a change there cannot let one through.
         Command::Confirm { .. } if approved => Step::Approved,

@@ -276,7 +276,8 @@ impl Session {
         self.stop_key.check(platform)?;
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         if drives {
-            drive::perform(platform, self.window, &step, stop_key, sleep)
+            let names = self.limits.open_names;
+            drive::perform(platform, self.window, &step, names, stop_key, sleep)
         } else {
             let mut pause =
                 |platform: &mut dyn Platform, time| stop_key.wait(platform, time, &mut *sleep);

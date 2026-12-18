@@ -17,6 +17,7 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.limits.type_chars, 10_000);
     assert_eq!(config.limits.set_chars, 10_000);
     assert_eq!(config.limits.scroll_steps, 100);
+    assert_eq!(config.limits.open_names, 10);
     assert_eq!(config.limits.session_lines, 500);
     assert_eq!(config.limits.request_millis, 3000);
     assert_eq!(config.limits.change_looks, 3);
@@ -48,7 +49,7 @@ fn the_defaults_are_the_golden_file() {
     };
     assert_eq!(named("actions"), Some(1));
     assert_eq!(named("drive"), Some(1));
-    assert_eq!(named("limits"), Some(12));
+    assert_eq!(named("limits"), Some(13));
     assert_eq!(named("safety"), Some(10));
 }
 
@@ -227,4 +228,19 @@ fn the_looks_for_a_change_are_bounded() {
     // A `wait_millis` set below what the default looks pause is refused too.
     let low = Config::from_toml("[limits]\nwait_millis = 299").expect_err("too short");
     assert_eq!(Err((low.code, low.message)), too_long(300, 299));
+}
+
+#[test]
+fn a_file_sets_how_many_app_names_an_open_error_lists_and_may_set_none() {
+    let names = |text: &str| Config::from_toml(text).map(|config| config.limits.open_names);
+    assert_eq!(names("[limits]\nopen_names = 3"), Ok(3));
+    assert_eq!(names("[limits]\nopen_names = 0"), Ok(0), "no name");
+    for text in [
+        "[limits]\nopen_names = -1",
+        "[limits]\nopen_names = \"all\"",
+        "[limits]\nopen_name = 3",
+    ] {
+        let error = names(text).expect_err("no such count of names");
+        assert_eq!(error.code, ErrorCode::InvalidConfig, "{text}");
+    }
 }

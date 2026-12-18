@@ -49,6 +49,9 @@ pub(super) fn perform(
             platform.act(on.handle, &action)
         }
         Step::Scroll { on: None, .. } => Err(needs_drive("a scroll with no element")),
+        Step::Open(_) => Err(needs_drive(
+            "what `open` opens comes to the front and takes the keyboard",
+        )),
         Step::Move { .. } => Err(needs_drive("`move` moves the pointer")),
         Step::Drag { .. } => Err(needs_drive("`drag` moves the pointer")),
         Step::Type { .. } => Err(needs_drive("`type` uses the keyboard")),

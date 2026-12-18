@@ -119,13 +119,8 @@ fn the_checks_run_in_their_order() {
     // The gate comes before the disabled check.
     let disabled_send = tree_with("Send", |send| send.state.enabled = false);
     stops_everywhere(&disabled_send, "click #3", ErrorCode::NeedsConfirm);
-    // The gate comes before "not built yet".
+    // The gate comes before what `open` makes of the text.
     stops(r#"open "notes.txt""#, ErrorCode::NeedsConfirm);
-}
-
-#[test]
-fn open_is_not_built_yet() {
-    stops(r#"open "Notepad""#, ErrorCode::Unsupported);
 }
 
 #[test]
