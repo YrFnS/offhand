@@ -12,9 +12,10 @@ accessibility tree, saves screenshots and acts on one window, from the command
 line or as an MCP server: in background mode behind the window you are using,
 or in drive mode with the real mouse and keyboard. Most of it has run on test
 windows only. In drive mode, clicks, typing and keys have been seen to run
-through the server, and a move and a click from the command line. Linux and
-macOS have no platform yet, so there offhand shows a dry run and reads no
-screen; [`PLAN.md`](PLAN.md) says what ran and what did not.
+through the server, and a move and a click from the command line. On Linux
+(X11) offhand only lists the windows, apps and displays so far, and macOS has
+no platform yet: on both it shows a dry run and reads no window.
+[`PLAN.md`](PLAN.md) says what ran and what did not.
 
 ## Try it
 
