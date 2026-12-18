@@ -1,0 +1,138 @@
+//! `offhand mcp --print-config`: the entry that starts this server, in each
+//! harness's own config format, ready to paste. It starts no server and
+//! reads no screen.
+//!
+//! The formats belong to other tools and change with them. Each was read
+//! from the harness's own documentation on 2026-12-18; `HARNESSES` names
+//! the page.
+
+use std::path::{self, PathBuf};
+use std::{env, iter};
+
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::modes::Mode;
+use serde_json::{Value, json};
+
+use crate::args::McpArgs;
+
+/// The name the harness knows the server by.
+const NAME: &str = "offhand";
+
+struct Harness {
+    name: &'static str,
+    /// The files the entry may go in, as the harness documents them.
+    files: &'static str,
+    /// The entry that runs the executable with these arguments.
+    entry: fn(&str, &[String]) -> String,
+}
+
+/// Every harness, in the order printed. A new one is one entry here.
+const HARNESSES: [Harness; 4] = [
+    // https://code.claude.com/docs/en/mcp
+    Harness {
+        name: "Claude Code",
+        files: ".mcp.json in a project, or ~/.claude.json for every project",
+        entry: mcp_servers,
+    },
+    // https://learn.chatgpt.com/docs/extend/mcp?surface=cli
+    Harness {
+        name: "Codex",
+        files: "~/.codex/config.toml, or .codex/config.toml in a trusted project",
+        entry: codex,
+    },
+    // https://docs.grok.com/build/agents-window/mcp, where
+    // https://cursor.com/docs/context/mcp now leads
+    Harness {
+        name: "Cursor",
+        files: ".cursor/mcp.json in a project, or ~/.cursor/mcp.json for every project",
+        entry: mcp_servers,
+    },
+    // https://opencode.ai/docs/mcp-servers/ and https://opencode.ai/config.json
+    Harness {
+        name: "OpenCode",
+        files: "opencode.json in a project, or ~/.config/opencode/opencode.json for every project",
+        entry: opencode,
+    },
+];
+
+/// Prints the entries for the executable that is running, with the mode
+/// and the config file this call named. The config file need not exist.
+pub fn run(args: &McpArgs) -> Result<(), Error> {
+    let exe = env::current_exe().map_err(|error| io(format!("finding offhand: {error}")))?;
+    let config = match &args.config {
+        Some(path) => {
+            let path =
+                path::absolute(path).map_err(|error| io(format!("{}: {error}", path.display())))?;
+            Some(unicode(path)?)
+        }
+        None => None,
+    };
+    print!("{}", render(&unicode(exe)?, args.mode, config.as_deref()));
+    Ok(())
+}
+
+/// The whole output: for each harness a line naming it and its files, then
+/// its entry, with an empty line between any two parts.
+pub fn render(exe: &str, mode: Option<Mode>, config: Option<&str>) -> String {
+    let mut args = vec!["mcp".to_owned()];
+    if let Some(mode) = mode {
+        args.extend(["--mode".to_owned(), mode.as_str().to_owned()]);
+    }
+    if let Some(config) = config {
+        args.extend(["--config".to_owned(), config.to_owned()]);
+    }
+    let parts: Vec<String> = HARNESSES
+        .iter()
+        .map(|harness| {
+            let entry = (harness.entry)(exe, &args);
+            format!("{}: {}\n\n{entry}\n", harness.name, harness.files)
+        })
+        .collect();
+    parts.join("\n")
+}
+
+/// Claude Code and Cursor: the command and its arguments apart.
+fn mcp_servers(exe: &str, args: &[String]) -> String {
+    let server = json!({ "type": "stdio", "command": exe, "args": args });
+    format!("{:#}", json!({ "mcpServers": { NAME: server } }))
+}
+
+/// OpenCode: the command and its arguments as one list.
+fn opencode(exe: &str, args: &[String]) -> String {
+    let command: Vec<&str> = iter::once(exe)
+        .chain(args.iter().map(String::as_str))
+        .collect();
+    let server = json!({ "type": "local", "command": command });
+    let file = json!({
+        "$schema": "https://opencode.ai/config.json",
+        "mcp": { "servers": { NAME: server } },
+    });
+    format!("{file:#}")
+}
+
+fn codex(exe: &str, args: &[String]) -> String {
+    let args: Vec<String> = args.iter().map(|arg| toml_string(arg)).collect();
+    format!(
+        "[mcp_servers.{NAME}]\ncommand = {}\nargs = [{}]",
+        toml_string(exe),
+        args.join(", ")
+    )
+}
+
+/// A TOML basic string. Every escape JSON writes is one TOML reads; DEL is
+/// the one character TOML wants escaped that JSON leaves as it is.
+pub fn toml_string(text: &str) -> String {
+    Value::from(text).to_string().replace('\u{7f}', "\\u007F")
+}
+
+/// JSON and TOML hold Unicode only, and a path changed to fit would start
+/// nothing.
+fn unicode(path: PathBuf) -> Result<String, Error> {
+    path.into_os_string()
+        .into_string()
+        .map_err(|path| io(format!("{} is not Unicode", path.display())))
+}
+
+fn io(message: String) -> Error {
+    Error::new(ErrorCode::Io, message)
+}
