@@ -134,3 +134,17 @@ pub(crate) fn app_name(image_path: &str) -> String {
         .map(|stem| stem.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
+
+/// True when two image paths end in the same file name, whatever folder
+/// each is in. Windows file names ignore case, so this does too.
+pub(crate) fn same_program(one: &str, other: &str) -> bool {
+    let name = |path: &str| {
+        Some(
+            Path::new(path)
+                .file_name()?
+                .to_string_lossy()
+                .to_lowercase(),
+        )
+    };
+    name(one).is_some_and(|one| Some(one) == name(other))
+}

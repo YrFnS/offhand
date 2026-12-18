@@ -14,7 +14,9 @@ use windows::Win32::UI::Accessibility::{
     UIA_TreeItemControlTypeId, UIA_WindowControlTypeId,
 };
 
-use crate::mapping::{Properties, app_name, bounds, capabilities, role, state, value_may_be_read};
+use crate::mapping::{
+    Properties, app_name, bounds, capabilities, role, same_program, state, value_may_be_read,
+};
 
 #[test]
 fn each_control_type_core_knows_gets_its_role() {
@@ -253,4 +255,22 @@ fn an_app_is_named_by_its_file_without_the_extension() {
     assert_eq!(app_name(r"D:\Tools\My App.v2.exe"), "My App.v2");
     assert_eq!(app_name("notepad"), "notepad");
     assert_eq!(app_name(""), "");
+}
+
+#[test]
+fn two_paths_are_the_same_program_by_file_name_whatever_the_case_or_folder() {
+    let own = r"C:\Program Files\offhand\offhand.exe";
+    assert!(same_program(own, own));
+    assert!(same_program(own, r"D:\Copies\OFFHAND.EXE"));
+    assert!(same_program(own, "offhand.exe"));
+    assert!(same_program(r"C:\a\Büro.exe", r"C:\b\BÜRO.EXE"));
+
+    assert!(!same_program(own, r"C:\Program Files\offhand\offhand2.exe"));
+    assert!(!same_program(
+        own,
+        r"C:\Program Files\offhand.exe\other.exe"
+    ));
+    assert!(!same_program(own, r"C:\Program Files\offhand\offhand"));
+    assert!(!same_program(own, ""));
+    assert!(!same_program("", ""));
 }

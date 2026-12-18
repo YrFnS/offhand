@@ -1,6 +1,9 @@
 //! The trait each OS crate implements.
 
+use std::time::Duration;
+
 use super::action::ElementAction;
+use super::answer::Answer;
 use super::input::InputEvent;
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Window, WindowHandle};
@@ -19,6 +22,8 @@ use crate::error::Error;
 /// - `stale_ref`: a handle no longer names a window or element;
 /// - `unsupported`: the OS, or this element, cannot do what was asked;
 /// - `permission_missing`: the OS has not granted accessibility or input;
+/// - `refused`: the window or element belongs to offhand itself, which it
+///   neither lists, reads nor acts on, so no caller can answer `confirm`;
 /// - `io`: any other OS failure.
 pub trait Platform {
     /// Every open top-level window.
@@ -46,4 +51,12 @@ pub trait Platform {
 
     /// Posts one raw input event to the desktop.
     fn input(&mut self, event: &InputEvent) -> Result<(), Error>;
+
+    /// Shows `question` to the person at the machine in a dialog of the OS
+    /// and blocks until they answer or `wait` has passed. The text is shown
+    /// as it is: nothing in it becomes markup, a link or a control. The
+    /// dialog offers yes and no and nothing else, no is its default, and at
+    /// the deadline it closes itself, which is `Answer::TimedOut`. A
+    /// platform that cannot show a dialog fails with `unsupported`.
+    fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error>;
 }

@@ -2,10 +2,11 @@
 
 use std::time::Duration;
 
+use super::ask::{self, Asking};
 use super::fresh::{self, Spot};
 use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target};
 use crate::error::{Error, ErrorCode};
-use crate::perception::{Capabilities, Snapshot};
+use crate::perception::{Capabilities, Element, Snapshot};
 use crate::platform::{ElementAction, ElementHandle, Platform, WindowHandle};
 use crate::safety::{self, Decision, RiskRules};
 
@@ -44,6 +45,56 @@ pub(super) enum Step<'a> {
         action: ElementAction,
     },
     Wait(Duration),
+    /// A `confirm` line the person at the machine said yes to: nothing is
+    /// left to do, and the batch goes on.
+    Approved,
+}
+
+/// What a line acts on, as the platform described it just now.
+struct Seen {
+    /// The element that holds keyboard focus, for `type` and `key`.
+    focused: Option<Element>,
+    /// Each element the line names, in the order it names them.
+    named: Vec<Spot>,
+}
+
+impl Seen {
+    /// The element the safety gate judges and the person is shown: the
+    /// focused one, or the first one named.
+    fn judged(&self) -> Option<&Element> {
+        let first_named = self.named.first().map(|spot| &spot.element);
+        self.focused.as_ref().or(first_named)
+    }
+}
+
+/// Reads every element the line acts on: for `type` and `key` the element
+/// that holds focus now, whatever the snapshot said, and otherwise each
+/// element the line names, which must still be what the snapshot listed. A
+/// read the platform cannot answer stops the line: a guess would let it
+/// past the gate unjudged.
+fn see(
+    platform: &mut dyn Platform,
+    window: WindowHandle,
+    snapshot: Option<&Snapshot>,
+    command: &Command,
+) -> Result<Seen, Error> {
+    let focused = match command {
+        Command::Type { .. } | Command::Key { .. } => Some(fresh::focused(platform, window)?),
+        Command::Click { .. }
+        | Command::Move { .. }
+        | Command::Drag { .. }
+        | Command::Scroll { .. }
+        | Command::Set { .. }
+        | Command::Focus { .. }
+        | Command::Open { .. }
+        | Command::Wait { .. }
+        | Command::Confirm { .. } => None,
+    };
+    let named = named_elements(command)
+        .into_iter()
+        .map(|id| fresh::named(platform, snapshot, id))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Seen { focused, named })
 }
 
 /// The ids of the elements a line names, in the order it names them.
@@ -72,7 +123,9 @@ pub(super) fn named_elements(command: &Command) -> Vec<u32> {
 
 /// Checks one line against the screen as it is now and the risk rules.
 /// `snapshot` says which elements the line's ids name, and `scroll_amount`
-/// is what a `scroll` with no amount turns the wheel by.
+/// is what a `scroll` with no amount turns the wheel by. `asking` is how
+/// the person at the machine is asked about a line the gate stops; None,
+/// in a dry run, asks nobody and stops the line there.
 pub(super) fn admit<'a>(
     platform: &mut dyn Platform,
     window: WindowHandle,
@@ -80,36 +133,37 @@ pub(super) fn admit<'a>(
     command: &'a Command,
     rules: &RiskRules,
     scroll_amount: u32,
+    asking: Option<Asking>,
 ) -> Result<Step<'a>, Error> {
     // 1. Every element the line acts on is read again, and the checks below
-    // judge those answers: for `type` and `key` the element that holds focus
-    // now, whatever the snapshot said, and otherwise each element the line
-    // names, which must still be what the snapshot listed. A read the
-    // platform cannot answer stops the line: a guess would let it past the
-    // gate unjudged.
-    let focused = match command {
-        Command::Type { .. } | Command::Key { .. } => Some(fresh::focused(platform, window)?),
-        Command::Click { .. }
-        | Command::Move { .. }
-        | Command::Drag { .. }
-        | Command::Scroll { .. }
-        | Command::Set { .. }
-        | Command::Focus { .. }
-        | Command::Open { .. }
-        | Command::Wait { .. }
-        | Command::Confirm { .. } => None,
-    };
-    let named = named_elements(command)
-        .into_iter()
-        .map(|id| fresh::named(platform, snapshot, id))
-        .collect::<Result<Vec<_>, _>>()?;
+    // judge those answers.
+    let mut seen = see(platform, window, snapshot, command)?;
 
-    // 2. The safety gate, on the focused element or the first one named.
-    let first_named = named.first().map(|spot| &spot.element);
-    match safety::check(command, focused.as_ref().or(first_named), rules) {
-        Decision::Allow => {}
-        Decision::Confirm(reason) => return Err(Error::new(ErrorCode::NeedsConfirm, reason)),
-    }
+    // 2. The safety gate, then the person at the machine when it asks for
+    // them. A yes covers this line, this once, and what they were shown:
+    // the screen is read again, and an element that is no longer that one
+    // stops the line.
+    let approved = match safety::check(command, seen.judged(), rules) {
+        Decision::Allow => false,
+        Decision::Confirm(reason) => {
+            let Some(asking) = asking else {
+                return Err(Error::new(ErrorCode::NeedsConfirm, reason));
+            };
+            ask::approval(platform, asking, command, seen.judged(), &reason)?;
+            let now = see(platform, window, snapshot, command)?;
+            let shown = |element: &Element| (element.role, element.name.clone());
+            if now.judged().map(shown) != seen.judged().map(shown) {
+                return Err(Error::new(
+                    ErrorCode::StaleRef,
+                    "the element the line acts on is no longer the one the person at the \
+                     machine approved, so nothing ran; observe again",
+                ));
+            }
+            seen = now;
+            true
+        }
+    };
+    let Seen { focused, named } = seen;
 
     // 3. None of them is disabled.
     if focused.is_some_and(|element| !element.state.enabled) {
@@ -184,8 +238,9 @@ pub(super) fn admit<'a>(
                 "`open` is not built yet",
             ));
         }
-        // The gate above stops every `confirm`; this arm says the same, so
-        // a change there cannot let one through.
+        // The gate above stops every `confirm` until a person says yes;
+        // this arm says the same, so a change there cannot let one through.
+        Command::Confirm { .. } if approved => Step::Approved,
         Command::Confirm { .. } => {
             return Err(Error::new(
                 ErrorCode::NeedsConfirm,

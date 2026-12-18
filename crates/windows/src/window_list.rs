@@ -1,5 +1,7 @@
 //! The top-level windows a person could switch to.
 
+use std::sync::OnceLock;
+
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{Window, WindowHandle};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
@@ -20,11 +22,15 @@ use crate::mapping;
 /// The longest path Windows allows, in UTF-16 units.
 const PATH_UNITS: usize = 32_768;
 
-/// The windows the task switcher would offer, front to back. None of these
-/// calls waits on the app that owns a window, so a hung app cannot stall it.
+/// The windows the task switcher would offer, front to back, without
+/// offhand's own. None of these calls waits on the app that owns a window,
+/// so a hung app cannot stall it.
 pub(crate) fn list() -> Result<Vec<Window>> {
     let mut handles = top_level()?;
-    handles.retain(|&hwnd| shown(hwnd) && in_switcher(extended_style(hwnd), owned(hwnd)));
+    // `ours` asks Windows which program owns the window, so it comes last.
+    handles.retain(|&hwnd| {
+        shown(hwnd) && in_switcher(extended_style(hwnd), owned(hwnd)) && !ours(hwnd)
+    });
 
     // SAFETY: the call takes no argument.
     let foreground = unsafe { GetForegroundWindow() };
@@ -52,6 +58,35 @@ pub(crate) fn list() -> Result<Vec<Window>> {
 pub(crate) fn exists(hwnd: HWND) -> bool {
     // SAFETY: the call accepts any value and only answers whether it is a window.
     unsafe { IsWindow(Some(hwnd)) }.as_bool()
+}
+
+/// True for a window of offhand: one of this process, such as the question
+/// `dialog` shows, or of any process that runs a program with the file
+/// name of this one, wherever on disk, because one caller may run several
+/// offhands. offhand lists, reads and acts on none of them, so that only
+/// the person at the machine can answer a question. A process whose
+/// program Windows will not name is not offhand's.
+pub(crate) fn ours(hwnd: HWND) -> bool {
+    static OWN: OnceLock<Option<String>> = OnceLock::new();
+    let process = process(hwnd);
+    if process == std::process::id() {
+        return true;
+    }
+    let own = OWN.get_or_init(|| {
+        let path = std::env::current_exe().ok()?;
+        Some(path.to_string_lossy().into_owned())
+    });
+    let both = own.as_deref().zip(image_path(process));
+    both.is_some_and(|(own, theirs)| mapping::same_program(own, &theirs))
+}
+
+/// The id of the process that made the window, or zero for a handle that
+/// names no window.
+fn process(hwnd: HWND) -> u32 {
+    let mut process = 0_u32;
+    // SAFETY: the pointer is to `process`, which the call fills.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut process)) };
+    process
 }
 
 /// True when `hwnd` and the foreground window are in the same top-level
@@ -127,14 +162,14 @@ fn owned(hwnd: HWND) -> bool {
 /// The owning program's file name without its extension, or nothing when
 /// Windows will not say which program it is.
 fn app(hwnd: HWND) -> String {
-    let mut process = 0_u32;
-    // SAFETY: the pointer is to `process`, which the call fills.
-    unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut process)) };
+    image_path(process(hwnd)).map_or_else(String::new, |path| mapping::app_name(&path))
+}
+
+/// The full path of the program a process runs, or nothing when Windows
+/// will not say which it is.
+fn image_path(process: u32) -> Option<String> {
     // SAFETY: the call takes no pointer; an id that names no process fails.
-    let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) })
-    else {
-        return String::new();
-    };
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) }.ok()?;
     let mut path = vec![0_u16; PATH_UNITS];
     let mut length = PATH_UNITS as u32;
     // SAFETY: `handle` is open, and the call writes at most `length` units
@@ -150,10 +185,8 @@ fn app(hwnd: HWND) -> String {
     // SAFETY: `handle` came from `OpenProcess` above and is closed once.
     // A failure to close leaves nothing to do.
     _ = unsafe { CloseHandle(handle) };
-    if read.is_err() {
-        return String::new();
-    }
-    mapping::app_name(&String::from_utf16_lossy(&path[..length as usize]))
+    read.ok()?;
+    Some(String::from_utf16_lossy(&path[..length as usize]))
 }
 
 fn title(hwnd: HWND) -> String {

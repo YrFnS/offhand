@@ -20,6 +20,8 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.limits.session_lines, 500);
     assert_eq!(config.limits.request_millis, 3000);
     assert_eq!(config.actions.scroll_amount, 3);
+    assert_eq!(config.safety.confirm_millis, 30_000);
+    assert_eq!(config.safety.confirm_chars, 300);
     assert!(config.risk_rules().is_ok());
 }
 
@@ -38,7 +40,7 @@ fn the_defaults_are_the_golden_file() {
     };
     assert_eq!(named("actions"), Some(1));
     assert_eq!(named("limits"), Some(10));
-    assert_eq!(named("safety"), Some(3));
+    assert_eq!(named("safety"), Some(5));
 }
 
 #[test]
@@ -89,6 +91,8 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
         ("limits", "scroll_steps"),
         ("limits", "session_lines"),
         ("limits", "request_millis"),
+        ("safety", "confirm_millis"),
+        ("safety", "confirm_chars"),
     ] {
         let error = Config::from_toml(&format!("[{section}]\n{key} = 0"))
             .expect_err("a limit of nothing allows nothing");
@@ -100,7 +104,7 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
 
 #[test]
 fn a_file_sets_the_executor_settings() {
-    let text = "[actions]\nscroll_amount = 5\n\n[limits]\nwait_millis = 250\nkey_repeats = 2\ntype_chars = 40\nsession_lines = 9\nrequest_millis = 100\n";
+    let text = "[actions]\nscroll_amount = 5\n\n[limits]\nwait_millis = 250\nkey_repeats = 2\ntype_chars = 40\nsession_lines = 9\nrequest_millis = 100\n\n[safety]\nconfirm_millis = 2000\nconfirm_chars = 80\n";
     let config = Config::from_toml(text).expect("a valid config");
     assert_eq!(config.actions.scroll_amount, 5);
     assert_eq!(config.limits.wait_millis, 250);
@@ -108,5 +112,8 @@ fn a_file_sets_the_executor_settings() {
     assert_eq!(config.limits.type_chars, 40);
     assert_eq!(config.limits.session_lines, 9);
     assert_eq!(config.limits.request_millis, 100);
+    assert_eq!(config.safety.confirm_millis, 2000);
+    assert_eq!(config.safety.confirm_chars, 80);
+    assert_eq!(config.safety.risk_keys, Config::default().safety.risk_keys);
     assert_eq!(config.limits.batch_lines, 50, "what it does not name stays");
 }
