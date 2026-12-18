@@ -111,13 +111,16 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
             .expect_err("a limit of nothing allows nothing");
         assert_eq!(error.code, ErrorCode::InvalidConfig, "{key}");
         assert_eq!(error.message, format!("{section}.{key} must be at least 1"));
-        assert!(Config::from_toml(&format!("[{section}]\n{key} = 1")).is_ok());
+        // With no pause between the looks for a change, which the least
+        // `wait_millis` would not hold.
+        let least = format!("limits.change_pause_millis = 0\n{section}.{key} = 1");
+        assert!(Config::from_toml(&least).is_ok(), "{key}");
     }
 }
 
 #[test]
 fn a_file_sets_the_executor_settings() {
-    let text = "[actions]\nscroll_amount = 5\n\n[limits]\nwait_millis = 250\nkey_repeats = 2\ntype_chars = 40\nsession_lines = 9\nrequest_millis = 100\n\n[safety]\nconfirm_millis = 2000\nconfirm_chars = 80\n";
+    let text = "[actions]\nscroll_amount = 5\n\n[limits]\nwait_millis = 250\nchange_pause_millis = 100\nkey_repeats = 2\ntype_chars = 40\nsession_lines = 9\nrequest_millis = 100\n\n[safety]\nconfirm_millis = 2000\nconfirm_chars = 80\n";
     let config = Config::from_toml(text).expect("a valid config");
     assert_eq!(config.actions.scroll_amount, 5);
     assert_eq!(config.limits.wait_millis, 250);
@@ -184,4 +187,44 @@ fn a_file_sets_how_a_batch_looks_for_a_change() {
     let off = "[limits]\nchange_looks = 0\nchange_pause_millis = 0\n";
     let limits = Config::from_toml(off).expect("no look, no pause").limits;
     assert_eq!((limits.change_looks, limits.change_pause_millis), (0, 0));
+}
+
+#[test]
+fn the_looks_for_a_change_are_bounded() {
+    let limits = |looks: u32, pause: u32, wait: u32| {
+        Config::from_toml(&format!(
+            "[limits]\nchange_looks = {looks}\nchange_pause_millis = {pause}\nwait_millis = {wait}"
+        ))
+        .map(|_| ())
+        .map_err(|error| (error.code, error.message))
+    };
+    let refused = |message: &str| Err((ErrorCode::InvalidConfig, message.to_owned()));
+    let too_long = |pauses: u64, wait: u32| {
+        refused(&format!(
+            "limits.change_looks and limits.change_pause_millis make a batch pause {pauses} ms \
+             between its looks, longer than the {wait} ms of limits.wait_millis; lower one of \
+             the two, or raise limits.wait_millis"
+        ))
+    };
+    // Three looks pause twice, and never longer than one `wait` line may.
+    assert_eq!(limits(3, 5000, 10_000), Ok(()));
+    assert_eq!(limits(3, 5001, 10_000), too_long(10_002, 10_000));
+    assert_eq!(limits(3, 150, 300), Ok(()), "the default looks");
+    assert_eq!(limits(3, 150, 299), too_long(300, 299));
+    // No look and one look pause never.
+    assert_eq!(limits(0, u32::MAX, 1), Ok(()));
+    assert_eq!(limits(1, u32::MAX, 1), Ok(()));
+    assert_eq!(limits(2, u32::MAX, u32::MAX), Ok(()));
+    assert_eq!(
+        limits(3, u32::MAX, u32::MAX),
+        too_long(2 * u64::from(u32::MAX), u32::MAX)
+    );
+    // Without a pause the looks still cost the app its answers.
+    assert_eq!(limits(20, 0, 1), Ok(()));
+    let too_many = refused("limits.change_looks must be at most 20");
+    assert_eq!(limits(21, 0, 10_000), too_many);
+    assert_eq!(limits(u32::MAX, u32::MAX, u32::MAX), too_many);
+    // A `wait_millis` set below what the default looks pause is refused too.
+    let low = Config::from_toml("[limits]\nwait_millis = 299").expect_err("too short");
+    assert_eq!(Err((low.code, low.message)), too_long(300, 299));
 }
