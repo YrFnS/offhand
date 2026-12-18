@@ -7,8 +7,9 @@ use offhand_core::config::{Config, Limits};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::fake::{FakePlatform, Received};
 use offhand_core::platform::{ElementAction, ElementHandle, Platform, RawElement};
+use offhand_core::session::Screen;
 
-use crate::act::{Outcome, run};
+use crate::act::{Outcome, run, screen_json};
 use crate::args::{Cli, parse};
 use crate::observe;
 use crate::test_desktop::{MAIL_TITLE, desktop, golden, printed, window};
@@ -73,8 +74,33 @@ fn background_runs_the_lines_on_the_window_the_mark_names() {
     .unwrap();
     assert_eq!(platform.received(), [press(7)]);
     assert!(!ran.stopped());
-    assert_eq!(ran.to_text(), "background: ran 2 lines\n");
+    // The click acted, so the session looked at its window afterwards.
+    let said = "background: ran 2 lines\nno screen change seen in 3 looks\n";
+    assert_eq!(ran.to_text(), said);
     assert_eq!(printed("act", ran.to_json()), golden("act_ran.json"));
+
+    // No line of this batch acts, so nothing is looked at.
+    let ran = act(&mut platform, &[&options[..], &["wait 1"]].concat()).unwrap();
+    assert_eq!(ran.to_text(), "background: ran 1 line\n");
+    assert_eq!(ran.to_json()["screen"], screen_json(&Screen::NotLooked));
+}
+
+/// A window that cannot be read after the lines ran is no failure of the
+/// batch: the command says so and still ends with 0.
+#[test]
+fn a_window_that_cannot_be_read_afterwards_leaves_the_batch_its_result() {
+    let mut platform = desktop();
+    let (mark, _) = observed(&mut platform, &[]);
+    // The windows, the stop key and the snapshot, then the line's four
+    // requests: the first read of the first look fails.
+    platform.fail_after(3 + 4, Error::new(ErrorCode::Io, "the app hung"));
+    let window = ["--mode", "background", "--app", "MAIL", "--snapshot", &mark];
+    let ran = act(&mut platform, &[&window[..], &["click #7"]].concat()).unwrap();
+    assert_eq!(platform.received(), [press(7)]);
+    assert!(!ran.stopped());
+    let said = "background: ran 1 line\nscreen not read after 0 looks: io: the app hung\n";
+    assert_eq!(ran.to_text(), said);
+    assert_eq!(ran.to_json()["screen"]["state"], "unknown");
 }
 
 /// The safety gate and the stop key stand in front of this entry point too:
@@ -106,7 +132,10 @@ fn drive_posts_input_to_the_window_the_mark_names() {
     let (mark, _) = observed(&mut platform, &[]);
     let options = ["--mode", "drive", "--window", "103", "--snapshot", &mark];
     let ran = act(&mut platform, &[&options[..], &["type \"hi\""]].concat()).unwrap();
-    assert_eq!(ran.to_text(), "drive: ran 1 line\n");
+    assert_eq!(
+        ran.to_text(),
+        "drive: ran 1 line\nno screen change seen in 3 looks\n"
+    );
     let posted = |received: &Received| matches!(received, Received::Input(_));
     assert!(!platform.received().is_empty());
     assert!(platform.received().iter().all(posted));
