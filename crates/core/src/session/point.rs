@@ -80,6 +80,7 @@ fn named(command: &Command) -> Vec<(u32, u32)> {
         // These name an element, the focused one, or no place at all.
         Command::Set { .. }
         | Command::Focus { .. }
+        | Command::State { .. }
         | Command::Type { .. }
         | Command::Key { .. }
         | Command::Open { .. }
@@ -103,6 +104,7 @@ const fn presses(command: &Command) -> bool {
         | Command::Scroll { .. }
         | Command::Set { .. }
         | Command::Focus { .. }
+        | Command::State { .. }
         | Command::Type { .. }
         | Command::Key { .. }
         | Command::Open { .. }

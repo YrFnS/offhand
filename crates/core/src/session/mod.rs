@@ -27,6 +27,7 @@ mod held;
 mod limits;
 mod pause;
 mod point;
+mod state;
 mod stop_key;
 
 pub use batch::{BatchResult, Session, Stop};
@@ -72,5 +73,7 @@ mod point_fixtures;
 mod point_press_tests;
 #[cfg(test)]
 mod point_tests;
+#[cfg(test)]
+mod state_tests;
 #[cfg(test)]
 mod stop_key_tests;

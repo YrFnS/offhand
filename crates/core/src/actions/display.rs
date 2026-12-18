@@ -75,6 +75,7 @@ impl fmt::Display for Command {
                 Ok(())
             }
             Self::Focus { element } => write!(f, "focus #{element}"),
+            Self::State { verb, element } => write!(f, "{} #{element}", verb.word()),
             Self::Open { what } => write!(f, "open {}", quote(what)),
             Self::Wait { millis } => write!(f, "wait {millis}"),
             Self::Confirm { question } => write!(f, "confirm {}", quote(question)),

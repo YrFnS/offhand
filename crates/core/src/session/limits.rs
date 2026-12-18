@@ -54,6 +54,7 @@ pub(super) fn check(command: &Command, limits: &Limits) -> Result<(), Error> {
         | Command::Move { .. }
         | Command::Drag { .. }
         | Command::Focus { .. }
+        | Command::State { .. }
         | Command::Open { .. }
         | Command::Confirm { .. } => None,
     };

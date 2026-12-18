@@ -1,0 +1,229 @@
+use super::fixtures::{MODES, fake_with, handle, run, run_after_change, stop_code, tree_with};
+use crate::error::ErrorCode;
+use crate::modes::Mode;
+use crate::platform::fake::Received;
+use crate::platform::{Answer, ElementAction, RawElement};
+
+/// "Save draft", #2, as a box that can be toggled, expanded and selected.
+/// None is a state the element does not say.
+fn tree(checked: Option<bool>, expanded: Option<bool>) -> RawElement {
+    tree_with("Save draft", |element| {
+        element.capabilities.toggle = true;
+        element.capabilities.expand = true;
+        element.capabilities.select = true;
+        element.state.checked = checked;
+        element.state.expanded = expanded;
+    })
+}
+
+/// The actions the platform was asked for by `line`, each of which must be
+/// on #2, and the code the line stopped with.
+fn acts(mode: Mode, tree: RawElement, line: &str) -> (Vec<ElementAction>, Option<ErrorCode>) {
+    let mut fake = fake_with(tree);
+    let result = run(mode, &mut fake, line);
+    let asked: Vec<ElementAction> = [
+        ElementAction::Toggle,
+        ElementAction::Expand,
+        ElementAction::Collapse,
+        ElementAction::Select,
+    ]
+    .into_iter()
+    .filter(|action| {
+        fake.received()
+            .contains(&Received::Action(handle(2), action.clone()))
+    })
+    .collect();
+    assert_eq!(
+        asked.len(),
+        fake.received().len(),
+        "{line}: {:?}",
+        fake.received()
+    );
+    (asked, stop_code(&result))
+}
+
+#[test]
+fn each_verb_is_one_accessibility_action_in_background_and_in_drive() {
+    let lines = [
+        ("toggle #2", ElementAction::Toggle),
+        ("check #2", ElementAction::Toggle),
+        ("expand #2", ElementAction::Expand),
+        ("select #2", ElementAction::Select),
+    ];
+    for mode in [Mode::Background, Mode::Drive] {
+        for (line, action) in &lines {
+            let (asked, stopped) = acts(mode, tree(Some(false), Some(false)), line);
+            assert_eq!((asked, stopped), (vec![action.clone()], None), "{line}");
+        }
+        let lines = [
+            ("uncheck #2", ElementAction::Toggle),
+            ("collapse #2", ElementAction::Collapse),
+        ];
+        for (line, action) in &lines {
+            let (asked, stopped) = acts(mode, tree(Some(true), Some(true)), line);
+            assert_eq!((asked, stopped), (vec![action.clone()], None), "{line}");
+        }
+    }
+}
+
+#[test]
+fn a_dry_run_passes_the_line_and_posts_nothing() {
+    for verb in ["toggle", "check", "uncheck", "expand", "collapse", "select"] {
+        for state in [false, true] {
+            let tree = tree(Some(state), Some(state));
+            let (asked, stopped) = acts(Mode::DryRun, tree, &format!("{verb} #2"));
+            assert_eq!((asked, stopped), (Vec::new(), None), "{verb}");
+        }
+    }
+}
+
+#[test]
+fn an_element_that_already_is_as_asked_is_left_alone_and_the_line_is_done() {
+    let cases = [
+        ("check #2", true),
+        ("uncheck #2", false),
+        ("expand #2", true),
+        ("collapse #2", false),
+    ];
+    for mode in MODES {
+        for (line, state) in cases {
+            let mut fake = fake_with(tree(Some(state), Some(state)));
+            let result = run(mode, &mut fake, line);
+            assert_eq!((result.done, result.stopped), (1, None), "{line}");
+            assert!(fake.received().is_empty(), "{line}");
+        }
+    }
+}
+
+#[test]
+fn toggle_and_select_act_whatever_the_element_says() {
+    for state in [None, Some(false), Some(true)] {
+        for (line, action) in [
+            ("toggle #2", ElementAction::Toggle),
+            ("select #2", ElementAction::Select),
+        ] {
+            let tree = tree_with("Save draft", |element| {
+                element.capabilities.toggle = true;
+                element.capabilities.select = true;
+                element.state.checked = state;
+                element.state.selected = state;
+            });
+            let (asked, stopped) = acts(Mode::Background, tree, line);
+            assert_eq!((asked, stopped), (vec![action], None), "{line}, {state:?}");
+        }
+    }
+}
+
+#[test]
+fn a_state_that_cannot_be_read_refuses_the_line_and_changes_nothing() {
+    for mode in MODES {
+        for line in ["check #2", "uncheck #2", "expand #2", "collapse #2"] {
+            let mut fake = fake_with(tree(None, None));
+            let result = run(mode, &mut fake, line);
+            let stop = result.stopped.expect("the line is refused");
+            assert_eq!(stop.error.code, ErrorCode::Refused, "{line}");
+            assert!(stop.error.message.contains("does not say"), "{stop:?}");
+            assert!(fake.received().is_empty(), "{line}");
+        }
+    }
+}
+
+#[test]
+fn an_element_without_the_capability_is_unsupported_in_every_mode() {
+    // #2 can be pressed and says how it is, and offers none of the three.
+    let tree = || {
+        tree_with("Save draft", |element| {
+            element.state.checked = Some(false);
+            element.state.expanded = Some(false);
+            element.state.selected = Some(false);
+        })
+    };
+    for mode in MODES {
+        for verb in ["toggle", "check", "uncheck", "expand", "collapse", "select"] {
+            let mut fake = fake_with(tree());
+            let result = run(mode, &mut fake, &format!("{verb} #2"));
+            let stop = result.stopped.expect("the line is refused");
+            assert_eq!(stop.error.code, ErrorCode::Unsupported, "{verb}");
+            assert!(stop.error.message.contains("#2 offers no"), "{stop:?}");
+            assert!(fake.received().is_empty(), "{verb}");
+        }
+    }
+}
+
+#[test]
+fn a_disabled_element_is_refused_as_for_a_click() {
+    let disabled = || {
+        let mut tree = tree(Some(false), Some(false));
+        tree.children[0].state.enabled = false;
+        tree
+    };
+    for mode in MODES {
+        for verb in ["toggle", "check", "expand", "select"] {
+            let mut fake = fake_with(disabled());
+            let result = run(mode, &mut fake, &format!("{verb} #2"));
+            let stop = result.stopped.expect("the line is refused");
+            assert_eq!(stop.error.code, ErrorCode::Refused, "{verb}");
+            assert_eq!(stop.error.message, "#2 is disabled", "{verb}");
+            assert!(fake.received().is_empty(), "{verb}");
+        }
+    }
+}
+
+/// "Send", #3, whose name holds a risk word, as a box that can be toggled,
+/// expanded and selected.
+fn risky() -> RawElement {
+    tree_with("Send", |element| {
+        element.capabilities.toggle = true;
+        element.capabilities.expand = true;
+        element.capabilities.select = true;
+        element.state.checked = Some(false);
+        element.state.expanded = Some(false);
+    })
+}
+
+#[test]
+fn the_gate_judges_the_element_as_it_does_for_a_press() {
+    for verb in ["toggle", "check", "uncheck", "expand", "collapse", "select"] {
+        let line = format!("{verb} #3");
+        // A dry run asks nobody.
+        let mut fake = fake_with(risky());
+        let result = run(Mode::DryRun, &mut fake, &line);
+        assert_eq!(stop_code(&result), Some(ErrorCode::NeedsConfirm), "{verb}");
+        assert!(fake.asked().is_empty(), "{verb}");
+
+        for mode in [Mode::Background, Mode::Drive] {
+            // Nobody answers, which is a no.
+            let mut fake = fake_with(risky());
+            let result = run(mode, &mut fake, &line);
+            let stop = result.stopped.expect("the line waits for a yes");
+            assert_eq!(stop.error.code, ErrorCode::NeedsConfirm, "{verb}");
+            assert!(stop.error.message.contains("risk word `send`"), "{stop:?}");
+            assert_eq!(fake.asked().len(), 1, "{verb}");
+            assert!(fake.asked()[0].0.contains(&line), "{:?}", fake.asked());
+            assert!(fake.received().is_empty(), "{verb}");
+        }
+    }
+}
+
+#[test]
+fn a_yes_lets_the_line_act() {
+    let mut fake = fake_with(risky());
+    fake.answer(Answer::Yes);
+    let result = run(Mode::Background, &mut fake, "check #3");
+    assert_eq!(result.stopped, None);
+    let toggle = Received::Action(handle(3), ElementAction::Toggle);
+    assert_eq!(fake.received(), [toggle]);
+}
+
+#[test]
+fn an_element_that_changed_since_the_snapshot_is_stale() {
+    let renamed = tree_with("Save draft", |element| {
+        element.name = "Send".to_owned();
+        element.capabilities.toggle = true;
+    });
+    for mode in MODES {
+        let (result, fake) = run_after_change(mode, renamed.clone(), "toggle #2");
+        assert_eq!(stop_code(&result), Some(ErrorCode::StaleRef));
+        assert!(fake.received().is_empty());
+    }
+}

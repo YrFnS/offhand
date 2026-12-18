@@ -45,7 +45,7 @@ pub(super) fn perform(
     let events = match step {
         Step::Act { handle, action } => return platform.act(*handle, action),
         Step::Wait(time) => return person.wait(platform, stop_key, *time, sleep),
-        Step::Approved => return Ok(()),
+        Step::Approved | Step::Already => return Ok(()),
         // The platform opens it: no input is posted, and the session's
         // window need not be in front.
         Step::Open(target) => return platform.open(target, open_names),

@@ -6,6 +6,7 @@ use super::ask::{self, Asking};
 use super::background;
 use super::fresh::{self, Spot};
 use super::point::{Frame, Place, Points};
+use super::state;
 use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -43,11 +44,14 @@ pub(super) enum Step<'a> {
     Key {
         presses: &'a [KeyPress],
     },
-    /// `set` or `focus`: one accessibility action, in background and drive.
+    /// `set`, `focus` or a change of an element's state: one accessibility
+    /// action, in background and drive.
     Act {
         handle: ElementHandle,
         action: ElementAction,
     },
+    /// The element already is as the line asks: nothing is left to do.
+    Already,
     /// `open`: the kind of thing the line names. Nothing has looked yet
     /// whether it is there; the platform does, in drive mode.
     Open(OpenTarget),
@@ -113,6 +117,7 @@ impl Seen {
             | Command::Scroll { .. }
             | Command::Set { .. }
             | Command::Focus { .. }
+            | Command::State { .. }
             | Command::Open { .. }
             | Command::Wait { .. }
             | Command::Confirm { .. } => (self.named.first().map(|spot| &spot.element), None),
@@ -141,6 +146,7 @@ fn see(
         | Command::Scroll { .. }
         | Command::Set { .. }
         | Command::Focus { .. }
+        | Command::State { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
         | Command::Confirm { .. } => None,
@@ -179,9 +185,9 @@ pub(super) fn named_elements(command: &Command) -> Vec<u32> {
         Command::Click { target, .. } | Command::Move { target } => vec![*target],
         Command::Drag { from, to } => vec![*from, *to],
         Command::Scroll { target, .. } => target.iter().copied().collect(),
-        Command::Set { element, .. } | Command::Focus { element } => {
-            vec![Target::Element(*element)]
-        }
+        Command::Set { element, .. }
+        | Command::Focus { element }
+        | Command::State { element, .. } => vec![Target::Element(*element)],
         Command::Type { .. }
         | Command::Key { .. }
         | Command::Open { .. }
@@ -310,6 +316,7 @@ pub(super) fn admit<'a>(
             ElementAction::Focus,
             "take focus",
         )?,
+        Command::State { verb, element } => state::step(&spot(*element), *verb)?,
         Command::Wait { millis } => Step::Wait(Duration::from_millis(u64::from(*millis))),
         Command::Open { what } => Step::Open(OpenTarget::of(what)?),
         // The gate above stops every `confirm` until a person says yes;
