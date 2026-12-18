@@ -1,7 +1,7 @@
 //! Decides whether one command may run without asking a person.
 
 use super::rules::RiskRules;
-use crate::actions::{Command, Key, KeyPress, NamedKey};
+use crate::actions::{Command, Key, KeyPress, NamedKey, Target};
 use crate::perception::Element;
 use crate::text::{printable, shorten};
 
@@ -16,15 +16,25 @@ pub enum Decision {
     Confirm(String),
 }
 
-/// Judges `command`. `element` is the element the command acts on (its
-/// target, or the focused element for `type` and `key`) when that is known.
-pub fn check(command: &Command, element: Option<&Element>, rules: &RiskRules) -> Decision {
+/// Judges `command`. `element` is the element the command acts on: its
+/// target, which for a drag is where it starts and for a point is the
+/// element at that point, or the focused element for `type` and `key`.
+/// `end` is the element a drag ends on. Each is None when it is not known.
+pub fn check(
+    command: &Command,
+    element: Option<&Element>,
+    end: Option<&Element>,
+    rules: &RiskRules,
+) -> Decision {
     let reason = match command {
         Command::Confirm { question } => Some(printable(question)),
-        // A drag presses the button where it starts, as a click does.
-        Command::Click { .. } | Command::Drag { .. } => {
-            element.and_then(|element| risky_label(element, rules))
-        }
+        Command::Click { target, .. } => press(*target, element, rules),
+        // A drag presses the button where it starts, as a click does, and
+        // lets it go where it ends: what is dropped there lands on that
+        // element.
+        Command::Drag { from, to } => press(*from, element, rules).or_else(|| {
+            press(*to, end, rules).map(|reason| format!("where the drag ends, {reason}"))
+        }),
         Command::Type { text } => element.and_then(|element| risky_typing(text, element, rules)),
         Command::Set { .. } => element.and_then(password_field),
         Command::Key { presses } => risky_keys(presses, element, rules),
@@ -40,6 +50,21 @@ pub fn check(command: &Command, element: Option<&Element>, rules: &RiskRules) ->
         | Command::Wait { .. } => None,
     };
     reason.map_or(Decision::Allow, Decision::Confirm)
+}
+
+/// Why a press of a mouse button on `target` is asked about, where
+/// `element` is what the screen has there.
+fn press(target: Target, element: Option<&Element>, rules: &RiskRules) -> Option<String> {
+    match (element, target) {
+        (Some(element), Target::Element(_) | Target::Point { .. }) => risky_label(element, rules),
+        // No screen was read, which only a dry run on the command line
+        // does: a session reads every element a line names.
+        (None, Target::Element(_)) => None,
+        // A point may be the middle of a button named with a risk word.
+        (None, Target::Point { x, y }) => Some(format!(
+            "nothing says what is at the point {x},{y}, so a press there cannot be judged"
+        )),
+    }
 }
 
 fn risky_label(element: &Element, rules: &RiskRules) -> Option<String> {

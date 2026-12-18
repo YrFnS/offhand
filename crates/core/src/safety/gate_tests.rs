@@ -24,7 +24,12 @@ fn element(name: &str, password: bool) -> Element {
 }
 
 fn decide(line: &str, element: Option<&Element>) -> Decision {
-    check(&parse_line(line).unwrap(), element, &rules())
+    check(&parse_line(line).unwrap(), element, None, &rules())
+}
+
+/// What the gate says of a drag from `element` to `end`.
+fn drop_on(line: &str, element: Option<&Element>, end: Option<&Element>) -> Decision {
+    check(&parse_line(line).unwrap(), element, end, &rules())
 }
 
 fn confirms(line: &str, element: Option<&Element>) -> bool {
@@ -64,6 +69,84 @@ fn a_drag_is_judged_on_the_element_it_starts_on() {
     assert!(confirms("drag #1 #2", Some(&send)));
     let save = element("Save draft", false);
     assert_eq!(decide("drag #1 #2", Some(&save)), Decision::Allow);
+}
+
+#[test]
+fn a_drag_is_judged_on_the_element_it_ends_on_too() {
+    // What is dragged is let go there, as onto a bin.
+    let (save, delete) = (element("Save draft", false), element("Delete", false));
+    assert_eq!(
+        drop_on("drag #1 #2", Some(&save), Some(&delete)),
+        Decision::Confirm(
+            "where the drag ends, \"Delete\" matches the risk word `delete`".to_owned()
+        )
+    );
+    assert_eq!(
+        drop_on("drag #1 #2", Some(&save), Some(&save)),
+        Decision::Allow
+    );
+    // The start is judged first, and its reason is the one given.
+    assert_eq!(
+        drop_on("drag #1 #2", Some(&delete), Some(&delete)),
+        Decision::Confirm("\"Delete\" matches the risk word `delete`".to_owned())
+    );
+}
+
+#[test]
+fn a_press_on_a_point_is_judged_on_the_element_there() {
+    let (save, close) = (element("Save draft", false), element("Close", false));
+    for line in [
+        "click 640,400",
+        "click 640,400 right",
+        "click 640,400 double",
+    ] {
+        assert_eq!(decide(line, Some(&save)), Decision::Allow, "{line}");
+        assert_eq!(
+            decide(line, Some(&close)),
+            Decision::Confirm("\"Close\" matches the risk word `close`".to_owned()),
+            "{line}"
+        );
+    }
+    assert_eq!(
+        drop_on("drag 1,2 3,4", Some(&save), Some(&save)),
+        Decision::Allow
+    );
+    assert!(confirms("drag 1,2 #1", Some(&close)));
+    assert_eq!(
+        drop_on("drag #1 3,4", Some(&save), Some(&close)),
+        Decision::Confirm(
+            "where the drag ends, \"Close\" matches the risk word `close`".to_owned()
+        )
+    );
+}
+
+#[test]
+fn a_press_on_a_point_needs_approval_when_nothing_says_what_is_there() {
+    let unknown = |point: &str| {
+        format!("nothing says what is at the point {point}, so a press there cannot be judged")
+    };
+    assert_eq!(
+        decide("click 640,400", None),
+        Decision::Confirm(unknown("640,400"))
+    );
+    assert_eq!(
+        decide("drag 1,2 #1", None),
+        Decision::Confirm(unknown("1,2"))
+    );
+    let save = element("Save draft", false);
+    assert_eq!(
+        drop_on("drag #1 3,4", Some(&save), None),
+        Decision::Confirm(format!("where the drag ends, {}", unknown("3,4")))
+    );
+    // A numbered element that was not read is one of a dry run on the
+    // command line, which reads no screen and says so.
+    for line in ["click #1", "drag #1 #2"] {
+        assert_eq!(decide(line, None), Decision::Allow, "{line}");
+    }
+    // Neither a move nor the wheel presses anything.
+    for line in ["move 640,400", "scroll 640,400 down"] {
+        assert_eq!(decide(line, None), Decision::Allow, "{line}");
+    }
 }
 
 #[test]
@@ -157,6 +240,7 @@ fn open_schemes_come_from_the_config() {
     let decide = |what: &str| {
         check(
             &parse_line(&format!("open {what:?}")).unwrap(),
+            None,
             None,
             &rules,
         )
@@ -257,7 +341,7 @@ fn risk_words_work_in_other_scripts() {
     let delete = element("حذف الملف", false);
     let command = parse_line("click #1").unwrap();
     assert!(matches!(
-        check(&command, Some(&delete), &rules),
+        check(&command, Some(&delete), None, &rules),
         Decision::Confirm(_)
     ));
 }

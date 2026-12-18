@@ -124,15 +124,27 @@ fn the_checks_run_in_their_order() {
 }
 
 #[test]
+fn a_drag_is_judged_where_it_ends_too() {
+    // #3 is "Send": what is dragged from #2 is let go on it.
+    stops("drag #2 #3", ErrorCode::NeedsConfirm);
+    let mut fake = fake();
+    fake.answer(Answer::Yes);
+    let result = run(Mode::Drive, &mut fake, "drag #2 #3");
+    assert_eq!(result.stopped, None);
+    assert_eq!(fake.received().len(), 4);
+    let (question, _) = &fake.asked()[0];
+    let reason = "Reason: where the drag ends, \"Send\" matches the risk word `send`";
+    assert!(question.ends_with(reason), "{question}");
+}
+
+#[test]
 fn a_point_target_is_not_built_yet() {
-    for line in [
-        "click 640,400",
-        "move 10,20",
-        "drag #2 300,400",
-        "drag 1,2 #2",
-        "scroll 640,400 down",
-    ] {
+    for line in ["move 10,20", "scroll 640,400 down"] {
         stops(line, ErrorCode::Unsupported);
+    }
+    // The gate comes first, and nothing says what is at a point.
+    for line in ["click 640,400", "drag #2 300,400", "drag 1,2 #2"] {
+        stops(line, ErrorCode::NeedsConfirm);
     }
 }
 
