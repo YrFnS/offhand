@@ -4,9 +4,10 @@ use std::thread;
 use std::time::Duration;
 
 use super::admit::{admit, named_elements};
+use super::ask::Asking;
 use super::{background, drive, limits};
 use crate::actions::Command;
-use crate::config::{Actions, Limits};
+use crate::config::{Actions, Limits, Safety};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::Snapshot;
@@ -35,6 +36,10 @@ pub struct Stop {
 
 /// One window driven in one mode. The caller keeps the platform and lends
 /// it to each call.
+///
+/// In background and drive mode, a line the safety gate stops is put to
+/// the person at the machine through `Platform::confirm`, and runs only on
+/// their yes: that line, that once. A dry run asks nobody.
 pub struct Session {
     window: WindowHandle,
     mode: Mode,
@@ -46,12 +51,15 @@ pub struct Session {
     snapshot: Option<Snapshot>,
     /// How many lines the session has taken up, whatever became of them.
     lines: usize,
+    asking: Asking,
     pause: Box<dyn FnMut(Duration)>,
 }
 
 impl Session {
     /// `limits` bounds what one line and the whole session may ask for, and
-    /// `actions` fills in what a line leaves open.
+    /// `actions` fills in what a line leaves open. The person at the machine
+    /// is asked as the default `[safety]` settings say; `with_confirmation`
+    /// takes the configured ones.
     pub fn new(
         window: WindowHandle,
         mode: Mode,
@@ -68,8 +76,17 @@ impl Session {
             number: 0,
             snapshot: None,
             lines: 0,
+            asking: Asking::from_settings(&Safety::default()),
             pause: Box::new(thread::sleep),
         }
+    }
+
+    /// Takes from `safety` how long a question to the person at the machine
+    /// waits and how much of the caller's and the screen's text it shows.
+    #[must_use]
+    pub fn with_confirmation(mut self, safety: &Safety) -> Self {
+        self.asking = Asking::from_settings(safety);
+        self
     }
 
     /// Replaces the sleep behind `wait`, so a test takes no real time.
@@ -160,6 +177,10 @@ impl Session {
             command,
             &self.rules,
             self.actions.scroll_amount,
+            match self.mode {
+                Mode::DryRun => None,
+                Mode::Background | Mode::Drive => Some(self.asking),
+            },
         )?;
         match self.mode {
             Mode::DryRun => Ok(()),

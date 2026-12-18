@@ -1,8 +1,9 @@
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    WINDOW_EX_STYLE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetDesktopWindow, WINDOW_EX_STYLE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
-use crate::window_list::in_switcher;
+use crate::window_list::{in_switcher, ours};
 
 const PLAIN: WINDOW_EX_STYLE = WINDOW_EX_STYLE(0);
 
@@ -23,4 +24,13 @@ fn an_app_window_is_in_the_switcher_whatever_else_it_is() {
     assert!(in_switcher(WS_EX_APPWINDOW, true));
     assert!(in_switcher(WS_EX_APPWINDOW | WS_EX_TOOLWINDOW, false));
     assert!(in_switcher(WS_EX_APPWINDOW | WS_EX_NOACTIVATE, true));
+}
+
+#[test]
+fn the_desktop_and_no_window_at_all_are_not_ours() {
+    // SAFETY: the call takes no argument.
+    let desktop = unsafe { GetDesktopWindow() };
+    assert!(!desktop.is_invalid());
+    assert!(!ours(desktop), "the desktop belongs to Windows");
+    assert!(!ours(HWND::default()));
 }

@@ -1,6 +1,10 @@
 //! A scripted platform, so core is tested with no desktop.
 
+use std::collections::VecDeque;
+use std::time::Duration;
+
 use super::action::ElementAction;
+use super::answer::Answer;
 use super::input::InputEvent;
 use super::interface::Platform;
 use super::tree::{ElementHandle, RawElement};
@@ -21,10 +25,15 @@ pub enum Received {
 /// The scripted trees are the screen. `focused` and `element` answer from
 /// them as they are when asked, so scripting a window again is a screen
 /// that changed, and the element a tree marks as focused holds the focus.
+///
+/// Nobody sits at this machine unless a test scripts them: a question
+/// with no answer scripted gets none, which is `Answer::TimedOut`.
 #[derive(Debug, Default)]
 pub struct FakePlatform {
     scripted: Vec<(Window, RawElement)>,
     received: Vec<Received>,
+    answers: VecDeque<Answer>,
+    asked: Vec<(String, Duration)>,
     failure: Option<Error>,
 }
 
@@ -47,9 +56,21 @@ impl FakePlatform {
     }
 
     /// Every action and input event that succeeded, oldest first. Reads
-    /// are not listed.
+    /// and questions are not listed.
     pub fn received(&self) -> &[Received] {
         &self.received
+    }
+
+    /// Scripts what the person says to one question. Answers are given in
+    /// the order they were scripted, one for each question.
+    pub fn answer(&mut self, answer: Answer) {
+        self.answers.push_back(answer);
+    }
+
+    /// Every question `confirm` showed, oldest first, with how long it was
+    /// told to wait.
+    pub fn asked(&self) -> &[(String, Duration)] {
+        &self.asked
     }
 
     fn injected_failure(&mut self) -> Result<(), Error> {
@@ -129,5 +150,11 @@ impl Platform for FakePlatform {
         self.injected_failure()?;
         self.received.push(Received::Input(event.clone()));
         Ok(())
+    }
+
+    fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
+        self.injected_failure()?;
+        self.asked.push((question.to_owned(), wait));
+        Ok(self.answers.pop_front().unwrap_or(Answer::TimedOut))
     }
 }

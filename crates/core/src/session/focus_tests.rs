@@ -1,6 +1,8 @@
 //! `type` and `key` act on the element that holds keyboard focus, so the
 //! session asks the platform which one that is just before the line runs.
 
+use std::time::Duration;
+
 use super::fixtures::{
     MODES, batch, fake, fake_with, handle, run, run_after_change, session, show, stop_code,
     tree_focused_on, tree_with,
@@ -11,7 +13,8 @@ use crate::modes::Mode;
 use crate::perception::Role;
 use crate::platform::fake::{FakePlatform, Received};
 use crate::platform::{
-    ElementAction, ElementHandle, InputEvent, InputKey, Platform, RawElement, Window, WindowHandle,
+    Answer, ElementAction, ElementHandle, InputEvent, InputKey, Platform, RawElement, Window,
+    WindowHandle,
 };
 
 /// A fake whose screen changes when it is acted on: the first action or
@@ -63,6 +66,10 @@ impl Platform for Shifting {
         self.fake.input(event)?;
         self.shift();
         Ok(())
+    }
+
+    fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
+        self.fake.confirm(question, wait)
     }
 }
 

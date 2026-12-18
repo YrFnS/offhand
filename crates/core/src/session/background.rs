@@ -18,6 +18,7 @@ pub(super) fn perform(
             pause(*time);
             Ok(())
         }
+        Step::Approved => Ok(()),
         Step::Click {
             on,
             button,

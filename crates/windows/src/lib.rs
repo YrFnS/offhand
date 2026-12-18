@@ -1,6 +1,7 @@
 //! The Windows platform: lists the open windows, reads one window's element
-//! tree and acts on its elements, all through UI Automation. Off Windows the
-//! crate is empty.
+//! tree and acts on its elements, all through UI Automation, and asks the
+//! person at the machine a question in a message box. Off Windows the crate
+//! is empty.
 
 #![cfg(windows)]
 
@@ -9,6 +10,7 @@ mod act;
 mod act_tests;
 mod cache;
 mod com;
+mod dialog;
 mod dpi;
 mod handles;
 #[cfg(test)]

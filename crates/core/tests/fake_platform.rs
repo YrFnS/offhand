@@ -1,12 +1,14 @@
 //! The fake platform, used the way another crate's tests would use it.
 
+use std::time::Duration;
+
 use offhand_core::actions::{Button, Direction, Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::{Bounds, Role, Snapshot};
 use offhand_core::platform::fake::{FakePlatform, Received};
 use offhand_core::platform::{
-    ElementAction, ElementHandle, InputEvent, InputKey, Modifier, Platform, RawElement, Window,
-    WindowHandle,
+    Answer, ElementAction, ElementHandle, InputEvent, InputKey, Modifier, Platform, RawElement,
+    Window, WindowHandle,
 };
 
 fn window(handle: u64, title: &str) -> Window {
@@ -199,6 +201,30 @@ fn every_kind_of_action_and_event_is_recorded_as_sent() {
 }
 
 #[test]
+fn it_answers_each_question_as_scripted_and_records_what_it_was_asked() {
+    let mut fake = FakePlatform::new();
+    fake.answer(Answer::Yes);
+    fake.answer(Answer::No);
+    let (short, long) = (Duration::from_millis(5), Duration::from_secs(30));
+
+    assert_eq!(fake.confirm("Send it?", short), Ok(Answer::Yes));
+    assert_eq!(fake.confirm("Delete it?", long), Ok(Answer::No));
+    // Nobody is left to answer: the question times out.
+    assert_eq!(fake.confirm("Still there?", long), Ok(Answer::TimedOut));
+
+    let asked = |question: &str, wait| (question.to_owned(), wait);
+    assert_eq!(
+        fake.asked(),
+        [
+            asked("Send it?", short),
+            asked("Delete it?", long),
+            asked("Still there?", long),
+        ]
+    );
+    assert!(fake.received().is_empty(), "a question is no act");
+}
+
+#[test]
 fn an_injected_failure_fails_the_next_call_only() {
     let mut fake = FakePlatform::new();
     let down = InputEvent::KeyDown(InputKey::Key(Key::Char('a')));
@@ -241,4 +267,15 @@ fn an_injected_failure_reaches_every_method() {
     let acted = fake.act(ElementHandle(70), &ElementAction::Focus);
     assert_eq!(acted.unwrap_err().code, ErrorCode::Io);
     assert!(fake.received().is_empty());
+
+    // A question that fails is not shown, and uses up no scripted answer.
+    fake.answer(Answer::Yes);
+    fail(&mut fake);
+    let asked = fake.confirm("Send it?", Duration::from_secs(1));
+    assert_eq!(asked.unwrap_err().code, ErrorCode::Io);
+    assert!(fake.asked().is_empty());
+    assert_eq!(
+        fake.confirm("Send it?", Duration::from_secs(1)),
+        Ok(Answer::Yes)
+    );
 }

@@ -1,6 +1,7 @@
 //! Held keys and buttons are released on every exit path.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::time::Duration;
 
 use super::fixtures::{fake, run, stop_code};
 use crate::actions::{Button, Key};
@@ -8,8 +9,8 @@ use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::{FakePlatform, Received};
 use crate::platform::{
-    ElementAction, ElementHandle, InputEvent, InputKey, Modifier, Platform, RawElement, Window,
-    WindowHandle,
+    Answer, ElementAction, ElementHandle, InputEvent, InputKey, Modifier, Platform, RawElement,
+    Window, WindowHandle,
 };
 
 /// A fake whose input goes wrong after `good` events went through, for
@@ -75,6 +76,10 @@ impl Platform for Flaky {
                 .fail_next(Error::new(ErrorCode::Io, "the OS said no"));
         }
         self.fake.input(event)
+    }
+
+    fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
+        self.fake.confirm(question, wait)
     }
 }
 

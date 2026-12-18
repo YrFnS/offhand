@@ -3,7 +3,7 @@
 use super::fixtures::{MODES, fake, fake_with, run, stop_code, tree, tree_focused_on, tree_with};
 use crate::error::ErrorCode;
 use crate::modes::Mode;
-use crate::platform::RawElement;
+use crate::platform::{Answer, RawElement};
 
 /// Runs `lines` on `tree` in every mode and expects each run to stop at
 /// its first line with `code`, having asked the platform to do nothing.
@@ -89,10 +89,19 @@ fn a_risk_shortcut_and_a_password_field_need_approval() {
 }
 
 #[test]
-fn confirm_always_ends_in_needs_confirm() {
+fn confirm_ends_in_needs_confirm_without_a_yes() {
+    // Nobody answers a fake with no answer scripted, in any mode.
     stops(r#"confirm "Archive the thread?""#, ErrorCode::NeedsConfirm);
 
-    let result = run(Mode::Drive, &mut fake(), r#"confirm "Archive the thread?""#);
+    let mut fake = fake();
+    fake.answer(Answer::No);
+    let result = run(Mode::Drive, &mut fake, r#"confirm "Archive the thread?""#);
+    assert_eq!(
+        result.stopped.unwrap().error.message,
+        "the person at the machine said no: Archive the thread?"
+    );
+
+    let result = run(Mode::DryRun, &mut fake, r#"confirm "Archive the thread?""#);
     assert_eq!(result.stopped.unwrap().error.message, "Archive the thread?");
 }
 

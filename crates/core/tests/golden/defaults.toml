@@ -68,3 +68,5 @@ risk_keys = [
     "meta+enter",
 ]
 open_schemes = ["http", "https"]
+confirm_millis = 30000
+confirm_chars = 300

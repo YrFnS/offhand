@@ -4,6 +4,7 @@
 //! numbering, the safety gate and mode policy stay in core.
 
 mod action;
+mod answer;
 pub mod fake;
 mod input;
 mod interface;
@@ -11,6 +12,7 @@ mod tree;
 mod window;
 
 pub use action::ElementAction;
+pub use answer::Answer;
 pub use input::{InputEvent, InputKey, Modifier};
 pub use interface::Platform;
 pub use tree::{ElementHandle, RawElement};

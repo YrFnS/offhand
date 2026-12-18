@@ -86,6 +86,13 @@ pub struct Safety {
     pub risk_keys: Vec<String>,
     /// Address schemes `open` may use without approval.
     pub open_schemes: Vec<String>,
+    /// How long the question to the person at the machine waits for an
+    /// answer, in milliseconds, before it counts as a no. At least 1.
+    pub confirm_millis: u32,
+    /// The most characters that question shows of each text that came from
+    /// the caller or the screen: the command, an element's name, the
+    /// reason. At least 1.
+    pub confirm_chars: usize,
 }
 
 impl Default for Safety {
@@ -142,6 +149,8 @@ impl Default for Safety {
             risk_words: words.map(str::to_owned).to_vec(),
             risk_keys: keys.map(str::to_owned).to_vec(),
             open_schemes: ["http", "https"].map(str::to_owned).to_vec(),
+            confirm_millis: 30_000,
+            confirm_chars: 300,
         }
     }
 }
@@ -161,7 +170,7 @@ impl Config {
                 ));
             }
         }
-        let limits = &config.limits;
+        let (limits, safety) = (&config.limits, &config.safety);
         for (key, zero) in [
             ("actions.scroll_amount", config.actions.scroll_amount == 0),
             ("limits.snapshot_elements", limits.snapshot_elements == 0),
@@ -176,6 +185,8 @@ impl Config {
             ("limits.scroll_steps", limits.scroll_steps == 0),
             ("limits.session_lines", limits.session_lines == 0),
             ("limits.request_millis", limits.request_millis == 0),
+            ("safety.confirm_millis", safety.confirm_millis == 0),
+            ("safety.confirm_chars", safety.confirm_chars == 0),
         ] {
             if zero {
                 return Err(Error::new(

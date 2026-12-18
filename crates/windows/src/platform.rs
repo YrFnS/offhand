@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
-    ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
+    Answer, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
 };
 use windows::Win32::Foundation::{E_ACCESSDENIED, HWND};
 use windows::Win32::UI::Accessibility::UIA_E_TIMEOUT;
@@ -112,6 +112,20 @@ fn no_window(window: WindowHandle) -> Error {
     )
 }
 
+/// Refuses a window of offhand, this process or another (`window_list::ours`).
+/// The only one offhand makes is the question to the person at the
+/// machine, and a caller that could read it or act on it could answer it.
+fn not_ours(window: HWND) -> Result<(), Error> {
+    if window_list::ours(window) {
+        return Err(Error::new(
+            ErrorCode::Refused,
+            "the window is offhand's own, and offhand neither reads its own windows nor acts \
+             on them",
+        ));
+    }
+    Ok(())
+}
+
 /// The error for a handle that no window's latest snapshot gave out.
 fn unknown(element: ElementHandle) -> Error {
     Error::new(
@@ -145,6 +159,7 @@ impl Platform for WindowsPlatform {
     }
 
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
+        not_ours(hwnd(window))?;
         self.reader
             .read(hwnd(window), &mut self.next_handle)
             .map_err(|error| self.snapshot_error(window, &error))
@@ -154,11 +169,18 @@ impl Platform for WindowsPlatform {
         if !window_list::exists(hwnd(window)) {
             return Err(no_window(window));
         }
+        not_ours(hwnd(window))?;
         let focused = self.reader.focused(hwnd(window));
         focused.map_err(|error| self.read_error(&error))
     }
 
     fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
+        let Some((window, _)) = self.reader.live(element) else {
+            return Err(unknown(element));
+        };
+        // No snapshot is taken of offhand's own windows, so no handle names
+        // an element of one; this holds even if that ever changes.
+        not_ours(window)?;
         let read = self
             .reader
             .element(element)
@@ -170,6 +192,7 @@ impl Platform for WindowsPlatform {
         let Some((window, live)) = self.reader.live(element) else {
             return Err(unknown(element));
         };
+        not_ours(window)?;
         self.reader
             .refresh(live)
             .map_err(crate::act::Failed::from)
@@ -182,5 +205,9 @@ impl Platform for WindowsPlatform {
 
     fn input(&mut self, _event: &InputEvent) -> Result<(), Error> {
         Err(not_built())
+    }
+
+    fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
+        crate::dialog::ask(question, wait)
     }
 }
