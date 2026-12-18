@@ -19,8 +19,27 @@ fn code_of(os: u32) -> Option<ErrorCode> {
     }
 }
 
+/// Why `may_act` refuses, or None when it does not. Every refusal is
+/// `unsupported`.
+fn refusal(
+    action: &ElementAction,
+    properties: &Properties,
+    in_front: bool,
+    setting_off: bool,
+) -> Option<&'static str> {
+    match may_act(action, properties, in_front, setting_off) {
+        Ok(()) => None,
+        Err(Failed::Element(ErrorCode::Unsupported, why)) => Some(why),
+        Err(other) => panic!("{action:?} is refused as unsupported, not {other:?}"),
+    }
+}
+
 #[test]
 fn only_taking_focus_needs_the_window_in_front_once_auto_set_focus_is_off() {
+    let button = Properties {
+        invoke: true,
+        ..Properties::default()
+    };
     let actions = [
         ElementAction::Press,
         ElementAction::Focus,
@@ -42,17 +61,59 @@ fn only_taking_focus_needs_the_window_in_front_once_auto_set_focus_is_off() {
         for in_front in [false, true] {
             for setting_off in [false, true] {
                 let may = in_front || (setting_off && leaves_the_front_alone);
-                let why = match may_act(action, in_front, setting_off) {
-                    Ok(()) => None,
-                    Err(Failed::Element(ErrorCode::Unsupported, why)) => Some(why),
-                    Err(other) => panic!("{action:?} is refused as unsupported, not {other:?}"),
-                };
+                let why = refusal(action, &button, in_front, setting_off);
                 let case = format!("{action:?}, in front {in_front}, setting off {setting_off}");
                 assert_eq!(why.is_none(), may, "{case}");
                 let Some(why) = why else { continue };
                 assert!(why.contains("not in front"), "{case}: {why}");
                 let blames_focus = why.contains("taking focus would bring it to the front");
                 assert_eq!(blames_focus, !leaves_the_front_alone, "{case}: {why}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_press_behind_is_refused_when_it_would_invoke_what_can_also_be_selected() {
+    let invoke_alone = Properties {
+        invoke: true,
+        ..Properties::default()
+    };
+    let invoke_and_select = Properties {
+        selected: Some(false),
+        ..invoke_alone
+    };
+    let toggle = Properties {
+        toggle: Some(ToggleState_Off),
+        ..Properties::default()
+    };
+    let select_alone = Properties {
+        selected: Some(false),
+        ..Properties::default()
+    };
+    // Each with the pattern its press goes through, and whether that press
+    // brings a window that is not in front forward.
+    let shapes = [
+        (invoke_and_select, Press::Invoke, true),
+        (invoke_alone, Press::Invoke, false),
+        (toggle, Press::Toggle, false),
+        (select_alone, Press::Select, false),
+    ];
+    for (properties, through, comes_forward) in shapes {
+        assert_eq!(press(&properties), Some(through));
+        for in_front in [false, true] {
+            for setting_off in [false, true] {
+                let why = refusal(&ElementAction::Press, &properties, in_front, setting_off);
+                let case = format!(
+                    "{through:?}, selectable {}, in front {in_front}, setting off {setting_off}",
+                    properties.selected.is_some()
+                );
+                let may = in_front || (setting_off && !comes_forward);
+                assert_eq!(why.is_none(), may, "{case}");
+                let Some(why) = why else { continue };
+                // The setting comes first: while it is on, every press is refused.
+                let blames_the_press = why.contains("pressing this element behind");
+                assert_eq!(blames_the_press, setting_off, "{case}: {why}");
             }
         }
     }
