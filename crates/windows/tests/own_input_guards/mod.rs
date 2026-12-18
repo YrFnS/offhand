@@ -7,8 +7,12 @@ use std::time::Duration;
 
 use offhand_core::config::Limits;
 use offhand_core::error::ErrorCode;
+use offhand_core::platform::{OpenTarget, Platform};
+use offhand_windows::WindowsPlatform;
+use windows::Win32::Foundation::{ERROR_INVALID_HANDLE, SetLastError};
 
 use super::desk;
+use super::own_desk::{in_front, same_front};
 
 /// A letter posted to a button is taken by its window as the access key of
 /// another control: before the rule, `type "s"` at "Select" pressed it.
@@ -34,4 +38,30 @@ fn a_character_is_refused_at_a_button_and_nothing_changes() {
     }
     println!("RAN: a character for a button was refused; the field and the choice stayed");
     desk.end();
+}
+
+/// A call that failed earlier leaves its error behind in the thread, as a
+/// refused `open` did, and the listing of a desktop that has no window yet
+/// once took that error for its own. Starts nothing.
+#[test]
+#[ignore = "makes a desktop of its own"]
+fn an_empty_desktop_lists_no_window_whatever_error_an_earlier_call_left() {
+    let front = in_front();
+    let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
+        .expect("Windows makes a desktop and UI Automation starts");
+    let listed = platform.windows().expect("an empty desktop is listed");
+    assert!(listed.is_empty(), "{listed:?}");
+    let nothing = OpenTarget::of("no app has this name 7f3a").expect("it reads as a name");
+    let refused = platform.open(&nothing, 5).expect_err("no app has the name");
+    // SAFETY: the call takes a value and changes only this thread's last
+    // error, which is what a failed call leaves.
+    unsafe { SetLastError(ERROR_INVALID_HANDLE) };
+    let listed = platform.windows();
+    let listed = listed.expect("an empty desktop is listed after a failed call");
+    assert!(listed.is_empty(), "{listed:?}");
+    println!(
+        "RAN: `open` was {}; the desktop listed no window",
+        refused.code.as_str()
+    );
+    same_front(front);
 }
