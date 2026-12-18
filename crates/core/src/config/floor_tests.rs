@@ -69,6 +69,21 @@ fn a_pace_that_outlasts_a_second_is_refused() {
 }
 
 #[test]
+fn a_pace_shorter_than_two_looks_of_the_watch_is_refused() {
+    for millis in [1, 19] {
+        assert_eq!(
+            refused(&format!("[safety]\nstop_pace_millis = {millis}")),
+            format!(
+                "safety.stop_pace_millis is {millis}, and no setting switches off the rule \
+                 that the stop key stops everything; give 20 or more, as in \
+                 stop_pace_millis = 30"
+            )
+        );
+    }
+    assert!(Config::from_toml("[safety]\nstop_pace_millis = 20").is_ok());
+}
+
+#[test]
 fn presses_of_the_stop_key_faster_than_a_hand_are_refused() {
     let timing = |presses: u32, millis: u32| {
         format!("[safety]\nstop_presses = {presses}\nstop_millis = {millis}")

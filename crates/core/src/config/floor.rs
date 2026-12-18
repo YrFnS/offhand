@@ -15,6 +15,13 @@ use crate::safety::RiskRules;
 /// reported by then, it never will.
 const STOP_OWN_MILLIS_MOST: u32 = 1000;
 
+/// The least `safety.stop_pace_millis` may be: twice the 10 ms between two
+/// looks of the watch on Windows, `EVERY` in that crate, which core cannot
+/// name. A key offhand presses is then down at one look and up at another,
+/// even when a look comes late; a press the watch misses hides one of the
+/// person's.
+const STOP_PACE_MILLIS_LEAST: u32 = 20;
+
 /// The least time `safety.stop_millis` must leave for each press of the
 /// stop key after the first: the shortest double-click time the mouse
 /// settings of Windows offer, which is as fast as an OS asks a hand to be.
@@ -89,6 +96,17 @@ pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
                 &format!("give {STOP_OWN_MILLIS_MOST} or less, as in {key} = {default}"),
             );
         }
+    }
+    if safety.stop_pace_millis < STOP_PACE_MILLIS_LEAST {
+        return refuse(
+            "stop_pace_millis",
+            &format!("is {}", safety.stop_pace_millis),
+            STOPS,
+            &format!(
+                "give {STOP_PACE_MILLIS_LEAST} or more, as in stop_pace_millis = {}",
+                defaults.stop_pace_millis
+            ),
+        );
     }
     Ok(())
 }

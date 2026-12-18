@@ -198,7 +198,7 @@ pub struct Safety {
     /// offhand itself posts, in milliseconds, so that the key stays down,
     /// and then up, long enough for the platform's watch to report each of
     /// those presses as one. It must be longer than the time between two
-    /// looks of that watch, which is 10 ms on Windows. At least 1, at most
+    /// looks of that watch, which is 10 ms on Windows. At least 20, at most
     /// 1000.
     pub stop_pace_millis: u32,
 }

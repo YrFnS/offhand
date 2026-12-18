@@ -127,6 +127,7 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
         // floor is higher.
         let one = match key {
             "stop_millis" => 200,
+            "stop_pace_millis" => 20,
             _ => 1,
         };
         let least = format!(
