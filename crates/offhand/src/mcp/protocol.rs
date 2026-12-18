@@ -16,7 +16,7 @@ use offhand_core::text::{printable, shorten};
 use serde_json::{Map, Value, json};
 
 use super::holder::Holder;
-use super::{modern, tools};
+use super::{modern, picture, tools};
 
 /// The revisions with a handshake that this server speaks, newest first.
 /// The older one differs in nothing this server sends or reads.
@@ -119,7 +119,7 @@ fn answer(
     line: &[u8],
     initialized: &mut bool,
     holder: &mut Holder,
-    platform: Result<&mut dyn Platform, &Error>,
+    mut platform: Result<&mut dyn Platform, &Error>,
 ) -> Option<Value> {
     if line.iter().all(u8::is_ascii_whitespace) {
         return None;
@@ -163,13 +163,23 @@ fn answer(
     };
     // A message with no id is a notification, which is never answered.
     let id = id?;
+    // Lent to the request, and after it to the picture its reply is owed.
+    let lent: Result<&mut dyn Platform, &Error> = match &mut platform {
+        Ok(platform) => Ok(&mut **platform),
+        Err(error) => Err(*error),
+    };
     let result = match message.remove("params") {
-        None => request(&method, Map::new(), initialized, holder, platform),
-        Some(Value::Object(params)) => request(&method, params, initialized, holder, platform),
+        None => request(&method, Map::new(), initialized, holder, lent),
+        Some(Value::Object(params)) => request(&method, params, initialized, holder, lent),
         Some(_) => Err(refuse(INVALID_PARAMS, "`params` must be an object")),
     };
     Some(match result {
-        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        Ok(result) => {
+            let mut reply = json!({ "jsonrpc": "2.0", "id": id, "result": result });
+            // Last, so that the picture gets what the whole reply leaves.
+            picture::add(&mut reply, holder, platform);
+            reply
+        }
         Err(refusal) => failure(Some(id), refusal),
     })
 }

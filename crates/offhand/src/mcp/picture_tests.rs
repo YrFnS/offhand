@@ -1,12 +1,13 @@
 use offhand_core::config::Config;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
-use offhand_core::perception::{Bounds, Screenshot, base64};
+use offhand_core::perception::{Bounds, Picture, Screenshot, base64};
 use offhand_core::platform::fake::FakePlatform;
 use offhand_core::platform::{CaptureTarget, Captured, WindowHandle};
 use serde_json::{Value, json};
 
-use super::protocol::MESSAGE_BYTES;
+use super::holder::Holder;
+use super::protocol::{MESSAGE_BYTES, serve};
 use super::test_client::{exchange, failure, hello, modern, request};
 use super::tools;
 use crate::test_desktop::{bare, desktop, window};
@@ -250,13 +251,95 @@ fn a_picture_there_is_no_room_for_is_left_out_with_a_line() {
     config.limits.snapshot_text_chars = 2 * MESSAGE_BYTES;
     let arguments = json!({ "window": 105 });
     let content = observed(&mut platform, Mode::Background, &config, arguments);
-    let said = content[1]["text"].as_str().unwrap();
-    assert!(
-        said.starts_with("no picture: io: a picture of 1x1 pixels is "),
-        "{said}"
-    );
-    assert!(said.ends_with("a message has room for 0"), "{said}");
+    // The window has a picture to give, and was not asked for it.
+    assert!(platform.captured().is_empty());
+    assert_eq!(content[1], line(&format!("{}0", no_room())));
     assert_eq!(content.as_array().unwrap().len(), 2);
+}
+
+/// The line of a reply with too little room for any picture, up to the
+/// number of bytes it has.
+fn no_room() -> String {
+    format!(
+        "no picture: io: the smallest picture is {} bytes as text, and this reply has room for ",
+        Picture::least()
+    )
+}
+
+/// The one line a new server writes for `request`, as its bytes, and as
+/// the reply they are.
+fn written(platform: &mut FakePlatform, config: &Config, request: &Value) -> (usize, Value) {
+    let mut holder = Holder::new(Mode::Background, config).unwrap();
+    let mut output = Vec::new();
+    let input = format!("{request}\n");
+    serve(
+        &mut input.as_bytes(),
+        &mut output,
+        Ok(platform),
+        &mut holder,
+    )
+    .unwrap();
+    assert_eq!(output.iter().filter(|&&byte| byte == b'\n').count(), 1);
+    (output.len(), serde_json::from_slice(&output).unwrap())
+}
+
+#[test]
+fn the_callers_id_takes_room_from_the_picture_and_the_reply_still_fits() {
+    let asking = |id: usize| {
+        let params = json!({ "name": "observe", "arguments": { "window": 101 } });
+        modern("a".repeat(id), "tools/call", params)
+    };
+    // With a short id this capture is sent as 562x422 pixels, nine tenths
+    // of a message. An id a fifth of a message long leaves no room for that.
+    let mut platform = desktop();
+    platform.set_picture(NOTES, captured(1000, 750, None));
+    let config = Config::default();
+    let (length, reply) = written(&mut platform, &config, &asking(MESSAGE_BYTES / 5));
+    assert!(length <= MESSAGE_BYTES, "{length}");
+    let content = &reply["result"]["content"];
+    assert_eq!(content[2]["type"], "image", "{}", content[1]);
+    let said = content[1]["text"].as_str().unwrap();
+    let small = "image 421x316 pixels, scaled down from 1000x750; screen 10,20 500x375 points; ";
+    assert!(said.starts_with(small), "{said}");
+    assert_eq!(platform.captured(), [NOTES]);
+
+    // Ids that leave less than the smallest picture needs. The first is
+    // 300 bytes short of a message with the reply that holds no picture,
+    // which leaves nothing, and each next one is 40 bytes shorter. The
+    // window is captured only once the room is enough.
+    let (bare, _) = written(&mut desktop(), &few(0), &asking(0));
+    let mut rooms = Vec::new();
+    let mut captured_at_last = false;
+    for short in (300..900).step_by(40) {
+        let mut platform = desktop();
+        platform.set_picture(NOTES, captured(8, 6, Some(200)));
+        let id = MESSAGE_BYTES - short - bare;
+        let (length, reply) = written(&mut platform, &config, &asking(id));
+        assert!(length <= MESSAGE_BYTES, "{length}");
+        captured_at_last = !platform.captured().is_empty();
+        if captured_at_last {
+            break;
+        }
+        let content = &reply["result"]["content"];
+        let said = content[1]["text"].as_str().unwrap();
+        let room = said.strip_prefix(&no_room()).expect(said);
+        rooms.push(room.parse::<usize>().unwrap());
+        assert_eq!(content.as_array().unwrap().len(), 2);
+    }
+    assert!(captured_at_last, "{rooms:?}");
+    assert_eq!(rooms[0], 0);
+    let most = *rooms.last().unwrap();
+    assert!(most > 0 && most + 40 >= Picture::least(), "{rooms:?}");
+    assert!(rooms.iter().all(|room| *room < Picture::least()));
+}
+
+#[test]
+fn a_session_bound_to_no_window_has_no_picture() {
+    let holder = Holder::new(Mode::Background, &Config::default()).unwrap();
+    let mut platform = desktop();
+    let error = holder.picture(&mut platform, MESSAGE_BYTES).unwrap_err();
+    assert_eq!(error.code, ErrorCode::StaleRef);
+    assert!(platform.captured().is_empty());
 }
 
 #[test]

@@ -57,6 +57,8 @@ pub struct Holder {
     screenshot: ScreenshotSettings,
     bound: Option<Bound>,
     stopped: Option<Stopped>,
+    /// Whether the reply now being written is owed a picture.
+    owed: bool,
 }
 
 impl Holder {
@@ -72,6 +74,7 @@ impl Holder {
             screenshot: config.screenshot.clone(),
             bound: None,
             stopped: None,
+            owed: false,
         })
     }
 
@@ -175,25 +178,32 @@ impl Holder {
         read
     }
 
+    /// Notes whether the reply to the `observe` that just worked is owed a
+    /// picture: the caller `asked` for one, or the snapshot says too little.
+    pub fn owe_picture(&mut self, asked: bool) {
+        self.owed = asked || self.bound.as_ref().is_some_and(|bound| bound.sparse);
+    }
+
+    /// Whether the reply now being written is owed a picture. It is asked
+    /// once for a reply: the answer after that is no.
+    pub const fn owes_picture(&mut self) -> bool {
+        std::mem::replace(&mut self.owed, false)
+    }
+
     /// A picture of the session's window whose base64 text holds at most
-    /// `room` bytes, when the caller `asked` for one or the latest snapshot
-    /// says too little. None when no picture is due. It is of the window
-    /// the session is bound to and of nothing else on screen, it is made
-    /// in memory, and the session, which this cannot change, keeps none.
-    pub fn picture(
-        &self,
-        platform: &mut dyn Platform,
-        asked: bool,
-        room: usize,
-    ) -> Option<Result<Picture, Error>> {
-        let bound = self.bound.as_ref()?;
-        if !(asked || bound.sparse) {
-            return None;
-        }
-        let target = CaptureTarget::Window(bound.window.handle);
-        let side = self.screenshot.side_pixels;
-        let taken = self.running().and_then(|()| platform.capture(target));
-        Some(taken.and_then(|captured| Picture::fitting(&captured, side, room)))
+    /// `room` bytes. It is of the window the session is bound to and of
+    /// nothing else on screen, it is made in memory, and the session,
+    /// which this cannot change, keeps none.
+    pub fn picture(&self, platform: &mut dyn Platform, room: usize) -> Result<Picture, Error> {
+        self.running()?;
+        let Some(bound) = &self.bound else {
+            return Err(Error::new(
+                ErrorCode::StaleRef,
+                "no window is bound; observe first",
+            ));
+        };
+        let captured = platform.capture(CaptureTarget::Window(bound.window.handle))?;
+        Picture::fitting(&captured, self.screenshot.side_pixels, room)
     }
 
     /// Runs `commands`, one per line, against snapshot number `snapshot`.

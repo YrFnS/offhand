@@ -9,7 +9,6 @@ use offhand_core::text::{printable, shorten};
 use serde_json::{Map, Value, json};
 
 use super::holder::Holder;
-use super::picture;
 use crate::act::screen_line;
 use crate::args::{Pick, role};
 
@@ -99,10 +98,8 @@ pub fn call(
     platform: Result<&mut dyn Platform, &Error>,
 ) -> Option<Value> {
     let args = Args(arguments);
-    // What follows the text of a result: the picture `observe` adds.
-    let mut more = Vec::new();
     let outcome = match name {
-        "observe" => observe(args, holder, platform, &mut more),
+        "observe" => observe(args, holder, platform),
         "act" => act(args, holder, platform),
         // With a screen, the session looks at its stop key first.
         "status" => bare(args, || match platform {
@@ -120,9 +117,7 @@ pub fn call(
         Ok(text) => (text, false),
         Err(Failed(text)) => (text, true),
     };
-    let mut content = vec![json!({ "type": "text", "text": text })];
-    content.append(&mut more);
-    Some(json!({ "content": content, "isError": failed }))
+    Some(json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
 }
 
 /// What a failed call tells the caller: `<code>: <message>` for an error,
@@ -145,7 +140,6 @@ fn observe(
     mut args: Args,
     holder: &mut Holder,
     platform: Result<&mut dyn Platform, &Error>,
-    more: &mut Vec<Value>,
 ) -> Result<String, Failed> {
     let choices = [
         args.number("window")?
@@ -171,18 +165,17 @@ fn observe(
     let json = args.flag("json")?;
     let asked = args.flag("screenshot")?;
     args.finish()?;
-    let platform = platform.map_err(Error::clone)?;
-    let (number, text, mut data) = holder.observe(&mut *platform, &pick, &filter)?;
-    let text = if json {
-        if let Some(data) = data.as_object_mut() {
-            data.insert("number".to_owned(), number.into());
-        }
-        data.to_string()
-    } else {
-        format!("snapshot {number}\n{}", text.trim_end())
-    };
-    more.extend(picture::content(holder, platform, asked, &text));
-    Ok(text)
+    let (number, text, mut data) =
+        holder.observe(platform.map_err(Error::clone)?, &pick, &filter)?;
+    // The picture is added to the whole reply, once its length is known.
+    holder.owe_picture(asked);
+    if !json {
+        return Ok(format!("snapshot {number}\n{}", text.trim_end()));
+    }
+    if let Some(data) = data.as_object_mut() {
+        data.insert("number".to_owned(), number.into());
+    }
+    Ok(data.to_string())
 }
 
 fn act(
