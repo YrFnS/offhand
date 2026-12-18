@@ -335,7 +335,7 @@ fn the_callers_id_takes_room_from_the_picture_and_the_reply_still_fits() {
 
 #[test]
 fn a_session_bound_to_no_window_has_no_picture() {
-    let holder = Holder::new(Mode::Background, &Config::default()).unwrap();
+    let mut holder = Holder::new(Mode::Background, &Config::default()).unwrap();
     let mut platform = desktop();
     let error = holder.picture(&mut platform, MESSAGE_BYTES).unwrap_err();
     assert_eq!(error.code, ErrorCode::StaleRef);

@@ -70,11 +70,25 @@ fn a_real_mode_checks_its_lines_before_it_reads_the_screen() {
     assert!(stdout(&output).contains(r#""code": "invalid_command""#));
 }
 
+/// A dry run reads no screen, so the gate cannot know what is at a point:
+/// it says so for a press there, and lets a move through.
+#[test]
+fn a_dry_run_shows_what_the_gate_says_of_a_point() {
+    let config = test_file("fixtures/empty.toml").display().to_string();
+    let output = offhand(&["act", "--config", &config, "click 640,400", "move 640,400"]);
+    assert_eq!(output.status.code(), Some(0));
+    let shown = stdout(&output);
+    let asked = "  confirm  click 640,400    (nothing says what is at the point 640,400, so a \
+                 press there cannot be judged)\n  allow    move 640,400\n";
+    assert!(shown.ends_with(asked), "{shown}");
+}
+
 #[test]
 fn help_lists_what_a_real_mode_needs() {
     let shown = stdout(&offhand(&["act", "--help"]));
     assert!(shown.contains("--snapshot <mark>"));
     assert!(shown.contains("stale_ref"));
+    assert!(shown.contains("background and drive refuse a point here"));
 }
 
 /// offhand reads the screen on Windows only, so far.

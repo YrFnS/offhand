@@ -19,6 +19,8 @@ mod modern_tests;
 #[cfg(test)]
 mod picture_tests;
 #[cfg(test)]
+mod point_tests;
+#[cfg(test)]
 mod print_config_tests;
 #[cfg(test)]
 mod protocol_tests;

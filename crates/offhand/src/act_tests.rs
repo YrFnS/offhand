@@ -31,13 +31,13 @@ fn act_with<'p>(
     run(&args, &mut std::io::empty(), screen)
 }
 
-fn act(platform: &mut FakePlatform, options: &[&str]) -> Result<Outcome, Error> {
+pub fn act(platform: &mut FakePlatform, options: &[&str]) -> Result<Outcome, Error> {
     act_with(options, |_| Ok(platform))
 }
 
 /// The mark `offhand observe` prints for the mail window under `filters`,
 /// and the lines after it.
-fn observed(platform: &mut FakePlatform, filters: &[&str]) -> (String, String) {
+pub fn observed(platform: &mut FakePlatform, filters: &[&str]) -> (String, String) {
     let line = ["observe", "--window", "103"].iter().chain(filters);
     let Cli::Observe(args) = parse(line.map(|arg| (*arg).to_owned())).unwrap() else {
         panic!("expected observe");
