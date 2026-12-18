@@ -80,12 +80,21 @@ pub struct Limits {
     /// hung app fails a call instead of hanging it. At least 1.
     pub request_millis: u32,
     /// The most times a batch that acted looks at its window again for a
-    /// change, before it reports that it saw none. 0 looks not at all.
+    /// change, before it reports that it saw none. 0 looks not at all. At
+    /// most `CHANGE_LOOKS_MOST`.
     pub change_looks: u32,
     /// How long such a batch pauses between two of those looks, in
-    /// milliseconds. 0 looks again at once.
+    /// milliseconds. 0 looks again at once. The pauses of one batch, one
+    /// fewer than its looks, may together take no longer than
+    /// `wait_millis`.
     pub change_pause_millis: u32,
 }
+
+/// The most looks `limits.change_looks` may ask for. Each look sends an app
+/// a request or two for every element it reads, up to
+/// `limits.snapshot_elements` of them, and no other setting bounds that
+/// when the pause between two looks is 0.
+const CHANGE_LOOKS_MOST: u32 = 20;
 
 impl Default for Limits {
     fn default() -> Self {
@@ -286,6 +295,27 @@ impl Config {
                     format!("{key} must be at least 1"),
                 ));
             }
+        }
+        if limits.change_looks > CHANGE_LOOKS_MOST {
+            return Err(Error::new(
+                ErrorCode::InvalidConfig,
+                format!("limits.change_looks must be at most {CHANGE_LOOKS_MOST}"),
+            ));
+        }
+        // What the looks after one batch may pause in all: no longer than
+        // one `wait` line of that batch may.
+        let pauses = u64::from(limits.change_looks.saturating_sub(1))
+            * u64::from(limits.change_pause_millis);
+        if pauses > u64::from(limits.wait_millis) {
+            return Err(Error::new(
+                ErrorCode::InvalidConfig,
+                format!(
+                    "limits.change_looks and limits.change_pause_millis make a batch pause \
+                     {pauses} ms between its looks, longer than the {} ms of \
+                     limits.wait_millis; lower one of the two, or raise limits.wait_millis",
+                    limits.wait_millis
+                ),
+            ));
         }
         config.risk_rules()?;
         config.safety.watched_key()?;
