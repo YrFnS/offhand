@@ -165,7 +165,7 @@ pub(crate) fn in_order(mut displays: Vec<Bounds>) -> Vec<Bounds> {
 
 /// The rectangle of every display of the desktop, in the pixels window
 /// bounds are in, in no order.
-fn displays() -> Result<Vec<Bounds>, Error> {
+pub(crate) fn displays() -> Result<Vec<Bounds>, Error> {
     unsafe extern "system" fn collect(_: HMONITOR, _: HDC, rect: *mut RECT, found: LPARAM) -> BOOL {
         // SAFETY: `found` is the pointer `displays` gave
         // `EnumDisplayMonitors`, which calls back only on that thread and

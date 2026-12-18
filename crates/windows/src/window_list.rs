@@ -29,6 +29,13 @@ const PATH_UNITS: usize = 32_768;
 /// None of these calls waits on the app that owns a window, so a hung app
 /// cannot stall it.
 pub(crate) fn list() -> Result<Vec<(Window, Seen)>> {
+    let made = made()?.into_iter();
+    Ok(made.map(|(window, maker)| (window, maker.seen())).collect())
+}
+
+/// The windows `list` gives, each with the process that made it as it was
+/// read for the listing: its id is there even when Windows will not open it.
+pub(crate) fn made() -> Result<Vec<(Window, Maker)>> {
     // `maker` opens the window's process, so it comes last.
     let found: Vec<(HWND, Maker)> = top_level()?
         .into_iter()
@@ -57,7 +64,7 @@ pub(crate) fn list() -> Result<Vec<(Window, Seen)>> {
                 bounds: bounds(hwnd),
                 focused: hwnd == focused,
             };
-            (window, maker.seen())
+            (window, maker)
         })
         .collect())
 }
@@ -72,7 +79,7 @@ pub(crate) fn exists(hwnd: HWND) -> bool {
 /// and from one opening of that process.
 pub(crate) struct Maker {
     /// Its id, or zero for a handle that names no window.
-    process: u32,
+    pub(crate) process: u32,
     /// When it started, or nothing when Windows will not open it.
     started: Option<u64>,
     /// The full path of its program, or nothing when Windows will not say
