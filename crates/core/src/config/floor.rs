@@ -58,6 +58,19 @@ pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
              leave the key out for the defaults",
         );
     }
+    let drive =
+        |scheme: &&String| matches!(scheme.as_bytes(), [letter] if letter.is_ascii_alphabetic());
+    if let Some(letter) = rules.schemes().iter().find(drive) {
+        return refuse(
+            "open_schemes",
+            &format!(
+                "names `{letter}`, a one-letter name that is a drive letter on Windows, so a \
+                 path on that drive would open unasked"
+            ),
+            "`open` asks before it opens a path",
+            "name schemes of two letters or more, as in open_schemes = [\"http\", \"https\"]",
+        );
+    }
     // A `u8` of presses: the product fits.
     let gaps = u32::from(safety.stop_presses).saturating_sub(1);
     let least = gaps * STOP_GAP_MILLIS_LEAST;

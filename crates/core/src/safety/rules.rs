@@ -55,6 +55,12 @@ impl RiskRules {
         !self.keys.is_empty()
     }
 
+    /// The schemes `open` may use unasked, as they are compared: in lower
+    /// case, without the colon and the slashes after them.
+    pub(crate) fn schemes(&self) -> &[String] {
+        &self.schemes
+    }
+
     /// The risk word or phrase that `label` contains as whole words.
     pub fn risky_word(&self, label: &str) -> Option<&str> {
         let label = format!(" {} ", normalize(label));
