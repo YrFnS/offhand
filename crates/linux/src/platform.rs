@@ -42,7 +42,7 @@ impl LinuxPlatform {
     /// call; a server silent for longer is an `io` error.
     pub fn new(request: Duration) -> Result<Self, Error> {
         Ok(Self {
-            desktop: Desktop::connect(request)?,
+            desktop: Desktop::open(request)?,
             listed: HashMap::new(),
         })
     }

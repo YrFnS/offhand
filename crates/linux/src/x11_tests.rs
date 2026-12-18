@@ -1,3 +1,5 @@
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
 use offhand_core::error::{Error, ErrorCode};
@@ -17,6 +19,28 @@ fn no_display_named_is_a_wayland_session_or_none() {
     assert_eq!(absent(Some(""), false), NoDisplay::NoSession);
     assert_eq!(absent(None, true), NoDisplay::WaylandOnly);
     assert_eq!(absent(Some(""), true), NoDisplay::WaylandOnly);
+}
+
+/// `DISPLAY` holds bytes, and ones that are no text were once read as no
+/// `DISPLAY` at all.
+#[test]
+fn a_display_that_is_not_text_is_set_and_refused() {
+    let named = OsStr::from_bytes(b":\xff");
+    let Err(absent) = Desktop::connect_as(Some(named), true, Duration::from_secs(1)) else {
+        panic!("bytes that are no text name a display");
+    };
+    let error = "it is set, and is not text offhand can read (not valid UTF-8)".to_owned();
+    let display = ":\u{fffd}".to_owned();
+    assert_eq!(absent, NoDisplay::Refused { display, error });
+    let error = Error::from(absent);
+    assert_eq!(error.code, ErrorCode::Io);
+    assert!(!error.message.contains("not set"), "{}", error.message);
+
+    // Text and no `DISPLAY` are read as before.
+    let text = Desktop::connect_as(Some(OsStr::new("")), false, Duration::from_secs(1));
+    assert_eq!(text.err(), Some(NoDisplay::NoSession));
+    let none = Desktop::connect_as(None, true, Duration::from_secs(1));
+    assert_eq!(none.err(), Some(NoDisplay::WaylandOnly));
 }
 
 #[test]
