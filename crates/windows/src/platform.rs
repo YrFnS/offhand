@@ -15,12 +15,12 @@ use crate::com::ComApartment;
 use crate::tree::TreeReader;
 use crate::window_list;
 
-/// Windows, read through UI Automation. It belongs to the thread that made
-/// it.
+/// Windows, read and acted on through UI Automation. It belongs to the
+/// thread that made it.
 ///
 /// An element handle is a number from a counter that only grows, so no two
-/// elements ever share one. Nothing resolves a handle yet: `act` is not
-/// built.
+/// elements ever share one. `reader` keeps the live element behind every
+/// handle of each window's latest snapshot, which is what `act` acts on.
 pub struct WindowsPlatform {
     reader: TreeReader,
     next_handle: u64,
@@ -31,9 +31,21 @@ pub struct WindowsPlatform {
 
 impl WindowsPlatform {
     /// `timeout` is the longest one request to an app may take, so a hung
-    /// app fails a snapshot instead of hanging it. A snapshot makes a few
-    /// requests, and more when a window hosts other processes.
+    /// app fails a snapshot or an action instead of hanging it. A snapshot
+    /// makes a few requests, and more when a window hosts other processes;
+    /// an action makes two, and a scroll one more for each step after the
+    /// first.
+    ///
+    /// It also makes the process per-monitor DPI aware (version 2) when
+    /// nothing has set an awareness yet, so that window bounds and element
+    /// bounds are in the same physical pixels on a scaled display. A
+    /// process whose awareness is already set, by its manifest or by an
+    /// earlier call, is left as it is, without an error: its window bounds
+    /// may then be scaled while element bounds are not. Windows expects the
+    /// awareness to be chosen before a process makes its first window, so
+    /// make the platform first.
     pub fn new(timeout: Duration) -> Result<Self, Error> {
+        crate::dpi::make_aware();
         let start = |error: windows::core::Error| {
             Error::new(
                 ErrorCode::Io,
@@ -56,6 +68,12 @@ impl WindowsPlatform {
                 format!("no window has the handle {}", window.0),
             );
         }
+        self.io_error(error, "read the window")
+    }
+
+    /// The `io` error for a failed request to a window's app. `could_not`
+    /// finishes the sentence "UI Automation could not".
+    fn io_error(&self, error: &windows::core::Error, could_not: &str) -> Error {
         let message = if error.code() == HRESULT(UIA_E_TIMEOUT as i32) {
             format!(
                 "the window's app did not answer within {} ms; it may be busy or hung",
@@ -66,10 +84,7 @@ impl WindowsPlatform {
              run offhand as administrator too"
                 .to_owned()
         } else {
-            format!(
-                "UI Automation could not read the window: {}",
-                error.message()
-            )
+            format!("UI Automation could not {could_not}: {}", error.message())
         };
         Error::new(ErrorCode::Io, message)
     }
@@ -82,7 +97,8 @@ fn hwnd(window: WindowHandle) -> HWND {
 fn not_built() -> Error {
     Error::new(
         ErrorCode::Unsupported,
-        "acting is not built yet on Windows; offhand can only read the screen",
+        "this is not built yet on Windows; so far offhand can list the windows, read \
+         one and act on its elements through accessibility",
     )
 }
 
@@ -113,8 +129,24 @@ impl Platform for WindowsPlatform {
         Err(not_built())
     }
 
-    fn act(&mut self, _element: ElementHandle, _action: &ElementAction) -> Result<(), Error> {
-        Err(not_built())
+    fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
+        let Some((window, live)) = self.reader.live(element) else {
+            return Err(Error::new(
+                ErrorCode::StaleRef,
+                format!(
+                    "no element has the handle {}; take a new snapshot of its window",
+                    element.0
+                ),
+            ));
+        };
+        self.reader
+            .refresh(live)
+            .map_err(crate::act::Failed::from)
+            .and_then(|fresh| crate::act::perform(&fresh, window, action))
+            .map_err(|failed| match failed {
+                crate::act::Failed::Element(code, why) => Error::new(code, why),
+                crate::act::Failed::Os(error) => self.io_error(&error, "act on the element"),
+            })
     }
 
     fn input(&mut self, _event: &InputEvent) -> Result<(), Error> {

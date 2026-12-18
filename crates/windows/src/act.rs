@@ -1,0 +1,210 @@
+//! One accessibility action on one element, through UI Automation patterns
+//! only. Nothing here posts input, moves the pointer or touches the
+//! clipboard.
+//!
+//! Every action is refused for a window that is not in front. Windows' own
+//! providers for classic controls (seen on Character Map's buttons, check
+//! box, text field and list) bring the element's window to the front when
+//! Invoke, Toggle, Select, SetValue, Scroll or SetFocus is called, and
+//! `Platform::act` must leave the focused window as it was. `may_act` is
+//! the one place that decides.
+
+use std::iter::{RepeatN, repeat_n};
+
+use offhand_core::actions::Direction;
+use offhand_core::error::ErrorCode;
+use offhand_core::platform::ElementAction;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Accessibility::{
+    IUIAutomationElement, IUIAutomationInvokePattern, IUIAutomationScrollPattern,
+    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
+    ScrollAmount, ScrollAmount_NoAmount, ScrollAmount_SmallDecrement, ScrollAmount_SmallIncrement,
+    UIA_E_ELEMENTNOTAVAILABLE, UIA_E_ELEMENTNOTENABLED, UIA_E_INVALIDOPERATION, UIA_E_NOTSUPPORTED,
+    UIA_InvokePatternId, UIA_IsScrollPatternAvailablePropertyId, UIA_PATTERN_ID,
+    UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollPatternId,
+    UIA_ScrollVerticallyScrollablePropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId,
+    UIA_ValuePatternId,
+};
+use windows::core::{BSTR, Interface};
+
+use crate::cache;
+use crate::mapping::Properties;
+use crate::tree;
+use crate::window_list;
+
+/// Why an action was not performed.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Failed {
+    /// The element is why: the error code and what to tell a person.
+    Element(ErrorCode, &'static str),
+    /// Any other UI Automation failure.
+    Os(windows::core::Error),
+}
+
+const fn unsupported(why: &'static str) -> Failed {
+    Failed::Element(ErrorCode::Unsupported, why)
+}
+
+impl From<windows::core::Error> for Failed {
+    fn from(error: windows::core::Error) -> Self {
+        // A wildcard is right here: the codes are the OS's, not our enum.
+        match error.code().0 as u32 {
+            UIA_E_ELEMENTNOTAVAILABLE => Self::Element(
+                ErrorCode::StaleRef,
+                "the element no longer exists; take a new snapshot",
+            ),
+            UIA_E_ELEMENTNOTENABLED => unsupported("the element is disabled"),
+            UIA_E_INVALIDOPERATION | UIA_E_NOTSUPPORTED => {
+                unsupported("the element does not accept this action as it is now")
+            }
+            // Success with nothing returned: the pattern asked for is absent.
+            0 => unsupported("the element no longer offers this action; take a new snapshot"),
+            _ => Self::Os(error),
+        }
+    }
+}
+
+/// The pattern a press goes through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Press {
+    Invoke,
+    Toggle,
+    Select,
+}
+
+/// Invoke when the element has it, otherwise Toggle, otherwise SelectionItem:
+/// the patterns `mapping::capabilities` derives `press` from.
+pub(crate) fn press(properties: &Properties) -> Option<Press> {
+    if properties.invoke {
+        Some(Press::Invoke)
+    } else if properties.toggle.is_some() {
+        Some(Press::Toggle)
+    } else if properties.selected.is_some() {
+        Some(Press::Select)
+    } else {
+        None
+    }
+}
+
+/// The `Scroll` calls, each a horizontal and a vertical amount, that move
+/// the content `amount` small steps in `direction`. None when the element
+/// cannot scroll along that axis.
+pub(crate) fn scroll_calls(
+    direction: Direction,
+    amount: u32,
+    horizontally: bool,
+    vertically: bool,
+) -> Option<RepeatN<(ScrollAmount, ScrollAmount)>> {
+    let (call, possible) = match direction {
+        Direction::Up => (
+            (ScrollAmount_NoAmount, ScrollAmount_SmallDecrement),
+            vertically,
+        ),
+        Direction::Down => (
+            (ScrollAmount_NoAmount, ScrollAmount_SmallIncrement),
+            vertically,
+        ),
+        Direction::Left => (
+            (ScrollAmount_SmallDecrement, ScrollAmount_NoAmount),
+            horizontally,
+        ),
+        Direction::Right => (
+            (ScrollAmount_SmallIncrement, ScrollAmount_NoAmount),
+            horizontally,
+        ),
+    };
+    possible.then(|| repeat_n(call, amount as usize))
+}
+
+/// Whether an action on an element of `window` may run now: only when the
+/// window is already in front, so that Windows bringing it forward changes
+/// nothing. A rule that tells apart the providers that do not bring their
+/// window forward belongs here.
+fn may_act(window: HWND) -> Result<(), Failed> {
+    if window_list::in_front(window) {
+        return Ok(());
+    }
+    Err(unsupported(
+        "the element's window is not in front, and Windows would bring it to the front to do \
+         this; it can be done once that window is the one in front",
+    ))
+}
+
+/// Performs `action` on `element`, which `TreeReader::refresh` has just
+/// read and which sits in the window `window`. Each call to the element's
+/// app is bounded by the reader's timeout; a scroll makes one per step.
+pub(crate) fn perform(
+    element: &IUIAutomationElement,
+    window: HWND,
+    action: &ElementAction,
+) -> Result<(), Failed> {
+    may_act(window)?;
+    let properties = tree::properties(element)?;
+    if !properties.enabled {
+        return Err(unsupported("the element is disabled"));
+    }
+    match action {
+        ElementAction::Press => match press(&properties) {
+            Some(Press::Invoke) => {
+                let invoke: IUIAutomationInvokePattern = pattern(element, UIA_InvokePatternId)?;
+                // SAFETY: `invoke` is a live COM object, which is all the call needs.
+                unsafe { invoke.Invoke() }?;
+            }
+            Some(Press::Toggle) => {
+                let toggle: IUIAutomationTogglePattern = pattern(element, UIA_TogglePatternId)?;
+                // SAFETY: `toggle` is a live COM object, which is all the call needs.
+                unsafe { toggle.Toggle() }?;
+            }
+            Some(Press::Select) => {
+                let item: IUIAutomationSelectionItemPattern =
+                    pattern(element, UIA_SelectionItemPatternId)?;
+                // SAFETY: `item` is a live COM object, which is all the call needs.
+                unsafe { item.Select() }?;
+            }
+            None => {
+                return Err(unsupported(
+                    "the element cannot be pressed through accessibility: it offers no \
+                     invoke, toggle or select action",
+                ));
+            }
+        },
+        ElementAction::Focus => {
+            if !properties.keyboard_focusable {
+                return Err(unsupported("the element cannot take keyboard focus"));
+            }
+            // SAFETY: `element` is a live COM object, which is all the call needs.
+            unsafe { element.SetFocus() }?;
+        }
+        ElementAction::SetValue(text) => match properties.value_read_only {
+            Some(false) => {
+                let value: IUIAutomationValuePattern = pattern(element, UIA_ValuePatternId)?;
+                // SAFETY: `value` is a live COM object and the string outlives the call.
+                unsafe { value.SetValue(&BSTR::from(text)) }?;
+            }
+            Some(true) => return Err(unsupported("the element's value is read-only")),
+            None => return Err(unsupported("the element holds no value that can be set")),
+        },
+        ElementAction::Scroll { direction, amount } => {
+            let flag = |property| cache::flag(element, property);
+            let scrolls = flag(UIA_IsScrollPatternAvailablePropertyId)?;
+            let horizontally = scrolls && flag(UIA_ScrollHorizontallyScrollablePropertyId)?;
+            let vertically = scrolls && flag(UIA_ScrollVerticallyScrollablePropertyId)?;
+            let Some(calls) = scroll_calls(*direction, *amount, horizontally, vertically) else {
+                return Err(unsupported("the element cannot scroll in that direction"));
+            };
+            let scroll: IUIAutomationScrollPattern = pattern(element, UIA_ScrollPatternId)?;
+            for (horizontal, vertical) in calls {
+                // SAFETY: `scroll` is a live COM object, which is all the call needs.
+                unsafe { scroll.Scroll(horizontal, vertical) }?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The pattern `id` of `element`, which the refresh fetched with it.
+fn pattern<T: Interface>(element: &IUIAutomationElement, id: UIA_PATTERN_ID) -> Result<T, Failed> {
+    // SAFETY: `element` is a live COM object. The call itself asks the
+    // pattern for the interface `T` and fails when it has none.
+    Ok(unsafe { element.GetCachedPatternAs(id) }?)
+}

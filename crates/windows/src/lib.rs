@@ -1,10 +1,18 @@
-//! The Windows platform: lists the open windows and reads one window's
-//! element tree through UI Automation. Off Windows the crate is empty.
+//! The Windows platform: lists the open windows, reads one window's element
+//! tree and acts on its elements, all through UI Automation. Off Windows the
+//! crate is empty.
 
 #![cfg(windows)]
 
+mod act;
+#[cfg(test)]
+mod act_tests;
 mod cache;
 mod com;
+mod dpi;
+mod handles;
+#[cfg(test)]
+mod handles_tests;
 mod mapping;
 #[cfg(test)]
 mod mapping_tests;

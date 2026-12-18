@@ -110,7 +110,7 @@ fn reads_the_window_of_character_map() {
     assert_eq!(seen.len(), total);
 
     let press = platform.act(root.handle, &ElementAction::Press);
-    assert_eq!(press.unwrap_err().code, ErrorCode::Unsupported);
+    assert_eq!(press.unwrap_err().code, ErrorCode::StaleRef);
     let typed = platform.input(&InputEvent::Text("x".to_owned()));
     assert_eq!(typed.unwrap_err().code, ErrorCode::Unsupported);
 
