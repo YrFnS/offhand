@@ -316,10 +316,9 @@ fn mcp_serves_the_protocol_and_its_tools() {
         format!("{:#}\n", replies[1]["result"]),
         golden("mcp_tools_list.json")
     );
-    let status = serde_json::json!({
-        "content": [{ "type": "text", "text": "mode dry-run\nwindow none\nsnapshot none\nrunning" }],
-        "isError": false,
-    });
+    let text = "mode dry-run on the person's desktop\nwindow none\nsnapshot none\nrunning";
+    let content = serde_json::json!([{ "type": "text", "text": text }]);
+    let status = serde_json::json!({ "content": content, "isError": false });
     assert_eq!(replies[2]["result"], status);
 }
 
@@ -348,7 +347,8 @@ fn mcp_serves_revision_2026_07_28_with_no_handshake() {
     }
     assert_eq!(replies[2]["result"]["resultType"], "complete");
     let text = replies[2]["result"]["content"][0]["text"].as_str();
-    assert!(text.is_some_and(|text| text.starts_with("mode background\nwindow none\n")));
+    let begins = "mode background on the person's desktop\nwindow none\n";
+    assert!(text.is_some_and(|text| text.starts_with(begins)));
 }
 
 #[test]

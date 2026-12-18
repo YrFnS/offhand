@@ -1,6 +1,7 @@
 {
   "command": "act",
   "data": {
+    "desktop": "person",
     "mode": "dry-run",
     "screen_read": false,
     "steps": [

@@ -69,15 +69,18 @@ fn the_lines_open_the_app_then_run_on_the_window_named() {
     assert_eq!(platform.received(), [press]);
     assert!(!ran.stopped());
     // The lines of the whole batch are counted, and the click looked.
-    let said = "background: ran 3 lines\nno screen change seen in 3 looks\n";
+    let said = "background on the agent's own desktop: ran 3 lines\nno screen change seen in 3 \
+                looks\n";
     assert_eq!(ran.to_text(), said);
+    assert_eq!(ran.to_json()["desktop"], "own");
 }
 
 #[test]
 fn lines_that_only_open_need_no_window() {
     let mut platform = machine();
     let (ran, _) = act(&mut platform, &[&OWN[..], &["open \"Mail\""]].concat());
-    assert_eq!(ran.unwrap().to_text(), "background: ran 1 line\n");
+    let said = "background on the agent's own desktop: ran 1 line\n";
+    assert_eq!(ran.unwrap().to_text(), said);
     assert_eq!(platform.opened().len(), 1);
 }
 
@@ -194,7 +197,8 @@ fn the_setting_chooses_the_desktop_of_a_background_run_that_names_none() {
         (outcome.map(|outcome| outcome.to_text()), asked)
     };
     let (ran, asked) = run(&["--mode", "background", "open \"Mail\""]);
-    assert_eq!(ran.as_deref(), Ok("background: ran 1 line\n"));
+    let said = "background on the agent's own desktop: ran 1 line\n";
+    assert_eq!(ran.as_deref(), Ok(said));
     assert_eq!(asked, Some(Desktop::Own));
     // What the run names outranks the setting.
     let person = [
@@ -218,4 +222,42 @@ fn the_setting_chooses_the_desktop_of_a_background_run_that_names_none() {
         refused.message.contains("drive mode acts on one window"),
         "{refused}"
     );
+}
+
+/// A run that is on the person's desktop under a setting, or a flag, that
+/// asks for the agent's own says so: its result names the desktop it is on,
+/// and one sentence says why it is not the other.
+#[test]
+fn a_run_that_is_not_on_the_desktop_asked_for_says_so() {
+    let asked_for = "the agent's own desktop was asked for, and it is for background mode: ";
+    // A drive run under `default_desktop = "own"`, with its window and mark.
+    let mut platform = machine();
+    let (mark, _) = crate::act_tests::observed(&mut platform, &[]);
+    let options = ["--mode", "drive", "--window", "103", "--snapshot", &mark];
+    let drive = [&options[..], &["type \"hi\""]].concat();
+    let mut asked = None;
+    let ran = act_with("own_desktop.toml", &drive, |_, desktop| {
+        asked = Some(desktop);
+        Ok(&mut platform)
+    });
+    let ran = ran.unwrap();
+    assert_eq!(asked, Some(Desktop::Person));
+    let said = format!(
+        "drive on the person's desktop: ran 1 line\n{asked_for}drive mode runs on the person's \
+         desktop\nno screen change seen in 3 looks\n"
+    );
+    assert_eq!(ran.to_text(), said);
+    assert_eq!(ran.to_json()["desktop"], "person");
+
+    // A dry run that names the agent's own desktop.
+    let mut platform = machine();
+    let (planned, _) = act(&mut platform, &["--desktop", "own", "open \"Mail\""]);
+    let planned = planned.unwrap();
+    let said = format!(
+        "dry-run on the person's desktop: nothing was done\n{asked_for}a dry run acts on \
+         nothing, and what it reads is on the person's desktop\nno screen was read, so labels \
+         and password fields were not checked\n  allow    open \"Mail\"\n"
+    );
+    assert_eq!(planned.to_text(), said);
+    assert_eq!(planned.to_json()["desktop"], "person");
 }

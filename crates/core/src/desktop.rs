@@ -32,6 +32,35 @@ impl Desktop {
         }
     }
 
+    /// The desktop in the words a result states it in, after its mode.
+    pub const fn named(self) -> &'static str {
+        match self {
+            Self::Person => "the person's desktop",
+            Self::Own => "the agent's own desktop",
+        }
+    }
+
+    /// One sentence for a run that is on the person's desktop though the
+    /// agent's own was asked for, by the run or by the setting, so that it
+    /// is not there without a word. None for a run on the desktop asked
+    /// for. The arguments are `of_run`'s, which has refused the one case
+    /// this does not speak of: a drive run that itself names the agent's
+    /// own desktop.
+    pub fn set_aside(chosen: Option<Self>, default: Self, mode: Mode) -> Option<&'static str> {
+        match (chosen.unwrap_or(default), mode) {
+            (Self::Person, Mode::DryRun | Mode::Background | Mode::Drive)
+            | (Self::Own, Mode::Background) => None,
+            (Self::Own, Mode::DryRun) => Some(
+                "the agent's own desktop was asked for, and it is for background mode: a dry \
+                 run acts on nothing, and what it reads is on the person's desktop",
+            ),
+            (Self::Own, Mode::Drive) => Some(
+                "the agent's own desktop was asked for, and it is for background mode: drive \
+                 mode runs on the person's desktop",
+            ),
+        }
+    }
+
     /// The desktop of one run in `mode`: `chosen` when the run names one,
     /// held to the mode as `in_mode` says. A run that names none takes
     /// `default`, the `default_desktop` setting, which speaks of background

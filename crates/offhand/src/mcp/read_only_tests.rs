@@ -158,7 +158,7 @@ fn observe_and_status_answer_and_status_says_read_only() {
             modern(3, "tools/call", json!({ "name": "status" })),
         ],
     );
-    let mode = format!("mode dry-run{REFUSAL}");
+    let mode = format!("mode dry-run on the person's desktop{REFUSAL}");
     assert_eq!(
         text(&out[1]),
         format!("{mode}\nwindow none\nsnapshot none\nrunning")

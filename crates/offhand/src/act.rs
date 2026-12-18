@@ -33,14 +33,33 @@ pub enum Outcome {
 
 /// What a dry run would do, step by step.
 pub struct Plan {
-    mode: Mode,
+    on: On,
     steps: Vec<(Command, Decision)>,
 }
 
 /// What became of a batch that a real mode started on a window.
 pub struct Ran {
-    mode: Mode,
+    on: On,
     result: BatchResult,
+}
+
+/// Where a run is: its mode, its desktop, and the sentence of a run that is
+/// not on the desktop asked for (see `Desktop::set_aside`).
+#[derive(Clone, Copy)]
+struct On {
+    mode: Mode,
+    desktop: Desktop,
+    aside: Option<&'static str>,
+}
+
+impl On {
+    /// How a result begins: the mode and the desktop, then `what` became
+    /// of the lines, then `aside` on a line of its own.
+    fn head(self, what: &str) -> String {
+        let (mode, desktop) = (self.mode.as_str(), self.desktop.named());
+        let aside = self.aside.map(|said| format!("{said}\n"));
+        format!("{mode} on {desktop}: {what}\n{}", aside.unwrap_or_default())
+    }
 }
 
 /// `run_on` for a command line that names no desktop, with a platform
@@ -68,6 +87,12 @@ pub fn run_on<'p>(
     let rules = config.risk_rules()?;
     let mode = args.mode.unwrap_or(config.default_mode);
     let desktop = Desktop::of_run(chosen, config.default_desktop, mode)?;
+    let aside = Desktop::set_aside(chosen, config.default_desktop, mode);
+    let on = On {
+        mode,
+        desktop,
+        aside,
+    };
     let target = match (mode, desktop) {
         (Mode::DryRun, Desktop::Person | Desktop::Own) => None,
         (Mode::Background | Mode::Drive, Desktop::Person) => Some(target(args, mode)?),
@@ -104,7 +129,7 @@ pub fn run_on<'p>(
                 (command, decision)
             })
             .collect();
-        return Ok(Outcome::Planned(Plan { mode, steps }));
+        return Ok(Outcome::Planned(Plan { on, steps }));
     };
     let platform = screen(&config, desktop)?;
     let limits = config.limits.clone();
@@ -116,7 +141,7 @@ pub fn run_on<'p>(
         Desktop::Person => session,
         Desktop::Own => {
             let result = crate::act_own::run(session, platform, pick, &batch)?;
-            return Ok(Outcome::Ran(Ran { mode, result }));
+            return Ok(Outcome::Ran(Ran { on, result }));
         }
     };
     let window = choose(pick, platform.windows()?, &COMMAND_LINE)?;
@@ -130,7 +155,7 @@ pub fn run_on<'p>(
         ));
     }
     let result = session.run(platform, number, &batch)?;
-    Ok(Outcome::Ran(Ran { mode, result }))
+    Ok(Outcome::Ran(Ran { on, result }))
 }
 
 /// The window choice and the mark that a real mode cannot do without.
@@ -176,10 +201,8 @@ impl Outcome {
 
 impl Plan {
     pub fn to_text(&self) -> String {
-        let mut text = format!(
-            "{}: nothing was done\nno screen was read, so labels and password fields were not checked\n",
-            self.mode.as_str()
-        );
+        let mut text = self.on.head("nothing was done");
+        text.push_str("no screen was read, so labels and password fields were not checked\n");
         for (command, decision) in &self.steps {
             // Writing to a String cannot fail.
             let _ = match decision {
@@ -205,7 +228,12 @@ impl Plan {
             .collect();
         // `screen_read` is false until a snapshot feeds the gate: the label and
         // password-field rules were not applied to these verdicts.
-        json!({ "mode": self.mode.as_str(), "screen_read": false, "steps": steps })
+        json!({
+            "mode": self.on.mode.as_str(),
+            "desktop": self.on.desktop.as_str(),
+            "screen_read": false,
+            "steps": steps,
+        })
     }
 }
 
@@ -215,7 +243,7 @@ impl Ran {
     /// session saw of its window afterwards: what the MCP tool `act` says,
     /// after the mode.
     pub fn to_text(&self) -> String {
-        let mut text = format!("{}: ran {}\n", self.mode.as_str(), lines(self.result.done));
+        let mut text = self.on.head(&format!("ran {}", lines(self.result.done)));
         if let Some(stop) = &self.result.stopped {
             // The message can repeat text from the screen. Writing to a
             // String cannot fail.
@@ -244,7 +272,8 @@ impl Ran {
             })
         });
         json!({
-            "mode": self.mode.as_str(),
+            "mode": self.on.mode.as_str(),
+            "desktop": self.on.desktop.as_str(),
             "screen_read": true,
             "done": self.result.done,
             "stopped": stopped,

@@ -21,18 +21,31 @@ use super::{Bound, Holder, Stopped};
 pub(super) struct Own {
     desktop: Desktop,
     opening: Option<Session>,
+    /// What `status` says of a session that is not on the desktop asked
+    /// for (see `Desktop::set_aside`).
+    aside: Option<&'static str>,
 }
 
 impl Own {
-    /// What the mode line of `status` adds on the agent's own desktop.
-    pub(super) const fn note(&self) -> &'static str {
-        match self.desktop {
-            Desktop::Person => "",
-            Desktop::Own => {
-                " on the agent's own desktop, which starts empty: `open` an app with act, \
-                 snapshot 0, then observe its window by `app` or `title`"
+    /// What the mode line of `status` says after the mode: the desktop,
+    /// and how to begin on the agent's own while no window is `bound`.
+    pub(super) fn said(&self, bound: bool) -> String {
+        let begin = match (self.desktop, bound) {
+            (Desktop::Own, false) => {
+                ", which starts empty: `open` an app with act, snapshot 0, then observe its \
+                 window by `app` or `title`"
             }
-        }
+            (Desktop::Own, true) | (Desktop::Person, true | false) => "",
+        };
+        format!(" on {}{begin}", self.desktop.named())
+    }
+
+    /// The line `status` puts after the mode line for a session that is
+    /// not on the desktop asked for, and nothing for any other.
+    pub(super) fn aside(&self) -> String {
+        self.aside
+            .map(|said| format!("{said}\n"))
+            .unwrap_or_default()
     }
 }
 
@@ -43,10 +56,13 @@ pub(super) fn no_window() -> Error {
 }
 
 impl Holder {
-    /// Puts the server's session on `desktop`, as its mode allows (see
-    /// `Desktop::in_mode`). Call it after `read_only`, which sets the mode.
-    pub fn on_desktop(mut self, desktop: Desktop) -> Result<Self, Error> {
-        self.own.desktop = desktop.in_mode(self.mode)?;
+    /// Puts the server's session on the desktop of a run in its mode:
+    /// `chosen`, which `--desktop` named, or with none `default`, the
+    /// setting (see `Desktop::of_run`). Call it after `read_only`, which
+    /// sets the mode.
+    pub fn on_desktop(mut self, chosen: Option<Desktop>, default: Desktop) -> Result<Self, Error> {
+        self.own.desktop = Desktop::of_run(chosen, default, self.mode)?;
+        self.own.aside = Desktop::set_aside(chosen, default, self.mode);
         Ok(self)
     }
 

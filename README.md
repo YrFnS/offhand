@@ -31,7 +31,7 @@ cargo run -- act "click #3" "key alt+f4" 'open "https://example.com"'
 Dry-run prints each command with the safety gate's verdict and does nothing:
 
 ```text
-dry-run: nothing was done
+dry-run on the person's desktop: nothing was done
 no screen was read, so labels and password fields were not checked
   allow    click #3
   confirm  key alt+f4    (`alt+f4` is a risk shortcut)

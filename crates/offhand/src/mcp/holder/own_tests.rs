@@ -16,8 +16,10 @@ use crate::args::{Cli, McpArgs, Pick, parse};
 use crate::mcp::print_config::render_on;
 use crate::test_desktop::desktop;
 
-const NOTE: &str = " on the agent's own desktop, which starts empty: `open` an app with act, \
-                    snapshot 0, then observe its window by `app` or `title`";
+const OWN: &str = "mode background on the agent's own desktop";
+/// What the mode line adds while no window is bound.
+const BEGIN: &str = ", which starts empty: `open` an app with act, snapshot 0, then observe its \
+                     window by `app` or `title`";
 
 /// The scripted desktop, with an app to open.
 fn machine() -> FakePlatform {
@@ -29,7 +31,9 @@ fn machine() -> FakePlatform {
 /// A background server's holder on the agent's own desktop.
 fn holder(config: &Config) -> Holder {
     let holder = Holder::new(Mode::Background, config).unwrap();
-    holder.on_desktop(Desktop::Own).unwrap()
+    holder
+        .on_desktop(Some(Desktop::Own), Desktop::Person)
+        .unwrap()
 }
 
 fn mail() -> Pick {
@@ -41,7 +45,7 @@ fn act_opens_the_app_before_any_window_is_bound_and_observe_binds_it() {
     let mut platform = machine();
     let mut holder = holder(&Config::default());
     assert_eq!(holder.desktop(), Desktop::Own);
-    let empty = format!("mode background{NOTE}\nwindow none\nsnapshot none\nrunning");
+    let empty = format!("{OWN}{BEGIN}\nwindow none\nsnapshot none\nrunning");
     assert_eq!(holder.status(), empty);
 
     let opened = holder
@@ -55,6 +59,13 @@ fn act_opens_the_app_before_any_window_is_bound_and_observe_binds_it() {
         .observe(&mut platform, &mail(), &Filter::default())
         .unwrap();
     assert_eq!(number, 1);
+    // With its window the session is past snapshot 0, and says so no more.
+    let status = holder.status();
+    assert!(
+        status.starts_with(&format!("{OWN}\nwindow 103 ")),
+        "{status}"
+    );
+    assert!(status.ends_with("\nsnapshot 1\nrunning"), "{status}");
     let ran = holder.act(&mut platform, number, "click #7").unwrap();
     assert_eq!((ran.done, ran.stopped), (1, None));
     // And what it cannot do there names the desktop.
@@ -88,14 +99,14 @@ fn on_the_persons_desktop_act_before_observe_is_as_it_was() {
     for desktop in [None, Some(Desktop::Person)] {
         let mut platform = machine();
         let mut holder = Holder::new(Mode::Background, &Config::default()).unwrap();
-        if let Some(desktop) = desktop {
-            holder = holder.on_desktop(desktop).unwrap();
+        if desktop.is_some() {
+            holder = holder.on_desktop(desktop, Desktop::Person).unwrap();
         }
         let refused = holder.act(&mut platform, 0, "open \"Mail\"").unwrap_err();
         let said = "no snapshot is current; observe first";
         assert_eq!(refused, Error::new(ErrorCode::StaleRef, said));
         assert!(platform.opened().is_empty());
-        let status = "mode background\nwindow none\nsnapshot none\nrunning";
+        let status = "mode background on the person's desktop\nwindow none\nsnapshot none\nrunning";
         assert_eq!(holder.status(), status);
     }
 }
@@ -146,18 +157,53 @@ fn the_persons_stop_ends_a_session_that_has_no_window_yet() {
 #[test]
 fn the_desktop_goes_with_background_mode_only() {
     let made = |mode| Holder::new(mode, &Config::default()).unwrap();
-    let refused = made(Mode::Drive).on_desktop(Desktop::Own).err();
+    let (person, own) = (Desktop::Person, Some(Desktop::Own));
+    let refused = made(Mode::Drive).on_desktop(own, person).err();
     assert_eq!(
         refused.map(|error| error.code),
         Some(ErrorCode::InvalidArgs)
     );
-    // A dry run changes nothing, and neither does a read-only server.
-    let dry = made(Mode::DryRun).on_desktop(Desktop::Own).unwrap();
-    assert_eq!(dry.desktop(), Desktop::Person);
+    // A dry run changes nothing, and neither does a read-only server: each
+    // is on the person's desktop, whose windows its `observe` reads, and
+    // says that the desktop asked for is not the one it is on.
+    let dry = made(Mode::DryRun).on_desktop(own, person).unwrap();
     let read_only = made(Mode::Background).read_only();
-    let read_only = read_only.on_desktop(Desktop::Own).unwrap();
-    assert_eq!(read_only.desktop(), Desktop::Person);
-    assert!(!read_only.status().contains("own desktop"));
+    let read_only = read_only.on_desktop(own, person).unwrap();
+    for holder in [dry, read_only] {
+        assert_eq!(holder.desktop(), person);
+        let status = holder.status();
+        let (mode, rest) = status.split_once('\n').expect("more than one line");
+        assert!(
+            mode.starts_with("mode dry-run on the person's desktop"),
+            "{mode}"
+        );
+        let aside = "the agent's own desktop was asked for, and it is for background mode: a dry \
+                     run acts on nothing, and what it reads is on the person's desktop\nwindow \
+                     none\n";
+        assert!(rest.starts_with(aside), "{rest}");
+    }
+}
+
+/// `default_desktop = "own"` is for background mode. A drive server under
+/// it is on the person's desktop, and its `status` says so.
+#[test]
+fn a_drive_server_under_the_setting_says_that_it_is_on_the_persons_desktop() {
+    let holder = Holder::new(Mode::Drive, &Config::default()).unwrap();
+    let holder = holder.on_desktop(None, Desktop::Own).unwrap();
+    assert_eq!(holder.desktop(), Desktop::Person);
+    let said = "mode drive on the person's desktop\nthe agent's own desktop was asked for, and \
+                it is for background mode: drive mode runs on the person's desktop\nwindow \
+                none\nsnapshot none\nrunning";
+    assert_eq!(holder.status(), said);
+    // The same setting puts a background server on the agent's own.
+    let holder = Holder::new(Mode::Background, &Config::default()).unwrap();
+    let holder = holder.on_desktop(None, Desktop::Own).unwrap();
+    assert_eq!(holder.desktop(), Desktop::Own);
+    assert!(
+        holder
+            .status()
+            .starts_with(&format!("{OWN}{BEGIN}\nwindow none\n"))
+    );
 }
 
 #[test]
