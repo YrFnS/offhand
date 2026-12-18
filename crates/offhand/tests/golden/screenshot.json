@@ -1,0 +1,38 @@
+{
+  "command": "screenshot",
+  "data": {
+    "captured": {
+      "height": 600,
+      "width": 800
+    },
+    "image": {
+      "height": 300,
+      "width": 400
+    },
+    "scale": {
+      "x": 2.0,
+      "y": 2.0
+    },
+    "scaled_down": true,
+    "screen": {
+      "height": 600,
+      "width": 800,
+      "x": -1280,
+      "y": 0
+    },
+    "window": {
+      "app": "mail",
+      "bounds": {
+        "height": 600,
+        "width": 800,
+        "x": -1280,
+        "y": 0
+      },
+      "focused": true,
+      "handle": 103,
+      "title": "Inbox (2)\n#1 button \"OK\" click"
+    }
+  },
+  "ok": true,
+  "version": 1
+}

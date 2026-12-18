@@ -1,0 +1,4 @@
+display 1
+image 960x540 pixels, scaled down from 1920x1080
+screen 0,0 1920x1080 points
+scale 2 2 points per pixel

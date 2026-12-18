@@ -1,0 +1,92 @@
+//! `offhand screenshot`: write a picture of one window or one display as a
+//! PNG file, and print where the picture's pixels are on screen.
+
+use std::fs;
+
+use offhand_core::config::Config;
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::perception::Screenshot;
+use offhand_core::platform::{CaptureTarget, Platform};
+use serde_json::{Value, json};
+
+use crate::args::ScreenshotArgs;
+use crate::observe::{Advice, choose};
+use crate::window_form;
+
+/// What to do next when no one window could be chosen. With no window and
+/// no display to capture, nothing is captured.
+const ADVICE: Advice = Advice {
+    none: "; `offhand windows` lists the open windows, and --display captures a whole display",
+    several: "; choose one with --window",
+};
+
+/// Captures what `args` choose, writes the picture to `args.out` in place
+/// of any file of that name, and returns the text form and the JSON form
+/// of what the picture shows.
+pub fn run(
+    args: &ScreenshotArgs,
+    config: &Config,
+    platform: &mut dyn Platform,
+) -> Result<(String, Value), Error> {
+    let chars = config.limits.snapshot_text_chars;
+    let (target, line, key, shown) = match args.display {
+        Some(number) => (
+            CaptureTarget::Display(number),
+            format!("display {number}"),
+            "display",
+            json!(number),
+        ),
+        None => {
+            let window = choose(&args.pick, platform.windows()?, &ADVICE)?;
+            (
+                CaptureTarget::Window(window.handle),
+                format!("window {}", window_form::text(&window, chars)),
+                "window",
+                window_form::json(&window, chars),
+            )
+        }
+    };
+    let shot = Screenshot::new(platform.capture(target)?, config.screenshot.side_pixels)?;
+    fs::write(&args.out, shot.to_png()).map_err(|error| {
+        Error::new(
+            ErrorCode::Io,
+            format!(
+                "the picture was not written to {}: {error}",
+                args.out.display()
+            ),
+        )
+    })?;
+    let (text, mut data) = print(&shot);
+    data[key] = shown;
+    Ok((format!("{line}\n{text}"), data))
+}
+
+/// The picture's size, the place on screen it shows and the scale between
+/// the two, as three lines of text and as JSON. The pixel `x,y` of the
+/// picture starts at the screen point `screen x + x * scale across`,
+/// `screen y + y * scale down`.
+pub fn print(shot: &Screenshot) -> (String, Value) {
+    let (bounds, (width, height), (across, down)) = (shot.bounds, shot.captured, shot.scale());
+    let scaled = if shot.scaled_down() {
+        format!(", scaled down from {width}x{height}")
+    } else {
+        String::new()
+    };
+    let text = format!(
+        "image {}x{} pixels{scaled}\nscreen {},{} {}x{} points\nscale {across} {down} points per pixel\n",
+        shot.width, shot.height, bounds.x, bounds.y, bounds.width, bounds.height
+    );
+    let data = json!({
+        "image": { "width": shot.width, "height": shot.height },
+        "captured": { "width": width, "height": height },
+        "scaled_down": shot.scaled_down(),
+        "screen": {
+            "x": bounds.x,
+            "y": bounds.y,
+            "width": bounds.width,
+            "height": bounds.height,
+        },
+        "scale": { "x": across, "y": down },
+    });
+    (text, data)
+}
