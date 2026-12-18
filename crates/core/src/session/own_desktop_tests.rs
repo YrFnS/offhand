@@ -75,6 +75,31 @@ fn open_starts_the_app_there_and_on_the_persons_desktop_needs_drive() {
     assert!(fake.opened().is_empty());
 }
 
+/// What is not an app name cannot run there, so the line stops before the
+/// gate: the person is not asked, and the platform is handed nothing.
+#[test]
+fn an_open_that_names_no_app_is_refused_there_before_anybody_is_asked() {
+    for what in ["C:/Users", "C:/Users/me/notes.txt", "https://example.com/"] {
+        let mut fake = FakePlatform::new();
+        let mut session = unbound(Mode::Background, Desktop::Own)
+            .with_confirmation(&crate::config::Safety::default());
+        // A yes is waiting: no question may be answered by it.
+        fake.answer(crate::platform::Answer::Yes);
+        let line = batch(&format!("open \"{what}\""));
+        let stop = session.run(&mut fake, 0, &line).unwrap().stopped;
+        assert!(fake.asked().is_empty(), "{what}: the person was asked");
+        assert!(fake.opened().is_empty(), "{what}");
+        assert!(fake.received().is_empty(), "{what}");
+        let stop = stop.unwrap_or_else(|| panic!("{what} was opened"));
+        assert_eq!(stop.error.code, ErrorCode::Unsupported, "{what}");
+        let said = &stop.error.message;
+        assert!(
+            said.contains("on the agent's own desktop"),
+            "{what}: {said}"
+        );
+    }
+}
+
 #[test]
 fn every_accessibility_action_but_focus_runs_there() {
     let action = |id, action| Received::Action(handle(id), action);
