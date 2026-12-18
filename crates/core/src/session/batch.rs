@@ -180,7 +180,8 @@ impl Session {
     /// no snapshot: every ref stays as valid or as stale as it was. A line
     /// that found its element already as it asks did nothing, and is no
     /// reason to look: the result says `Screen::Already` when no other
-    /// line that ran acts.
+    /// line that ran acts, and the batch did not stop at one that had
+    /// passed its checks and may have acted before it failed.
     pub fn run(
         &mut self,
         platform: &mut dyn Platform,
@@ -219,9 +220,11 @@ impl Session {
             Mode::Drive => true,
         };
         let mut stopped = None;
-        // Whether a line that ran may have changed the window, and whether
-        // one found its element already as it asks and so did nothing.
-        let (mut acted, mut already) = (false, false);
+        // Whether a line that ran may have changed the window, whether one
+        // found its element already as it asks and so did nothing, and
+        // whether one got as far as acting, the line the batch stopped at
+        // too: that one may have acted before it failed.
+        let (mut acted, mut already, mut began) = (false, false, false);
         // The person's own input is watched from here to the last line.
         let mut watch = self.person.watch(platform, drives)?;
         for (index, command) in batch.iter().enumerate() {
@@ -229,7 +232,7 @@ impl Session {
             let ran = self
                 .may_act(platform)
                 .and_then(|()| self.person.check(platform))
-                .and_then(|()| self.line(platform, command));
+                .and_then(|()| self.line(platform, command, &mut began));
             match ran {
                 Ok(true) => already = true,
                 Ok(false) => acted |= change::acts(command),
@@ -250,14 +253,15 @@ impl Session {
             done,
             dropped: batch.len() - done - usize::from(stopped.is_some()),
             stopped,
-            screen: self.screen_after(platform, acted, already),
+            screen: self.screen_after(platform, acted, already && !began),
         })
     }
 
     /// What the window shows once the lines have run: `acted` when one of
     /// them may have changed it, and `already` when one found its element
-    /// already as it asks. That one gives the window no reason to change,
-    /// so the batch does not look for a change on its account.
+    /// already as it asks and none got as far as acting. That one gives the
+    /// window no reason to change, so the batch does not look for a change
+    /// on its account.
     fn screen_after(&mut self, platform: &mut dyn Platform, acted: bool, already: bool) -> Screen {
         match (self.mode, &self.snapshot) {
             (Mode::DryRun, Some(_) | None) => Screen::NotLooked,
@@ -320,8 +324,14 @@ impl Session {
 
     /// The one path from a command to the platform: the limits, the
     /// checks, then the mode. True when the checks found nothing left to
-    /// do: the element already is as the line asks.
-    fn line(&mut self, platform: &mut dyn Platform, command: &Command) -> Result<bool, Error> {
+    /// do: the element already is as the line asks. `began` is set when a
+    /// line that acts passed its checks, whatever became of it then.
+    fn line(
+        &mut self,
+        platform: &mut dyn Platform,
+        command: &Command,
+        began: &mut bool,
+    ) -> Result<bool, Error> {
         if self.used_up() {
             return Err(Error::new(
                 ErrorCode::Refused,
@@ -360,6 +370,7 @@ impl Session {
         // as long as a question to the person stays open, and they may have
         // stopped the session meanwhile, whatever the question was told.
         self.stop_key.check(platform)?;
+        *began |= change::acts(command) && !already;
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let (limits, person) = (&self.limits, &mut self.person);
         let performed = if drives {
