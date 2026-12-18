@@ -1,7 +1,9 @@
 //! Runs the built binary with a `DISPLAY` that could send it to the
 //! network, and listens for the connection it must never open; and with
-//! one whose server never answers. No test here touches a display: the
-//! ones named have no X server.
+//! one whose server never answers. No test that runs by default touches a
+//! display: the ones named have no X server. The one that is ignored names
+//! an accessibility bus that could send the binary to the network, and
+//! needs an X server for that.
 
 #![cfg(target_os = "linux")]
 
@@ -142,6 +144,53 @@ fn no_display_name_makes_the_binary_open_a_tcp_connection() {
         assert!(message.contains(&format!("DISPLAY={display}")), "{message}");
     }
     assert_eq!(watch.seen(), 0, "TCP connections were opened");
+}
+
+/// Needs a real X server, which `doctor` asks for a connection and for
+/// where the accessibility bus is: run it under a private virtual one,
+/// `xvfb-run -a cargo test -p offhand --test linux_local -- --ignored`.
+/// It needs `xprop` (Debian: `x11-utils`). No bus is asked anything.
+#[test]
+#[ignore = "asks the X display, which must be a private one, where the accessibility bus is"]
+fn no_bus_address_makes_the_binary_open_a_tcp_connection() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a listener");
+    let port = listener.local_addr().expect("its address").port();
+    listener.set_nonblocking(true).expect("a listener");
+    // An address an accessibility bus left on the root window comes before
+    // the session bus.
+    let mut remove = Command::new("xprop");
+    remove.args(["-root", "-remove", "AT_SPI_BUS"]);
+    assert!(remove.status().expect("xprop runs").success());
+
+    let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/empty.toml");
+    let forms = [
+        format!("tcp:host=127.0.0.1,port={port}"),
+        format!("nonce-tcp:host=127.0.0.1,port={port},noncefile=/dev/null"),
+        format!("tcp:host=localhost,port={port},family=ipv4;unixexec:path=/bin/true"),
+    ];
+    for variable in ["AT_SPI_BUS_ADDRESS", "DBUS_SESSION_BUS_ADDRESS"] {
+        for form in &forms {
+            let output = Command::new(env!("CARGO_BIN_EXE_offhand"))
+                .args(["doctor", "--json", "--config"])
+                .arg(&config)
+                .env_remove("WAYLAND_DISPLAY")
+                .env_remove("AT_SPI_BUS_ADDRESS")
+                .env(variable, form)
+                .output()
+                .expect("the offhand binary runs");
+            let printed: Value = serde_json::from_slice(&output.stdout).expect("one JSON object");
+            let checks = &printed["data"]["checks"];
+            let server = checks[1]["message"].as_str().expect("a message");
+            assert!(server.contains("an X11 display answers"), "{server}");
+            let said = checks[2]["message"].as_str().expect("a message");
+            assert_eq!(checks[2]["status"], "problem", "{variable}={form}: {said}");
+            assert!(said.contains("offhand uses local buses only"), "{said}");
+            assert!(said.contains(form.as_str()), "{said}");
+        }
+    }
+    sleep(Duration::from_millis(50));
+    let came = listener.accept();
+    assert!(came.is_err(), "a TCP connection was opened: {came:?}");
 }
 
 #[test]
