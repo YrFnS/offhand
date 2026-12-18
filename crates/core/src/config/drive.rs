@@ -1,0 +1,67 @@
+//! The `[drive]` settings.
+
+use serde::Deserialize;
+
+use crate::error::{Error, ErrorCode};
+
+/// The longest `pause_grace_millis` and `pause_quiet_millis` may be. A
+/// longer grace would leave whole batches blind to the person, and a
+/// longer quiet time would make resuming hang; ten seconds is also what
+/// one `wait` line may pause by default.
+const PAUSE_MILLIS_MOST: u32 = 10_000;
+
+/// How drive mode posts real input, and how the person's own mouse and
+/// keyboard pause it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Drive {
+    /// How long a `type` line waits after each character it types, in
+    /// milliseconds, so that a slow app reads each one. 0 types without a
+    /// wait.
+    pub type_pause_millis: u32,
+    /// Whether a move of the person's own mouse pauses a drive session. A
+    /// key or a button they press and a wheel they turn always do. False
+    /// lets a bumped mouse pass, and with it a hand that moves the pointer
+    /// away between offhand's own move and its click.
+    pub pause_on_move: bool,
+    /// How long after a drive batch begins, and after the person has
+    /// answered a question, their input does not pause the session yet, in
+    /// milliseconds: the hand that made the last click is still moving. 0
+    /// counts their input from the first moment. At most
+    /// `PAUSE_MILLIS_MOST`.
+    pub pause_grace_millis: u32,
+    /// How long a paused session listens when it is told to go on, in
+    /// milliseconds: it goes on only when the person used neither the
+    /// mouse nor the keyboard in that time. 0 goes on without listening.
+    /// At most `PAUSE_MILLIS_MOST`.
+    pub pause_quiet_millis: u32,
+}
+
+impl Default for Drive {
+    fn default() -> Self {
+        Self {
+            type_pause_millis: 5,
+            pause_on_move: true,
+            pause_grace_millis: 300,
+            pause_quiet_millis: 1000,
+        }
+    }
+}
+
+impl Drive {
+    /// Fails when a value is out of bounds. An error names the setting.
+    pub(super) fn check(&self) -> Result<(), Error> {
+        for (key, millis) in [
+            ("pause_grace_millis", self.pause_grace_millis),
+            ("pause_quiet_millis", self.pause_quiet_millis),
+        ] {
+            if millis > PAUSE_MILLIS_MOST {
+                return Err(Error::new(
+                    ErrorCode::InvalidConfig,
+                    format!("drive.{key} must be at most {PAUSE_MILLIS_MOST}"),
+                ));
+            }
+        }
+        Ok(())
+    }
+}

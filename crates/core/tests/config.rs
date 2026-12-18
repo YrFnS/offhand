@@ -24,6 +24,9 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.limits.change_pause_millis, 150);
     assert_eq!(config.actions.scroll_amount, 3);
     assert_eq!(config.drive.type_pause_millis, 5);
+    assert!(config.drive.pause_on_move);
+    assert_eq!(config.drive.pause_grace_millis, 300);
+    assert_eq!(config.drive.pause_quiet_millis, 1000);
     assert_eq!(config.safety.confirm_millis, 30_000);
     assert_eq!(config.safety.confirm_chars, 300);
     assert_eq!(config.safety.stop_key, "esc");
@@ -50,7 +53,7 @@ fn the_defaults_are_the_golden_file() {
             .and_then(|value| value.as_table().map(toml::Table::len))
     };
     assert_eq!(named("actions"), Some(1));
-    assert_eq!(named("drive"), Some(1));
+    assert_eq!(named("drive"), Some(4));
     assert_eq!(named("limits"), Some(13));
     assert_eq!(named("safety"), Some(10));
     assert_eq!(named("web"), Some(2));
@@ -185,6 +188,26 @@ fn a_file_sets_the_pause_between_typed_characters() {
     assert_eq!(pause("[drive]\ntype_pause_millis = 0"), Ok(0), "no pause");
     let typo = pause("[drive]\ntype_pause = 40").expect_err("no such key");
     assert_eq!(typo.code, ErrorCode::InvalidConfig);
+}
+
+#[test]
+fn a_file_sets_how_the_persons_own_input_pauses_a_drive_session() {
+    let drive = |text: &str| Config::from_toml(text).map(|config| config.drive);
+    let text = "[drive]\npause_on_move = false\npause_grace_millis = 0\npause_quiet_millis = 10000";
+    let set = drive(text).expect("a valid config");
+    assert!(!set.pause_on_move);
+    assert_eq!(
+        (set.pause_grace_millis, set.pause_quiet_millis),
+        (0, 10_000)
+    );
+    assert_eq!(set.type_pause_millis, 5, "what it does not name stays");
+    for key in ["pause_grace_millis", "pause_quiet_millis"] {
+        let error = drive(&format!("[drive]\n{key} = 10001")).expect_err("too long");
+        assert_eq!(error.code, ErrorCode::InvalidConfig);
+        assert_eq!(error.message, format!("drive.{key} must be at most 10000"));
+    }
+    let word = drive("[drive]\npause_on_move = \"yes\"").expect_err("not true or false");
+    assert_eq!(word.code, ErrorCode::InvalidConfig);
 }
 
 #[test]
