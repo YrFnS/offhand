@@ -2,8 +2,8 @@
 //! tree and acts on its elements, all through UI Automation, and asks the
 //! person at the machine a question in a message box. It also watches one
 //! key of the person's keyboard, by looking and never by posting input, and
-//! takes a picture of one window or one display through GDI. Off Windows
-//! the crate is empty.
+//! takes a picture of one window or one display through GDI, and posts the
+//! mouse and keyboard input of drive mode. Off Windows the crate is empty.
 
 #![cfg(windows)]
 
@@ -23,6 +23,9 @@ mod elevation_tests;
 mod handles;
 #[cfg(test)]
 mod handles_tests;
+mod input;
+#[cfg(test)]
+mod input_tests;
 mod listed;
 #[cfg(test)]
 mod listed_tests;

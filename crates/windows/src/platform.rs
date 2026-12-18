@@ -4,6 +4,7 @@ use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::Key;
+use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
     Answer, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
@@ -40,6 +41,8 @@ pub struct WindowsPlatform {
     listed: Listed,
     /// The watch on the one key `presses` was last asked about.
     watch: Option<Watch>,
+    /// The wait after each character of a typed text.
+    typing_pause: Duration,
     // Last, because fields drop in this order and COM must outlive `reader`.
     _apartment: ComApartment,
 }
@@ -76,8 +79,15 @@ impl WindowsPlatform {
             timeout,
             listed: Listed::default(),
             watch: None,
+            typing_pause: Duration::from_millis(Drive::default().type_pause_millis.into()),
             _apartment: apartment,
         })
+    }
+
+    /// Sets how long typing waits after each character, which is the
+    /// setting `drive.type_pause_millis`. A new platform has its default.
+    pub const fn set_typing_pause(&mut self, pause: Duration) {
+        self.typing_pause = pause;
     }
 
     /// Asks UI Automation for the desktop's root element, the one above
@@ -204,14 +214,6 @@ fn unknown(element: ElementHandle) -> Error {
     )
 }
 
-fn not_built() -> Error {
-    Error::new(
-        ErrorCode::Unsupported,
-        "this is not built yet on Windows; so far offhand can list the windows, read \
-         one and act on its elements through accessibility",
-    )
-}
-
 impl Platform for WindowsPlatform {
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         let listed = window_list::list().map_err(|error| {
@@ -277,8 +279,8 @@ impl Platform for WindowsPlatform {
             })
     }
 
-    fn input(&mut self, _event: &InputEvent) -> Result<(), Error> {
-        Err(not_built())
+    fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
+        crate::input::post(event, self.typing_pause)
     }
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {

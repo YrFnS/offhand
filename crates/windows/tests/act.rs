@@ -21,7 +21,7 @@ use common::{FIELD, act, all, desktop, find, front, in_front, read, start, wait_
 use offhand_core::actions::Direction;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::{Role, State};
-use offhand_core::platform::{ElementAction, ElementHandle, InputEvent, Platform, RawElement};
+use offhand_core::platform::{ElementAction, ElementHandle, Platform, RawElement};
 use offhand_windows::WindowsPlatform;
 
 const ADVANCED: &str = "Advanced view";
@@ -200,8 +200,6 @@ fn a_handle_outlives_neither_its_snapshot_nor_its_element() {
 fn refuses_what_an_element_cannot_do() {
     let (_alone, mut platform) = desktop();
     let character_map = start(&mut platform);
-    let typed = platform.input(&InputEvent::Text("x".to_owned()));
-    assert_eq!(refused(typed), ErrorCode::Unsupported);
     if !in_front(
         &mut platform,
         &character_map,
