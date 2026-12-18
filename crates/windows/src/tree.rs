@@ -1,6 +1,8 @@
 //! Reads one window's element tree through UI Automation, in three requests
 //! however many elements the window has, and keeps the live element behind
-//! each handle it gives out. `single` reads one element on its own.
+//! each handle it gives out. `single` reads one element on its own. A
+//! browser's window whose page is not in the tree yet is read again, one
+//! more request each time (see `page`).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -14,13 +16,13 @@ use windows::Win32::UI::Accessibility::{
     ExpandCollapseState, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition,
     IUIAutomationElement, ToggleState, TreeScope_Subtree, UIA_BoundingRectanglePropertyId,
     UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_HasKeyboardFocusPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
-    UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsInvokePatternAvailablePropertyId,
-    UIA_IsKeyboardFocusablePropertyId, UIA_IsPasswordPropertyId,
-    UIA_IsScrollPatternAvailablePropertyId, UIA_IsSelectionItemPatternAvailablePropertyId,
-    UIA_IsTogglePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId,
-    UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId,
-    UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollPatternId,
+    UIA_FrameworkIdPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_InvokePatternId,
+    UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
+    UIA_IsInvokePatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
+    UIA_IsPasswordPropertyId, UIA_IsScrollPatternAvailablePropertyId,
+    UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
+    UIA_IsValuePatternAvailablePropertyId, UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
+    UIA_RuntimeIdPropertyId, UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollPatternId,
     UIA_ScrollVerticallyScrollablePropertyId, UIA_SelectionItemIsSelectedPropertyId,
     UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId,
     UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId, UIA_ValueValuePropertyId,
@@ -32,13 +34,19 @@ use crate::handles::Handles;
 use crate::mapping::{self, Properties};
 use crate::window_list;
 
+mod page;
+#[cfg(test)]
+mod page_tests;
 mod single;
 
+pub(crate) use page::PageReads;
+
 /// What the tree request fetches for every element. An element's value is
-/// absent on purpose: see `TreeReader::read`.
-const TREE_PROPERTIES: [UIA_PROPERTY_ID; 20] = [
+/// absent on purpose: see `TreeReader::read`. `page` reads the framework id.
+const TREE_PROPERTIES: [UIA_PROPERTY_ID; 21] = [
     UIA_RuntimeIdPropertyId,
     UIA_ControlTypePropertyId,
+    UIA_FrameworkIdPropertyId,
     UIA_NamePropertyId,
     UIA_BoundingRectanglePropertyId,
     UIA_IsEnabledPropertyId,
@@ -97,6 +105,8 @@ pub(crate) struct TreeReader {
     has_readable_value: IUIAutomationCondition,
     /// The elements of each window's latest snapshot.
     handles: Handles<HWND, Kept>,
+    /// How a window is read while its web page is missing.
+    page_reads: PageReads,
 }
 
 impl TreeReader {
@@ -151,7 +161,12 @@ impl TreeReader {
             element_request,
             has_readable_value,
             handles: Handles::new(),
+            page_reads: PageReads::from(&offhand_core::config::Web::default()),
         })
+    }
+
+    pub(crate) const fn set_page_reads(&mut self, page_reads: PageReads) {
+        self.page_reads = page_reads;
     }
 
     /// Asks for the desktop's root element and lets it go: nothing of it
@@ -174,8 +189,7 @@ impl TreeReader {
         // SAFETY: `automation` is a live COM object; a handle that names no
         // window makes the call fail, not misbehave.
         let window = unsafe { self.automation.ElementFromHandle(hwnd) }?;
-        // SAFETY: both are live COM objects, which is all the call needs.
-        let tree = unsafe { window.BuildUpdatedCache(&self.tree_request) }?;
+        let tree = self.tree(&window)?;
         // SAFETY: all three are live COM objects, which is all the call needs.
         let valued = unsafe {
             window.FindAllBuildCache(
@@ -197,6 +211,24 @@ impl TreeReader {
         *next_handle += live.len() as u64;
         self.handles.keep(hwnd, first, live);
         Ok(root)
+    }
+
+    /// The whole tree of `window`, in one request. While that tree is a
+    /// browser's and holds no page, it waits and asks again, up to
+    /// `page_reads.reads` requests in all, and returns the last answer: a
+    /// window that stays without a page is still read. A tree no browser
+    /// engine made a part of costs one request and no wait.
+    fn tree(&self, window: &IUIAutomationElement) -> Result<IUIAutomationElement> {
+        let mut reads = 1;
+        loop {
+            // SAFETY: both are live COM objects, which is all the call needs.
+            let tree = unsafe { window.BuildUpdatedCache(&self.tree_request) }?;
+            if reads >= self.page_reads.reads || !page::seen(&tree)?.missing() {
+                return Ok(tree);
+            }
+            reads += 1;
+            std::thread::sleep(self.page_reads.pause);
+        }
     }
 
     /// Whether UI Automation leaves the focus alone when a pattern is
