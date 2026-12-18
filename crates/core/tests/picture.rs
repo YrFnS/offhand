@@ -155,6 +155,21 @@ fn a_picture_that_never_fits_is_given_up_after_a_bounded_number_of_steps() {
 }
 
 #[test]
+fn the_least_room_a_picture_needs_is_that_of_one_black_pixel() {
+    let least = Picture::least();
+    let mut black = noise(1, 1);
+    black.rgb = vec![0; 3];
+    let fitted = Picture::fitting(&black, 1568, least).unwrap();
+    assert_eq!(fitted.base64.len(), least);
+    assert!(Picture::fitting(&black, 1568, least - 1).is_err());
+    // No other pixel packs smaller, and nor do more pixels.
+    for other in [noise(1, 1), noise(2, 1)] {
+        let fitted = Picture::fitting(&other, 1568, 1 << 20).unwrap();
+        assert!(fitted.base64.len() >= least, "{}", fitted.base64.len());
+    }
+}
+
+#[test]
 fn a_capture_whose_pixels_do_not_fit_its_size_is_no_picture() {
     let mut short = noise(4, 3);
     short.rgb.pop();
