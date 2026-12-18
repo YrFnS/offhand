@@ -29,22 +29,31 @@ pub(super) fn named(
             format!("the snapshot has no element #{id}"),
         )
     })?;
-    let stale =
-        |what: &str| Error::new(ErrorCode::StaleRef, format!("#{id} {what}; observe again"));
     let now = platform.element(handle).map_err(|error| {
         if error.code == ErrorCode::StaleRef {
-            stale("is gone")
+            stale(id, "is gone")
         } else {
             error
         }
     })?;
-    if now.role != seen.role || now.name != seen.name {
-        return Err(stale("is no longer what the snapshot listed"));
-    }
+    still(seen, &now)?;
     Ok(Spot {
         element: element(id, seen.depth, now),
         handle,
     })
+}
+
+/// `stale_ref` unless `now` has the role and the name `seen` was listed
+/// with: by those two an element read again is the one a ref names.
+pub(super) fn still(seen: &Element, now: &RawElement) -> Result<(), Error> {
+    if now.role == seen.role && now.name == seen.name {
+        return Ok(());
+    }
+    Err(stale(seen.id, "is no longer what the snapshot listed"))
+}
+
+fn stale(id: u32, what: &str) -> Error {
+    Error::new(ErrorCode::StaleRef, format!("#{id} {what}; observe again"))
 }
 
 /// The element that holds keyboard focus right now, which `type` and `key`

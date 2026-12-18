@@ -4,8 +4,8 @@
 
 use std::time::Duration;
 
-use super::admit::Step;
-use super::fresh::Spot;
+use super::admit::{self, Step};
+use super::fresh::{self, Spot};
 use crate::actions::StateVerb;
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
@@ -80,6 +80,13 @@ pub(super) fn step<'a>(spot: Spot, verb: StateVerb) -> Result<Step<'a>, Error> {
 /// (`limits.change_looks`), sleeping `limits.change_pause_millis` through
 /// `wait` between two reads. A toggle that shows nothing is the last one.
 ///
+/// What the line's checks held of the box holds of each read of it too. A
+/// box that reads as another element than the snapshot listed is
+/// `stale_ref`, also when it reads as asked: nothing says the line's box
+/// is. And a toggle after the first goes out only to a box that is still
+/// enabled and still offers the action, or the line fails as its checks
+/// would have failed it.
+///
 /// `unsupported`, with the state the box is in, when that is not the one
 /// asked for after the last toggle. A read that fails fails the line with
 /// its own code: the box was toggled, and nothing says how it is.
@@ -90,16 +97,30 @@ pub(super) fn check(
     limits: &Limits,
     wait: &mut dyn FnMut(&mut dyn Platform, Duration) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let (id, verb) = (on.element.id, if checked { "check" } else { "uncheck" });
+    let verb = if checked {
+        StateVerb::Check
+    } else {
+        StateVerb::Uncheck
+    };
+    let (id, word) = (on.element.id, verb.word());
     let pause = Duration::from_millis(u64::from(limits.change_pause_millis));
     let sent = |toggles: u32| match toggles {
         1 => "1 toggle".to_owned(),
         _ => format!("{toggles} toggles"),
     };
-    let mut now = on.element.state.checked;
+    let stopped = |toggles: u32, error: Error| {
+        let after = sent(toggles);
+        error.context(format!("`{word}` sent #{id} {after} and stopped there"))
+    };
+    // The box as it was read last: by the line's checks, then here.
+    let mut seen = on.element.clone();
     let mut toggles = 0;
-    while toggles < TOGGLES && now != Some(checked) {
-        let before = now;
+    while toggles < TOGGLES && seen.state.checked != Some(checked) {
+        if toggles > 0 {
+            let may = offered(&seen, verb).and_then(|()| admit::enabled(&seen));
+            may.map_err(|error| stopped(toggles, error))?;
+        }
+        let before = seen.state.checked;
         platform.act(on.handle, &ElementAction::Toggle)?;
         toggles += 1;
         for look in 0..limits.change_looks.max(1) {
@@ -110,18 +131,20 @@ pub(super) fn check(
                 let after = sent(toggles);
                 error.context(format!(
                     "#{id} could not be read back after {after}, so nothing says whether \
-                     `{verb}` took"
+                     `{word}` took"
                 ))
             })?;
-            now = read.state.checked;
-            if now != before {
+            fresh::still(&on.element, &read).map_err(|error| stopped(toggles, error))?;
+            seen = fresh::element(id, on.element.depth, read);
+            if seen.state.checked != before {
                 break;
             }
         }
-        if now == before {
+        if seen.state.checked == before {
             break;
         }
     }
+    let now = seen.state.checked;
     if now == Some(checked) {
         return Ok(());
     }
@@ -133,6 +156,6 @@ pub(super) fn check(
     let after = sent(toggles);
     Err(Error::new(
         ErrorCode::Unsupported,
-        format!("#{id} is {state} after {after}, so `{verb}` did not take; observe again"),
+        format!("#{id} is {state} after {after}, so `{word}` did not take; observe again"),
     ))
 }

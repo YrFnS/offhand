@@ -271,12 +271,7 @@ pub(super) fn admit<'a>(
             "the focused element is disabled",
         ));
     }
-    if let Some(disabled) = named.iter().find(|spot| !spot.element.state.enabled) {
-        return Err(Error::new(
-            ErrorCode::Refused,
-            format!("#{} is disabled", disabled.element.id),
-        ));
-    }
+    named.iter().try_for_each(|spot| enabled(&spot.element))?;
     points.none_disabled()?;
 
     let spot = |id: u32| {
@@ -341,6 +336,15 @@ pub(super) fn admit<'a>(
             ));
         }
     })
+}
+
+/// `refused` when `element`, which a line names, is disabled.
+pub(super) fn enabled(element: &Element) -> Result<(), Error> {
+    if element.state.enabled {
+        return Ok(());
+    }
+    let id = element.id;
+    Err(Error::new(ErrorCode::Refused, format!("#{id} is disabled")))
 }
 
 fn act<'a>(
