@@ -6,6 +6,9 @@ default_mode = "dry-run"
 [actions]
 scroll_amount = 3
 
+[drive]
+type_pause_millis = 5
+
 [limits]
 batch_lines = 50
 snapshot_elements = 500
