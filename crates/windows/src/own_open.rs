@@ -1,0 +1,213 @@
+//! `open` on the agent's own desktop: one classic app, by its name, as a
+//! process started on that desktop.
+//!
+//! The shell is not asked to open anything there: what it opens lands on
+//! the desktop the shell is on, the person's. So the app is the Start menu
+//! entry `pick` chooses, as on the person's desktop, and what is started is
+//! the program file that entry names, with the arguments the entry holds
+//! and none from the caller.
+//!
+//! Three things are refused before anything is started, each read from the
+//! entry or from the list of processes and never found out by a start:
+//! - a packaged app (one from the Store, or one Windows ships as a
+//!   package). Windows starts those itself, on the person's desktop and in
+//!   front, whatever desktop is named. Its entry holds the full name of its
+//!   package and no program file; a classic app's holds the file and no
+//!   package (179 entries read on Windows 11: 142 and 37, none with both).
+//! - an entry that names no program file: a folder, a document, a page.
+//! - a program that already runs outside this desktop. An app that allows
+//!   one instance hands a second start to the first, whose window is on the
+//!   person's desktop and may come to the front there.
+//!
+//! A folder or an address is refused too: the app that shows it is the
+//! shell's to choose, and it would show it to the person.
+
+use std::time::Duration;
+
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::{OpenTarget, pick};
+use offhand_core::text::printable;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, PROPERTYKEY};
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::ProcessStatus::EnumProcesses;
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::UI::Shell::IShellItem2;
+use windows::core::{GUID, Interface};
+
+use crate::mapping::same_program;
+use crate::open::{self, on_shell_thread};
+use crate::own_desktop::OwnDesktop;
+use crate::window_list::image_path;
+
+/// `System.Link.TargetParsingPath`: the file a Start menu entry starts.
+const TARGET: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25),
+    pid: 2,
+};
+/// `System.Link.Arguments`: what the entry puts after it.
+const ARGUMENTS: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0x436f2667_14e2_4feb_b30a_146c53b5b674),
+    pid: 100,
+};
+/// `System.AppUserModel.PackageFullName`: the package of a packaged app.
+const PACKAGE: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
+    pid: 21,
+};
+
+/// What a Start menu entry says of itself, as far as `open` reads it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Entry {
+    pub(crate) target: Option<String>,
+    pub(crate) arguments: Option<String>,
+    pub(crate) package: Option<String>,
+}
+
+/// A program file to start, and what follows it on its command line.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Program {
+    pub(crate) path: String,
+    pub(crate) arguments: String,
+}
+
+fn unsupported(message: String) -> Error {
+    Error::new(ErrorCode::Unsupported, message)
+}
+
+/// Starts the app `target` names on `own`, or fails having started
+/// nothing. `names` and `timeout` are as for `open::open`; the app's first
+/// window is given `timeout` to come as well.
+pub(crate) fn open(
+    own: &OwnDesktop,
+    target: &OpenTarget,
+    names: usize,
+    timeout: Duration,
+) -> Result<(), Error> {
+    let name = match target {
+        OpenTarget::App(name) => name.clone(),
+        OpenTarget::Address(_) | OpenTarget::Folder(_) => {
+            return Err(unsupported(
+                "on the agent's own desktop `open` starts an app by its name. The app that \
+                 shows a folder or an address is the person's own, on their desktop, so nothing \
+                 was opened"
+                    .to_owned(),
+            ));
+        }
+    };
+    let found = on_shell_thread(timeout, move || {
+        let entry = entry(&name, names)?;
+        program(&name, entry)
+    })?;
+    if runs_elsewhere(&found.path, |process| own.holds(process))? {
+        return Err(Error::new(
+            ErrorCode::Refused,
+            format!(
+                "`{}` is already running outside the agent's own desktop. A second start could \
+                 hand over to that one and bring its window to the front of the person's \
+                 screen, so nothing was started",
+                printable(&found.path)
+            ),
+        ));
+    }
+    own.start(&found.path, &found.arguments, timeout)
+}
+
+/// What the one Start menu entry called `name` says of itself. It needs
+/// COM, so call it inside `on_shell_thread`. It starts nothing.
+pub(crate) fn entry(name: &str, names: usize) -> Result<Entry, Error> {
+    let apps = open::apps().map_err(|error| open::failed("list its apps", &error))?;
+    let shown: Vec<&str> = apps.iter().map(|app| app.name.as_str()).collect();
+    let picked = &apps[pick(&shown, name, names)?];
+    let entry: IShellItem2 =
+        (picked.entry.cast()).map_err(|error| open::failed("say which app that is", &error))?;
+    let read = |key: PROPERTYKEY| {
+        // SAFETY: `entry` is a live shell item and the pointer is to `key`.
+        let text = unsafe { entry.GetString(&raw const key) }.ok()?;
+        // SAFETY: the call succeeded, so `text` points at text that ends in
+        // a zero, and it stays allocated until the next statement.
+        let read = unsafe { text.to_string() }.ok();
+        // SAFETY: the shell allocated `text` for its caller to free with
+        // this call, and nothing reads it afterwards.
+        unsafe { CoTaskMemFree(Some(text.as_ptr().cast())) };
+        read.filter(|text| !text.is_empty())
+    };
+    Ok(Entry {
+        target: read(TARGET),
+        arguments: read(ARGUMENTS),
+        package: read(PACKAGE),
+    })
+}
+
+/// The program `entry`, the Start menu entry called `name`, starts, when
+/// it is a classic app's. A package is looked at first: an entry that has
+/// one is refused whatever else it holds.
+pub(crate) fn program(name: &str, entry: Entry) -> Result<Program, Error> {
+    let name = printable(name.trim());
+    if entry.package.is_some() {
+        return Err(unsupported(format!(
+            "`{name}` is a packaged app, one from the Store or one Windows ships as a package. \
+             Windows starts a packaged app itself, on the person's desktop and in front, \
+             whatever desktop is asked for, so nothing was started; the agent's own desktop \
+             runs classic apps only"
+        )));
+    }
+    let program = entry.target.filter(|path| {
+        let ending = path.len().checked_sub(4).and_then(|at| path.get(at..));
+        ending.is_some_and(|ending| ending.eq_ignore_ascii_case(".exe"))
+    });
+    match program {
+        Some(path) => Ok(Program {
+            path,
+            arguments: entry.arguments.unwrap_or_default(),
+        }),
+        None => Err(unsupported(format!(
+            "the Start menu's entry `{name}` names no program file, so there is nothing to \
+             start on the agent's own desktop; nothing was opened"
+        ))),
+    }
+}
+
+/// Whether a process that runs the program file at `path`, or one of the
+/// same file name in another folder, is running now and is not `ours`: one
+/// the own desktop's job holds. A process Windows will not open, which is
+/// one of another user or of the system, is not looked at.
+pub(crate) fn runs_elsewhere(path: &str, ours: impl Fn(HANDLE) -> bool) -> Result<bool, Error> {
+    Ok(processes()?.into_iter().any(|process| {
+        // SAFETY: the call takes no pointer; an id that names no process
+        // fails.
+        let opened = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) };
+        let Ok(handle) = opened else {
+            return false;
+        };
+        let same = image_path(handle).is_some_and(|theirs| same_program(path, &theirs));
+        let elsewhere = same && !ours(handle);
+        // SAFETY: `handle` came from `OpenProcess` above and is closed once.
+        _ = unsafe { CloseHandle(handle) };
+        elsewhere
+    }))
+}
+
+/// The id of every process running now.
+fn processes() -> Result<Vec<u32>, Error> {
+    let mut ids = vec![0_u32; 1024];
+    loop {
+        let (room, mut used) = ((ids.len() * size_of::<u32>()) as u32, 0_u32);
+        // SAFETY: the call writes at most `room` bytes into `ids`, which
+        // holds that many, and how many it wrote into `used`.
+        unsafe { EnumProcesses(ids.as_mut_ptr(), room, &raw mut used) }.map_err(|error| {
+            Error::new(
+                ErrorCode::Io,
+                format!(
+                    "Windows could not list the running processes: {}",
+                    error.message()
+                ),
+            )
+        })?;
+        // A list that filled the room may have been cut short.
+        if used < room {
+            ids.truncate(used as usize / size_of::<u32>());
+            return Ok(ids);
+        }
+        ids.resize(ids.len() * 2, 0);
+    }
+}

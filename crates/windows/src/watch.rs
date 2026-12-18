@@ -99,6 +99,18 @@ impl Watch {
         })
     }
 
+    /// A watch on `key` whose thread asks `state` in place of the
+    /// keyboard, every `every`: what a test tells the platform to watch.
+    #[cfg(test)]
+    pub(crate) fn scripted(
+        key: Key,
+        every: Duration,
+        state: impl FnMut() -> i16 + Send + 'static,
+    ) -> Result<Self, Error> {
+        let unread = spawn(every, state)?;
+        Ok(Self { key, unread })
+    }
+
     pub const fn key(&self) -> Key {
         self.key
     }
