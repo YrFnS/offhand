@@ -189,7 +189,7 @@ fn focus_then_type_then_key_runs_to_the_end() {
 
 #[test]
 fn focus_outside_the_window_refuses_type_and_key() {
-    for mode in MODES {
+    for mode in [Mode::DryRun, Mode::Drive] {
         // A risk shortcut too: where the keys would go comes first.
         for line in [r#"type "x""#, "key tab", "key alt+f4"] {
             let mut fake = fake_with(tree_focused_on(""));
@@ -205,6 +205,50 @@ fn focus_outside_the_window_refuses_type_and_key() {
             assert!(fake.received().is_empty(), "{mode:?}: {line}");
         }
     }
+}
+
+#[test]
+fn background_mode_needs_drive_for_the_keys_wherever_focus_is() {
+    // It posts no keys, so focus outside the window sends them nowhere.
+    // As when that was refused, nobody is asked, a risk shortcut too.
+    for line in [r#"type "x""#, "key tab", "key alt+f4"] {
+        let mut fake = fake_with(tree_focused_on(""));
+        let result = run(Mode::Background, &mut fake, line);
+        assert_eq!(stop_code(&result), Some(ErrorCode::NeedsDrive), "{line}");
+        assert!(fake.asked().is_empty(), "{line}");
+        assert!(fake.received().is_empty(), "{line}");
+    }
+    // The answer is the one focus inside the window gets.
+    for line in [r#"type "x""#, "key tab"] {
+        let inside = run(Mode::Background, &mut fake(), line).stopped;
+        let outside = run(Mode::Background, &mut fake_with(tree_focused_on("")), line).stopped;
+        assert_eq!(outside, inside, "{line}");
+    }
+}
+
+#[test]
+fn background_mode_asks_about_risky_keys_as_drive_mode_does() {
+    for (focus, line) in [
+        ("To", "key alt+f4"),
+        ("Send", "key enter"),
+        ("Password", r#"type "hunter2""#),
+    ] {
+        let asked = [Mode::Background, Mode::Drive].map(|mode| {
+            let mut fake = fake_with(tree_focused_on(focus));
+            let result = run(mode, &mut fake, line);
+            assert_eq!(stop_code(&result), Some(ErrorCode::NeedsConfirm), "{line}");
+            fake.asked().to_vec()
+        });
+        assert_eq!(asked[0].len(), 1, "{line}");
+        assert_eq!(asked[0], asked[1], "{line}");
+    }
+    // A yes then meets background mode's answer, and nothing is posted.
+    let mut fake = fake();
+    fake.answer(Answer::Yes);
+    let result = run(Mode::Background, &mut fake, "key alt+f4");
+    assert_eq!(stop_code(&result), Some(ErrorCode::NeedsDrive));
+    assert_eq!(fake.asked().len(), 1);
+    assert!(fake.received().is_empty());
 }
 
 #[test]

@@ -312,6 +312,7 @@ impl Session {
         let frame = point::Frame {
             window: self.window,
             picture: self.picture,
+            mode: self.mode,
         };
         let step = admit(
             platform,
