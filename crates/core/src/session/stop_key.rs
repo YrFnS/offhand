@@ -44,6 +44,8 @@ pub(super) struct StopKey {
     /// How long after offhand's own event of the key a press of it still
     /// counts as offhand's.
     settle: Duration,
+    /// How long to sleep after each own event of the key.
+    pace: Duration,
     /// The latest moments in which offhand itself was posting the key.
     /// None until it posts it.
     own: Option<Own>,
@@ -61,6 +63,7 @@ impl StopKey {
             count: usize::from(safety.stop_presses).max(1),
             within: Duration::from_millis(u64::from(safety.stop_millis)),
             settle: Duration::from_millis(u64::from(safety.stop_settle_millis)),
+            pace: Duration::from_millis(u64::from(safety.stop_pace_millis)),
             own: None,
             recent: Vec::new(),
             stopped: false,
@@ -132,16 +135,22 @@ impl StopKey {
     /// than the settle time after the one before it begins new moments,
     /// with a new count: what the old ones did not use is gone.
     ///
+    /// After such an event, and after no other, it sleeps the pace through
+    /// `sleep`: the key stays down, and then up, long enough for a watch
+    /// that looks every few milliseconds to report each own press as one.
+    /// So the watch reports as many presses as were posted, and none is
+    /// left to hide a press of the person's.
+    ///
     /// shortcut: the presses left out are the first ones stamped inside the
-    /// moments, whoever made them. A press of the person's goes unseen in
-    /// place of each own press the watch does not report before the
-    /// moments end (two own taps inside one look of a watch are one press
-    /// to it), and they must press again; upgrade when a platform can tell
-    /// its own input from the person's.
+    /// moments, whoever made them. A press of the person's goes unseen only
+    /// in place of an own press the watch misses despite the pace (its
+    /// thread stalled for longer), and they must press again; upgrade when
+    /// a platform can tell its own input from the person's.
     pub fn posting(
         &mut self,
         event: &InputEvent,
         post: impl FnOnce() -> Result<(), Error>,
+        sleep: &mut dyn FnMut(Duration),
     ) -> Result<(), Error> {
         let Ok(key) = self.key.as_ref().map(|key| InputKey::Key(*key)) else {
             return post();
@@ -160,9 +169,13 @@ impl StopKey {
                 left_out: 0,
             },
         };
-        // Noted also when the post fails: the key may have gone out.
+        // Noted, and paced, also when the post fails: the key may have
+        // gone out.
         own.pressed += usize::from(down);
         let posted = post();
+        sleep(self.pace);
+        // After the sleep, so a pace longer than the settle time does not
+        // part a press from its own moments.
         own.last = Instant::now() + self.settle;
         self.own = Some(own);
         posted

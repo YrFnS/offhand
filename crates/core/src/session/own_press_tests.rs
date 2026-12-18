@@ -1,5 +1,7 @@
 //! A press of the stop key that offhand posts itself is not the person's.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -9,6 +11,7 @@ use super::stop_key_tests::{is_stopped_at, quiet, watching};
 use super::{BatchResult, Session};
 use crate::actions::{Key, NamedKey};
 use crate::config::Safety;
+use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::{FakePlatform, Received};
 use crate::platform::{InputEvent, InputKey};
@@ -60,10 +63,11 @@ fn stop_key(fake: &mut FakePlatform, stop_settle_millis: u32) -> StopKey {
 /// the moments it opens, if it opens any.
 fn post(stop_key: &mut StopKey, key: InputKey) -> Instant {
     let mut during = None;
-    let posted = stop_key.posting(&InputEvent::KeyDown(key), || {
+    let posting = || {
         during = Some(Instant::now());
         Ok(())
-    });
+    };
+    let posted = stop_key.posting(&InputEvent::KeyDown(key), posting, &mut |_| {});
     posted.unwrap();
     during.expect("the event was posted")
 }
@@ -187,4 +191,54 @@ fn moments_further_apart_than_the_settle_time_are_not_joined() {
     fake.press(&[between, between]);
     assert!(stop_key.check(&mut fake).is_err());
     assert!(stop_key.stopped());
+}
+
+#[test]
+fn each_own_event_of_the_stop_key_is_followed_by_the_pace_and_no_other_is() {
+    let safety = Safety {
+        stop_pace_millis: 7,
+        ..Safety::default()
+    };
+    let paused = Rc::new(RefCell::new(Vec::new()));
+    let log = Rc::clone(&paused);
+    let mut fake = fake();
+    let mut session = session(Mode::Drive)
+        .with_confirmation(&safety)
+        .with_pause(move |time| log.borrow_mut().push(time));
+    let number = session.observe(&mut fake).unwrap().0;
+
+    // Five presses of Esc: ten events of the stop key.
+    let result = session.run(&mut fake, number, &batch("key esc*5"));
+    assert_eq!(result.unwrap().stopped, None);
+    assert_eq!(*paused.borrow(), [Duration::from_millis(7); 10]);
+
+    // Ten events and a click, and Esc goes down and up once among them.
+    let lines = batch("key tab ctrl+esc tab*2\nclick #2");
+    let result = session.run(&mut fake, number, &lines).unwrap();
+    assert_eq!(result.stopped, None);
+    assert_eq!(fake.received().len(), 10 + 10 + 3);
+    assert_eq!(paused.borrow().len(), 10 + 2);
+}
+
+#[test]
+fn the_pace_comes_after_the_post_also_when_the_post_fails() {
+    let mut fake = fake();
+    let mut stop_key = stop_key(&mut fake, 100);
+    let order = RefCell::new(Vec::new());
+    let mut post = |key, posted: Result<(), Error>| {
+        let posting = || {
+            order.borrow_mut().push("post");
+            posted
+        };
+        let mut sleep = |time| {
+            assert_eq!(time, Duration::from_millis(30), "the default pace");
+            order.borrow_mut().push("sleep");
+        };
+        let _ = stop_key.posting(&InputEvent::KeyDown(key), posting, &mut sleep);
+    };
+    post(TAB, Ok(()));
+    post(ESC, Ok(()));
+    // The key may have gone down all the same.
+    post(ESC, Err(Error::new(ErrorCode::Io, "the OS said no")));
+    assert_eq!(*order.borrow(), ["post", "post", "sleep", "post", "sleep"]);
 }
