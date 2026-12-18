@@ -45,6 +45,13 @@ impl RiskRules {
         })
     }
 
+    /// How many characters the longest risk word or phrase has, as a reason
+    /// names it.
+    pub(crate) fn longest_word(&self) -> usize {
+        let lengths = self.words.iter().map(|word| word.chars().count());
+        lengths.max().unwrap_or(0)
+    }
+
     /// The schemes `open` may use unasked, as they are compared: in lower
     /// case, without the colon and the slashes after them.
     pub(crate) fn schemes(&self) -> &[String] {

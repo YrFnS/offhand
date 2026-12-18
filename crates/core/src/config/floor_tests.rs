@@ -2,15 +2,10 @@
 //! a rule still loads.
 
 use super::Config;
-use super::built_in::RISK_WORDS;
-use super::built_in_tests::named;
-use super::floor::CONFIRM_CHARS_LEAST;
-use crate::actions::{StateVerb, parse_line};
 use crate::error::ErrorCode;
-use crate::safety::{Decision, check};
 
 /// The message `text` is refused with. It must be refused as a bad config.
-fn refused(text: &str) -> String {
+pub(super) fn refused(text: &str) -> String {
     let error = Config::from_toml(text).expect_err("the value turns a safety rule off");
     assert_eq!(error.code, ErrorCode::InvalidConfig, "{text}");
     error.message
@@ -44,93 +39,6 @@ fn a_pace_that_outlasts_a_second_is_refused() {
         );
     }
     assert!(Config::from_toml("[safety]\nstop_pace_millis = 1000").is_ok());
-}
-
-#[test]
-fn a_question_too_short_for_its_reason_is_refused() {
-    for chars in [1, 80, 220] {
-        assert_eq!(
-            refused(&format!("[safety]\nconfirm_chars = {chars}")),
-            format!(
-                "safety.confirm_chars is {chars}, too few characters for the question to show \
-                 the command and the reason it is asked, and no setting switches off the rule \
-                 that sending, deleting and paying wait for a yes from the person at the \
-                 machine; give 221 or more, as in confirm_chars = 300"
-            )
-        );
-    }
-    assert!(Config::from_toml("[safety]\nconfirm_chars = 221").is_ok());
-}
-
-/// The longest command and the longest reason the gate words today, in
-/// characters. Text the caller writes itself (what a `type`, `open` or
-/// `confirm` line holds, a `key` line of many presses) has no longest form
-/// and is cut at the setting; a label from the screen is as long as the
-/// gate repeats it, and the risk word is the longest of the defaults.
-fn longest_question_texts() -> (usize, usize) {
-    let longest_key = "ctrl+shift+alt+meta+backspace";
-    let config = Config::from_toml(&format!("[safety]\nrisk_keys = [\"{longest_key}\"]"));
-    let config = config.expect("a tuned config");
-    let rules = config.risk_rules().unwrap();
-    let word = RISK_WORDS
-        .iter()
-        .max_by_key(|word| word.chars().count())
-        .unwrap();
-    let risky = named(&format!("{word} {}", "x".repeat(200)), false);
-    let harmless = named(&"y".repeat(200), false);
-    let secret = named(&"z".repeat(200), true);
-    let (far, point) = (u32::MAX, format!("{},{}", u32::MAX, u32::MAX));
-    // Each end of a press or a drag: a point nothing is known of, an
-    // element with a risk word in its name, and one with none.
-    let ends = [
-        (point.clone(), None),
-        (format!("#{far}"), Some(&risky)),
-        (format!("#{far}"), Some(&harmless)),
-    ];
-    let mut lines = vec![
-        (format!("key {longest_key}*65535"), None, None),
-        ("type \"a b\"".to_owned(), Some(&secret), None),
-        (format!("set #{far} \"a\""), Some(&secret), None),
-        (format!("scroll {point} right {far}"), None, None),
-        (format!("move {point}"), None, None),
-        (format!("focus #{far}"), None, None),
-        (format!("wait {far}"), None, None),
-    ];
-    for verb in StateVerb::ALL {
-        lines.push((format!("{} #{far}", verb.word()), Some(&risky), None));
-    }
-    for (from, start) in &ends {
-        let click = format!("click {from} double middle ctrl+shift+alt+meta");
-        lines.push((click, *start, None));
-        for (to, end) in &ends {
-            lines.push((format!("drag {from} {to}"), *start, *end));
-        }
-    }
-    let (mut command, mut reason) = (0, 0);
-    for (line, element, end) in &lines {
-        let parsed = parse_line(line).unwrap();
-        // `type` and `set` hold the caller's text.
-        if !line.starts_with("type") && !line.starts_with("set") {
-            command = command.max(parsed.to_string().chars().count());
-        }
-        if let Decision::Confirm(why) = check(&parsed, *element, *end, &rules) {
-            reason = reason.max(why.chars().count());
-        }
-    }
-    (command, reason)
-}
-
-#[test]
-fn the_floor_of_the_question_holds_the_longest_reason() {
-    let (command, reason) = longest_question_texts();
-    assert!(command > 0 && reason > command, "nothing was measured");
-    let longest = command.max(reason);
-    assert!(
-        CONFIRM_CHARS_LEAST >= longest,
-        "the gate now words a text of {longest} characters: raise CONFIRM_CHARS_LEAST in \
-         config/floor.rs to it, so a question at the floor still shows it whole"
-    );
-    assert!(Config::default().safety.confirm_chars >= CONFIRM_CHARS_LEAST);
 }
 
 #[test]
