@@ -1,11 +1,13 @@
 use std::path::PathBuf;
 
-use offhand_core::error::ErrorCode;
+use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
+use offhand_core::perception::{Filter, Role};
+use offhand_core::platform::WindowHandle;
 
-use crate::args::{ActArgs, Cli, parse};
+use crate::args::{ActArgs, Cli, ObserveArgs, Pick, WindowsArgs, parse};
 
-fn cli(args: &[&str]) -> Result<Cli, offhand_core::error::Error> {
+fn cli(args: &[&str]) -> Result<Cli, Error> {
     parse(args.iter().map(|arg| (*arg).to_owned()))
 }
 
@@ -61,5 +63,129 @@ fn rejects_what_it_does_not_know() {
         &["act", "--mode", "turbo", "wait 5"][..],
     ] {
         assert_eq!(cli(bad).unwrap_err().code, ErrorCode::InvalidArgs);
+    }
+}
+
+#[test]
+fn windows_reads_its_two_options() {
+    assert_eq!(
+        cli(&["windows"]).unwrap(),
+        Cli::Windows(WindowsArgs::default())
+    );
+    assert_eq!(
+        cli(&["windows", "--config", "c.toml", "--json"]).unwrap(),
+        Cli::Windows(WindowsArgs {
+            config: Some(PathBuf::from("c.toml")),
+            json: true,
+        })
+    );
+    assert_eq!(cli(&["windows", "-h"]).unwrap(), Cli::Help);
+}
+
+#[test]
+fn observe_reads_every_option() {
+    let parsed = cli(&[
+        "observe",
+        "--app",
+        "mail",
+        "--interactive",
+        "--within",
+        "#7",
+        "--text",
+        "sam",
+        "--role",
+        "field",
+        "--json",
+        "--config",
+        "c.toml",
+    ])
+    .unwrap();
+    assert_eq!(
+        parsed,
+        Cli::Observe(ObserveArgs {
+            pick: Pick::App("mail".to_owned()),
+            filter: Filter {
+                interactive: true,
+                subtree: Some(7),
+                text: Some("sam".to_owned()),
+                role: Some(Role::TextField),
+            },
+            config: Some(PathBuf::from("c.toml")),
+            json: true,
+        })
+    );
+    assert_eq!(cli(&["observe", "--help"]).unwrap(), Cli::Help);
+}
+
+fn observe(options: &[&str]) -> Result<ObserveArgs, Error> {
+    let Cli::Observe(parsed) = cli(&[&["observe"], options].concat())? else {
+        panic!("expected observe");
+    };
+    Ok(parsed)
+}
+
+#[test]
+fn observe_chooses_one_window_at_most() {
+    let pick = |options: &[&str]| observe(options).unwrap().pick;
+    assert_eq!(pick(&[]), Pick::Keyboard);
+    assert_eq!(pick(&["--window", "42"]), Pick::Handle(WindowHandle(42)));
+    assert_eq!(pick(&["--app", "mail"]), Pick::App("mail".to_owned()));
+    assert_eq!(pick(&["--title", "Inbox"]), Pick::Title("Inbox".to_owned()));
+
+    for two in [
+        &["--window", "42", "--app", "mail"][..],
+        &["--app", "mail", "--title", "Inbox"][..],
+        &["--title", "Inbox", "--window", "42"][..],
+        &["--app", "mail", "--app", "mail"][..],
+    ] {
+        let error = observe(two).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidArgs, "{two:?}");
+        assert!(error.message.contains("at most one"), "{two:?}");
+    }
+}
+
+#[test]
+fn within_takes_an_id_with_or_without_its_mark() {
+    for id in ["#7", "7"] {
+        assert_eq!(observe(&["--within", id]).unwrap().filter.subtree, Some(7));
+    }
+}
+
+#[test]
+fn an_unknown_role_lists_the_roles() {
+    let error = observe(&["--role", "wizard"]).unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidArgs);
+    assert!(error.message.starts_with("unknown role `wizard`; use "));
+    for role in Role::ALL {
+        assert!(error.message.contains(role.word()), "{}", role.word());
+    }
+}
+
+#[test]
+fn observe_and_windows_reject_what_they_do_not_know() {
+    for bad in [
+        &["observe", "--fast"][..],
+        &["observe", "extra"][..],
+        &["observe", "--window"][..],
+        &["observe", "--window", "notepad"][..],
+        &["observe", "--window", "-1"][..],
+        &["observe", "--app"][..],
+        &["observe", "--title"][..],
+        &["observe", "--within", "seven"][..],
+        &["observe", "--within", "#"][..],
+        &["observe", "--text"][..],
+        &["observe", "--role"][..],
+        &["observe", "--role", "Button"][..],
+        &["observe", "--config"][..],
+        &["windows", "--fast"][..],
+        &["windows", "extra"][..],
+        &["windows", "--config"][..],
+        &["windows", "--interactive"][..],
+    ] {
+        assert_eq!(
+            cli(bad).unwrap_err().code,
+            ErrorCode::InvalidArgs,
+            "{bad:?}"
+        );
     }
 }

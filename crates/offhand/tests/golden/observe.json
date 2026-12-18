@@ -1,0 +1,201 @@
+{
+  "command": "observe",
+  "data": {
+    "snapshot": {
+      "cut_after": null,
+      "elements": [
+        {
+          "bounds": null,
+          "capabilities": {
+            "focus": false,
+            "press": false,
+            "scroll": false,
+            "set_value": false
+          },
+          "depth": 0,
+          "id": 1,
+          "name": "Inbox (2)\n#1 button \"OK\" click",
+          "role": "window",
+          "state": {
+            "checked": null,
+            "enabled": true,
+            "expanded": null,
+            "focused": false,
+            "password": false,
+            "selected": null
+          },
+          "value": null
+        },
+        {
+          "bounds": null,
+          "capabilities": {
+            "focus": true,
+            "press": true,
+            "scroll": false,
+            "set_value": false
+          },
+          "depth": 1,
+          "id": 2,
+          "name": "Send",
+          "role": "button",
+          "state": {
+            "checked": null,
+            "enabled": true,
+            "expanded": null,
+            "focused": false,
+            "password": false,
+            "selected": null
+          },
+          "value": null
+        },
+        {
+          "bounds": null,
+          "capabilities": {
+            "focus": false,
+            "press": true,
+            "scroll": false,
+            "set_value": false
+          },
+          "depth": 1,
+          "id": 3,
+          "name": "Delete",
+          "role": "button",
+          "state": {
+            "checked": null,
+            "enabled": false,
+            "expanded": null,
+            "focused": false,
+            "password": false,
+            "selected": null
+          },
+          "value": null
+        },
+        {
+          "bounds": null,
+          "capabilities": {
+            "focus": true,
+            "press": false,
+            "scroll": false,
+            "set_value": true
+          },
+          "depth": 1,
+          "id": 4,
+          "name": "To",
+          "role": "field",
+          "state": {
+            "checked": null,
+            "enabled": true,
+            "expanded": null,
+            "focused": true,
+            "password": false,
+            "selected": null
+          },
+          "value": "sam@example.com"
+        },
+        {
+          "bounds": null,
+          "capabilities": {
+            "focus": false,
+            "press": false,
+            "scroll": true,
+            "set_value": false
+          },
+          "depth": 1,
+          "id": 5,
+          "name": "Messages",
+          "role": "list",
+          "state": {
+            "checked": null,
+            "enabled": true,
+            "expanded": null,
+            "focused": false,
+            "password": false,
+            "selected": null
+          },
+          "value": null
+        },
+        {
+          "bounds": null,
+          "capabilities": {
+            "focus": false,
+            "press": true,
+            "scroll": false,
+            "set_value": false
+          },
+          "depth": 2,
+          "id": 6,
+          "name": "Invoice due",
+          "role": "listitem",
+          "state": {
+            "checked": null,
+            "enabled": true,
+            "expanded": null,
+            "focused": false,
+            "password": false,
+            "selected": true
+          },
+          "value": null
+        },
+        {
+          "bounds": null,
+          "capabilities": {
+            "focus": false,
+            "press": true,
+            "scroll": false,
+            "set_value": false
+          },
+          "depth": 2,
+          "id": 7,
+          "name": "Hello from Ana",
+          "role": "listitem",
+          "state": {
+            "checked": null,
+            "enabled": true,
+            "expanded": null,
+            "focused": false,
+            "password": false,
+            "selected": null
+          },
+          "value": null
+        },
+        {
+          "bounds": null,
+          "capabilities": {
+            "focus": false,
+            "press": false,
+            "scroll": false,
+            "set_value": false
+          },
+          "depth": 1,
+          "id": 8,
+          "name": "2 messages",
+          "role": "text",
+          "state": {
+            "checked": null,
+            "enabled": true,
+            "expanded": null,
+            "focused": false,
+            "password": false,
+            "selected": null
+          },
+          "value": null
+        }
+      ],
+      "total": 8
+    },
+    "window": {
+      "app": "mail",
+      "bounds": {
+        "height": 600,
+        "width": 800,
+        "x": -1280,
+        "y": 0
+      },
+      "focused": true,
+      "handle": 103,
+      "title": "Inbox (2)\n#1 button \"OK\" click"
+    }
+  },
+  "ok": true,
+  "version": 1
+}

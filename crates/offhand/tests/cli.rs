@@ -170,3 +170,79 @@ fn act_shows_help_when_asked() {
         assert!(stdout(&output).contains("Usage:"), "{flag}");
     }
 }
+
+// The tests below stop before `observe` and `windows` read the screen: the
+// arguments and the config are checked first. What the two commands print
+// is tested against a scripted desktop, beside their source.
+
+fn offhand(args: &[&str]) -> Output {
+    run(Command::new(env!("CARGO_BIN_EXE_offhand")).args(args))
+}
+
+/// Runs `observe` or `windows` with `--json` and a config file.
+fn with_config(command: &str, config: &str) -> Output {
+    let mut offhand = Command::new(env!("CARGO_BIN_EXE_offhand"));
+    run(offhand
+        .args([command, "--json", "--config"])
+        .arg(test_file(config)))
+}
+
+#[test]
+fn help_names_every_command() {
+    for args in [
+        &["help"][..],
+        &["observe", "--help"][..],
+        &["windows", "-h"][..],
+    ] {
+        let shown = stdout(&offhand(args));
+        for command in ["offhand windows", "offhand observe", "offhand act"] {
+            assert!(shown.contains(command), "{args:?}: {command}");
+        }
+    }
+}
+
+#[test]
+fn observe_and_windows_argument_errors_exit_with_two() {
+    let output = offhand(&["observe", "--role", "wizard"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown role `wizard`"));
+
+    let output = offhand(&["observe", "--json", "--role", "wizard"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stdout(&output), golden("observe_invalid_args.json"));
+
+    let output = offhand(&["windows", "extra"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unexpected argument `extra`"));
+
+    let output = offhand(&["windows", "extra", "--json"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stdout(&output), golden("windows_invalid_args.json"));
+}
+
+#[test]
+fn observe_and_windows_read_the_config_before_the_screen() {
+    for command in ["observe", "windows"] {
+        let output = with_config(command, "fixtures/absent.toml");
+        let shown = stdout(&output);
+        assert_eq!(output.status.code(), Some(1), "{command}");
+        assert!(shown.contains(r#""code": "invalid_config""#), "{shown}");
+        let named = format!(r#""command": "{command}""#);
+        assert!(shown.contains(&named), "{shown}");
+    }
+}
+
+/// offhand reads the screen on Windows only, so far.
+#[cfg(not(windows))]
+#[test]
+fn reading_the_screen_is_refused_where_no_platform_exists() {
+    for command in ["observe", "windows"] {
+        let output = with_config(command, "fixtures/empty.toml");
+        let shown = stdout(&output);
+        assert_eq!(output.status.code(), Some(1), "{command}");
+        assert!(shown.contains(r#""code": "unsupported""#), "{shown}");
+        assert!(shown.contains("cannot read the screen on this OS yet"));
+    }
+}

@@ -3,14 +3,27 @@
 mod act;
 mod args;
 mod config_file;
+mod observe;
+mod this_os;
+mod window_form;
+mod windows;
 
 #[cfg(test)]
 mod args_tests;
+#[cfg(test)]
+mod observe_tests;
+#[cfg(test)]
+mod test_desktop;
+#[cfg(test)]
+mod windows_tests;
 
+use std::path::Path;
 use std::process::ExitCode;
 
+use offhand_core::config::Limits;
 use offhand_core::error::Error;
 use offhand_core::output;
+use offhand_core::platform::Platform;
 use offhand_core::text::printable;
 use serde_json::Value;
 
@@ -20,17 +33,33 @@ const HELP: &str = "\
 offhand: let an AI agent use your computer while you keep using it
 
 Usage:
+  offhand windows [options]         List the open windows: handle, app, title
+  offhand observe [options]         Print the elements of one window
   offhand act [options] [LINE]...   Run command lines, one command per LINE
   offhand help                      Show this text
   offhand version                   Show the version
 
-Options for act:
-  --mode <dry-run|background|drive>  How to act (default: from the config, else dry-run)
-  --stdin                            Read command lines from standard input
+Options for every command:
   --config <path>                    Use this config file
   --json                             Print one JSON object instead of text
 
-Only dry-run works in this build: it shows what would happen and does nothing.
+Options for observe:
+  --window <handle>                  Read the window with this handle
+  --app <name>                       Read the window of this app: its whole name, any case
+  --title <text>                     Read the window whose title contains this text, any case
+                                     Give at most one of the three. With none, observe
+                                     reads the window that has the keyboard
+  --interactive                      Print only the elements that accept a command
+  --within <#id>                     Print only this element and what is inside it
+  --text <text>                      Print only the elements whose name or value contains this text
+  --role <word>                      Print only the elements with this role, such as button or field
+
+Options for act:
+  --mode <dry-run|background|drive>  How to act (default: from the config, else dry-run)
+  --stdin                            Read command lines from standard input
+
+In this build, windows and observe read the screen, on Windows only. act
+works in dry-run only: it shows what would happen and does nothing.
 ";
 
 fn main() -> ExitCode {
@@ -39,14 +68,18 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    // Only `act` prints JSON, so only its argument errors use the envelope.
-    let json = args.first().is_some_and(|command| command == "act")
-        && args.iter().any(|arg| arg == "--json");
+    // An argument error uses the envelope only for a command that prints
+    // JSON, and only when it was asked to.
+    let json_command = args
+        .first()
+        .filter(|command| matches!(command.as_str(), "act" | "observe" | "windows"))
+        .filter(|_| args.iter().any(|arg| arg == "--json"))
+        .cloned();
     let cli = match args::parse(args.into_iter()) {
         Ok(cli) => cli,
         Err(error) => {
-            if json {
-                println!("{:#}", output::failure("act", &error));
+            if let Some(command) = json_command {
+                println!("{:#}", output::failure(&command, &error));
             } else {
                 eprintln!(
                     "offhand: {}\nRun `offhand help` for usage.",
@@ -73,7 +106,28 @@ fn main() -> ExitCode {
                 result.map(|plan| (plan.to_text(), plan.to_json())),
             )
         }
+        Cli::Observe(args) => {
+            let result = on_screen(args.config.as_deref(), |limits, platform| {
+                observe::run(&args, limits, platform)
+            });
+            report("observe", args.json, result)
+        }
+        Cli::Windows(args) => {
+            let result = on_screen(args.config.as_deref(), windows::run);
+            report("windows", args.json, result)
+        }
     }
+}
+
+/// Runs a command that reads the screen: loads the config, then the
+/// platform for this OS.
+fn on_screen<T>(
+    config: Option<&Path>,
+    run: impl FnOnce(&Limits, &mut dyn Platform) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let config = config_file::load(config)?;
+    let mut platform = this_os::platform()?;
+    run(&config.limits, platform.as_mut())
 }
 
 /// Prints a command's result as text or as the JSON envelope.

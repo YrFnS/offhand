@@ -4,11 +4,15 @@ use std::path::PathBuf;
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
+use offhand_core::perception::{Filter, Role};
+use offhand_core::platform::WindowHandle;
 
 /// What the user asked for.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cli {
     Act(ActArgs),
+    Observe(ObserveArgs),
+    Windows(WindowsArgs),
     Help,
     Version,
 }
@@ -23,12 +27,42 @@ pub struct ActArgs {
     pub json: bool,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct WindowsArgs {
+    pub config: Option<PathBuf>,
+    pub json: bool,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ObserveArgs {
+    pub pick: Pick,
+    /// Which elements of the window to print.
+    pub filter: Filter,
+    pub config: Option<PathBuf>,
+    pub json: bool,
+}
+
+/// Which window `observe` reads.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub enum Pick {
+    /// The window that has the keyboard.
+    #[default]
+    Keyboard,
+    Handle(WindowHandle),
+    /// The app's whole name, ignoring case.
+    App(String),
+    /// Text the title contains, ignoring case.
+    Title(String),
+}
+
 pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
     let Some(command) = args.next() else {
         return Ok(Cli::Help);
     };
     match command.as_str() {
         "act" => act(args),
+        "observe" => observe(args),
+        "windows" => windows(args),
         "help" | "--help" | "-h" => Ok(Cli::Help),
         "version" | "--version" | "-V" => Ok(Cli::Version),
         other => Err(invalid(format!("unknown command `{other}`"))),
@@ -57,6 +91,86 @@ fn act(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         ));
     }
     Ok(Cli::Act(parsed))
+}
+
+fn windows(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
+    let mut parsed = WindowsArgs::default();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--help" | "-h" => return Ok(Cli::Help),
+            "--json" => parsed.json = true,
+            "--config" => parsed.config = Some(PathBuf::from(value(&mut args, "--config")?)),
+            other => return Err(unexpected(other)),
+        }
+    }
+    Ok(Cli::Windows(parsed))
+}
+
+fn observe(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
+    let mut parsed = ObserveArgs::default();
+    while let Some(arg) = args.next() {
+        let option = arg.as_str();
+        match option {
+            "--help" | "-h" => return Ok(Cli::Help),
+            "--json" => parsed.json = true,
+            "--config" => parsed.config = Some(PathBuf::from(value(&mut args, option)?)),
+            "--window" => {
+                let handle = handle(&value(&mut args, option)?)?;
+                pick(&mut parsed.pick, Pick::Handle(handle))?;
+            }
+            "--app" => pick(&mut parsed.pick, Pick::App(value(&mut args, option)?))?,
+            "--title" => pick(&mut parsed.pick, Pick::Title(value(&mut args, option)?))?,
+            "--interactive" => parsed.filter.interactive = true,
+            "--within" => parsed.filter.subtree = Some(element(&value(&mut args, option)?)?),
+            "--text" => parsed.filter.text = Some(value(&mut args, option)?),
+            "--role" => parsed.filter.role = Some(role(&value(&mut args, option)?)?),
+            other => return Err(unexpected(other)),
+        }
+    }
+    Ok(Cli::Observe(parsed))
+}
+
+/// Records the window that was asked for. Asking twice is an error.
+fn pick(current: &mut Pick, asked: Pick) -> Result<(), Error> {
+    if *current != Pick::Keyboard {
+        return Err(invalid(
+            "give at most one of --window, --app and --title".to_owned(),
+        ));
+    }
+    *current = asked;
+    Ok(())
+}
+
+fn handle(text: &str) -> Result<WindowHandle, Error> {
+    text.parse().map(WindowHandle).map_err(|_| {
+        invalid(format!(
+            "--window needs a handle from `offhand windows`, not `{text}`"
+        ))
+    })
+}
+
+/// An element id, written `#7` or `7`.
+fn element(text: &str) -> Result<u32, Error> {
+    text.strip_prefix('#').unwrap_or(text).parse().map_err(|_| {
+        invalid(format!(
+            "--within needs an element id such as #7, not `{text}`"
+        ))
+    })
+}
+
+fn role(word: &str) -> Result<Role, Error> {
+    Role::parse(word).ok_or_else(|| {
+        let words: Vec<&str> = Role::ALL.iter().map(|role| role.word()).collect();
+        invalid(format!("unknown role `{word}`; use {}", words.join(", ")))
+    })
+}
+
+fn unexpected(arg: &str) -> Error {
+    if arg.starts_with("--") {
+        invalid(format!("unknown option `{arg}`"))
+    } else {
+        invalid(format!("unexpected argument `{arg}`"))
+    }
 }
 
 fn value(args: &mut impl Iterator<Item = String>, option: &str) -> Result<String, Error> {
