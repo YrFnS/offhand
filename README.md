@@ -50,7 +50,8 @@ no screen was read, so labels and password fields were not checked
 offhand opens no network connection: no telemetry, no crash reports, no
 update check. What it reads from the screen goes to the program that ran it,
 and the only file it writes is the picture you name with
-`offhand screenshot --out`: no log, no cache, no history. The network half is
+`offhand screenshot --out` or `offhand observe --screenshot`: no log, no
+cache, no history. The network half is
 checked on every push: [`deny.toml`](deny.toml) bans network, telemetry and
 crash-report crates, and
 [`network_rules.rs`](crates/core/tests/network_rules.rs) fails when offhand's
