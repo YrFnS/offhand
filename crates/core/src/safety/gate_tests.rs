@@ -56,6 +56,17 @@ fn a_risky_label_needs_approval() {
 }
 
 #[test]
+fn a_drag_is_judged_on_the_element_it_starts_on() {
+    // A drag that ends where it starts is a press and a release there: a
+    // click by another name.
+    let send = element("Send", false);
+    assert!(confirms("drag #1 #1", Some(&send)));
+    assert!(confirms("drag #1 #2", Some(&send)));
+    let save = element("Save draft", false);
+    assert_eq!(decide("drag #1 #2", Some(&save)), Decision::Allow);
+}
+
+#[test]
 fn risk_words_match_whole_words_only() {
     for name in [
         "Sender name",
