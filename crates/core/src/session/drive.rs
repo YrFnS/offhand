@@ -50,21 +50,26 @@ pub(super) fn perform(
             centre(to)?,
             InputEvent::ButtonUp(Button::Left),
         ],
+        // The wheel turns under the pointer, and only a place the line
+        // names can be held to the session's window.
+        Step::Scroll { on: None, .. } => {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                "a scroll that names no place turns the wheel wherever the pointer is, which \
+                 may be over another window; name an element or a point, as in `scroll #20 down`",
+            ));
+        }
         Step::Scroll {
-            on,
+            on: Some(on),
             direction,
             amount,
-        } => {
-            let mut events = Vec::new();
-            if let Some(on) = on {
-                events.push(centre(on)?);
-            }
-            events.push(InputEvent::Wheel {
+        } => vec![
+            centre(on)?,
+            InputEvent::Wheel {
                 direction: *direction,
                 amount: *amount,
-            });
-            events
-        }
+            },
+        ],
         Step::Type { text } => vec![InputEvent::Text((*text).to_owned())],
         Step::Key { presses } => presses
             .iter()

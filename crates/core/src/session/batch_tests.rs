@@ -6,12 +6,12 @@ use super::fixtures::{
     batch, fail_after_the_stop_key, fake, handle, run, session, session_with, stop_code,
 };
 use super::{BatchResult, Stop};
-use crate::actions::Direction;
+use crate::actions::{Key, NamedKey};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::Received;
-use crate::platform::{ElementAction, InputEvent};
+use crate::platform::{ElementAction, InputEvent, InputKey};
 
 fn press(id: u64) -> Received {
     Received::Action(handle(id), ElementAction::Press)
@@ -88,13 +88,11 @@ fn a_batch_that_names_no_element_runs_before_any_snapshot() {
     let mut fake = fake();
     let mut session = session(Mode::Drive);
 
-    let result = session.run(&mut fake, 0, &batch("scroll down 2")).unwrap();
+    let result = session.run(&mut fake, 0, &batch("key tab")).unwrap();
     assert_eq!(result.done, 1);
-    let wheel = InputEvent::Wheel {
-        direction: Direction::Down,
-        amount: 2,
-    };
-    assert_eq!(fake.received(), [Received::Input(wheel)]);
+    let tab = InputKey::Key(Key::Named(NamedKey::Tab));
+    let posted = [InputEvent::KeyDown(tab), InputEvent::KeyUp(tab)];
+    assert_eq!(fake.received(), posted.map(Received::Input));
 }
 
 #[test]
