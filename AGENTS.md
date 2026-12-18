@@ -16,10 +16,12 @@ or API key.
 
 ## Self-contained
 
-- The binary runs with no other app installed: no Python, Node, runtime or
-  helper process. Optional integrations (the user's harness, a local model
-  server) are detected at run time, and `offhand doctor` reports the missing
-  ones.
+- Each program offhand ships runs with no other app installed: no Python,
+  Node, runtime or helper process beyond offhand's own programs. The CLI and
+  MCP binary depends on no window toolkit; the app window depends on the CLI
+  and the config file, never the other way round. Optional integrations (the
+  user's harness, a local model server) are detected at run time, and
+  `offhand doctor` reports the missing ones.
 - Prefer std and the OS bindings already in `Cargo.toml`. A new crate gets a
   one-line reason in the commit that adds it, at the newest stable version on
   crates.io that day.
