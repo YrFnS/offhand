@@ -17,6 +17,7 @@ pub(crate) mod open_address_tests;
 #[cfg(test)]
 mod open_tests;
 mod person;
+mod post;
 mod tree;
 mod window;
 
@@ -28,5 +29,6 @@ pub use interface::Platform;
 pub use listing::{App, Display};
 pub use open::{OpenTarget, pick};
 pub use person::{PersonInput, PersonWatch};
+pub use post::Posted;
 pub use tree::{ElementHandle, RawElement};
 pub use window::{Window, WindowHandle};

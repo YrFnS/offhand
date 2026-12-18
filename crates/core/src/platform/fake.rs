@@ -14,6 +14,7 @@ use super::interface::Platform;
 use super::listing::{App, Display};
 use super::open::{OpenTarget, pick};
 use super::person::{PersonInput, PersonWatch};
+use super::post::Posted;
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Window, WindowHandle};
 use crate::actions::Key;
@@ -22,6 +23,7 @@ use crate::perception::Bounds;
 
 mod machine;
 mod point;
+mod post;
 mod sleep;
 
 /// One act the fake was asked to perform.
@@ -49,6 +51,8 @@ pub enum Received {
 pub struct FakePlatform {
     scripted: Vec<(Window, RawElement)>,
     received: Vec<Received>,
+    /// What `post` was handed, and what it takes none of (see `posted`).
+    posts: post::Posts,
     answers: VecDeque<Answer>,
     asked: Vec<(String, Duration)>,
     pressed: VecDeque<Vec<Instant>>,
@@ -360,5 +364,10 @@ impl Platform for FakePlatform {
     ) -> Result<Option<RawElement>, Error> {
         self.injected_failure()?;
         self.under(window, x, y)
+    }
+
+    fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
+        self.injected_failure()?;
+        self.posts.take(window, what)
     }
 }
