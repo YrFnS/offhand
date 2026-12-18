@@ -21,6 +21,19 @@ pub(super) fn is_stop(presses: &[Instant], count: usize, within: Duration) -> bo
     })
 }
 
+/// A stretch of moments in which offhand itself was posting the stop key.
+#[derive(Clone, Copy)]
+struct Own {
+    /// Just before its first event of the key.
+    first: Instant,
+    /// The settle time after its latest.
+    last: Instant,
+    /// How many times it pressed the key in them.
+    pressed: usize,
+    /// How many presses stamped inside them were left out so far.
+    left_out: usize,
+}
+
 /// One session's watch on its stop key. Once the person has stopped the
 /// session it stays stopped: nothing here lifts it.
 pub(super) struct StopKey {
@@ -31,9 +44,9 @@ pub(super) struct StopKey {
     /// How long after offhand's own event of the key a press of it still
     /// counts as offhand's.
     settle: Duration,
-    /// The moments in which offhand itself was posting the key, first and
-    /// last included. None until it posts it.
-    own: Option<(Instant, Instant)>,
+    /// The latest moments in which offhand itself was posting the key.
+    /// None until it posts it.
+    own: Option<Own>,
     /// The latest presses that a later one could still complete, oldest
     /// first: fewer than `count`.
     recent: Vec<Instant>,
@@ -80,10 +93,19 @@ impl StopKey {
             let pressed = platform
                 .presses(key)
                 .map_err(|error| cannot_watch(&error))?;
-            // offhand's own presses, as `posting` noted them, are left out.
-            let own = self.own.map(|(first, last)| first..=last);
-            let persons = |press: &Instant| own.as_ref().is_none_or(|own| !own.contains(press));
-            self.recent.extend(pressed.into_iter().filter(persons));
+            for press in pressed {
+                // One press is left out for each one offhand posted, as
+                // `posting` noted them. Any more are the person's.
+                match &mut self.own {
+                    Some(own)
+                        if (own.first..=own.last).contains(&press)
+                            && own.left_out < own.pressed =>
+                    {
+                        own.left_out += 1;
+                    }
+                    Some(_) | None => self.recent.push(press),
+                }
+            }
             self.stopped = is_stop(&self.recent, self.count, self.within);
             let spare = self.recent.len().saturating_sub(self.count - 1);
             self.recent.drain(..spare);
@@ -104,33 +126,45 @@ impl StopKey {
     /// tell a key offhand posts from one the person presses, so when the
     /// event is the stop key itself going down or up, the moments around
     /// it are noted as offhand's own: from just before the first such
-    /// event to the settle time after the latest. `check` leaves out the
-    /// presses stamped inside them. An event more than the settle time
-    /// after the one before it begins new moments.
+    /// event to the settle time after the latest. Of the presses stamped
+    /// inside them, `check` leaves out as many as offhand posted there,
+    /// and every one beyond that number is the person's. An event more
+    /// than the settle time after the one before it begins new moments,
+    /// with a new count: what the old ones did not use is gone.
     ///
-    /// shortcut: a press the person makes inside those moments is not seen,
-    /// and they must press again; upgrade when a platform can tell its own
-    /// input from the person's.
+    /// shortcut: the presses left out are the first ones stamped inside the
+    /// moments, whoever made them. A press of the person's goes unseen in
+    /// place of each own press the watch does not report before the
+    /// moments end (two own taps inside one look of a watch are one press
+    /// to it), and they must press again; upgrade when a platform can tell
+    /// its own input from the person's.
     pub fn posting(
         &mut self,
         event: &InputEvent,
         post: impl FnOnce() -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let own = self.key.as_ref().is_ok_and(|key| {
-            let key = InputKey::Key(*key);
-            *event == InputEvent::KeyDown(key) || *event == InputEvent::KeyUp(key)
-        });
-        if !own {
+        let Ok(key) = self.key.as_ref().map(|key| InputKey::Key(*key)) else {
+            return post();
+        };
+        let down = *event == InputEvent::KeyDown(key);
+        if !down && *event != InputEvent::KeyUp(key) {
             return post();
         }
         let now = Instant::now();
-        let first = match self.own {
-            Some((first, last)) if now <= last => first,
-            Some(_) | None => now,
+        let mut own = match self.own {
+            Some(own) if now <= own.last => own,
+            Some(_) | None => Own {
+                first: now,
+                last: now,
+                pressed: 0,
+                left_out: 0,
+            },
         };
         // Noted also when the post fails: the key may have gone out.
+        own.pressed += usize::from(down);
         let posted = post();
-        self.own = Some((first, Instant::now() + self.settle));
+        own.last = Instant::now() + self.settle;
+        self.own = Some(own);
         posted
     }
 
