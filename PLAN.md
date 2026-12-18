@@ -27,6 +27,9 @@ work on the tier starts.
 | Modes | dry-run (default), background, drive; guide in v2 |
 | Interface | CLI and MCP stdio server. No window in v1 |
 | OS order | Windows, then Linux X11, then macOS |
+| Linux stack | Raw `zbus` for AT-SPI over D-Bus; `x11rb` for X11 windows, XTEST input and capture; a poll of the keymap for the stop key |
+| HTTP client | `ureq` for the v2 model loop: a blocking client, so no async runtime is added and the ban on tokio's `net` feature stays. Its version is read from crates.io when the first code that uses it lands |
+| First proof of the model loop | The OpenAI-compatible client is built and tested against a scripted offline model first, and proven against a real endpoint after: a local model server or a hosted one, by base URL |
 
 ## Command grammar
 
@@ -178,6 +181,7 @@ its top left. A session that sent no such picture refuses a point.
 | Instant commands with no model call: scroll, next tab, zoom, press keys, open app, "again" | G F |
 | The user's CLI harness as the brain, as a long-lived session: Claude Code, Codex, Gemini CLI, OpenCode, Antigravity, Kilo, Kimi | G F P |
 | ACP client, one protocol for every harness that speaks it | P |
+| Fast decision model: a second model setting on the same client, named by a `vendor:model` string and off by default. It answers bounded questions: for me, done, stale. A "risky" answer may add a stop and never lifts one of the safety gate's. Built after the per-step timing log shows which questions are worth it | F |
 
 ### Actions and windows
 
@@ -231,7 +235,6 @@ its top left. A session that sent no such picture refuses a point.
 | Feature | From |
 | --- | --- |
 | Live realtime mode: one model hears, sees and acts; talking over it stops voice and actions | F D |
-| Fast decision model for bounded questions: for me, done, risky, stale | F |
 | Local grounding model for click targets, as an optional local server | D P F |
 | Continuous screen stream that sends only changed frames | F |
 | Tools before clicks: files, clipboard, calendar and other direct tools ahead of mouse and keyboard | P |
@@ -714,8 +717,10 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   later tier that needs the network must add an explicit exception to
   both. The Linux libraries under consideration must be checked against
   the ban list before they are added.
-- Linux, waiting on the project's owner: research recommended raw `zbus`
-  for AT-SPI and `x11rb` for X11 (XTEST for input, Composite for capture, a
-  poll of the keymap for the stop key), proven in CI under a virtual X
-  server. No pick is made. The biggest risk found: AT-SPI gives no window
-  id, and GTK4 gives no screen position.
+- Linux: research recommended raw `zbus` for AT-SPI and `x11rb` for X11
+  (XTEST for input, Composite for capture, a poll of the keymap for the
+  stop key), and the project's owner made that pick on 2026-12-18; the
+  Decisions table holds it. It is still to be proven in CI under a virtual
+  X server, and the owner allowed installing the Linux test packages in
+  WSL on the build machine. The biggest risk found stays open: AT-SPI
+  gives no window id, and GTK4 gives no screen position.
