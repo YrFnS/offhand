@@ -88,16 +88,17 @@ pub(super) fn perform(
             })
             .collect(),
     };
-    // The window is read last of all, so what it says is as fresh as it
-    // can be when the first event goes out.
-    front::check(platform, window, &aims)?;
     // Every event goes through the guard, so nothing stays held down. The
     // stop key is looked at before each one: the person's stop ends the
     // line there, with the rest of it unposted, and the guard lets go of
-    // what is down.
+    // what is down. The window is read before each one too, last of all,
+    // so what it says is as fresh as it can be when the event goes out: a
+    // person who brings another window forward while a line types gets
+    // none of the rest of it.
     let mut held = Held::new(platform);
     events.iter().try_for_each(|event| {
         stop_key.check(held.platform())?;
+        front::check(held.platform(), window, &aims)?;
         stop_key.posting(event, || held.post(event), sleep)
     })
 }
