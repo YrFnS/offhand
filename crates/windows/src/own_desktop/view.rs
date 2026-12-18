@@ -14,7 +14,10 @@
 //! It is in no picture offhand takes: Windows is told to leave it out of
 //! every capture of the display, and it is a window of offhand's, which
 //! `window_list` lists for nobody. A watch window that cannot be kept out
-//! of captures is not made.
+//! of captures is not made. The person's own screenshots and screen shares
+//! leave it out as well. Before Windows 10 version 2004 the same call
+//! succeeds and a capture holds a blank rectangle in its place, as the
+//! documentation of `SetWindowDisplayAffinity` says; that was not run.
 //!
 //! A thread started for it makes and serves it, which is on the person's
 //! desktop (see `own_desktop`). It looks at the agent's own desktop every
