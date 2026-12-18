@@ -87,6 +87,12 @@ pub(crate) fn state(properties: &Properties) -> State {
     }
 }
 
+/// Whether an element's value may be asked for and kept: it has one, and
+/// it is neither a password field nor inside one.
+pub(crate) fn value_may_be_read(properties: &Properties) -> bool {
+    !properties.password && properties.value_read_only.is_some()
+}
+
 /// None for a leaf node, which has nothing to expand.
 fn expanded(state: ExpandCollapseState) -> Option<bool> {
     if state == ExpandCollapseState_Expanded || state == ExpandCollapseState_PartiallyExpanded {

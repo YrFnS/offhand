@@ -32,6 +32,9 @@ use crate::mapping::Properties;
 use crate::tree;
 use crate::window_list;
 
+/// What to tell a person when the element behind a handle is gone.
+pub(crate) const GONE: &str = "the element no longer exists; take a new snapshot";
+
 /// Why an action was not performed.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Failed {
@@ -49,10 +52,7 @@ impl From<windows::core::Error> for Failed {
     fn from(error: windows::core::Error) -> Self {
         // A wildcard is right here: the codes are the OS's, not our enum.
         match error.code().0 as u32 {
-            UIA_E_ELEMENTNOTAVAILABLE => Self::Element(
-                ErrorCode::StaleRef,
-                "the element no longer exists; take a new snapshot",
-            ),
+            UIA_E_ELEMENTNOTAVAILABLE => Self::Element(ErrorCode::StaleRef, GONE),
             UIA_E_ELEMENTNOTENABLED => unsupported("the element is disabled"),
             UIA_E_INVALIDOPERATION | UIA_E_NOTSUPPORTED => {
                 unsupported("the element does not accept this action as it is now")

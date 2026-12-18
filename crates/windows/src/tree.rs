@@ -1,6 +1,6 @@
 //! Reads one window's element tree through UI Automation, in three requests
 //! however many elements the window has, and keeps the live element behind
-//! each handle it gives out.
+//! each handle it gives out. `single` reads one element on its own.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -31,6 +31,8 @@ use crate::cache;
 use crate::handles::Handles;
 use crate::mapping::{self, Properties};
 use crate::window_list;
+
+mod single;
 
 /// What the tree request fetches for every element. An element's value is
 /// absent on purpose: see `TreeReader::read`.
@@ -72,6 +74,14 @@ const ACTION_PATTERNS: [UIA_PATTERN_ID; 5] = [
 /// Values of the elements that have one, by runtime id.
 type Values = HashMap<Vec<i32>, String>;
 
+/// What is kept behind a handle.
+struct Kept {
+    /// The live element.
+    element: IUIAutomationElement,
+    /// The snapshot treated it as a password field, or as inside one.
+    password: bool,
+}
+
 pub(crate) struct TreeReader {
     automation: IUIAutomation2,
     /// Fetches a whole subtree of the control view with `TREE_PROPERTIES`.
@@ -82,8 +92,8 @@ pub(crate) struct TreeReader {
     element_request: IUIAutomationCacheRequest,
     /// Matches an element that has a value and is not a password field.
     has_readable_value: IUIAutomationCondition,
-    /// The live elements of each window's latest snapshot.
-    handles: Handles<HWND, IUIAutomationElement>,
+    /// The elements of each window's latest snapshot.
+    handles: Handles<HWND, Kept>,
 }
 
 impl TreeReader {
@@ -172,7 +182,8 @@ impl TreeReader {
     /// The window and the live element behind `handle`, or None when no
     /// window's latest snapshot gave that handle out.
     pub(crate) fn live(&self, handle: ElementHandle) -> Option<(HWND, &IUIAutomationElement)> {
-        self.handles.find(handle.0)
+        let (window, kept) = self.handles.find(handle.0)?;
+        Some((window, &kept.element))
     }
 
     /// `element` as it is now, with `TREE_PROPERTIES` and `ACTION_PATTERNS`
@@ -219,33 +230,50 @@ fn element(
     node: &IUIAutomationElement,
     values: &mut Values,
     first: u64,
-    live: &mut Vec<IUIAutomationElement>,
+    live: &mut Vec<Kept>,
     inside_password: bool,
 ) -> Result<RawElement> {
     let mut properties = properties(node)?;
     properties.password |= inside_password;
     let handle = ElementHandle(first + live.len() as u64);
-    live.push(node.clone());
+    live.push(Kept {
+        element: node.clone(),
+        password: properties.password,
+    });
     // The condition in `read` already left password fields out of `values`.
-    let value = if properties.password || properties.value_read_only.is_none() {
-        None
-    } else {
+    let value = if mapping::value_may_be_read(&properties) {
         cache::runtime_id(node)?.and_then(|id| values.remove(&id))
+    } else {
+        None
     };
-    let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
     let children = cache::children(node)?
         .iter()
         .map(|child| element(child, values, first, live, properties.password))
         .collect::<Result<_>>()?;
     Ok(RawElement {
+        children,
+        ..alone(node, &properties, handle, value)?
+    })
+}
+
+/// `node` without its children. `properties` are its own, after the caller
+/// has decided whether it counts as a password field.
+fn alone(
+    node: &IUIAutomationElement,
+    properties: &Properties,
+    handle: ElementHandle,
+    value: Option<String>,
+) -> Result<RawElement> {
+    let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
+    Ok(RawElement {
         handle,
         role: mapping::role(control_type),
         name: cache::text(node, UIA_NamePropertyId)?.unwrap_or_default(),
         value,
-        state: mapping::state(&properties),
+        state: mapping::state(properties),
         bounds: mapping::bounds(cache::rectangle(node)?),
-        capabilities: mapping::capabilities(&properties),
-        children,
+        capabilities: mapping::capabilities(properties),
+        children: Vec::new(),
     })
 }
 
