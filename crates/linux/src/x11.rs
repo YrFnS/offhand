@@ -69,11 +69,11 @@ impl From<NoDisplay> for Error {
                 "offhand needs an X11 display, and this Wayland session names none in DISPLAY; \
                  log in to an X11 session instead",
             ),
-            // The words of an OS that has no platform: the binary's tests
-            // hold every computer without a screen to them.
+            // The code of an OS that has no platform, with this OS's reason.
             NoDisplay::NoSession => Self::new(
                 ErrorCode::Unsupported,
-                "offhand cannot read the screen on this OS yet",
+                "no X11 display was found: DISPLAY is not set; run offhand inside an X11 desktop \
+                 session",
             ),
         }
     }

@@ -95,14 +95,21 @@ fn help_lists_what_a_real_mode_needs() {
     assert!(shown.contains("background and drive refuse a point here"));
 }
 
-/// offhand reads the screen on Windows only, so far.
+/// offhand reads the screen on Windows only, so far. On Linux the reason is
+/// that no X11 display is named to it, and on macOS that it has no platform
+/// yet, so each has its golden file.
 #[cfg(not(windows))]
 #[test]
 fn a_real_mode_is_refused_where_no_platform_exists() {
+    let frozen = if cfg!(target_os = "linux") {
+        "act_unsupported_linux.json"
+    } else {
+        "act_unsupported.json"
+    };
     for mode in ["background", "drive"] {
         let output = act_json(mode, &["--window", "1", "--snapshot", "0", "click #3"]);
         assert_eq!(output.status.code(), Some(1), "{mode}");
-        assert_eq!(stdout(&output), golden("act_unsupported.json"), "{mode}");
+        assert_eq!(stdout(&output), golden(frozen), "{mode}");
     }
 }
 

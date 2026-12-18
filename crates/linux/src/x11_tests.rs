@@ -61,11 +61,11 @@ fn each_absence_is_an_error_with_a_stable_code() {
     assert_eq!(error.code, ErrorCode::Unsupported);
     assert!(error.message.contains("Wayland") && error.message.contains("X11"));
 
-    // What an OS with no platform answers, to the letter.
+    // The code an OS with no platform answers with, and what is missing here.
     let error = Error::from(NoDisplay::NoSession);
     assert_eq!(error.code, ErrorCode::Unsupported);
     assert_eq!(
         error.message,
-        "offhand cannot read the screen on this OS yet"
+        "no X11 display was found: DISPLAY is not set; run offhand inside an X11 desktop session"
     );
 }
