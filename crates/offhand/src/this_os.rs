@@ -38,8 +38,8 @@ pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, 
     }
     #[cfg(target_os = "linux")]
     {
-        // The Linux platform lists and reads so far, and of the settings
-        // only the longest wait for one answer reaches that.
+        // The Linux platform lists, reads and takes pictures so far, and of
+        // the settings only the longest wait for one answer reaches that.
         let request = Duration::from_millis(u64::from(config.limits.request_millis));
         match desktop {
             Desktop::Person => Ok(Box::new(offhand_linux::LinuxPlatform::new(request)?)),
