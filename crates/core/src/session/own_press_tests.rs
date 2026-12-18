@@ -45,8 +45,7 @@ fn two_presses_reported_midway(late: Instant) -> (BatchResult, FakePlatform) {
     (result, fake)
 }
 
-/// A stop key with this settle time, whose watch has started. An hour is
-/// one that no slow test machine outlasts.
+/// A stop key with this settle time, whose watch has started.
 fn stop_key(fake: &mut FakePlatform, stop_settle_millis: u32) -> StopKey {
     let safety = Safety {
         stop_settle_millis,
@@ -57,10 +56,16 @@ fn stop_key(fake: &mut FakePlatform, stop_settle_millis: u32) -> StopKey {
     stop_key
 }
 
-fn post(stop_key: &mut StopKey, key: InputKey) {
-    stop_key
-        .posting(&InputEvent::KeyDown(key), || Ok(()))
-        .unwrap();
+/// Posts `key` going down, and returns a moment during the post: inside
+/// the moments it opens, if it opens any.
+fn post(stop_key: &mut StopKey, key: InputKey) -> Instant {
+    let mut during = None;
+    let posted = stop_key.posting(&InputEvent::KeyDown(key), || {
+        during = Some(Instant::now());
+        Ok(())
+    });
+    posted.unwrap();
+    during.expect("the event was posted")
 }
 
 #[test]
@@ -105,24 +110,64 @@ fn a_press_stamped_outside_those_moments_is_the_persons() {
 }
 
 #[test]
-fn a_press_the_person_makes_inside_those_moments_is_not_seen() {
-    // The shortcut `StopKey::posting` states.
+fn the_persons_presses_among_a_stream_of_own_ones_stop_the_session() {
+    // A caller keeps the moments open for good: Esc, a short wait, Esc,
+    // and so on. These waits take no time, and an hour of settle time
+    // keeps a press stamped a second from now inside the moments.
+    let safety = Safety {
+        stop_settle_millis: 3_600_000,
+        ..Safety::default()
+    };
+    let (mut fake, mut session, number) = on_a_desktop_that_counts_its_keys(&safety);
+    let soon = Instant::now() + Duration::from_secs(1);
+    // Three rounds go by, of seven looks each: four for the key line (two,
+    // and one before each event) and three for the wait (two, and one
+    // after its slice). Then the person presses twice.
+    quiet(&mut fake, 3 * 7);
+    fake.press(&[soon, soon]);
+    let lines = batch(&"key esc\nwait 50\n".repeat(25));
+    let result = session.run(&mut fake, number, &lines).unwrap();
+    // Three own presses were left out, and no more than those.
+    is_stopped_at(&result, 7);
+    assert_eq!(fake.received().len(), 3 * 2);
+    assert!(session.stopped());
+}
+
+#[test]
+fn one_press_is_left_out_for_each_own_press_and_no_more() {
     let mut fake = fake();
-    let mut stop_key = stop_key(&mut fake, 3_600_000);
-    post(&mut stop_key, ESC);
-    let now = Instant::now();
-    fake.press(&[now, now]);
+    let mut stop_key = stop_key(&mut fake, 100);
+    let inside = post(&mut stop_key, ESC);
+    // The watch reports the own press and one of the person's: one counts.
+    fake.press(&[inside, inside]);
     assert!(stop_key.check(&mut fake).is_ok());
-    assert!(!stop_key.stopped());
+    // The person's second press has no own press left to hide behind.
+    fake.press(&[inside]);
+    assert!(stop_key.check(&mut fake).is_err());
+    assert!(stop_key.stopped());
+}
+
+#[test]
+fn an_own_press_the_watch_never_reported_is_no_credit_in_later_moments() {
+    let mut fake = fake();
+    let mut stop_key = stop_key(&mut fake, 1);
+    // Posted, and never reported: one press could still be left out.
+    post(&mut stop_key, ESC);
+    thread::sleep(Duration::from_millis(3));
+    // New moments, with one own press. Of three presses inside them one is
+    // left out, not two.
+    let inside = post(&mut stop_key, ESC);
+    fake.press(&[inside, inside, inside]);
+    assert!(stop_key.check(&mut fake).is_err());
+    assert!(stop_key.stopped());
 }
 
 #[test]
 fn another_key_opens_no_such_moments() {
     let mut fake = fake();
-    let mut stop_key = stop_key(&mut fake, 3_600_000);
-    post(&mut stop_key, TAB);
-    let now = Instant::now();
-    fake.press(&[now, now]);
+    let mut stop_key = stop_key(&mut fake, 100);
+    let during = post(&mut stop_key, TAB);
+    fake.press(&[during, during]);
     assert!(stop_key.check(&mut fake).is_err());
     assert!(stop_key.stopped());
 }
