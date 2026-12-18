@@ -16,7 +16,7 @@ use offhand_core::session::{BatchResult, Session};
 use offhand_core::text::printable;
 use serde_json::Value;
 
-use super::unpause;
+use super::{read_only, unpause};
 use crate::args::Pick;
 use crate::observe::{Advice, choose, print};
 use crate::window_form;
@@ -64,6 +64,8 @@ pub struct Holder {
     stopped: Option<Stopped>,
     /// Whether the reply now being written is owed a picture.
     owed: bool,
+    /// Whether the server offers only the tools that change nothing.
+    read_only: bool,
 }
 
 impl Holder {
@@ -81,7 +83,20 @@ impl Holder {
             bound: None,
             stopped: None,
             owed: false,
+            read_only: false,
         })
+    }
+
+    /// The holder of a read-only server. Its session is a dry run whatever
+    /// mode was asked for, so that it cannot act: see `read_only`.
+    #[must_use]
+    pub const fn read_only(mut self) -> Self {
+        (self.mode, self.read_only) = (Mode::DryRun, true);
+        self
+    }
+
+    pub const fn is_read_only(&self) -> bool {
+        self.read_only
     }
 
     pub const fn mode(&self) -> Mode {
@@ -337,8 +352,9 @@ impl Holder {
             }
         };
         format!(
-            "mode {}\nwindow {window}\nsnapshot {snapshot}\n{state}{unwatched}",
-            self.mode.as_str()
+            "mode {}{}\nwindow {window}\nsnapshot {snapshot}\n{state}{unwatched}",
+            self.mode.as_str(),
+            read_only::note(self.read_only)
         )
     }
 

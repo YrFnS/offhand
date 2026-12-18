@@ -140,10 +140,14 @@ Options for mcp:
   --mode <dry-run|background|drive>  How the server's one session acts, for its whole life
                                      (default: from the config, else dry-run). The first
                                      window its observe tool chooses is its window for good
+  --read-only                        Serve observe and status only, the tools that change
+                                     nothing; the session is a dry run. Refused with
+                                     --mode background and --mode drive
   --print-config                     Print the entry that starts this server, for Claude
                                      Code, Codex, Cursor and OpenCode, ready to paste into
                                      the harness's config file, and start no server. A
-                                     --mode or --config given with it goes into the entry
+                                     --mode, --config or --read-only given with it goes
+                                     into the entry
 
 apps prints one line for each running app that has a window: its name in quotes, which
 is the name --app takes; `pid`, the id of its process; and `windows`, how many windows it

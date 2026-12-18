@@ -44,6 +44,8 @@ pub struct McpArgs {
     pub config: Option<PathBuf>,
     /// Print the entry each harness needs to start this server, and stop.
     pub print_config: bool,
+    /// Serve only the tools that change nothing.
+    pub read_only: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -171,8 +173,20 @@ fn mcp(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
             "--mode" => parsed.mode = Some(value(&mut args, "--mode")?.parse()?),
             "--config" => parsed.config = Some(PathBuf::from(value(&mut args, "--config")?)),
             "--print-config" => parsed.print_config = true,
+            "--read-only" => parsed.read_only = true,
             other => return Err(unexpected(other)),
         }
+    }
+    let acts = match parsed.mode {
+        Some(mode @ (Mode::Background | Mode::Drive)) => Some(mode),
+        Some(Mode::DryRun) | None => None,
+    };
+    if let (true, Some(mode)) = (parsed.read_only, acts) {
+        return Err(invalid(format!(
+            "--read-only serves only the tools that change nothing, so it does not go with \
+             --mode {}; leave --mode out",
+            mode.as_str()
+        )));
     }
     Ok(Cli::Mcp(parsed))
 }

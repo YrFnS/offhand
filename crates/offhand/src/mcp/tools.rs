@@ -9,7 +9,7 @@ use offhand_core::text::{printable, shorten};
 use serde_json::{Map, Value, json};
 
 use super::holder::Holder;
-use super::unpause;
+use super::{read_only, unpause};
 use crate::act::screen_line;
 use crate::args::{Pick, role};
 
@@ -92,8 +92,18 @@ pub fn list() -> Value {
     ] })
 }
 
-/// Runs the tool `name` and returns the result of the call. None when no
-/// tool has that name. `platform` is the screen, or why this machine has
+/// The answer to `tools/list` of this server: every tool, or the ones a
+/// read-only server offers.
+pub fn offered(holder: &Holder) -> Value {
+    if holder.is_read_only() {
+        read_only::only(list())
+    } else {
+        list()
+    }
+}
+
+/// Runs the tool `name` and returns the result of the call. None when this
+/// server offers no tool of that name: a read-only server runs only its own. `platform` is the screen, or why this machine has
 /// none to offer.
 pub fn call(
     name: &str,
@@ -101,6 +111,9 @@ pub fn call(
     holder: &mut Holder,
     platform: Result<&mut dyn Platform, &Error>,
 ) -> Option<Value> {
+    if !read_only::offers(holder.is_read_only(), name) {
+        return None;
+    }
     let args = Args(arguments);
     let outcome = match name {
         "observe" => observe(args, holder, platform),

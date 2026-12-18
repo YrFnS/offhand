@@ -34,6 +34,7 @@ fn json_line(heading: &str, entry: &str) -> Value {
 fn the_output_is_frozen() {
     let shown = render(
         r"C:\Program Files\offhand\offhand.exe",
+        false,
         Some(Mode::Background),
         Some(r"C:\Users\me\offhand.toml"),
     );
@@ -41,8 +42,32 @@ fn the_output_is_frozen() {
 }
 
 #[test]
+fn the_output_of_a_read_only_server_is_frozen() {
+    let shown = render(
+        r"C:\Program Files\offhand\offhand.exe",
+        true,
+        None,
+        Some(r"C:\Users\me\offhand.toml"),
+    );
+    assert_eq!(shown, golden("mcp_print_config_read_only.txt"));
+}
+
+#[test]
+fn every_entry_carries_read_only_right_after_the_command() {
+    let shown = render("offhand", true, Some(Mode::DryRun), None);
+    let expected = json!(["offhand", "mcp", "--read-only", "--mode", "dry-run"]);
+    for (heading, entry) in parts(&shown) {
+        if heading.starts_with("Codex") {
+            assert!(entry.ends_with("args = [\"mcp\", \"--read-only\", \"--mode\", \"dry-run\"]"));
+        } else {
+            assert_eq!(json_line(heading, entry), expected, "{heading}");
+        }
+    }
+}
+
+#[test]
 fn each_harness_is_named_once_in_a_fixed_order() {
-    let shown = render("offhand", None, None);
+    let shown = render("offhand", false, None, None);
     let names: Vec<&str> = parts(&shown)
         .iter()
         .map(|(heading, _)| heading.split(':').next().unwrap())
@@ -65,20 +90,20 @@ fn the_entry_carries_the_mode_and_config_only_when_given() {
             json!(["offhand", "mcp", "--config", "/etc/o.toml"]),
         ),
     ] {
-        let shown = render("offhand", mode, config);
+        let shown = render("offhand", false, mode, config);
         for (heading, entry) in parts(&shown) {
             if !heading.starts_with("Codex") {
                 assert_eq!(json_line(heading, entry), expected, "{heading}");
             }
         }
     }
-    let shown = render("offhand", None, None);
+    let shown = render("offhand", false, None, None);
     assert!(shown.contains("\ncommand = \"offhand\"\nargs = [\"mcp\"]\n"));
 }
 
 #[test]
 fn a_path_with_a_backslash_a_space_and_a_quote_stays_valid_json() {
-    let shown = render(EXE, Some(Mode::Drive), Some(CONFIG));
+    let shown = render(EXE, false, Some(Mode::Drive), Some(CONFIG));
     let expected = json!([EXE, "mcp", "--mode", "drive", "--config", CONFIG]);
     let mut checked = 0;
     for (heading, entry) in parts(&shown) {
@@ -97,7 +122,7 @@ fn a_path_with_a_backslash_a_space_and_a_quote_stays_valid_json() {
 /// it can only do once the whole text has parsed as TOML.
 #[test]
 fn the_codex_entry_parses_as_toml() {
-    let shown = render(EXE, Some(Mode::Drive), Some(CONFIG));
+    let shown = render(EXE, false, Some(Mode::Drive), Some(CONFIG));
     let (_, entry) = parts(&shown)[1];
     assert!(entry.starts_with("[mcp_servers.offhand]\n"));
     let error = Config::from_toml(entry).unwrap_err();

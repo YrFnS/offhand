@@ -1,12 +1,14 @@
 //! `offhand mcp`: the tools `observe`, `act`, `status`, `stop`, `resume` and
 //! `unpause`, served to an agent's harness over standard input and output. One
-//! process holds one session: one window, one mode.
+//! process holds one session: one window, one mode. With `--read-only` it
+//! serves `observe` and `status` alone.
 
 mod holder;
 mod modern;
 mod picture;
 mod print_config;
 mod protocol;
+mod read_only;
 mod tools;
 mod unpause;
 
@@ -24,6 +26,8 @@ mod point_tests;
 mod print_config_tests;
 #[cfg(test)]
 mod protocol_tests;
+#[cfg(test)]
+mod read_only_tests;
 #[cfg(test)]
 mod test_client;
 #[cfg(test)]
@@ -49,6 +53,9 @@ pub fn run(args: &McpArgs) -> Result<(), Error> {
     let config = config_file::load(args.config.as_deref())?;
     let mode = args.mode.unwrap_or(config.default_mode);
     let mut holder = holder::Holder::new(mode, &config)?;
+    if args.read_only {
+        holder = holder.read_only();
+    }
     // With no platform the server still answers the protocol, and the
     // tools that need the screen say why they cannot have it.
     let mut platform = this_os::platform(&config);
