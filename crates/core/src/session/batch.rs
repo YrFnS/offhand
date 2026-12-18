@@ -274,6 +274,12 @@ impl Session {
         self.person.paused()
     }
 
+    /// Whether the session has taken up every line `limits.session_lines`
+    /// allows: from then on each line is `refused`, and it still observes.
+    pub const fn used_up(&self) -> bool {
+        self.lines >= self.limits.session_lines
+    }
+
     /// Lifts a pause, and nothing else: `refused` when the session is not
     /// paused, when the person has stopped it, which nothing lifts, and
     /// when they used their mouse or keyboard while this listened, for
@@ -298,7 +304,7 @@ impl Session {
     /// The one path from a command to the platform: the limits, the
     /// checks, then the mode.
     fn line(&mut self, platform: &mut dyn Platform, command: &Command) -> Result<(), Error> {
-        if self.lines >= self.limits.session_lines {
+        if self.used_up() {
             return Err(Error::new(
                 ErrorCode::Refused,
                 format!(

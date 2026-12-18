@@ -161,6 +161,7 @@ fn a_session_runs_as_many_lines_as_its_limit_and_no_more() {
 
         let result = session.run(&mut fake, 0, &batch("wait 1")).unwrap();
         assert_eq!((result.done, result.stopped), (1, None), "{mode:?}");
+        assert!(!session.used_up(), "{mode:?}");
 
         // The first line here is the last the session may take: the next
         // is refused and the one after it dropped.
@@ -176,6 +177,7 @@ fn a_session_runs_as_many_lines_as_its_limit_and_no_more() {
         );
 
         // It stays spent.
+        assert!(session.used_up(), "{mode:?}");
         let result = session.run(&mut fake, 0, &batch("wait 1")).unwrap();
         assert_eq!(stop_code(&result), Some(ErrorCode::Refused), "{mode:?}");
         assert_eq!(result.done, 0, "{mode:?}");

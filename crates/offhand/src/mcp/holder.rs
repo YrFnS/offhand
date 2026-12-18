@@ -254,6 +254,12 @@ impl Holder {
         (self.bound.as_ref()).is_some_and(|bound| bound.session.paused())
     }
 
+    /// Whether the session has taken up every line `limits.session_lines`
+    /// allows, so that every `act` is refused. Nothing lifts that.
+    fn used_up(&self) -> bool {
+        (self.bound.as_ref()).is_some_and(|bound| bound.session.used_up())
+    }
+
     /// Lifts that pause, and nothing else: `refused` while the session is
     /// stopped, when it is not paused, and when the person is still at the
     /// mouse or the keyboard.
@@ -306,6 +312,10 @@ impl Holder {
             },
         );
         let state = match self.stopped {
+            None if self.used_up() => {
+                "used up: the session has taken up every line limits.session_lines allows, so act \
+                 is refused until the server restarts"
+            }
             None if self.paused() => {
                 "paused by the person's own mouse or keyboard, or by input another program \
                  posted; unpause lifts it when the person says so"
