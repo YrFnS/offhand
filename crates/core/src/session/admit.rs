@@ -3,10 +3,12 @@
 use std::time::Duration;
 
 use super::ask::{self, Asking};
+use super::background;
 use super::fresh::{self, Spot};
 use super::point::{Frame, Place, Points};
 use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target};
 use crate::error::{Error, ErrorCode};
+use crate::modes::Mode;
 use crate::perception::{Bounds, Capabilities, Element, Role, Snapshot};
 use crate::platform::{ElementAction, ElementHandle, OpenTarget, Platform};
 use crate::safety::{self, Decision, RiskRules};
@@ -131,7 +133,8 @@ fn see(
     command: &Command,
 ) -> Result<Seen, Error> {
     let focused = match command {
-        Command::Type { .. } | Command::Key { .. } => Some(fresh::focused(platform, frame.window)?),
+        Command::Type { .. } => Some(focused(platform, frame, "`type`")?),
+        Command::Key { .. } => Some(focused(platform, frame, "`key`")?),
         Command::Click { .. }
         | Command::Move { .. }
         | Command::Drag { .. }
@@ -151,6 +154,22 @@ fn see(
         focused,
         named,
         points,
+    })
+}
+
+/// The element that holds keyboard focus, which the `verb` line acts on.
+/// Focus outside the session's window stops the line before the gate, a
+/// risk shortcut too, and asks nobody: drive mode would send the keys to
+/// another window, so it refuses the line, and so does a dry run. Background
+/// mode posts no keys, so there the answer is the one it gives with focus
+/// inside.
+fn focused(platform: &mut dyn Platform, frame: Frame, verb: &str) -> Result<Element, Error> {
+    fresh::focused(platform, frame.window)?.ok_or_else(|| match frame.mode {
+        Mode::Background => background::keyboard(verb),
+        Mode::DryRun | Mode::Drive => Error::new(
+            ErrorCode::Refused,
+            "keyboard focus is outside the session's window, so the keys would go to another one",
+        ),
     })
 }
 

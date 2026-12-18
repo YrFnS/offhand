@@ -64,9 +64,15 @@ pub(super) fn perform(
         )),
         Step::Move { .. } => Err(needs_drive("`move` moves the pointer")),
         Step::Drag { .. } => Err(needs_drive("`drag` moves the pointer")),
-        Step::Type { .. } => Err(needs_drive("`type` uses the keyboard")),
-        Step::Key { .. } => Err(needs_drive("`key` uses the keyboard")),
+        Step::Type { .. } => Err(keyboard("`type`")),
+        Step::Key { .. } => Err(keyboard("`key`")),
     }
+}
+
+/// What background mode answers a `type` or `key` line, wherever keyboard
+/// focus is: it posts no keys.
+pub(super) fn keyboard(verb: &str) -> Error {
+    needs_drive(&format!("{verb} uses the keyboard"))
 }
 
 fn needs_drive(why: &str) -> Error {

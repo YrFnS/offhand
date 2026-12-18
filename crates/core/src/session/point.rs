@@ -21,15 +21,18 @@ use super::Session;
 use super::fresh::{self, Spot};
 use crate::actions::{Command, Target};
 use crate::error::{Error, ErrorCode};
+use crate::modes::Mode;
 use crate::perception::{Bounds, Element, Shown};
 use crate::platform::{Platform, WindowHandle};
 
-/// The session's window and what the picture it last sent of it showed.
+/// The session's window, what the picture it last sent of it showed, and
+/// the mode the session acts on it in.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Frame {
     pub window: WindowHandle,
     /// None when the current snapshot came with no picture.
     pub picture: Option<Shown>,
+    pub mode: Mode,
 }
 
 /// Where a line acts: an element as it was read just now, or a point.

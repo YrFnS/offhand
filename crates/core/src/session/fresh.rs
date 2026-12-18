@@ -48,15 +48,13 @@ pub(super) fn named(
 }
 
 /// The element that holds keyboard focus right now, which `type` and `key`
-/// act on. It need not be in any snapshot, so it carries no id.
-pub(super) fn focused(platform: &mut dyn Platform, window: WindowHandle) -> Result<Element, Error> {
-    let now = platform.focused(window)?.ok_or_else(|| {
-        Error::new(
-            ErrorCode::Refused,
-            "keyboard focus is outside the session's window, so the keys would go to another one",
-        )
-    })?;
-    Ok(element(0, 0, now))
+/// act on; None when focus is outside `window`. It need not be in any
+/// snapshot, so it carries no id.
+pub(super) fn focused(
+    platform: &mut dyn Platform,
+    window: WindowHandle,
+) -> Result<Option<Element>, Error> {
+    Ok(platform.focused(window)?.map(|now| element(0, 0, now)))
 }
 
 /// `now` as a snapshot lists an element, under `id` at `depth`.
