@@ -39,7 +39,8 @@ pub(super) fn paint(window: HWND) {
         let dc = BeginPaint(window, &raw mut paint);
         _ = GetClientRect(window, &raw mut all);
         FillRect(dc, &raw const all, HBRUSH(GetStockObject(BLACK_BRUSH).0));
-        let height = -(caption as i32 * 3 / 5);
+        // The size Windows writes its own windows' text in: 9 points.
+        let height = -(caption as i32 * 11 / 20);
         let font = CreateFontW(
             height,
             0,
