@@ -20,6 +20,12 @@ impl<'a> Held<'a> {
         }
     }
 
+    /// The platform, for a look between two events. What is down stays
+    /// owed meanwhile.
+    pub fn platform(&mut self) -> &mut dyn Platform {
+        self.platform
+    }
+
     pub fn post(&mut self, event: &InputEvent) -> Result<(), Error> {
         // Owed before the press is posted: a press that fails or panics
         // half-made is released too. A spare release is harmless, a stuck

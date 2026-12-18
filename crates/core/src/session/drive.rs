@@ -7,6 +7,7 @@ use super::admit::Step;
 use super::fresh::Spot;
 use super::front::{self, Aim};
 use super::held::Held;
+use super::stop_key::StopKey;
 use crate::actions::{Button, Modifiers};
 use crate::error::{Error, ErrorCode};
 use crate::platform::{InputEvent, InputKey, Modifier, Platform, WindowHandle};
@@ -15,7 +16,8 @@ pub(super) fn perform(
     platform: &mut dyn Platform,
     window: WindowHandle,
     step: &Step<'_>,
-    pause: &mut dyn FnMut(&mut dyn Platform, Duration) -> Result<(), Error>,
+    stop_key: &mut StopKey,
+    sleep: &mut dyn FnMut(Duration),
 ) -> Result<(), Error> {
     // The whole line is laid out before its first event is posted, so an
     // element with no place on screen stops the line with nothing done.
@@ -27,7 +29,7 @@ pub(super) fn perform(
     };
     let events = match step {
         Step::Act { handle, action } => return platform.act(*handle, action),
-        Step::Wait(time) => return pause(platform, *time),
+        Step::Wait(time) => return stop_key.wait(platform, *time, sleep),
         Step::Approved => return Ok(()),
         Step::Click {
             on,
@@ -70,7 +72,11 @@ pub(super) fn perform(
                 amount: *amount,
             },
         ],
-        Step::Type { text } => vec![InputEvent::Text((*text).to_owned())],
+        // One event for each character, so a stop is seen between two.
+        Step::Type { text } => text
+            .chars()
+            .map(|typed| InputEvent::Text(typed.to_string()))
+            .collect(),
         Step::Key { presses } => presses
             .iter()
             .flat_map(|press| {
@@ -83,9 +89,15 @@ pub(super) fn perform(
     // The window is read last of all, so what it says is as fresh as it
     // can be when the first event goes out.
     front::check(platform, window, &aims)?;
-    // Every event goes through the guard, so nothing stays held down.
+    // Every event goes through the guard, so nothing stays held down. The
+    // stop key is looked at before each one: the person's stop ends the
+    // line there, with the rest of it unposted, and the guard lets go of
+    // what is down.
     let mut held = Held::new(platform);
-    events.iter().try_for_each(|event| held.post(event))
+    events.iter().try_for_each(|event| {
+        stop_key.check(held.platform())?;
+        held.post(event)
+    })
 }
 
 /// A press and its release, `times` over, with the modifiers pressed before

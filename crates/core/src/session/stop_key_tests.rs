@@ -19,12 +19,12 @@ const STOPPED: &str = "the person at the machine stopped the session with the st
                        it runs nothing more";
 
 /// Moments `millis` after one start, oldest first.
-fn moments<const N: usize>(millis: [u64; N]) -> [Instant; N] {
+pub(super) fn moments<const N: usize>(millis: [u64; N]) -> [Instant; N] {
     let start = Instant::now();
     millis.map(|millis| start + Duration::from_millis(millis))
 }
 
-fn is_stopped_at(result: &BatchResult, line: usize) {
+pub(super) fn is_stopped_at(result: &BatchResult, line: usize) {
     let stop = result.stopped.as_ref().expect("the batch stopped");
     assert_eq!((stop.line, stop.error.code), (line, ErrorCode::Refused));
     assert_eq!(stop.error.message, STOPPED);
@@ -32,8 +32,8 @@ fn is_stopped_at(result: &BatchResult, line: usize) {
 
 /// Scripts `looks` looks at the stop key that see no press. A line that
 /// gets as far as acting takes two: one before it, one when it has passed
-/// its checks.
-fn quiet(fake: &mut FakePlatform, looks: usize) {
+/// its checks. A drive line takes one more before each event it posts.
+pub(super) fn quiet(fake: &mut FakePlatform, looks: usize) {
     for _ in 0..looks {
         fake.press(&[]);
     }
@@ -41,7 +41,7 @@ fn quiet(fake: &mut FakePlatform, looks: usize) {
 
 /// A session that has observed, so its watch on the stop key has started
 /// and the next look reports what a test scripts.
-fn watching(mode: Mode, fake: &mut FakePlatform) -> (Session, u64) {
+pub(super) fn watching(mode: Mode, fake: &mut FakePlatform) -> (Session, u64) {
     let mut session = session(mode);
     let number = session.observe(fake).unwrap().0;
     (session, number)
@@ -151,7 +151,9 @@ fn a_stop_while_the_question_is_open_outranks_the_yes() {
 fn a_stop_in_drive_mode_leaves_nothing_held_down() {
     let mut fake = fake();
     let (mut session, number) = watching(Mode::Drive, &mut fake);
-    quiet(&mut fake, 2);
+    // The first line: its two looks, and one before each of its five
+    // events.
+    quiet(&mut fake, 2 + 5);
     fake.press(&moments([0, 1]));
     let lines = batch("click #2 ctrl\nclick #2 ctrl");
     let result = session.run(&mut fake, number, &lines).unwrap();

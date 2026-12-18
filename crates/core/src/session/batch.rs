@@ -46,8 +46,10 @@ pub struct Stop {
 /// pressing the stop key as `[safety]` says. The key is watched from the
 /// first `observe` or `run`, and looked at before every line, again when
 /// the line has passed its checks and is about to act, and through every
-/// `wait`. A session whose stop key cannot be watched runs no line.
-/// A dry run posts nothing and watches nothing.
+/// `wait`. In drive mode it is also looked at before each event a line
+/// posts, so a stop cuts a line short: what the line holds down is let go,
+/// and what it has posted stays posted. A session whose stop key cannot be
+/// watched runs no line. A dry run posts nothing and watches nothing.
 pub struct Session {
     window: WindowHandle,
     mode: Mode,
@@ -133,7 +135,8 @@ impl Session {
     /// Runs `batch` in order against snapshot number `snapshot`; pass 0
     /// before the first `observe`. The first line that fails or is refused
     /// stops the batch and drops the rest. So does the person at the
-    /// machine, with the stop key: the line about to run is `refused`.
+    /// machine, with the stop key: the line about to run is `refused`, and
+    /// so is a drive line it cuts short, which does not count as done.
     ///
     /// Fails as a whole with `stale_ref`, before any line runs, when
     /// `snapshot` is not the current number, or when a line names an
@@ -241,11 +244,11 @@ impl Session {
         // stopped the session meanwhile, whatever the question was told.
         self.stop_key.check(platform)?;
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
-        let mut pause =
-            |platform: &mut dyn Platform, time| stop_key.wait(platform, time, &mut *sleep);
         if drives {
-            drive::perform(platform, self.window, &step, &mut pause)
+            drive::perform(platform, self.window, &step, stop_key, sleep)
         } else {
+            let mut pause =
+                |platform: &mut dyn Platform, time| stop_key.wait(platform, time, &mut *sleep);
             background::perform(platform, &step, &mut pause)
         }
     }

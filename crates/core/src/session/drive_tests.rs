@@ -122,10 +122,11 @@ fn a_scroll_that_names_no_place_is_refused_before_any_input() {
 }
 
 #[test]
-fn type_sends_the_text_as_one_event() {
+fn type_sends_each_character_as_its_own_event() {
+    let typed = |text: &str| InputEvent::Text(text.to_owned());
     assert_eq!(
-        events(r#"type "héllo\n""#),
-        [InputEvent::Text("héllo\n".to_owned())]
+        events(r#"type "hé\n""#),
+        [typed("h"), typed("é"), typed("\n")]
     );
 }
 

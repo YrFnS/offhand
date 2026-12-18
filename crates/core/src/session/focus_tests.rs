@@ -124,7 +124,7 @@ fn before_any_snapshot_the_platform_still_says_what_has_focus() {
         .run(&mut fake, 0, &batch(lines))
         .unwrap();
     assert_eq!((result.done, result.stopped), (2, None));
-    assert_eq!(fake.received().first(), Some(&text("hi")));
+    assert_eq!(fake.received().first(), Some(&text("h")));
 
     for mode in MODES {
         for (focus, line) in [("Password", r#"type "hunter2""#), ("Send", "key enter")] {
@@ -266,7 +266,7 @@ fn the_gate_judges_a_focused_element_the_snapshot_never_listed() {
     let notes = tree_with_a_new_focused(Role::TextField, "Notes", false);
     let (result, fake) = run_after_change(Mode::Drive, notes, r#"type "1234""#);
     assert_eq!(result.stopped, None);
-    assert_eq!(fake.received(), [text("1234")]);
+    assert_eq!(fake.received(), ["1", "2", "3", "4"].map(text));
 }
 
 #[test]
