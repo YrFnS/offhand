@@ -61,9 +61,28 @@ fn the_one_frame_with_the_windows_title_is_the_window() {
         frame("Entry Buffer", None),
     ];
     assert_eq!(pick(&second, &placeless), Ok(1));
-    // To the letter.
-    let other = shown("entry buffer", INNER, OUTER);
-    assert_eq!(pick(&other, &placeless), Err(Unmatched::NoneNamed(2)));
+    // To the letter, and the whole of it: a name that starts with the
+    // title is another name.
+    for other in ["entry buffer", "Entry", "Entry Buffer "] {
+        let other = shown(other, INNER, OUTER);
+        assert_eq!(pick(&other, &placeless), Err(Unmatched::NoneNamed(2)));
+    }
+}
+
+#[test]
+fn a_frame_with_the_title_at_another_place_is_not_the_window() {
+    // A window at the corner of the screen that was given the title of
+    // the demo's main window: the frame of that title is where the main
+    // window is, and is not read for this one.
+    let corner = at(0, 0, 810, 656);
+    let renamed = shown("Application Class", corner, corner);
+    assert_eq!(pick(&renamed, &demo()), Err(Unmatched::Elsewhere));
+    // Neither what the app draws in nor that with the frame around it.
+    let shifted = shown("Entry Buffer", at(441, 49, 400, 105), at(440, 29, 402, 126));
+    assert_eq!(pick(&shifted, &demo()), Err(Unmatched::Elsewhere));
+    // The place of another frame of the app does not make it that frame.
+    let swapped = shown("Entry Buffer", MAIN, MAIN);
+    assert_eq!(pick(&swapped, &demo()), Err(Unmatched::Elsewhere));
 }
 
 #[test]
@@ -130,6 +149,13 @@ fn the_frame_is_looked_for_among_the_apps_of_the_windows_process() {
     let second = shown("Entry Buffer", INNER, OUTER);
     let found = find(&mut bus, PROCESS, &second).expect("the frame is found");
     assert_eq!((found.app.as_str(), found.path.as_str()), (APP, "/second"));
+
+    let corner = at(0, 0, 400, 105);
+    let renamed = shown("Entry Buffer", corner, corner);
+    let refused = find(&mut bus, PROCESS, &renamed).expect_err("a frame somewhere else");
+    assert_eq!(refused.code, ErrorCode::Unsupported);
+    let said = &refused.message;
+    assert!(said.contains("is at another place on the screen"), "{said}");
 }
 
 #[test]
