@@ -64,7 +64,7 @@ its top left. A session that sent no such picture refuses a point.
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | Snapshot of one app or window as a numbered element list: role, name, value, state, bounds, available actions. Windows: `offhand observe` prints it. Linux X11: the elements come from AT-SPI over D-Bus. The accessible frame of a window is looked for among the apps of the process behind the window, by the window's title, then by its place; where that leaves several frames or none, the window is refused with `unsupported` and nothing of it is read. The whole tree is read, level by level, in two or three round trips a level. Ran in WSL Ubuntu 26.04 under Xvfb with openbox, GTK 3.24.52 and at-spi2-core 2.60.4: `offhand observe` printed the main window of `gtk3-demo` (188 elements) and the window of `gtk3-widget-factory` (260 elements), by `--window` and by `--app`, in text and `--json`. In the widget factory a button, toggle buttons, check boxes and radio buttons (checked, not checked, mixed, each also greyed), fields with their text, a slider with its value and a combo box were read with role, name and state, and in the `gtk3-demo` list box a list of 388 rows; the bounds of both frames were the ones `xwininfo` gave. One run of the command, release build, median: 36 ms for 188 elements, 43 ms for 260 and 1.24 s for the list box window's 12,036. An app halted with `SIGSTOP` ended the read of its window with `io` after `limits.request_millis` (1500 ms in that run), and the window of another app was read in 6 ms meanwhile. The tests that read these windows run in the display step of the Linux CI job, which has not run them yet. Not run: GTK 4, Qt, Chromium, Electron, LibreOffice, a real desktop (see open questions) | A G F | works | works | none |
+| [ ] | Snapshot of one app or window as a numbered element list: role, name, value, state, bounds, available actions. Windows: `offhand observe` prints it. Linux X11: the elements come from AT-SPI over D-Bus. The accessible frame of a window is looked for among the apps of the process behind the window, by the window's title and its place: a frame with the title is the window only where its place is the window's too, or where the app gives no place; where that leaves several frames or none, the window is refused with `unsupported` and nothing of it is read. The whole tree is read, level by level, in two or three round trips a level. Ran in WSL Ubuntu 26.04 under Xvfb with openbox, GTK 3.24.52 and at-spi2-core 2.60.4: `offhand observe` printed the main window of `gtk3-demo` (188 elements) and the window of `gtk3-widget-factory` (260 elements), by `--window` and by `--app`, in text and `--json`. In the widget factory a button, toggle buttons, check boxes and radio buttons (checked, not checked, mixed, each also greyed), fields with their text, a slider with its value and a combo box were read with role, name and state, and in the `gtk3-demo` list box a list of 388 rows; the bounds of both frames were the ones `xwininfo` gave. One run of the command, release build, the fastest of 15 (of 5 for the list box): 35 ms for 188 elements, 44 ms for 260 and 1.36 s for the list box window's 12,036; the middle run took up to three times that, on a computer that was in use. An app halted with `SIGSTOP` ended the read of its window with `io` after `limits.request_millis` (1500 ms in that run), and the window of another app was read in 6 ms meanwhile. The list box demo, killed 0.3, 0.6 and 0.9 s into `offhand observe --json` of its window, ended the command with `io` and exit 1 each time, with the words that the app went away, and no part of the window printed. The tests that read these windows run in the display step of the Linux CI job, which has not run them yet. Not run: GTK 4, Qt, Chromium, Electron, LibreOffice, a real desktop (see open questions) | A G F | works | works | none |
 | [ ] | Snapshot-scoped refs: a ref from an older snapshot is refused with `stale_ref`. `offhand mcp` refuses them. Two runs of `offhand act` share no memory, so `offhand observe` prints a mark of its snapshot, a 64-bit hash over the window's handle and each element's number, role and name, and `offhand act --snapshot <mark>` runs nothing and answers `stale_ref` when the window no longer reads that way. Windows: an old mark and a wrong mark were refused, and in drive mode an old mark left the pointer where it was; through `offhand mcp`, a batch that named the snapshot before the current one was refused | A G | works | compiles | compiles |
 | [ ] | Snapshot filters: interactive elements only, subtree of one element, chosen app or window. Windows: `offhand observe` takes them. Linux X11, by hand on the `gtk3-widget-factory` window of the first row: `--interactive` printed 151 of its 260 elements, `--within` a combo box with what is under it, and `--window` and `--app` the same lines | A | works | works | compiles |
 | [ ] | Snapshot text is one short line per element; JSON only on request. Windows: `offhand observe`. Linux X11: the same command, on the windows of the first row | – | works | works | compiles |
@@ -899,30 +899,51 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   - A window's accessible frame is found without a window id. The apps
     asked are the ones whose bus connection belongs to the process the
     window names in `_NET_WM_PID`, which the bus itself says. Of their
-    frames, the one whose name is the window's title is taken; where
-    several have it or none has, the one at the window's place is, the
-    place being what the app draws in or that with the window manager's
-    frame around it (`_NET_FRAME_EXTENTS`), since GTK 3 gives the second.
-    Anything else is refused with `unsupported` and nothing is read: one
-    window and one frame alone are not taken for the same thing. Two
-    windows of one process with the same title at the same place cannot
-    be told apart and are refused.
-  - The read is bounded. Every wait for a bus or an app ends after
-    `limits.request_millis` with `io`, an app that hangs ends the read of
-    its own windows only, and a tree is read to 50,000 elements at most.
-    One connection is opened for each snapshot.
+    frames, the one whose name is the whole of the window's title is
+    taken where its place is the window's too, the place being what the
+    app draws in or that with the window manager's frame around it
+    (`_NET_FRAME_EXTENTS`), since GTK 3 gives the second. The title alone
+    is enough only where the app gives the frame no place. Where several
+    frames have the title or none has, the one at the window's place is
+    taken. Anything else is refused with `unsupported` and nothing is
+    read: a frame with the title at another place, and one window and one
+    frame alone, are not taken for the same thing. Two windows of one
+    process with the same title at the same place cannot be told apart
+    and are refused.
+  - The read is bounded. The answer to each request, or to each hundred
+    sent together, arrives within `limits.request_millis` of the send in
+    all, whatever else arrives meanwhile, or the read ends with `io`; so
+    does a line of the handshake. One message is 16 MiB at most, where
+    D-Bus allows 128: a level of 12,036 children is 0.7 MiB, and the most
+    elements offhand reads, 50,000, would be 3. An app that hangs ends
+    the read of its own windows only, and one connection is opened for
+    each snapshot.
+  - An answer is what the connection that was called says to that call,
+    by the number of the call it answers and the sender the bus stamps on
+    it; a refusal may come from the bus itself. Anything else that
+    arrives is dropped. A call to a name goes to the connection that
+    holds the name, which the bus is asked for first.
+  - A part of a window is not printed as the window. An element that
+    went away while its app lives is left out; when the bus says that the
+    app itself is gone (`ServiceUnknown`, `NameHasNoOwner` or `NoReply`),
+    the read ends with `io`.
+  - A bus address is taken when it names a Unix socket by its file
+    (`unix:path=`), by its abstract name (`unix:abstract=`) or as the
+    socket `bus` of the folder `XDG_RUNTIME_DIR` names
+    (`unix:runtime=yes`), and refused with `unsupported` otherwise.
   - GTK 3 does not answer AT-SPI's cache interface with at-spi2-core
     2.60 (`GetItems` is an unknown method), so the tree is read by asking
     each level's elements together, in two or three round trips a level:
-    36 ms for 188 elements, 1.24 s for 12,036.
+    35 ms for 188 elements, 1.36 s for 12,036, at best.
   Open from the reading:
   - Toolkits not tried: GTK 4, Qt, Chromium and Electron, LibreOffice,
     Java. Each may name roles, states and frames its own way; the role
     table was written from libatspi's list and checked against GTK 3
     only.
   - GTK 4 gives no screen position. By the rule above its window is
-    matched by title alone, so two windows of one app with one title, or
-    a window whose frame has another name than its title, are refused;
+    matched by title alone, which any app can set, so two windows of one
+    app with one title, or a window whose frame has another name than
+    its title, are refused;
     and its elements would have no bounds. Not run: `gtk-4-examples` was
     not installed.
   - Wayland: offhand needs an X11 display, and an app under XWayland was
@@ -939,10 +960,41 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     text of a document are not read, and nothing is done to an element:
     `focused`, a single element and every action answer `unsupported`,
     so `offhand bench` and a real mode of `offhand act` do not run.
-  - As with the X server, the limit ends each single wait. A bus or an
-    app that keeps sending, a byte at a time or messages nobody asked
-    for, is waited for with no end, and one message may be as long as
-    D-Bus allows, 128 MiB.
+  - Any X client can make offhand print a tree that is not the window's.
+    It can set the root window's property `AT_SPI_BUS` to a socket of its
+    own that plays the bus, the registry and the app: a fake of 2
+    elements was printed for a real window of 260, with exit 0, and
+    `offhand doctor` said that the bus answers. Or it can write its own
+    process id into a window's `_NET_WM_PID` and put a frame with that
+    window's title on the real bus: done before the frame's place was
+    held to the window's, and a client can give its frame that place
+    too, which was not tried. X11 gives
+    the clients of one display no protection from each other, and the
+    bus says who a connection is, not what its windows are. Reading is
+    all offhand does on Linux today, so what is at stake is what a
+    person or an agent is shown. It must be settled before anything acts
+    on a window on Linux: an agent could be shown a harmless button
+    where the real window has another.
+  - `offhand doctor` changes what it measures. Its question to
+    `org.a11y.Bus` makes the session bus start the accessibility bus and
+    the registry where they are not running (D-Bus activation), and so
+    does a read of a window that has to ask the session bus where the
+    accessibility bus is. offhand asks for that start in so many words
+    (`StartServiceByName`) when nothing holds the name.
+  - What the limit does not bound, after the above: the connecting to a
+    bus's socket itself, since std has no limit for a Unix socket; a
+    write to a bus that reads a byte at a time, where each write that
+    moves anything starts a new wait; and a whole read, which is as many
+    waits as the window has levels and chunks of a hundred, each bounded
+    alone. The X server's side is as it was (see the listing below).
+  - The tests on a display read the widgets of GTK's own demos by role,
+    name and state, and have run with the GTK 3 of Ubuntu 26.04 only.
+    They were loosened to hold no exact number of widgets, but the
+    GitHub runner's GTK may still show the demos another way.
+  - The place check is new and was tried with openbox only, where GTK 3
+    gives the place of the window manager's frame. A desktop where a
+    window draws its own shadow, or a toolkit that gives another place,
+    may have every window refused. Not tried.
   - A real desktop was never used: every run was under Xvfb with
     openbox, in WSL, as root.
 
