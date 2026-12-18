@@ -18,16 +18,16 @@ work on the tier starts.
 
 | Topic | Choice |
 | --- | --- |
-| Language | Rust, one self-contained binary per OS |
+| Language | Rust. The CLI and MCP server are one self-contained binary per OS; the v2 app window is a second program (see App window) |
 | License | Apache-2.0 |
-| Layout | Cargo workspace: `core`, one platform crate per OS, and the `offhand` binary |
+| Layout | Cargo workspace: `core`, one platform crate per OS, and the `offhand` binary; in v2, one more crate for the app window |
 | Brain | None shipped. v1: the user's harness drives offhand over MCP. v2: the user's own key, or their CLI harness. No hosted model service is a default: the person names the service before any screen content is sent to it |
 | Perception | Accessibility tree first (UI Automation, AT-SPI, AX), screenshot as fallback |
 | Action format | One command per line, run in order |
 | Modes | dry-run (default), background, drive; guide in v2 |
 | The agent's own desktop | The owner's decision of 2026-12-18: the agent gets a place of its own to work, where it opens, uses, moves and closes its own windows while the person's pointer and keyboard focus stay where they are, and the person can watch. Built in v2, before the app window. Windows: background mode gains a second desktop object, which needs no install and no administrator step and is tied to no edition (run on Windows 11 Pro only); offhand never calls `SwitchDesktop`. A Remote Desktop child session would add real input, drag and a clipboard of its own, but needs Pro or better, an administrator step and an account password, so it is not the first route. That is what the outside projects Anode and BgDesk say of it; it was not run, and they are named for the idea only: no code of theirs is used. Linux X11: a nested or virtual X server, and not a second pointer on the real display through XInput2, whose support in the toolkits is uneven (from documentation). macOS can post events to one process and act behind other windows, but has no second pointer or focus, so it can match background mode only (also from documentation) |
 | Interface | CLI and MCP stdio server. No window in v1 |
-| App window | The toolkit is the owner's pick, and it is not made: the options are being researched. Whatever is picked must keep the one self-contained binary |
+| App window | Slint, the owner's pick of 2026-12-18, for the tray app, the settings window and first-run onboarding. They live in a crate of their own, built as a program of its own, which talks to offhand only through the TOML config file and the `offhand` CLI: the CLI and MCP binary gains no toolkit dependency, and replacing the toolkit means replacing that one crate. Slint was the only candidate that had a tray icon, full form controls, bidirectional text, screen-reader support and a near-native look with no web view. It is used under its royalty-free licence, which asks for a visible attribution; offhand's own code stays Apache-2.0. The guide-mode overlay and the small window that shows the agent's own desktop are not built with the toolkit: they are window attributes and 2D drawing in the platform crates. What would reverse the pick: if every dependency must be under a permissive open-source licence, the choice becomes egui, with Arabic text in the wrong order until egui gains bidirectional text |
 | OS order | Windows, then Linux X11, then macOS |
 | Linux stack | Raw `zbus` for AT-SPI over D-Bus; `x11rb` for X11 windows, XTEST input and capture; a poll of the keymap for the stop key |
 | HTTP client | `ureq` for the v2 model loop: a blocking client, so no async runtime is added and the ban on tokio's `net` feature stays. Its version is read from crates.io when the first code that uses it lands |
@@ -213,10 +213,10 @@ its top left. A session that sent no such picture refuses a point.
 
 | Feature | From |
 | --- | --- |
-| Tray or menu-bar app: ask field, mode switch, running task, Stop | G F P |
+| Tray or menu-bar app: ask field, mode switch, running task, Stop. The tray, the settings window and the onboarding are built with Slint in a crate of their own, a program that reaches offhand only through the TOML config file and the `offhand` CLI (see Decisions) | G F P |
 | Settings window and first-run onboarding with a no-key dry run. The window reads and writes the same TOML config file, which stays the one source of truth, so the CLI and the MCP server work with no window and a technical user can still edit the file. Every setting is reachable from the window, and the defaults work with no setting changed | G F |
 | First run finds the person's harness: offhand looks for the installed harnesses it can print an entry for (the ones `offhand mcp --print-config` covers) and offers to connect to one it found, by showing or writing its MCP entry. Nothing outside offhand's own config is written without the person's yes. With none found it says so, and how to add one | – |
-| Install and run with nothing changed: right after install, with no config file, the checks of `offhand doctor` run by themselves on first start, and the window shows their result in plain words with the fix for each problem | F D A |
+| Install and run with nothing changed: right after install, with no config file, the app runs `offhand doctor` by itself on its first start, and the window shows their result in plain words with the fix for each problem | F D A |
 
 ### Voice
 
@@ -786,7 +786,49 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   X server, and the owner allowed installing the Linux test packages in
   WSL on the build machine. The biggest risk found stays open: AT-SPI
   gives no window id, and GTK4 gives no screen position.
-- The app window's toolkit is not picked: the pick is the owner's, the
-  options are being researched, and whatever is picked must keep the one
-  self-contained binary. The click-through overlay of guide mode should
-  use the same toolkit if it can.
+- The app window: the project's owner picked Slint on 2026-12-18, and the
+  Decisions table holds the pick. Research that day built nine trial
+  windows on Windows 11, as windows-gnu builds with offhand's release
+  profile. What follows is what it found that day, measured unless marked.
+  Slint 1.19.1, published 2026-11-24: 249 crates added, an executable of
+  12.3 MB, a window 0.62 s and 0.34 s after start in two runs, 117 to
+  128 MB of memory; a tray icon built in for Windows, macOS and Linux
+  (there over D-Bus); line edit, switch, combo box, tabs, table and spin
+  box; screen-reader support through AccessKit, on by default; Fluent and
+  Cupertino styles; no breaking release series in 24 months. From its
+  source: text shaping and bidirectional text through parley, and no
+  property that mirrors a layout was found. Its licence is GPL-3.0, its
+  royalty-free licence or a paid one. egui 0.38.1: a permissive licence,
+  5.9 MB with the `glow` renderer, no bidirectional text (its source says
+  so), 8 breaking releases in 24 months. wry with tao, a web view:
+  0.76 MB, and it needs the system web view, helper processes and an HTML
+  and JS codebase, and pulls the banned `http` crate. iced has no
+  screen-reader support. A window written against each OS's own API
+  passes `deny.toml` with no new crate and means three separate windows.
+  Still open before the app crate is started:
+  - The version. It is read from crates.io on the day the crate is
+    scaffolded, as [`AGENTS.md`](AGENTS.md#self-contained) requires;
+    1.19.1 is what was tried, not a pick.
+  - `deny.toml`, the licences. Neither Slint nor egui passed the file as
+    written: its list (Apache-2.0, MIT, Unicode-3.0) rejects the Zlib,
+    ISC, BSL-1.0 and BSD crates in both trees, and Slint's own licence.
+    Decide which licences are added and how the additions are scoped to
+    the app crate, so that the CLI and MCP binary keeps the list it has.
+  - `deny.toml`, the ban on `async-io`. On Linux, screen-reader support
+    and the modern tray both go over D-Bus, and Slint's tree pulls
+    `async-io` there. The ban and the Linux tray and screen reader cannot
+    both stand as they are: decide which gives, and for which crate.
+  - Advisories: Slint's tree had ones on `chrono` and `pin-utils`, and
+    the `ignore` list of `deny.toml` is empty on purpose.
+  - The attribution Slint's royalty-free licence asks for: which form
+    offhand takes and where it is shown. From the licence text in the
+    crate, as the research read it: the `AboutSlint` widget in an About
+    screen, or a badge on a public web page.
+  - The overlay of guide mode is not built with the toolkit. The research
+    found no flag on X11 that keeps a window out of screen captures, so
+    there offhand must hide or skip its own overlay when it captures.
+  - Not checked: Arabic text was not seen on screen in any toolkit;
+    nothing was built or run on Linux or macOS; no MSVC build; no real
+    `cargo deny check`, as scripts stood in for it; display scaling of
+    150 to 200 percent; the tray, the overlay and the screen reader at
+    run time.
