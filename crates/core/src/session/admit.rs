@@ -237,6 +237,14 @@ pub(super) fn admit<'a>(
     if let (Command::State { verb, .. }, Some(element)) = (command, element) {
         state::offered(element, *verb)?;
     }
+    // Text `open` cannot take is refused here too, with its own code: a yes
+    // would open none of it. The gate below and the step at the end read
+    // the text with this same function. It comes before what the desktop
+    // refuses: the caller mends the text on any desktop, and is then told
+    // what this one does not open.
+    if let Command::Open { what } = command {
+        OpenTarget::of(what)?;
+    }
     super::own_desktop::opens(frame.desktop, command)?;
 
     // 3. The safety gate, then the person at the machine when it asks for
