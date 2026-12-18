@@ -2,6 +2,7 @@
 
 mod element;
 mod json_form;
+mod mark;
 mod role;
 mod screenshot;
 mod snapshot;
