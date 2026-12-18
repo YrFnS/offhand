@@ -6,10 +6,11 @@ use std::time::Duration;
 use super::admit::{admit, named_elements};
 use super::ask::Asking;
 use super::change::{self, Screen};
+use super::pause::Pause;
 use super::stop_key::StopKey;
 use super::{background, drive, limits};
 use crate::actions::Command;
-use crate::config::{Actions, Limits, Safety};
+use crate::config::{Actions, Drive, Limits, Safety};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::Snapshot;
@@ -58,6 +59,11 @@ pub struct Stop {
 /// nothing, and each event of that key is followed by a sleep of
 /// `safety.stop_pace_millis`. A session whose stop key cannot be watched
 /// runs no line. A dry run posts nothing and watches nothing.
+///
+/// In drive mode the person's own mouse or keyboard pauses the session
+/// (see `pause`): the batch ends at the line it reached, with what that
+/// line held down let go, and no batch runs until `resume`. A paused
+/// session still observes.
 pub struct Session {
     window: WindowHandle,
     mode: Mode,
@@ -71,6 +77,8 @@ pub struct Session {
     lines: usize,
     asking: Asking,
     stop_key: StopKey,
+    /// Whether the person's own input has paused the session.
+    person: Pause,
     pause: Box<dyn FnMut(Duration)>,
 }
 
@@ -97,6 +105,7 @@ impl Session {
             lines: 0,
             asking: Asking::from_settings(&Safety::default()),
             stop_key: StopKey::from_settings(&Safety::default()),
+            person: Pause::new(),
             pause: Box::new(thread::sleep),
         }
     }
@@ -108,6 +117,15 @@ impl Session {
     pub fn with_confirmation(mut self, safety: &Safety) -> Self {
         self.asking = Asking::from_settings(safety);
         self.stop_key = StopKey::from_settings(safety);
+        self.person.stop_as(safety);
+        self
+    }
+
+    /// Takes from `drive` how the person's own mouse and keyboard pause a
+    /// drive session, in place of the default `[drive]` settings.
+    #[must_use]
+    pub fn with_person(mut self, drive: &Drive) -> Self {
+        self.person.drive_as(drive);
         self
     }
 
@@ -165,6 +183,12 @@ impl Session {
         if self.stopped() {
             self.may_act(platform)?;
         }
+        // So does a paused one, after a look at the stop key, which
+        // outranks the pause.
+        if self.paused() {
+            self.may_act(platform)?;
+            self.person.refuses()?;
+        }
         if snapshot != self.number {
             return Err(Error::new(
                 ErrorCode::StaleRef,
@@ -181,19 +205,29 @@ impl Session {
                 "the batch names an element and no snapshot is current; observe first",
             ));
         }
+        let drives = match self.mode {
+            Mode::DryRun | Mode::Background => false,
+            Mode::Drive => true,
+        };
         let mut stopped = None;
+        // The person's own input is watched from here to the last line.
+        let mut watch = self.person.watch(platform, drives)?;
         for (index, command) in batch.iter().enumerate() {
+            let platform = watch.platform();
             let ran = self
                 .may_act(platform)
+                .and_then(|()| self.person.check(platform))
                 .and_then(|()| self.line(platform, command));
             if let Err(error) = ran {
+                let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
                 stopped = Some(Stop {
                     line: index + 1,
-                    error,
+                    error: self.person.or_stop(platform, stop_key, sleep, error),
                 });
                 break;
             }
         }
+        drop(watch);
         let done = stopped.as_ref().map_or(batch.len(), |stop| stop.line - 1);
         Ok(BatchResult {
             done,
@@ -225,6 +259,21 @@ impl Session {
     /// stop key. Nothing lifts that stop.
     pub const fn stopped(&self) -> bool {
         self.stop_key.stopped()
+    }
+
+    /// Whether the person's own mouse or keyboard has paused this session,
+    /// which only a drive session can be. `resume` lifts it.
+    pub const fn paused(&self) -> bool {
+        self.person.paused()
+    }
+
+    /// Lifts a pause, and nothing else: `refused` when the session is not
+    /// paused, when the person has stopped it, which nothing lifts, and
+    /// when they used their mouse or keyboard while this listened, for
+    /// `drive.pause_quiet_millis`. It posts nothing and reads no screen.
+    pub fn resume(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
+        let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
+        self.person.resume(platform, stop_key, sleep)
     }
 
     /// A look at the stop key, in the modes that act: `refused` once the
@@ -276,8 +325,8 @@ impl Session {
         self.stop_key.check(platform)?;
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         if drives {
-            let names = self.limits.open_names;
-            drive::perform(platform, self.window, &step, names, stop_key, sleep)
+            let (names, person) = (self.limits.open_names, &mut self.person);
+            drive::perform(platform, self.window, &step, names, stop_key, person, sleep)
         } else {
             let mut pause =
                 |platform: &mut dyn Platform, time| stop_key.wait(platform, time, &mut *sleep);

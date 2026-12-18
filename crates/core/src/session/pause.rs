@@ -1,0 +1,238 @@
+//! The person's own mouse or keyboard pauses a drive session.
+//!
+//! Drive mode posts input into the same stream the person's mouse and
+//! keyboard feed. When they use either while a batch runs, the session
+//! stops posting at once, so that it neither fights them for the pointer
+//! nor types into what they do, and it posts nothing more until it is told
+//! to go on. A pause is not a stop: the stop key ends a session for good
+//! and outranks a pause, and `Session::resume` lifts a pause and nothing
+//! else.
+//!
+//! The platform's watch for their input runs from the first line of a
+//! drive batch to its last and at no other time, and while a resume
+//! listens. In background mode and in a dry run nothing is watched. A
+//! platform that cannot tell its own input from the person's pauses for
+//! nobody, and no result says that it looked.
+
+use std::time::Duration;
+
+use super::stop_key::StopKey;
+use crate::config::{Drive, Safety};
+use crate::error::{Error, ErrorCode};
+use crate::platform::{PersonWatch, Platform};
+
+/// The longest a `wait` line sleeps between two looks for the person's
+/// input: the slice in which `StopKey::wait` looks at the stop key.
+const SLICE: Duration = Duration::from_millis(50);
+
+/// What a paused session answers. It names no tool: `offhand act` has none
+/// to offer, and `offhand mcp` adds its own.
+const PAUSED: &str = "input that offhand did not post was seen: the person at the machine used \
+                      their own mouse or keyboard, or another program posted input. The session \
+                      is paused and runs no line until the person says it may go on";
+
+fn paused() -> Error {
+    Error::new(ErrorCode::Refused, PAUSED)
+}
+
+/// A watch that should run and does not: a session that cannot see the
+/// person take the mouse does not post input beside them.
+fn cannot_watch(error: &Error) -> Error {
+    Error::new(
+        ErrorCode::Refused,
+        format!(
+            "the person's own mouse and keyboard cannot be watched ({}: {}), and drive mode does \
+             not post input that their own could not pause",
+            error.code.as_str(),
+            error.message
+        ),
+    )
+}
+
+/// The watch for the person's input while one drive batch runs. Dropping
+/// it ends the watch: however the batch ends, a panic included.
+pub(super) struct Watching<'a> {
+    platform: &'a mut dyn Platform,
+    runs: bool,
+}
+
+impl Watching<'_> {
+    pub fn platform(&mut self) -> &mut dyn Platform {
+        self.platform
+    }
+}
+
+impl Drop for Watching<'_> {
+    fn drop(&mut self) {
+        if self.runs {
+            // Nothing more can be done about a watch that will not end.
+            let _ = self.platform.person_input(PersonWatch::End);
+        }
+    }
+}
+
+/// Whether one session is paused, and how it comes to be.
+pub(super) struct Pause {
+    /// Whether a move of the pointer alone counts as the person's input.
+    moves: bool,
+    /// How long after the watch began to look their input does not count.
+    grace: Duration,
+    /// How long a resume listens before it lifts the pause.
+    quiet: Duration,
+    /// How long presses of the stop key may take to stop the session: a
+    /// pause waits that long before it is reported, so that a stop the
+    /// person was making is reported as the stop it is.
+    stop_within: Duration,
+    paused: bool,
+}
+
+impl Pause {
+    /// A session that is not paused, with the default `[drive]` and
+    /// `[safety]` settings; `drive_as` and `stop_as` take the configured
+    /// ones.
+    pub fn new() -> Self {
+        let mut pause = Self {
+            moves: false,
+            grace: Duration::ZERO,
+            quiet: Duration::ZERO,
+            stop_within: Duration::ZERO,
+            paused: false,
+        };
+        pause.drive_as(&Drive::default());
+        pause.stop_as(&Safety::default());
+        pause
+    }
+
+    /// Takes from `drive` what counts as the person's input and when.
+    pub fn drive_as(&mut self, drive: &Drive) {
+        let millis = |millis: u32| Duration::from_millis(u64::from(millis));
+        self.moves = drive.pause_on_move;
+        self.grace = millis(drive.pause_grace_millis);
+        self.quiet = millis(drive.pause_quiet_millis);
+    }
+
+    /// Takes from `safety` how long the stop key's presses may take.
+    pub fn stop_as(&mut self, safety: &Safety) {
+        self.stop_within = Duration::from_millis(u64::from(safety.stop_millis));
+    }
+
+    pub const fn paused(&self) -> bool {
+        self.paused
+    }
+
+    /// What a batch is answered while the session is paused. `Ok` while it
+    /// is not.
+    pub fn refuses(&self) -> Result<(), Error> {
+        if self.paused { Err(paused()) } else { Ok(()) }
+    }
+
+    /// Starts the watch for one batch when `drives`, and for nothing
+    /// otherwise. `refused` when the platform has a watch that does not
+    /// start.
+    pub fn watch<'a>(
+        &self,
+        platform: &'a mut dyn Platform,
+        drives: bool,
+    ) -> Result<Watching<'a>, Error> {
+        let start = PersonWatch::Start { moves: self.moves };
+        let runs = drives
+            && platform
+                .person_input(start)
+                .map_err(|error| cannot_watch(&error))?
+                .is_some();
+        Ok(Watching { platform, runs })
+    }
+
+    /// A look at what the watch has seen: `refused`, and the session
+    /// paused, once the person used their mouse or keyboard after the
+    /// grace time. `Ok` while no watch runs.
+    pub fn check(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
+        let seen = platform
+            .person_input(PersonWatch::Look)
+            .map_err(|error| cannot_watch(&error))?;
+        let counts = |seen: crate::platform::PersonInput| {
+            seen.latest.is_some_and(|at| at >= seen.since + self.grace)
+        };
+        self.paused |= seen.is_some_and(counts);
+        self.refuses()
+    }
+
+    /// A `wait` line of a drive batch: `StopKey::wait`, with a look for
+    /// the person's input after each slice too.
+    pub fn wait(
+        &mut self,
+        platform: &mut dyn Platform,
+        stop_key: &mut StopKey,
+        time: Duration,
+        sleep: &mut dyn FnMut(Duration),
+    ) -> Result<(), Error> {
+        let mut left = time;
+        while !left.is_zero() {
+            let slice = left.min(SLICE);
+            stop_key.wait(platform, slice, sleep)?;
+            left -= slice;
+            self.check(platform)?;
+        }
+        Ok(())
+    }
+
+    /// What a batch reports for a line that failed with `error`. When the
+    /// line began this pause, the stop key is looked at for as long as a
+    /// stop may take: a person who presses it is seen by the watch at the
+    /// first press, before the presses add up to a stop. If they do, the
+    /// stop is what the batch reports. The line has let go of what it held
+    /// down by now, so nothing stays down while this waits.
+    pub fn or_stop(
+        &self,
+        platform: &mut dyn Platform,
+        stop_key: &mut StopKey,
+        sleep: &mut dyn FnMut(Duration),
+        error: Error,
+    ) -> Error {
+        if !self.paused {
+            return error;
+        }
+        match stop_key.wait(platform, self.stop_within + SLICE, sleep) {
+            Err(stop) if stop_key.stopped() => stop,
+            // A key that can no longer be watched is no stop.
+            Ok(()) | Err(_) => error,
+        }
+    }
+
+    /// Lifts the pause, and nothing else: `refused` when the session is
+    /// not paused, when the person has stopped it, and when they used
+    /// their mouse or keyboard in the quiet time this listens for first.
+    /// It posts nothing.
+    pub fn resume(
+        &mut self,
+        platform: &mut dyn Platform,
+        stop_key: &mut StopKey,
+        sleep: &mut dyn FnMut(Duration),
+    ) -> Result<(), Error> {
+        if !self.paused {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                "the session is not paused, so there is no pause to lift",
+            ));
+        }
+        stop_key.check(platform)?;
+        if !self.quiet.is_zero() {
+            let mut watch = self.watch(platform, true)?;
+            stop_key.wait(watch.platform(), self.quiet, sleep)?;
+            let seen = watch.platform().person_input(PersonWatch::Look);
+            let seen = seen.map_err(|error| cannot_watch(&error))?;
+            if seen.is_some_and(|seen| seen.latest.is_some()) {
+                return Err(Error::new(
+                    ErrorCode::Refused,
+                    format!(
+                        "the mouse or the keyboard was used in the {} ms this listened, so the \
+                         session stays paused; it goes on when the person says so",
+                        self.quiet.as_millis()
+                    ),
+                ));
+            }
+        }
+        self.paused = false;
+        Ok(())
+    }
+}

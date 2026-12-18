@@ -7,6 +7,7 @@ use super::admit::Step;
 use super::fresh::Spot;
 use super::front::{self, Aim};
 use super::held::Held;
+use super::pause::Pause;
 use super::stop_key::StopKey;
 use crate::actions::{Button, Modifiers};
 use crate::error::{Error, ErrorCode};
@@ -18,8 +19,11 @@ pub(super) fn perform(
     step: &Step<'_>,
     open_names: usize,
     stop_key: &mut StopKey,
+    person: &mut Pause,
     sleep: &mut dyn FnMut(Duration),
 ) -> Result<(), Error> {
+    // The line's checks may have asked the person and waited for them.
+    person.check(platform)?;
     // The whole line is laid out before its first event is posted, so an
     // element with no place on screen stops the line with nothing done.
     let mut aims = Vec::new();
@@ -30,7 +34,7 @@ pub(super) fn perform(
     };
     let events = match step {
         Step::Act { handle, action } => return platform.act(*handle, action),
-        Step::Wait(time) => return stop_key.wait(platform, *time, sleep),
+        Step::Wait(time) => return person.wait(platform, stop_key, *time, sleep),
         Step::Approved => return Ok(()),
         // The platform opens it: no input is posted, and the session's
         // window need not be in front.
@@ -102,6 +106,8 @@ pub(super) fn perform(
     let mut held = Held::new(platform);
     events.iter().try_for_each(|event| {
         stop_key.check(held.platform())?;
+        // And so does their own mouse or keyboard.
+        person.check(held.platform())?;
         front::check(held.platform(), window, &aims)?;
         stop_key.posting(event, || held.post(event), sleep)
     })
