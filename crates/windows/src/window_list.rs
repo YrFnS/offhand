@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{Window, WindowHandle};
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -14,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetForegroundWindow,
     GetShellWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsWindow, IsWindowVisible, WINDOW_EX_STYLE, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
 };
 use windows::core::{BOOL, PWSTR, Result};
 
@@ -168,6 +168,19 @@ pub(crate) fn in_front(hwnd: HWND) -> bool {
     // SAFETY: the call takes no argument.
     let front = top(unsafe { GetForegroundWindow() });
     !front.is_invalid() && front == top(hwnd)
+}
+
+/// True when `hwnd` is the top-level window at the screen point (`x`,
+/// `y`): the window Windows finds there, which is the one on top that is
+/// neither hidden nor disabled, is `hwnd` or a window inside it. The
+/// point is in the pixels this thread's DPI awareness makes Windows use.
+pub(crate) fn shows_at(hwnd: HWND, x: i32, y: i32) -> bool {
+    // SAFETY: the call takes the point by value, and returns null where
+    // no window is.
+    let at = unsafe { WindowFromPoint(POINT { x, y }) };
+    // SAFETY: a handle that names no window makes the call return null.
+    let top = unsafe { GetAncestor(at, GA_ROOT) };
+    !top.is_invalid() && top == hwnd
 }
 
 /// The task switcher's rule: a window marked as an app window, or else one
