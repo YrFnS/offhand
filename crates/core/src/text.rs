@@ -60,6 +60,22 @@ pub fn printable(text: &str) -> String {
     shown
 }
 
+/// `text` as the question to the person at the machine writes it: every
+/// character that could end its line, reorder it or hide inside it as its
+/// escape. Text written so comes through a second time unchanged, so what
+/// is counted in it is what the person is shown.
+pub fn visible(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for c in text.chars() {
+        if is_unprintable(c) || is_invisible(c) {
+            shown.push_str(&escape(c));
+        } else {
+            shown.push(c);
+        }
+    }
+    shown
+}
+
 /// `text` cut to `max_chars` characters, with a mark when it was longer.
 pub fn shorten(text: &str, max_chars: usize) -> String {
     let mut chars = text.chars();

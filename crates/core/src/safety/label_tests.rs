@@ -40,6 +40,14 @@ fn a_name_of_characters_that_are_escaped_makes_no_longer_reason() {
         reason(&hostile),
         format!("\"{seven}…\" matches the risk word `send`")
     );
+    // A character that takes no space is one the question escapes, so the
+    // reason counts it as its escape too.
+    let hidden = format!("{} send", "\u{200b}".repeat(50));
+    let seven = r"\u{200b}".repeat(7);
+    assert_eq!(
+        reason(&hidden),
+        format!("\"{seven}…\" matches the risk word `send`")
+    );
     // A bell is escaped in five characters, so twelve of them fit.
     let bells = format!("{} send", "\u{7}".repeat(200));
     let twelve = r"\u{7}".repeat(12);
