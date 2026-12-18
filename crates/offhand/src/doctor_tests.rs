@@ -148,6 +148,9 @@ fn the_home_folder_is_shown_as_a_tilde() {
     let home = Some("/home/sam");
     assert_eq!(tilde("/home/sam/c.toml: bad", home), "~/c.toml: bad");
     assert_eq!(tilde("/etc/c.toml", home), "/etc/c.toml");
+    // Another account whose name only begins the same way keeps its name.
+    assert_eq!(tilde("/home/samuel/c.toml", home), "/home/samuel/c.toml");
+    assert_eq!(tilde("/home/samuel /home/sam/c", home), "/home/samuel ~/c");
     assert_eq!(tilde("/etc/c.toml", Some("/")), "/etc/c.toml");
     assert_eq!(tilde("/etc/c.toml", None), "/etc/c.toml");
 }

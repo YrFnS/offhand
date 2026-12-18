@@ -27,14 +27,14 @@
         "status": "ok"
       },
       {
-        "fix": "Set safety.stop_key in the settings file to a named key such as esc or f12, a letter or a digit.",
+        "fix": "Set safety.stop_key in the settings file to a named key such as esc or f12, a letter from a to z or a digit.",
         "message": "offhand cannot watch for `ö`, the key that stops it: the watched key is a named key, a letter or a digit",
         "name": "stop key",
         "status": "problem"
       },
       {
         "fix": null,
-        "message": "offhand runs as administrator, so it can act on every program, which is more than most uses need",
+        "message": "offhand runs as administrator, so it can also read and act on programs that do, which is more than most uses need",
         "name": "administrator windows",
         "status": "ok"
       }
