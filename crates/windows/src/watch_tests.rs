@@ -8,9 +8,9 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, NamedKey};
-use offhand_core::error::ErrorCode;
+use offhand_core::error::{Error, ErrorCode};
 
-use crate::watch::{EVERY, KEPT, Unread, Watch, keep, look, spawn, virtual_key};
+use crate::watch::{EVERY, KEPT, Shared, Unread, Watch, look, spawn, virtual_key};
 
 /// `GetAsyncKeyState`'s answers: not down, down, and not down but pressed
 /// since the last look.
@@ -20,7 +20,7 @@ const TAPPED: i16 = 1;
 
 /// A watch on scripted states, one for each look and `UP` after the last,
 /// that counts its looks.
-fn scripted(every: Duration, states: &[i16]) -> (Unread, Arc<AtomicUsize>) {
+fn scripted(every: Duration, states: &[i16]) -> (Shared, Arc<AtomicUsize>) {
     let mut states: VecDeque<i16> = states.iter().copied().collect();
     let looks = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&looks);
@@ -40,9 +40,12 @@ fn after(looks: &AtomicUsize, times: usize) {
     }
 }
 
-fn taken(unread: &Unread) -> Vec<Instant> {
-    let mut unread = unread.lock().unwrap_or_else(PoisonError::into_inner);
-    unread.drain(..).collect()
+fn take(unread: &Shared) -> Result<Vec<Instant>, Error> {
+    unread.lock().unwrap_or_else(PoisonError::into_inner).take()
+}
+
+fn taken(unread: &Shared) -> Vec<Instant> {
+    take(unread).expect("no press was lost")
 }
 
 #[test]
@@ -92,14 +95,39 @@ fn a_key_already_down_when_the_watch_starts_is_no_press() {
 }
 
 #[test]
-fn the_unread_presses_are_bounded_and_the_oldest_goes_first() {
-    let start = Instant::now();
-    let mut unread = VecDeque::new();
-    for nanos in 0..(KEPT as u64 + 44) {
-        keep(&mut unread, start + Duration::from_nanos(nanos));
+fn a_press_more_than_are_kept_breaks_the_watch_for_good() {
+    let now = Instant::now();
+    let mut unread = Unread::default();
+    // Below the limit, and at it, nothing changes.
+    for kept in [KEPT - 1, KEPT] {
+        assert!((0..kept).all(|_| unread.keep(now)));
+        assert_eq!(unread.take().map(|presses| presses.len()), Ok(kept));
     }
-    assert_eq!(unread.len(), KEPT);
-    assert_eq!(unread.front(), Some(&(start + Duration::from_nanos(44))));
+    assert_eq!(unread.take(), Ok(Vec::new()));
+
+    assert!((0..KEPT).all(|_| unread.keep(now)));
+    assert!(!unread.keep(now), "one more than are kept");
+    for _ in 0..2 {
+        let error = unread.take().expect_err("a press was lost");
+        assert_eq!(error.code, ErrorCode::Io);
+        assert!(error.message.contains("went unread"), "{}", error.message);
+    }
+    assert!(!unread.keep(now), "nothing mends it");
+    assert!(unread.take().is_err());
+}
+
+#[test]
+fn the_thread_breaks_its_watch_and_ends_when_a_press_does_not_fit() {
+    // The look it starts with, then a press and a release over and over:
+    // the press that does not fit is seen at this look.
+    let last = 2 * (KEPT + 1);
+    let states: Vec<i16> = (0..last + 10).map(|look| [UP, DOWN][look % 2]).collect();
+    let (unread, looks) = scripted(Duration::ZERO, &states);
+    after(&looks, last);
+    sleep(Duration::from_millis(50));
+    assert_eq!(looks.load(Ordering::SeqCst), last, "it looks no more");
+    assert_eq!(take(&unread).unwrap_err().code, ErrorCode::Io);
+    assert_eq!(take(&unread).unwrap_err().code, ErrorCode::Io);
 }
 
 #[test]

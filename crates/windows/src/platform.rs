@@ -274,7 +274,7 @@ impl Platform for WindowsPlatform {
         if let Some(watch) = &self.watch
             && watch.key() == key
         {
-            return Ok(watch.take());
+            return watch.take();
         }
         // Dropping the watch on another key ends its thread.
         self.watch = None;

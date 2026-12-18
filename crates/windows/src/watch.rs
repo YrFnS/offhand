@@ -11,7 +11,6 @@
 //! offhand is not), on the secure desktop and on a locked screen. Presses
 //! made there are not seen.
 
-use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -27,18 +26,56 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 /// is still down at one of them. `look` says what covers a shorter one.
 pub(crate) const EVERY: Duration = Duration::from_millis(10);
 
-/// The most unread presses kept, as `Platform::presses` promises. Past it
-/// the oldest is dropped.
+/// The most unread presses kept, as `Platform::presses` promises. One
+/// more breaks the watch: see `Unread`.
 pub(crate) const KEPT: usize = 256;
 
-/// The unread presses, oldest first. The thread ends when the last of
+/// The presses nobody has taken yet. It never drops one silently: a press
+/// that does not fit breaks the watch for good, because the presses that
+/// stop a session may be among those it could no longer hold.
+#[derive(Debug, Default)]
+pub(crate) struct Unread {
+    /// Oldest first, `KEPT` at most.
+    presses: Vec<Instant>,
+    /// Set by the press that did not fit, and never cleared.
+    lost: bool,
+}
+
+impl Unread {
+    /// Adds a press. False once one did not fit.
+    pub(crate) fn keep(&mut self, press: Instant) -> bool {
+        if self.presses.len() >= KEPT {
+            self.lost = true;
+        }
+        if !self.lost {
+            self.presses.push(press);
+        }
+        !self.lost
+    }
+
+    /// The presses since the last call, oldest first. `io`, on this call
+    /// and every later one, once a press did not fit.
+    pub(crate) fn take(&mut self) -> Result<Vec<Instant>, Error> {
+        if self.lost {
+            return Err(Error::new(
+                ErrorCode::Io,
+                format!(
+                    "more presses of the watched key went unread than the {KEPT} offhand keeps,                      so it can no longer say what the person pressed; only restarting offhand                      continues"
+                ),
+            ));
+        }
+        Ok(std::mem::take(&mut self.presses))
+    }
+}
+
+/// What the thread and its watch share. The thread ends when the last of
 /// these outside it is dropped.
-pub(crate) type Unread = Arc<Mutex<VecDeque<Instant>>>;
+pub(crate) type Shared = Arc<Mutex<Unread>>;
 
 /// A running watch on one key. Dropping it ends its thread.
 pub struct Watch {
     key: Key,
-    unread: Unread,
+    unread: Shared,
 }
 
 impl Watch {
@@ -66,10 +103,11 @@ impl Watch {
         self.key
     }
 
-    /// The presses since the last call, oldest first.
-    pub fn take(&self) -> Vec<Instant> {
+    /// The presses since the last call, oldest first; an error for good
+    /// once more went unread than are kept.
+    pub fn take(&self) -> Result<Vec<Instant>, Error> {
         let mut unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
-        unread.drain(..).collect()
+        unread.take()
     }
 }
 
@@ -78,8 +116,8 @@ impl Watch {
 pub(crate) fn spawn(
     every: Duration,
     mut state: impl FnMut() -> i16 + Send + 'static,
-) -> Result<Unread, Error> {
-    let unread = Unread::default();
+) -> Result<Shared, Error> {
+    let unread = Shared::default();
     let kept = Arc::downgrade(&unread);
     let watch = move || {
         // The first look only says whether the key is down already: a key
@@ -95,7 +133,10 @@ pub(crate) fn spawn(
             down = now;
             if pressed {
                 let mut unread = unread.lock().unwrap_or_else(PoisonError::into_inner);
-                keep(&mut unread, Instant::now());
+                // A broken watch reports nothing more, so it looks no more.
+                if !unread.keep(Instant::now()) {
+                    return;
+                }
             }
         }
     };
@@ -123,14 +164,6 @@ pub(crate) const fn look(was_down: bool, state: i16) -> (bool, bool) {
     // and not the rule.
     let tapped = state & 1 != 0;
     (!was_down && (down || tapped), down)
-}
-
-/// Adds a press to the unread ones, dropping the oldest when full.
-pub(crate) fn keep(unread: &mut VecDeque<Instant>, press: Instant) {
-    if unread.len() >= KEPT {
-        unread.pop_front();
-    }
-    unread.push_back(press);
 }
 
 /// The virtual-key code of `key`. None for a character whose key depends
