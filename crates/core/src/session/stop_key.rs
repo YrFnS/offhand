@@ -169,10 +169,13 @@ impl StopKey {
                 left_out: 0,
             },
         };
-        // Noted, and paced, also when the post fails: the key may have
-        // gone out.
-        own.pressed += usize::from(down);
+        // Paced also when the post fails: the key may have gone out. But a
+        // press whose post failed hides none: counted as the person's, it
+        // can only stop the session, never keep a stop from being seen.
         let posted = post();
+        own.pressed = own
+            .pressed
+            .saturating_add(usize::from(down && posted.is_ok()));
         sleep(self.pace);
         // After the sleep, so a pace longer than the settle time does not
         // part a press from its own moments.

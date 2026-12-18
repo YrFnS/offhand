@@ -152,6 +152,22 @@ fn one_press_is_left_out_for_each_own_press_and_no_more() {
 }
 
 #[test]
+fn an_own_press_whose_post_failed_hides_no_press() {
+    let mut fake = fake();
+    let mut stop_key = stop_key(&mut fake, 100);
+    let failed = || Err(Error::new(ErrorCode::Io, "the OS said no"));
+    let posted = stop_key.posting(&InputEvent::KeyDown(ESC), failed, &mut |_| {});
+    assert!(posted.is_err());
+    // Both are stamped inside the moments the failed post opened, and
+    // both count: a caller whose key lines fail earns nothing to hide
+    // the person's presses behind.
+    let inside = Instant::now();
+    fake.press(&[inside, inside]);
+    assert!(stop_key.check(&mut fake).is_err());
+    assert!(stop_key.stopped());
+}
+
+#[test]
 fn an_own_press_the_watch_never_reported_is_no_credit_in_later_moments() {
     let mut fake = fake();
     let mut stop_key = stop_key(&mut fake, 1);
