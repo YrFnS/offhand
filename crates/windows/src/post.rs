@@ -1,0 +1,260 @@
+//! Posted input: a click, typed text and a plain key as window messages,
+//! for the agent's own desktop, where `SendInput` is refused and there is
+//! no pointer and no keyboard focus to give.
+//!
+//! A message is posted to one window's queue (`PostMessageW`) and to
+//! nothing else, so it cannot reach a window of the person's desktop. It
+//! is used on the agent's own desktop only: `post` refuses anywhere else.
+//!
+//! - A click is `WM_LBUTTONDOWN` and `WM_LBUTTONUP` to the innermost
+//!   window at the point, in that window's client coordinates. A point on
+//!   a window's frame (a title bar, a border) is `unsupported`: the frame
+//!   takes other messages, which were not tried.
+//! - Text is one `WM_CHAR` for each UTF-16 unit, so a character outside
+//!   the first 65536 is two. A line break is the Enter key.
+//! - A key is `WM_KEYDOWN` and `WM_KEYUP` with the key's code. The app's
+//!   own message loop turns the first into the character, if the key has
+//!   one. No message changes the keyboard state an app reads a modifier
+//!   from, so no key is posted with one.
+//! - Text and keys go to the window that is the element itself
+//!   (UI Automation's native window handle). An element with none is
+//!   drawn by a parent window, as the controls of WPF and of a web page
+//!   are; whether a key posted to that parent reaches the element was not
+//!   run, so it is `unsupported` and not a guess.
+//!
+//! Every message of one call is laid out before the first is posted, so
+//! a call that cannot be laid out whole posts nothing. Posting returns
+//! when Windows has queued the message: the app has not answered, and may
+//! ignore it. Windows holds 10 000 posted messages for one thread; when
+//! the queue is full the post is tried again, for `QUEUE_WAIT` at most.
+//!
+//! What ran, on Character Map (`tests/own_input.rs`): its text field took
+//! every character of 200 and of 2 000, with letters outside ASCII and
+//! outside the first 65536: about 1 000 characters a second for the 200
+//! and 350 to 400 for the 2 000, since the field is slower the more text
+//! it already holds. Asking for the element's
+//! window before each call waits for an app that is still busy with the
+//! call before, so the text was whole at the first read after the line.
+//! At 10 000 characters that field takes minutes: UI Automation gave up on
+//! it after 6 200 and the line ended `io`.
+
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use offhand_core::actions::{Key, NamedKey};
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::{ElementHandle, Posted};
+use windows::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_NOT_ENOUGH_QUOTA, HWND, LPARAM, POINT, RECT, WPARAM,
+};
+use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GA_ROOT, GetAncestor, GetClientRect, PostMessageW, WM_CHAR, WM_KEYDOWN, WM_KEYUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WindowFromPoint,
+};
+
+use crate::tree::TreeReader;
+
+/// How long a post waits for room in a full message queue.
+// shortcut: a constant, since no run filled a queue; make it a setting
+// when an app is met that reads its messages slower than this allows.
+const QUEUE_WAIT: Duration = Duration::from_secs(2);
+
+/// The `wParam` of a mouse message while the left button is down.
+const LEFT_DOWN: usize = 1;
+
+/// One message: its number, `wParam` and `lParam`.
+pub(crate) type Message = (u32, usize, isize);
+
+fn error(code: ErrorCode, why: impl Into<String>) -> Error {
+    Error::new(code, why)
+}
+
+/// `unsupported` unless the platform works on the agent's own desktop
+/// (`on_own`): the first thing `Platform::post` asks.
+pub(crate) fn only_there(on_own: bool) -> Result<(), Error> {
+    if on_own {
+        return Ok(());
+    }
+    Err(error(
+        ErrorCode::Unsupported,
+        "window messages are posted on the agent's own desktop only; on the person's desktop, \
+         drive mode posts real input",
+    ))
+}
+
+/// Posts `what` to `window`, which the caller has checked is the listed
+/// one and on the agent's own desktop, or to a window inside it.
+pub(crate) fn post(reader: &TreeReader, window: HWND, what: &Posted) -> Result<(), Error> {
+    let (to, messages) = match what {
+        Posted::Click { x, y } => click(window, *x, *y)?,
+        Posted::Text { to, text } => (own_window(reader, window, *to)?, typed(text)?),
+        Posted::Key { to, key } => (own_window(reader, window, *to)?, pressed(*key)?.to_vec()),
+    };
+    send(&messages, |(message, w, l)| {
+        // SAFETY: the call takes its arguments by value; a handle that
+        // names no window makes it fail.
+        unsafe { PostMessageW(Some(to), message, WPARAM(w), LPARAM(l)) }
+    })
+}
+
+/// The window that is the element `to` of `window`'s latest snapshot.
+fn own_window(reader: &TreeReader, window: HWND, to: ElementHandle) -> Result<HWND, Error> {
+    let live = reader.live(to).filter(|(of, _)| *of == window);
+    let Some((_, element)) = live else {
+        return Err(error(
+            ErrorCode::StaleRef,
+            "the element the keys go to is not of the window's latest snapshot; observe again",
+        ));
+    };
+    // SAFETY: `element` is a live COM object, which is all the call needs.
+    let own = unsafe { element.CurrentNativeWindowHandle() }.map_err(|failed| {
+        match crate::act::Failed::from(failed) {
+            crate::act::Failed::Element(code, why) => error(code, why),
+            crate::act::Failed::Os(failed) => error(
+                ErrorCode::Io,
+                format!("UI Automation could not say which window the element is: {failed}"),
+            ),
+        }
+    })?;
+    if own.is_invalid() {
+        return Err(error(
+            ErrorCode::Unsupported,
+            "the element has no window of its own to post keys to: a parent window draws it, as \
+             in a WPF app or a web page, and nothing shows that a key posted to that window \
+             reaches the element. Nothing was posted; `set` puts text into an element that \
+             offers it",
+        ));
+    }
+    Ok(own)
+}
+
+/// The window that takes a click at the screen point (`x`, `y`), which
+/// must be `window` or inside it, and the click's two messages.
+fn click(window: HWND, x: i32, y: i32) -> Result<(HWND, Vec<Message>), Error> {
+    // SAFETY: the first call takes the point by value and returns null
+    // where no window is; a handle that names no window makes the second
+    // return null.
+    let (at, top) = unsafe {
+        let at = WindowFromPoint(POINT { x, y });
+        (at, GetAncestor(at, GA_ROOT))
+    };
+    if top.is_invalid() || top != window {
+        return Err(error(
+            ErrorCode::Refused,
+            format!(
+                "the session's window is not what shows at the point ({x}, {y}): another window \
+                 is on top there, or none is there. No click was posted"
+            ),
+        ));
+    }
+    let (mut point, mut client) = (POINT { x, y }, RECT::default());
+    // SAFETY: each pointer is to a local the call fills, and `at` is the
+    // window Windows just named.
+    let read = unsafe {
+        ScreenToClient(at, &raw mut point).as_bool() && GetClientRect(at, &raw mut client).is_ok()
+    };
+    match place(point, client).filter(|_| read) {
+        Some(place) => Ok((
+            at,
+            vec![(WM_LBUTTONDOWN, LEFT_DOWN, place), (WM_LBUTTONUP, 0, place)],
+        )),
+        None => Err(error(
+            ErrorCode::Unsupported,
+            format!(
+                "the point ({x}, {y}) is on the frame of its window (a title bar, a border), \
+                 which takes no posted click. No click was posted"
+            ),
+        )),
+    }
+}
+
+/// The `lParam` of a mouse message at `point` of a window whose client
+/// area is `client`: x in the low 16 bits and y in the next. None for a
+/// point outside the client area.
+pub(crate) fn place(point: POINT, client: RECT) -> Option<isize> {
+    let inside = (0..client.right).contains(&point.x) && (0..client.bottom).contains(&point.y);
+    inside.then_some(((point.y as isize) << 16) | (point.x as isize & 0xFFFF))
+}
+
+/// The messages that type `text`: one for each UTF-16 unit, and the Enter
+/// key for a line break. `unsupported` for any other control character but
+/// a tab, as for real input (`input::typed`).
+pub(crate) fn typed(text: &str) -> Result<Vec<Message>, Error> {
+    let mut messages = Vec::new();
+    for character in text.chars() {
+        match character {
+            '\n' | '\r' => messages.extend(pressed(Key::Named(NamedKey::Enter))?),
+            other if other.is_control() && other != '\t' => {
+                return Err(error(
+                    ErrorCode::Unsupported,
+                    format!(
+                        "a type line cannot send the control character {}; press its key with \
+                         a key line",
+                        offhand_core::text::escape(other)
+                    ),
+                ));
+            }
+            other => {
+                let mut units = [0; 2];
+                let units = other.encode_utf16(&mut units).iter();
+                messages.extend(units.map(|unit| (WM_CHAR, usize::from(*unit), 1)));
+            }
+        }
+    }
+    Ok(messages)
+}
+
+/// The two messages of one press of `key`: down, then up. `unsupported`
+/// for a key with no code (`input::code`).
+pub(crate) fn pressed(key: Key) -> Result<[Message; 2], Error> {
+    let (code, extended) = crate::input::code(key)?;
+    // SAFETY: the call takes a key code and a kind by value.
+    let scan = unsafe { MapVirtualKeyW(u32::from(code.0), MAPVK_VK_TO_VSC) };
+    // One press, the key's scan code, and the mark of an extended key.
+    let down = 1 | ((scan as isize & 0xFF) << 16) | (isize::from(extended) << 24);
+    // The key was down, and goes up.
+    let up = down | (0b11 << 30);
+    let code = usize::from(code.0);
+    Ok([(WM_KEYDOWN, code, down), (WM_KEYUP, code, up)])
+}
+
+/// Posts each of `messages` through `post`, in order. A full queue is
+/// tried again until it has room or `QUEUE_WAIT` has passed; any other
+/// failure ends the call there, and the error says how many were queued.
+pub(crate) fn send(
+    messages: &[Message],
+    mut post: impl FnMut(Message) -> windows::core::Result<()>,
+) -> Result<(), Error> {
+    for (queued, message) in messages.iter().enumerate() {
+        let started = Instant::now();
+        let failed = loop {
+            match post(*message) {
+                Ok(()) => break None,
+                Err(full)
+                    if full.code() == ERROR_NOT_ENOUGH_QUOTA.to_hresult()
+                        && started.elapsed() < QUEUE_WAIT =>
+                {
+                    sleep(Duration::from_millis(1));
+                }
+                Err(failed) => break Some(failed),
+            }
+        };
+        if let Some(failed) = failed {
+            let code = if failed.code() == ERROR_ACCESS_DENIED.to_hresult() {
+                ErrorCode::PermissionMissing
+            } else {
+                ErrorCode::Io
+            };
+            return Err(error(
+                code,
+                format!(
+                    "Windows queued {queued} of these {} messages and refused the next: {failed}",
+                    messages.len()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
