@@ -4,7 +4,9 @@ use std::sync::OnceLock;
 
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{Window, WindowHandle};
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_SUCCESS, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, SetLastError,
+};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::StationsAndDesktops::{EnumDesktopWindows, HDESK};
 use windows::Win32::System::Threading::{
@@ -208,6 +210,11 @@ pub(crate) fn top_level(desktop: Option<HDESK>) -> Result<Vec<HWND>> {
 
     let mut found: Vec<HWND> = Vec::new();
     let into = LPARAM(&raw mut found as isize);
+    // A desktop that has no window yet makes the call fail and sets no
+    // error, so the error an earlier call left in this thread would be
+    // read as this call's (a refused `open` left "The handle is invalid").
+    // SAFETY: the call takes a value and changes this thread's last error.
+    unsafe { SetLastError(ERROR_SUCCESS) };
     let listed = match desktop {
         // SAFETY: as below, and `desktop` is a handle its owner keeps open
         // for as long as it lists.
