@@ -44,8 +44,9 @@ pub struct Stop {
 ///
 /// In those two modes the person can also stop the session for good, by
 /// pressing the stop key as `[safety]` says. The key is watched from the
-/// first `observe` or `run`, and looked at before every line and through
-/// every `wait`. A session whose stop key cannot be watched runs no line.
+/// first `observe` or `run`, and looked at before every line, again when
+/// the line has passed its checks and is about to act, and through every
+/// `wait`. A session whose stop key cannot be watched runs no line.
 /// A dry run posts nothing and watches nothing.
 pub struct Session {
     window: WindowHandle,
@@ -192,9 +193,12 @@ impl Session {
         self.stop_key.stopped()
     }
 
-    /// A look at the stop key, in the modes that act. Nothing is held down
-    /// between two lines (see `held`), so a stop here leaves nothing held.
-    fn may_act(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
+    /// A look at the stop key, in the modes that act: `refused` once the
+    /// person has stopped the session, and while the key cannot be watched.
+    /// It reads no screen. `run` looks by itself; this is for a caller that
+    /// wants to know between two calls. Nothing is held down between two
+    /// lines (see `held`), so a stop seen here leaves nothing held.
+    pub fn may_act(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
         match self.mode {
             Mode::DryRun => Ok(()),
             Mode::Background | Mode::Drive => self.stop_key.check(platform),
@@ -227,13 +231,18 @@ impl Session {
                 Mode::Background | Mode::Drive => Some(self.asking),
             },
         )?;
+        let perform = match self.mode {
+            Mode::DryRun => return Ok(()),
+            Mode::Background => background::perform,
+            Mode::Drive => drive::perform,
+        };
+        // A second look, between the checks and the act: `admit` can last
+        // as long as a question to the person stays open, and they may have
+        // stopped the session meanwhile, whatever the question was told.
+        self.stop_key.check(platform)?;
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let mut pause =
             |platform: &mut dyn Platform, time| stop_key.wait(platform, time, &mut *sleep);
-        match self.mode {
-            Mode::DryRun => Ok(()),
-            Mode::Background => background::perform(platform, &step, &mut pause),
-            Mode::Drive => drive::perform(platform, &step, &mut pause),
-        }
+        perform(platform, &step, &mut pause)
     }
 }
