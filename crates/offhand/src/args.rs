@@ -32,6 +32,7 @@ pub enum Cli {
     McpNoWatch(Option<Desktop>, McpArgs),
     Observe(ObserveArgs),
     Screenshot(ScreenshotArgs),
+    Skill,
     Windows(WindowsArgs),
     Help,
     Version,
@@ -53,6 +54,7 @@ impl Cli {
             | Self::Mcp(_)
             | Self::Observe(_)
             | Self::Screenshot(_)
+            | Self::Skill
             | Self::Windows(_)
             | Self::Help
             | Self::Version => (None, false),
@@ -164,6 +166,12 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         "mcp" => mcp(args),
         "observe" => observe(args),
         "screenshot" => screenshot(args),
+        // It prints one file and takes no option, `--json` included.
+        "skill" => match args.next().as_deref() {
+            None => Ok(Cli::Skill),
+            Some("--help" | "-h") => Ok(Cli::Help),
+            Some(other) => Err(unexpected(other)),
+        },
         "windows" => windows(args),
         "help" | "--help" | "-h" => Ok(Cli::Help),
         "version" | "--version" | "-V" => Ok(Cli::Version),

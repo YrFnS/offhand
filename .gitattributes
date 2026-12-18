@@ -1,0 +1,3 @@
+# `offhand skill` prints this file byte for byte, so it has one line ending
+# on every system, whatever core.autocrlf says.
+crates/offhand/skill/SKILL.md text eol=lf

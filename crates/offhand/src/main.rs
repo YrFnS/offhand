@@ -11,6 +11,7 @@ mod doctor;
 mod mcp;
 mod observe;
 mod screenshot;
+mod skill;
 mod this_os;
 mod window_form;
 mod windows;
@@ -37,6 +38,8 @@ mod doctor_tests;
 mod observe_tests;
 #[cfg(test)]
 mod screenshot_tests;
+#[cfg(test)]
+mod skill_tests;
 #[cfg(test)]
 mod test_desktop;
 #[cfg(all(test, windows))]
@@ -75,6 +78,8 @@ Usage:
                                     capture, and print the size of its snapshot
   offhand doctor [options]          Check that offhand can work on this computer, and
                                     say what to do about each thing that is wrong
+  offhand skill                     Print the skill file that teaches an agent to use
+                                    offhand, as Markdown. It takes no option
   offhand help                      Show this text
   offhand version                   Show the version
 
@@ -301,6 +306,10 @@ fn main() -> ExitCode {
                 screenshot::run(&args, config, platform)
             });
             report("screenshot", args.json, result)
+        }
+        Cli::Skill => {
+            print!("{}", skill::SKILL);
+            ExitCode::SUCCESS
         }
         Cli::Windows(args) => {
             let result = on_screen(args.config.as_deref(), |config, platform| {
