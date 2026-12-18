@@ -169,7 +169,7 @@ Options for mcp:
   --no-watch                         Do not show the agent's own desktop to the person, as
                                      for act. The watch window lasts as long as the server,
                                      and status says whether the person is shown the desktop
-  --read-only                      Serve observe and status only, the tools that change
+  --read-only                        Serve observe and status only, the tools that change
                                      nothing; the session is a dry run. Refused with
                                      --mode background and --mode drive
   --print-config                     Print the entry that starts this server, for Claude
