@@ -21,6 +21,31 @@
 //!
 //! A folder or an address is refused too: the app that shows it is the
 //! shell's to choose, and it would show it to the person.
+//!
+//! Known limits. Nothing here works around them; `PLAN.md` holds each as an
+//! open question.
+//! - A host or a launcher. The refusals look at the entry's own program
+//!   file. A program that asks the shell, COM or package activation to show
+//!   something (Control Panel's `control.exe`, an installer through
+//!   `msiexec.exe`, a launcher that hands off to an instance already
+//!   running) can put a window on the person's desktop, outside the job. A
+//!   review counted 31 of 103 classic entries on one Windows 11 machine
+//!   that start a host or a launcher. None was started, so nobody has seen
+//!   it happen.
+//! - A program that starts between the look at the running processes and
+//!   the start is not caught.
+//! - An app's name opens with no question, as in drive mode, and here
+//!   nobody sees the app: a command shell (`cmd.exe`, `powershell.exe`)
+//!   starts unseen. Nothing can be typed into it while `type` is refused on
+//!   this desktop.
+//! - `offhand act` makes the desktop for one run, so its lines name the
+//!   elements of a snapshot the caller was never shown. Each element is
+//!   read again when its line runs and judged by the role and name it has
+//!   then, so a risky name still asks; a caller can still press a control
+//!   it did not mean. `offhand mcp` shows the snapshot first.
+//! - The source test that forbids the call that switches the input desktop
+//!   searches for the call's name. A link name written with an escape
+//!   would pass it.
 
 use std::time::Duration;
 
