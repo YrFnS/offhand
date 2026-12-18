@@ -32,21 +32,44 @@ pub(super) struct Found {
     /// some menus are made so that they never are.
     pub active: bool,
     pub minimised: bool,
-    /// Its rectangle on that desktop, or none when it covers no pixel.
+    /// The rectangle it is drawn in on that desktop, or none when it
+    /// covers no pixel.
     pub bounds: Option<Bounds>,
+    /// How far right of and below the corner Windows measures the window
+    /// from that rectangle starts: the width of the unseen border Windows
+    /// puts around a window that can be resized.
+    pub inset: (i32, i32),
     /// The name of its program.
     pub app: String,
+}
+
+/// One window the watch window draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Drawn {
+    /// The window's handle, as a number.
+    pub window: usize,
+    /// What is drawn of it, on that desktop: the part of its rectangle
+    /// that is on the screen.
+    pub part: Bounds,
+    /// That part as the compositor is asked for it, when it is not the
+    /// whole window: left, top, right, bottom from the corner Windows
+    /// measures the window from, unseen border and all. Measured: a part
+    /// asked for from the corner of the drawn rectangle came out two
+    /// pixels to the side, the width of that border on the window tried.
+    pub cut: Option<[i32; 4]>,
 }
 
 /// What the watch window shows: windows of the agent's own desktop from
 /// the one at the back to the one in front, and the program of that last.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(super) struct Scene {
-    pub windows: Vec<(usize, Bounds)>,
+    pub windows: Vec<Drawn>,
     pub app: Option<String>,
     /// How many programs run on that desktop, drawn or not: the processes
     /// of its job, and each other process with a window there.
     pub programs: usize,
+    /// How many windows there are wholly off the screen, and so not drawn.
+    pub outside: usize,
 }
 
 /// The rule for which windows are shown. `found` is every window of the
@@ -62,7 +85,13 @@ pub(super) struct Scene {
 /// in a corner of such a desktop, in the program's own process, is not,
 /// which would make the picture as large as the display and the program a
 /// speck in it.
-pub(super) fn scene(found: Vec<Found>, running: usize) -> Scene {
+///
+/// What is drawn is held to `screen`, the rectangle around the displays,
+/// which that desktop shares with the person's. A program can put a window
+/// anywhere, and one at 30000,30000 made the picture so large that every
+/// other window in it was a dot. A window wholly off the screen is not
+/// drawn and is counted, and of one partly off it the part on it is drawn.
+pub(super) fn scene(found: Vec<Found>, running: usize, screen: Bounds) -> Scene {
     let mut others: Vec<u32> = found
         .iter()
         .filter(|window| !window.held)
@@ -71,24 +100,55 @@ pub(super) fn scene(found: Vec<Found>, running: usize) -> Scene {
     others.sort_unstable();
     others.dedup();
     let shown = found.into_iter().filter(|window| !window.minimised);
-    let mut shown: Vec<(Found, Bounds)> = shown
+    let placed: Vec<(Found, Bounds)> = shown
         .filter_map(|window| window.bounds.map(|bounds| (window, bounds)))
         .collect();
+    let all = placed.len();
+    let mut shown: Vec<(Found, Drawn)> = placed
+        .into_iter()
+        .filter_map(|(found, whole)| {
+            let part = inside(whole, screen)?;
+            let left = part.x - whole.x + found.inset.0;
+            let top = part.y - whole.y + found.inset.1;
+            let (right, bottom) = (left + part.width as i32, top + part.height as i32);
+            let cut = (part != whole).then_some([left, top, right, bottom]);
+            let window = found.window;
+            Some((found, Drawn { window, part, cut }))
+        })
+        .collect();
+    let outside = all - shown.len();
     // Drawn in this order, so the one in front comes last.
     shown.reverse();
     let active = shown.iter().filter(|(window, _)| window.active);
-    let active: Vec<(usize, Bounds)> = active.map(|(window, at)| (window.window, *at)).collect();
+    let active: Vec<Bounds> = active.map(|(_, drawn)| drawn.part).collect();
     let around = frame(&active);
-    shown.retain(|(window, at)| window.active || around.is_some_and(|all| touch(all, *at)));
+    shown.retain(|(window, at)| window.active || around.is_some_and(|all| touch(all, at.part)));
     let front = shown.iter().rev().find(|(window, _)| window.active);
     Scene {
         app: front.map(|(window, _)| window.app.clone()),
-        windows: shown
-            .into_iter()
-            .map(|(window, bounds)| (window.window, bounds))
-            .collect(),
+        windows: shown.into_iter().map(|(_, drawn)| drawn).collect(),
         programs: running + others.len(),
+        outside,
     }
+}
+
+/// The part of `one` that is inside `other`: none when they share no pixel.
+fn inside(one: Bounds, other: Bounds) -> Option<Bounds> {
+    let (x, y) = (one.x.max(other.x), one.y.max(other.y));
+    let right = far(one.x, one.width).min(far(other.x, other.width));
+    let bottom = far(one.y, one.height).min(far(other.y, other.height));
+    let width = u32::try_from(right - i64::from(x))
+        .ok()
+        .filter(|&width| width > 0)?;
+    let height = u32::try_from(bottom - i64::from(y))
+        .ok()
+        .filter(|&height| height > 0)?;
+    Some(Bounds {
+        x,
+        y,
+        width,
+        height,
+    })
 }
 
 /// `count` of a thing, by its name for one: "1 program", "2 programs".
@@ -110,12 +170,20 @@ fn named(app: &str) -> String {
 /// front of what it draws. When it draws nothing it says why: nothing is
 /// open, or programs run there and none has a window to draw, with their
 /// number, so that a desktop with something on it never reads as empty.
+/// Windows it does not draw because they are off the screen are counted in
+/// it. The program's name comes last: a line too long for the window is
+/// cut at its end, and that is then the name and not offhand's words.
 pub(super) fn caption(scene: &Scene) -> String {
-    match (&scene.app, scene.programs) {
-        (Some(app), _) => format!("{TITLE}: {}", named(app)),
-        (None, 0) => format!("{TITLE}: nothing is open"),
-        (None, programs) => format!("{TITLE}: {}, no window to show", some(programs, "program")),
-    }
+    let off = format!("{} off screen", some(scene.outside, "window"));
+    let programs = some(scene.programs, "program");
+    let said = match (&scene.app, scene.programs, scene.outside) {
+        (Some(app), _, 0) => named(app),
+        (Some(app), _, _) => format!("{off}, {}", named(app)),
+        (None, 0, 0) => "nothing is open".to_owned(),
+        (None, _, 0) => format!("{programs}, no window to show"),
+        (None, _, _) => format!("{programs}, {off}"),
+    };
+    format!("{TITLE}: {said}")
 }
 
 /// Where a side that starts at `start` and is `size` long ends.
@@ -151,12 +219,12 @@ fn scaled(pixels: u32, dpi: u32) -> u32 {
     u32::try_from(scaled).unwrap_or(u32::MAX)
 }
 
-/// The smallest rectangle that holds every window of `windows`.
-fn frame(windows: &[(usize, Bounds)]) -> Option<Bounds> {
-    let left = windows.iter().map(|(_, bounds)| bounds.x).min()?;
-    let top = windows.iter().map(|(_, bounds)| bounds.y).min()?;
-    let right = windows.iter().map(|(_, b)| far(b.x, b.width)).max()?;
-    let bottom = windows.iter().map(|(_, b)| far(b.y, b.height)).max()?;
+/// The smallest rectangle that holds every one of `all`: none for none.
+pub(super) fn frame(all: &[Bounds]) -> Option<Bounds> {
+    let left = all.iter().map(|bounds| bounds.x).min()?;
+    let top = all.iter().map(|bounds| bounds.y).min()?;
+    let right = all.iter().map(|b| far(b.x, b.width)).max()?;
+    let bottom = all.iter().map(|b| far(b.y, b.height)).max()?;
     Some(Bounds {
         x: left,
         y: top,
@@ -184,7 +252,8 @@ pub(super) fn layout(windows: &[(usize, Bounds)], work: Bounds, dpi: u32, watch:
         .min(room(work.width))
         .min(room(work.height));
     let caption = scaled(CAPTION, dpi).min(most);
-    let frame = frame(windows);
+    let all: Vec<Bounds> = windows.iter().map(|&(_, bounds)| bounds).collect();
+    let frame = frame(&all);
     let scale = frame.map_or(1.0, |frame| {
         let across = f64::from(most) / f64::from(frame.width.max(1));
         let down = f64::from(most - caption) / f64::from(frame.height.max(1));

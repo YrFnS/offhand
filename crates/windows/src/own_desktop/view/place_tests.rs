@@ -4,7 +4,7 @@
 use offhand_core::config::{Corner, Watch};
 use offhand_core::perception::Bounds;
 
-use super::place::{Found, Layout, Scene, caption, layout, scene};
+use super::place::{self, Drawn, Found, Layout, Scene, caption, layout};
 
 const fn bounds(x: i32, y: i32, width: u32, height: u32) -> Bounds {
     Bounds {
@@ -26,6 +26,7 @@ fn found(window: usize, app: &str, bounds: Bounds) -> Found {
         active: true,
         minimised: false,
         bounds: Some(bounds),
+        inset: (0, 0),
         app: app.to_owned(),
     }
 }
@@ -44,6 +45,23 @@ fn right(layout: &Layout) -> i64 {
 
 fn bottom(layout: &Layout) -> i64 {
     i64::from(layout.window.y) + i64::from(layout.window.height)
+}
+
+/// One display of 2560 by 1440: the screen of the agent's own desktop.
+const SCREEN: Bounds = bounds(0, 0, 2560, 1440);
+
+/// What the watch window shows of `found` on that screen.
+fn scene(found: Vec<Found>, running: usize) -> Scene {
+    place::scene(found, running, SCREEN)
+}
+
+/// A window that is drawn whole.
+const fn whole(window: usize, at: Bounds) -> Drawn {
+    Drawn {
+        window,
+        part: at,
+        cut: None,
+    }
 }
 
 /// A window of a program offhand did not start: one the job does not hold.
@@ -71,11 +89,12 @@ fn every_window_of_the_desktop_is_shown_back_to_front_whoever_started_its_progra
     );
     // Not only the one a session is bound to, and not only those of the
     // programs offhand started: all three, the front last.
-    assert_eq!(seen.windows, [(2, other), (1, main), (3, list)]);
+    let drawn = [whole(2, other), whole(1, main), whole(3, list)];
+    assert_eq!(seen.windows, drawn);
     assert_eq!(seen.app.as_deref(), Some("charmap"));
     // A program nobody but another program started, alone and in front.
     let alone = scene(vec![stranger(2, 77, "cmd", other)], 0);
-    assert_eq!(alone.windows, [(2, other)]);
+    assert_eq!(alone.windows, [whole(2, other)]);
     assert_eq!(caption(&alone), "offhand: the agent's desktop: \"cmd\"");
 }
 
@@ -119,7 +138,7 @@ fn a_minimised_window_and_one_that_covers_no_pixel_are_left_out() {
         ..found(7, "charmap", main)
     };
     let seen = scene(vec![minimised, found(1, "charmap", main), empty], 1);
-    assert_eq!(seen.windows, [(1, main)]);
+    assert_eq!(seen.windows, [whole(1, main)]);
     assert_eq!(seen.app.as_deref(), Some("charmap"));
     // A desktop with nothing to show yet.
     assert_eq!(scene(Vec::new(), 0), Scene::default());
@@ -169,7 +188,8 @@ fn a_window_that_is_never_the_active_one_is_shown_only_where_it_touches_the_othe
     let indicator = never(9, bounds(2462, 1342, 50, 50));
     let tip = never(4, bounds(480, 480, 120, 24));
     let seen = scene(vec![indicator.clone(), tip, found(1, "charmap", main)], 1);
-    assert_eq!(seen.windows, [(1, main), (4, bounds(480, 480, 120, 24))]);
+    let tip = whole(4, bounds(480, 480, 120, 24));
+    assert_eq!(seen.windows, [whole(1, main), tip]);
     // The program in front is one whose window can be.
     assert_eq!(seen.app.as_deref(), Some("charmap"));
     // One that shares only an edge touches; with nothing to touch, none is.
@@ -189,6 +209,86 @@ fn a_window_that_is_never_the_active_one_is_shown_only_where_it_touches_the_othe
     };
     let alone = scene(vec![theirs], 0);
     assert_eq!((alone.windows.len(), alone.programs), (0, 1));
+}
+
+#[test]
+fn a_window_off_the_screen_is_counted_and_cannot_make_the_others_small() {
+    let title = "offhand: the agent's desktop";
+    let main = bounds(22, 65, 477, 430);
+    // A second window a program put far away, in front.
+    let far = bounds(30000, 30000, 300, 200);
+    let seen = scene(vec![found(2, "far", far), found(1, "charmap", main)], 1);
+    assert_eq!(
+        (seen.windows.as_slice(), seen.outside),
+        ([whole(1, main)].as_slice(), 1)
+    );
+    // The program in front is the one in front of what is drawn.
+    assert_eq!(
+        caption(&seen),
+        format!("{title}: 1 window off screen, \"charmap\"")
+    );
+    // The picture is as large as the window drawn, at the size it had alone.
+    let parts: Vec<(usize, Bounds)> = seen.windows.iter().map(|w| (w.window, w.part)).collect();
+    let laid = layout(&parts, WORK, 96, &watch(Corner::BottomRight, 360));
+    assert_eq!(laid.parts, [(1, [0, 22, 360, 22 + 325])]);
+
+    // Every window off it: nothing is drawn, and that is said, in numbers.
+    let away = [
+        found(2, "far", far),
+        found(3, "far", bounds(-900, 0, 300, 200)),
+    ];
+    let none = scene(away.to_vec(), 1);
+    assert_eq!(
+        (none.windows.len(), none.app.as_deref(), none.outside),
+        (0, None, 2)
+    );
+    assert_eq!(
+        caption(&none),
+        format!("{title}: 1 program, 2 windows off screen")
+    );
+    // One that only touches the edge of the screen has no pixel on it.
+    let beside = scene(vec![found(4, "far", bounds(2560, 0, 300, 200))], 1);
+    assert_eq!((beside.windows.len(), beside.outside), (0, 1));
+}
+
+#[test]
+fn of_a_window_partly_off_the_screen_the_part_on_it_is_drawn() {
+    // Over the right and the bottom edge of a screen of 2560 by 1440.
+    let over = bounds(2460, 1340, 477, 430);
+    let seen = scene(vec![found(1, "charmap", over)], 1);
+    // That part of the window, measured from the window's own corner.
+    let drawn = Drawn {
+        window: 1,
+        part: bounds(2460, 1340, 100, 100),
+        cut: Some([0, 0, 100, 100]),
+    };
+    assert_eq!(
+        (seen.windows.as_slice(), seen.outside),
+        ([drawn].as_slice(), 0)
+    );
+    // Over the left and the top edge.
+    let over = bounds(-77, -30, 477, 430);
+    let seen = scene(vec![found(1, "charmap", over)], 1);
+    assert_eq!(seen.windows[0].part, bounds(0, 0, 400, 400));
+    assert_eq!(seen.windows[0].cut, Some([77, 30, 477, 430]));
+    // The corner Windows measures a window from is that of its unseen
+    // border, 7 pixels to the left of what is drawn here.
+    let bordered = Found {
+        inset: (7, 0),
+        ..found(1, "charmap", over)
+    };
+    let seen = scene(vec![bordered], 1);
+    assert_eq!(seen.windows[0].cut, Some([84, 30, 484, 430]));
+    // Larger than the screen on every side: the screen's worth of it.
+    let huge = bounds(-10000, -10000, 40000, 40000);
+    let seen = scene(vec![found(1, "huge", huge)], 1);
+    assert_eq!(seen.windows[0].part, SCREEN);
+    // A window wholly on the screen is drawn whole, border or none.
+    let on_it = Found {
+        inset: (7, 0),
+        ..found(1, "charmap", bounds(22, 65, 477, 430))
+    };
+    assert_eq!(scene(vec![on_it], 1).windows[0].cut, None);
 }
 
 #[test]
