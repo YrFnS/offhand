@@ -181,16 +181,33 @@ fn does_and_stays_behind(
 fn changes_state(platform: &mut WindowsPlatform, character_map: &CharacterMap) {
     let font = |root: &RawElement| find(root, Role::ComboBox, "Font :").clone();
     let advanced = |root: &RawElement| find(root, Role::CheckBox, ADVANCED).clone();
-    // Reads the window until `state` of it is `wanted`.
+    // Reads the window until `state` of the element `of` finds in it is
+    // `wanted`. A failure says what the last read found there.
     let becomes = |platform: &mut WindowsPlatform,
-                   state: &dyn Fn(&RawElement) -> Option<bool>,
+                   of: &dyn Fn(&RawElement) -> Option<RawElement>,
+                   state: fn(&RawElement) -> Option<bool>,
                    wanted: bool| {
+        let mut last = None;
         let read = wait_for(|| {
             let root = read(platform, character_map);
-            (state(&root) == Some(wanted)).then_some(root)
+            last = of(&root);
+            (last.as_ref().and_then(state) == Some(wanted)).then_some(root)
         });
-        read.unwrap_or_else(|| panic!("the state read is {wanted} after the action"))
+        read.unwrap_or_else(|| {
+            let last = last.map_or_else(
+                || "found no such element".to_owned(),
+                |last| {
+                    format!(
+                        "found {:?} {:?} with {:?}",
+                        last.role, last.name, last.state
+                    )
+                },
+            );
+            panic!("the state read is {wanted} after the action: the last read {last}")
+        })
     };
+    let expanded: fn(&RawElement) -> Option<bool> = |element| element.state.expanded;
+    let checked: fn(&RawElement) -> Option<bool> = |element| element.state.checked;
     let does = |platform: &mut WindowsPlatform, on: &RawElement, action| {
         does_and_stays_behind(platform, character_map, on, action);
     };
@@ -200,7 +217,7 @@ fn changes_state(platform: &mut WindowsPlatform, character_map: &CharacterMap) {
     assert!(combo.capabilities.expand, "{combo:?}");
     assert_eq!(combo.state.expanded, Some(false));
     does(platform, &combo, ElementAction::Expand);
-    let root = becomes(platform, &|root| font(root).state.expanded, true);
+    let root = becomes(platform, &|root| Some(font(root)), expanded, true);
 
     let shown = |item: &&RawElement| {
         item.role == Role::ListItem && item.bounds.is_some() && item.state.selected == Some(false)
@@ -210,23 +227,23 @@ fn changes_state(platform: &mut WindowsPlatform, character_map: &CharacterMap) {
     let item = item.expect("the list shows an item that is not selected");
     assert!(item.capabilities.select, "{item:?}");
     does(platform, item, ElementAction::Select);
-    let is_selected = |root: &RawElement| {
+    let the_item = |root: &RawElement| {
         let items = font_list(root).map(|list| list.children.iter());
-        items?.find(|now| now.name == item.name)?.state.selected
+        items?.find(|now| now.name == item.name).cloned()
     };
-    let root = becomes(platform, &is_selected, true);
+    let root = becomes(platform, &the_item, |item| item.state.selected, true);
 
     does(platform, &font(&root), ElementAction::Collapse);
-    let root = becomes(platform, &|root| font(root).state.expanded, false);
+    let root = becomes(platform, &|root| Some(font(root)), expanded, false);
 
     // Last: it adds controls to the window, and takes them away again.
     let check_box = advanced(&root);
     assert!(check_box.capabilities.toggle, "{check_box:?}");
     assert_eq!(check_box.state.checked, Some(false));
     does(platform, &check_box, ElementAction::Toggle);
-    let root = becomes(platform, &|root| advanced(root).state.checked, true);
+    let root = becomes(platform, &|root| Some(advanced(root)), checked, true);
     does(platform, &advanced(&root), ElementAction::Toggle);
-    becomes(platform, &|root| advanced(root).state.checked, false);
+    becomes(platform, &|root| Some(advanced(root)), checked, false);
 }
 
 #[test]
