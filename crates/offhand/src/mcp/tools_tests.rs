@@ -4,7 +4,8 @@ use offhand_core::modes::Mode;
 use serde_json::{Value, json};
 
 use super::test_client::{
-    BACKGROUND, act, calls, calls_on, failed, failure, hello, passed, replies, request,
+    BACKGROUND, act, calls, calls_on, failed, failure, hello, observe_mail, passed, replies,
+    request,
 };
 use crate::test_desktop::{bare, desktop, golden, hostile_desktop, is_clean, window};
 
@@ -199,6 +200,44 @@ fn resume_after_the_persons_stop_says_nothing_was_lifted() {
     );
     assert!(out[3].0.ends_with("only restarting the server continues"));
     assert!(platform.received().is_empty());
+}
+
+#[test]
+fn status_reports_a_stop_the_person_made_while_no_call_was_in_progress() {
+    let mut platform = desktop();
+    let now = std::time::Instant::now();
+    // The watch begins with the observe; the status after it looks.
+    platform.press(&[now, now + std::time::Duration::from_millis(300)]);
+    let script = [observe_mail(), ("status", json!({})), act(1, "click #7")];
+    let out = calls(&mut platform, BACKGROUND, &script);
+    let stopped =
+        "\nsnapshot 1\nstopped by the person at the machine; only restarting the server continues";
+    assert!(!out[1].1 && out[1].0.ends_with(stopped), "{out:?}");
+    assert_eq!(
+        out[2],
+        failed(
+            "refused: the person at the machine stopped the session with the stop key; no tool \
+             lifts that stop, and only restarting the server continues"
+        )
+    );
+    assert!(platform.received().is_empty());
+}
+
+#[test]
+fn status_still_answers_when_the_stop_key_cannot_be_watched() {
+    let mut platform = desktop();
+    // The observe lists the windows, starts the watch and reads the window;
+    // the look of the first status is the call that fails.
+    platform.fail_after(3, Error::new(ErrorCode::Io, "the watch\nbroke"));
+    let script = [observe_mail(), ("status", json!({})), ("status", json!({}))];
+    let out = calls(&mut platform, BACKGROUND, &script);
+    let unwatched = "\nsnapshot 1\nrunning; the stop key cannot be watched (io: the watch\\u{a}broke), and a session that the person at the machine cannot stop does not act";
+    assert!(!out[1].1 && out[1].0.ends_with(unwatched), "{out:?}");
+    assert!(is_clean(&format!("{}\n", out[1].0), 4), "{out:?}");
+    assert!(
+        out[2].0.ends_with("\nsnapshot 1\nrunning"),
+        "the next look works"
+    );
 }
 
 #[test]

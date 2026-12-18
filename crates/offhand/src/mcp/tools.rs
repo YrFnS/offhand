@@ -95,7 +95,11 @@ pub fn call(
     let outcome = match name {
         "observe" => observe(args, holder, platform),
         "act" => act(args, holder, platform),
-        "status" => bare(args, || holder.status()),
+        // With a screen, the session looks at its stop key first.
+        "status" => bare(args, || match platform {
+            Ok(platform) => holder.status_after_look(platform),
+            Err(_) => holder.status(),
+        }),
         "stop" => bare(args, || {
             holder.stop();
             "stopped".to_owned()
