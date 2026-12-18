@@ -3,8 +3,9 @@
 //! displays. Reading a window, acting on one, input, capture, the question
 //! to the person and the watch on a key all answer `unsupported`.
 //!
-//! It speaks the X11 protocol itself, over the connection `DISPLAY` names,
-//! and asks the server only: no request here waits on an app. offhand makes
+//! It speaks the X11 protocol itself, over the Unix socket of the display
+//! `DISPLAY` names, which is one of this computer or is refused, and asks
+//! the server only: no request here waits on an app. offhand makes
 //! no window of its own on Linux yet, so no window is left out as its own.
 //! Off Linux the crate is empty.
 
@@ -16,9 +17,15 @@ mod app_list_tests;
 mod display_list;
 #[cfg(test)]
 mod display_list_tests;
+mod display_name;
+#[cfg(test)]
+mod display_name_tests;
 mod listed;
 #[cfg(test)]
 mod listed_tests;
+mod local;
+#[cfg(test)]
+mod local_tests;
 mod platform;
 #[cfg(test)]
 mod platform_tests;

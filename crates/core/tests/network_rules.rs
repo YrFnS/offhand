@@ -6,9 +6,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Files that may name a network API, as paths from the workspace root with
-/// `/` between folders, each with its reason beside it. Empty: offhand sends
-/// nothing anywhere.
-const ALLOWED: [&str; 0] = [];
+/// `/` between folders, each with its reason beside it. offhand sends
+/// nothing anywhere: none of these opens a connection to another computer.
+const ALLOWED: [&str; 3] = [
+    // Linux: opens the Unix socket of this computer's own X server, the
+    // only way to ask it anything. Its test holds it to Unix socket names.
+    "crates/linux/src/local.rs",
+    // Listens, on TCP for the connection offhand must never open, and as
+    // an X server's Unix socket in a temporary folder.
+    "crates/linux/src/local_tests.rs",
+    // Listens on TCP for the connection the binary must never open.
+    "crates/offhand/tests/linux_local.rs",
+];
 
 /// Names that open or address a network connection: std's, and the Windows
 /// API folders `Networking` (sockets, HTTP) and `Pipes`. `net` is the module
