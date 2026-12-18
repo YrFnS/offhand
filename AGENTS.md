@@ -74,8 +74,9 @@ is checked in review.
 
 - **dry-run** prints the actions and posts nothing. It is the CLI default.
 - **background** acts on one bound app through accessibility actions and
-  leaves the user's pointer, focus and clipboard alone. An action it cannot
-  perform that way is refused with `needs_drive`.
+  leaves the user's pointer, focus and clipboard alone. On a desktop of its
+  own, which a run chooses in place of the user's, it also opens its apps
+  there. An action it cannot perform that way is refused with `needs_drive`.
 - **drive** posts real mouse and keyboard input. The user opts in per session.
 
 ## Safety
