@@ -6,6 +6,7 @@ use offhand_core::perception::Bounds;
 use offhand_core::platform::{Window, WindowHandle};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::System::StationsAndDesktops::{EnumDesktopWindows, HDESK};
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     QueryFullProcessImageNameW,
@@ -27,17 +28,18 @@ const PATH_UNITS: usize = 32_768;
 /// The windows the task switcher would offer, front to back, without
 /// offhand's own, each with what Windows says of the process that made it.
 /// None of these calls waits on the app that owns a window, so a hung app
-/// cannot stall it.
-pub(crate) fn list() -> Result<Vec<(Window, Seen)>> {
-    let made = made()?.into_iter();
+/// cannot stall it. They are the windows of `desktop`, or with none those
+/// of the desktop the calling thread is on, which is the person's.
+pub(crate) fn list(desktop: Option<HDESK>) -> Result<Vec<(Window, Seen)>> {
+    let made = made(desktop)?.into_iter();
     Ok(made.map(|(window, maker)| (window, maker.seen())).collect())
 }
 
 /// The windows `list` gives, each with the process that made it as it was
 /// read for the listing: its id is there even when Windows will not open it.
-pub(crate) fn made() -> Result<Vec<(Window, Maker)>> {
+pub(crate) fn made(desktop: Option<HDESK>) -> Result<Vec<(Window, Maker)>> {
     // `maker` opens the window's process, so it comes last.
-    let found: Vec<(HWND, Maker)> = top_level()?
+    let found: Vec<(HWND, Maker)> = top_level(desktop)?
         .into_iter()
         .filter(|&hwnd| shown(hwnd) && in_switcher(extended_style(hwnd), owned(hwnd)))
         .map(|hwnd| (hwnd, maker(hwnd)))
@@ -191,7 +193,10 @@ pub(crate) fn in_switcher(style: WINDOW_EX_STYLE, owned: bool) -> bool {
         || !(owned || style.contains(WS_EX_TOOLWINDOW) || style.contains(WS_EX_NOACTIVATE))
 }
 
-fn top_level() -> Result<Vec<HWND>> {
+/// Every top-level window of `desktop`, or with none of the calling
+/// thread's desktop. Windows lists another desktop's windows to a process
+/// that holds a handle to that desktop, whatever desktop the thread is on.
+fn top_level(desktop: Option<HDESK>) -> Result<Vec<HWND>> {
     unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
         // SAFETY: `found` is the pointer `top_level` gave `EnumWindows`,
         // which calls back only on that thread and before it returns, so
@@ -202,10 +207,22 @@ fn top_level() -> Result<Vec<HWND>> {
     }
 
     let mut found: Vec<HWND> = Vec::new();
-    // SAFETY: `collect` turns the parameter back into the vector it points
-    // to, and the vector outlives the call.
-    unsafe { EnumWindows(Some(collect), LPARAM(&raw mut found as isize)) }?;
-    Ok(found)
+    let into = LPARAM(&raw mut found as isize);
+    let listed = match desktop {
+        // SAFETY: as below, and `desktop` is a handle its owner keeps open
+        // for as long as it lists.
+        Some(desktop) => unsafe { EnumDesktopWindows(Some(desktop), Some(collect), into) },
+        // SAFETY: `collect` turns the parameter back into the vector it
+        // points to, and the vector outlives the call.
+        None => unsafe { EnumWindows(Some(collect), into) },
+    };
+    match listed {
+        Ok(()) => Ok(found),
+        // A desktop that has no window yet makes the call fail with no
+        // error set ("The operation completed successfully"): no windows.
+        Err(nothing) if nothing.code().is_ok() && found.is_empty() => Ok(found),
+        Err(error) => Err(error),
+    }
 }
 
 /// True for a window that is on screen: visible, not hidden by the
@@ -257,7 +274,7 @@ fn started(handle: HANDLE) -> Option<u64> {
 
 /// The full path of the program the process behind `handle` runs, or
 /// nothing when Windows will not say which it is.
-fn image_path(handle: HANDLE) -> Option<String> {
+pub(crate) fn image_path(handle: HANDLE) -> Option<String> {
     let mut path = vec![0_u16; PATH_UNITS];
     let mut length = PATH_UNITS as u32;
     // SAFETY: `handle` is open, and the call writes at most `length` units

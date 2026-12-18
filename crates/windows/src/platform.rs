@@ -10,16 +10,17 @@ use offhand_core::platform::{
     Answer, ElementAction, ElementHandle, InputEvent, PersonInput, PersonWatch, Platform,
     RawElement, Window, WindowHandle,
 };
-use windows::Win32::Foundation::{E_ACCESSDENIED, HWND};
-use windows::Win32::UI::Accessibility::UIA_E_TIMEOUT;
-use windows::core::HRESULT;
+use windows::Win32::Foundation::HWND;
 
 use crate::com::ComApartment;
 use crate::listed::{Listed, Seen, Verdict};
+use crate::own_desktop::OwnDesktop;
 use crate::person::InputWatch;
 use crate::tree::TreeReader;
 use crate::watch::Watch;
 use crate::window_list;
+
+mod errors;
 
 /// Windows, read and acted on through UI Automation. It belongs to the
 /// thread that made it.
@@ -42,12 +43,15 @@ pub struct WindowsPlatform {
     timeout: Duration,
     listed: Listed,
     /// The watch on the one key `presses` was last asked about.
-    watch: Option<Watch>,
+    pub(crate) watch: Option<Watch>,
     /// The watch for the person's own mouse and keyboard, while core has
     /// one running: for a drive batch.
     person: Option<InputWatch>,
     /// The wait after each character of a typed text.
     typing_pause: Duration,
+    /// The desktop of its own this platform works on, when it was made
+    /// for one (`own_desktop`); none works on the person's.
+    pub(crate) own: Option<OwnDesktop>,
     // Last, because fields drop in this order and COM must outlive `reader`.
     _apartment: ComApartment,
 }
@@ -89,6 +93,7 @@ impl WindowsPlatform {
             watch: None,
             person: None,
             typing_pause: Duration::from_millis(Drive::default().type_pause_millis.into()),
+            own: None,
             _apartment: apartment,
         })
     }
@@ -156,41 +161,6 @@ impl WindowsPlatform {
             )),
         }
     }
-
-    /// The error for a failed read of a window: it closed meanwhile, or
-    /// its app did not answer as it should.
-    fn snapshot_error(&self, window: HWND, error: &windows::core::Error) -> Error {
-        let gone = self.admit(window).err();
-        gone.unwrap_or_else(|| self.io_error(error, "read the window"))
-    }
-
-    /// The error for a failed read of one element: it is gone, or its app
-    /// did not answer as it should.
-    fn read_error(&self, error: &windows::core::Error) -> Error {
-        use windows::Win32::UI::Accessibility::UIA_E_ELEMENTNOTAVAILABLE;
-        if error.code() == HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32) {
-            return Error::new(ErrorCode::StaleRef, crate::act::GONE);
-        }
-        self.io_error(error, "read the element")
-    }
-
-    /// The `io` error for a failed request to a window's app. `could_not`
-    /// finishes the sentence "UI Automation could not".
-    fn io_error(&self, error: &windows::core::Error, could_not: &str) -> Error {
-        let message = if error.code() == HRESULT(UIA_E_TIMEOUT as i32) {
-            format!(
-                "the window's app did not answer within {} ms; it may be busy or hung",
-                self.timeout.as_millis()
-            )
-        } else if error.code() == E_ACCESSDENIED {
-            "Windows denied access to the window; if its app runs as administrator, \
-             run offhand as administrator too"
-                .to_owned()
-        } else {
-            format!("UI Automation could not {could_not}: {}", error.message())
-        };
-        Error::new(ErrorCode::Io, message)
-    }
 }
 
 fn hwnd(window: WindowHandle) -> HWND {
@@ -235,7 +205,7 @@ fn unknown(element: ElementHandle) -> Error {
 
 impl Platform for WindowsPlatform {
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
-        let listed = window_list::list().map_err(|error| {
+        let listed = window_list::list(self.listed_desktop()).map_err(|error| {
             Error::new(
                 ErrorCode::Io,
                 format!(
@@ -288,10 +258,11 @@ impl Platform for WindowsPlatform {
         };
         self.admit(window)?;
         let setting_off = self.reader.auto_set_focus_off();
+        let front = self.own.is_none().then_some(window);
         self.reader
             .refresh(live)
             .map_err(crate::act::Failed::from)
-            .and_then(|fresh| crate::act::perform(&fresh, window, action, setting_off))
+            .and_then(|fresh| crate::act::perform(&fresh, front, action, setting_off))
             .map_err(|failed| match failed {
                 crate::act::Failed::Element(code, why) => Error::new(code, why),
                 crate::act::Failed::Os(error) => self.io_error(&error, "act on the element"),
@@ -299,6 +270,9 @@ impl Platform for WindowsPlatform {
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
+        if self.own.is_some() {
+            return Err(crate::own_desktop::no_input());
+        }
         let post = || crate::input::post(event, self.typing_pause);
         // A wheel of no notches posts nothing.
         let nothing = matches!(event, InputEvent::Wheel { amount: 0, .. });
@@ -310,7 +284,10 @@ impl Platform for WindowsPlatform {
     }
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
-        let answer = crate::dialog::ask(question, wait);
+        let answer = match &self.own {
+            Some(_) => crate::own_desktop::ask(question, wait),
+            None => crate::dialog::ask(question, wait),
+        };
         // What the person did to answer is not theirs taking over.
         if let Some(person) = &mut self.person {
             person.forget();
@@ -355,12 +332,15 @@ impl Platform for WindowsPlatform {
                 self.admit(hwnd(window))?;
                 crate::capture::window(hwnd(window), self.timeout)
             }
-            CaptureTarget::Display(number) => crate::capture::display(number),
+            CaptureTarget::Display(number) => match &self.own {
+                Some(_) => Err(crate::own_desktop::no_display()),
+                None => crate::capture::display(number),
+            },
         }
     }
 
     fn apps(&mut self) -> Result<Vec<offhand_core::platform::App>, Error> {
-        crate::app_list::list()
+        crate::app_list::list(self.listed_desktop())
     }
 
     fn displays(&mut self) -> Result<Vec<offhand_core::platform::Display>, Error> {
@@ -372,7 +352,10 @@ impl Platform for WindowsPlatform {
         target: &offhand_core::platform::OpenTarget,
         names: usize,
     ) -> Result<(), Error> {
-        crate::open::open(target, names, self.timeout)
+        match &self.own {
+            Some(own) => crate::own_open::open(own, target, names, self.timeout),
+            None => crate::open::open(target, names, self.timeout),
+        }
     }
 
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {

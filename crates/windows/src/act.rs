@@ -23,6 +23,9 @@
 //! not measured. So for a window that is not in front, a press that would
 //! go through Invoke on an element that also offers SelectionItem is
 //! refused, whatever made the element.
+//!
+//! On the agent's own desktop no window is ever in front, and `alone`
+//! decides in place of `may_act`: see there what was measured.
 
 use std::iter::{RepeatN, repeat_n};
 
@@ -185,20 +188,68 @@ pub(crate) fn may_act(
     }
 }
 
+/// Whether `action` may run on an element of the agent's own desktop
+/// (`own_desktop`). No window is in front there, and none of the person's
+/// can be pushed back from there, so `may_act` has nothing to hold: on a
+/// Character Map there, with `AutoSetFocus` off, Invoke, Toggle, Select,
+/// SetValue, Scroll, Expand and Collapse each did their work and left the
+/// person's window in front where it was, Invoke on an item of the open
+/// list of fonts too, which changed nothing there. `SetFocus` returned
+/// after two seconds having given no element the focus: the keyboard is
+/// the person's desktop's, so `Focus` is refused. With the setting on,
+/// UI Automation would make that call before each of the others, which
+/// no system here could show, so they are refused as behind a window.
+pub(crate) fn alone(action: &ElementAction, auto_set_focus_off: bool) -> Result<(), Failed> {
+    match action {
+        ElementAction::Focus => Err(unsupported(
+            "no element takes the keyboard on the agent's own desktop: the keyboard is the \
+             person's desktop's",
+        )),
+        ElementAction::Press
+        | ElementAction::SetValue(_)
+        | ElementAction::Scroll { .. }
+        | ElementAction::Toggle
+        | ElementAction::Expand
+        | ElementAction::Collapse
+        | ElementAction::Select
+            if !auto_set_focus_off =>
+        {
+            Err(unsupported(
+                "UI Automation's AutoSetFocus setting could not be turned off on this system, \
+                 and with it on an action first asks for the keyboard, which the agent's own \
+                 desktop does not have",
+            ))
+        }
+        ElementAction::Press
+        | ElementAction::SetValue(_)
+        | ElementAction::Scroll { .. }
+        | ElementAction::Toggle
+        | ElementAction::Expand
+        | ElementAction::Collapse
+        | ElementAction::Select => Ok(()),
+    }
+}
+
 /// Performs `action` on `element`, which `TreeReader::refresh` has just
-/// read and which sits in the window `window`. `auto_set_focus_off` is the
+/// read and which sits in the window `window` of the person's desktop, or
+/// with none in a window of the agent's own. `auto_set_focus_off` is the
 /// reader's. Each call to the element's app is bounded by the reader's
 /// timeout; a scroll makes one per step.
 pub(crate) fn perform(
     element: &IUIAutomationElement,
-    window: HWND,
+    window: Option<HWND>,
     action: &ElementAction,
     auto_set_focus_off: bool,
 ) -> Result<(), Failed> {
     // Read from what the refresh fetched: no call to the element's app.
     let properties = tree::properties(element)?;
-    let in_front = window_list::in_front(window);
-    may_act(action, &properties, in_front, auto_set_focus_off)?;
+    match window {
+        Some(window) => {
+            let in_front = window_list::in_front(window);
+            may_act(action, &properties, in_front, auto_set_focus_off)?;
+        }
+        None => alone(action, auto_set_focus_off)?,
+    }
     if !properties.enabled {
         return Err(unsupported("the element is disabled"));
     }

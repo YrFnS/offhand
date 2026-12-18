@@ -140,7 +140,7 @@ impl Drop for IdList {
     }
 }
 
-fn failed(to: &str, error: &windows::core::Error) -> Error {
+pub(crate) fn failed(to: &str, error: &windows::core::Error) -> Error {
     Error::new(
         ErrorCode::Io,
         format!("Windows could not {to}: {}", error.message()),
@@ -216,16 +216,16 @@ fn folder(text: &str) -> Result<Launch, Error> {
 }
 
 /// One entry of the Applications folder.
-struct Installed {
+pub(crate) struct Installed {
     /// The name the Start menu shows.
-    name: String,
+    pub(crate) name: String,
     /// The entry itself, as the folder listed it.
-    entry: IShellItem,
+    pub(crate) entry: IShellItem,
 }
 
 /// Every entry of the Applications folder. An entry that will not say its
 /// name is left out.
-fn apps() -> windows::core::Result<Vec<Installed>> {
+pub(crate) fn apps() -> windows::core::Result<Vec<Installed>> {
     // SAFETY: the folder's id is a constant that outlives the call, and no
     // token asks for the folder of the user this process runs as.
     let folder: IShellItem =

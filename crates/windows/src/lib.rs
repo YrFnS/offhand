@@ -7,7 +7,9 @@
 //! the displays too, and opens an app, a folder or an address through the
 //! shell. While a drive batch posts input it watches the mouse and the
 //! keyboard for input that is not its own, and keeps the moment of it and
-//! nothing else (see `person`). Off Windows the crate is empty.
+//! nothing else (see `person`). A platform can be made for a desktop of its
+//! own instead, where it starts classic apps and acts on them out of the
+//! person's sight (see `own_desktop`). Off Windows the crate is empty.
 
 #![cfg(windows)]
 
@@ -45,6 +47,12 @@ mod mapping_tests;
 mod open;
 #[cfg(test)]
 mod open_tests;
+mod own_desktop;
+#[cfg(test)]
+mod own_desktop_tests;
+mod own_open;
+#[cfg(test)]
+mod own_open_tests;
 mod person;
 #[cfg(test)]
 mod person_tests;

@@ -1,0 +1,311 @@
+//! The agent's own desktop: a second desktop of the person's window
+//! station, where background mode runs the apps it opens. The screen shows
+//! the desktop that takes input, and offhand never makes this one that
+//! desktop: nothing in this crate changes the input desktop, the handle is
+//! opened without the right to, and a source test fails on the name of the
+//! call that would. So what happens here takes nothing from the person: not
+//! the pointer, not the keyboard focus, not the window in front.
+//!
+//! Threads. One thread of offhand is on this desktop, and every other is
+//! on the desktop the process started on, which is the person's.
+//! - The thread that makes the platform joins this desktop before it starts
+//!   UI Automation, stays for as long as the platform lives, and goes back
+//!   to the desktop it came from when the platform is dropped. It is the
+//!   thread that reads and acts. From the person's desktop a window here
+//!   can be listed, read, acted on and captured too, while the process
+//!   holds the desktop's handle, but only until the window opens a second
+//!   one: with the list of a combo box open, every read of Character Map
+//!   from there failed ("Malformed Cacheresponse"), 5 of 5, and the same
+//!   read from a thread on this desktop gave the list.
+//! - A thread Windows starts for offhand begins on the desktop the process
+//!   started on, whichever thread asked for it. So the watch on the stop
+//!   key (`watch`) is on the person's desktop, whose keyboard it asks
+//!   about, and so are the threads `capture` and `open` work on.
+//! - The question to the person is a window of the thread that asks. The
+//!   platform's thread is here, where nobody would see it, so `ask` starts
+//!   a thread for each question, which opens it on the person's desktop.
+//! - An app is put here by naming the desktop when its process is started;
+//!   a process started without the name lands on its parent's desktop.
+//!
+//! Every process started here is in one job that Windows ends when the
+//! job's last handle closes. offhand holds the only handle, so the apps end
+//! when offhand does, however it ends: nothing keeps running unseen.
+//!
+//! It is no sandbox. The apps run as the person, in their session, and
+//! share its clipboard and its files.
+
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
+use std::time::Duration;
+
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::Answer;
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, TerminateJobObject,
+};
+use windows::Win32::System::StationsAndDesktops::{
+    CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, DESKTOP_CREATEWINDOW, DESKTOP_ENUMERATE,
+    DESKTOP_READOBJECTS, GetThreadDesktop, HDESK, SetThreadDesktop,
+};
+use windows::Win32::System::Threading::{
+    CREATE_SUSPENDED, CreateProcessW, GetCurrentThreadId, PROCESS_INFORMATION, ResumeThread,
+    STARTUPINFOW, TerminateProcess, WaitForInputIdle,
+};
+use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
+
+use crate::platform::WindowsPlatform;
+
+/// How many desktops this process has made, so that each has its own name.
+static MADE: AtomicU32 = AtomicU32::new(0);
+
+/// One desktop of offhand's own and the job its apps run in. Dropping it
+/// ends those apps and closes the desktop.
+pub(crate) struct OwnDesktop {
+    desktop: HDESK,
+    /// The desktop's name: no other process of offhand has one of it, and
+    /// neither has an earlier desktop of this process.
+    name: String,
+    job: HANDLE,
+    /// The desktop the thread that made this one was on, and goes back to.
+    /// Not ours to close.
+    came_from: HDESK,
+}
+
+fn failed(to: &str, error: &windows::core::Error) -> Error {
+    Error::new(
+        ErrorCode::Io,
+        format!(
+            "Windows could not {to} for the agent's own desktop: {}",
+            error.message()
+        ),
+    )
+}
+
+impl OwnDesktop {
+    pub(crate) fn make() -> Result<Self, Error> {
+        let made = MADE.fetch_add(1, Ordering::Relaxed);
+        let name = format!("offhand-{}-{made}", std::process::id());
+        // Creating needs the right to make a window there, and listing its
+        // windows the other two. The right to change the input desktop is
+        // not asked for.
+        let rights = DESKTOP_CREATEWINDOW.0 | DESKTOP_READOBJECTS.0 | DESKTOP_ENUMERATE.0;
+        // SAFETY: the name is a string that ends in a zero and outlives the
+        // call; no device, no mode and no security attributes are given,
+        // which each of those arguments allows.
+        let desktop = unsafe {
+            CreateDesktopW(
+                &HSTRING::from(name.as_str()),
+                PCWSTR::null(),
+                None,
+                DESKTOP_CONTROL_FLAGS(0),
+                rights,
+                None,
+            )
+        }
+        .map_err(|error| failed("make a desktop", &error))?;
+        // SAFETY: the first call takes no argument and the second the id it
+        // gave; the handle that comes back is the thread's own, which
+        // nothing here closes.
+        let came_from = unsafe { GetThreadDesktop(GetCurrentThreadId()) };
+        // From here on dropping `own` closes the desktop, and puts this
+        // thread back where it was.
+        let mut own = Self {
+            desktop,
+            name,
+            job: HANDLE::default(),
+            came_from: came_from.unwrap_or_default(),
+        };
+        // SAFETY: the handle is the open one made above. Windows refuses
+        // when this thread has a window or a hook on the desktop it is on.
+        unsafe { SetThreadDesktop(desktop) }
+            .map_err(|error| failed("put the thread that asked on the desktop made", &error))?;
+        // SAFETY: no security attributes and no name are given, which the
+        // call allows: nothing else is to open this job.
+        own.job = unsafe { CreateJobObjectW(None, PCWSTR::null()) }
+            .map_err(|error| failed("make a job", &error))?;
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: the pointer and the size are those of `limits`, which is
+        // the structure this class of information takes.
+        unsafe {
+            SetInformationJobObject(
+                own.job,
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        }
+        .map_err(|error| failed("set up a job", &error))?;
+        Ok(own)
+    }
+
+    /// The handle `window_list` lists this desktop's windows by.
+    pub(crate) const fn handle(&self) -> HDESK {
+        self.desktop
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Starts the program at `path` on this desktop, inside the job, with
+    /// `arguments` after its own path on its command line, and gives its
+    /// first window `wait` to come. Nothing is searched for and no shell
+    /// reads the line: Windows runs the file at `path` or nothing.
+    ///
+    /// The process starts suspended and runs only once it is in the job. If
+    /// it cannot be put there it is ended, having run nothing.
+    // shortcut: the app starts in the folder offhand runs in, not the one
+    // its Start menu entry names; read that folder when an app needs it.
+    pub(crate) fn start(&self, path: &str, arguments: &str, wait: Duration) -> Result<(), Error> {
+        let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+        let mut line = wide(format!("\"{path}\" {arguments}").trim_end());
+        let mut desktop = wide(&self.name);
+        let startup = STARTUPINFOW {
+            cb: size_of::<STARTUPINFOW>() as u32,
+            lpDesktop: PWSTR(desktop.as_mut_ptr()),
+            ..Default::default()
+        };
+        let mut made = PROCESS_INFORMATION::default();
+        // SAFETY: the path, the command line and the desktop's name each end
+        // in a zero and outlive the call, which may write to the command
+        // line and to `made`; `startup` says its own size. The process
+        // inherits no handle.
+        unsafe {
+            CreateProcessW(
+                &HSTRING::from(path),
+                Some(PWSTR(line.as_mut_ptr())),
+                None,
+                None,
+                false,
+                CREATE_SUSPENDED,
+                None,
+                PCWSTR::null(),
+                &raw const startup,
+                &raw mut made,
+            )
+        }
+        .map_err(|error| failed("start the app", &error))?;
+        // SAFETY: both handles came from `CreateProcessW` just above and are
+        // open; the process has not run yet.
+        let joined = unsafe { AssignProcessToJobObject(self.job, made.hProcess) };
+        // SAFETY: as above. A process that is in no job must not run, since
+        // nothing would end it; one that is in the job is let go, and its
+        // first window is waited for, however that wait ends.
+        unsafe {
+            if joined.is_ok() {
+                ResumeThread(made.hThread);
+                let millis = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
+                WaitForInputIdle(made.hProcess, millis);
+            } else {
+                _ = TerminateProcess(made.hProcess, 1);
+            }
+            _ = CloseHandle(made.hThread);
+            _ = CloseHandle(made.hProcess);
+        }
+        joined.map_err(|error| failed("put the app in a job, so it was not started,", &error))
+    }
+
+    /// Whether the open process behind `process` is one this desktop's job
+    /// holds: one that `start` started, or one of those started.
+    pub(crate) fn holds(&self, process: HANDLE) -> bool {
+        let mut held = BOOL::default();
+        // SAFETY: both handles are open, and the pointer is to `held`.
+        let asked = unsafe { IsProcessInJob(process, Some(self.job), &raw mut held) };
+        asked.is_ok() && held.as_bool()
+    }
+}
+
+impl Drop for OwnDesktop {
+    fn drop(&mut self) {
+        // SAFETY: each handle was opened in `make` and is closed here once;
+        // a job that was never made is skipped. The thread leaves the
+        // desktop first, since Windows closes none a thread is on; a thread
+        // that never joined it stays where it is. The apps are ended next,
+        // and Windows frees the desktop when the last of them is gone.
+        unsafe {
+            if !self.came_from.is_invalid() {
+                _ = SetThreadDesktop(self.came_from);
+            }
+            if !self.job.is_invalid() {
+                _ = TerminateJobObject(self.job, 1);
+                _ = CloseHandle(self.job);
+            }
+            _ = CloseDesktop(self.desktop);
+        }
+    }
+}
+
+impl WindowsPlatform {
+    /// A platform whose windows are those of a desktop of its own, which
+    /// it makes here and closes when it is dropped: `windows` lists that
+    /// desktop, `open` starts an app there, and every app started there
+    /// ends with the platform. `timeout` is as for `new`.
+    ///
+    /// The calling thread is on that desktop from here until the platform
+    /// is dropped, by that thread, which puts it back. It fails with `io`
+    /// for a thread that has a window or a hook where it is.
+    pub fn on_own_desktop(timeout: Duration) -> Result<Self, Error> {
+        // The desktop first: the thread is on it when UI Automation starts.
+        let own = OwnDesktop::make()?;
+        let mut platform = Self::new(timeout)?;
+        platform.own = Some(own);
+        Ok(platform)
+    }
+
+    /// The name of the desktop of its own this platform works on, if it
+    /// does: the name Windows lists that desktop under.
+    pub fn own_desktop(&self) -> Option<&str> {
+        self.own.as_ref().map(OwnDesktop::name)
+    }
+
+    /// The desktop whose windows `windows` lists: its own, or with none
+    /// the one the calling thread is on.
+    pub(crate) fn listed_desktop(&self) -> Option<HDESK> {
+        self.own.as_ref().map(OwnDesktop::handle)
+    }
+}
+
+/// Puts `question` to the person from a thread started for it, which is
+/// on their desktop (see the module's note on threads), and waits for the
+/// answer as `dialog::ask` does.
+pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
+    let question = question.to_owned();
+    let asked = thread::Builder::new()
+        .name("offhand question".to_owned())
+        .spawn(move || crate::dialog::ask(&question, wait));
+    let ended = |why: &dyn std::fmt::Display| {
+        Error::new(
+            ErrorCode::Io,
+            format!("the thread that asks the person did not run: {why}"),
+        )
+    };
+    asked
+        .map_err(|error| ended(&error))?
+        .join()
+        .unwrap_or_else(|_| Err(ended(&"it ended early")))
+}
+
+/// What posting input answers on the agent's own desktop: real input goes
+/// to the desktop the person's screen shows, whoever posts it.
+pub(crate) fn no_input() -> Error {
+    Error::new(
+        ErrorCode::Unsupported,
+        "mouse and keyboard input reaches the person's desktop only, and this session works on \
+         the agent's own",
+    )
+}
+
+/// What a capture of a whole display answers on the agent's own desktop.
+/// The call would give the display as the person sees it, which is their
+/// desktop and not the one the session works on.
+pub(crate) fn no_display() -> Error {
+    Error::new(
+        ErrorCode::Unsupported,
+        "a display shows the person's desktop, and this session works on the agent's own, which \
+         no display shows; take the picture of one of its windows instead",
+    )
+}

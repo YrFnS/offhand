@@ -3,15 +3,16 @@
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::App;
+use windows::Win32::System::StationsAndDesktops::HDESK;
 
 use crate::listed::Seen;
 use crate::window_list;
 
 /// One app for each process that made a window `window_list` lists, in the
 /// order the listing first has a window of each, with the name its windows
-/// are listed under.
-pub(crate) fn list() -> Result<Vec<App>, Error> {
-    let windows = window_list::made().map_err(|error| {
+/// are listed under. `desktop` is the one `window_list` lists.
+pub(crate) fn list(desktop: Option<HDESK>) -> Result<Vec<App>, Error> {
+    let windows = window_list::made(desktop).map_err(|error| {
         Error::new(
             ErrorCode::Io,
             format!(
