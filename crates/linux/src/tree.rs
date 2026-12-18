@@ -18,6 +18,12 @@
 //! AT-SPI has a cache interface that sends a whole app's tree in one
 //! answer; GTK 3 no longer answers it (at-spi2-core 2.60 says the method
 //! does not exist), so it is not used.
+//!
+//! An element may go away while the tree is read, and so may the app. The
+//! first is left out, with what was below it: its app says it knows no
+//! such object. The second ends the read with `io`, since what was read by
+//! then is a part of the window and nothing would say so: the bus answers
+//! for a connection that is gone, under a name of its own (`APP_GONE`).
 
 use std::collections::HashSet;
 use std::mem::take;
@@ -25,10 +31,39 @@ use std::ops::Range;
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{ElementHandle, RawElement};
+use zbus::message::Message;
 
 use crate::atspi::{self, Fact, Node};
 use crate::bus::{Answer, Bus, read};
 use crate::mapping::{self, Facts, Held};
+
+/// The errors a bus answers a call with in place of a connection that is
+/// no longer on it: one that left before the call came, by the name
+/// `dbus-daemon` and the name `dbus-broker` give that, and one that left
+/// without answering.
+pub(crate) const APP_GONE: [&str; 3] = [
+    "org.freedesktop.DBus.Error.ServiceUnknown",
+    "org.freedesktop.DBus.Error.NameHasNoOwner",
+    "org.freedesktop.DBus.Error.NoReply",
+];
+
+/// The answers to `calls`, each to an element of the tree. An app that
+/// left the bus is an `io` error, whichever element was its.
+fn answered(bus: &mut Bus, calls: &[Message]) -> Result<Vec<Answer>, Error> {
+    let answers = bus.answers(calls)?;
+    let gone = |answer: &Answer| {
+        let refused = answer.as_ref().err();
+        refused.is_some_and(|refusal| APP_GONE.contains(&refusal.name.as_str()))
+    };
+    if answers.iter().any(gone) {
+        return Err(Error::new(
+            ErrorCode::Io,
+            "the window's app went away while the window was read, so what was read of it is \
+             not the whole window",
+        ));
+    }
+    Ok(answers)
+}
 
 /// What the first trip of a level asks of each element, in this order.
 const WHAT: [Fact; 5] = [
@@ -140,7 +175,7 @@ fn describe(bus: &mut Bus, all: &mut [Read], level: Range<usize>) -> Result<(), 
             asked.push(atspi::ask(bus, &one.node, fact)?);
         }
     }
-    let answers = bus.answers(&asked)?;
+    let answers = answered(bus, &asked)?;
     for (one, said) in all[level].iter_mut().zip(answers.chunks(WHAT.len())) {
         one.describe(said);
     }
@@ -177,7 +212,7 @@ fn open(
             wanted.push((place, fact));
         }
     }
-    let answers = bus.answers(&asked)?;
+    let answers = answered(bus, &asked)?;
     // The elements that manage their descendants and have few enough.
     let mut counted = Vec::new();
     for ((place, fact), answer) in wanted.into_iter().zip(&answers) {
@@ -201,7 +236,7 @@ fn open(
     for &place in &counted {
         asked.push(atspi::ask(bus, &all[place].node, Fact::Children)?);
     }
-    for (place, answer) in counted.into_iter().zip(&bus.answers(&asked)?) {
+    for (place, answer) in counted.into_iter().zip(&answered(bus, &asked)?) {
         adopt(all, place, answer, most, met);
     }
     Ok(())

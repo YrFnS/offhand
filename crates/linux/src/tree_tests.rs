@@ -12,9 +12,9 @@ use zbus::message::Message;
 use zbus::wire::ObjectPath;
 
 use crate::atspi::Node;
-use crate::bus::Bus;
+use crate::bus::{Bus, DAEMON};
 use crate::bus_tests::{Fake, LIMIT, back, ended, member, refuse};
-use crate::tree::read_tree;
+use crate::tree::{APP_GONE, read_tree};
 
 /// The name the fake bus gives every connection, an app's too.
 pub(crate) const APP: &str = ":1.7";
@@ -322,6 +322,36 @@ fn an_app_that_stops_answering_ends_the_read_at_the_limit() {
     let silent = "no answer within 200 ms (limits.request_millis)";
     assert!(failed.message.contains(silent), "{}", failed.message);
     assert!(took >= LIMIT && took < LIMIT * 10, "{took:?}");
+}
+
+#[test]
+fn an_app_that_goes_away_ends_the_read_and_an_element_that_does_is_left_out() {
+    // The bus answers for the app once it is gone, here from `/entry` on.
+    for name in APP_GONE {
+        let things = Arc::new(a_window());
+        let fake = Fake::start("left", move |call| {
+            let header = call.header();
+            if header.path()?.as_str() != "/entry" {
+                return says(&things, call);
+            }
+            let gone = Message::error(&header, name).sender(DAEMON);
+            gone.build(&"no such connection").ok()
+        });
+        let failed = tree(&fake, 100).expect_err("a part of a window is no window");
+        assert_eq!(failed.code, ErrorCode::Io, "{name}");
+        let said = &failed.message;
+        assert!(said.contains("app went away while"), "{name}: {said}");
+    }
+
+    // The app answers, and knows `/entry` no longer: the rest is the tree.
+    let mut things = a_window();
+    things.remove(4);
+    let fake = app("closed", things);
+    let all = tree(&fake, 100).expect("the tree is read");
+    let all = flat(&all);
+    assert_eq!(all.len(), 8);
+    let entry = |one: &&RawElement| one.value.as_deref() == Some("entry");
+    assert!(!all.iter().any(entry));
 }
 
 #[test]
