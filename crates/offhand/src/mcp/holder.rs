@@ -11,6 +11,7 @@ use offhand_core::perception::Filter;
 use offhand_core::platform::{Platform, Window};
 use offhand_core::safety::RiskRules;
 use offhand_core::session::{BatchResult, Session};
+use offhand_core::text::printable;
 use serde_json::Value;
 
 use crate::args::Pick;
@@ -199,8 +200,29 @@ impl Holder {
     }
 
     /// Four lines: the mode, the bound window, the current snapshot number,
-    /// and whether the session is stopped. It reads no screen.
+    /// and whether the session is stopped. It reads no screen and looks at
+    /// no key: of the person's stop it knows what the last `observe`, `act`
+    /// or `status_after_look` saw.
     pub fn status(&self) -> String {
+        self.report(None)
+    }
+
+    /// `status`, after the bound session has looked at its stop key, so a
+    /// stop the person made while no call was in progress is reported. It
+    /// reads no screen either. When the key cannot be watched, the last
+    /// line says so after what it says anyway.
+    pub fn status_after_look(&mut self, platform: &mut dyn Platform) -> String {
+        let mut unwatched = None;
+        if let Some(bound) = &mut self.bound {
+            unwatched = bound.session.may_act(platform).err();
+            if bound.session.stopped() {
+                self.stopped = Some(Stopped::Person);
+            }
+        }
+        self.report(unwatched.as_ref())
+    }
+
+    fn report(&self, unwatched: Option<&Error>) -> String {
         let (window, snapshot) = self.bound.as_ref().map_or_else(
             || ("none".to_owned(), "none".to_owned()),
             |bound| {
@@ -217,8 +239,18 @@ impl Holder {
                 "stopped by the person at the machine; only restarting the server continues"
             }
         };
+        // The person's stop is the whole story; short of it, a look that
+        // failed is why no line will run. Its message can hold OS text.
+        let unwatched = match (self.stopped, unwatched) {
+            (Some(Stopped::Person), Some(_) | None) | (Some(Stopped::Caller) | None, None) => {
+                String::new()
+            }
+            (Some(Stopped::Caller) | None, Some(error)) => {
+                format!("; {}", printable(&error.message))
+            }
+        };
         format!(
-            "mode {}\nwindow {window}\nsnapshot {snapshot}\n{state}",
+            "mode {}\nwindow {window}\nsnapshot {snapshot}\n{state}{unwatched}",
             self.mode.as_str()
         )
     }
