@@ -5,8 +5,9 @@
 //! process that owns it, no more.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -224,6 +225,39 @@ pub fn calculator() -> Result<Started, &'static str> {
     }
 }
 
+/// Makes `folder` anew. A run that was cut short leaves its folder behind,
+/// and a later run with the same process id would find that run's profile
+/// in it, not one of its own.
+fn fresh(folder: &Path) -> Result<(), &'static str> {
+    match fs::remove_dir_all(folder) {
+        Ok(()) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(_) => return Err("the temporary folder of an earlier run could not be removed"),
+    }
+    // Fails on a folder that is still there.
+    fs::create_dir(folder).map_err(|_| "the temporary folder could not be written")
+}
+
+#[test]
+fn a_folder_an_earlier_run_left_is_made_anew() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let name = format!("offhand-foreground-fresh-{}", std::process::id());
+    let folder = std::env::temp_dir().join(name);
+    let old = folder.join("profile/Local State");
+    assert_eq!(fresh(&folder), Ok(()), "none was there");
+    let written = fs::create_dir_all(folder.join("profile")).and_then(|()| fs::write(&old, "old"));
+    written.expect("the temporary folder can be written");
+    // Held as a browser that still runs holds its profile: not to be removed.
+    let held = fs::OpenOptions::new().read(true).share_mode(0).open(&old);
+    let held = held.expect("the file was just written");
+    let kept = Err("the temporary folder of an earlier run could not be removed");
+    assert_eq!(fresh(&folder), kept);
+    drop(held);
+    assert_eq!(fresh(&folder), Ok(()));
+    assert_eq!(fs::read_dir(&folder).expect("it was made anew").count(), 0);
+    fs::remove_dir(&folder).expect("it is empty");
+}
+
 /// Edge on a profile of its own in a new temporary folder, showing `page`.
 pub fn edge(page: &str) -> Result<Started, &'static str> {
     let program = ["ProgramFiles(x86)", "ProgramFiles"]
@@ -234,8 +268,8 @@ pub fn edge(page: &str) -> Result<Started, &'static str> {
         .ok_or("Edge is not installed")?;
     let folder = std::env::temp_dir().join(format!("offhand-foreground-{}", std::process::id()));
     let file = folder.join("page.html");
-    let written = fs::create_dir_all(&folder).and_then(|()| fs::write(&file, page));
-    written.map_err(|_| "the temporary folder could not be written")?;
+    fresh(&folder)?;
+    fs::write(&file, page).map_err(|_| "the temporary folder could not be written")?;
     let mut profile = std::ffi::OsString::from("--user-data-dir=");
     profile.push(folder.join("profile"));
     // Without the last three, Edge signs a new profile in to the Microsoft
