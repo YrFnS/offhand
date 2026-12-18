@@ -240,7 +240,8 @@ impl Holder {
         }
     }
 
-    fn running(&self) -> Result<(), Error> {
+    /// An error while the session is stopped, saying by whom.
+    pub fn running(&self) -> Result<(), Error> {
         match self.stopped {
             None => Ok(()),
             Some(Stopped::Caller) => Err(Error::new(

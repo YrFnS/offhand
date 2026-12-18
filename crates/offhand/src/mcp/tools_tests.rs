@@ -174,6 +174,34 @@ fn status_stop_and_resume_take_no_argument() {
 }
 
 #[test]
+fn resume_after_the_persons_stop_says_nothing_was_lifted() {
+    let mut platform = desktop();
+    let now = std::time::Instant::now();
+    // The watch begins with the observe; the act after it sees the presses.
+    platform.press(&[now, now + std::time::Duration::from_millis(300)]);
+    let out = calls(
+        &mut platform,
+        BACKGROUND,
+        &[
+            ("observe", json!({ "app": "mail" })),
+            act(1, "click #7"),
+            ("resume", json!({})),
+            ("status", json!({})),
+        ],
+    );
+    assert!(out[1].1, "{out:?}");
+    assert_eq!(
+        out[2],
+        failed(
+            "refused: the person at the machine stopped the session with the stop key; no tool \
+             lifts that stop, and only restarting the server continues"
+        )
+    );
+    assert!(out[3].0.ends_with("only restarting the server continues"));
+    assert!(platform.received().is_empty());
+}
+
+#[test]
 fn a_title_or_app_name_cannot_forge_a_line_of_any_result() {
     let mut platform = hostile_desktop();
     platform.set_window(window(105, "other", "x"), bare("x"));
