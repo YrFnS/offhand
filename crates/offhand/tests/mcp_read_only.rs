@@ -32,6 +32,11 @@ fn mcp(args: &[&str], messages: &[&str]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_offhand"))
         .arg("mcp")
         .args(args)
+        // On Linux offhand has a platform where an X11 display is named,
+        // and none of these tests is for one: no display is named to the
+        // server, so it reaches none.
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -164,6 +169,19 @@ fn it_is_refused_beside_a_mode_that_acts() {
             assert!(said.contains(&format!("--mode {mode}")), "{said}");
         }
     }
+}
+
+/// The server these tests start is told of no display, whatever display
+/// the computer that runs them has: `observe` says that it found none.
+#[cfg(target_os = "linux")]
+#[test]
+fn no_display_is_named_to_the_server() {
+    let config = test_file("fixtures/empty.toml").display().to_string();
+    let args = ["--read-only", "--config", &config];
+    let output = mcp(&args, &[HELLO, &call(2, "observe")]);
+    assert!(output.status.success());
+    let reply = replies(&output)[1].to_string();
+    assert!(reply.contains("DISPLAY is not set"), "{reply}");
 }
 
 #[test]
