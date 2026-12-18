@@ -42,7 +42,7 @@ fn the_first_window_observed_is_the_sessions_window_for_good() {
     assert_eq!(out[2], passed(&format!("snapshot 3\n{listed}")));
     assert_eq!(out[3], failed(&bound));
     assert_eq!(out[4], failed(&bound));
-    let status = format!("mode background\n{notes}\nsnapshot 3\nrunning");
+    let status = format!("mode background on the person's desktop\n{notes}\nsnapshot 3\nrunning");
     assert_eq!(out[5], passed(&status));
 }
 
@@ -56,7 +56,7 @@ fn a_first_read_that_fails_binds_no_window() {
     platform.fail_after(1, Error::new(ErrorCode::PermissionMissing, "no access"));
     let error = holder.read(&mut platform, &notes, &all).unwrap_err();
     assert_eq!(error.code, ErrorCode::PermissionMissing);
-    let unbound = "mode background\nwindow none\nsnapshot none\nrunning";
+    let unbound = "mode background on the person's desktop\nwindow none\nsnapshot none\nrunning";
     assert_eq!(holder.status(), unbound);
 
     // So another window can still become the session's window.
@@ -302,10 +302,8 @@ fn the_persons_stop_is_for_good_and_no_tool_lifts_it() {
 #[test]
 fn status_before_any_observe_names_no_window() {
     let out = calls(&mut desktop(), Mode::DryRun, &[("status", json!({}))]);
-    assert_eq!(
-        out,
-        [passed("mode dry-run\nwindow none\nsnapshot none\nrunning")]
-    );
+    let status = "mode dry-run on the person's desktop\nwindow none\nsnapshot none\nrunning";
+    assert_eq!(out, [passed(status)]);
 }
 
 /// A fake that keeps a real platform's word on window handles: a handle
@@ -393,7 +391,7 @@ fn a_new_window_with_the_bound_windows_handle_is_not_the_sessions_window() {
         assert_eq!(error.code, ErrorCode::StaleRef, "{pick:?}");
         assert_eq!(error.message, "no window has the handle 101");
     }
-    let still =
-        "mode background\nwindow 101 \"notepad\" \"notes.txt - Notepad\"\nsnapshot 2\nrunning";
+    let still = "mode background on the person's desktop\nwindow 101 \"notepad\" \"notes.txt - \
+                 Notepad\"\nsnapshot 2\nrunning";
     assert_eq!(holder.status(), still);
 }

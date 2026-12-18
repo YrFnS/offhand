@@ -72,3 +72,27 @@ fn a_run_that_names_no_desktop_takes_the_setting_in_background_mode_alone() {
         }
     }
 }
+
+/// A run that is not on the desktop asked for says so, in one sentence, and
+/// a run that is says nothing.
+#[test]
+fn a_run_on_the_persons_desktop_says_so_when_the_agents_own_was_asked_for() {
+    let (person, own) = (Desktop::Person, Desktop::Own);
+    assert_eq!(person.named(), "the person's desktop");
+    assert_eq!(own.named(), "the agent's own desktop");
+    let aside = Desktop::set_aside;
+    // The setting, with a run that names none; and the run itself.
+    let drive = aside(None, own, Mode::Drive).expect("a drive run under the setting");
+    assert!(drive.ends_with("drive mode runs on the person's desktop"));
+    for (chosen, default) in [(None, own), (Some(own), person), (Some(own), own)] {
+        let dry = aside(chosen, default, Mode::DryRun).expect("a dry run");
+        assert!(dry.contains("a dry run acts on nothing"), "{dry}");
+        assert_eq!(aside(chosen, default, Mode::Background), None);
+        // Each is said of a run that `of_run` puts on the person's desktop.
+        assert_eq!(Desktop::of_run(chosen, default, Mode::DryRun), Ok(person));
+    }
+    for mode in MODES {
+        assert_eq!(aside(None, person, mode), None);
+        assert_eq!(aside(Some(person), own, mode), None);
+    }
+}

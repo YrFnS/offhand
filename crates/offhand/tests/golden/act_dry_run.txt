@@ -1,4 +1,4 @@
-dry-run: nothing was done
+dry-run on the person's desktop: nothing was done
 no screen was read, so labels and password fields were not checked
   allow    click #3 double
   confirm  key ctrl+a alt+f4    (`alt+f4` is a risk shortcut)

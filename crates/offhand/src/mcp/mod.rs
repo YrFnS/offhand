@@ -60,8 +60,7 @@ pub fn run(args: &McpArgs, desktop: Option<Desktop>) -> Result<(), Error> {
     }
     // The desktop of the mode the session really has: a read-only one is
     // a dry run, which no choice of desktop changes.
-    let desktop = Desktop::of_run(desktop, config.default_desktop, holder.mode())?;
-    let mut holder = holder.on_desktop(desktop)?;
+    let mut holder = holder.on_desktop(desktop, config.default_desktop)?;
     // With no platform the server still answers the protocol, and the
     // tools that need the screen say why they cannot have it.
     let mut platform = this_os::platform(&config, holder.desktop());

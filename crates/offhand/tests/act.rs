@@ -192,7 +192,8 @@ mod desktop {
         let ran = act(&mark, &[]);
         // The check box opens more of the window, and a look sees it.
         let said = stdout(&ran);
-        let seen = said.strip_prefix("background: ran 1 line\nscreen changed, seen at look ");
+        let ran_one = "background on the person's desktop: ran 1 line\n";
+        let seen = said.strip_prefix(&format!("{ran_one}screen changed, seen at look "));
         assert!(seen.is_some_and(|look| look.ends_with('\n')), "{said}");
         assert_eq!(ran.status.code(), Some(0));
         let checked = |seen: &(String, String)| seen.1.contains(" checked");

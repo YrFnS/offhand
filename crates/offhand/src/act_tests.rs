@@ -76,13 +76,15 @@ fn background_runs_the_lines_on_the_window_the_mark_names() {
     assert_eq!(platform.received(), [press(7)]);
     assert!(!ran.stopped());
     // The click acted, so the session looked at its window afterwards.
-    let said = "background: ran 2 lines\nno screen change seen in 3 looks\n";
+    let said =
+        "background on the person's desktop: ran 2 lines\nno screen change seen in 3 looks\n";
     assert_eq!(ran.to_text(), said);
     assert_eq!(printed("act", ran.to_json()), golden("act_ran.json"));
 
     // No line of this batch acts, so nothing is looked at.
     let ran = act(&mut platform, &[&options[..], &["wait 1"]].concat()).unwrap();
-    assert_eq!(ran.to_text(), "background: ran 1 line\n");
+    let said = "background on the person's desktop: ran 1 line\n";
+    assert_eq!(ran.to_text(), said);
     assert_eq!(ran.to_json()["screen"], screen_json(&Screen::NotLooked));
 }
 
@@ -99,7 +101,7 @@ fn a_window_that_cannot_be_read_afterwards_leaves_the_batch_its_result() {
     let ran = act(&mut platform, &[&window[..], &["click #7"]].concat()).unwrap();
     assert_eq!(platform.received(), [press(7)]);
     assert!(!ran.stopped());
-    let said = "background: ran 1 line\nscreen not read after 0 looks: io: the app hung\n";
+    let said = "background on the person's desktop: ran 1 line\nscreen not read after 0 looks: io: the app hung\n";
     assert_eq!(ran.to_text(), said);
     assert_eq!(ran.to_json()["screen"]["state"], "unknown");
 }
@@ -135,7 +137,7 @@ fn drive_posts_input_to_the_window_the_mark_names() {
     let ran = act(&mut platform, &[&options[..], &["type \"hi\""]].concat()).unwrap();
     assert_eq!(
         ran.to_text(),
-        "drive: ran 1 line\nno screen change seen in 3 looks\n"
+        "drive on the person's desktop: ran 1 line\nno screen change seen in 3 looks\n"
     );
     let posted = |received: &Received| matches!(received, Received::Input(_));
     assert!(!platform.received().is_empty());
@@ -154,10 +156,10 @@ fn the_persons_own_input_ends_a_drive_batch_as_a_stop_does() {
     let lines = ["type \"hi\"", "click #2"];
     let ran = act(&mut platform, &[&options[..], &lines[..]].concat()).unwrap();
     assert!(ran.stopped() && platform.received().is_empty());
-    let paused = "drive: ran 0 lines\nline 1 stopped the batch: refused: input that offhand did \
-                  not post was seen: the person at the machine used their own mouse or keyboard, \
-                  or another program posted input. The session is paused and runs no line until \
-                  the person says it may go on\ndropped 1 line\n";
+    let paused = "drive on the person's desktop: ran 0 lines\nline 1 stopped the batch: refused: \
+                  input that offhand did not post was seen: the person at the machine used their \
+                  own mouse or keyboard, or another program posted input. The session is paused \
+                  and runs no line until the person says it may go on\ndropped 1 line\n";
     assert_eq!(ran.to_text(), paused);
 }
 
@@ -393,5 +395,6 @@ fn a_dry_run_reads_no_screen_whatever_it_is_given() {
     let options = ["--window", "103", "--snapshot", "0", "click #7"];
     let planned = act_with(&options, unasked).unwrap();
     assert!(!planned.stopped());
-    assert!(planned.to_text().starts_with("dry-run: nothing was done\n"));
+    let said = "dry-run on the person's desktop: nothing was done\n";
+    assert!(planned.to_text().starts_with(said));
 }

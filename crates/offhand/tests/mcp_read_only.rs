@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 const HELLO: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}"#;
 
 const READ_ONLY: &str = "; this server is read-only and offers only observe and status";
+/// What the first line of `status` says after the mode.
+const PERSON: &str = " on the person's desktop";
 
 fn test_file(relative: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -94,7 +96,7 @@ fn it_lists_two_tools_and_answers_the_rest_as_unknown() {
             assert_eq!(reply["error"]["message"], message, "{reply}");
         }
         // `stop` stopped nothing.
-        let text = format!("mode dry-run{READ_ONLY}\nwindow none\nsnapshot none\nrunning");
+        let text = format!("mode dry-run{PERSON}{READ_ONLY}\nwindow none\nsnapshot none\nrunning");
         let status = json!({ "content": [{ "type": "text", "text": text }], "isError": false });
         assert_eq!(replies[6]["result"], status);
     }
@@ -149,7 +151,7 @@ fn it_overrides_a_mode_that_the_config_file_names() {
     assert_eq!(output.status.code(), Some(0), "{said}");
     let replies = replies(&output);
     assert_eq!(replies.len(), 2, "{replies:?}");
-    let text = format!("mode dry-run{READ_ONLY}\nwindow none\nsnapshot none\nrunning");
+    let text = format!("mode dry-run{PERSON}{READ_ONLY}\nwindow none\nsnapshot none\nrunning");
     let status = json!({ "content": [{ "type": "text", "text": text }], "isError": false });
     assert_eq!(replies[1]["result"], status);
 }

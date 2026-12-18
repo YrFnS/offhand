@@ -1,6 +1,7 @@
 {
   "command": "act",
   "data": {
+    "desktop": "person",
     "done": 2,
     "dropped": 0,
     "mode": "background",

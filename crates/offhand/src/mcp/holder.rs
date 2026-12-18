@@ -289,8 +289,10 @@ impl Holder {
         lifted
     }
 
-    /// Four lines: the mode, the bound window, the current snapshot number,
-    /// and whether the session is stopped or paused. It reads no screen and
+    /// Four lines: the mode and the desktop, the bound window, the current
+    /// snapshot number, and whether the session is stopped or paused. A
+    /// session that is not on the desktop asked for says so in a line
+    /// after the first (see `Desktop::set_aside`). It reads no screen and
     /// looks at no key: of the person's stop it knows what the last
     /// `observe`, `act` or `status_after_look` saw.
     pub fn status(&self) -> String {
@@ -348,10 +350,11 @@ impl Holder {
             }
         };
         format!(
-            "mode {}{}{}\nwindow {window}\nsnapshot {snapshot}\n{state}{unwatched}",
+            "mode {}{}{}\n{}window {window}\nsnapshot {snapshot}\n{state}{unwatched}",
             self.mode.as_str(),
-            self.own.note(),
-            read_only::note(self.read_only)
+            self.own.said(self.bound.is_some()),
+            read_only::note(self.read_only),
+            self.own.aside()
         )
     }
 
