@@ -26,7 +26,7 @@ fn rules() -> RiskRules {
 
 /// A session in `mode` on `desktop` that has observed the fixture window
 /// with a picture a pixel of which is a screen point, and its snapshot.
-fn observed(mode: Mode, desktop: Desktop, fake: &mut FakePlatform) -> (Session, u64) {
+pub(super) fn observed(mode: Mode, desktop: Desktop, fake: &mut FakePlatform) -> (Session, u64) {
     let session = Session::new(WINDOW, mode, rules(), Limits::default(), Actions::default());
     let mut session = session.with_pause(|_| {}).on_desktop(desktop).unwrap();
     let (number, _) = session.observe(fake).unwrap();
@@ -36,7 +36,7 @@ fn observed(mode: Mode, desktop: Desktop, fake: &mut FakePlatform) -> (Session, 
 
 /// Runs `lines` in a new background session on the agent's own desktop,
 /// and gives the code the batch stopped with.
-fn run(fake: &mut FakePlatform, lines: &str) -> Option<ErrorCode> {
+pub(super) fn run(fake: &mut FakePlatform, lines: &str) -> Option<ErrorCode> {
     let (mut session, number) = observed(Mode::Background, Desktop::Own, fake);
     stop_code(&session.run(fake, number, &batch(lines)).unwrap())
 }
@@ -50,18 +50,18 @@ fn send_takes_keys() -> RawElement {
     })
 }
 
-fn text(id: u64, text: &str) -> Posted {
+pub(super) fn text(id: u64, text: &str) -> Posted {
     let (to, text) = (handle(id), text.to_owned());
     Posted::Text { to, text }
 }
 
-fn key(id: u64, key: NamedKey) -> Posted {
+pub(super) fn key(id: u64, key: NamedKey) -> Posted {
     let (to, key) = (handle(id), Key::Named(key));
     Posted::Key { to, key }
 }
 
 /// What the fake was handed to post, all of it for the session's window.
-fn posted(fake: &FakePlatform) -> Vec<Posted> {
+pub(super) fn posted(fake: &FakePlatform) -> Vec<Posted> {
     let window = |(window, what): &(_, Posted)| {
         assert_eq!(*window, WINDOW);
         what.clone()
@@ -71,7 +71,7 @@ fn posted(fake: &FakePlatform) -> Vec<Posted> {
 
 /// True when nothing was posted, and no action and no real input reached
 /// the platform either.
-fn untouched(fake: &FakePlatform) -> bool {
+pub(super) fn untouched(fake: &FakePlatform) -> bool {
     fake.posted().is_empty() && fake.received().is_empty()
 }
 
@@ -88,9 +88,9 @@ fn type_and_key_go_to_the_element_a_focus_line_named() {
 
     // A later `focus` moves the target.
     let mut fake = fake_with(send_takes_keys());
-    let lines = "focus #4\nfocus #3\ntype \"x\"";
+    let lines = "focus #4\nfocus #3\nkey tab";
     assert_eq!(run(&mut fake, lines), None);
-    assert_eq!(posted(&fake), [text(3, "x")]);
+    assert_eq!(posted(&fake), [key(3, NamedKey::Tab)]);
 }
 
 #[test]
@@ -196,21 +196,24 @@ fn a_password_field_waits_for_the_persons_yes() {
 
 #[test]
 fn a_space_a_line_break_enter_and_the_space_key_on_a_risky_control_ask() {
-    let tree = send_takes_keys();
-    asks(&tree, "focus #3\ntype \"a b\"", &[text(3, "a b")]);
-    asks(&tree, "focus #3\ntype \"a\\nb\"", &[text(3, "a\nb")]);
-    asks(&tree, "focus #3\nkey enter", &[key(3, NamedKey::Enter)]);
-    asks(&tree, "focus #3\nkey space", &[key(3, NamedKey::Space)]);
+    // A field named with a risk word, and a button named with one.
+    let field = tree_with("To", |to| to.name = "Send to".to_owned());
+    let button = send_takes_keys();
+    asks(&field, "focus #4\ntype \"a b\"", &[text(4, "a b")]);
+    asks(&field, "focus #4\ntype \"a\\nb\"", &[text(4, "a\nb")]);
+    asks(&button, "focus #3\nkey enter", &[key(3, NamedKey::Enter)]);
+    asks(&button, "focus #3\nkey space", &[key(3, NamedKey::Space)]);
     // What does not press the control is posted unasked, and so is all of
     // it on a control with no risk word.
-    for (lines, id) in [
-        ("focus #3\ntype \"ab\"\nkey tab", 3),
-        ("focus #4\ntype \"a b\"\nkey enter space", 4),
+    for (tree, lines, posts) in [
+        (&field, "focus #4\ntype \"ab\"\nkey tab", 2),
+        (&button, "focus #3\nkey tab", 1),
+        (&button, "focus #4\ntype \"a b\"\nkey enter space", 3),
     ] {
         let mut fake = fake_with(tree.clone());
         assert_eq!(run(&mut fake, lines), None, "{lines}");
         assert!(fake.asked().is_empty(), "{lines}");
-        assert_eq!(fake.posted().len(), if id == 3 { 2 } else { 3 }, "{lines}");
+        assert_eq!(fake.posted().len(), posts, "{lines}");
     }
 }
 

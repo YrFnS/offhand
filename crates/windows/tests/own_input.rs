@@ -21,6 +21,7 @@
 #![cfg(windows)]
 
 mod own_desk;
+mod own_input_guards;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

@@ -13,7 +13,11 @@
 //!    forgets it, and a batch that types after it names it again. With no
 //!    target the line is `refused` and says so. A platform posts keys to
 //!    the window that is the element itself, and answers `unsupported` for
-//!    an element drawn by its parent, which has none.
+//!    an element drawn by its parent, which has none. `type`, and a `key`
+//!    that makes a character (a letter, a digit, punctuation), go only to
+//!    a text field that can be written: by its role and by the `set` it
+//!    offers, both. Any other target is `refused` before anybody is asked
+//!    (see `takes`). A key with a name goes to any target.
 //! 2. What the gate judges. The typing target stands where the focused
 //!    element stands on the person's desktop: it is read again when the
 //!    line runs, and the same gate judges it, so a password field waits
@@ -53,33 +57,47 @@ use super::fresh;
 use super::own_desktop::no_window;
 use super::point::{Frame, Place};
 use super::stop_key::StopKey;
-use crate::actions::{Command, KeyPress};
+use crate::actions::{Command, Key, KeyPress};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
-use crate::perception::{Element, Snapshot};
+use crate::perception::{Element, Role, Snapshot};
 use crate::platform::{ElementHandle, Platform, Posted, WindowHandle};
 
 /// How many characters of a `type` line go to the platform in one call.
 // shortcut: a constant; make it a setting when an app needs another size.
 const CHUNK: usize = 100;
 
-/// The element a `type` or `key` line (`verb`) acts on, which the safety
-/// gate judges: the one that holds keyboard focus, or on the agent's own
-/// desktop the typing target, read again and with the handle its keys are
-/// posted to. `presses` are those of a `key` line.
+/// The element a `type` or `key` line acts on, which the safety gate
+/// judges: the one that holds keyboard focus, or on the agent's own desktop
+/// the typing target, read again and with the handle its keys are posted
+/// to. None for any other line.
 ///
 /// There, a key with a modifier is `needs_drive` before anything is read,
-/// so nobody is asked about a line that cannot run, and a line with no
-/// target is `refused`.
+/// a line with no target is `refused`, and so is one that sends a character
+/// to a target that is no text field (`takes`): nobody is asked about a
+/// line that cannot run.
 pub(super) fn keys_to(
     platform: &mut dyn Platform,
     frame: Frame,
     snapshot: Option<&Snapshot>,
-    presses: &[KeyPress],
-    verb: &str,
-) -> Result<(Element, Option<ElementHandle>), Error> {
+    command: &Command,
+) -> Result<Option<(Element, Option<ElementHandle>)>, Error> {
+    let (presses, verb): (&[KeyPress], _) = match command {
+        Command::Type { .. } => (&[], "`type`"),
+        Command::Key { presses } => (presses, "`key`"),
+        Command::Click { .. }
+        | Command::Move { .. }
+        | Command::Drag { .. }
+        | Command::Scroll { .. }
+        | Command::Set { .. }
+        | Command::Focus { .. }
+        | Command::State { .. }
+        | Command::Open { .. }
+        | Command::Wait { .. }
+        | Command::Confirm { .. } => return Ok(None),
+    };
     match frame.desktop {
-        Desktop::Person => Ok((admit::focused(platform, frame, verb)?, None)),
+        Desktop::Person => Ok(Some((admit::focused(platform, frame, verb)?, None))),
         Desktop::Own => {
             frame.window.ok_or_else(no_window)?;
             plain(presses)?;
@@ -95,9 +113,64 @@ pub(super) fn keys_to(
                 )
             })?;
             let target = fresh::named(platform, snapshot, id)?;
-            Ok((target.element, Some(target.handle)))
+            let character = |press: &&KeyPress| matches!(press.combo.key, Key::Char(_));
+            match presses.iter().find(character) {
+                Some(press) => takes(&target.element, &format!("the key `{}`", press.combo))?,
+                None if matches!(command, Command::Type { .. }) => takes(&target.element, verb)?,
+                None => {}
+            }
+            Ok(Some((target.element, Some(target.handle))))
         }
     }
+}
+
+/// `refused` unless `target` takes text: it is a text field (its role) that
+/// can be written (it offers `set`). `what` is the `type` line, or the key
+/// of a `key` line that makes a character.
+///
+/// A window gives a character that its target does not take to its other
+/// controls, as the access key of one of them: a letter posted to a button
+/// pressed it, and so can press a control named with a risk word that the
+/// gate never saw. A key with a name (Enter, Tab, an arrow) is no
+/// character, and goes to any target.
+fn takes(target: &Element, what: &str) -> Result<(), Error> {
+    let lacks = match (target.role, target.capabilities.set_value) {
+        (Role::TextField, true) => return Ok(()),
+        (Role::TextField, false) => " that cannot be written",
+        (
+            Role::Button
+            | Role::Link
+            | Role::CheckBox
+            | Role::RadioButton
+            | Role::ComboBox
+            | Role::List
+            | Role::ListItem
+            | Role::Menu
+            | Role::MenuItem
+            | Role::Tab
+            | Role::TreeItem
+            | Role::Slider
+            | Role::Window
+            | Role::Dialog
+            | Role::Group
+            | Role::Text
+            | Role::Image
+            | Role::Document
+            | Role::Other,
+            true | false,
+        ) => "",
+    };
+    Err(Error::new(
+        ErrorCode::Refused,
+        format!(
+            "on the agent's own desktop {what} goes only to a text field that can be written, \
+             and #{} is a {}{lacks}: a character sent to another control can press a control of \
+             its window. Name the field with `focus #N` first. Nothing was posted and nobody was \
+             asked",
+            target.id,
+            target.role.word()
+        ),
+    ))
 }
 
 /// The typing target once `command` has run in a session on `desktop`.
