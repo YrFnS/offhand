@@ -5,14 +5,14 @@
 use std::thread::sleep;
 use std::time::Duration;
 
-use offhand_core::config::Limits;
+use offhand_core::config::{Limits, Watch};
 use offhand_core::error::ErrorCode;
 use offhand_core::platform::{OpenTarget, Platform, Posted, WindowHandle};
 use offhand_windows::WindowsPlatform;
 use windows::Win32::Foundation::{ERROR_INVALID_HANDLE, SetLastError};
 
-use super::desk;
-use super::own_desk::{in_front, on_the_persons_desktop, same_front};
+use super::own_desk::{in_front, on_the_persons_desktop, same_front, wait_for};
+use super::{desk, desk_shown};
 
 /// A letter posted to a button is taken by its window as the access key of
 /// another control: before the rule, `type "s"` at "Select" pressed it.
@@ -37,6 +37,41 @@ fn a_character_is_refused_at_a_button_and_nothing_changes() {
         assert_eq!(desk.chosen(), chosen, "{line}");
     }
     println!("RAN: a character for a button was refused; the field and the choice stayed");
+    desk.end();
+}
+
+/// Posted input runs only while the person is shown the agent's own
+/// desktop. With no watch window, `type`, a key and a posted click are
+/// refused and change nothing; once it shows, the same lines run.
+#[test]
+#[ignore = "makes a desktop of its own, starts Character Map on it and shows the watch window"]
+fn nothing_is_posted_until_the_person_is_shown_the_desktop() {
+    let mut desk = desk_shown(Limits::default(), false);
+    let chosen = desk.chosen().to_owned();
+    let typing = "focus {field}\ntype \"abc\"";
+    for line in [typing, "focus {field}\nkey backspace", "click {grid}"] {
+        let ran = desk.run(line);
+        let stop = ran.stopped.unwrap_or_else(|| panic!("{line} ran unseen"));
+        assert_eq!(stop.error.code, ErrorCode::Refused, "{line}");
+        assert!(stop.error.message.contains("watch window"), "{stop:?}");
+        // What these lines do arrives well inside this.
+        sleep(Duration::from_millis(300));
+        desk.observe();
+        assert_eq!(desk.text(), "", "{line}");
+        assert_eq!(desk.chosen(), chosen, "{line}");
+    }
+
+    let made = desk.platform.show_own_desktop(&Watch::default());
+    made.expect("the watch window is made");
+    let shown = wait_for(|| desk.platform.shown_to_person().then_some(()));
+    assert!(shown.is_some(), "the person is shown the desktop");
+    assert_eq!(desk.run(typing).stopped, None);
+    desk.until("the typed text arrives", |desk| desk.text() == "abc");
+    assert_eq!(desk.run("click {grid}").stopped, None);
+    desk.until("the click chooses a character", |desk| {
+        desk.chosen() != chosen
+    });
+    println!("RAN: unseen, type, a key and a click were refused; shown, they ran");
     desk.end();
 }
 
