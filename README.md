@@ -7,10 +7,14 @@ macOS. Your own agent (Claude Code, Codex, Gemini CLI, OpenCode or anything
 else that speaks MCP) reads the screen through the accessibility tree and acts
 through offhand. No bundled model, no account, no hosted service.
 
-**Status: pre-alpha.** The command grammar and dry-run work. The safety gate
-judges shortcuts and `open` targets; its button-label and password-field rules
-wait for screen reading. Nothing touches the desktop yet. See
-[`PLAN.md`](PLAN.md).
+**Status: pre-alpha.** On Windows offhand reads a window through the
+accessibility tree, saves screenshots and acts on one window, from the command
+line or as an MCP server: in background mode behind the window you are using,
+or in drive mode with the real mouse and keyboard. Most of it has run on test
+windows only, and no whole drive line has been seen to run from the command
+line or the server yet. Linux and macOS have no platform yet, so there offhand
+shows a dry run and reads no screen; [`PLAN.md`](PLAN.md) says what ran and
+what did not.
 
 ## Try it
 
