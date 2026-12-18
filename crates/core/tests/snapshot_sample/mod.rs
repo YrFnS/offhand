@@ -8,6 +8,9 @@ const NONE: Capabilities = Capabilities {
     focus: false,
     set_value: false,
     scroll: false,
+    toggle: false,
+    expand: false,
+    select: false,
 };
 const PRESS: Capabilities = Capabilities {
     press: true,
@@ -92,7 +95,10 @@ pub fn sample() -> Snapshot {
             PRESS,
             vec![leaf(Role::TreeItem, "Archive", PRESS)],
         ),
-        |e| e.state.expanded = Some(true),
+        |e| {
+            e.capabilities.expand = true;
+            e.state.expanded = Some(true);
+        },
     );
     let messages = node(
         Role::List,
@@ -134,9 +140,11 @@ pub fn sample() -> Snapshot {
         vec![
             account,
             with(leaf(Role::CheckBox, "Remember me", PRESS_FOCUS), |e| {
+                e.capabilities.toggle = true;
                 e.state.checked = Some(true);
             }),
             with(leaf(Role::CheckBox, "Share usage", PRESS_FOCUS), |e| {
+                e.capabilities.toggle = true;
                 e.state.checked = Some(false);
             }),
             with(leaf(Role::RadioButton, "Work", PRESS), |e| {
@@ -182,6 +190,7 @@ pub fn sample() -> Snapshot {
                 e.state.selected = Some(true);
             }),
             with(leaf(Role::Tab, "Sent", PRESS), |e| {
+                e.capabilities.select = true;
                 e.state.selected = Some(false);
             }),
             folders,

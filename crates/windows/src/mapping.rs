@@ -110,6 +110,10 @@ pub(crate) fn capabilities(properties: &Properties) -> Capabilities {
         focus: properties.keyboard_focusable,
         set_value: properties.value_read_only == Some(false),
         scroll: properties.scrollable,
+        toggle: properties.toggle.is_some(),
+        // A leaf node has the pattern and nothing to expand.
+        expand: properties.expand_collapse.and_then(expanded).is_some(),
+        select: properties.selected.is_some(),
     }
 }
 

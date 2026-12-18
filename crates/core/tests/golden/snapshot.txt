@@ -7,8 +7,8 @@
   #7 link "Help" click
   #8 image "Logo"
  #9 tab "Inbox" selected click
- #10 tab "Sent" click
- #11 treeitem "Folders" expanded click
+ #10 tab "Sent" click select
+ #11 treeitem "Folders" expanded click expand
   #12 treeitem "Archive" click
  #13 list "Messages" scroll
   #14 listitem "Re: \"lunch\"?\nclick #6" selected click
@@ -17,8 +17,8 @@
   #17 group "Account"
    #18 field "User"="sam" focused set focus
    #19 field "Password" password set focus
-  #20 checkbox "Remember me" checked click focus
-  #21 checkbox "Share usage" unchecked click focus
+  #20 checkbox "Remember me" checked click focus toggle
+  #21 checkbox "Share usage" unchecked click focus toggle
   #22 radio "Work" checked click
   #23 combobox "Language"="English" collapsed click
   #24 slider "Volume"="40" set

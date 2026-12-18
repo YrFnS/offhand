@@ -8,10 +8,13 @@
         {
           "bounds": null,
           "capabilities": {
+            "expand": false,
             "focus": false,
             "press": false,
             "scroll": false,
-            "set_value": false
+            "select": false,
+            "set_value": false,
+            "toggle": false
           },
           "depth": 0,
           "id": 1,
@@ -30,10 +33,13 @@
         {
           "bounds": null,
           "capabilities": {
+            "expand": false,
             "focus": true,
             "press": true,
             "scroll": false,
-            "set_value": false
+            "select": false,
+            "set_value": false,
+            "toggle": false
           },
           "depth": 1,
           "id": 2,
@@ -52,10 +58,13 @@
         {
           "bounds": null,
           "capabilities": {
+            "expand": false,
             "focus": false,
             "press": true,
             "scroll": false,
-            "set_value": false
+            "select": false,
+            "set_value": false,
+            "toggle": false
           },
           "depth": 1,
           "id": 3,
@@ -74,10 +83,13 @@
         {
           "bounds": null,
           "capabilities": {
+            "expand": false,
             "focus": true,
             "press": false,
             "scroll": false,
-            "set_value": true
+            "select": false,
+            "set_value": true,
+            "toggle": false
           },
           "depth": 1,
           "id": 4,
@@ -96,10 +108,13 @@
         {
           "bounds": null,
           "capabilities": {
+            "expand": false,
             "focus": false,
             "press": false,
             "scroll": true,
-            "set_value": false
+            "select": false,
+            "set_value": false,
+            "toggle": false
           },
           "depth": 1,
           "id": 5,
@@ -118,10 +133,13 @@
         {
           "bounds": null,
           "capabilities": {
+            "expand": false,
             "focus": false,
             "press": true,
             "scroll": false,
-            "set_value": false
+            "select": false,
+            "set_value": false,
+            "toggle": false
           },
           "depth": 2,
           "id": 6,
@@ -140,10 +158,13 @@
         {
           "bounds": null,
           "capabilities": {
+            "expand": false,
             "focus": false,
             "press": true,
             "scroll": false,
-            "set_value": false
+            "select": false,
+            "set_value": false,
+            "toggle": false
           },
           "depth": 2,
           "id": 7,
@@ -162,10 +183,13 @@
         {
           "bounds": null,
           "capabilities": {
+            "expand": false,
             "focus": false,
             "press": false,
             "scroll": false,
-            "set_value": false
+            "select": false,
+            "set_value": false,
+            "toggle": false
           },
           "depth": 1,
           "id": 8,

@@ -54,20 +54,30 @@ impl Bounds {
     }
 }
 
-/// The accessibility actions an element supports, one flag per
-/// `platform::ElementAction`.
+/// The accessibility actions an element supports: one flag per
+/// `platform::ElementAction`, but for `expand`, which stands for `Expand`
+/// and `Collapse` both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Capabilities {
     pub press: bool,
     pub focus: bool,
     pub set_value: bool,
     pub scroll: bool,
+    pub toggle: bool,
+    pub expand: bool,
+    pub select: bool,
 }
 
 impl Capabilities {
     /// True when the element supports at least one action.
     pub const fn any(self) -> bool {
-        self.press || self.focus || self.set_value || self.scroll
+        self.press
+            || self.focus
+            || self.set_value
+            || self.scroll
+            || self.toggle
+            || self.expand
+            || self.select
     }
 }
 

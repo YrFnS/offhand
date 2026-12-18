@@ -151,6 +151,41 @@ fn a_leaf_node_cannot_be_expanded() {
 }
 
 #[test]
+fn toggle_expand_and_select_each_follow_their_own_pattern() {
+    let none = Properties::default();
+    let only = |toggle, expand, select| Capabilities {
+        // Each of the two patterns is also a way to press.
+        press: toggle || select,
+        toggle,
+        expand,
+        select,
+        ..Capabilities::default()
+    };
+    let toggles = Some(ToggleState_Indeterminate);
+    let toggle = capabilities(&Properties {
+        toggle: toggles,
+        ..none
+    });
+    assert_eq!(toggle, only(true, false, false));
+    let selected = Some(false);
+    let select = capabilities(&Properties { selected, ..none });
+    assert_eq!(select, only(false, false, true));
+    for (state, expands) in [
+        (ExpandCollapseState_Collapsed, true),
+        (ExpandCollapseState_Expanded, true),
+        (ExpandCollapseState_PartiallyExpanded, true),
+        (ExpandCollapseState_LeafNode, false),
+    ] {
+        let expand_collapse = Some(state);
+        let expand = capabilities(&Properties {
+            expand_collapse,
+            ..none
+        });
+        assert_eq!(expand, only(false, expands, false), "{state:?}");
+    }
+}
+
+#[test]
 fn invoking_toggling_or_selecting_makes_an_element_pressable() {
     let press = |properties: Properties| capabilities(&properties).press;
     assert!(press(Properties {
