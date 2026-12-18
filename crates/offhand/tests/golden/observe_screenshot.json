@@ -27,10 +27,13 @@
         {
           "bounds": null,
           "capabilities": {
+            "expand": false,
             "focus": true,
             "press": true,
             "scroll": false,
-            "set_value": false
+            "select": false,
+            "set_value": false,
+            "toggle": false
           },
           "depth": 1,
           "id": 2,
@@ -49,10 +52,13 @@
         {
           "bounds": null,
           "capabilities": {
+            "expand": false,
             "focus": false,
             "press": true,
             "scroll": false,
-            "set_value": false
+            "select": false,
+            "set_value": false,
+            "toggle": false
           },
           "depth": 1,
           "id": 3,

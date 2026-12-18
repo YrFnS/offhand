@@ -12,10 +12,13 @@
         {
           "bounds": null,
           "capabilities": {
+            "expand": false,
             "focus": false,
             "press": false,
             "scroll": false,
-            "set_value": false
+            "select": false,
+            "set_value": false,
+            "toggle": false
           },
           "depth": 0,
           "id": 1,
