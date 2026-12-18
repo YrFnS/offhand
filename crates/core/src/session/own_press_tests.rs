@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use super::fixtures::{batch, fake, session, session_with};
 use super::stop_key::StopKey;
 use super::stop_key_tests::{is_stopped_at, quiet, watching};
-use super::{BatchResult, Session};
+use super::{BatchResult, Screen, Session};
 use crate::actions::{Key, NamedKey};
 use crate::config::{Limits, Safety};
 use crate::error::{Error, ErrorCode};
@@ -82,6 +82,76 @@ fn a_line_that_presses_the_stop_key_does_not_stop_its_own_session() {
     // Nor does the look of the next call find it stopped.
     assert!(session.may_act(&mut fake).is_ok());
     assert!(!session.stopped());
+}
+
+/// The looks at the window that follow the batch look at the stop key too,
+/// inside the moments the line's own presses opened: these sleeps take no
+/// time.
+#[test]
+fn the_looking_after_a_line_that_presses_the_stop_key_does_not_stop_its_session() {
+    let (mut fake, mut session, number) = on_a_desktop_that_counts_its_keys(&Safety::default());
+    let result = session.run(&mut fake, number, &batch("key esc*2")).unwrap();
+    assert_eq!((result.done, result.stopped), (1, None));
+    assert_eq!(result.screen, Screen::Unchanged { looks: 3 });
+    assert!(session.may_act(&mut fake).is_ok());
+    assert!(!session.stopped());
+}
+
+/// A drive session whose own moments stay open for an hour, so a press
+/// stamped a second from now is inside them, and that moment. `key esc*2`
+/// looks at the stop key six times: twice, and once before each event.
+fn in_moments_that_stay_open(echo: bool) -> (FakePlatform, Session, u64, Instant) {
+    let safety = Safety {
+        stop_settle_millis: 3_600_000,
+        ..Safety::default()
+    };
+    let mut fake = fake();
+    if echo {
+        fake.echo(LAG);
+    }
+    let mut session = session(Mode::Drive).with_confirmation(&safety);
+    let number = session.observe(&mut fake).unwrap().0;
+    quiet(&mut fake, 6);
+    (
+        fake,
+        session,
+        number,
+        Instant::now() + Duration::from_secs(1),
+    )
+}
+
+#[test]
+fn the_persons_presses_during_the_looking_stop_the_session_for_good() {
+    let (mut fake, mut session, number, soon) = in_moments_that_stay_open(true);
+    // The watch reported both own presses while the line ran. The person
+    // presses twice while the batch looks at the window.
+    fake.press(&[soon, soon]);
+    let result = session.run(&mut fake, number, &batch("key esc*2")).unwrap();
+    // The line had run by then.
+    assert_eq!((result.done, result.stopped), (1, None));
+    let Screen::Unknown { looks: 1, error } = result.screen else {
+        panic!("the looking went on: {:?}", result.screen);
+    };
+    assert_eq!(error.code, ErrorCode::Refused);
+    assert!(session.stopped());
+    let again = session.run(&mut fake, number, &batch("click #2"));
+    assert_eq!(again.unwrap_err().code, ErrorCode::Refused);
+    assert_eq!(fake.received(), [ESC_DOWN, ESC_UP, ESC_DOWN, ESC_UP]);
+}
+
+/// A watch that is late reports the line's own presses only at a look the
+/// looking takes. They are still offhand's, and any more are the person's.
+#[test]
+fn own_presses_first_reported_during_the_looking_are_left_out_and_no_more() {
+    for (persons, stops) in [(0, false), (1, false), (2, true)] {
+        let (mut fake, mut session, number, soon) = in_moments_that_stay_open(false);
+        fake.press(&vec![soon; 2 + persons]);
+        let result = session.run(&mut fake, number, &batch("key esc*2")).unwrap();
+        assert_eq!((result.done, result.stopped), (1, None));
+        let looked_on = result.screen == Screen::Unchanged { looks: 3 };
+        assert_eq!(looked_on, !stops, "{persons}: {:?}", result.screen);
+        assert_eq!(session.stopped(), stops, "{persons} of the person's");
+    }
 }
 
 #[test]
