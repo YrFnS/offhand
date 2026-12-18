@@ -84,6 +84,23 @@ fn failed(to: &str, error: &windows::core::Error) -> Error {
     )
 }
 
+/// Lets a process that was made suspended run, or says why it must be
+/// ended, having run nothing. `joined` is what putting it in the job
+/// answered: a process that is in no job is not let go, since nothing would
+/// end it. `resume` lets its thread go and gives what `ResumeThread` gives,
+/// which is `u32::MAX` when Windows could not.
+pub(crate) fn let_go(
+    joined: windows::core::Result<()>,
+    resume: impl FnOnce() -> u32,
+) -> Result<(), Error> {
+    joined.map_err(|error| failed("put the app in a job, so it was not started,", &error))?;
+    if resume() == u32::MAX {
+        let error = windows::core::Error::from_thread();
+        return Err(failed("let the app run, so it was ended,", &error));
+    }
+    Ok(())
+}
+
 impl OwnDesktop {
     pub(crate) fn make() -> Result<Self, Error> {
         let made = MADE.fetch_add(1, Ordering::Relaxed);
@@ -157,7 +174,8 @@ impl OwnDesktop {
     /// reads the line: Windows runs the file at `path` or nothing.
     ///
     /// The process starts suspended and runs only once it is in the job. If
-    /// it cannot be put there it is ended, having run nothing.
+    /// it cannot be put there, or cannot be let go, it is ended, having run
+    /// nothing (see `let_go`).
     // shortcut: the app starts in the folder offhand runs in, not the one
     // its Start menu entry names; read that folder when an app needs it.
     pub(crate) fn start(&self, path: &str, arguments: &str, wait: Duration) -> Result<(), Error> {
@@ -192,12 +210,12 @@ impl OwnDesktop {
         // SAFETY: both handles came from `CreateProcessW` just above and are
         // open; the process has not run yet.
         let joined = unsafe { AssignProcessToJobObject(self.job, made.hProcess) };
-        // SAFETY: as above. A process that is in no job must not run, since
-        // nothing would end it; one that is in the job is let go, and its
-        // first window is waited for, however that wait ends.
+        // SAFETY: as above; the call lets the one thread of the process go.
+        let begun = let_go(joined, || unsafe { ResumeThread(made.hThread) });
+        // SAFETY: as above. A process that runs has its first window waited
+        // for, however that wait ends; one that does not is ended.
         unsafe {
-            if joined.is_ok() {
-                ResumeThread(made.hThread);
+            if begun.is_ok() {
                 let millis = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
                 WaitForInputIdle(made.hProcess, millis);
             } else {
@@ -206,7 +224,7 @@ impl OwnDesktop {
             _ = CloseHandle(made.hThread);
             _ = CloseHandle(made.hProcess);
         }
-        joined.map_err(|error| failed("put the app in a job, so it was not started,", &error))
+        begun
     }
 
     /// Whether the open process behind `process` is one this desktop's job
