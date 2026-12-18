@@ -9,8 +9,10 @@ use super::front::{self, Aim};
 use super::held::Held;
 use super::pause::Pause;
 use super::point::{self, Place};
+use super::state;
 use super::stop_key::StopKey;
 use crate::actions::{Button, Modifiers};
+use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::platform::{InputEvent, InputKey, Modifier, Platform, WindowHandle};
 
@@ -18,7 +20,7 @@ pub(super) fn perform(
     platform: &mut dyn Platform,
     window: WindowHandle,
     step: &Step<'_>,
-    open_names: usize,
+    limits: &Limits,
     stop_key: &mut StopKey,
     person: &mut Pause,
     sleep: &mut dyn FnMut(Duration),
@@ -44,11 +46,18 @@ pub(super) fn perform(
     };
     let events = match step {
         Step::Act { handle, action } => return platform.act(*handle, action),
+        // Accessibility actions and reads, as in background mode.
+        Step::Check { on, checked } => {
+            let mut wait = |platform: &mut dyn Platform, time| {
+                person.wait(platform, stop_key, time, &mut *sleep)
+            };
+            return state::check(platform, on, *checked, limits, &mut wait);
+        }
         Step::Wait(time) => return person.wait(platform, stop_key, *time, sleep),
         Step::Approved | Step::Already => return Ok(()),
         // The platform opens it: no input is posted, and the session's
         // window need not be in front.
-        Step::Open(target) => return platform.open(target, open_names),
+        Step::Open(target) => return platform.open(target, limits.open_names),
         Step::Click {
             on,
             button,

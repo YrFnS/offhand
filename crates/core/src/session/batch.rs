@@ -343,12 +343,20 @@ impl Session {
         self.stop_key.check(platform)?;
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         if drives {
-            let (names, person) = (self.limits.open_names, &mut self.person);
-            drive::perform(platform, self.window, &step, names, stop_key, person, sleep)
+            let (limits, person) = (&self.limits, &mut self.person);
+            drive::perform(
+                platform,
+                self.window,
+                &step,
+                limits,
+                stop_key,
+                person,
+                sleep,
+            )
         } else {
             let mut pause =
                 |platform: &mut dyn Platform, time| stop_key.wait(platform, time, &mut *sleep);
-            background::perform(platform, &step, &mut pause)
+            background::perform(platform, &step, &self.limits, &mut pause)
         }
     }
 }

@@ -50,6 +50,12 @@ pub(super) enum Step<'a> {
         handle: ElementHandle,
         action: ElementAction,
     },
+    /// `check` or `uncheck` on a box that reads otherwise: toggles, and a
+    /// look at the box after each, until it is `checked` (see `state`).
+    Check {
+        on: Spot,
+        checked: bool,
+    },
     /// The element already is as the line asks: nothing is left to do.
     Already,
     /// `open`: the kind of thing the line names. Nothing has looked yet
@@ -316,7 +322,7 @@ pub(super) fn admit<'a>(
             ElementAction::Focus,
             "take focus",
         )?,
-        Command::State { verb, element } => state::step(&spot(*element), *verb)?,
+        Command::State { verb, element } => state::step(spot(*element), *verb)?,
         Command::Wait { millis } => Step::Wait(Duration::from_millis(u64::from(*millis))),
         Command::Open { what } => Step::Open(OpenTarget::of(what)?),
         // The gate above stops every `confirm` until a person says yes;

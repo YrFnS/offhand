@@ -74,6 +74,8 @@ mod point_press_tests;
 #[cfg(test)]
 mod point_tests;
 #[cfg(test)]
+mod state_check_tests;
+#[cfg(test)]
 mod state_tests;
 #[cfg(test)]
 mod stop_key_tests;

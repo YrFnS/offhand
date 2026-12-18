@@ -1,0 +1,149 @@
+//! `check` and `uncheck` are done when the box reads as asked, and not
+//! before.
+
+use std::time::Duration;
+
+use super::BatchResult;
+use super::fixtures::{batch, fake_with, handle, session_with, tree, tree_with, window};
+use crate::config::Limits;
+use crate::error::ErrorCode;
+use crate::modes::Mode;
+use crate::platform::fake::{FakePlatform, Received};
+use crate::platform::{ElementAction, RawElement};
+
+const ACTING: [Mode; 2] = [Mode::Background, Mode::Drive];
+/// `limits.change_pause_millis`, which is how long the session sleeps
+/// between two looks at a box it toggled.
+const PAUSE: Duration = Duration::from_millis(150);
+
+/// "Save draft", #2, as a box that can be toggled. None is its third,
+/// mixed state.
+fn check_box(checked: Option<bool>) -> RawElement {
+    tree_with("Save draft", |element| {
+        element.capabilities.toggle = true;
+        element.state.checked = checked;
+    })
+}
+
+/// Runs `line` on a window that shows `first`, and then each of `then` in
+/// turn, one for every pause the session sleeps through: a toggle shows a
+/// moment after it was sent, as in an app that answers late.
+fn run_on(
+    mode: Mode,
+    first: RawElement,
+    then: Vec<RawElement>,
+    line: &str,
+) -> (BatchResult, FakePlatform) {
+    let mut fake = fake_with(first);
+    let mut session = session_with(mode, Limits::default()).with_pause(fake.sleeper());
+    let number = session.observe(&mut fake).unwrap().0;
+    for (tree, turn) in then.into_iter().zip(1..) {
+        fake.set_window_after(PAUSE * turn, window(), tree);
+    }
+    let result = session.run(&mut fake, number, &batch(line)).unwrap();
+    (result, fake)
+}
+
+/// The same, on a box that reads `first` and then as each of `then`.
+fn run_on_box(
+    mode: Mode,
+    first: Option<bool>,
+    then: &[Option<bool>],
+    line: &str,
+) -> (BatchResult, FakePlatform) {
+    let then = then.iter().copied().map(check_box).collect();
+    run_on(mode, check_box(first), then, line)
+}
+
+/// How many toggles the box was sent, which is all the platform was asked
+/// to do.
+fn toggles(fake: &FakePlatform) -> usize {
+    let toggle = Received::Action(handle(2), ElementAction::Toggle);
+    assert!(
+        fake.received().iter().all(|received| *received == toggle),
+        "{:?}",
+        fake.received()
+    );
+    fake.received().len()
+}
+
+#[test]
+fn one_toggle_is_enough_for_a_box_that_then_reads_as_asked() {
+    for mode in ACTING {
+        for (first, line) in [(false, "check #2"), (true, "uncheck #2")] {
+            let (result, fake) = run_on_box(mode, Some(first), &[Some(!first)], line);
+            assert_eq!((result.done, result.stopped), (1, None), "{line}");
+            assert_eq!(toggles(&fake), 1, "{line}");
+        }
+    }
+}
+
+#[test]
+fn a_box_with_a_third_state_is_toggled_again_until_it_reads_as_asked() {
+    let (off, on, mixed) = (Some(false), Some(true), None);
+    for mode in ACTING {
+        // The box goes round: unchecked, checked, mixed.
+        for (first, then, line, sent) in [
+            (mixed, [off, on], "check #2", 2),
+            (on, [mixed, off], "uncheck #2", 2),
+            (mixed, [off, on], "uncheck #2", 1),
+        ] {
+            let (result, fake) = run_on_box(mode, first, &then, line);
+            let case = format!("{mode:?}, {line} on {first:?}");
+            assert_eq!((result.done, result.stopped), (1, None), "{case}");
+            assert_eq!(toggles(&fake), sent, "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_box_that_a_toggle_does_not_change_fails_the_line_and_is_toggled_once() {
+    for mode in ACTING {
+        for (first, line, state) in [
+            (Some(false), "check #2", "#2 is unchecked after 1 toggle"),
+            (Some(true), "uncheck #2", "#2 is checked after 1 toggle"),
+            (
+                None,
+                "check #2",
+                "#2 is neither checked nor unchecked after 1 toggle",
+            ),
+        ] {
+            let (result, fake) = run_on_box(mode, first, &[], line);
+            let stop = result.stopped.expect("the line fails");
+            assert_eq!(stop.error.code, ErrorCode::Unsupported, "{line}");
+            assert!(stop.error.message.starts_with(state), "{stop:?}");
+            assert_eq!((result.done, toggles(&fake)), (0, 1), "{line}");
+            // It waited for the box as long as a batch waits for a change.
+            assert_eq!(fake.slept(), PAUSE * 2, "{line}");
+        }
+    }
+}
+
+#[test]
+fn a_box_that_two_toggles_do_not_bring_there_fails_the_line() {
+    for mode in ACTING {
+        // The first toggle leaves it mixed, and the second unchecks it.
+        let then = [None, Some(false)];
+        let (result, fake) = run_on_box(mode, Some(false), &then, "check #2");
+        let stop = result.stopped.expect("the line fails");
+        assert_eq!(stop.error.code, ErrorCode::Unsupported);
+        let state = "#2 is unchecked after 2 toggles";
+        assert!(stop.error.message.starts_with(state), "{stop:?}");
+        assert_eq!((result.done, toggles(&fake)), (0, 2));
+    }
+}
+
+#[test]
+fn a_box_that_cannot_be_read_back_fails_the_line() {
+    for mode in ACTING {
+        // The box is gone from the window a moment after the toggle.
+        let mut gone = tree();
+        gone.children.retain(|child| child.name != "Save draft");
+        let (result, fake) = run_on(mode, check_box(Some(false)), vec![gone], "check #2");
+        let stop = result.stopped.expect("the line fails");
+        assert_eq!(stop.error.code, ErrorCode::StaleRef);
+        let unread = "#2 could not be read back after 1 toggle";
+        assert!(stop.error.message.starts_with(unread), "{stop:?}");
+        assert_eq!((result.done, toggles(&fake)), (0, 1));
+    }
+}
