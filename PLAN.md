@@ -21,11 +21,12 @@ work on the tier starts.
 | Language | Rust, one self-contained binary per OS |
 | License | Apache-2.0 |
 | Layout | Cargo workspace: `core`, one platform crate per OS, and the `offhand` binary |
-| Brain | None shipped. v1: the user's harness drives offhand over MCP. v2: the user's own key, or their CLI harness |
+| Brain | None shipped. v1: the user's harness drives offhand over MCP. v2: the user's own key, or their CLI harness. No hosted model service is a default: the person names the service before any screen content is sent to it |
 | Perception | Accessibility tree first (UI Automation, AT-SPI, AX), screenshot as fallback |
 | Action format | One command per line, run in order |
 | Modes | dry-run (default), background, drive; guide in v2 |
 | Interface | CLI and MCP stdio server. No window in v1 |
+| App window | The toolkit is the owner's pick, and it is not made: the options are being researched. Whatever is picked must keep the one self-contained binary |
 | OS order | Windows, then Linux X11, then macOS |
 | Linux stack | Raw `zbus` for AT-SPI over D-Bus; `x11rb` for X11 windows, XTEST input and capture; a poll of the keymap for the stop key |
 | HTTP client | `ureq` for the v2 model loop: a blocking client, so no async runtime is added and the ban on tokio's `net` feature stays. Its version is read from crates.io when the first code that uses it lands |
@@ -181,7 +182,7 @@ its top left. A session that sent no such picture refuses a point.
 | Instant commands with no model call: scroll, next tab, zoom, press keys, open app, "again" | G F |
 | The user's CLI harness as the brain, as a long-lived session: Claude Code, Codex, Gemini CLI, OpenCode, Antigravity, Kilo, Kimi | G F P |
 | ACP client, one protocol for every harness that speaks it | P |
-| Fast decision model: a second model setting on the same client, named by a `vendor:model` string and off by default. It answers bounded questions: for me, done, stale. A "risky" answer may add a stop and never lifts one of the safety gate's. Built after the per-step timing log shows which questions are worth it | F |
+| Fast decision model: a second model setting on the same client, named by a `vendor:model` string and off by default. It answers bounded questions: for me, done, stale. A "risky" answer may add a stop and never lifts one of the safety gate's. Built after the per-step timing log shows which questions are worth it. Before it is built, a fast model is tried as the only model of the loop and measured, since that needs no code beyond the model setting | F |
 
 ### Actions and windows
 
@@ -204,6 +205,15 @@ its top left. A session that sent no such picture refuses a point.
 | Cursor badge that shows where the next action will land | F G A |
 | Status pill: idle, listening, thinking, working, paused, error, done; Stop and Confirm buttons | D F |
 | MCP tool `annotate` | D |
+
+### App
+
+| Feature | From |
+| --- | --- |
+| Tray or menu-bar app: ask field, mode switch, running task, Stop | G F P |
+| Settings window and first-run onboarding with a no-key dry run. The window reads and writes the same TOML config file, which stays the one source of truth, so the CLI and the MCP server work with no window and a technical user can still edit the file. Every setting is reachable from the window, and the defaults work with no setting changed | G F |
+| First run finds the person's harness: offhand looks for the installed harnesses it can print an entry for (the ones `offhand mcp --print-config` covers) and offers to connect to one it found, by showing or writing its MCP entry. Nothing outside offhand's own config is written without the person's yes. With none found it says so, and how to add one | – |
+| Install and run with nothing changed: right after install, with no config file, the checks of `offhand doctor` run by themselves on first start, and the window shows their result in plain words with the fix for each problem | F D A |
 
 ### Voice
 
@@ -267,8 +277,6 @@ its top left. A session that sent no such picture refuses a point.
 
 | Feature | From |
 | --- | --- |
-| Tray or menu-bar app: ask field, mode switch, running task, Stop | G F P |
-| Settings window and first-run onboarding with a no-key dry run | G F |
 | Task history | F |
 | Spoken replies with on-device speech | G F |
 
@@ -725,3 +733,7 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   X server, and the owner allowed installing the Linux test packages in
   WSL on the build machine. The biggest risk found stays open: AT-SPI
   gives no window id, and GTK4 gives no screen position.
+- The app window's toolkit is not picked: the pick is the owner's, the
+  options are being researched, and whatever is picked must keep the one
+  self-contained binary. The click-through overlay of guide mode should
+  use the same toolkit if it can.
