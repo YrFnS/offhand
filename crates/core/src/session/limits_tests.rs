@@ -98,6 +98,10 @@ fn a_scroll_may_ask_for_as_many_steps_as_its_limit_and_no_more() {
         let result = session.run(&mut fake, number, &lines).unwrap();
         assert_eq!(result.stopped, None, "{mode:?}");
     }
+    // A dry run still takes a scroll that names no place.
+    let lines = batch("scroll down 6");
+    let result = limited(Mode::DryRun).run(&mut fake(), 0, &lines).unwrap();
+    assert_eq!(result.stopped, None);
     is_over("scroll down 7", "limits.scroll_steps");
 }
 
