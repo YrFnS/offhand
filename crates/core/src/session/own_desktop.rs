@@ -4,6 +4,8 @@
 //! given a window when it is made: it is made `unbound`, opens its app, and
 //! is given the window with `bind`. What background mode performs there is
 //! in `background`: every accessibility action but `focus`, and `open`.
+//! What it posts to a window there, and what `focus` does, is in
+//! `own_input`.
 
 use super::batch::Session;
 use crate::actions::Command;
@@ -48,6 +50,7 @@ impl Session {
     /// another. What the session has counted and seen of the person stays.
     pub fn unbind(&mut self) {
         (self.window, self.snapshot, self.picture) = (None, None, None);
+        self.typing = None;
     }
 }
 

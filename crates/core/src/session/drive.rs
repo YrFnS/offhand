@@ -101,12 +101,12 @@ pub(super) fn perform(
         ],
         // One event for each character, so a stop is seen between two. A
         // line break written as two characters is still one.
-        Step::Type { text } => text
+        Step::Type { text, .. } => text
             .replace("\r\n", "\n")
             .chars()
             .map(|typed| InputEvent::Text(typed.to_string()))
             .collect(),
-        Step::Key { presses } => presses
+        Step::Key { presses, .. } => presses
             .iter()
             .flat_map(|press| {
                 let key = InputKey::Key(press.combo.key);
@@ -156,7 +156,7 @@ fn holding(modifiers: Modifiers, tap: [InputEvent; 2], times: usize) -> Vec<Inpu
 }
 
 /// The middle of the element, where the pointer goes.
-fn middle(spot: &Spot) -> Result<Aim, Error> {
+pub(super) fn middle(spot: &Spot) -> Result<Aim, Error> {
     let nowhere = || {
         Error::new(
             ErrorCode::Refused,

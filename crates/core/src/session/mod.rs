@@ -26,6 +26,7 @@ mod front;
 mod held;
 mod limits;
 mod own_desktop;
+mod own_input;
 mod pause;
 mod point;
 mod result;
@@ -70,6 +71,8 @@ mod midway_tests;
 mod open_tests;
 #[cfg(test)]
 mod own_desktop_tests;
+#[cfg(test)]
+mod own_input_tests;
 #[cfg(test)]
 mod own_press_tests;
 #[cfg(test)]

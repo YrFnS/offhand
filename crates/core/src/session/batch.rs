@@ -9,7 +9,7 @@ use super::change::{self, Screen};
 use super::pause::Pause;
 use super::result::{BatchResult, Stop};
 use super::stop_key::StopKey;
-use super::{background, drive, limits, own_desktop, point};
+use super::{background, drive, limits, own_desktop, own_input, point};
 use crate::actions::Command;
 use crate::config::{Actions, Drive, Limits, Safety};
 use crate::desktop::Desktop;
@@ -58,6 +58,9 @@ pub struct Session {
     /// What the picture sent with the current snapshot showed, which is
     /// what a point is a pixel of (see `point`). No pixel of it is kept.
     pub(super) picture: Option<Shown>,
+    /// On the agent's own desktop, the element of the current snapshot the
+    /// last `focus` line named: where `type` and `key` go (see `own_input`).
+    pub(super) typing: Option<u32>,
     /// How many lines the session has taken up, whatever became of them.
     lines: usize,
     asking: Asking,
@@ -99,6 +102,7 @@ impl Session {
             number: 0,
             snapshot: None,
             picture: None,
+            typing: None,
             lines: 0,
             asking: Asking::from_settings(&Safety::default()),
             stop_key: StopKey::from_settings(&Safety::default()),
@@ -148,7 +152,7 @@ impl Session {
             return Err(stop);
         }
         // The platform ends the old handles' life with this call.
-        (self.snapshot, self.picture) = (None, None);
+        (self.snapshot, self.picture, self.typing) = (None, None, None);
         let tree = platform.snapshot(self.window.ok_or_else(own_desktop::no_window)?)?;
         self.number += 1;
         let snapshot: &Snapshot = self.snapshot.insert(Snapshot::from_tree(tree));
@@ -341,6 +345,7 @@ impl Session {
             picture: self.picture,
             mode: self.mode,
             desktop: self.desktop,
+            typing: self.typing,
         };
         let step = admit(
             platform,
@@ -371,10 +376,11 @@ impl Session {
             let window = self.window;
             drive::perform(platform, window, &step, limits, stop_key, person, sleep)
         } else {
-            let mut pause =
-                |platform: &mut dyn Platform, time| stop_key.wait(platform, time, &mut *sleep);
-            background::perform(platform, &step, limits, self.desktop, &mut pause)
+            let on = (self.window, self.desktop);
+            background::perform(platform, &step, limits, on, stop_key, sleep)
         };
-        performed.map(|()| already)
+        performed?;
+        self.typing = own_input::target_after(self.desktop, command, self.typing);
+        Ok(already)
     }
 }

@@ -36,6 +36,9 @@ pub(super) struct Frame {
     pub picture: Option<Shown>,
     pub mode: Mode,
     pub desktop: Desktop,
+    /// The element `type` and `key` go to on the agent's own desktop, by
+    /// its number in the current snapshot (see `own_input`).
+    pub typing: Option<u32>,
 }
 
 /// Where a line acts: an element as it was read just now, or a point.
