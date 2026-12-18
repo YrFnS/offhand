@@ -1,6 +1,8 @@
 //! The tests that listen as a D-Bus bus, at a Unix socket in a folder of
 //! their own, and on TCP for the connection no bus address may make
 //! offhand open. None of them touches a bus or a display of the session.
+//! The fake bus here is the one the other tests of the crate ask, and
+//! `bus_answer_tests` holds the tests of calls and their answers.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener};
@@ -19,18 +21,25 @@ use zbus::message::{Message, PrimaryHeader};
 use zbus::wire::DynamicType;
 
 use crate::a11y_bus::{self, Accessibility, Named, NoBus};
-use crate::bus::{Bus, DAEMON, read};
+use crate::bus::{Bus, DAEMON};
 use crate::local::Door;
 
 /// The longest these tests let a bus be waited for.
 pub(crate) const LIMIT: Duration = Duration::from_millis(200);
 
-/// What a bus says to one call. None: nothing, ever.
-type Says = dyn Fn(&Message) -> Option<Message> + Send + Sync;
+/// The name the fake bus gives every connection, and the one that holds
+/// every other name there.
+pub(crate) const OWNER: &str = ":1.7";
+
+/// What a bus does about one call: it may write anything to the caller,
+/// and gives what answers the call. None: no answer, ever.
+type Does = dyn Fn(&Message, &mut dyn Write) -> Option<Message> + Send + Sync;
 
 /// A bus of one test's own, at a socket in a folder that is removed when
 /// the test ends. It takes every connection, does the handshake, names
-/// each connection `:1.7` and answers each call with what the test says.
+/// each connection `OWNER`, says that `OWNER` holds whatever name it is
+/// asked about unless the test answers that, and answers each call with
+/// what the test says.
 pub(crate) struct Fake {
     folder: PathBuf,
     /// Every call that came, as `to path member`, and for the read of a
@@ -43,6 +52,14 @@ impl Fake {
         test: &str,
         says: impl Fn(&Message) -> Option<Message> + Send + Sync + 'static,
     ) -> Self {
+        Self::raw(test, move |call, _| says(call))
+    }
+
+    /// A bus that may write to the caller what and when `does` likes.
+    pub(crate) fn raw(
+        test: &str,
+        does: impl Fn(&Message, &mut dyn Write) -> Option<Message> + Send + Sync + 'static,
+    ) -> Self {
         // Tests run at once, and one may start several buses.
         static STARTED: AtomicUsize = AtomicUsize::new(0);
         let nth = STARTED.fetch_add(1, Ordering::SeqCst);
@@ -50,11 +67,11 @@ impl Fake {
         fs::create_dir_all(&folder).expect("a folder in the temporary folder");
         let listener = UnixListener::bind(folder.join("bus")).expect("a socket in the folder");
         let calls = Arc::new(Mutex::new(Vec::new()));
-        let (says, heard): (Arc<Says>, _) = (Arc::new(says), calls.clone());
+        let (does, heard): (Arc<Does>, _) = (Arc::new(does), calls.clone());
         spawn(move || {
             for taken in listener.incoming().flatten() {
-                let (says, heard) = (says.clone(), heard.clone());
-                spawn(move || serve(taken, &*says, &heard));
+                let (does, heard) = (does.clone(), heard.clone());
+                spawn(move || serve(taken, &*does, &heard));
             }
         });
         Self { folder, calls }
@@ -80,7 +97,7 @@ impl Drop for Fake {
 }
 
 /// One connection of the bus, until its other end closes.
-fn serve(taken: UnixStream, says: &Says, heard: &Mutex<Vec<String>>) -> Option<()> {
+fn serve(taken: UnixStream, does: &Does, heard: &Mutex<Vec<String>>) -> Option<()> {
     let mut from = BufReader::new(taken.try_clone().ok()?);
     let mut to = taken;
     let mut line = String::new();
@@ -112,10 +129,10 @@ fn serve(taken: UnixStream, says: &Says, heard: &Mutex<Vec<String>>) -> Option<(
             words.push(property);
         }
         heard.lock().ok()?.push(words.join(" "));
-        let answer = if words[2] == "Hello" {
-            back(&call, &":1.7")
-        } else {
-            says(&call)
+        let answer = match words[2].as_str() {
+            "Hello" => back(&call, &OWNER),
+            "GetNameOwner" => does(&call, &mut to).or_else(|| back(&call, &OWNER)),
+            _ => does(&call, &mut to),
         };
         if let Some(answer) = answer {
             to.write_all(answer.data().bytes()).ok()?;
@@ -123,14 +140,28 @@ fn serve(taken: UnixStream, says: &Says, heard: &Mutex<Vec<String>>) -> Option<(
     }
 }
 
-/// The answer to `call` that holds `body`.
+/// Who answers `call` on a bus: the bus itself, the connection that was
+/// called by its own name, or `OWNER`, which holds every other name.
+pub(crate) fn answerer(call: &Message) -> String {
+    let header = call.header();
+    let to = header.destination().map(ToString::to_string);
+    let to = to.unwrap_or_default();
+    if to == DAEMON || to.starts_with(':') {
+        to
+    } else {
+        OWNER.to_owned()
+    }
+}
+
+/// The answer to `call` that holds `body`, from the one who was called.
 pub(crate) fn back<B: Serialize + DynamicType>(call: &Message, body: &B) -> Option<Message> {
-    Message::method_return(&call.header()).build(body).ok()
+    let answer = Message::method_return(&call.header()).sender(answerer(call));
+    answer.build(body).ok()
 }
 
 /// The refusal of `call` under the error name `name`.
 pub(crate) fn refuse(call: &Message, name: &str) -> Option<Message> {
-    let error = Message::error(&call.header(), name);
+    let error = Message::error(&call.header(), name).sender(answerer(call));
     error.build(&"refused").ok()
 }
 
@@ -151,78 +182,6 @@ pub(crate) fn ended<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static
     });
     let waited = told.recv_timeout(LIMIT * 50);
     waited.expect("the wait for a silent bus ends")
-}
-
-/// A bus that echoes the text of `Echo`, refuses `Refuse` and never
-/// answers anything else.
-fn echo(test: &str) -> Fake {
-    Fake::start(test, |call| match member(call).as_str() {
-        "Echo" => back(call, &call.body().deserialize::<String>().ok()?),
-        "Refuse" => refuse(call, "org.example.No"),
-        _ => None,
-    })
-}
-
-#[test]
-fn calls_sent_at_once_are_answered_each_in_its_place() {
-    let fake = echo("order");
-    let mut bus = Bus::open(&fake.door(), LIMIT).expect("the bus takes the connection");
-    // More than go out at once, with a refusal among them.
-    let mut calls = Vec::new();
-    for number in 0..250 {
-        let member = if number == 7 { "Refuse" } else { "Echo" };
-        let text = number.to_string();
-        calls.push(bus.method(DAEMON, "/a", "org.example.I", member, &text));
-    }
-    let calls: Vec<Message> = calls.into_iter().map(Result::unwrap).collect();
-    let answers = bus.answers(&calls).expect("every call is answered");
-    assert_eq!(answers.len(), 250);
-    for (number, answer) in answers.iter().enumerate() {
-        if number == 7 {
-            let refusal = answer.as_ref().expect_err("a refusal");
-            assert_eq!(refusal.name, "org.example.No");
-            assert_eq!(refusal.words, "refused");
-            assert_eq!(read::<String>(answer), None);
-        } else {
-            assert_eq!(read::<String>(answer), Some(number.to_string()));
-            assert_eq!(read::<u32>(answer), None, "a text is no number");
-        }
-    }
-    let hello = format!("{DAEMON} /org/freedesktop/DBus Hello");
-    assert_eq!(fake.calls()[0], hello);
-    assert_eq!(bus.answers(&[]).expect("nothing to wait for").len(), 0);
-}
-
-#[test]
-fn a_name_d_bus_does_not_allow_is_an_error_and_not_a_panic() {
-    let fake = echo("names");
-    let mut bus = Bus::open(&fake.door(), LIMIT).expect("the bus takes the connection");
-    for (to, path, member) in [
-        ("", "/a", "Echo"),
-        (DAEMON, "no path", "Echo"),
-        (DAEMON, "/a", ""),
-    ] {
-        let built = bus.method(to, path, "org.example.I", member, &());
-        assert_eq!(built.expect_err("no such name").code, ErrorCode::Io);
-    }
-}
-
-#[test]
-fn a_bus_that_stops_answering_ends_the_call_at_the_limit() {
-    let fake = echo("silent");
-    let door = fake.door();
-    let (failed, took) = ended(move || {
-        let mut bus = Bus::open(&door, LIMIT).expect("the bus takes the connection");
-        let calls = ["Echo", "Sleep", "Echo"].map(|member| {
-            let call = bus.method(DAEMON, "/a", "org.example.I", member, &"text");
-            call.expect("a call")
-        });
-        bus.answers(&calls).expect_err("one call is never answered")
-    });
-    assert_eq!(failed.code, ErrorCode::Io);
-    let silent = "no answer within 200 ms (limits.request_millis)";
-    assert!(failed.message.contains(silent), "{}", failed.message);
-    assert!(took >= LIMIT && took < LIMIT * 10, "{took:?}");
 }
 
 #[test]
@@ -274,7 +233,11 @@ fn no_bus_address_opens_a_tcp_connection() {
     for address in &not_local {
         // The session bus hands out the same address when it is asked.
         let told = address.clone();
-        let session = Fake::start("tcp", move |call| back(call, &told));
+        let says_where = move |call: &Message| match member(call).as_str() {
+            "GetAddress" => back(call, &told),
+            _ => None,
+        };
+        let session = Fake::start("tcp", says_where);
         let named = |variable: Option<&str>, property: Option<&str>, session: &str| Named {
             variable: variable.map(str::to_owned),
             property: property.map(str::to_owned),

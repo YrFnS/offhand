@@ -13,10 +13,13 @@ use crate::tree_tests::app;
 /// that nothing says.
 fn session(test: &str, address: Option<String>, enabled: Option<bool>) -> Fake {
     Fake::start(test, move |call| match member(call).as_str() {
-        "GetAddress" => match &address {
-            Some(address) => back(call, address),
-            None => refuse(call, "org.freedesktop.DBus.Error.ServiceUnknown"),
-        },
+        // Nothing provides one: no connection holds the launcher's name,
+        // and the bus has no program to start for it.
+        "GetNameOwner" if address.is_none() => {
+            refuse(call, "org.freedesktop.DBus.Error.NameHasNoOwner")
+        }
+        "StartServiceByName" => refuse(call, "org.freedesktop.DBus.Error.ServiceUnknown"),
+        "GetAddress" => back(call, address.as_ref()?),
         "Get" => match enabled {
             Some(enabled) => back(call, &Variant::from(enabled)),
             None => refuse(call, "org.freedesktop.DBus.Error.UnknownProperty"),

@@ -10,7 +10,12 @@
 //! with, `limits.request_millis`: a bus, or an app behind it, that stops
 //! answering ends the call with `io`. A connection that failed is not used
 //! again.
+//!
+//! A bus hands a connection whatever any other connection sends it, so a
+//! message is the answer to a call only when it names that call and comes
+//! from the connection that was called (`Bus::answers`).
 
+use std::collections::HashMap;
 use std::fmt::Display;
 use std::num::NonZeroU32;
 use std::time::Duration;
@@ -71,6 +76,9 @@ pub(crate) struct Bus {
     wire: Wire,
     /// The number the next call goes out under.
     serial: NonZeroU32,
+    /// The connection that holds each name that was called, by its own
+    /// name, as the bus said when the name was first called.
+    holders: HashMap<String, String>,
 }
 
 impl Bus {
@@ -100,14 +108,53 @@ impl Bus {
         let mut bus = Self {
             wire,
             serial: NonZeroU32::MIN,
+            holders: HashMap::new(),
         };
         // The first call a bus takes: it gives the connection its name.
-        let hello = bus.method(DAEMON, "/org/freedesktop/DBus", DAEMON, "Hello", &())?;
-        match bus.answers(&[hello])?.pop() {
-            Some(Ok(_)) => Ok(bus),
-            Some(Err(refusal)) => Err(lost(refusal.words)),
-            None => Err(lost("it gave no answer")),
+        match bus.daemon("Hello", &())? {
+            Ok(_) => Ok(bus),
+            Err(refusal) => Err(lost(refusal.words)),
         }
+    }
+
+    /// The bus's own answer to its method `member`.
+    fn daemon<B: Serialize + DynamicType>(
+        &mut self,
+        member: &str,
+        body: &B,
+    ) -> Result<Answer, Error> {
+        let call = self.method(DAEMON, "/org/freedesktop/DBus", DAEMON, member, body)?;
+        let answer = self.answers(&[call])?.pop();
+        answer.ok_or_else(|| lost("it gave no answer"))
+    }
+
+    /// The connection that answers a call to `name`: `name` itself when it
+    /// is the bus or a connection's own name, and else the connection that
+    /// holds the name, which the bus is asked for once. When none holds it,
+    /// the bus is asked to start the program that does, as it would for
+    /// the call itself, and its refusal of that is the answer to the call.
+    fn holder(&mut self, name: &str) -> Result<Result<String, Refusal>, Error> {
+        if name == DAEMON || name.starts_with(':') {
+            return Ok(Ok(name.to_owned()));
+        }
+        if let Some(holder) = self.holders.get(name) {
+            return Ok(Ok(holder.clone()));
+        }
+        let mut holder = self.daemon("GetNameOwner", &name)?;
+        if holder.is_err() {
+            // 0: no flags, the only value there is.
+            if let Err(refusal) = self.daemon("StartServiceByName", &(name, 0_u32))? {
+                return Ok(Err(refusal));
+            }
+            holder = self.daemon("GetNameOwner", &name)?;
+        }
+        if let Err(refusal) = holder {
+            return Ok(Err(refusal));
+        }
+        let holder: Option<String> = read(&holder);
+        let holder = holder.ok_or_else(|| lost(format!("it did not say who holds {name}")))?;
+        self.holders.insert(name.to_owned(), holder.clone());
+        Ok(Ok(holder))
     }
 
     /// A call of `member` of `interface` on the object at `path` of the
@@ -130,33 +177,53 @@ impl Bus {
         call.build(body).map_err(lost)
     }
 
-    /// Sends `calls` and returns the answer to each, in their order.
+    /// Sends `calls` and returns the answer to each, in their order. The
+    /// answer to a call is the first message that names the call by its
+    /// number and comes from the connection that was called, or, when it
+    /// is a refusal, from the bus, which answers for a connection that is
+    /// gone. Every other message is dropped: a signal, an answer to a call
+    /// nobody waits for, a second answer, and what another connection sent
+    /// under the number of a call.
     pub(crate) fn answers(&mut self, calls: &[Message]) -> Result<Vec<Answer>, Error> {
         let mut answers = Vec::with_capacity(calls.len());
         for calls in calls.chunks(AT_ONCE) {
-            let bytes: Vec<u8> = calls
-                .iter()
-                .flat_map(|call| call.data().bytes())
-                .copied()
-                .collect();
+            let mut from = Vec::with_capacity(calls.len());
+            for call in calls {
+                let header = call.header();
+                let to = header.destination().map(ToString::to_string);
+                from.push(self.holder(&to.unwrap_or_default())?);
+            }
+            // A call to a name no connection holds is not sent: the bus
+            // refused it already.
+            let refused = |from: &Result<String, Refusal>| from.clone().err().map(Err);
+            let mut got: Vec<Option<Answer>> = from.iter().map(refused).collect();
+            let sent = calls.iter().zip(&got).filter(|(_, got)| got.is_none());
+            let bytes = sent.flat_map(|(call, _)| call.data().bytes());
+            let bytes: Vec<u8> = bytes.copied().collect();
             self.wire.send(&bytes).map_err(lost)?;
-            let mut got: Vec<Option<Answer>> = calls.iter().map(|_| None).collect();
-            let mut missing = calls.len();
+            let mut missing = got.iter().filter(|got| got.is_none()).count();
             while missing > 0 {
                 let reply = self.next()?;
-                let serial = reply.header().reply_serial();
+                let (serial, sender) = {
+                    let header = reply.header();
+                    let sender = header.sender().map(ToString::to_string);
+                    (header.reply_serial(), sender)
+                };
                 let asked = |call: &Message| Some(call.primary_header().serial_num()) == serial;
-                // A signal, or the answer to a call given up on, is no
-                // answer to one of these.
                 let Some(place) = calls.iter().position(asked) else {
                     continue;
                 };
-                let answer = match reply.message_type() {
-                    Type::MethodReturn => Ok(reply),
-                    Type::Error => Err(refusal(&reply)),
-                    Type::MethodCall | Type::Signal => continue,
+                let (Ok(holder), None) = (&from[place], &got[place]) else {
+                    continue;
                 };
-                missing -= usize::from(got[place].replace(answer).is_none());
+                let called = sender.as_ref() == Some(holder);
+                let bus = sender.as_deref() == Some(DAEMON);
+                got[place] = Some(match reply.message_type() {
+                    Type::MethodReturn if called => Ok(reply),
+                    Type::Error if called || bus => Err(refusal(&reply)),
+                    Type::MethodReturn | Type::Error | Type::MethodCall | Type::Signal => continue,
+                });
+                missing -= 1;
             }
             answers.extend(got.into_iter().flatten());
         }
