@@ -11,6 +11,21 @@ use offhand_core::platform::Platform;
 
 use crate::doctor::{DisplayServer, OsFacts};
 
+/// The call that makes the Windows platform of a run on `desktop`, given
+/// the longest one request to an app may take. A function, so that a test
+/// can hold each desktop to its own call without making a desktop.
+#[cfg(windows)]
+pub(crate) type Maker = fn(Duration) -> Result<offhand_windows::WindowsPlatform, Error>;
+
+#[cfg(windows)]
+pub(crate) fn maker(desktop: Desktop) -> Maker {
+    use offhand_windows::WindowsPlatform;
+    match desktop {
+        Desktop::Person => WindowsPlatform::new,
+        Desktop::Own => WindowsPlatform::on_own_desktop,
+    }
+}
+
 /// The platform for the OS this binary was built for, set up from the
 /// settings a platform has: the longest one request to an app may take,
 /// the wait after each typed character, and how a snapshot waits for a web
@@ -19,13 +34,9 @@ use crate::doctor::{DisplayServer, OsFacts};
 pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, Error> {
     #[cfg(windows)]
     {
-        use offhand_windows::WindowsPlatform;
         let millis = |millis: u32| Duration::from_millis(u64::from(millis));
         let request = millis(config.limits.request_millis);
-        let mut platform = match desktop {
-            Desktop::Person => WindowsPlatform::new(request)?,
-            Desktop::Own => WindowsPlatform::on_own_desktop(request)?,
-        };
+        let mut platform = maker(desktop)(request)?;
         platform.set_typing_pause(millis(config.drive.type_pause_millis));
         platform.set_page_reads(config.web.page_reads, millis(config.web.page_pause_millis));
         Ok(Box::new(platform))

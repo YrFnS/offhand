@@ -4,12 +4,31 @@
 use std::time::Duration;
 
 use offhand_core::error::ErrorCode;
+use offhand_core::platform::OpenTarget;
 
 use crate::open::on_shell_thread;
-use crate::own_open::{Entry, Program, entry, program, runs_elsewhere};
+use crate::own_open::{Entry, Program, app_name, entry, program, runs_elsewhere};
 
 fn text(text: &str) -> Option<String> {
     Some(text.to_owned())
+}
+
+/// The shell shows a folder or an address on the desktop it is on, which is
+/// the person's: on the agent's own desktop neither is opened.
+#[test]
+fn a_folder_or_an_address_names_no_app_to_start_there() {
+    let app = OpenTarget::App("Character Map".to_owned());
+    assert_eq!(app_name(&app), Ok("Character Map"));
+    for target in [
+        OpenTarget::Folder(r"C:\Users".to_owned()),
+        OpenTarget::Address("https://example.com/".to_owned()),
+    ] {
+        let refused = app_name(&target).expect_err("it names no app");
+        assert_eq!(refused.code, ErrorCode::Unsupported, "{target:?}");
+        let said = &refused.message;
+        assert!(said.contains("on the agent's own desktop"), "{said}");
+        assert!(said.contains("nothing was opened"), "{said}");
+    }
 }
 
 #[test]

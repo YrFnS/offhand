@@ -17,14 +17,17 @@
 
 mod own_desk;
 
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::Direction;
 use offhand_core::error::ErrorCode;
 use offhand_core::perception::Role;
 use offhand_core::platform::{
-    CaptureTarget, ElementAction, OpenTarget, Platform, RawElement, Window,
+    CaptureTarget, ElementAction, InputEvent, OpenTarget, Platform, RawElement, Window,
 };
 use offhand_windows::WindowsPlatform;
 use own_desk::{all, desktops, find, in_front, on_the_persons_desktop, runs, same_front, wait_for};
@@ -254,7 +257,7 @@ fn its_tree_is_read_and_accessibility_actions_take_effect_there() {
 
 #[test]
 #[ignore = "makes a desktop of its own and starts Character Map on it"]
-fn a_picture_of_its_window_holds_real_content_and_a_display_is_refused() {
+fn a_picture_of_its_window_holds_real_content_and_a_display_and_input_are_refused() {
     let mut own = own();
     let started = Instant::now();
     let target = CaptureTarget::Window(own.window.handle);
@@ -277,7 +280,88 @@ fn a_picture_of_its_window_holds_real_content_and_a_display_is_refused() {
     let refused = display.expect_err("a display is the person's desktop");
     assert_eq!(refused.code, ErrorCode::Unsupported);
     assert!(refused.message.contains("the agent's own"), "{refused}");
+    // A wheel of no notches: were it let through, it would post nothing.
+    let wheel = InputEvent::Wheel {
+        direction: Direction::Down,
+        amount: 0,
+    };
+    let refused = own.platform.input(&wheel);
+    let refused = refused.expect_err("input goes to the person's desktop");
+    assert_eq!(refused.code, ErrorCode::Unsupported);
     own.same_front();
+}
+
+/// Set for the second copy of this test program, which
+/// `when_offhand_is_killed_its_apps_end_and_its_desktop_is_gone` starts.
+const OTHER_COPY: &str = "OFFHAND_TEST_OWN_DESKTOP_TO_KILL";
+const OTHER_HALF: &str = "the_other_copy_opens_character_map_and_waits_to_be_killed";
+/// Begins the line the other copy prints once Character Map is open.
+const MADE: &str = "MADE ";
+
+#[test]
+#[ignore = "the other copy's half of the test below; alone it does nothing"]
+fn the_other_copy_opens_character_map_and_waits_to_be_killed() {
+    if std::env::var_os(OTHER_COPY).is_none() {
+        return;
+    }
+    let mut own = own();
+    let name = own.platform.own_desktop();
+    let name = name.expect("it has a desktop").to_owned();
+    let apps = own.platform.apps().expect("the desktop's apps are listed");
+    let pid = apps.first().expect("Character Map runs there").pid;
+    println!("{MADE}{pid} {name}");
+    // Killed long before this ends. A copy nobody kills ends as a platform
+    // does, with its app and its desktop.
+    sleep(Duration::from_secs(60));
+}
+
+/// Dropping the platform ends the job itself, so the test above never asks
+/// Windows to. Here offhand is killed and drops nothing: its handles close,
+/// the job's last one with them, and that alone must end the app.
+#[test]
+#[ignore = "starts a second copy of this test program, which makes a desktop of its own and starts Character Map on it, and kills that copy"]
+fn when_offhand_is_killed_its_apps_end_and_its_desktop_is_gone() {
+    let _alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+    let front = in_front();
+    let this_program = std::env::current_exe().expect("a test program knows its own path");
+    let mut copy = Command::new(this_program)
+        .args(["--ignored", "--exact", "--nocapture", OTHER_HALF])
+        .env(OTHER_COPY, "1")
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("a test program can start a copy of itself");
+    let said = BufReader::new(copy.stdout.take().expect("a piped stdout"));
+    let made = said.lines().map_while(Result::ok).find_map(|line| {
+        let (pid, name) = line.strip_prefix(MADE)?.split_once(' ')?;
+        Some((pid.parse::<u32>().ok()?, name.to_owned()))
+    });
+    let Some((pid, name)) = made else {
+        _ = copy.kill();
+        panic!("the other copy opened no Character Map");
+    };
+    assert!(runs(pid), "Character Map runs before the copy is killed");
+    assert!(desktops().contains(&name));
+
+    // `TerminateProcess` on the process this test started: no clean exit.
+    copy.kill().expect("the other copy is killed");
+    let started = Instant::now();
+    _ = copy.wait();
+    let ended = wait_for(|| (!runs(pid)).then_some(()));
+    if ended.is_none() {
+        // Nobody sees it, and nothing else would end it.
+        let pid = pid.to_string();
+        _ = Command::new("taskkill").args(["/F", "/PID", &pid]).status();
+    }
+    assert!(ended.is_some(), "process {pid} outlived offhand");
+    let gone = wait_for(|| (!desktops().contains(&name)).then_some(()));
+    assert!(gone.is_some(), "{name} is still in {:?}", desktops());
+    println!(
+        "RAN: the copy, process {}, was killed; process {pid} ended and {name} was gone {} ms \
+         later",
+        copy.id(),
+        started.elapsed().as_millis()
+    );
+    same_front(front);
 }
 
 #[test]

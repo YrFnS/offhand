@@ -39,6 +39,8 @@ mod observe_tests;
 mod screenshot_tests;
 #[cfg(test)]
 mod test_desktop;
+#[cfg(all(test, windows))]
+mod this_os_tests;
 #[cfg(test)]
 mod windows_tests;
 

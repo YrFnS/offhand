@@ -74,6 +74,21 @@ fn unsupported(message: String) -> Error {
     Error::new(ErrorCode::Unsupported, message)
 }
 
+/// The name of the app `target` names. A folder or an address is
+/// `unsupported`, and `open` asks this first, so neither gets as far as the
+/// Start menu, let alone the shell. Core refuses them before this (see
+/// `session::own_desktop` there); this holds for any other caller.
+pub(crate) fn app_name(target: &OpenTarget) -> Result<&str, Error> {
+    match target {
+        OpenTarget::App(name) => Ok(name),
+        OpenTarget::Address(_) | OpenTarget::Folder(_) => Err(unsupported(
+            "on the agent's own desktop `open` starts an app by its name. The app that shows \
+             a folder or an address is the person's own, on their desktop, so nothing was opened"
+                .to_owned(),
+        )),
+    }
+}
+
 /// Starts the app `target` names on `own`, or fails having started
 /// nothing. `names` and `timeout` are as for `open::open`; the app's first
 /// window is given `timeout` to come as well.
@@ -83,17 +98,7 @@ pub(crate) fn open(
     names: usize,
     timeout: Duration,
 ) -> Result<(), Error> {
-    let name = match target {
-        OpenTarget::App(name) => name.clone(),
-        OpenTarget::Address(_) | OpenTarget::Folder(_) => {
-            return Err(unsupported(
-                "on the agent's own desktop `open` starts an app by its name. The app that \
-                 shows a folder or an address is the person's own, on their desktop, so nothing \
-                 was opened"
-                    .to_owned(),
-            ));
-        }
-    };
+    let name = app_name(target)?.to_owned();
     let found = on_shell_thread(timeout, move || {
         let entry = entry(&name, names)?;
         program(&name, entry)
