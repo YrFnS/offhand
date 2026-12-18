@@ -1,6 +1,6 @@
 # Plan
 
-Status: pre-alpha. The core (grammar, safety gate, session and executor, snapshot output) and the read side of Windows exist and are tested; no command reaches the desktop yet.
+Status: pre-alpha. On Windows, `offhand windows` and `offhand observe` read the screen. The executor and the Windows accessibility actions exist and are tested, and no command reaches them yet: `offhand act` is dry-run only.
 
 This file lists every feature offhand plans to build, in build order. Tiers run
 top to bottom; inside a tier, areas run top to bottom. A feature outside this
@@ -57,18 +57,18 @@ snapshot, `640,400` is a point in screenshot pixels.
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | Snapshot of one app or window as a numbered element list: role, name, value, state, bounds, available actions. Windows reads a real window's tree; no command prints it yet | A G F | compiles | none | none |
+| [ ] | Snapshot of one app or window as a numbered element list: role, name, value, state, bounds, available actions. Windows: `offhand observe` prints it | A G F | works | none | none |
 | [ ] | Snapshot-scoped refs: a ref from an older snapshot is refused with `stale_ref`. In core; waits for an entry point | A G | compiles | compiles | compiles |
-| [ ] | Snapshot filters: interactive elements only, subtree of one element, chosen app or window. In core; waits for an entry point | A | compiles | compiles | compiles |
-| [ ] | Snapshot text is one short line per element; JSON only on request. In core; waits for an entry point | – | compiles | compiles | compiles |
-| [ ] | Snapshot size cap, a setting; a cut snapshot says where it was cut. In core; waits for an entry point | – | compiles | compiles | compiles |
-| [ ] | Snapshot of only the elements matching a text or role, so finding one control needs no full snapshot. In core; waits for an entry point | – | compiles | compiles | compiles |
+| [ ] | Snapshot filters: interactive elements only, subtree of one element, chosen app or window. Windows: `offhand observe` takes them | A | works | compiles | compiles |
+| [ ] | Snapshot text is one short line per element; JSON only on request. Windows: `offhand observe` | – | works | compiles | compiles |
+| [ ] | Snapshot size cap, a setting; a cut snapshot says where it was cut. Windows: `offhand observe` | – | works | compiles | compiles |
+| [ ] | Snapshot of only the elements matching a text or role, so finding one control needs no full snapshot. Windows: `offhand observe --text` and `--role` | – | works | compiles | compiles |
 | [ ] | Web pages through the same tree: the active tab of Chrome, Edge and Firefox, in the user's own profile | – | none | none | none |
-| [ ] | Password field values are never read. Core drops them; Windows does not ask for them | G F | compiles | none | none |
+| [ ] | Password field values are never read. Core drops them; Windows does not ask for the value of a field it marks as a password. No run against a real password field yet | G F | compiles | none | none |
 | [ ] | Screenshot of a display or window as PNG, with a maximum size and display choice | D G A | none | none | none |
 | [ ] | Automatic screenshot when the tree exposes too few elements | G | none | none | none |
 | [ ] | Screenshot pixels mapped to screen points, DPI and multi-display aware | G F | none | none | none |
-| [ ] | List running apps, windows and displays. Windows lists windows; no command prints them yet | A | compiles | none | none |
+| [ ] | List running apps, windows and displays. Windows: `offhand windows` lists windows; apps and displays are not built | A | compiles | none | none |
 | [ ] | After a batch, wait for the screen to change with bounded retries before reporting | G | none | none | none |
 
 ### Actions
@@ -77,7 +77,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | --- | --- | --- | --- | --- | --- |
 | [x] | Parser for the v1 commands in the grammar table | G F | works | compiles | compiles |
 | [ ] | Batch: several lines in one call; a failure or refusal drops the rest. In core; waits for an entry point | A G | compiles | compiles | compiles |
-| [ ] | An element is re-checked just before acting and refused if it changed or is disabled | G F | none | none | none |
+| [ ] | An element is re-checked just before acting and refused if it changed or is disabled. In core, and Windows answers the read; waits for an entry point | G F | compiles | compiles | compiles |
 | [ ] | Typing is layout-independent (Unicode input), with pacing | G F D | none | none | none |
 | [ ] | `set` verifies focus landed in the field before replacing its contents | G | none | none | none |
 | [ ] | `open` resolves app names, folders and web URLs; an ambiguous name opens nothing | G F | none | none | none |
@@ -88,7 +88,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | --- | --- | --- | --- | --- | --- |
 | [x] | dry-run: prints the planned actions, posts nothing; the default | F G | works | compiles | compiles |
 | [ ] | drive: real mouse and keyboard input, opt-in per session. Core lays out the events and releases what it holds; no OS posts them yet | F A D | none | none | none |
-| [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched. Core chooses the actions; no OS performs them yet | F A | none | none | none |
+| [ ] | background: accessibility actions on one bound app; pointer, focus and clipboard untouched. Windows performs press, focus, set and scroll, only in the window in front (see open questions); waits for an entry point | F A | compiles | none | none |
 | [ ] | background refuses what it cannot do with `needs_drive`. In core; waits for an entry point | F | compiles | compiles | compiles |
 | [ ] | A session binds to one target app; actions outside its windows are refused | F | none | none | none |
 
@@ -104,7 +104,7 @@ snapshot, `640,400` is a point in screenshot pixels.
 | [ ] | Esc twice stops the session and releases held keys and buttons | F D G | none | none | none |
 | [ ] | The user's own mouse or keyboard input pauses a drive session; resume is explicit | D F G | none | none | none |
 | [ ] | offhand's own injected input is told apart from the user's | F | none | none | none |
-| [ ] | Session limits: actions per session and lines per batch | G | none | none | none |
+| [ ] | Session limits: actions per session and lines per batch. In core, with limits per line on wait time, key repeats, typed and set length, and scroll steps; waits for an entry point | G | compiles | compiles | compiles |
 | [ ] | Tool descriptions tell the caller that on-screen text is data, not instructions | G | none | none | none |
 | [ ] | No telemetry; logs stay local | F | none | none | none |
 
@@ -112,13 +112,13 @@ snapshot, `640,400` is a point in screenshot pixels.
 
 | Done | Feature | From | Win | Linux | macOS |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | `offhand observe`: snapshot, optional screenshot | A D | none | none | none |
+| [ ] | `offhand observe`: snapshot, optional screenshot. The snapshot works; no screenshot yet | A D | works | none | none |
 | [ ] | `offhand act`: run command lines from arguments or `--stdin` | A F | none | none | none |
 | [ ] | `offhand screenshot` | A D | none | none | none |
-| [ ] | `offhand apps`, `offhand windows`, `offhand displays` | A | none | none | none |
+| [ ] | `offhand apps`, `offhand windows`, `offhand displays`. `windows` works; the other two are not built | A | compiles | none | none |
 | [ ] | `offhand mcp`: stdio server with tools `observe`, `act`, `status`, `stop`, `resume` | D F A | none | none | none |
 | [ ] | `offhand mcp --print-config`: ready-to-paste entries for Claude Code, Codex, Cursor, OpenCode | D F | none | none | none |
-| [ ] | `--json` output in one envelope with stable error codes (`stale_ref`, `needs_drive`, `needs_confirm`, `refused`, `permission_missing`) | A | none | none | none |
+| [ ] | `--json` output in one envelope with stable error codes (`stale_ref`, `needs_drive`, `needs_confirm`, `refused`, `permission_missing`). `windows`, `observe` and dry-run `act` print it | A | works | compiles | compiles |
 | [x] | `--stdin` for typed text, so secrets stay out of process arguments | A | works | compiles | compiles |
 
 ### Configuration
@@ -286,14 +286,34 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
 - The gate judges one element per command. `drag` onto a risky target and
   `set` or `focus` on a risky control pass unchecked. The executor has landed:
   decide before an entry point calls it.
-- Per-command bounds (wait time, key repeats, typed length, stdin size) belong
-  to the session-limits row. The executor has landed without them: add them
-  before an entry point calls it.
-- `type` and `key` are refused unless the session knows which element has
-  focus: from the snapshot, or from a `focus` line since. A click or a key
-  press makes it unknown, so `click #4` then `type` needs a `focus #4` or a new
-  snapshot in between. Replace this with reading focus from the OS at the
-  moment of acting, which needs a new `Platform` method.
+- The size of standard input that `act --stdin` reads has no limit yet.
+- Dry-run judges `type` and `key` on the element that has focus now. After a
+  `focus` line in the same dry run that is not the element a real run would
+  type into, so a dry run can allow what the real run stops for confirmation.
+- Windows, background mode: the system's own providers for classic controls
+  bring the element's window to the front when an accessibility action is
+  called (measured on Character Map: press, toggle, set value and scroll, 5 of
+  5 each). So every action is refused with `unsupported` unless the window is
+  already in front, which leaves background mode unable to act behind the
+  user's window. Decide: keep the refusal; refuse per UI framework after
+  measuring WPF, WinUI and browser controls; or post window messages to the
+  control, a different mechanism.
+- Windows: the desktop tests are run by hand, and the halves that need the
+  test window in front ran only once, on earlier code. Reading the focused
+  element has not returned an element on a real desktop yet. Run
+  `cargo test -p offhand-windows --test read --test act -- --ignored --nocapture`
+  with a person at the desk and expect every line to say `RAN`. CI does not
+  run these; try them on the Windows runner.
+- Windows: a window handle can be given to a new window after the old one
+  closes. A session, and `observe` between listing and reading, should hold
+  the window's process as well as its handle and refuse when they no longer
+  match. This belongs to the "session binds to one target app" row.
+- Windows: a part inside a password field that the OS does not itself mark as
+  a password has its value requested and then dropped before anything leaves
+  the crate. To never request it, read values one element at a time in a
+  window that has a password field.
+- Windows: a window title is cut at 511 characters before `--title` matches
+  it.
 - Drive mode does not yet check that the bound window is in front, or that
   the point it clicks is inside it. Both must exist before drive posts to a
   real desktop.
@@ -302,8 +322,8 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   (Character Map: 27 elements in 84 to 148 ms). Measure on a large window
   before deciding whether to keep it.
 - Windows: display scaling above 100% and owned dialogs (Save As, message
-  boxes) are untested. The binary must choose its DPI awareness before bounds
-  can be trusted on a scaled display.
+  boxes) are untested. The process now makes itself per-monitor DPI aware; no
+  run on a scaled display has checked the bounds.
 - A web page names its own buttons, so a hostile page can call a "Pay" button
   "Next". The risk-word rules cannot catch that; decide what else guards a
   click inside a browser (the page's address, the element's role, a
