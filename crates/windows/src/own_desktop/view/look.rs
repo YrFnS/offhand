@@ -20,7 +20,7 @@ use offhand_core::config::Watch;
 use offhand_core::perception::Bounds;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
-    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
+    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE,
     DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DWMWA_EXTENDED_FRAME_BOUNDS,
     DwmGetWindowAttribute, DwmRegisterThumbnail, DwmUnregisterThumbnail,
     DwmUpdateThumbnailProperties,
@@ -42,8 +42,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-use super::place::{Found, Layout, Scene, caption, layout, scene};
-use crate::{mapping, window_list};
+use super::place::{Found, Layout, Scene, caption, frame, layout, scene};
+use crate::{capture, mapping, window_list};
 
 /// The looks of one watch window, and the thumbnails it draws.
 pub(super) struct Look {
@@ -80,9 +80,17 @@ impl Look {
     /// when that look changed anything, and why the person is not shown
     /// the desktop when it could not put the window where it belongs.
     pub(super) fn again(&mut self) -> Result<Option<(String, u32)>, String> {
-        let seen = scene(found(self.desktop, self.job), running(self.job));
+        // The displays are the same on every desktop of the session.
+        let screen = capture::displays().ok().as_deref().and_then(frame);
+        let screen = screen.ok_or("Windows did not say where the displays are")?;
+        let seen = scene(found(self.desktop, self.job), running(self.job), screen);
         let (work, dpi) = main_display().ok_or("Windows did not say where the main display is")?;
-        let laid = layout(&seen.windows, work, dpi, &self.watch);
+        let parts: Vec<(usize, Bounds)> = seen
+            .windows
+            .iter()
+            .map(|drawn| (drawn.window, drawn.part))
+            .collect();
+        let laid = layout(&parts, work, dpi, &self.watch);
         let first = self.last.is_none();
         // SAFETY: each call takes the handle by value and only looks.
         let (hidden, minimised) = unsafe {
@@ -106,8 +114,11 @@ impl Look {
         // moves and shows it and, by its flag, does not activate it.
         unsafe { SetWindowPos(self.window, above, place.x, place.y, width, height, flags) }
             .map_err(|error| error.message())?;
-        for &(source, [left, top, right, bottom]) in &laid.parts {
+        for (drawn, &(source, [left, top, right, bottom])) in seen.windows.iter().zip(&laid.parts) {
             let source = HWND(source as *mut c_void);
+            // Of a window partly off the screen, only the part on it.
+            let cut = drawn.cut;
+            let [from_left, from_top, to_right, to_bottom] = cut.unwrap_or_default();
             // SAFETY: the destination is this thread's own window; a
             // source that names no window any more makes the call fail.
             let Ok(thumbnail) = (unsafe { DwmRegisterThumbnail(self.window, source) }) else {
@@ -119,17 +130,23 @@ impl Look {
                 dwFlags: DWM_TNP_RECTDESTINATION
                     | DWM_TNP_VISIBLE
                     | DWM_TNP_OPACITY
-                    | DWM_TNP_SOURCECLIENTAREAONLY,
+                    | DWM_TNP_SOURCECLIENTAREAONLY
+                    | cut.map_or(0, |_| DWM_TNP_RECTSOURCE),
                 rcDestination: RECT {
                     left,
                     top,
                     right,
                     bottom,
                 },
+                rcSource: RECT {
+                    left: from_left,
+                    top: from_top,
+                    right: to_right,
+                    bottom: to_bottom,
+                },
                 opacity: u8::MAX,
                 fVisible: true.into(),
                 fSourceClientAreaOnly: false.into(),
-                ..DWM_THUMBNAIL_PROPERTIES::default()
             };
             // SAFETY: the thumbnail was registered just above, and the
             // pointer is to `properties`, which the call only reads.
@@ -216,6 +233,7 @@ fn found(desktop: HDESK, job: HANDLE) -> Vec<Found> {
             let (held, app) = maker(process, job);
             // SAFETY: a handle that names no window makes the call return 0.
             let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+            let placed = bounds(hwnd);
             Found {
                 window: hwnd.0 as usize,
                 process,
@@ -224,7 +242,8 @@ fn found(desktop: HDESK, job: HANDLE) -> Vec<Found> {
                 // SAFETY: a handle that names no window makes the call
                 // return false.
                 minimised: unsafe { IsIconic(hwnd) }.as_bool(),
-                bounds: bounds(hwnd),
+                bounds: placed.map(|(bounds, _)| bounds),
+                inset: placed.map_or((0, 0), |(_, inset)| inset),
                 app,
             }
         })
@@ -251,24 +270,30 @@ fn maker(process: u32, job: HANDLE) -> (bool, String) {
 
 /// The rectangle the compositor draws `hwnd` in: the window's own without
 /// the unseen border Windows puts around one that can be resized, which is
-/// also what a thumbnail of it shows. None for one that covers no pixel.
-fn bounds(hwnd: HWND) -> Option<Bounds> {
-    let mut rect = RECT::default();
+/// also what a thumbnail of it shows. With it, how far inside the window's
+/// own rectangle it starts, to the right and down. None for a window that
+/// covers no pixel.
+fn bounds(hwnd: HWND) -> Option<(Bounds, (i32, i32))> {
+    let (mut own, mut drawn) = (RECT::default(), RECT::default());
+    // SAFETY: the pointer is to `own`, which the call fills.
+    unsafe { GetWindowRect(hwnd, &raw mut own) }.ok()?;
     // SAFETY: this attribute is one `RECT`, and the pointer and size
-    // passed are those of `rect`.
+    // passed are those of `drawn`.
     let framed = unsafe {
         DwmGetWindowAttribute(
             hwnd,
             DWMWA_EXTENDED_FRAME_BOUNDS,
-            (&raw mut rect).cast(),
+            (&raw mut drawn).cast(),
             size_of::<RECT>() as u32,
         )
     };
     if framed.is_err() {
-        // SAFETY: the pointer is to `rect`, which the call fills.
-        unsafe { GetWindowRect(hwnd, &raw mut rect) }.ok()?;
+        drawn = own;
     }
-    mapping::bounds(rect)
+    Some((
+        mapping::bounds(drawn)?,
+        (drawn.left - own.left, drawn.top - own.top),
+    ))
 }
 
 /// The part of the person's main display that no taskbar covers, and the

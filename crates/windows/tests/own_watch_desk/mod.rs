@@ -2,6 +2,8 @@
 //! front and under the keyboard, where the watch window is, what a picture
 //! of the display holds there, and what the process has cost.
 
+mod screen;
+
 use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
