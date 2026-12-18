@@ -32,11 +32,27 @@ pub(super) fn check(command: &Command, limits: &Limits) -> Result<(), Error> {
                 )
             })
         }
+        Command::Set { value, .. } => {
+            let chars = value.chars().count();
+            (chars > limits.set_chars).then(|| {
+                format!(
+                    "`set` puts in {chars} characters, more than limits.set_chars allows ({})",
+                    limits.set_chars
+                )
+            })
+        }
+        // A scroll with no amount turns by the owner's own setting.
+        Command::Scroll { amount, .. } => amount.filter(|steps| *steps > limits.scroll_steps).map(
+            |steps| {
+                format!(
+                    "`scroll` asks for {steps} steps, more than limits.scroll_steps allows ({})",
+                    limits.scroll_steps
+                )
+            },
+        ),
         Command::Click { .. }
         | Command::Move { .. }
         | Command::Drag { .. }
-        | Command::Scroll { .. }
-        | Command::Set { .. }
         | Command::Focus { .. }
         | Command::Open { .. }
         | Command::Confirm { .. } => None,
