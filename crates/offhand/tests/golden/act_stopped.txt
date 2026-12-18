@@ -1,0 +1,3 @@
+background: ran 1 line
+line 2 stopped the batch: needs_drive: background mode cannot do this: `type` uses the keyboard
+dropped 1 line

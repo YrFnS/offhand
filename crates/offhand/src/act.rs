@@ -1,16 +1,34 @@
-//! `offhand act`: parse the lines, pass each through the gate, then run them.
+//! `offhand act`: parse the lines, then show what a dry run would do, or run
+//! them on one window through core's session, as `offhand mcp` does.
+//!
+//! Two runs of the command line share no memory, so a real mode cannot ask
+//! core whether a ref is from the current snapshot. It asks the screen:
+//! `offhand observe` prints the mark of the snapshot it shows, `--snapshot`
+//! hands that mark back, and the lines run only while the window still has
+//! it. The mark holds the window's handle, so no other window has it.
 
 use std::fmt::Write as _;
 use std::io::Read;
 
 use offhand_core::actions::{Command, parse_batch};
+use offhand_core::config::Config;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
+use offhand_core::platform::Platform;
 use offhand_core::safety::{Decision, check};
+use offhand_core::session::{BatchResult, Session};
+use offhand_core::text::printable;
 use serde_json::{Value, json};
 
-use crate::args::ActArgs;
+use crate::args::{ActArgs, Pick};
 use crate::config_file;
+use crate::observe::{COMMAND_LINE, choose};
+
+/// What the command did.
+pub enum Outcome {
+    Planned(Plan),
+    Ran(Ran),
+}
 
 /// What a dry run would do, step by step.
 pub struct Plan {
@@ -18,22 +36,26 @@ pub struct Plan {
     steps: Vec<(Command, Decision)>,
 }
 
-pub fn run(args: &ActArgs, stdin: &mut dyn Read) -> Result<Plan, Error> {
+/// What became of a batch that a real mode started on a window.
+pub struct Ran {
+    mode: Mode,
+    result: BatchResult,
+}
+
+/// `screen` is asked for the platform only by a real mode, once the
+/// arguments, the config and the lines have passed.
+pub fn run<'p>(
+    args: &ActArgs,
+    stdin: &mut dyn Read,
+    screen: impl FnOnce(&Config) -> Result<&'p mut dyn Platform, Error>,
+) -> Result<Outcome, Error> {
     let config = config_file::load(args.config.as_deref())?;
     let rules = config.risk_rules()?;
     let mode = args.mode.unwrap_or(config.default_mode);
-    match mode {
-        Mode::DryRun => {}
-        Mode::Background | Mode::Drive => {
-            return Err(Error::new(
-                ErrorCode::Unsupported,
-                format!(
-                    "{} mode needs a platform backend, which this build does not have yet; use --mode dry-run",
-                    mode.as_str()
-                ),
-            ));
-        }
-    }
+    let target = match mode {
+        Mode::DryRun => None,
+        Mode::Background | Mode::Drive => Some(target(args, mode)?),
+    };
     let text = if args.stdin {
         let mut text = String::new();
         stdin.read_to_string(&mut text).map_err(|error| {
@@ -45,21 +67,80 @@ pub fn run(args: &ActArgs, stdin: &mut dyn Read) -> Result<Plan, Error> {
     };
     // Windows tools often put a byte-order mark in front of piped text.
     let text = text.trim_start_matches('\u{feff}');
-    let steps: Vec<_> = parse_batch(text, config.limits.batch_lines)?
-        .into_iter()
-        .map(|command| {
-            // No snapshot exists in a dry run, so the gate judges the command alone.
-            let decision = check(&command, None, &rules);
-            (command, decision)
-        })
-        .collect();
-    if steps.is_empty() {
+    let batch = parse_batch(text, config.limits.batch_lines)?;
+    if batch.is_empty() {
         return Err(Error::new(
             ErrorCode::InvalidCommand,
             "no commands were given",
         ));
     }
-    Ok(Plan { mode, steps })
+    let Some((pick, mark)) = target else {
+        let steps = batch
+            .into_iter()
+            .map(|command| {
+                // No snapshot exists in a dry run, so the gate judges the command alone.
+                let decision = check(&command, None, &rules);
+                (command, decision)
+            })
+            .collect();
+        return Ok(Outcome::Planned(Plan { mode, steps }));
+    };
+    let platform = screen(&config)?;
+    let window = choose(pick, platform.windows()?, &COMMAND_LINE)?;
+    let limits = config.limits.clone();
+    let mut session = Session::new(window.handle, mode, rules, limits, config.actions.clone())
+        .with_confirmation(&config.safety);
+    let (number, snapshot) = session.observe(platform)?;
+    if snapshot.mark(window.handle) != mark {
+        return Err(Error::new(
+            ErrorCode::StaleRef,
+            "the window is not the one --snapshot's mark was read from, or not as it was \
+             then, so no line was run; run `offhand observe` again and pass the mark it prints",
+        ));
+    }
+    let result = session.run(platform, number, &batch)?;
+    Ok(Outcome::Ran(Ran { mode, result }))
+}
+
+/// The window choice and the mark that a real mode cannot do without.
+fn target(args: &ActArgs, mode: Mode) -> Result<(&Pick, &str), Error> {
+    match (&args.pick, args.snapshot.as_deref()) {
+        (Pick::Handle(_) | Pick::App(_) | Pick::Title(_), Some(mark)) => Ok((&args.pick, mark)),
+        (Pick::Keyboard, Some(_) | None)
+        | (Pick::Handle(_) | Pick::App(_) | Pick::Title(_), None) => Err(Error::new(
+            ErrorCode::InvalidArgs,
+            format!(
+                "{} mode acts on one window as `offhand observe` showed it: pass that window \
+                 with --window, --app or --title, and with --snapshot the mark from the first \
+                 line observe printed",
+                mode.as_str()
+            ),
+        )),
+    }
+}
+
+impl Outcome {
+    pub fn to_text(&self) -> String {
+        match self {
+            Self::Planned(plan) => plan.to_text(),
+            Self::Ran(ran) => ran.to_text(),
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        match self {
+            Self::Planned(plan) => plan.to_json(),
+            Self::Ran(ran) => ran.to_json(),
+        }
+    }
+
+    /// True when a line stopped the batch, which ends the command with 1.
+    pub const fn stopped(&self) -> bool {
+        match self {
+            Self::Planned(_) => false,
+            Self::Ran(ran) => ran.result.stopped.is_some(),
+        }
+    }
 }
 
 impl Plan {
@@ -94,5 +175,54 @@ impl Plan {
         // `screen_read` is false until a snapshot feeds the gate: the label and
         // password-field rules were not applied to these verdicts.
         json!({ "mode": self.mode.as_str(), "screen_read": false, "steps": steps })
+    }
+}
+
+impl Ran {
+    /// The lines that ran, then, when one stopped the batch, that line with
+    /// its error code and how many lines were dropped: what the MCP tool
+    /// `act` says, after the mode.
+    pub fn to_text(&self) -> String {
+        let mut text = format!("{}: ran {}\n", self.mode.as_str(), lines(self.result.done));
+        if let Some(stop) = &self.result.stopped {
+            // The message can repeat text from the screen. Writing to a
+            // String cannot fail.
+            let _ = writeln!(
+                text,
+                "line {} stopped the batch: {}: {}\ndropped {}",
+                stop.line,
+                stop.error.code.as_str(),
+                printable(&stop.error.message),
+                lines(self.result.dropped)
+            );
+        }
+        text
+    }
+
+    pub fn to_json(&self) -> Value {
+        let stopped = self.result.stopped.as_ref().map(|stop| {
+            json!({
+                "line": stop.line,
+                "code": stop.error.code.as_str(),
+                "message": stop.error.message,
+            })
+        });
+        json!({
+            "mode": self.mode.as_str(),
+            "screen_read": true,
+            "done": self.result.done,
+            "stopped": stopped,
+            "dropped": self.result.dropped,
+        })
+    }
+}
+
+// shortcut: a copy of the private `lines` behind the MCP tool `act`; share
+// one once a third place counts lines.
+fn lines(count: usize) -> String {
+    if count == 1 {
+        "1 line".to_owned()
+    } else {
+        format!("{count} lines")
     }
 }

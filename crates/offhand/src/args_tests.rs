@@ -31,10 +31,41 @@ fn act_reads_lines_and_options_in_any_order() {
             lines: vec!["click #1".to_owned(), "wait 5".to_owned()],
             stdin: false,
             mode: Some(Mode::Drive),
+            pick: Pick::Keyboard,
+            snapshot: None,
             config: Some(PathBuf::from("c.toml")),
             json: true,
         })
     );
+}
+
+#[test]
+fn act_reads_the_window_and_the_mark_a_real_mode_needs() {
+    let act = |options: &[&str]| match cli(&[&["act", "wait 1"], options].concat()) {
+        Ok(Cli::Act(parsed)) => Ok((parsed.pick, parsed.snapshot)),
+        Ok(_) => panic!("expected act"),
+        Err(error) => Err(error.code),
+    };
+    let mark = Some("0a1b".to_owned());
+    assert_eq!(
+        act(&["--window", "7", "--snapshot", "0a1b"]),
+        Ok((Pick::Handle(WindowHandle(7)), mark.clone()))
+    );
+    assert_eq!(
+        act(&["--snapshot", "0a1b", "--app", "Mail"]),
+        Ok((Pick::App("Mail".to_owned()), mark))
+    );
+    assert_eq!(
+        act(&["--title", "Inbox"]),
+        Ok((Pick::Title("Inbox".to_owned()), None))
+    );
+    for bad in [
+        &["--window", "seven"][..],
+        &["--window", "7", "--app", "Mail"][..],
+        &["--snapshot"][..],
+    ] {
+        assert_eq!(act(bad), Err(ErrorCode::InvalidArgs), "{bad:?}");
+    }
 }
 
 #[test]

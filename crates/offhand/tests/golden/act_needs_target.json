@@ -1,0 +1,9 @@
+{
+  "command": "act",
+  "error": {
+    "code": "invalid_args",
+    "message": "drive mode acts on one window as `offhand observe` showed it: pass that window with --window, --app or --title, and with --snapshot the mark from the first line observe printed"
+  },
+  "ok": false,
+  "version": 1
+}
