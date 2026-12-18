@@ -7,14 +7,22 @@
 //! mark is offhand's own; any other is the person's, or another program's,
 //! which is not told from theirs.
 //!
-//! **What is kept: one moment.** For an event that is not offhand's, the
-//! hook stores the time it was seen, in place of the time before. It never
-//! reads which key it was, its scan code, where the pointer was or how far
-//! the wheel turned, and nothing of an event is logged, written or sent.
-//! Of an event it reads three things: whether Windows marks it as
+//! **What is kept: one moment and one count.** The hooks write these two
+//! and nothing else, and each watch begins with both at nothing:
+//!
+//! - `LATEST`, the moment of the latest event that was not offhand's and
+//!   counted: the time the hook saw it, in place of the time before.
+//! - `OWN`, how many of offhand's own events the hooks have seen, by which
+//!   `posting` knows that the hooks are still there.
+//!
+//! Of an event a hook reads three things: whether Windows marks it as
 //! injected, the mark, and its kind (press, release, wheel or move), which
-//! says whether it counts. Events are passed on unchanged, and none is held
-//! back.
+//! says whether it counts. It never reads which key it was, its scan code,
+//! where the pointer was, how far the wheel turned, which window the event
+//! was for or what was typed, and nothing of an event is logged, written
+//! or sent. Events are passed on unchanged, and none is held back. Beside
+//! the event a hook reads `MOVES`, the setting, and `EPOCH`, the moment
+//! `LATEST` is measured from, which the first watch sets before its hooks.
 //!
 //! The hooks are there only while an `InputWatch` lives: core starts one
 //! for a drive batch, and for the moment a resume listens. Not in
