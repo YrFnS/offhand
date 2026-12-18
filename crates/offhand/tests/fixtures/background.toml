@@ -1,0 +1,2 @@
+# Names a mode that acts, for the tests of what outranks the file.
+default_mode = "background"

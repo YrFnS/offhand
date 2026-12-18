@@ -195,6 +195,28 @@ fn its_session_is_a_dry_run_whatever_mode_was_asked_for() {
     }
 }
 
+/// The same for `open`, which needs no window: the session of a read-only
+/// holder opens nothing and performs nothing, whatever mode was asked for.
+#[test]
+fn its_session_opens_nothing_and_performs_nothing() {
+    for asked in [Mode::Drive, Mode::Background, Mode::DryRun] {
+        let mut platform = desktop();
+        // The machine has the app, so a session that acts would open it.
+        platform.set_installed(&["Ledger"]);
+        let mut holder = holder(asked);
+        let mail = Pick::App("mail".to_owned());
+        let (number, _, _) = holder
+            .observe(&mut platform, &mail, &Filter::default())
+            .unwrap();
+        let lines = "open \"Ledger\"\nopen \"https://example.com\"\nset #4 \"x\"\nclick #7";
+        let result = holder.act(&mut platform, number, lines).unwrap();
+        assert!(platform.opened().is_empty(), "{asked:?}");
+        assert!(platform.received().is_empty(), "{asked:?}");
+        assert_eq!((result.done, result.dropped), (4, 0), "{asked:?}");
+        assert!(result.stopped.is_none(), "{asked:?}");
+    }
+}
+
 #[test]
 fn the_note_names_every_tool_a_read_only_server_offers() {
     assert_eq!(read_only::note(true), REFUSAL);
