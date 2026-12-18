@@ -5,7 +5,8 @@
 //!
 //! Each test makes a desktop, opens Character Map on it and nowhere else,
 //! and runs lines there. Nothing here posts real input, and nothing comes
-//! onto the person's screen: a thread on the person's desktop reads their
+//! onto the person's screen but the watch window, in a corner, without
+//! which nothing is posted: a thread on the person's desktop reads their
 //! window in front and the window that has their keyboard every few
 //! milliseconds from before the desktop is made until after it is gone,
 //! and both must stay what they were, so a person who changes windows
@@ -22,14 +23,14 @@
 
 mod own_desk;
 mod own_input_guards;
+mod own_input_person;
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread::{JoinHandle, sleep, spawn};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::parse_batch;
-use offhand_core::config::{Actions, Limits};
+use offhand_core::config::{Actions, Limits, Watch};
 use offhand_core::desktop::Desktop;
 use offhand_core::error::ErrorCode;
 use offhand_core::modes::Mode;
@@ -39,9 +40,7 @@ use offhand_core::safety::RiskRules;
 use offhand_core::session::{BatchResult, Session};
 use offhand_windows::WindowsPlatform;
 use own_desk::{all, desktops, find, in_front, runs, same_front, wait_for};
-use windows::Win32::UI::WindowsAndMessaging::{
-    GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo,
-};
+use own_input_person::{Watched, watch};
 
 /// The text field of Character Map, and the grid of its characters, which
 /// offers no accessibility action and has no element for a character.
@@ -53,48 +52,6 @@ const CELLS: (u32, u32) = (20, 10);
 
 /// Held by each test: `open` starts no second Character Map while one runs.
 static ALONE: Mutex<()> = Mutex::new(());
-
-/// The person's window in front and the window that has their keyboard.
-fn persons() -> (usize, usize) {
-    let mut info = GUITHREADINFO {
-        cbSize: size_of::<GUITHREADINFO>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: the first call takes no argument; the pointer is to `info`,
-    // which says its own size and which the second call fills for the
-    // thread that has the keyboard.
-    unsafe {
-        let front = GetForegroundWindow();
-        _ = GetGUIThreadInfo(0, &raw mut info);
-        (front.0 as usize, info.hwndFocus.0 as usize)
-    }
-}
-
-/// A thread on the person's desktop that reads `persons` every 3 ms.
-struct Watched {
-    stop: Arc<AtomicBool>,
-    /// How often it looked, and each different answer it got, in order.
-    seen: JoinHandle<(u32, Vec<(usize, usize)>)>,
-}
-
-fn watch() -> Watched {
-    let stop = Arc::new(AtomicBool::new(false));
-    let stopped = Arc::clone(&stop);
-    // A thread started here is on the person's desktop (see `own_desk`).
-    let seen = spawn(move || {
-        let (mut looks, mut seen) = (0, vec![persons()]);
-        while !stopped.load(Ordering::Relaxed) {
-            let now = persons();
-            looks += 1;
-            if seen.last() != Some(&now) {
-                seen.push(now);
-            }
-            sleep(Duration::from_millis(3));
-        }
-        (looks, seen)
-    });
-    Watched { stop, seen }
-}
 
 /// A background session on a desktop of offhand's own, with a Character
 /// Map open there as its window, and the snapshot it last read.
@@ -113,11 +70,21 @@ fn batch(lines: &str) -> Vec<offhand_core::actions::Command> {
     parse_batch(lines, 10).expect("the lines parse")
 }
 
+/// A desk whose desktop the person is shown, in the watch window: posted
+/// input runs only then.
 fn desk(limits: Limits) -> Desk {
+    desk_shown(limits, true)
+}
+
+fn desk_shown(limits: Limits, shown: bool) -> Desk {
     let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
     let (front, watched) = (in_front(), watch());
     let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
         .expect("Windows makes a desktop and UI Automation starts");
+    if shown {
+        let made = platform.show_own_desktop(&Watch::default());
+        made.expect("the watch window is made");
+    }
     let rules = RiskRules::new(&[], &[], &[]).expect("no rules are valid rules");
     let mut session = Session::unbound(Mode::Background, rules, limits, Actions::default())
         .on_desktop(Desktop::Own)
@@ -229,13 +196,7 @@ impl Desk {
         assert!(ended.is_some(), "process {pid} outlived the platform");
         let gone = wait_for(|| (!desktops().contains(&name)).then_some(()));
         assert!(gone.is_some(), "{name} is still in {:?}", desktops());
-        self.watched.stop.store(true, Ordering::Relaxed);
-        let (looks, seen) = self.watched.seen.join().expect("the watch ends");
-        assert_eq!(
-            seen.len(),
-            1,
-            "the person's window in front or keyboard focus changed (window, focus): {seen:?}"
-        );
+        let looks = self.watched.same_throughout();
         same_front(self.front);
         println!(
             "RAN: the person's front window and keyboard focus were the same in {looks} looks"
