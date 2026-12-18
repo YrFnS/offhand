@@ -833,6 +833,16 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     ASCII that shows, or in brackets an IPv6 address by its groups, one
     `::` and an IPv4 tail, whose shortest form is not asked for. A bad
     host of that shape goes to the scheme's app as an address.
+  - Not built: a refusal of characters that look like ASCII ones after
+    the `//` of an address, such as the fullwidth quote, backslash, at
+    sign, colon and full stop. They pass as letters of a host or of a
+    path, and change nothing unless the scheme's app turns them into the
+    ASCII ones.
+  - Not built: a limit on how long an address may be.
+  - A scheme of a file's own, in the form `scheme://host`, opens unasked
+    once the file lists it. What that scheme's app does with the host and
+    what follows is the risk of whoever lists it, and the agent offhand
+    serves can edit the file.
   - In one run of three the opened window was not seen to take the
     keyboard.
   - Not run on a real desktop: a folder, an address, a packaged (Store)
