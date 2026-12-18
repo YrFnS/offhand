@@ -115,6 +115,19 @@ fn a_scheme_that_starts_with_no_letter_is_refused() {
 }
 
 #[test]
+fn a_scheme_that_starts_with_a_letter_outside_ascii_is_refused() {
+    is_no_scheme("'étoile'", "étoile");
+    // One such letter is no drive letter, and no scheme either.
+    is_no_scheme("'É'", "é");
+}
+
+#[test]
+fn a_scheme_with_a_letter_or_a_digit_outside_ascii_in_it_is_refused() {
+    is_no_scheme("'httpé'", "httpé");
+    is_no_scheme("'ab٣'", "ab٣");
+}
+
+#[test]
 fn schemes_and_no_scheme_at_all_load() {
     let schemes = |list: &str| Config::from_toml(&format!("[safety]\nopen_schemes = {list}"));
     assert!(schemes("[]").is_ok());
