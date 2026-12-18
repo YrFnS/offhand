@@ -1,0 +1,9 @@
+{
+  "command": "apps",
+  "error": {
+    "code": "invalid_args",
+    "message": "unexpected argument `extra`"
+  },
+  "ok": false,
+  "version": 1
+}

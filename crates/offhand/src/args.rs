@@ -11,7 +11,9 @@ use offhand_core::platform::WindowHandle;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cli {
     Act(ActArgs),
+    Apps(ListArgs),
     Bench(BenchArgs),
+    Displays(ListArgs),
     Doctor(DoctorArgs),
     Mcp(McpArgs),
     Observe(ObserveArgs),
@@ -46,6 +48,13 @@ pub struct McpArgs {
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct DoctorArgs {
+    pub config: Option<PathBuf>,
+    pub json: bool,
+}
+
+/// The options of `apps` and of `displays`, which list and take no other.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ListArgs {
     pub config: Option<PathBuf>,
     pub json: bool,
 }
@@ -107,7 +116,9 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
     };
     match command.as_str() {
         "act" => act(args),
+        "apps" => list(args, Cli::Apps),
         "bench" => bench(args),
+        "displays" => list(args, Cli::Displays),
         "doctor" => doctor(args),
         "mcp" => mcp(args),
         "observe" => observe(args),
@@ -175,6 +186,23 @@ fn doctor(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         }
     }
     Ok(Cli::Doctor(parsed))
+}
+
+/// The arguments of the listing `command`.
+fn list(
+    mut args: impl Iterator<Item = String>,
+    command: fn(ListArgs) -> Cli,
+) -> Result<Cli, Error> {
+    let mut parsed = ListArgs::default();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--help" | "-h" => return Ok(Cli::Help),
+            "--json" => parsed.json = true,
+            "--config" => parsed.config = Some(PathBuf::from(value(&mut args, "--config")?)),
+            other => return Err(unexpected(other)),
+        }
+    }
+    Ok(command(parsed))
 }
 
 fn windows(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
