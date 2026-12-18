@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 
+use crate::actions::{Key, KeyCombo};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::safety::RiskRules;
@@ -93,6 +94,34 @@ pub struct Safety {
     /// the caller or the screen: the command, an element's name, the
     /// reason. At least 1.
     pub confirm_chars: usize,
+    /// The key the person at the machine presses to stop a session for
+    /// good: one key as a `key` line names it, with no modifier.
+    pub stop_key: String,
+    /// How many presses of `stop_key` stop the session. At least 1, and
+    /// fewer than the 256 unread presses a platform is sure to keep.
+    pub stop_presses: u8,
+    /// The longest time from the first of those presses to the last, in
+    /// milliseconds. At least 1.
+    pub stop_millis: u32,
+}
+
+impl Safety {
+    /// `stop_key` as a key. An error names the setting.
+    pub fn watched_key(&self) -> Result<Key, Error> {
+        let invalid = |why: &str| {
+            Error::new(
+                ErrorCode::InvalidConfig,
+                format!("safety.stop_key `{}` {why}", self.stop_key),
+            )
+        };
+        let combo = KeyCombo::parse(&self.stop_key)
+            .map_err(|error| invalid(&format!("is not a key: {}", error.message)))?;
+        if combo.modifiers.is_empty() {
+            Ok(combo.key)
+        } else {
+            Err(invalid("must be one key with no modifier"))
+        }
+    }
 }
 
 impl Default for Safety {
@@ -151,6 +180,9 @@ impl Default for Safety {
             open_schemes: ["http", "https"].map(str::to_owned).to_vec(),
             confirm_millis: 30_000,
             confirm_chars: 300,
+            stop_key: "esc".to_owned(),
+            stop_presses: 2,
+            stop_millis: 600,
         }
     }
 }
@@ -187,6 +219,8 @@ impl Config {
             ("limits.request_millis", limits.request_millis == 0),
             ("safety.confirm_millis", safety.confirm_millis == 0),
             ("safety.confirm_chars", safety.confirm_chars == 0),
+            ("safety.stop_presses", safety.stop_presses == 0),
+            ("safety.stop_millis", safety.stop_millis == 0),
         ] {
             if zero {
                 return Err(Error::new(
@@ -196,6 +230,7 @@ impl Config {
             }
         }
         config.risk_rules()?;
+        config.safety.watched_key()?;
         Ok(config)
     }
 

@@ -10,14 +10,11 @@ use crate::platform::{ElementAction, Platform};
 pub(super) fn perform(
     platform: &mut dyn Platform,
     step: &Step<'_>,
-    pause: &mut dyn FnMut(Duration),
+    pause: &mut dyn FnMut(&mut dyn Platform, Duration) -> Result<(), Error>,
 ) -> Result<(), Error> {
     match step {
         Step::Act { handle, action } => platform.act(*handle, action),
-        Step::Wait(time) => {
-            pause(*time);
-            Ok(())
-        }
+        Step::Wait(time) => pause(platform, *time),
         Step::Approved => Ok(()),
         Step::Click {
             on,

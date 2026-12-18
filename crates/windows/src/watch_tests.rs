@@ -1,0 +1,152 @@
+//! The watch on one key, without a keyboard: every test here feeds the
+//! thread key states of its own making. No test presses a key.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, PoisonError};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use offhand_core::actions::{Key, NamedKey};
+use offhand_core::error::ErrorCode;
+
+use crate::watch::{EVERY, KEPT, Unread, Watch, keep, look, spawn, virtual_key};
+
+/// `GetAsyncKeyState`'s answers: not down, down, and not down but pressed
+/// since the last look.
+const UP: i16 = 0;
+const DOWN: i16 = i16::MIN;
+const TAPPED: i16 = 1;
+
+/// A watch on scripted states, one for each look and `UP` after the last,
+/// that counts its looks.
+fn scripted(every: Duration, states: &[i16]) -> (Unread, Arc<AtomicUsize>) {
+    let mut states: VecDeque<i16> = states.iter().copied().collect();
+    let looks = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&looks);
+    let unread = spawn(every, move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        states.pop_front().unwrap_or(UP)
+    });
+    (unread.expect("a thread starts"), looks)
+}
+
+/// Waits until the watch has looked `times` times.
+fn after(looks: &AtomicUsize, times: usize) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while looks.load(Ordering::SeqCst) < times {
+        assert!(Instant::now() < deadline, "the watch stopped looking");
+        sleep(Duration::from_millis(1));
+    }
+}
+
+fn taken(unread: &Unread) -> Vec<Instant> {
+    let mut unread = unread.lock().unwrap_or_else(PoisonError::into_inner);
+    unread.drain(..).collect()
+}
+
+#[test]
+fn a_press_is_a_key_that_was_up_and_is_down() {
+    // Down, held, up, down again.
+    assert_eq!(look(false, DOWN), (true, true));
+    assert_eq!(look(true, DOWN), (false, true), "held is no new press");
+    assert_eq!(look(true, UP), (false, false));
+    assert_eq!(look(false, UP), (false, false));
+    assert_eq!(look(false, DOWN), (true, true), "down again is one more");
+}
+
+#[test]
+fn a_tap_between_two_looks_is_a_press() {
+    assert_eq!(look(false, TAPPED), (true, false));
+    assert_eq!(
+        look(false, DOWN | TAPPED),
+        (true, true),
+        "one press, not two"
+    );
+    // The key repeats while held, so its release can carry the bit.
+    assert_eq!(look(true, DOWN | TAPPED), (false, true));
+    assert_eq!(look(true, TAPPED), (false, false));
+}
+
+#[test]
+fn the_thread_notes_the_moment_of_each_press_in_order() {
+    let start = Instant::now();
+    // A press, held; a release; a tap between two looks; a second press.
+    let states = [UP, DOWN, DOWN, UP, TAPPED, UP, DOWN, UP];
+    let (unread, looks) = scripted(Duration::from_millis(1), &states);
+    after(&looks, states.len() + 2);
+    let presses = taken(&unread);
+    assert_eq!(presses.len(), 3);
+    assert!(presses.is_sorted());
+    assert!(presses.iter().all(|press| *press >= start));
+    assert!(taken(&unread).is_empty(), "a press is handed over once");
+}
+
+#[test]
+fn a_key_already_down_when_the_watch_starts_is_no_press() {
+    for held in [DOWN, DOWN | TAPPED, TAPPED] {
+        let (unread, looks) = scripted(Duration::from_millis(1), &[held, held & DOWN, UP]);
+        after(&looks, 5);
+        assert!(taken(&unread).is_empty(), "{held:#x}");
+    }
+}
+
+#[test]
+fn the_unread_presses_are_bounded_and_the_oldest_goes_first() {
+    let start = Instant::now();
+    let mut unread = VecDeque::new();
+    for nanos in 0..(KEPT as u64 + 44) {
+        keep(&mut unread, start + Duration::from_nanos(nanos));
+    }
+    assert_eq!(unread.len(), KEPT);
+    assert_eq!(unread.front(), Some(&(start + Duration::from_nanos(44))));
+}
+
+#[test]
+fn the_thread_ends_when_the_watch_is_dropped() {
+    let (unread, looks) = scripted(Duration::from_millis(1), &[]);
+    after(&looks, 3);
+    drop(unread);
+    // One look may be under way; after it there is none.
+    sleep(Duration::from_millis(100));
+    let then = looks.load(Ordering::SeqCst);
+    sleep(Duration::from_millis(100));
+    assert_eq!(looks.load(Ordering::SeqCst), then);
+}
+
+/// Prints how often the thread really looks, for the record; it fails only
+/// when a look takes five times as long as it should.
+#[test]
+fn the_thread_looks_about_as_often_as_it_is_told() {
+    let (unread, looks) = scripted(EVERY, &[]);
+    after(&looks, 1);
+    let (start, first) = (Instant::now(), looks.load(Ordering::SeqCst));
+    sleep(Duration::from_millis(500));
+    let made = looks.load(Ordering::SeqCst) - first;
+    let millis = start.elapsed().as_millis();
+    drop(unread);
+    println!("MEASURED: {made} looks in {millis} ms, asked for one every {EVERY:?}");
+    assert!(made >= 10, "{made} looks in {millis} ms");
+}
+
+#[test]
+fn a_key_has_a_code_unless_the_keyboard_layout_decides_it() {
+    let named = |key| virtual_key(Key::Named(key));
+    assert_eq!(named(NamedKey::Escape), Some(0x1B));
+    assert_eq!(named(NamedKey::Enter), Some(0x0D));
+    assert_eq!(named(NamedKey::PageDown), Some(0x22));
+    assert_eq!(named(NamedKey::F(1)), Some(0x70));
+    assert_eq!(named(NamedKey::F(24)), Some(0x87));
+    assert_eq!(named(NamedKey::F(0)), None);
+    assert_eq!(named(NamedKey::F(25)), None);
+    assert_eq!(virtual_key(Key::Char('a')), Some(0x41));
+    assert_eq!(virtual_key(Key::Char('7')), Some(0x37));
+    assert_eq!(virtual_key(Key::Char('+')), None);
+    assert_eq!(virtual_key(Key::Char('é')), None);
+
+    let Err(error) = Watch::start(Key::Char('+')) else {
+        panic!("no key code, no watch");
+    };
+    assert_eq!(error.code, ErrorCode::Unsupported);
+    assert!(error.message.contains("`+`"), "{}", error.message);
+}

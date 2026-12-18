@@ -1,5 +1,6 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use offhand_core::actions::Key;
 use offhand_core::config::{Config, Limits, Safety};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
@@ -51,8 +52,8 @@ fn a_first_read_that_fails_binds_no_window() {
     let mut holder = Holder::new(BACKGROUND, &Config::default()).unwrap();
     let all = Filter::default();
     let notes = window(101, "notepad", "notes.txt - Notepad");
-    // The window is chosen, and the read of its elements is what fails.
-    platform.fail_next(Error::new(ErrorCode::PermissionMissing, "no access"));
+    // The window is chosen and, after a look at the stop key, its read fails.
+    platform.fail_after(1, Error::new(ErrorCode::PermissionMissing, "no access"));
     let error = holder.read(&mut platform, &notes, &all).unwrap_err();
     assert_eq!(error.code, ErrorCode::PermissionMissing);
     let unbound = "mode background\nwindow none\nsnapshot none\nrunning";
@@ -65,7 +66,7 @@ fn a_first_read_that_fails_binds_no_window() {
     assert!(text.starts_with("window 103 "), "{text}");
 
     // A later read that fails leaves the session with its window.
-    platform.fail_next(Error::new(ErrorCode::PermissionMissing, "no access"));
+    platform.fail_after(1, Error::new(ErrorCode::PermissionMissing, "no access"));
     let mail = window(103, "mail", "Inbox");
     holder.read(&mut platform, &mail, &all).unwrap_err();
     assert!(holder.status().contains("\nwindow 103 "));
@@ -335,6 +336,10 @@ impl Platform for Relisting {
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
         self.fake.confirm(question, wait)
+    }
+
+    fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {
+        self.fake.presses(key)
     }
 }
 

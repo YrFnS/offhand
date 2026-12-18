@@ -1,8 +1,9 @@
 //! The `Platform` implementation for Windows.
 
 use std::ffi::c_void;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use offhand_core::actions::Key;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
     Answer, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
@@ -14,6 +15,7 @@ use windows::core::HRESULT;
 use crate::com::ComApartment;
 use crate::listed::{Listed, Seen, Verdict};
 use crate::tree::TreeReader;
+use crate::watch::Watch;
 use crate::window_list;
 
 /// Windows, read and acted on through UI Automation. It belongs to the
@@ -36,6 +38,8 @@ pub struct WindowsPlatform {
     next_handle: u64,
     timeout: Duration,
     listed: Listed,
+    /// The watch on the one key `presses` was last asked about.
+    watch: Option<Watch>,
     // Last, because fields drop in this order and COM must outlive `reader`.
     _apartment: ComApartment,
 }
@@ -71,6 +75,7 @@ impl WindowsPlatform {
             next_handle: 1,
             timeout,
             listed: Listed::default(),
+            watch: None,
             _apartment: apartment,
         })
     }
@@ -263,5 +268,17 @@ impl Platform for WindowsPlatform {
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
         crate::dialog::ask(question, wait)
+    }
+
+    fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {
+        if let Some(watch) = &self.watch
+            && watch.key() == key
+        {
+            return Ok(watch.take());
+        }
+        // Dropping the watch on another key ends its thread.
+        self.watch = None;
+        self.watch = Some(Watch::start(key)?);
+        Ok(Vec::new())
     }
 }

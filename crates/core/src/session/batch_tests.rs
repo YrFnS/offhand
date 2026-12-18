@@ -2,7 +2,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use super::fixtures::{batch, fake, handle, run, session, session_with, stop_code};
+use super::fixtures::{
+    batch, fail_after_the_stop_key, fake, handle, run, session, session_with, stop_code,
+};
 use super::{BatchResult, Stop};
 use crate::actions::Direction;
 use crate::config::Limits;
@@ -101,7 +103,8 @@ fn a_failed_observe_leaves_no_current_snapshot() {
     let mut session = session(Mode::Background);
     let (number, _) = session.observe(&mut fake).unwrap();
 
-    fake.fail_next(Error::new(ErrorCode::Io, "the OS said no"));
+    let error = Error::new(ErrorCode::Io, "the OS said no");
+    fail_after_the_stop_key(&mut fake, Mode::Background, error);
     assert_eq!(session.observe(&mut fake).unwrap_err().code, ErrorCode::Io);
 
     let error = session
@@ -167,7 +170,7 @@ fn a_platform_error_stops_the_batch_with_its_own_code() {
     let (number, _) = session.observe(&mut fake).unwrap();
 
     let error = Error::new(ErrorCode::PermissionMissing, "accessibility is off");
-    fake.fail_next(error.clone());
+    fail_after_the_stop_key(&mut fake, Mode::Background, error.clone());
     let result = session
         .run(&mut fake, number, &batch("click #2\nclick #2"))
         .unwrap();
@@ -217,7 +220,7 @@ fn dry_run_stops_at_the_line_a_real_run_would_be_refused_at() {
 }
 
 #[test]
-fn wait_pauses_for_its_milliseconds_without_touching_the_platform() {
+fn wait_pauses_for_its_milliseconds_in_slices_and_acts_on_nothing() {
     for mode in [Mode::Background, Mode::Drive] {
         let paused = Rc::new(RefCell::new(Vec::new()));
         let log = Rc::clone(&paused);
@@ -229,9 +232,10 @@ fn wait_pauses_for_its_milliseconds_without_touching_the_platform() {
             .run(&mut fake, 0, &batch("wait 250\nwait 40"))
             .unwrap();
         assert_eq!(result.done, 2, "{mode:?}");
+        // Between two slices the session looks at the stop key.
         assert_eq!(
             *paused.borrow(),
-            [Duration::from_millis(250), Duration::from_millis(40)]
+            [50, 50, 50, 50, 50, 40].map(Duration::from_millis)
         );
         assert!(fake.received().is_empty());
     }

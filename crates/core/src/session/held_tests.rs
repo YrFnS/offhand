@@ -1,7 +1,7 @@
 //! Held keys and buttons are released on every exit path.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::fixtures::{fake, run, stop_code};
 use crate::actions::{Button, Key};
@@ -80,6 +80,10 @@ impl Platform for Flaky {
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
         self.fake.confirm(question, wait)
+    }
+
+    fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {
+        self.fake.presses(key)
     }
 }
 
