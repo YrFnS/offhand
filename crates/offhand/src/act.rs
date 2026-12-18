@@ -228,10 +228,13 @@ impl Ran {
 /// gives it: always `state`, `looks` and `error`. `looks` is the look that
 /// showed the change when the state is `changed`, and otherwise how many
 /// looks showed none. `error` is null unless the state is `unknown`, and
-/// then says why the next look was not taken.
+/// then says why the next look was not taken. The state `already` is that
+/// of a batch that did not look because nothing was done: each element
+/// already was as its line asks.
 pub fn screen_json(screen: &Screen) -> Value {
     let (state, looks, error) = match screen {
         Screen::NotLooked => ("not_looked", 0, None),
+        Screen::Already => ("already", 0, None),
         Screen::Changed { looks } => ("changed", *looks, None),
         Screen::Unchanged { looks } => ("unchanged", *looks, None),
         Screen::Unknown { looks, error } => ("unknown", *looks, Some(error)),
@@ -250,6 +253,9 @@ pub fn screen_line(screen: &Screen) -> Option<String> {
     };
     match screen {
         Screen::NotLooked => None,
+        Screen::Already => {
+            Some("nothing to change: each element already was as its line asks".to_owned())
+        }
         Screen::Changed { looks } => Some(format!("screen changed, seen at look {looks}")),
         Screen::Unchanged { looks: count } => {
             Some(format!("no screen change seen in {}", looks(*count)))

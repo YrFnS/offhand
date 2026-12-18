@@ -23,6 +23,10 @@ pub enum Screen {
     /// current to compare with, the person had stopped the session, or
     /// `limits.change_looks` is 0.
     NotLooked,
+    /// It did not look, and nothing was there to see: a line that ran found
+    /// its element already as it asks and did nothing, and no other line
+    /// that ran acts. Background and drive mode only.
+    Already,
     /// Look number `looks` showed something else than the snapshot.
     Changed { looks: u32 },
     /// Every one of the `looks` looks that `limits.change_looks` allows
