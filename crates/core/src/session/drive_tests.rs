@@ -131,6 +131,22 @@ fn type_sends_each_character_as_its_own_event() {
 }
 
 #[test]
+fn a_line_break_of_two_characters_is_typed_as_one_event() {
+    let typed = |text: &str| InputEvent::Text(text.to_owned());
+    assert_eq!(
+        events(r#"type "a\r\nb\rc\n""#),
+        [
+            typed("a"),
+            typed("\n"),
+            typed("b"),
+            typed("\r"),
+            typed("c"),
+            typed("\n"),
+        ]
+    );
+}
+
+#[test]
 fn key_sends_each_press_with_its_modifiers_and_repeat_count() {
     let t = InputKey::Key(Key::Char('t'));
     let tab = InputKey::Key(Key::Named(NamedKey::Tab));

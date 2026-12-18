@@ -72,8 +72,10 @@ pub(super) fn perform(
                 amount: *amount,
             },
         ],
-        // One event for each character, so a stop is seen between two.
+        // One event for each character, so a stop is seen between two. A
+        // line break written as two characters is still one.
         Step::Type { text } => text
+            .replace("\r\n", "\n")
             .chars()
             .map(|typed| InputEvent::Text(typed.to_string()))
             .collect(),
