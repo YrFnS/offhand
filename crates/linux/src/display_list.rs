@@ -32,7 +32,8 @@ pub(crate) fn list(desktop: &Desktop) -> Result<Vec<Display>, Error> {
         Err(ReplyError::ConnectionError(error)) => return Err(lost(error)),
     };
     let resources = desktop.property(desktop.root, AtomEnum::RESOURCE_MANAGER.into(), u32::MAX)?;
-    let scale_percent = resources.map_or(100, |read| scale_percent(&text(&read, false)));
+    let resources = resources.and_then(|read| text(&read, false));
+    let scale_percent = resources.map_or(100, |resources| scale_percent(&resources));
     let numbered = (1..).zip(monitors).map(|(number, monitor)| Display {
         number,
         bounds: Bounds {
