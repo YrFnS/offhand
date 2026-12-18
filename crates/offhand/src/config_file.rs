@@ -10,12 +10,8 @@ use offhand_core::error::{Error, ErrorCode};
 /// Loads `explicit` when given. Otherwise loads the file in the OS config
 /// folder, or the defaults when that file does not exist.
 pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
-    let path = match explicit {
-        Some(path) => path.to_path_buf(),
-        None => match default_path().filter(|path| path.exists()) {
-            Some(path) => path,
-            None => return Ok(Config::default()),
-        },
+    let Some(path) = used(explicit) else {
+        return Ok(Config::default());
     };
     let text = fs::read_to_string(&path).map_err(|error| {
         Error::new(
@@ -24,6 +20,15 @@ pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
         )
     })?;
     Config::from_toml(&text).map_err(|error| error.context(path.display()))
+}
+
+/// The file `load` reads: `explicit` when given, otherwise the file in the
+/// OS config folder when there is one. None means the defaults.
+pub fn used(explicit: Option<&Path>) -> Option<PathBuf> {
+    match explicit {
+        Some(path) => Some(path.to_path_buf()),
+        None => default_path().filter(|path| path.exists()),
+    }
 }
 
 /// `%APPDATA%\offhand\config.toml` on Windows, `~/Library/Application

@@ -1,0 +1,47 @@
+{
+  "command": "doctor",
+  "data": {
+    "checks": [
+      {
+        "fix": null,
+        "message": "there is no settings file, so the defaults are in use",
+        "name": "config",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "this build of offhand can read and act on this operating system",
+        "name": "platform",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "the accessibility service of this system answers, so offhand can read what windows show",
+        "name": "screen reading",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "offhand can act on a window that is behind others and leave it there",
+        "name": "acting behind the front window",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "offhand can watch for `esc`, the key that stops it",
+        "name": "stop key",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "offhand does not run as administrator, so it cannot read the windows of programs that do, and it does not see the stop key while one of them is in front",
+        "name": "administrator windows",
+        "status": "ok"
+      }
+    ],
+    "problems": 0,
+    "unknown": 0
+  },
+  "ok": true,
+  "version": 1
+}

@@ -11,6 +11,7 @@ use offhand_core::platform::WindowHandle;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cli {
     Act(ActArgs),
+    Doctor(DoctorArgs),
     Mcp(McpArgs),
     Observe(ObserveArgs),
     Windows(WindowsArgs),
@@ -35,6 +36,12 @@ pub struct McpArgs {
     pub config: Option<PathBuf>,
     /// Print the entry each harness needs to start this server, and stop.
     pub print_config: bool,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct DoctorArgs {
+    pub config: Option<PathBuf>,
+    pub json: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -71,6 +78,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
     };
     match command.as_str() {
         "act" => act(args),
+        "doctor" => doctor(args),
         "mcp" => mcp(args),
         "observe" => observe(args),
         "windows" => windows(args),
@@ -116,6 +124,19 @@ fn mcp(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         }
     }
     Ok(Cli::Mcp(parsed))
+}
+
+fn doctor(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
+    let mut parsed = DoctorArgs::default();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--help" | "-h" => return Ok(Cli::Help),
+            "--json" => parsed.json = true,
+            "--config" => parsed.config = Some(PathBuf::from(value(&mut args, "--config")?)),
+            other => return Err(unexpected(other)),
+        }
+    }
+    Ok(Cli::Doctor(parsed))
 }
 
 fn windows(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {

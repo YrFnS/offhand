@@ -1,0 +1,47 @@
+{
+  "command": "doctor",
+  "data": {
+    "checks": [
+      {
+        "fix": null,
+        "message": "there is no settings file, so the defaults are in use",
+        "name": "config",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "this build of offhand can read and act on this operating system",
+        "name": "platform",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "the accessibility service of this system answers, so offhand can read what windows show",
+        "name": "screen reading",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "offhand can act on a window that is behind others and leave it there",
+        "name": "acting behind the front window",
+        "status": "ok"
+      },
+      {
+        "fix": "Set safety.stop_key in the settings file to a named key such as esc or f12, a letter or a digit.",
+        "message": "offhand cannot watch for `ö`, the key that stops it: the watched key is a named key, a letter or a digit",
+        "name": "stop key",
+        "status": "problem"
+      },
+      {
+        "fix": null,
+        "message": "offhand runs as administrator, so it can act on every program, which is more than most uses need",
+        "name": "administrator windows",
+        "status": "ok"
+      }
+    ],
+    "problems": 1,
+    "unknown": 0
+  },
+  "ok": true,
+  "version": 1
+}

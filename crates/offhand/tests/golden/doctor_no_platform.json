@@ -1,0 +1,47 @@
+{
+  "command": "doctor",
+  "data": {
+    "checks": [
+      {
+        "fix": null,
+        "message": "the settings file ~/.config/offhand/config.toml loads and every setting in it is valid",
+        "name": "config",
+        "status": "ok"
+      },
+      {
+        "fix": "Use offhand on Windows, the one system it works on today. Nothing on this computer needs fixing.",
+        "message": "this build of offhand cannot read or act on this operating system yet",
+        "name": "platform",
+        "status": "problem"
+      },
+      {
+        "fix": "Nothing to do here until the platform line says ok.",
+        "message": "not checked, because offhand does not support this operating system yet",
+        "name": "screen reading",
+        "status": "unknown"
+      },
+      {
+        "fix": "Nothing to do here until the platform line says ok.",
+        "message": "not checked, because offhand does not support this operating system yet",
+        "name": "acting behind the front window",
+        "status": "unknown"
+      },
+      {
+        "fix": "Nothing to do here until the platform line says ok.",
+        "message": "not checked, because offhand does not support this operating system yet",
+        "name": "stop key",
+        "status": "unknown"
+      },
+      {
+        "fix": "Nothing to do here until the platform line says ok.",
+        "message": "not checked, because offhand does not support this operating system yet",
+        "name": "administrator windows",
+        "status": "unknown"
+      }
+    ],
+    "problems": 1,
+    "unknown": 4
+  },
+  "ok": true,
+  "version": 1
+}

@@ -3,6 +3,7 @@
 mod act;
 mod args;
 mod config_file;
+mod doctor;
 mod mcp;
 mod observe;
 mod this_os;
@@ -11,6 +12,8 @@ mod windows;
 
 #[cfg(test)]
 mod args_tests;
+#[cfg(test)]
+mod doctor_tests;
 #[cfg(test)]
 mod observe_tests;
 #[cfg(test)]
@@ -40,6 +43,8 @@ Usage:
   offhand act [options] [LINE]...   Run command lines, one command per LINE
   offhand mcp [options]             Serve observe, act, status, stop and resume to an
                                     agent as MCP tools, on standard input and output
+  offhand doctor [options]          Check that offhand can work on this computer, and
+                                    say what to do about each thing that is wrong
   offhand help                      Show this text
   offhand version                   Show the version
 
@@ -74,6 +79,10 @@ Options for mcp:
 In this build, windows, observe and mcp read the screen, on Windows only. act
 works in dry-run only: it shows what would happen and does nothing. mcp acts
 in background mode, through accessibility; drive mode has no real input yet.
+
+doctor changes nothing on the computer and reads no window. It prints one line
+per check, each ok, problem or unknown, with what to do under each one that is
+not ok, and ends with 1 when a check is a problem.
 ";
 
 fn main() -> ExitCode {
@@ -86,7 +95,7 @@ fn main() -> ExitCode {
     // JSON, and only when it was asked to.
     let json_command = args
         .first()
-        .filter(|command| matches!(command.as_str(), "act" | "observe" | "windows"))
+        .filter(|command| matches!(command.as_str(), "act" | "doctor" | "observe" | "windows"))
         .filter(|_| args.iter().any(|arg| arg == "--json"))
         .cloned();
     let cli = match args::parse(args.into_iter()) {
@@ -119,6 +128,17 @@ fn main() -> ExitCode {
                 args.json,
                 result.map(|plan| (plan.to_text(), plan.to_json())),
             )
+        }
+        Cli::Doctor(args) => {
+            let found = doctor::run(&args);
+            let printed = report("doctor", args.json, Ok((found.to_text(), found.to_json())));
+            // The command ran, so its JSON says `ok`; what it found decides
+            // how it ends.
+            if found.problems() == 0 {
+                printed
+            } else {
+                ExitCode::FAILURE
+            }
         }
         Cli::Mcp(args) => match mcp::run(&args) {
             Ok(()) => ExitCode::SUCCESS,
