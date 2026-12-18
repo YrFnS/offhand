@@ -2,9 +2,15 @@
 //! for the agent's own desktop, where `SendInput` is refused and there is
 //! no pointer and no keyboard focus to give.
 //!
-//! A message is posted to one window's queue (`PostMessageW`) and to
-//! nothing else, so it cannot reach a window of the person's desktop. It
-//! is used on the agent's own desktop only: `post` refuses anywhere else.
+//! A message is posted to one window's queue (`PostMessageW`). Windows
+//! does not keep desktops apart for posted messages: in a run, a thread
+//! that had joined a second desktop posted to hidden windows of the first,
+//! of its own process and of another, and 4 of 4 arrived, though the
+//! documentation says otherwise. So the checks of the handle are the whole
+//! protection: `post` refuses anywhere but on the agent's own desktop, the
+//! platform admits only a window which that desktop listed, and every
+//! message goes to that window or to one inside it, by its root (`held`),
+//! or the call is `refused` and nothing is posted.
 //!
 //! - A click is `WM_LBUTTONDOWN` and `WM_LBUTTONUP` to the innermost
 //!   window at the point, in that window's client coordinates. A point on
@@ -99,15 +105,53 @@ pub(crate) fn post(reader: &TreeReader, window: HWND, what: &Posted) -> Result<(
     })
 }
 
-/// The window that is the element `to` of `window`'s latest snapshot.
-fn own_window(reader: &TreeReader, window: HWND, to: ElementHandle) -> Result<HWND, Error> {
-    let live = reader.live(to).filter(|(of, _)| *of == window);
-    let Some((_, element)) = live else {
-        return Err(error(
+/// What `live` holds when it is an element of `window`: `live` is the
+/// window an element's handle was given out for, and what that handle
+/// names. `stale_ref` for a handle no snapshot gave out, and for an element
+/// of another window.
+pub(crate) fn of_window<T>(live: Option<(HWND, T)>, window: HWND) -> Result<T, Error> {
+    match live {
+        Some((of, element)) if of == window => Ok(element),
+        Some(_) | None => Err(error(
             ErrorCode::StaleRef,
             "the element the keys go to is not of the window's latest snapshot; observe again",
+        )),
+    }
+}
+
+/// True when `root`, the top-level window a message would end up in, is
+/// `window`: the session's, which the platform has admitted.
+pub(crate) fn held(root: HWND, window: HWND) -> bool {
+    !root.is_invalid() && root == window
+}
+
+/// `own`, the window that is an element itself, when text and keys may be
+/// posted to it: it is a window, and `root`, its top-level window, is
+/// `window`. `unsupported` for an element with no window of its own, and
+/// `refused` for a window that is not the session's or inside it.
+pub(crate) fn receiver(own: HWND, root: HWND, window: HWND) -> Result<HWND, Error> {
+    if own.is_invalid() {
+        return Err(error(
+            ErrorCode::Unsupported,
+            "the element has no window of its own to post keys to: a parent window draws it, as \
+             in a WPF app or a web page, and nothing shows that a key posted to that window \
+             reaches the element. Nothing was posted; `set` puts text into an element that \
+             offers it",
         ));
-    };
+    }
+    if !held(root, window) {
+        return Err(error(
+            ErrorCode::Refused,
+            "the window that is this element is not the session's window and not inside it, so \
+             no keys were posted to it",
+        ));
+    }
+    Ok(own)
+}
+
+/// The window that is the element `to` of `window`'s latest snapshot.
+fn own_window(reader: &TreeReader, window: HWND, to: ElementHandle) -> Result<HWND, Error> {
+    let element = of_window(reader.live(to), window)?;
     // SAFETY: `element` is a live COM object, which is all the call needs.
     let own = unsafe { element.CurrentNativeWindowHandle() }.map_err(|failed| {
         match crate::act::Failed::from(failed) {
@@ -118,16 +162,30 @@ fn own_window(reader: &TreeReader, window: HWND, to: ElementHandle) -> Result<HW
             ),
         }
     })?;
-    if own.is_invalid() {
-        return Err(error(
-            ErrorCode::Unsupported,
-            "the element has no window of its own to post keys to: a parent window draws it, as \
-             in a WPF app or a web page, and nothing shows that a key posted to that window \
-             reaches the element. Nothing was posted; `set` puts text into an element that \
-             offers it",
-        ));
+    // SAFETY: a handle that names no window makes the call return null.
+    let root = unsafe { GetAncestor(own, GA_ROOT) };
+    receiver(own, root, window)
+}
+
+/// `refused` unless `top`, the top-level window that shows at the screen
+/// point (`x`, `y`), is `window`.
+pub(crate) fn shows(top: HWND, window: HWND, (x, y): (i32, i32)) -> Result<(), Error> {
+    if held(top, window) {
+        return Ok(());
     }
-    Ok(own)
+    Err(error(
+        ErrorCode::Refused,
+        format!(
+            "the session's window is not what shows at the point ({x}, {y}): another window is \
+             on top there, or none is there. No click was posted"
+        ),
+    ))
+}
+
+/// The two messages of a left click at `place`, a point in a window's
+/// client area as `place` lays it out: the button goes down, held, then up.
+pub(crate) const fn clicked(place: isize) -> [Message; 2] {
+    [(WM_LBUTTONDOWN, LEFT_DOWN, place), (WM_LBUTTONUP, 0, place)]
 }
 
 /// The window that takes a click at the screen point (`x`, `y`), which
@@ -140,15 +198,7 @@ fn click(window: HWND, x: i32, y: i32) -> Result<(HWND, Vec<Message>), Error> {
         let at = WindowFromPoint(POINT { x, y });
         (at, GetAncestor(at, GA_ROOT))
     };
-    if top.is_invalid() || top != window {
-        return Err(error(
-            ErrorCode::Refused,
-            format!(
-                "the session's window is not what shows at the point ({x}, {y}): another window \
-                 is on top there, or none is there. No click was posted"
-            ),
-        ));
-    }
+    shows(top, window, (x, y))?;
     let (mut point, mut client) = (POINT { x, y }, RECT::default());
     // SAFETY: each pointer is to a local the call fills, and `at` is the
     // window Windows just named.
@@ -156,10 +206,7 @@ fn click(window: HWND, x: i32, y: i32) -> Result<(HWND, Vec<Message>), Error> {
         ScreenToClient(at, &raw mut point).as_bool() && GetClientRect(at, &raw mut client).is_ok()
     };
     match place(point, client).filter(|_| read) {
-        Some(place) => Ok((
-            at,
-            vec![(WM_LBUTTONDOWN, LEFT_DOWN, place), (WM_LBUTTONUP, 0, place)],
-        )),
+        Some(place) => Ok((at, clicked(place).to_vec())),
         None => Err(error(
             ErrorCode::Unsupported,
             format!(
