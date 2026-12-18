@@ -37,6 +37,7 @@ mod apps;
 mod canary;
 mod measure;
 mod uia;
+mod web;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
