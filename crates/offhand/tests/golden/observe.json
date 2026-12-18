@@ -1,6 +1,7 @@
 {
   "command": "observe",
   "data": {
+    "mark": "e1050e61a767bad3",
     "snapshot": {
       "cut_after": null,
       "elements": [
