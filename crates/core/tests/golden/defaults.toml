@@ -74,6 +74,13 @@ stop_pace_millis = 30
 side_pixels = 1568
 few_elements = 10
 
+[watch]
+show = true
+refresh_millis = 250
+side_pixels = 360
+corner = "bottom-right"
+on_top = true
+
 [web]
 page_reads = 6
 page_pause_millis = 50

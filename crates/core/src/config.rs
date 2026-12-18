@@ -17,8 +17,10 @@ mod floor;
 mod floor_question_tests;
 #[cfg(test)]
 mod floor_tests;
+mod watch;
 
 pub use drive::Drive;
+pub use watch::{Corner, Watch};
 
 /// The config file. A missing key keeps its default; an unknown key is an
 /// error, so a typo cannot silently do nothing.
@@ -34,6 +36,7 @@ pub struct Config {
     pub limits: Limits,
     pub safety: Safety,
     pub screenshot: ScreenshotSettings,
+    pub watch: Watch,
     pub web: Web,
 }
 
@@ -343,6 +346,7 @@ impl Config {
             ));
         }
         config.drive.check()?;
+        config.watch.check()?;
         floor::check(&config.safety, &config.risk_rules()?)?;
         config.safety.watched_key()?;
         Ok(config)

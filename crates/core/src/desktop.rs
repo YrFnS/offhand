@@ -94,6 +94,33 @@ impl Desktop {
     }
 }
 
+/// Whether the person is shown the agent's own desktop while a session
+/// works there: in a small watch window on their own. Core knows the answer
+/// and nothing of how a platform makes that window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Shown {
+    Yes,
+    /// The setting `watch.show` or the run itself turned the watch window
+    /// off.
+    Off,
+    /// The platform could not make the watch window, in its own words. The
+    /// session goes on unseen: this is no rule under Safety.
+    Failed(String),
+}
+
+impl Shown {
+    /// One sentence for `status` and for a run's result.
+    pub fn said(&self) -> String {
+        match self {
+            Self::Yes => "the person is shown this desktop in a watch window on theirs".to_owned(),
+            Self::Off => "the person is not shown this desktop: the watch window is turned off, \
+                          by watch.show in the config or by --no-watch"
+                .to_owned(),
+            Self::Failed(why) => format!("the person is not shown this desktop: {why}"),
+        }
+    }
+}
+
 impl FromStr for Desktop {
     type Err = Error;
 
