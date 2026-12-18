@@ -28,12 +28,20 @@ const STOP_PACE_MILLIS_LEAST: u32 = 20;
 /// settings of Windows offer, which is as fast as an OS asks a hand to be.
 const STOP_GAP_MILLIS_LEAST: u32 = 200;
 
-/// The least `safety.confirm_chars` may be: the longest reason the gate
-/// words today, for a drag whose two ends both carry a risk word, with each
-/// label cut as the gate cuts it and the longest default risk word. The
-/// test `the_floor_of_the_question_holds_the_longest_reason` in
-/// `floor_tests` measures that reason and fails when one outgrows this.
-pub(super) const CONFIRM_CHARS_LEAST: usize = 221;
+/// The length of the longest reason the gate words, beside the risk word
+/// it names twice: a drag whose two ends both carry a risk word, each name
+/// cut as the gate cuts it. The test
+/// `the_floor_of_the_question_holds_the_longest_reason` in
+/// `floor_question_tests` measures those reasons, for names of printable
+/// and of escaped characters, and fails when one outgrows this.
+const REASON_CHARS: usize = 199;
+
+/// The least `safety.confirm_chars` may be with `rules`: the longest
+/// reason their gate words, 221 with the built-in words and 2 more for
+/// each character by which a word of the config file is longer.
+pub(super) fn confirm_chars_least(rules: &RiskRules) -> usize {
+    REASON_CHARS + 2 * rules.longest_word()
+}
 
 const ASKS: &str = "sending, deleting and paying wait for a yes from the person at the machine";
 const STOPS: &str = "the stop key stops everything";
@@ -48,7 +56,8 @@ pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
             format!("safety.{key} {is}, and no setting switches off the rule that {rule}; {valid}"),
         ))
     };
-    if safety.confirm_chars < CONFIRM_CHARS_LEAST {
+    let chars = confirm_chars_least(rules);
+    if safety.confirm_chars < chars {
         return refuse(
             "confirm_chars",
             &format!(
@@ -58,8 +67,9 @@ pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
             ),
             ASKS,
             &format!(
-                "give {CONFIRM_CHARS_LEAST} or more, as in confirm_chars = {}",
-                Safety::default().confirm_chars
+                "give {chars} or more, the length of the longest reason with the longest \
+                 risk word in it, as in confirm_chars = {}",
+                chars.max(Safety::default().confirm_chars)
             ),
         );
     }

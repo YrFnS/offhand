@@ -13,6 +13,8 @@ mod built_in_tests;
 mod drive;
 mod floor;
 #[cfg(test)]
+mod floor_question_tests;
+#[cfg(test)]
 mod floor_tests;
 
 pub use drive::Drive;
@@ -184,7 +186,8 @@ pub struct Safety {
     pub confirm_millis: u32,
     /// The most characters that question shows of each text that came from
     /// the caller or the screen: the command, an element's name, the
-    /// reason. At least 221, which shows the gate's longest reason whole.
+    /// reason. At least the length of the gate's longest reason: 221, and 2
+    /// more for each character a risk word of the file has beyond 11.
     pub confirm_chars: usize,
     /// The key the person at the machine presses to stop a session for
     /// good: one key as a `key` line names it, with no modifier.
