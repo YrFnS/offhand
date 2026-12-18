@@ -9,6 +9,7 @@ mod capture;
 pub mod fake;
 mod input;
 mod interface;
+mod listing;
 mod tree;
 mod window;
 
@@ -17,5 +18,6 @@ pub use answer::Answer;
 pub use capture::{CaptureTarget, Captured};
 pub use input::{InputEvent, InputKey, Modifier};
 pub use interface::Platform;
+pub use listing::{App, Display};
 pub use tree::{ElementHandle, RawElement};
 pub use window::{Window, WindowHandle};

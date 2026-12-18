@@ -8,6 +8,7 @@ use super::answer::Answer;
 use super::capture::{CaptureTarget, Captured};
 use super::input::{InputEvent, InputKey};
 use super::interface::Platform;
+use super::listing::{App, Display};
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Window, WindowHandle};
 use crate::actions::Key;
@@ -44,6 +45,8 @@ pub struct FakePlatform {
     echo: Option<Duration>,
     echoed: Vec<Instant>,
     pictures: Vec<(CaptureTarget, Captured)>,
+    apps: Vec<App>,
+    displays: Vec<Display>,
     /// How many calls go through before the one that fails, and its error.
     failure: Option<(usize, Error)>,
 }
@@ -117,6 +120,18 @@ impl FakePlatform {
     pub fn set_picture(&mut self, target: CaptureTarget, picture: Captured) {
         self.pictures.retain(|(of, _)| *of != target);
         self.pictures.push((target, picture));
+    }
+
+    /// Scripts the apps `apps` lists, in place of any scripted before. The
+    /// fake does not count them from its windows: a test scripts both.
+    pub fn set_apps(&mut self, apps: Vec<App>) {
+        self.apps = apps;
+    }
+
+    /// Scripts the displays `displays` lists, in place of any scripted
+    /// before. A fake with none scripted is a desktop with no display.
+    pub fn set_displays(&mut self, displays: Vec<Display>) {
+        self.displays = displays;
     }
 
     fn injected_failure(&mut self) -> Result<(), Error> {
@@ -250,5 +265,15 @@ impl Platform for FakePlatform {
                 format!("no display has the number {number}"),
             ),
         })
+    }
+
+    fn apps(&mut self) -> Result<Vec<App>, Error> {
+        self.injected_failure()?;
+        Ok(self.apps.clone())
+    }
+
+    fn displays(&mut self) -> Result<Vec<Display>, Error> {
+        self.injected_failure()?;
+        Ok(self.displays.clone())
     }
 }

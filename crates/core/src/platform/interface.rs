@@ -6,6 +6,7 @@ use super::action::ElementAction;
 use super::answer::Answer;
 use super::capture::{CaptureTarget, Captured};
 use super::input::InputEvent;
+use super::listing::{App, Display};
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Window, WindowHandle};
 use crate::actions::Key;
@@ -99,6 +100,30 @@ pub trait Platform {
         Err(Error::new(
             ErrorCode::Unsupported,
             "this platform cannot take a picture of the screen",
+        ))
+    }
+
+    /// Every running app that has a window `windows` lists, one entry for
+    /// each process, in the order `windows` first lists a window of each.
+    /// It only looks, and gives out no window handle: the handles of an
+    /// earlier listing name what they named before.
+    ///
+    /// The body here is that of a platform that lists no apps.
+    fn apps(&mut self) -> Result<Vec<App>, Error> {
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "this platform cannot list the running apps",
+        ))
+    }
+
+    /// Every display of the desktop, in the order of their numbers, which
+    /// count from 1 and are the numbers `capture` takes.
+    ///
+    /// The body here is that of a platform that lists no displays.
+    fn displays(&mut self) -> Result<Vec<Display>, Error> {
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "this platform cannot list the displays",
         ))
     }
 }
