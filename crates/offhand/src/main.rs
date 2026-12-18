@@ -1,9 +1,11 @@
 //! The `offhand` command line.
 
 mod act;
+mod apps;
 mod args;
 mod bench;
 mod config_file;
+mod displays;
 mod doctor;
 mod mcp;
 mod observe;
@@ -15,9 +17,13 @@ mod windows;
 #[cfg(test)]
 mod act_tests;
 #[cfg(test)]
+mod apps_tests;
+#[cfg(test)]
 mod args_tests;
 #[cfg(test)]
 mod bench_tests;
+#[cfg(test)]
+mod displays_tests;
 #[cfg(test)]
 mod doctor_tests;
 #[cfg(test)]
@@ -46,6 +52,8 @@ const HELP: &str = "\
 offhand: let an AI agent use your computer while you keep using it
 
 Usage:
+  offhand apps [options]            List the running apps that have a window
+  offhand displays [options]        List the displays
   offhand windows [options]         List the open windows: handle, app, title
   offhand observe [options]         Print the elements of one window
   offhand screenshot [options]      Save a picture of one window or one display as a PNG
@@ -125,6 +133,13 @@ Options for mcp:
                                      the harness's config file, and start no server. A
                                      --mode or --config given with it goes into the entry
 
+apps prints one line for each running app that has a window: its name in quotes, which
+is the name --app takes; `pid`, the id of its process; and `windows`, how many windows it
+has. Two processes of one program are two lines. displays prints one line for each
+display: the number --display takes; the place of its top left corner and its size, in
+screen points; `scale`, how large things are drawn on it; and `primary` for the main one.
+Both read the screen, on Windows only in this build.
+
 In this build, windows, observe, screenshot, bench, mcp and act in background or drive
 mode read the screen, on Windows only. A dry run of act reads no screen anywhere: it
 shows what would happen and does nothing.
@@ -148,7 +163,14 @@ fn main() -> ExitCode {
             let command = command.as_str();
             matches!(
                 command,
-                "act" | "bench" | "doctor" | "observe" | "screenshot" | "windows"
+                "act"
+                    | "apps"
+                    | "bench"
+                    | "displays"
+                    | "doctor"
+                    | "observe"
+                    | "screenshot"
+                    | "windows"
             )
         })
         .filter(|_| args.iter().any(|arg| arg == "--json"))
@@ -191,12 +213,22 @@ fn main() -> ExitCode {
             // it decides how the command ends.
             if stopped { ExitCode::FAILURE } else { printed }
         }
+        Cli::Apps(args) => {
+            let result = on_screen(args.config.as_deref(), |_, platform| apps::run(platform));
+            report("apps", args.json, result)
+        }
         Cli::Bench(args) => {
             let started = Instant::now();
             let result = on_screen(args.config.as_deref(), |config, platform| {
                 bench::run(&args, &config.limits, platform, &mut || started.elapsed())
             });
             report("bench", args.json, result)
+        }
+        Cli::Displays(args) => {
+            let result = on_screen(args.config.as_deref(), |_, platform| {
+                displays::run(platform)
+            });
+            report("displays", args.json, result)
         }
         Cli::Doctor(args) => {
             let found = doctor::run(&args);

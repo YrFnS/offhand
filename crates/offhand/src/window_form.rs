@@ -49,7 +49,7 @@ pub fn json(window: &Window, max_chars: usize) -> Value {
 /// could end the quote, end the line or hide written as an escape.
 // shortcut: a copy of the private `quote` behind core's snapshot text; call
 // core's instead once it is public.
-fn quote(text: &str, max_chars: usize) -> String {
+pub fn quote(text: &str, max_chars: usize) -> String {
     let mut quoted = String::from('"');
     for c in shorten(text, max_chars).chars() {
         match c {

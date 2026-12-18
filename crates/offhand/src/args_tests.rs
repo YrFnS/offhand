@@ -286,3 +286,34 @@ fn mcp_reads_its_mode_and_config_and_nothing_else() {
         );
     }
 }
+
+#[test]
+fn apps_and_displays_read_their_two_options() {
+    use crate::args::ListArgs;
+
+    let both = || ListArgs {
+        config: Some(PathBuf::from("c.toml")),
+        json: true,
+    };
+    let options = ["--json", "--config", "c.toml"];
+    assert_eq!(cli(&["apps"]).unwrap(), Cli::Apps(ListArgs::default()));
+    assert_eq!(
+        cli(&[&["apps"][..], &options].concat()).unwrap(),
+        Cli::Apps(both())
+    );
+    assert_eq!(
+        cli(&["displays"]).unwrap(),
+        Cli::Displays(ListArgs::default())
+    );
+    assert_eq!(
+        cli(&[&["displays"][..], &options].concat()).unwrap(),
+        Cli::Displays(both())
+    );
+    for command in ["apps", "displays"] {
+        assert_eq!(cli(&[command, "--help"]).unwrap(), Cli::Help);
+        for bad in [&["--fast"][..], &["extra"], &["--config"], &["--app", "x"]] {
+            let error = cli(&[&[command][..], bad].concat()).unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidArgs, "{command} {bad:?}");
+        }
+    }
+}
