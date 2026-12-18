@@ -68,6 +68,10 @@ pub(crate) fn says(things: &[Thing], call: &Message) -> Option<Message> {
     if asked == "GetConnectionUnixProcessID" {
         return back(call, &PROCESS);
     }
+    // Who holds the registry's name is the fake bus's to say.
+    if asked == "GetNameOwner" {
+        return None;
+    }
     if header.destination()?.as_str() == "org.a11y.atspi.Registry" {
         return listed(&["/root"]);
     }

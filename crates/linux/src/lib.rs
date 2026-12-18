@@ -27,6 +27,8 @@ mod bus_address;
 #[cfg(test)]
 mod bus_address_tests;
 #[cfg(test)]
+mod bus_answer_tests;
+#[cfg(test)]
 mod bus_tests;
 mod display_list;
 #[cfg(test)]

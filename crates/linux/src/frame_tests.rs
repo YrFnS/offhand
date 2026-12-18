@@ -141,9 +141,10 @@ fn an_app_of_another_process_is_asked_nothing() {
     assert_eq!(refused.code, ErrorCode::Unsupported);
     let said = &refused.message;
     assert!(said.contains("shows no elements on the"), "{said}");
-    // The registry and the bus were asked, and the app was not.
+    // The bus was asked, for its greeting, who holds the registry's name
+    // and whose each app is, and the registry; the app was not.
     let calls = fake.calls();
-    assert_eq!(calls.len(), 3, "{calls:#?}");
+    assert_eq!(calls.len(), 4, "{calls:#?}");
     let to_the_app = calls.iter().any(|call| call.starts_with(APP));
     assert!(!to_the_app, "{calls:#?}");
 }
