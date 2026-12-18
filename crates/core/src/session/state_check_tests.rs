@@ -4,10 +4,11 @@
 use std::time::Duration;
 
 use super::BatchResult;
-use super::fixtures::{batch, fake_with, handle, session_with, tree, tree_with, window};
+use super::fixtures::{batch, fake_with, handle, session_with, stop_code, tree, tree_with, window};
 use crate::config::Limits;
 use crate::error::ErrorCode;
 use crate::modes::Mode;
+use crate::perception::Role;
 use crate::platform::fake::{FakePlatform, Received};
 use crate::platform::{ElementAction, RawElement};
 
@@ -23,6 +24,26 @@ fn check_box(checked: Option<bool>) -> RawElement {
         element.capabilities.toggle = true;
         element.state.checked = checked;
     })
+}
+
+/// `check_box(checked)` with one more change made to the box.
+fn box_with(checked: Option<bool>, change: fn(&mut RawElement)) -> RawElement {
+    let mut tree = check_box(checked);
+    let found = tree
+        .children
+        .iter_mut()
+        .find(|child| child.handle == handle(2));
+    change(found.expect("the fixture tree has #2"));
+    tree
+}
+
+fn renamed(element: &mut RawElement) {
+    // A risk word, which the gate would stop a line on.
+    element.name = "Send".to_owned();
+}
+
+fn disabled(element: &mut RawElement) {
+    element.state.enabled = false;
 }
 
 /// Runs `line` on a window that shows `first`, and then each of `then` in
@@ -130,6 +151,52 @@ fn a_box_that_two_toggles_do_not_bring_there_fails_the_line() {
         let state = "#2 is unchecked after 2 toggles";
         assert!(stop.error.message.starts_with(state), "{stop:?}");
         assert_eq!((result.done, toggles(&fake)), (0, 2));
+    }
+}
+
+#[test]
+fn a_box_that_is_no_longer_what_the_checks_judged_gets_no_second_toggle() {
+    let another_role: fn(&mut RawElement) = |element| element.role = Role::Link;
+    let no_toggle: fn(&mut RawElement) = |element| element.capabilities.toggle = false;
+    let stale = "#2 is no longer what the snapshot listed; observe again";
+    for mode in ACTING {
+        for (change, code, says) in [
+            (renamed as fn(&mut RawElement), ErrorCode::StaleRef, stale),
+            (another_role, ErrorCode::StaleRef, stale),
+            (disabled, ErrorCode::Refused, "#2 is disabled"),
+            (
+                no_toggle,
+                ErrorCode::Unsupported,
+                "#2 offers no toggle action, so `check` cannot run on it",
+            ),
+        ] {
+            // The first toggle leaves the box mixed, and a second would
+            // check it.
+            let then = vec![box_with(None, change), box_with(Some(true), change)];
+            let (result, fake) = run_on(mode, check_box(Some(false)), then, "check #2");
+            let stop = result.stopped.expect("the line fails");
+            let message = format!("`check` sent #2 1 toggle and stopped there: {says}");
+            assert_eq!((stop.error.code, stop.error.message), (code, message));
+            assert_eq!((result.done, toggles(&fake)), (0, 1), "{mode:?}: {says}");
+            assert!(fake.asked().is_empty(), "{mode:?}: {says}");
+        }
+    }
+}
+
+#[test]
+fn a_box_that_reads_as_asked_is_done_only_while_it_is_the_box_the_line_names() {
+    for mode in ACTING {
+        let then = vec![box_with(Some(true), renamed)];
+        let (result, fake) = run_on(mode, check_box(Some(false)), then, "check #2");
+        assert_eq!(stop_code(&result), Some(ErrorCode::StaleRef), "{mode:?}");
+        assert_eq!((result.done, toggles(&fake)), (0, 1), "{mode:?}");
+
+        // A box its own toggle disabled is checked all the same, which is
+        // what the line asked for.
+        let then = vec![box_with(Some(true), disabled)];
+        let (result, fake) = run_on(mode, check_box(Some(false)), then, "check #2");
+        assert_eq!((result.done, result.stopped), (1, None), "{mode:?}");
+        assert_eq!(toggles(&fake), 1, "{mode:?}");
     }
 }
 
