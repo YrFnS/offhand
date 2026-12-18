@@ -13,6 +13,9 @@ mod cache;
 mod com;
 mod dialog;
 mod dpi;
+mod elevation;
+#[cfg(test)]
+mod elevation_tests;
 mod handles;
 #[cfg(test)]
 mod handles_tests;
@@ -33,4 +36,5 @@ mod window_list;
 #[cfg(test)]
 mod window_list_tests;
 
+pub use elevation::elevated;
 pub use platform::WindowsPlatform;

@@ -80,6 +80,21 @@ impl WindowsPlatform {
         })
     }
 
+    /// Asks UI Automation for the desktop's root element, the one above
+    /// every window, and for nothing of it: no child and no name. An error
+    /// carries Windows' own words. `offhand doctor` reports the answer.
+    pub fn desktop_answers(&self) -> Result<(), Error> {
+        let asked = self.reader.desktop();
+        asked.map_err(|error| Error::new(ErrorCode::Io, error.message()))
+    }
+
+    /// True when UI Automation's `AutoSetFocus` setting was turned off and
+    /// reads back as off, so that acting on a window behind the one in
+    /// front leaves it behind.
+    pub fn acts_behind(&self) -> bool {
+        self.reader.auto_set_focus_off()
+    }
+
     /// Fails unless `window` is still the window that was listed under
     /// its handle, and is not offhand's own. One opening of the window's
     /// process answers both.
