@@ -55,8 +55,9 @@ pub fn check(args: &ActArgs) -> Result<(), Error> {
 /// printed, and whether a line stopped the batch. `make` gives the platform
 /// when a real mode asks for one and says whether the person is shown the
 /// agent's own desktop: `this_os::watched`, or a test's. When they were to
-/// be shown it and `make` could not make the watch window, the result says
-/// so (see `unseen`).
+/// be shown it and are not, the result says so (see `unseen`): `make` could
+/// not make the watch window, or the platform, asked once the lines have
+/// run, says it is lost.
 pub fn run_watched(
     args: &ActArgs,
     desktop: Option<Desktop>,
@@ -69,6 +70,10 @@ pub fn run_watched(
         shown = watch;
         Ok(held.insert(platform).as_mut())
     });
+    // What is true of the watch window now, at the end of the run.
+    let shown = shown
+        .zip(held.as_mut())
+        .map(|(shown, platform)| shown.now(platform.shown_to_person()));
     let stopped = result.as_ref().is_ok_and(crate::act::Outcome::stopped);
     let printed = |outcome: crate::act::Outcome| (outcome.to_text(), outcome.to_json());
     let result = result.map(|outcome| unseen(shown.as_ref(), printed(outcome)));
