@@ -167,7 +167,7 @@ fn the_size_cap_is_a_setting_with_a_default_in_the_golden_file() {
     // The golden file names every key of the section.
     assert_eq!(
         named["screenshot"].as_table().map(toml::Table::len),
-        Some(1)
+        Some(2)
     );
     assert_eq!(named["screenshot"]["side_pixels"].as_integer(), Some(1568));
 
@@ -178,6 +178,22 @@ fn the_size_cap_is_a_setting_with_a_default_in_the_golden_file() {
     assert_eq!(error.message, "screenshot.side_pixels must be at least 1");
     let typo = Config::from_toml("[screenshot]\nside_pixel = 800").unwrap_err();
     assert_eq!(typo.code, ErrorCode::InvalidConfig);
+}
+
+#[test]
+fn how_few_is_a_setting_with_a_default_in_the_golden_file() {
+    assert_eq!(Config::default().screenshot.few_elements, 10);
+    let golden = include_str!("golden/defaults.toml");
+    let named = golden.parse::<toml::Table>().unwrap();
+    assert_eq!(named["screenshot"]["few_elements"].as_integer(), Some(10));
+
+    let config = Config::from_toml("[screenshot]\nfew_elements = 0").unwrap();
+    assert_eq!(config.screenshot.few_elements, 0);
+    assert_eq!(config.screenshot.side_pixels, 1568);
+    let typo = Config::from_toml("[screenshot]\nfew_element = 3").unwrap_err();
+    assert_eq!(typo.code, ErrorCode::InvalidConfig);
+    let negative = Config::from_toml("[screenshot]\nfew_elements = -1").unwrap_err();
+    assert_eq!(negative.code, ErrorCode::InvalidConfig);
 }
 
 #[test]

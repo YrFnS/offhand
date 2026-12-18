@@ -128,11 +128,17 @@ pub struct ScreenshotSettings {
     /// The most pixels the longer side of a screenshot holds. A larger
     /// capture is scaled down to it. At least 1.
     pub side_pixels: u32,
+    /// The `observe` of `offhand mcp` adds a picture of a window that holds
+    /// fewer elements to act on or read than this. 0: only when asked.
+    pub few_elements: usize,
 }
 
 impl Default for ScreenshotSettings {
     fn default() -> Self {
-        Self { side_pixels: 1568 }
+        Self {
+            side_pixels: 1568,
+            few_elements: 10,
+        }
     }
 }
 
