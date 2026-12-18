@@ -85,8 +85,8 @@ impl Watch {
             Error::new(
                 ErrorCode::Unsupported,
                 format!(
-                    "on Windows the watched key is a named key, a letter or a digit, and `{key}` \
-                     is none of them"
+                    "on Windows the watched key is a named key, a letter from a to z or a digit, \
+                     and `{key}` is none of them"
                 ),
             )
         })?;

@@ -199,7 +199,7 @@ impl Report {
                 STOP_KEY,
                 format!("offhand cannot watch for `{key}`, the key that stops it: {error}"),
                 "Set safety.stop_key in the settings file to a named key such as esc or f12, a \
-                 letter or a digit.",
+                 letter from a to z or a digit.",
             ),
             None => no_service(STOP_KEY),
         };
@@ -211,8 +211,8 @@ impl Report {
             ),
             Some(true) => ok(
                 ADMIN,
-                "offhand runs as administrator, so it can act on every program, which is more \
-                 than most uses need",
+                "offhand runs as administrator, so it can also read and act on programs that \
+                 do, which is more than most uses need",
             ),
             None => unknown(
                 ADMIN,
@@ -285,11 +285,20 @@ impl Report {
 // shortcut: matches the folder only as the environment spells it (case and
 // slashes); compare path by path once a report shows a path spelled otherwise.
 pub fn tilde(text: &str, home: Option<&str>) -> String {
-    match home {
-        // A home of `/` would turn every slash into `~`.
-        Some(home) if home.len() > 1 => text.replace(home, "~"),
-        _ => text.to_owned(),
+    // A home of `/` would turn every slash into `~`.
+    let Some(home) = home.filter(|home| home.len() > 1) else {
+        return text.to_owned();
+    };
+    let (mut shown, mut rest) = (String::new(), text);
+    while let Some(at) = rest.find(home) {
+        let after = &rest[at + home.len()..];
+        // `/home/al` is not the start of `/home/alice`.
+        let whole = after.is_empty() || after.starts_with(['/', '\\']);
+        shown.push_str(&rest[..at]);
+        shown.push_str(if whole { "~" } else { home });
+        rest = after;
     }
+    shown + rest
 }
 
 /// Looks at this computer and reports. Nothing here changes it.
