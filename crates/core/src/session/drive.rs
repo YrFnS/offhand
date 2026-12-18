@@ -3,7 +3,8 @@
 use std::iter;
 use std::time::Duration;
 
-use super::admit::{Spot, Step};
+use super::admit::Step;
+use super::fresh::Spot;
 use super::held::Held;
 use crate::actions::{Button, Modifiers};
 use crate::error::{Error, ErrorCode};
@@ -93,7 +94,7 @@ fn holding(modifiers: Modifiers, tap: [InputEvent; 2], times: usize) -> Vec<Inpu
 }
 
 /// A pointer move to the middle of the element.
-fn centre(spot: &Spot<'_>) -> Result<InputEvent, Error> {
+fn centre(spot: &Spot) -> Result<InputEvent, Error> {
     let nowhere = || {
         Error::new(
             ErrorCode::Refused,

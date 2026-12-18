@@ -60,6 +60,76 @@ fn a_window_it_was_never_given_is_a_stale_ref() {
     assert_eq!(error.code, ErrorCode::StaleRef);
 }
 
+/// A window's tree: a root holding a list, which holds a focused field.
+fn nested() -> RawElement {
+    let mut field = RawElement::new(ElementHandle(72), Role::TextField, "Title");
+    field.state.focused = true;
+    let mut list = RawElement::new(ElementHandle(71), Role::List, "Notes");
+    list.children = vec![field];
+    let mut tree = root(70, "notes.txt");
+    tree.children = vec![list];
+    tree
+}
+
+#[test]
+fn it_says_which_element_holds_focus_in_a_window() {
+    let mut fake = FakePlatform::new();
+    fake.set_window(window(7, "notes.txt"), nested());
+    fake.set_window(window(8, "todo.txt"), root(80, "todo.txt"));
+
+    let focused = fake.focused(WindowHandle(7)).unwrap().unwrap();
+    assert_eq!(
+        (focused.handle, focused.name.as_str()),
+        (ElementHandle(72), "Title")
+    );
+    assert!(focused.state.focused);
+    assert_eq!(
+        fake.focused(WindowHandle(8)).unwrap(),
+        None,
+        "focus is in the other window"
+    );
+    let error = fake.focused(WindowHandle(9)).unwrap_err();
+    assert_eq!(error.code, ErrorCode::StaleRef);
+}
+
+#[test]
+fn it_reads_one_element_as_its_tree_has_it_now() {
+    let mut fake = FakePlatform::new();
+    fake.set_window(window(7, "notes.txt"), nested());
+    fake.set_window(window(8, "todo.txt"), root(80, "todo.txt"));
+
+    let list = fake.element(ElementHandle(71)).unwrap();
+    assert_eq!(list.name, "Notes");
+    assert!(
+        list.children.is_empty(),
+        "one element, without its children"
+    );
+    assert_eq!(
+        fake.element(ElementHandle(80)).unwrap(),
+        root(80, "todo.txt")
+    );
+
+    // The window is scripted again: the screen changed.
+    let mut renamed = nested();
+    renamed.children[0].name = "Tasks".to_owned();
+    renamed.children[0].children.clear();
+    fake.set_window(window(7, "notes.txt"), renamed);
+    assert_eq!(fake.element(ElementHandle(71)).unwrap().name, "Tasks");
+    let gone = fake.element(ElementHandle(72)).unwrap_err();
+    assert_eq!(gone.code, ErrorCode::StaleRef);
+    assert_eq!(fake.focused(WindowHandle(7)).unwrap(), None);
+}
+
+#[test]
+fn reads_are_not_recorded() {
+    let mut fake = FakePlatform::new();
+    fake.set_window(window(7, "notes.txt"), nested());
+
+    fake.focused(WindowHandle(7)).unwrap();
+    fake.element(ElementHandle(71)).unwrap();
+    assert!(fake.received().is_empty());
+}
+
 #[test]
 fn it_records_actions_and_input_events_in_order() {
     let mut fake = FakePlatform::new();
@@ -155,6 +225,16 @@ fn an_injected_failure_reaches_every_method() {
     fail(&mut fake);
     assert_eq!(
         fake.snapshot(WindowHandle(7)).unwrap_err().code,
+        ErrorCode::Io
+    );
+    fail(&mut fake);
+    assert_eq!(
+        fake.focused(WindowHandle(7)).unwrap_err().code,
+        ErrorCode::Io
+    );
+    fail(&mut fake);
+    assert_eq!(
+        fake.element(ElementHandle(70)).unwrap_err().code,
         ErrorCode::Io
     );
     fail(&mut fake);

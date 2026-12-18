@@ -53,6 +53,14 @@ impl Platform for Flaky {
         self.fake.snapshot(window)
     }
 
+    fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        self.fake.focused(window)
+    }
+
+    fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
+        self.fake.element(element)
+    }
+
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
         self.fake.act(element, action)
     }

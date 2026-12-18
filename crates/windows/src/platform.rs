@@ -105,6 +105,14 @@ impl Platform for WindowsPlatform {
             .map_err(|error| self.snapshot_error(window, &error))
     }
 
+    fn focused(&mut self, _window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        Err(not_built())
+    }
+
+    fn element(&mut self, _element: ElementHandle) -> Result<RawElement, Error> {
+        Err(not_built())
+    }
+
     fn act(&mut self, _element: ElementHandle, _action: &ElementAction) -> Result<(), Error> {
         Err(not_built())
     }

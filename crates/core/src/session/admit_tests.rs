@@ -6,7 +6,7 @@ use crate::modes::Mode;
 use crate::platform::RawElement;
 
 /// Runs `lines` on `tree` in every mode and expects each run to stop at
-/// its first line with `code`, having asked nothing of the platform.
+/// its first line with `code`, having asked the platform to do nothing.
 fn stops_everywhere(tree: &RawElement, lines: &str, code: ErrorCode) {
     for mode in MODES {
         let mut fake = fake_with(tree.clone());

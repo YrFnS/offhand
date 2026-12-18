@@ -3,10 +3,18 @@
 
 default_mode = "dry-run"
 
+[actions]
+scroll_amount = 3
+
 [limits]
 batch_lines = 50
 snapshot_elements = 500
 snapshot_text_chars = 80
+wait_millis = 10000
+key_repeats = 50
+type_chars = 10000
+session_lines = 500
+request_millis = 3000
 
 [safety]
 risk_words = [

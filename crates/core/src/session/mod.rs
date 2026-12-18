@@ -1,14 +1,16 @@
 //! The session and executor: parsed commands become platform calls.
 //!
-//! A line takes one path: `admit` checks it (the safety gate included) and
-//! returns a `Step`, and only a `Step` reaches the code that calls the
-//! platform.
+//! A line takes one path: `admit` checks it against the screen as `fresh`
+//! reads it at that moment (the safety gate included) and returns a `Step`,
+//! and only a `Step` reaches the code that calls the platform.
 
 mod admit;
 mod background;
 mod batch;
 mod drive;
+mod fresh;
 mod held;
+mod limits;
 
 pub use batch::{BatchResult, Session, Stop};
 
@@ -25,4 +27,8 @@ mod fixtures;
 #[cfg(test)]
 mod focus_tests;
 #[cfg(test)]
+mod fresh_tests;
+#[cfg(test)]
 mod held_tests;
+#[cfg(test)]
+mod limits_tests;

@@ -2,9 +2,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use super::fixtures::{SCROLL, WINDOW, batch, fake, handle, rules, run, session, stop_code};
-use super::{BatchResult, Session, Stop};
+use super::fixtures::{batch, fake, handle, run, session, session_with, stop_code};
+use super::{BatchResult, Stop};
 use crate::actions::Direction;
+use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::Received;
@@ -185,7 +186,7 @@ fn a_platform_error_stops_the_batch_with_its_own_code() {
 fn dry_run_posts_nothing_and_says_what_would_run() {
     let paused = Rc::new(RefCell::new(Vec::new()));
     let log = Rc::clone(&paused);
-    let mut session = Session::new(WINDOW, Mode::DryRun, rules(), SCROLL)
+    let mut session = session_with(Mode::DryRun, Limits::default())
         .with_pause(move |time| log.borrow_mut().push(time));
     let mut fake = fake();
     let (number, _) = session.observe(&mut fake).unwrap();
@@ -220,7 +221,7 @@ fn wait_pauses_for_its_milliseconds_without_touching_the_platform() {
     for mode in [Mode::Background, Mode::Drive] {
         let paused = Rc::new(RefCell::new(Vec::new()));
         let log = Rc::clone(&paused);
-        let mut session = Session::new(WINDOW, mode, rules(), SCROLL)
+        let mut session = session_with(mode, Limits::default())
             .with_pause(move |time| log.borrow_mut().push(time));
         let mut fake = fake();
 
@@ -239,7 +240,7 @@ fn wait_pauses_for_its_milliseconds_without_touching_the_platform() {
 #[test]
 fn a_session_sleeps_for_real_unless_told_otherwise() {
     // Zero milliseconds, so the real sleep returns at once.
-    let mut session = Session::new(WINDOW, Mode::Background, rules(), SCROLL);
+    let mut session = session_with(Mode::Background, Limits::default());
     let result = session.run(&mut fake(), 0, &batch("wait 0")).unwrap();
     assert_eq!(result.done, 1);
 }
