@@ -117,15 +117,18 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
         assert_eq!(error.code, ErrorCode::InvalidConfig, "{key}");
         assert_eq!(error.message, format!("{section}.{key} must be at least 1"));
         // With no pause between the looks for a change, which the least
-        // `wait_millis` would not hold.
-        let least = format!("limits.change_pause_millis = 0\n{section}.{key} = 1");
+        // `wait_millis` would not hold, and none between the reads for a
+        // web page, which the least `request_millis` would not hold.
+        let least = format!(
+            "limits.change_pause_millis = 0\nweb.page_pause_millis = 0\n{section}.{key} = 1"
+        );
         assert!(Config::from_toml(&least).is_ok(), "{key}");
     }
 }
 
 #[test]
 fn a_file_sets_the_executor_settings() {
-    let text = "[actions]\nscroll_amount = 5\n\n[limits]\nwait_millis = 250\nchange_pause_millis = 100\nkey_repeats = 2\ntype_chars = 40\nsession_lines = 9\nrequest_millis = 100\n\n[safety]\nconfirm_millis = 2000\nconfirm_chars = 80\n";
+    let text = "[actions]\nscroll_amount = 5\n\n[limits]\nwait_millis = 250\nchange_pause_millis = 100\nkey_repeats = 2\ntype_chars = 40\nsession_lines = 9\nrequest_millis = 100\n\n[safety]\nconfirm_millis = 2000\nconfirm_chars = 80\n\n[web]\npage_pause_millis = 20\n";
     let config = Config::from_toml(text).expect("a valid config");
     assert_eq!(config.actions.scroll_amount, 5);
     assert_eq!(config.limits.wait_millis, 250);
@@ -256,4 +259,43 @@ fn a_file_sets_how_a_snapshot_waits_for_a_web_page() {
     assert_eq!((set.page_reads, set.page_pause_millis), (1, 0));
     let typo = web("[web]\npage_read = 2").expect_err("no such key");
     assert_eq!(typo.code, ErrorCode::InvalidConfig);
+}
+
+#[test]
+fn the_reads_for_a_web_page_are_bounded() {
+    let web = |reads: u32, pause: u32, request: u32| {
+        Config::from_toml(&format!(
+            "limits.request_millis = {request}\nweb.page_reads = {reads}\nweb.page_pause_millis = {pause}"
+        ))
+        .map(|_| ())
+        .map_err(|error| (error.code, error.message))
+    };
+    let refused = |message: &str| Err((ErrorCode::InvalidConfig, message.to_owned()));
+    let too_long = |pauses: u64, request: u32| {
+        refused(&format!(
+            "web.page_reads and web.page_pause_millis make a snapshot pause {pauses} ms between \
+             its reads, longer than the {request} ms of limits.request_millis; lower one of the \
+             two, or raise limits.request_millis"
+        ))
+    };
+    // Six reads pause five times, and never longer than one request may take.
+    assert_eq!(web(6, 600, 3000), Ok(()));
+    assert_eq!(web(6, 601, 3000), too_long(3005, 3000));
+    assert_eq!(web(6, 50, 250), Ok(()), "the default reads");
+    assert_eq!(web(6, 50, 249), too_long(250, 249));
+    // One read pauses never.
+    assert_eq!(web(1, u32::MAX, 1), Ok(()));
+    assert_eq!(web(2, u32::MAX, u32::MAX), Ok(()));
+    assert_eq!(
+        web(3, u32::MAX, u32::MAX),
+        too_long(2 * u64::from(u32::MAX), u32::MAX)
+    );
+    // Without a pause each read is still a request that may take that long.
+    assert_eq!(web(20, 0, 1), Ok(()));
+    let too_many = refused("web.page_reads must be at most 20");
+    assert_eq!(web(21, 0, 3000), too_many);
+    assert_eq!(web(u32::MAX, u32::MAX, u32::MAX), too_many);
+    // A `request_millis` set below what the default reads pause is refused too.
+    let low = Config::from_toml("[limits]\nrequest_millis = 249").expect_err("too short");
+    assert_eq!(Err((low.code, low.message)), too_long(250, 249));
 }
