@@ -74,3 +74,4 @@ stop_key = "esc"
 stop_presses = 2
 stop_millis = 600
 stop_settle_millis = 100
+stop_pace_millis = 30
