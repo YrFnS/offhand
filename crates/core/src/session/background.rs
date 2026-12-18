@@ -1,31 +1,34 @@
 //! Background mode: accessibility actions only, or `needs_drive`. On the
-//! agent's own desktop it also opens apps, and gives no element the
-//! keyboard (see `own_desktop`).
+//! agent's own desktop it also opens apps (see `own_desktop`), and posts a
+//! click, typed text and a plain key to a window (see `own_input`).
 
 use std::time::Duration;
 
 use super::admit::Step;
 use super::point::Place;
-use super::state;
+use super::stop_key::StopKey;
+use super::{own_input, state};
 use crate::actions::Button;
 use crate::config::Limits;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
-use crate::platform::{ElementAction, Platform};
+use crate::platform::{ElementAction, Platform, WindowHandle};
 
 pub(super) fn perform(
     platform: &mut dyn Platform,
     step: &Step<'_>,
     limits: &Limits,
-    desktop: Desktop,
-    pause: &mut dyn FnMut(&mut dyn Platform, Duration) -> Result<(), Error>,
+    (window, desktop): (Option<WindowHandle>, Desktop),
+    stop_key: &mut StopKey,
+    sleep: &mut dyn FnMut(Duration),
 ) -> Result<(), Error> {
     let needs_drive = |why: &str| needs_drive(desktop, why);
     match step {
         Step::Act { handle, action } => match (desktop, action) {
-            (Desktop::Own, ElementAction::Focus) => Err(needs_drive(
-                "`focus` hands an element the keyboard, and the keyboard is the person's",
-            )),
+            // Nothing is handed the keyboard there, and nothing is asked
+            // of the platform: the session notes the element as the one
+            // `type` and `key` go to (`own_input::target_after`).
+            (Desktop::Own, ElementAction::Focus) => Ok(()),
             (Desktop::Person, ElementAction::Focus)
             | (
                 Desktop::Person | Desktop::Own,
@@ -38,20 +41,20 @@ pub(super) fn perform(
                 | ElementAction::Select,
             ) => platform.act(*handle, action),
         },
-        Step::Check { on, checked } => state::check(platform, on, *checked, limits, pause),
-        Step::Wait(time) => pause(platform, *time),
+        Step::Check { on, checked } => {
+            let mut wait =
+                |platform: &mut dyn Platform, time| stop_key.wait(platform, time, &mut *sleep);
+            state::check(platform, on, *checked, limits, &mut wait)
+        }
+        Step::Wait(time) => stop_key.wait(platform, *time, sleep),
         Step::Approved | Step::Already => Ok(()),
         // An accessibility action acts on an element, and a point names none.
-        Step::Click {
-            on: Place::Point(_),
-            ..
-        }
-        | Step::Scroll {
+        Step::Scroll {
             on: Some(Place::Point(_)),
             ..
         } => Err(needs_drive("only the pointer reaches a point")),
         Step::Click {
-            on: Place::Element(on),
+            on,
             button,
             double,
             modifiers,
@@ -60,13 +63,25 @@ pub(super) fn perform(
                 Button::Left => !double && modifiers.is_empty(),
                 Button::Right | Button::Middle => false,
             };
-            if !plain {
-                return Err(needs_drive("only a plain left click is a press"));
+            match (desktop, on) {
+                (Desktop::Person | Desktop::Own, Place::Element(on))
+                    if plain && on.element.capabilities.press =>
+                {
+                    platform.act(on.handle, &ElementAction::Press)
+                }
+                // There the click the element offers no action for is
+                // posted to its window, and so is one on a point.
+                (Desktop::Own, on) => own_input::click(platform, window, on, plain),
+                (Desktop::Person, Place::Point(_)) => {
+                    Err(needs_drive("only the pointer reaches a point"))
+                }
+                (Desktop::Person, Place::Element(_)) if !plain => {
+                    Err(needs_drive("only a plain left click is a press"))
+                }
+                (Desktop::Person, Place::Element(_)) => {
+                    Err(needs_drive("the element has no press action"))
+                }
             }
-            if !on.element.capabilities.press {
-                return Err(needs_drive("the element has no press action"));
-            }
-            platform.act(on.handle, &ElementAction::Press)
         }
         Step::Scroll {
             on: Some(Place::Element(on)),
@@ -93,8 +108,14 @@ pub(super) fn perform(
         },
         Step::Move { .. } => Err(needs_drive("`move` moves the pointer")),
         Step::Drag { .. } => Err(needs_drive("`drag` moves the pointer")),
-        Step::Type { .. } => Err(keyboard(desktop, "`type`")),
-        Step::Key { .. } => Err(keyboard(desktop, "`key`")),
+        // `on` is the typing target of the agent's own desktop.
+        Step::Type { text, on: Some(to) } => own_input::text(platform, window, *to, text, stop_key),
+        Step::Key {
+            presses,
+            on: Some(to),
+        } => own_input::keys(platform, window, *to, presses),
+        Step::Type { on: None, .. } => Err(keyboard(desktop, "`type`")),
+        Step::Key { on: None, .. } => Err(keyboard(desktop, "`key`")),
     }
 }
 
@@ -107,7 +128,7 @@ pub(super) fn keyboard(desktop: Desktop, verb: &str) -> Error {
 /// The refusal names the agent's own desktop for a session that works
 /// there, where drive mode would not do the line either: it acts on the
 /// person's desktop.
-fn needs_drive(desktop: Desktop, why: &str) -> Error {
+pub(super) fn needs_drive(desktop: Desktop, why: &str) -> Error {
     let place = match desktop {
         Desktop::Person => "",
         Desktop::Own => " on the agent's own desktop",

@@ -3,10 +3,10 @@
 use std::time::Duration;
 
 use super::ask::{self, Asking};
-use super::background;
 use super::fresh::{self, Spot};
 use super::point::{Frame, Place, Points};
 use super::state;
+use super::{background, own_input};
 use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -38,11 +38,16 @@ pub(super) enum Step<'a> {
         direction: Direction,
         amount: u32,
     },
+    /// `on`, for both: the element the keys are posted to on the agent's
+    /// own desktop (see `own_input`). None on the person's, where they go
+    /// to whatever holds keyboard focus.
     Type {
         text: &'a str,
+        on: Option<ElementHandle>,
     },
     Key {
         presses: &'a [KeyPress],
+        on: Option<ElementHandle>,
     },
     /// `set`, `focus` or a change of an element's state: one accessibility
     /// action, in background and drive.
@@ -72,6 +77,8 @@ pub(super) enum Step<'a> {
 struct Seen {
     /// The element that holds keyboard focus, for `type` and `key`.
     focused: Option<Element>,
+    /// Its handle, when it is the typing target of the agent's own desktop.
+    typing: Option<ElementHandle>,
     /// Each element the line names, in the order it names them.
     named: Vec<Spot>,
     /// Each point the line names, and what a press there lands on.
@@ -144,9 +151,12 @@ fn see(
     snapshot: Option<&Snapshot>,
     command: &Command,
 ) -> Result<Seen, Error> {
-    let focused = match command {
-        Command::Type { .. } => Some(focused(platform, frame, "`type`")?),
-        Command::Key { .. } => Some(focused(platform, frame, "`key`")?),
+    let mut keys_to = |presses: &[KeyPress], verb| {
+        own_input::keys_to(platform, frame, snapshot, presses, verb).map(Some)
+    };
+    let (focused, typing) = match command {
+        Command::Type { .. } => keys_to(&[], "`type`")?,
+        Command::Key { presses } => keys_to(presses, "`key`")?,
         Command::Click { .. }
         | Command::Move { .. }
         | Command::Drag { .. }
@@ -157,7 +167,8 @@ fn see(
         | Command::Open { .. }
         | Command::Wait { .. }
         | Command::Confirm { .. } => None,
-    };
+    }
+    .unzip();
     let named = named_elements(command)
         .into_iter()
         .map(|id| fresh::named(platform, snapshot, id))
@@ -165,6 +176,7 @@ fn see(
     let points = Points::read(platform, frame, command)?;
     Ok(Seen {
         focused,
+        typing: typing.flatten(),
         named,
         points,
     })
@@ -175,8 +187,12 @@ fn see(
 /// risk shortcut too, and asks nobody: drive mode would send the keys to
 /// another window, so it refuses the line, and so does a dry run. Background
 /// mode posts no keys, so there the answer is the one it gives with focus
-/// inside.
-fn focused(platform: &mut dyn Platform, frame: Frame, verb: &str) -> Result<Element, Error> {
+/// inside. On the agent's own desktop `own_input::keys_to` answers instead.
+pub(super) fn focused(
+    platform: &mut dyn Platform,
+    frame: Frame,
+    verb: &str,
+) -> Result<Element, Error> {
     let window = frame.window.ok_or_else(super::own_desktop::no_window)?;
     fresh::focused(platform, window)?.ok_or_else(|| match frame.mode {
         Mode::Background => background::keyboard(frame.desktop, verb),
@@ -272,6 +288,7 @@ pub(super) fn admit<'a>(
     };
     let Seen {
         focused,
+        typing: on,
         named,
         points,
     } = seen;
@@ -321,8 +338,8 @@ pub(super) fn admit<'a>(
             direction: *direction,
             amount: amount.unwrap_or(scroll_amount),
         },
-        Command::Type { text } => Step::Type { text },
-        Command::Key { presses } => Step::Key { presses },
+        Command::Type { text } => Step::Type { text, on },
+        Command::Key { presses } => Step::Key { presses, on },
         Command::Set { element, value } => act(
             &spot(*element),
             |can| can.set_value,
