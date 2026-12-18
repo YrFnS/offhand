@@ -8,3 +8,5 @@ pub use rules::RiskRules;
 
 #[cfg(test)]
 mod gate_tests;
+#[cfg(test)]
+mod label_tests;
