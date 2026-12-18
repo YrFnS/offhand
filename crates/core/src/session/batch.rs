@@ -227,6 +227,7 @@ impl Session {
                 break;
             }
         }
+        self.person.last_look(watch.platform());
         drop(watch);
         let done = stopped.as_ref().map_or(batch.len(), |stop| stop.line - 1);
         Ok(BatchResult {

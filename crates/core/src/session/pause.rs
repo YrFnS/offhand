@@ -10,9 +10,12 @@
 //!
 //! The platform's watch for their input runs from the first line of a
 //! drive batch to its last and at no other time, and while a resume
-//! listens. In background mode and in a dry run nothing is watched. A
-//! platform that cannot tell its own input from the person's pauses for
-//! nobody, and no result says that it looked.
+//! listens. A batch looks at what the watch saw before each line, before
+//! each event a line posts, through a `wait`, and once more before the
+//! watch ends and forgets: input during the last thing a batch did pauses
+//! the session too. In background mode and in a dry run nothing is
+//! watched. A platform that cannot tell its own input from the person's
+//! pauses for nobody, and no result says that it looked.
 
 use std::time::Duration;
 
@@ -155,6 +158,21 @@ impl Pause {
         };
         self.paused |= seen.is_some_and(counts);
         self.refuses()
+    }
+
+    /// The last look of a batch, before its watch ends and forgets what
+    /// it saw: the person's input since the look before, during the last
+    /// event a line posted or while a line acted without posting, pauses
+    /// the session as any does. It fails no line: the lines that ran stay
+    /// reported as run, and the pause refuses the next batch. A session
+    /// that is paused by now has nothing to learn from it, and does not
+    /// look.
+    pub fn last_look(&mut self, platform: &mut dyn Platform) {
+        if !self.paused {
+            // A watch that broke by now has no more to say, and the batch
+            // posts nothing more beside it.
+            let _ = self.check(platform);
+        }
     }
 
     /// A `wait` line of a drive batch: `StopKey::wait`, with a look for

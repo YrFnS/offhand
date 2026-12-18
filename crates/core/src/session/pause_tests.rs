@@ -122,6 +122,49 @@ fn input_between_two_lines_pauses_before_the_second_posts() {
     assert!(fake.asked().is_empty(), "the risky line asked nobody");
 }
 
+/// The session was paused with no line left to refuse: every line that ran
+/// is reported as run, and the next batch is refused.
+fn is_paused_after(mut fake: FakePlatform, mut session: Session) {
+    assert!(session.paused());
+    assert_eq!(fake.person().asked(), WATCHED);
+    let received = fake.received().len();
+    let again = session.run(&mut fake, 1, &batch("click #2")).unwrap_err();
+    assert_eq!(again.message, PAUSED);
+    assert_eq!(fake.received().len(), received, "and posts nothing");
+}
+
+#[test]
+fn input_during_the_last_event_of_a_batch_pauses_the_session() {
+    // Two looks and one before each of three events have seen nothing: the
+    // person's input comes while the last event is posted.
+    let (result, fake, session) = taken_after(2 + 3, "click #2");
+    assert_eq!((result.done, &result.stopped), (1, &None), "the line ran");
+    assert_eq!(fake.received().len(), 3);
+    is_paused_after(fake, session);
+}
+
+#[test]
+fn input_while_a_drive_line_acts_without_posting_pauses_the_session() {
+    // `focus` acts through accessibility in drive mode too, after the
+    // line's two looks and with none of its own.
+    let (result, fake, session) = taken_after(2, "focus #4");
+    assert_eq!((result.done, &result.stopped), (1, &None), "the line ran");
+    assert!(matches!(fake.received(), [Received::Action(..)]));
+    is_paused_after(fake, session);
+}
+
+#[test]
+fn input_by_the_time_a_batch_ends_on_an_error_pauses_the_session() {
+    // #7 has no place on screen, which the second line learns after its
+    // two looks: the batch ends there, on that error and not on a pause.
+    let (result, fake, session) = taken_after(2 + 3 + 2, "click #2\nclick #7\nclick #2");
+    assert_eq!((result.done, result.dropped), (1, 1));
+    let stop = result.stopped.as_ref().expect("the batch stopped");
+    assert_eq!(stop.line, 2);
+    assert_eq!(stop.error.message, "#7 has no place on screen");
+    is_paused_after(fake, session);
+}
+
 #[test]
 fn input_ends_a_wait() {
     // Two looks, then one after each slice of 50 ms.
