@@ -7,7 +7,7 @@ use crate::config::Safety;
 use crate::error::{Error, ErrorCode};
 use crate::perception::Element;
 use crate::platform::{Answer, Platform};
-use crate::text::{printable, shorten};
+use crate::text::{escape, is_invisible, is_unprintable, shorten};
 
 /// How a session asks.
 #[derive(Debug, Clone, Copy)]
@@ -40,7 +40,7 @@ pub(super) fn question(
     reason: &str,
     asking: Asking,
 ) -> String {
-    let quoted = |text: &str| shorten(&printable(text), asking.chars);
+    let quoted = |text: &str| shorten(&visible(text), asking.chars);
     let seconds = asking.wait.as_millis().div_ceil(1000);
     let mut words = format!(
         "An AI agent asks to run the command below, and offhand needs your approval first. \
@@ -57,6 +57,20 @@ pub(super) fn question(
     }
     words.push_str(&format!("Reason: {}", quoted(reason)));
     words
+}
+
+/// `text` with every character that could end its line, reorder it or hide
+/// inside it written as its escape.
+fn visible(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for c in text.chars() {
+        if is_unprintable(c) || is_invisible(c) {
+            shown.push_str(&escape(c));
+        } else {
+            shown.push(c);
+        }
+    }
+    shown
 }
 
 /// The command as the caller wrote it, without its text when `element`,

@@ -318,6 +318,36 @@ fn keys_approved_for_one_focused_element_do_not_go_to_another() {
 }
 
 #[test]
+fn a_yes_for_one_field_does_not_reach_another_with_the_same_role_and_name() {
+    // By their yes, focus is on a second field called "To", elsewhere.
+    let mut twin = tree_focused_on("Save draft");
+    for child in &mut twin.children {
+        if child.name == "Save draft" {
+            child.role = crate::perception::Role::TextField;
+            child.name = "To".to_owned();
+        }
+    }
+    let (error, received) = run_as_the_screen_becomes(Mode::Drive, twin, "key alt+f4");
+    assert_eq!(error.expect("the line stops").code, ErrorCode::StaleRef);
+    assert!(received.is_empty());
+}
+
+#[test]
+fn a_yes_does_not_cover_an_element_that_became_a_password_field() {
+    // The person was shown a plain field and a plain button.
+    let secret = |name: &str| tree_with(name, |element| element.state.password = true);
+    for (mode, next, line) in [
+        (Mode::Drive, secret("To"), "key alt+f4"),
+        (Mode::Background, secret("Send"), "click #3"),
+    ] {
+        let (error, received) = run_as_the_screen_becomes(mode, next, line);
+        let error = error.expect("the line stops");
+        assert_eq!(error.code, ErrorCode::StaleRef, "{line}: {error}");
+        assert!(received.is_empty(), "{line}");
+    }
+}
+
+#[test]
 fn after_a_yes_the_line_acts_on_the_element_as_it_is_then() {
     // Disabled while the person was deciding.
     let disabled = tree_with("Send", |send| send.state.enabled = false);

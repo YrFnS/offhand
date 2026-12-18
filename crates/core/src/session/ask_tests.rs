@@ -93,6 +93,16 @@ fn text_for_any_other_element_is_shown() {
 }
 
 #[test]
+fn a_character_that_takes_no_space_is_shown_as_its_escape() {
+    let hidden = tree_with("Send", |send| send.name = "Se\u{200b}nd".to_owned());
+    let question = asked(hidden, "click #3");
+    assert!(
+        question.contains("Element: button \"Se\\u{200b}nd\"\n"),
+        "{question}"
+    );
+}
+
+#[test]
 fn a_risk_shortcut() {
     // The element is the one that holds focus, where the keys would go.
     assert_eq!(
