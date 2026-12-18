@@ -7,6 +7,7 @@
 //! line, `stop_key` looks whether the person at the machine has stopped the
 //! session. Before drive mode posts input, `front` reads the session's
 //! window: it must be in front, and hold each point the pointer goes to.
+//! Drive mode looks at the stop key again before each event it posts.
 
 mod admit;
 mod ask;
@@ -45,5 +46,7 @@ mod front_tests;
 mod held_tests;
 #[cfg(test)]
 mod limits_tests;
+#[cfg(test)]
+mod midway_tests;
 #[cfg(test)]
 mod stop_key_tests;
