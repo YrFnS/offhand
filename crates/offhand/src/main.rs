@@ -3,6 +3,7 @@
 mod act;
 mod args;
 mod config_file;
+mod mcp;
 mod observe;
 mod this_os;
 mod window_form;
@@ -37,12 +38,14 @@ Usage:
   offhand windows [options]         List the open windows: handle, app, title
   offhand observe [options]         Print the elements of one window
   offhand act [options] [LINE]...   Run command lines, one command per LINE
+  offhand mcp [options]             Serve observe, act, status, stop and resume to an
+                                    agent as MCP tools, on standard input and output
   offhand help                      Show this text
   offhand version                   Show the version
 
 Options for every command:
   --config <path>                    Use this config file
-  --json                             Print one JSON object instead of text
+  --json                             Print one JSON object instead of text (not for mcp)
 
 Options for observe:
   --window <handle>                  Read the window with this handle
@@ -59,8 +62,14 @@ Options for act:
   --mode <dry-run|background|drive>  How to act (default: from the config, else dry-run)
   --stdin                            Read command lines from standard input
 
-In this build, windows and observe read the screen, on Windows only. act
-works in dry-run only: it shows what would happen and does nothing.
+Options for mcp:
+  --mode <dry-run|background|drive>  How the server's one session acts, for its whole life
+                                     (default: from the config, else dry-run). The first
+                                     window its observe tool chooses is its window for good
+
+In this build, windows, observe and mcp read the screen, on Windows only. act
+works in dry-run only: it shows what would happen and does nothing. mcp acts
+in background mode, through accessibility; drive mode has no real input yet.
 ";
 
 fn main() -> ExitCode {
@@ -107,6 +116,14 @@ fn main() -> ExitCode {
                 result.map(|plan| (plan.to_text(), plan.to_json())),
             )
         }
+        Cli::Mcp(args) => match mcp::run(&args) {
+            Ok(()) => ExitCode::SUCCESS,
+            // Standard output is the protocol's, so the reason goes to a person.
+            Err(error) => {
+                eprintln!("offhand: {}", printable(&error.message));
+                ExitCode::FAILURE
+            }
+        },
         Cli::Observe(args) => {
             let result = on_screen(args.config.as_deref(), |limits, platform| {
                 observe::run(&args, limits, platform)

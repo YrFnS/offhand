@@ -5,7 +5,7 @@ use offhand_core::modes::Mode;
 use offhand_core::perception::{Filter, Role};
 use offhand_core::platform::WindowHandle;
 
-use crate::args::{ActArgs, Cli, ObserveArgs, Pick, WindowsArgs, parse};
+use crate::args::{ActArgs, Cli, McpArgs, ObserveArgs, Pick, WindowsArgs, parse};
 
 fn cli(args: &[&str]) -> Result<Cli, Error> {
     parse(args.iter().map(|arg| (*arg).to_owned()))
@@ -181,6 +181,34 @@ fn observe_and_windows_reject_what_they_do_not_know() {
         &["windows", "extra"][..],
         &["windows", "--config"][..],
         &["windows", "--interactive"][..],
+    ] {
+        assert_eq!(
+            cli(bad).unwrap_err().code,
+            ErrorCode::InvalidArgs,
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn mcp_reads_its_mode_and_config_and_nothing_else() {
+    assert_eq!(cli(&["mcp"]).unwrap(), Cli::Mcp(McpArgs::default()));
+    let parsed = cli(&["mcp", "--config", "c.toml", "--mode", "background"]).unwrap();
+    assert_eq!(
+        parsed,
+        Cli::Mcp(McpArgs {
+            mode: Some(Mode::Background),
+            config: Some(PathBuf::from("c.toml")),
+        })
+    );
+    assert_eq!(cli(&["mcp", "-h"]).unwrap(), Cli::Help);
+    for bad in [
+        &["mcp", "--json"][..],
+        &["mcp", "--mode"][..],
+        &["mcp", "--mode", "fast"][..],
+        &["mcp", "--config"][..],
+        &["mcp", "--print-config"][..],
+        &["mcp", "click #1"][..],
     ] {
         assert_eq!(
             cli(bad).unwrap_err().code,
