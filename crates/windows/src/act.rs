@@ -13,9 +13,12 @@
 //! window that is not in front, and so is every action where the setting
 //! could not be turned off. `may_act` is the one place that decides.
 //!
-//! One Invoke is known to break this, with the setting off: on an item of
-//! Character Map's open list of fonts it closes the list and brings the
-//! window to the front (`tests/act.rs`). Nothing here refuses it yet.
+//! One Invoke breaks this with the setting off: on an item of Character
+//! Map's open list of fonts, a Win32 list item, it closed the list and
+//! brought the window to the front, 5 times of 5. Other frameworks were
+//! not measured. So for a window that is not in front, a press that would
+//! go through Invoke on an element that also offers SelectionItem is
+//! refused, whatever made the element.
 
 use std::iter::{RepeatN, repeat_n};
 
@@ -124,13 +127,16 @@ pub(crate) fn scroll_calls(
     possible.then(|| repeat_n(call, amount as usize))
 }
 
-/// Whether `action` may run now on an element of a window that is in front
-/// (`in_front`) or not, so that the window in front stays the one it is.
-/// In front, anything may: bringing that window forward changes nothing.
-/// Behind, taking focus never may, and the other actions may only when UI
-/// Automation's `AutoSetFocus` setting is off (`auto_set_focus_off`).
+/// Whether `action` may run now on an element with `properties`, in a
+/// window that is in front (`in_front`) or not, so that the window in front
+/// stays the one it is. In front, anything may: bringing that window
+/// forward changes nothing. Behind, taking focus never may, and the other
+/// actions may only when UI Automation's `AutoSetFocus` setting is off
+/// (`auto_set_focus_off`). Even then a press may not when it would go
+/// through Invoke on an element that offers SelectionItem as well.
 pub(crate) fn may_act(
     action: &ElementAction,
+    properties: &Properties,
     in_front: bool,
     auto_set_focus_off: bool,
 ) -> Result<(), Failed> {
@@ -142,16 +148,24 @@ pub(crate) fn may_act(
             "the element's window is not in front, and taking focus would bring it to the \
              front; it can be done once that window is the one in front",
         )),
-        ElementAction::Press | ElementAction::SetValue(_) | ElementAction::Scroll { .. } => {
-            if auto_set_focus_off {
-                return Ok(());
-            }
+        ElementAction::Press | ElementAction::SetValue(_) | ElementAction::Scroll { .. }
+            if !auto_set_focus_off =>
+        {
             Err(unsupported(
                 "the element's window is not in front, and UI Automation's AutoSetFocus \
                  setting could not be turned off on this system, so doing this would bring \
                  the window to the front; it can be done once that window is the one in front",
             ))
         }
+        ElementAction::Press => match press(properties) {
+            Some(Press::Invoke) if properties.selected.is_some() => Err(unsupported(
+                "pressing this element behind the front window would bring its window \
+                 forward; it can be pressed once its window is in front",
+            )),
+            // None is refused by `perform`, for what the element lacks.
+            Some(Press::Invoke | Press::Toggle | Press::Select) | None => Ok(()),
+        },
+        ElementAction::SetValue(_) | ElementAction::Scroll { .. } => Ok(()),
     }
 }
 
@@ -165,8 +179,10 @@ pub(crate) fn perform(
     action: &ElementAction,
     auto_set_focus_off: bool,
 ) -> Result<(), Failed> {
-    may_act(action, window_list::in_front(window), auto_set_focus_off)?;
+    // Read from what the refresh fetched: no call to the element's app.
     let properties = tree::properties(element)?;
+    let in_front = window_list::in_front(window);
+    may_act(action, &properties, in_front, auto_set_focus_off)?;
     if !properties.enabled {
         return Err(unsupported("the element is disabled"));
     }
