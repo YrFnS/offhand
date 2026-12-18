@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::args::DoctorArgs;
 use crate::{config_file, this_os};
 
-mod listing;
+pub mod listing;
 #[cfg(test)]
 mod listing_tests;
 
@@ -327,9 +327,10 @@ pub fn run(args: &DoctorArgs) -> Report {
         Err(error) => (Config::default(), ConfigFact::Bad(shown(&error.message))),
     };
     let request = Duration::from_millis(u64::from(config.limits.request_millis));
-    // Where offhand only lists so far, the report is of the display server.
+    // Where offhand does not act yet, the report is of the display server
+    // and of the accessibility bus.
     if let Some(display) = this_os::display_server(request) {
-        return Report::listing_only(&fact, &display);
+        return Report::not_acting(&fact, &display);
     }
     Report::of(&Facts {
         config: fact,

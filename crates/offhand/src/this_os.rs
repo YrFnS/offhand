@@ -43,8 +43,8 @@ pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, 
     }
     #[cfg(target_os = "linux")]
     {
-        // The Linux platform only lists so far, and of the settings only
-        // the longest wait for one answer reaches that.
+        // The Linux platform lists and reads so far, and of the settings
+        // only the longest wait for one answer reaches that.
         let request = Duration::from_millis(u64::from(config.limits.request_millis));
         match desktop {
             Desktop::Person => Ok(Box::new(offhand_linux::LinuxPlatform::new(request)?)),
@@ -66,14 +66,16 @@ pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, 
     }
 }
 
-/// What display server this computer runs, on an OS where offhand only
-/// lists windows, apps and displays so far, which is Linux. None on any
-/// other OS. It asks the server for a connection and for nothing else, and
-/// waits for it no longer than `request` at a time.
+/// What display server this computer runs and whether its accessibility
+/// bus answers, on an OS where offhand lists and reads windows and does not
+/// act yet, which is Linux. None on any other OS. It asks the server for a
+/// connection, and the bus, where a server answers, which apps registered
+/// with it; it reads no window and waits no longer than `request` at a time.
 pub fn display_server(request: Duration) -> Option<DisplayServer> {
     #[cfg(target_os = "linux")]
     {
-        use offhand_linux::NoDisplay;
+        use crate::doctor::listing::Unread;
+        use offhand_linux::{Accessibility, NoDisplay};
         let (x11, wayland) = match offhand_linux::display_server(request) {
             Ok(display) => (Some((display, Ok(()))), false),
             Err(NoDisplay::Refused { display, error }) => (Some((display, Err(error))), false),
@@ -84,7 +86,26 @@ pub fn display_server(request: Duration) -> Option<DisplayServer> {
             Err(NoDisplay::WaylandOnly) => (None, true),
             Err(NoDisplay::NoSession) => (None, false),
         };
-        Some(DisplayServer { x11, wayland })
+        let answers = matches!(x11, Some((_, Ok(()))));
+        let unread = |session_bus, installed, error| {
+            Err(Unread {
+                session_bus,
+                installed,
+                error,
+            })
+        };
+        let reading = answers.then(|| match offhand_linux::accessibility(request) {
+            Accessibility::Answers => Ok(true),
+            Accessibility::Off => Ok(false),
+            Accessibility::NoSessionBus(error) => unread(false, true, error),
+            Accessibility::NotInstalled => unread(true, false, String::new()),
+            Accessibility::Silent(error) => unread(true, true, error),
+        });
+        Some(DisplayServer {
+            x11,
+            wayland,
+            reading,
+        })
     }
     #[cfg(not(target_os = "linux"))]
     {
