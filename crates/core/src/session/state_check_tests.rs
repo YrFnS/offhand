@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use super::BatchResult;
 use super::fixtures::{batch, fake_with, handle, session_with, stop_code, tree, tree_with, window};
+use super::{BatchResult, Screen};
 use crate::config::Limits;
 use crate::error::ErrorCode;
 use crate::modes::Mode;
@@ -197,6 +197,19 @@ fn a_box_that_reads_as_asked_is_done_only_while_it_is_the_box_the_line_names() {
         let (result, fake) = run_on(mode, check_box(Some(false)), then, "check #2");
         assert_eq!((result.done, result.stopped), (1, None), "{mode:?}");
         assert_eq!(toggles(&fake), 1, "{mode:?}");
+    }
+}
+
+#[test]
+fn a_batch_that_stopped_at_a_line_that_toggled_does_not_say_nothing_was_to_change() {
+    for mode in ACTING {
+        // `check` finds the box checked. `uncheck` toggles it, and the box
+        // never shows a change.
+        let (result, fake) = run_on_box(mode, Some(true), &[], "check #2\nuncheck #2");
+        assert_eq!((result.done, toggles(&fake)), (1, 1), "{mode:?}");
+        assert_eq!(stop_code(&result), Some(ErrorCode::Unsupported));
+        // As after any line that fails midway: it did not look.
+        assert_eq!(result.screen, Screen::NotLooked, "{mode:?}");
     }
 }
 
