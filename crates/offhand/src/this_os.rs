@@ -84,6 +84,23 @@ pub(crate) fn asks(config: &Config, desktop: Desktop, no_watch: bool) -> Option<
     }
 }
 
+/// What is said of the watch window of a run, given what `asks` answered:
+/// nothing of a run that has none to ask for, and that it is turned off of
+/// one that asks for none, for neither of which `show` is called. For one
+/// that asks, `show` makes it, and why it could not is said in its place.
+#[cfg(windows)]
+pub(crate) fn shown(asks: Option<bool>, show: impl FnOnce() -> Result<(), Error>) -> Option<Shown> {
+    asks.map(|asks| {
+        if !asks {
+            return Shown::Off;
+        }
+        match show() {
+            Ok(()) => Shown::Yes,
+            Err(error) => Shown::Failed(error.message),
+        }
+    })
+}
+
 /// `platform`, and on the agent's own desktop whether the person is shown
 /// that desktop (see `asks`): the watch window is there until the platform
 /// is dropped. A watch window that cannot be made stops no run; what it
@@ -96,15 +113,8 @@ pub fn watched(
     #[cfg(windows)]
     {
         let mut platform = made(config, desktop)?;
-        let shown = asks(config, desktop, no_watch).map(|asked| {
-            if !asked {
-                return Shown::Off;
-            }
-            match platform.show_own_desktop(&config.watch) {
-                Ok(()) => Shown::Yes,
-                Err(error) => Shown::Failed(error.message),
-            }
-        });
+        let asks = asks(config, desktop, no_watch);
+        let shown = shown(asks, || platform.show_own_desktop(&config.watch));
         Ok((Box::new(platform), shown))
     }
     #[cfg(not(windows))]

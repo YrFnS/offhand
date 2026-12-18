@@ -29,15 +29,18 @@ mod protocol_tests;
 #[cfg(test)]
 mod read_only_tests;
 #[cfg(test)]
+mod serve_tests;
+#[cfg(test)]
 mod test_client;
 #[cfg(test)]
 mod tools_tests;
 #[cfg(test)]
 mod unpause_tests;
 
-use std::io;
+use std::io::{self, BufRead, Write};
 
-use offhand_core::desktop::Desktop;
+use offhand_core::config::Config;
+use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Platform;
 
@@ -55,8 +58,29 @@ pub fn run(args: &McpArgs, desktop: Option<Desktop>, no_watch: bool) -> Result<(
         return print_config::run(args, desktop, no_watch);
     }
     let config = config_file::load(args.config.as_deref())?;
+    let (input, output) = (&mut io::stdin().lock(), &mut io::stdout().lock());
+    serve_session(
+        args,
+        desktop,
+        &config,
+        (input, output),
+        |config, desktop| this_os::watched(config, desktop, no_watch),
+    )
+}
+
+/// Serves one session over `input` and `output` until `input` ends. `make`
+/// gives the platform for the desktop the session really has and says
+/// whether the person is shown the agent's own: `this_os::watched`, or a
+/// test's. What it says is told to the session, for `status` to say.
+fn serve_session(
+    args: &McpArgs,
+    desktop: Option<Desktop>,
+    config: &Config,
+    (input, output): (&mut dyn BufRead, &mut dyn Write),
+    make: impl FnOnce(&Config, Desktop) -> Result<(Box<dyn Platform>, Option<Shown>), Error>,
+) -> Result<(), Error> {
     let mode = args.mode.unwrap_or(config.default_mode);
-    let mut holder = holder::Holder::new(mode, &config)?;
+    let mut holder = holder::Holder::new(mode, config)?;
     if args.read_only {
         holder = holder.read_only();
     }
@@ -65,8 +89,7 @@ pub fn run(args: &McpArgs, desktop: Option<Desktop>, no_watch: bool) -> Result<(
     let mut holder = holder.on_desktop(desktop, config.default_desktop)?;
     // With no platform the server still answers the protocol, and the
     // tools that need the screen say why they cannot have it.
-    let made = this_os::watched(&config, holder.desktop(), no_watch);
-    let mut platform = made.map(|(platform, shown)| {
+    let mut platform = make(config, holder.desktop()).map(|(platform, shown)| {
         holder.shown(shown);
         platform
     });
@@ -74,11 +97,6 @@ pub fn run(args: &McpArgs, desktop: Option<Desktop>, no_watch: bool) -> Result<(
         Ok(platform) => Ok(platform.as_mut()),
         Err(error) => Err(error),
     };
-    protocol::serve(
-        &mut io::stdin().lock(),
-        &mut io::stdout().lock(),
-        platform,
-        &mut holder,
-    )
-    .map_err(|error| Error::new(ErrorCode::Io, format!("serving MCP: {error}")))
+    protocol::serve(input, output, platform, &mut holder)
+        .map_err(|error| Error::new(ErrorCode::Io, format!("serving MCP: {error}")))
 }

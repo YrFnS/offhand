@@ -12,8 +12,11 @@
 //! theirs to know. A caller that must see the window first uses the MCP
 //! server, whose desktop lasts as long as the server does.
 
+use std::io::Read;
+
 use offhand_core::actions::Command;
-use offhand_core::desktop::Shown;
+use offhand_core::config::Config;
+use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Platform;
 use offhand_core::session::{BatchResult, Session, Stop};
@@ -46,6 +49,30 @@ pub fn check(args: &ActArgs) -> Result<(), Error> {
              out, open the app with an `open` line, and name its window with --app or --title"
         ),
     ))
+}
+
+/// `offhand act` on the desktop asked for: the run's result as it is
+/// printed, and whether a line stopped the batch. `make` gives the platform
+/// when a real mode asks for one and says whether the person is shown the
+/// agent's own desktop: `this_os::watched`, or a test's. When they were to
+/// be shown it and `make` could not make the watch window, the result says
+/// so (see `unseen`).
+pub fn run_watched(
+    args: &ActArgs,
+    desktop: Option<Desktop>,
+    stdin: &mut dyn Read,
+    make: impl FnOnce(&Config, Desktop) -> Result<(Box<dyn Platform>, Option<Shown>), Error>,
+) -> (Result<(String, Value), Error>, bool) {
+    let (mut held, mut shown) = (None, None);
+    let result = crate::act::run_on(args, desktop, stdin, |config, desktop| {
+        let (platform, watch) = make(config, desktop)?;
+        shown = watch;
+        Ok(held.insert(platform).as_mut())
+    });
+    let stopped = result.as_ref().is_ok_and(crate::act::Outcome::stopped);
+    let printed = |outcome: crate::act::Outcome| (outcome.to_text(), outcome.to_json());
+    let result = result.map(|outcome| unseen(shown.as_ref(), printed(outcome)));
+    (result, stopped)
 }
 
 /// A run's result, as text and as JSON, with one sentence more when the

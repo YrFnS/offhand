@@ -346,6 +346,16 @@ fn act_and_mcp_take_no_watch_with_or_without_a_desktop_and_no_other_command_does
         let error = cli(&[command, "--no-watch"]).unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidArgs, "{command}");
     }
+    // What reaches the run: the desktop named and whether it is watched.
+    for begins in [["act", "wait 1"].as_slice(), ["mcp"].as_slice()] {
+        let place = |options: &[&str]| cli(&[begins, options].concat()).unwrap().place();
+        let own = Some(Desktop::Own);
+        assert_eq!(place(&["--no-watch", "--desktop", "own"]), (own, true));
+        assert_eq!(place(&["--no-watch"]), (None, true), "{begins:?}");
+        assert_eq!(place(&["--desktop", "own"]), (own, false), "{begins:?}");
+        assert_eq!(place(&[]), (None, false), "{begins:?}");
+    }
+    assert_eq!(cli(&["windows"]).unwrap().place(), (None, false));
     // The help names it for both, and says what the watch window is.
     let help = crate::HELP.split_whitespace().collect::<Vec<_>>().join(" ");
     assert_eq!(help.matches("--no-watch Do not show").count(), 2, "{help}");

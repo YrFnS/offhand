@@ -280,3 +280,55 @@ fn a_run_whose_watch_window_could_not_be_made_says_so_and_no_other_result_change
         assert_eq!(unseen(shown.as_ref(), result()), result(), "{shown:?}");
     }
 }
+
+/// `offhand act` as `main` runs it, with a scripted platform in place of
+/// the one for this OS: what was said of the watch window when it was made,
+/// and what the platform answers when the lines have run. It gives the
+/// text printed and the desktop the platform was asked for.
+fn watched(
+    options: &[&str],
+    said: Option<offhand_core::desktop::Shown>,
+    shown_at_the_end: bool,
+) -> (String, Desktop) {
+    let line = ["act", "open \"Mail\""]
+        .into_iter()
+        .chain(options.iter().copied());
+    let parsed = parse(line.map(str::to_owned)).unwrap();
+    let (desktop, _) = parsed.place();
+    let (Cli::Act(args) | Cli::ActOn(_, args) | Cli::ActNoWatch(_, args)) = parsed else {
+        panic!("expected act, not {parsed:?}")
+    };
+    let (mut asked, stdin) = (None, &mut std::io::empty());
+    let (result, stopped) = crate::act_own::run_watched(&args, desktop, stdin, |_, on| {
+        asked = Some(on);
+        let mut platform = machine();
+        platform.set_shown(shown_at_the_end);
+        Ok((Box::new(platform), said))
+    });
+    assert!(!stopped);
+    (
+        result.unwrap().0,
+        asked.expect("a real mode asks for a platform"),
+    )
+}
+
+#[test]
+fn the_result_of_a_run_says_when_the_person_was_not_shown_the_desktop() {
+    use offhand_core::desktop::Shown;
+
+    let ran = "background on the agent's own desktop: ran 1 line\n";
+    // Shown from the first line to the last, or turned off: as it was.
+    assert_eq!(
+        watched(&OWN, Some(Shown::Yes), true),
+        (ran.to_owned(), Desktop::Own)
+    );
+    assert_eq!(watched(&OWN, Some(Shown::Off), false).0, ran);
+    // The watch window could not be made: what `make` said reaches the
+    // result, whatever a platform answers afterwards.
+    let failed = Shown::Failed("no window".to_owned());
+    let not_shown = "the person is not shown this desktop";
+    let said = watched(&OWN, Some(failed), true).0;
+    assert_eq!(said, format!("{ran}{not_shown}: no window\n"));
+    // A platform that says nothing of a watch window: nothing is added.
+    assert_eq!(watched(&OWN, None, false).0, ran);
+}

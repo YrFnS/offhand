@@ -74,6 +74,23 @@ fn the_entry_carries_read_only() {
     }
 }
 
+/// Through the binary, so that an option the command line took and the
+/// program then dropped on its way to the server is seen here.
+#[test]
+fn the_entry_carries_the_desktop_and_no_watch() {
+    let own = ["--mode", "background", "--desktop", "own"];
+    let line = first_line(&print_config(&[&own[..], &["--no-watch"]].concat()));
+    assert_eq!(
+        line[1..6],
+        ["mcp", "--mode", "background", "--desktop", "own"]
+    );
+    assert_eq!(line[6..], ["--no-watch"], "{line:?}");
+    // And none where none was given.
+    let line = first_line(&print_config(&own));
+    assert_eq!(line.len(), 6, "{line:?}");
+    assert!(!line.contains(&"--no-watch".to_owned()), "{line:?}");
+}
+
 #[test]
 fn bad_arguments_exit_with_two_and_print_nothing() {
     for args in [

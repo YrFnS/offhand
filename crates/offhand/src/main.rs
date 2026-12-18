@@ -234,6 +234,8 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Where an `act` or `mcp` line runs, and whether it is watched.
+    let (desktop, no_watch) = cli.place();
     match cli {
         Cli::Help => {
             print!("{HELP}");
@@ -243,9 +245,9 @@ fn main() -> ExitCode {
             println!("offhand {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        Cli::Act(args) => act(&args, None, false),
-        Cli::ActOn(desktop, args) => act(&args, Some(desktop), false),
-        Cli::ActNoWatch(desktop, args) => act(&args, desktop, true),
+        Cli::Act(args) | Cli::ActOn(_, args) | Cli::ActNoWatch(_, args) => {
+            act(&args, desktop, no_watch)
+        }
         Cli::Apps(args) => {
             let result = on_screen(args.config.as_deref(), |_, platform| apps::run(platform));
             report("apps", args.json, result)
@@ -274,9 +276,9 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
-        Cli::Mcp(args) => serve(&args, None, false),
-        Cli::McpOn(desktop, args) => serve(&args, Some(desktop), false),
-        Cli::McpNoWatch(desktop, args) => serve(&args, desktop, true),
+        Cli::Mcp(args) | Cli::McpOn(_, args) | Cli::McpNoWatch(_, args) => {
+            serve(&args, desktop, no_watch)
+        }
         Cli::Observe(args) => {
             let result = on_screen(args.config.as_deref(), |config, platform| {
                 observe::run(&args, config, platform)
@@ -310,20 +312,11 @@ fn main() -> ExitCode {
 /// the agent's own the person is shown that desktop for as long as the run
 /// lasts, unless `no_watch` or the config says not to.
 fn act(args: &ActArgs, desktop: Option<Desktop>, no_watch: bool) -> ExitCode {
-    let (mut held, mut shown) = (None, None);
     let stdin = &mut std::io::stdin().lock();
-    let result = act::run_on(args, desktop, stdin, |config, desktop| {
-        let (platform, watch) = this_os::watched(config, desktop, no_watch)?;
-        shown = watch;
-        Ok(held.insert(platform).as_mut())
+    let (result, stopped) = act_own::run_watched(args, desktop, stdin, |config, desktop| {
+        this_os::watched(config, desktop, no_watch)
     });
-    let stopped = result.as_ref().is_ok_and(act::Outcome::stopped);
-    let printed = report(
-        "act",
-        args.json,
-        result
-            .map(|outcome| act_own::unseen(shown.as_ref(), (outcome.to_text(), outcome.to_json()))),
-    );
+    let printed = report("act", args.json, result);
     // The batch started, so its JSON says `ok`; a line that stopped
     // it decides how the command ends.
     if stopped { ExitCode::FAILURE } else { printed }
