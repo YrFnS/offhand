@@ -7,6 +7,8 @@
 //! line, `stop_key` looks whether the person at the machine has stopped the
 //! session. Before drive mode posts input, `front` reads the session's
 //! window: it must be in front, and hold each point the pointer goes to.
+//! A point a line names is a pixel of the picture last sent of that
+//! window, which `point` maps into the window as it is, in every mode.
 //! Drive mode looks at the stop key again before each event it posts, and
 //! `pause` looks there for the person's own mouse and keyboard, which
 //! pause the session.
@@ -24,6 +26,7 @@ mod front;
 mod held;
 mod limits;
 mod pause;
+mod point;
 mod stop_key;
 
 pub use batch::{BatchResult, Session, Stop};
@@ -63,5 +66,11 @@ mod open_tests;
 mod own_press_tests;
 #[cfg(test)]
 mod pause_tests;
+#[cfg(test)]
+mod point_fixtures;
+#[cfg(test)]
+mod point_press_tests;
+#[cfg(test)]
+mod point_tests;
 #[cfg(test)]
 mod stop_key_tests;

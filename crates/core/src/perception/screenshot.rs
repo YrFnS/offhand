@@ -76,20 +76,19 @@ impl Screenshot {
         )
     }
 
+    /// What the picture shows, without its pixels.
+    pub const fn shown(&self) -> Shown {
+        Shown {
+            bounds: self.bounds,
+            width: self.width,
+            height: self.height,
+        }
+    }
+
     /// The screen point in the middle of the picture's pixel `(x, y)`,
     /// counted from the top left. None for a pixel the picture lacks.
     pub fn point(&self, x: u32, y: u32) -> Option<(i32, i32)> {
-        let along = |pixel: u32, pixels: u32, start: i32, points: u32| {
-            if pixel >= pixels {
-                return None;
-            }
-            let middle = (2 * i64::from(pixel) + 1) * i64::from(points) / (2 * i64::from(pixels));
-            i32::try_from(i64::from(start) + middle).ok()
-        };
-        Some((
-            along(x, self.width, self.bounds.x, self.bounds.width)?,
-            along(y, self.height, self.bounds.y, self.bounds.height)?,
-        ))
+        self.shown().point(x, y)
     }
 
     /// The picture as the bytes of a PNG file: eight bits each of red,
@@ -117,6 +116,36 @@ impl Screenshot {
         );
         chunk(&mut file, *b"IEND", &[]);
         file
+    }
+}
+
+/// What a picture shows: its size in pixels and the place on screen those
+/// pixels are of. It holds no pixel, so it may be kept where a picture is
+/// not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shown {
+    /// The place on screen the picture shows, in screen points.
+    pub bounds: Bounds,
+    /// The picture's size in pixels.
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Shown {
+    /// The screen point in the middle of the picture's pixel `(x, y)`,
+    /// counted from the top left. None for a pixel the picture lacks.
+    pub fn point(&self, x: u32, y: u32) -> Option<(i32, i32)> {
+        let along = |pixel: u32, pixels: u32, start: i32, points: u32| {
+            if pixel >= pixels {
+                return None;
+            }
+            let middle = (2 * i64::from(pixel) + 1) * i64::from(points) / (2 * i64::from(pixels));
+            i32::try_from(i64::from(start) + middle).ok()
+        };
+        Some((
+            along(x, self.width, self.bounds.x, self.bounds.width)?,
+            along(y, self.height, self.bounds.y, self.bounds.height)?,
+        ))
     }
 }
 

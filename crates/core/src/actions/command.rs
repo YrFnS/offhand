@@ -7,7 +7,9 @@ use super::key::{KeyPress, Modifiers};
 pub enum Target {
     /// `#12`: element 12 of the latest snapshot.
     Element(u32),
-    /// `640,400`: a point in screenshot pixels.
+    /// `640,400`: a pixel of the picture `observe` returned of the
+    /// session's window, counted from its top left. A session takes one
+    /// only while that picture is the one of its current snapshot.
     Point { x: u32, y: u32 },
 }
 

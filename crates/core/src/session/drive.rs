@@ -8,6 +8,7 @@ use super::fresh::Spot;
 use super::front::{self, Aim};
 use super::held::Held;
 use super::pause::Pause;
+use super::point::{self, Place};
 use super::stop_key::StopKey;
 use crate::actions::{Button, Modifiers};
 use crate::error::{Error, ErrorCode};
@@ -26,11 +27,20 @@ pub(super) fn perform(
     person.check(platform)?;
     // The whole line is laid out before its first event is posted, so an
     // element with no place on screen stops the line with nothing done.
-    let mut aims = Vec::new();
-    let mut centre = |spot: &Spot| {
-        let aim = middle(spot)?;
-        aims.push(aim);
-        Ok::<_, Error>(InputEvent::PointerMove { x: aim.x, y: aim.y })
+    let (mut aims, mut points) = (Vec::new(), Vec::new());
+    let mut centre = |place: &Place| {
+        let (x, y) = match place {
+            Place::Element(spot) => {
+                let aim = middle(spot)?;
+                aims.push(aim);
+                (aim.x, aim.y)
+            }
+            Place::Point(at) => {
+                points.push(*at);
+                (at.x, at.y)
+            }
+        };
+        Ok::<_, Error>(InputEvent::PointerMove { x, y })
     };
     let events = match step {
         Step::Act { handle, action } => return platform.act(*handle, action),
@@ -109,6 +119,9 @@ pub(super) fn perform(
         // And so does their own mouse or keyboard.
         person.check(held.platform())?;
         front::check(held.platform(), window, &aims)?;
+        // shortcut: a line that names a point lists the windows twice for
+        // each event, above and here; hand `front` the points if that costs.
+        point::check(held.platform(), window, &points)?;
         stop_key.posting(event, || held.post(event), sleep)
     })
 }

@@ -8,12 +8,12 @@ use super::ask::Asking;
 use super::change::{self, Screen};
 use super::pause::Pause;
 use super::stop_key::StopKey;
-use super::{background, drive, limits};
+use super::{background, drive, limits, point};
 use crate::actions::Command;
 use crate::config::{Actions, Drive, Limits, Safety};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::perception::Snapshot;
+use crate::perception::{Shown, Snapshot};
 use crate::platform::{Platform, WindowHandle};
 use crate::safety::RiskRules;
 
@@ -72,7 +72,10 @@ pub struct Session {
     actions: Actions,
     /// The number of the current snapshot; 0 before the first one.
     number: u64,
-    snapshot: Option<Snapshot>,
+    pub(super) snapshot: Option<Snapshot>,
+    /// What the picture sent with the current snapshot showed, which is
+    /// what a point is a pixel of (see `point`). No pixel of it is kept.
+    pub(super) picture: Option<Shown>,
     /// How many lines the session has taken up, whatever became of them.
     lines: usize,
     asking: Asking,
@@ -102,6 +105,7 @@ impl Session {
             actions,
             number: 0,
             snapshot: None,
+            picture: None,
             lines: 0,
             asking: Asking::from_settings(&Safety::default()),
             stop_key: StopKey::from_settings(&Safety::default()),
@@ -151,7 +155,7 @@ impl Session {
             return Err(stop);
         }
         // The platform ends the old handles' life with this call.
-        self.snapshot = None;
+        (self.snapshot, self.picture) = (None, None);
         let tree = platform.snapshot(self.window)?;
         self.number += 1;
         let snapshot: &Snapshot = self.snapshot.insert(Snapshot::from_tree(tree));
@@ -165,9 +169,10 @@ impl Session {
     /// so is a drive line it cuts short, which does not count as done.
     ///
     /// Fails as a whole with `stale_ref`, before any line runs, when
-    /// `snapshot` is not the current number, or when a line names an
-    /// element and no snapshot is current; and with `refused` once the
-    /// person has stopped the session.
+    /// `snapshot` is not the current number, when a line names an element
+    /// and no snapshot is current, or when one names a point and the
+    /// current snapshot came with no picture (see `pictured`); and with
+    /// `refused` once the person has stopped the session.
     ///
     /// In background and drive mode, when a line that acts has run, it
     /// then looks at the window again for a change, as `limits` bounds it
@@ -205,6 +210,7 @@ impl Session {
                 "the batch names an element and no snapshot is current; observe first",
             ));
         }
+        point::need_a_picture(self.picture.as_ref(), batch)?;
         let drives = match self.mode {
             Mode::DryRun | Mode::Background => false,
             Mode::Drive => true,
@@ -303,9 +309,13 @@ impl Session {
         }
         self.lines += 1;
         limits::check(command, &self.limits)?;
+        let frame = point::Frame {
+            window: self.window,
+            picture: self.picture,
+        };
         let step = admit(
             platform,
-            self.window,
+            frame,
             self.snapshot.as_ref(),
             command,
             &self.rules,

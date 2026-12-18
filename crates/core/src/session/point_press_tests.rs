@@ -1,0 +1,276 @@
+//! A press of a mouse button on a point is judged on the element the
+//! platform names there, as a press on a numbered element is, and waits
+//! for the person at the machine where nothing is named.
+//!
+//! A pixel `x,y` of the fixture's picture is the screen point `x - 400,
+//! y`: 540,210 is on #2 "Save draft", 640,210 on #3 "Send", 740,210 on #5
+//! "Archive", which is disabled, 540,150 on #8 "Password", and 1000,500
+//! on nothing but the window.
+
+use super::Session;
+use super::fixtures::{MODES, SCROLL, WINDOW, batch, fake, fake_with, stop_code, tree, tree_with};
+use super::point_fixtures::{Desk, LEFT_DOWN, LEFT_UP, picture, pictured, run_pictured, to};
+use crate::config::{Actions, Config, Limits};
+use crate::error::{Error, ErrorCode};
+use crate::modes::Mode;
+use crate::perception::{Bounds, Role};
+use crate::platform::fake::FakePlatform;
+use crate::platform::{Answer, ElementHandle, RawElement};
+
+const SEND: &str = "\"Send\" matches the risk word `send`";
+
+fn unknown(point: &str) -> String {
+    format!("nothing says what is at the point {point}, so a press there cannot be judged")
+}
+
+/// Asserts that `line`, run alone on `fake` in every mode, stops with
+/// `code` and `message`, with nothing posted. Nobody answers a question.
+fn stops(fake: impl Fn() -> FakePlatform, line: &str, code: ErrorCode, message: &str) {
+    for mode in MODES {
+        let mut fake = fake();
+        let result = run_pictured(mode, &mut fake, line);
+        let stopped = result.stopped.map(|stop| stop.error);
+        // A dry run gives the gate's reason as it is.
+        let message = if code == ErrorCode::NeedsConfirm && mode != Mode::DryRun {
+            format!("nobody at the machine answered within 30000 ms: {message}")
+        } else {
+            message.to_owned()
+        };
+        assert_eq!(stopped, Some(Error::new(code, message)), "{mode:?}: {line}");
+        assert!(fake.received().is_empty(), "{mode:?}: {line}");
+    }
+}
+
+/// What drive mode posts for `lines`, which nobody is asked about.
+fn posts_unasked(platform: &mut Desk, lines: &str) -> Vec<crate::platform::fake::Received> {
+    let result = run_pictured(Mode::Drive, platform, lines);
+    assert_eq!(result.stopped, None, "{lines}");
+    assert!(platform.fake.asked().is_empty(), "{lines}");
+    platform.fake.received().to_vec()
+}
+
+#[test]
+fn a_press_on_a_point_is_judged_on_the_element_there() {
+    let click = |x, y| [to(x, y), LEFT_DOWN, LEFT_UP];
+    assert_eq!(
+        posts_unasked(&mut Desk::new(), "click 540,210"),
+        click(140, 210)
+    );
+    // The window itself is an element, with the window's name.
+    assert_eq!(
+        posts_unasked(&mut Desk::new(), "click 1000,500 right double").len(),
+        5
+    );
+    // A click on a password field types nothing, and is no more asked
+    // about than `click #8`.
+    assert_eq!(
+        posts_unasked(&mut Desk::new(), "click 540,150\nclick #8").len(),
+        6
+    );
+
+    stops(fake, "click 640,210", ErrorCode::NeedsConfirm, SEND);
+    stops(fake, "click 640,210 middle", ErrorCode::NeedsConfirm, SEND);
+    // On a yes the press goes to the point, and the person was shown the
+    // element the platform named there.
+    let mut fake = fake();
+    fake.answer(Answer::Yes);
+    let result = run_pictured(Mode::Drive, &mut fake, "click 640,210");
+    assert_eq!(result.stopped, None);
+    assert_eq!(fake.received(), click(240, 210));
+    let (question, _) = &fake.asked()[0];
+    let shown = format!("Command: click 640,210\nElement: button \"Send\"\nReason: {SEND}");
+    assert!(question.ends_with(&shown), "{question}");
+}
+
+#[test]
+fn a_title_bar_button_is_caught_at_a_point_as_it_is_by_its_number() {
+    // A window frame as Windows lists one: its buttons are elements with
+    // names. #9 is "Minimise" and #10 is "Close", whose middles are the
+    // pixels 1120,15 and 1170,15. The rules are the default ones.
+    let framed = || {
+        let button = |handle, name: &str, x| {
+            let mut button = RawElement::new(ElementHandle(handle), Role::Button, name);
+            button.bounds = Some(Bounds {
+                x,
+                y: 0,
+                width: 40,
+                height: 30,
+            });
+            button.capabilities.press = true;
+            button
+        };
+        let mut tree = tree();
+        tree.children.push(button(90, "Minimise", 700));
+        tree.children.push(button(100, "Close", 750));
+        fake_with(tree)
+    };
+    let run = |mode: Mode, line: &str| {
+        let mut fake = framed();
+        let rules = Config::default().risk_rules().unwrap();
+        let actions = Actions {
+            scroll_amount: SCROLL,
+        };
+        let mut session =
+            Session::new(WINDOW, mode, rules, Limits::default(), actions).with_pause(|_| {});
+        let (number, _) = session.observe(&mut fake).unwrap();
+        session.pictured(picture(1200, 600));
+        let result = session.run(&mut fake, number, &batch(line)).unwrap();
+        (result.stopped.map(|stop| stop.error), fake)
+    };
+    let close = Error::new(
+        ErrorCode::NeedsConfirm,
+        "\"Close\" matches the risk word `close`",
+    );
+    for line in ["click #10", "click 1170,15", "click 1170,15 double"] {
+        let (stopped, fake) = run(Mode::DryRun, line);
+        assert_eq!(stopped.as_ref(), Some(&close), "{line}");
+        // In drive mode the person is asked, and nobody answers.
+        let (stopped, fake_driven) = run(Mode::Drive, line);
+        assert_eq!(
+            stopped.map(|error| error.code),
+            Some(ErrorCode::NeedsConfirm)
+        );
+        assert_eq!(fake_driven.asked().len(), 1, "{line}");
+        assert!(fake.received().is_empty() && fake_driven.received().is_empty());
+    }
+    for line in ["click #9", "click 1120,15"] {
+        let (stopped, fake) = run(Mode::Drive, line);
+        assert_eq!(stopped, None, "{line}");
+        assert_eq!(fake.received(), [to(720, 15), LEFT_DOWN, LEFT_UP], "{line}");
+        assert!(fake.asked().is_empty(), "{line}");
+    }
+}
+
+#[test]
+fn a_press_where_nothing_is_named_waits_for_the_person() {
+    // A desktop that cannot say what is at a point.
+    for mode in MODES {
+        let mut desk = Desk::new();
+        desk.blind = true;
+        let result = run_pictured(mode, &mut desk, "click 540,210");
+        assert_eq!(
+            stop_code(&result),
+            Some(ErrorCode::NeedsConfirm),
+            "{mode:?}"
+        );
+        assert!(desk.fake.received().is_empty(), "{mode:?}");
+    }
+    // One that names no element of the window there: the window's own
+    // element has no place on screen, so nothing is at an empty pixel.
+    let bare = || {
+        let mut tree = tree();
+        tree.bounds = None;
+        fake_with(tree)
+    };
+    let nothing = unknown("1000,500");
+    stops(bare, "click 1000,500", ErrorCode::NeedsConfirm, &nothing);
+    // One that fails to answer. A dry run asks four things: the window's
+    // elements, the windows, which window shows, and what is there.
+    let mut fake = fake();
+    fake.fail_after(3, Error::new(ErrorCode::Io, "the desktop did not answer"));
+    let result = run_pictured(Mode::DryRun, &mut fake, "click 540,210");
+    let stopped = result.stopped.map(|stop| stop.error);
+    let unjudged = Error::new(ErrorCode::NeedsConfirm, unknown("540,210"));
+    assert_eq!(stopped, Some(unjudged));
+
+    // On a yes the press goes to the point, and the question names no
+    // element.
+    let mut desk = Desk::new();
+    desk.blind = true;
+    desk.fake.answer(Answer::Yes);
+    let result = run_pictured(Mode::Drive, &mut desk, "click 540,210");
+    assert_eq!(result.stopped, None);
+    assert_eq!(desk.fake.received(), [to(140, 210), LEFT_DOWN, LEFT_UP]);
+    let (question, _) = &desk.fake.asked()[0];
+    let shown = format!("Command: click 540,210\nReason: {}", unknown("540,210"));
+    assert!(question.ends_with(&shown), "{question}");
+}
+
+#[test]
+fn a_move_and_the_wheel_press_nothing_and_are_not_asked_about() {
+    // Not over a button named with a risk word, not over a disabled one,
+    // and not on a desktop that cannot say what is there.
+    let mut desk = Desk::new();
+    desk.blind = true;
+    let lines = "move 640,210\nscroll 640,210 down\nmove 740,210";
+    assert_eq!(posts_unasked(&mut desk, lines).len(), 4);
+    // What is there is not read for them, and is read once for each end
+    // of a line that presses.
+    assert_eq!(desk.asked_at, 0);
+    let mut desk = Desk::new();
+    posts_unasked(
+        &mut desk,
+        "click 540,210\ndrag 540,210 520,205\ndrag #2 540,210",
+    );
+    assert_eq!(desk.asked_at, 4);
+}
+
+#[test]
+fn a_press_on_a_disabled_element_at_a_point_is_refused() {
+    let disabled = "the element at the point 740,210 is disabled";
+    stops(fake, "click 740,210", ErrorCode::Refused, disabled);
+    stops(fake, "drag 540,210 740,210", ErrorCode::Refused, disabled);
+    // The gate comes first, as for a numbered element.
+    let send_off = || fake_with(tree_with("Send", |send| send.state.enabled = false));
+    stops(send_off, "click 640,210", ErrorCode::NeedsConfirm, SEND);
+}
+
+#[test]
+fn a_drag_on_points_is_judged_at_both_ends() {
+    let posted = posts_unasked(&mut Desk::new(), "drag 540,210 520,205");
+    assert_eq!(posted, [to(140, 210), LEFT_DOWN, to(120, 205), LEFT_UP]);
+    let ends = format!("where the drag ends, {SEND}");
+    for (line, reason) in [
+        ("drag 640,210 540,210", SEND),
+        ("drag 640,210 #2", SEND),
+        ("drag 540,210 640,210", ends.as_str()),
+        ("drag #2 640,210", ends.as_str()),
+        ("drag 540,210 #3", ends.as_str()),
+    ] {
+        stops(fake, line, ErrorCode::NeedsConfirm, reason);
+    }
+    // Each end that nothing is named at is asked about.
+    let mut desk = Desk::new();
+    desk.blind = true;
+    let result = run_pictured(Mode::DryRun, &mut desk, "drag #2 540,210");
+    let reason = format!("where the drag ends, {}", unknown("540,210"));
+    assert_eq!(
+        result.stopped.map(|stop| stop.error),
+        Some(Error::new(ErrorCode::NeedsConfirm, reason))
+    );
+}
+
+/// Runs `line` in drive mode on a screen that becomes `next` once the
+/// person has said yes, and returns what stopped it.
+fn run_as_the_screen_becomes(next: RawElement, line: &str) -> (Option<Error>, Desk) {
+    let mut desk = Desk::new();
+    desk.fake.answer(Answer::Yes);
+    let (mut session, number) = pictured(Mode::Drive, &mut desk, picture(1200, 600));
+    desk.next = Some(next);
+    let result = session.run(&mut desk, number, &batch(line)).unwrap();
+    (result.stopped.map(|stop| stop.error), desk)
+}
+
+#[test]
+fn a_yes_covers_the_element_that_was_at_the_point() {
+    let stale = "the element the line acts on is no longer the one the person at the machine \
+                 approved, so nothing ran; observe again";
+    let renamed = tree_with("Send", |send| send.name = "Delete everything".to_owned());
+    let gone = tree_with("Send", |send| send.bounds = None);
+    let end_renamed = tree_with("Save draft", |save| save.name = "Send".to_owned());
+    for (next, line) in [
+        (renamed, "click 640,210"),
+        // The window's own element is there now, which is another one.
+        (gone, "click 640,210"),
+        (end_renamed, "drag 640,210 540,210"),
+    ] {
+        let (stopped, desk) = run_as_the_screen_becomes(next, line);
+        assert_eq!(stopped, Some(Error::new(ErrorCode::StaleRef, stale)));
+        assert!(desk.fake.received().is_empty(), "{line}");
+        assert_eq!(desk.fake.asked().len(), 1, "{line}");
+    }
+    // The same element there, as it is after the yes, takes the press.
+    let (stopped, desk) = run_as_the_screen_becomes(tree(), "click 640,210");
+    assert_eq!(stopped, None);
+    assert_eq!(desk.fake.received().len(), 3);
+}
