@@ -82,6 +82,10 @@ pub struct FakePlatform {
     covers: Option<Vec<Bounds>>,
     /// What `shown_to_person` answers: no, until `set_shown` says yes.
     shown: bool,
+    /// How many more times it says yes, for a watch window that a test
+    /// scripted as lost, and how often it was asked.
+    shown_left: Option<usize>,
+    shown_asked: usize,
 }
 
 impl FakePlatform {
@@ -353,7 +357,7 @@ impl Platform for FakePlatform {
     }
 
     fn shown_to_person(&mut self) -> bool {
-        self.shown
+        self.shown_now()
     }
 
     fn element_at(

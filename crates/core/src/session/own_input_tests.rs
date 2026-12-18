@@ -26,7 +26,9 @@ fn rules() -> RiskRules {
 
 /// A session in `mode` on `desktop` that has observed the fixture window
 /// with a picture a pixel of which is a screen point, and its snapshot.
+/// The person is shown the agent's own desktop from here on.
 pub(super) fn observed(mode: Mode, desktop: Desktop, fake: &mut FakePlatform) -> (Session, u64) {
+    fake.set_shown(desktop == Desktop::Own);
     let session = Session::new(WINDOW, mode, rules(), Limits::default(), Actions::default());
     let mut session = session.with_pause(|_| {}).on_desktop(desktop).unwrap();
     let (number, _) = session.observe(fake).unwrap();

@@ -20,6 +20,31 @@ impl FakePlatform {
     /// the calls `fail_next` and `fail_after` count.
     pub const fn set_shown(&mut self, shown: bool) {
         self.shown = shown;
+        self.shown_left = None;
+    }
+
+    /// Scripts a watch window that is lost: the person is shown the
+    /// desktop for the next `asks` answers of `shown_to_person`, and not
+    /// after them.
+    pub const fn lose_shown_after(&mut self, asks: usize) {
+        self.shown = true;
+        self.shown_left = Some(asks);
+    }
+
+    /// How often `shown_to_person` was asked.
+    pub const fn shown_asked(&self) -> usize {
+        self.shown_asked
+    }
+
+    /// What `Platform::shown_to_person` answers.
+    pub(super) const fn shown_now(&mut self) -> bool {
+        self.shown_asked += 1;
+        match self.shown_left {
+            Some(0) => self.shown = false,
+            Some(left) => self.shown_left = Some(left - 1),
+            None => {}
+        }
+        self.shown
     }
 
     /// True when one of the windows `set_covers` scripted holds the point.
