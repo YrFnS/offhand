@@ -1,0 +1,52 @@
+{
+  "command": "observe",
+  "data": {
+    "mark": "1fa1daad24077454",
+    "no_picture": {
+      "code": "unsupported",
+      "message": "the window 101 shows no picture"
+    },
+    "snapshot": {
+      "cut_after": null,
+      "elements": [
+        {
+          "bounds": null,
+          "capabilities": {
+            "focus": false,
+            "press": false,
+            "scroll": false,
+            "set_value": false
+          },
+          "depth": 0,
+          "id": 1,
+          "name": "notes.txt - Notepad",
+          "role": "window",
+          "state": {
+            "checked": null,
+            "enabled": true,
+            "expanded": null,
+            "focused": false,
+            "password": false,
+            "selected": null
+          },
+          "value": null
+        }
+      ],
+      "total": 1
+    },
+    "window": {
+      "app": "notepad",
+      "bounds": {
+        "height": 600,
+        "width": 800,
+        "x": 0,
+        "y": 0
+      },
+      "focused": false,
+      "handle": 101,
+      "title": "notes.txt - Notepad"
+    }
+  },
+  "ok": true,
+  "version": 1
+}
