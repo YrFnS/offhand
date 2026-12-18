@@ -1,16 +1,16 @@
 //! The Linux platform, on an X11 desktop. So far it lists the windows the
 //! window manager manages, the running apps that own one and the displays,
-//! and reads the elements of a window. Acting on a window, input, capture,
-//! the question to the person and the watch on a key all answer
-//! `unsupported`.
+//! reads the elements of a window, and takes a picture of a window or a
+//! display. Acting on a window, input, the question to the person and the
+//! watch on a key all answer `unsupported`.
 //!
 //! It speaks the X11 protocol itself, over the Unix socket of the display
 //! `DISPLAY` names, which is one of this computer or is refused, and a
-//! listing asks the server only: no request of one waits on an app. A
-//! window's elements come from its app, over the accessibility bus
-//! (AT-SPI on D-Bus), which is a Unix socket of this computer too or is
-//! refused; there every wait for the app has the same limit as a wait for
-//! the server. offhand makes no window of its own on Linux yet, so no
+//! listing or a picture asks the server only: no request of one waits on
+//! an app. A window's elements come from its app, over the accessibility
+//! bus (AT-SPI on D-Bus), which is a Unix socket of this computer too or
+//! is refused; there every wait for the app has the same limit as a wait
+//! for the server. offhand makes no window of its own on Linux yet, so no
 //! window is left out as its own. Off Linux the crate is empty.
 
 #![cfg(target_os = "linux")]
@@ -30,6 +30,7 @@ mod bus_address_tests;
 mod bus_answer_tests;
 #[cfg(test)]
 mod bus_tests;
+mod capture;
 mod display_list;
 #[cfg(test)]
 mod display_list_tests;
@@ -48,6 +49,9 @@ mod local_tests;
 mod mapping;
 #[cfg(test)]
 mod mapping_tests;
+mod pixels;
+#[cfg(test)]
+mod pixels_tests;
 mod platform;
 #[cfg(test)]
 mod platform_read_tests;
@@ -56,6 +60,9 @@ mod platform_tests;
 mod process;
 #[cfg(test)]
 mod process_tests;
+mod stacking;
+#[cfg(test)]
+mod stacking_tests;
 mod tree;
 #[cfg(test)]
 mod tree_tests;

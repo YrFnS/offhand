@@ -1,0 +1,175 @@
+//! The pixels of one window or one display, read from the X server with
+//! `GetImage`. Nothing here posts input, moves a window or brings one to
+//! the front, and no wait for the server is longer than the connection's
+//! limit.
+//!
+//! A display is its rectangle of the root window: the screen as it shows,
+//! with every window on it and without the pointer.
+//!
+//! A window is captured as itself or not at all. What the server gives of
+//! one was seen in runs on Xvfb 21.1.22 with openbox 3.6.1, a `gtk3-demo`
+//! window, windows of the tests' own and, by hand, xcompmgr 1.1.8:
+//!
+//! - Nothing redirects the window (no compositing manager): the server has
+//!   no picture of it, only the screen. `GetImage` on the window gave its
+//!   content where it showed, black where another window was in front,
+//!   which the protocol leaves undefined, and `BadMatch` for a window that
+//!   was partly off the screen. So the screen is read where the window is,
+//!   and only when no window is in front of it there (`stacking`), which is
+//!   held before the read and again after it; with one in front the answer
+//!   is `unsupported`. Of a window partly off the screen, the part on it is
+//!   the picture, and its rectangle says so.
+//! - The window is redirected (a compositing manager runs, or the window
+//!   has another depth than its parent, as one in 32 bits has): the server
+//!   keeps it in a pixmap, and that is read. It gave the window's own
+//!   content, whole, with another window in front and partly off the
+//!   screen.
+//! - The window is not shown (minimised, on another workspace, unmapped by
+//!   its app): `BadMatch` either way. The server keeps no picture of it,
+//!   and the answer is `unsupported`.
+//!
+//! offhand redirects no window itself. A pixmap the server has just made
+//! for a window starts as a copy of the screen where the window is: the
+//! first read after another program redirected a covered window held
+//! 12,628 pixels of the window in front, and the next, once the app had
+//! drawn again, none. An app that is slow or hung does not draw again, so a
+//! picture taken that way could be of the window in front.
+//!
+//! The picture is of what the app draws in, the rectangle `windows` lists
+//! the window with, without the frame of the window manager. A pixel of it
+//! is a screen point: X has one grid of pixels for the whole desktop, which
+//! windows are placed in and input is posted in, and no scale for a
+//! display. `Xft.dpi`, which `displays` reports as the scale, tells
+//! toolkits how large to draw and changes no coordinate.
+
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::perception::Bounds;
+use offhand_core::platform::Captured;
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::{ConnectionExt as _, Drawable, ImageFormat, Visualid, Window as Id};
+
+use crate::display_list;
+use crate::pixels::{self, Layout};
+use crate::platform::gone;
+use crate::stacking::{self, Holder, Placed, overlap};
+use crate::x11::{Desktop, lost, there};
+
+/// The window `id` as it is right now, with what holds its pixels.
+/// `unsupported` when nothing does: the window is not shown, or another is
+/// in front of it and the server keeps no picture of it.
+fn held(desktop: &Desktop, id: Id) -> Result<(Placed, Holder), Error> {
+    let window = stacking::look(desktop, id)?.ok_or_else(|| gone(id.into()))?;
+    if !window.viewable {
+        return Err(Error::new(
+            ErrorCode::Unsupported,
+            format!(
+                "the window {id} is not shown, so it has no picture: it is minimised, on another \
+                 workspace or hidden by its app; show it first"
+            ),
+        ));
+    }
+    Ok((window, stacking::holder(desktop, id, window)?))
+}
+
+/// The window `id` as itself, or an error: never what is in front of it.
+// shortcut: a pixmap the server made a moment ago, because a compositing
+// manager just started or the window was just shown, holds what was on
+// screen there until the app has drawn, and nothing here waits for that;
+// wait for the window's first Damage event if such a picture ever comes
+// out of a real desktop.
+pub(crate) fn window(desktop: &Desktop, id: Id) -> Result<Captured, Error> {
+    let (window, holder) = held(desktop, id)?;
+    let picture = taken(desktop, id, window, &holder);
+    holder.release(desktop);
+    picture
+}
+
+/// The pixels `holder` has of `window`, which `id` names.
+fn taken(desktop: &Desktop, id: Id, window: Placed, holder: &Holder) -> Result<Captured, Error> {
+    let shown = overlap(window.inner, holder.place).ok_or_else(|| {
+        Error::new(
+            ErrorCode::Unsupported,
+            format!(
+                "the window {id} is off the screen, and this desktop keeps no picture of what \
+                 it does not show; move it onto the screen first"
+            ),
+        )
+    })?;
+    let picture = read(desktop, holder.drawable, holder.visual, holder.place, shown)?;
+    if !holder.kept() {
+        // The screen was read. It showed the window there, and nothing in
+        // front of it, before the read; this holds the same after it.
+        let (after, again) = held(desktop, id)?;
+        again.release(desktop);
+        if after.inner != window.inner {
+            return Err(Error::new(
+                ErrorCode::Io,
+                format!("the window {id} moved while its picture was taken; take it again"),
+            ));
+        }
+    }
+    Ok(picture)
+}
+
+/// The display with the number `number`, as `display_list` numbers them.
+pub(crate) fn display(desktop: &Desktop, number: u32) -> Result<Captured, Error> {
+    let displays = display_list::list(desktop)?;
+    let Some(display) = displays.iter().find(|display| display.number == number) else {
+        return Err(Error::new(
+            ErrorCode::StaleRef,
+            format!(
+                "no display has the number {number}; this computer has {}",
+                displays.len()
+            ),
+        ));
+    };
+    let outside = || {
+        Error::new(
+            ErrorCode::Io,
+            format!("the display {number} is outside the screen of the X server"),
+        )
+    };
+    let root = stacking::look(desktop, desktop.root)?.ok_or_else(outside)?;
+    let shown = overlap(display.bounds, root.inner).ok_or_else(outside)?;
+    read(desktop, desktop.root, root.visual, root.inner, shown)
+}
+
+/// The pixels of `shown`, a part of the desktop, out of `drawable`, which
+/// holds the pixels of `place` in the layout of `visual`. `shown` is inside
+/// `place`. A picture larger than `pixels::PIXELS_MOST` is not asked for.
+fn read(
+    desktop: &Desktop,
+    drawable: Drawable,
+    visual: Visualid,
+    place: Bounds,
+    shown: Bounds,
+) -> Result<Captured, Error> {
+    pixels::fits(shown.width, shown.height)?;
+    let failed = || {
+        Error::new(
+            ErrorCode::Io,
+            "the X server gave no picture: what it was asked for changed meanwhile; take it again",
+        )
+    };
+    // A place or a size the protocol has no number for is none the server
+    // has pixels for.
+    let (Ok(x), Ok(y), Ok(width), Ok(height)) = (
+        i16::try_from(shown.x - place.x),
+        i16::try_from(shown.y - place.y),
+        u16::try_from(shown.width),
+        u16::try_from(shown.height),
+    ) else {
+        return Err(failed());
+    };
+    let conn = desktop.conn();
+    // Whole pixels (`Z_PIXMAP`), and every bit of each.
+    let asked = conn.get_image(ImageFormat::Z_PIXMAP, drawable, x, y, width, height, !0);
+    let image = there(asked.map_err(lost)?.reply())?.ok_or_else(failed)?;
+    let layout = Layout::of(conn.setup(), image.depth, visual)?;
+    Ok(Captured {
+        bounds: shown,
+        width: shown.width,
+        height: shown.height,
+        rgb: layout.rgb(&image.data, shown.width, shown.height)?,
+    })
+}

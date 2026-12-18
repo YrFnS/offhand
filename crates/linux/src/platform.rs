@@ -6,15 +6,15 @@ use std::time::{Duration, Instant};
 use offhand_core::actions::Key;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
-    Answer, App, Display, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window,
-    WindowHandle,
+    Answer, App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent,
+    Platform, RawElement, Window, WindowHandle,
 };
 
 use crate::a11y_bus::{self, Named};
 use crate::frame::{self, Shown};
 use crate::listed::{Owner, Seen, Verdict, judge};
 use crate::x11::Desktop;
-use crate::{app_list, display_list, tree, window_list};
+use crate::{app_list, capture, display_list, tree, window_list};
 
 /// The most elements one read of a window takes. Core asks for the whole
 /// tree and cuts what it prints itself, so this only ends the read of an
@@ -45,14 +45,14 @@ fn not_yet(what: &str) -> Error {
     Error::new(
         ErrorCode::Unsupported,
         format!(
-            "offhand cannot {what} on Linux yet; it lists windows, apps and displays there and \
-             reads a window's elements"
+            "offhand cannot {what} on Linux yet; it lists windows, apps and displays there, \
+             reads a window's elements and takes a picture of a window or a display"
         ),
     )
 }
 
 /// The error for a handle no window has.
-fn gone(handle: u64) -> Error {
+pub(crate) fn gone(handle: u64) -> Error {
     Error::new(
         ErrorCode::StaleRef,
         format!("no window has the handle {handle}; list the windows again"),
@@ -171,6 +171,19 @@ impl Platform for LinuxPlatform {
 
     fn presses(&mut self, _: Key) -> Result<Vec<Instant>, Error> {
         Err(not_yet("watch a key"))
+    }
+
+    /// A window as itself or not at all, and a display as the screen
+    /// shows it: `capture` says when the pixels of a window can be had.
+    fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
+        match target {
+            CaptureTarget::Window(window) => {
+                self.admit(window)?;
+                let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
+                capture::window(&self.desktop, id)
+            }
+            CaptureTarget::Display(number) => capture::display(&self.desktop, number),
+        }
     }
 
     fn apps(&mut self) -> Result<Vec<App>, Error> {
