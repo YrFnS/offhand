@@ -96,7 +96,11 @@ fn it_is_on_the_persons_desktop_never_in_front_and_in_no_list_of_windows() {
 fn it_shows_what_the_app_shows_and_no_picture_of_the_display_holds_it() {
     let mut own = own();
     let (window, place, _) = own.show(&Watch::default());
-    // As it ships: the picture holds what is under the watch window.
+    // As it ships: the picture holds what is under the watch window. It is
+    // taken once the compositor has drawn the watch window: one taken in
+    // its first milliseconds holds what is under it whether or not it is
+    // kept out, and proved nothing.
+    sleep(Duration::from_millis(500));
     let hidden = pictured(place);
     // What tells the watch window from what is under it: an eighth of it.
     let much = (place.width * place.height / 8) as usize;

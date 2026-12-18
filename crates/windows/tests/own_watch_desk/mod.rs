@@ -21,9 +21,10 @@ use windows::Win32::System::Threading::{
     PROCESS_INFORMATION, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GUITHREADINFO, GWL_EXSTYLE, GetGUIThreadInfo, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW, SHOW_WINDOW_CMD,
-    SetWindowDisplayAffinity, ShowWindowAsync, WINDOW_DISPLAY_AFFINITY, WM_CLOSE,
+    FindWindowW, GUITHREADINFO, GWL_EXSTYLE, GetGUIThreadInfo, GetWindowDisplayAffinity,
+    GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+    PostMessageW, SHOW_WINDOW_CMD, SetWindowDisplayAffinity, ShowWindowAsync,
+    WDA_EXCLUDEFROMCAPTURE, WINDOW_DISPLAY_AFFINITY, WM_CLOSE,
 };
 use windows::core::{PCWSTR, PWSTR, w};
 
@@ -155,6 +156,15 @@ impl Drop for Stranger {
     }
 }
 
+/// Which captures Windows keeps the watch window out of, as Windows says.
+pub fn affinity(window: usize) -> u32 {
+    let mut affinity = 0_u32;
+    // SAFETY: the pointer is to `affinity`, which the call fills.
+    unsafe { GetWindowDisplayAffinity(HWND(window as *mut c_void), &raw mut affinity) }
+        .expect("Windows says what the window's display affinity is");
+    affinity
+}
+
 /// Lets the watch window into captures of the display, or keeps it out.
 pub fn capturable(window: usize, affinity: WINDOW_DISPLAY_AFFINITY) {
     // SAFETY: the window is one of this process, as the call asks.
@@ -251,6 +261,10 @@ impl Own {
             started.elapsed().as_millis()
         );
         assert!(visible, "the watch window is hidden");
+        // What the shipped code asked of Windows, read back from Windows:
+        // the watch window is kept out of every capture of the display.
+        let kept_out = affinity(window) == WDA_EXCLUDEFROMCAPTURE.0;
+        assert!(kept_out, "the watch window is not kept out of captures");
         same(self.before);
         (window, place, style)
     }
