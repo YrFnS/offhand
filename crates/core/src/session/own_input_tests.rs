@@ -337,6 +337,16 @@ fn what_stays_refused_there_needs_drive_and_posts_nothing() {
         "key shift+a",
         // Not the plain key before the one that holds a modifier either.
         "key tab ctrl+t",
+        // Named with a risk word, "Send", or a risk shortcut: nobody is
+        // asked about a line that cannot run.
+        "move #3",
+        "drag #3 #2",
+        "drag 540,210 640,210",
+        "click #3 right",
+        "click #3 double",
+        "click #3 ctrl",
+        "click 640,210 right",
+        "key alt+f4",
     ] {
         let mut fake = fake();
         fake.answer(Answer::Yes);
