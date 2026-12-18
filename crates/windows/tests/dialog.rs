@@ -8,7 +8,7 @@
 //! no input, no accessibility action and no window message goes to it. A
 //! test looks at it with calls that only read, and waits.
 //!
-//! An action runs only in the window in front, so each test prints what
+//! Taking focus runs only in the window in front, so each test prints what
 //! was in front before, during and after the box.
 
 #![cfg(windows)]

@@ -5,16 +5,18 @@
 //! `cargo test -p offhand-windows --test foreground -- --ignored --nocapture`.
 //!
 //! Each test starts windows of its own (see `apps`), calls the patterns
-//! `act.rs` calls on them directly, because `WindowsPlatform::act` refuses
-//! a window that is not in front, and prints one line per action: how many
-//! of its runs counted, in how many of those the window in front changed,
-//! and in how many the action took effect. `Nothing` is a run with no call,
-//! to show what finding and reading an element do by themselves.
+//! `act.rs` calls on them directly, so that no rule of
+//! `WindowsPlatform::act` for a window that is not in front stands in
+//! between, and prints one line per action: how many of its runs counted,
+//! in how many of those the window in front changed, and in how many the
+//! action took effect. `Nothing` is a run with no call, to show what
+//! finding and reading an element do by themselves.
 //!
-//! Every framework is measured twice: with UI Automation as `TreeReader`
-//! makes it today, and with its `AutoSetFocus` setting off. That setting
-//! makes UI Automation set the focus to an element before it calls one of
-//! the element's patterns.
+//! Every framework is measured twice: with UI Automation's `AutoSetFocus`
+//! setting as it comes, on, and with it off, which is how `TreeReader`
+//! makes it because of what this measured. That setting makes UI
+//! Automation set the focus to an element before it calls one of the
+//! element's patterns.
 //!
 //! A run counts only when the element's window was not in front just
 //! before the call. A window that a call left in front is stopped and
@@ -51,8 +53,8 @@ fn alone() -> MutexGuard<'static, ()> {
     DESKTOP.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Measures twice: with UI Automation as `TreeReader` makes it today, and
-/// with its `AutoSetFocus` setting off.
+/// Measures twice: with UI Automation's `AutoSetFocus` setting as it comes,
+/// on, and with it off, as `TreeReader` makes it.
 fn with_each_setting(measure: impl Fn(&Uia)) {
     for auto_set_focus in [true, false] {
         measure(&Uia::new(auto_set_focus));
