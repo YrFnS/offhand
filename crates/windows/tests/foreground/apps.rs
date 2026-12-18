@@ -40,6 +40,17 @@ enum Stop {
     Edge(Child, PathBuf),
 }
 
+impl Started {
+    /// The folder that holds the profile of the Edge `edge` started, there
+    /// until this is dropped. None for any other window.
+    pub fn profile(&self) -> Option<PathBuf> {
+        match &self.stop {
+            Stop::Edge(_, folder) => Some(folder.join("profile")),
+            Stop::Child(_) | Stop::Calculator(_) => None,
+        }
+    }
+}
+
 impl Drop for Started {
     fn drop(&mut self) {
         match &mut self.stop {

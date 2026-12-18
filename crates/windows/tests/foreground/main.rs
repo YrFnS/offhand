@@ -26,10 +26,15 @@
 //! window to come to the front. None presses Character Map's "Copy", which
 //! would write the clipboard. Character Map's element names are the
 //! English ones.
+//!
+//! Two modules here are checks and not measurements, and share the windows
+//! of `apps`: `canary`, to run before anything else starts Edge, and `web`,
+//! which reads and acts on a web page through `WindowsPlatform`.
 
 #![cfg(windows)]
 
 mod apps;
+mod canary;
 mod measure;
 mod uia;
 
