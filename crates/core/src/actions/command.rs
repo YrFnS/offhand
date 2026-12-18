@@ -31,6 +31,46 @@ pub enum Direction {
     Right,
 }
 
+/// What a line asks of one element's own state: whether it is checked,
+/// expanded or selected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateVerb {
+    /// Flips a check box or a switch.
+    Toggle,
+    /// Leaves it checked, whatever it was.
+    Check,
+    /// Leaves it unchecked, whatever it was.
+    Uncheck,
+    /// Leaves it expanded, whatever it was.
+    Expand,
+    /// Leaves it collapsed, whatever it was.
+    Collapse,
+    Select,
+}
+
+impl StateVerb {
+    pub const ALL: [Self; 6] = [
+        Self::Toggle,
+        Self::Check,
+        Self::Uncheck,
+        Self::Expand,
+        Self::Collapse,
+        Self::Select,
+    ];
+
+    /// The verb as a command line starts with it.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Toggle => "toggle",
+            Self::Check => "check",
+            Self::Uncheck => "uncheck",
+            Self::Expand => "expand",
+            Self::Collapse => "collapse",
+            Self::Select => "select",
+        }
+    }
+}
+
 /// One parsed command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -65,6 +105,11 @@ pub enum Command {
         presses: Vec<KeyPress>,
     },
     Focus {
+        element: u32,
+    },
+    /// `toggle`, `check`, `uncheck`, `expand`, `collapse` or `select`.
+    State {
+        verb: StateVerb,
         element: u32,
     },
     Open {

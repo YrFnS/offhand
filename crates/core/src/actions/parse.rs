@@ -2,7 +2,7 @@
 
 use std::vec::IntoIter;
 
-use super::command::{Button, Command, Direction, Target};
+use super::command::{Button, Command, Direction, StateVerb, Target};
 use super::key::{KeyPress, Modifiers};
 use super::lex::{Token, lex};
 use crate::error::{Error, ErrorCode};
@@ -63,7 +63,14 @@ pub fn parse_line(line: &str) -> Result<Command, Error> {
         "confirm" => Command::Confirm {
             question: args.quoted("a question")?,
         },
-        other => return Err(invalid(format!("unknown command `{other}`"))),
+        other => {
+            let known = StateVerb::ALL.into_iter().find(|verb| verb.word() == other);
+            let verb = known.ok_or_else(|| invalid(format!("unknown command `{other}`")))?;
+            Command::State {
+                verb,
+                element: args.element()?,
+            }
+        }
     };
     args.finish()?;
     Ok(command)

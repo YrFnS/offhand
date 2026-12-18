@@ -16,7 +16,7 @@ pub(super) fn perform(
     match step {
         Step::Act { handle, action } => platform.act(*handle, action),
         Step::Wait(time) => pause(platform, *time),
-        Step::Approved => Ok(()),
+        Step::Approved | Step::Already => Ok(()),
         // An accessibility action acts on an element, and a point names none.
         Step::Click {
             on: Place::Point(_),

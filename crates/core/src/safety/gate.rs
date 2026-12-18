@@ -34,6 +34,8 @@ pub fn check(
         Command::Drag { from, to } => drag((*from, element), (*to, end), rules),
         Command::Type { text } => element.and_then(|element| risky_typing(text, element, rules)),
         Command::Set { .. } => element.and_then(password_field),
+        // What these do to the element, a press on it does as well.
+        Command::State { element: id, .. } => press(Target::Element(*id), element, rules),
         Command::Key { presses } => risky_keys(presses, element, rules),
         Command::Open { what } => (!rules.opens_freely(what)).then(|| {
             format!(

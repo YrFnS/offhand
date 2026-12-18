@@ -6,7 +6,7 @@ mod key;
 mod lex;
 mod parse;
 
-pub use command::{Button, Command, Direction, Target};
+pub use command::{Button, Command, Direction, StateVerb, Target};
 pub use key::{Key, KeyCombo, KeyPress, Modifiers, NamedKey};
 pub use parse::{parse_batch, parse_line};
 
