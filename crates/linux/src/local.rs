@@ -152,6 +152,13 @@ pub(crate) struct Wire {
     until: Instant,
 }
 
+/// What a read that ended with nothing read says, which is no failure.
+const WAITED: [ErrorKind; 3] = [
+    ErrorKind::Interrupted,
+    ErrorKind::WouldBlock,
+    ErrorKind::TimedOut,
+];
+
 impl Wire {
     /// Connects to the socket `door` names, and to no other.
     // shortcut: the connecting itself has no limit, as in `Local::open`.
@@ -197,8 +204,10 @@ impl Wire {
             match self.stream.read(&mut into[filled..]) {
                 Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
                 Ok(count) => filled += count,
-                Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(error) => return Err(late(error, self.limit)),
+                // The socket's clock may end a wait a moment before this
+                // one does: the check above says when the wait is over.
+                Err(error) if WAITED.contains(&error.kind()) => {}
+                Err(error) => return Err(error),
             }
         }
         Ok(())
