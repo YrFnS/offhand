@@ -8,16 +8,13 @@ use offhand_core::perception::Bounds;
 /// What the watch window's caption begins with, and its title.
 pub(crate) const TITLE: &str = "offhand: the agent's desktop";
 
-/// The dots to the inch of a display at a scale of 100 percent. The three
+/// The dots to the inch of a display at a scale of 100 percent. The two
 /// lengths below are pixels on such a display, and grow with the scale.
 const UNIT_DPI: u32 = 96;
 /// The gap between the watch window and the edges of the display.
 const MARGIN: u32 = 16;
 /// The height of the line that says what the watch window is.
 const CAPTION: u32 = 22;
-/// The least width of the watch window, held to its longest side: what
-/// that line needs to be read.
-const CAPTION_WIDTH: u32 = 240;
 
 /// One top-level window of the agent's own desktop that is not hidden, as
 /// a look found it.
@@ -133,9 +130,12 @@ fn frame(windows: &[(usize, Bounds)]) -> Option<Bounds> {
 /// The windows are drawn where they are on their own desktop, in the
 /// smallest rectangle that holds them all, made smaller until it fits
 /// under the caption and never larger than life. The watch window is as
-/// large as that picture and its caption, and no side of it is longer than
+/// high as that picture and its caption, and no side of it is longer than
 /// `side_pixels` at the display's scale, or than the display leaves room
-/// for. With no window to draw it is the caption alone.
+/// for. It is always that wide, whatever the picture's width: its caption
+/// says what is and is not shown, and a narrower window cut that line off
+/// ("nothing is open" did not fit in the 240 pixels it once had). With no
+/// window to draw it is the caption alone.
 pub(super) fn layout(windows: &[(usize, Bounds)], work: Bounds, dpi: u32, watch: &Watch) -> Layout {
     let margin = scaled(MARGIN, dpi);
     let room = |length: u32| length.saturating_sub(2 * margin).max(1);
@@ -152,16 +152,8 @@ pub(super) fn layout(windows: &[(usize, Bounds)], work: Bounds, dpi: u32, watch:
     // Rounded, and never past the edge of the room there is: the cast
     // takes a number between 0 and `most`.
     let length = |pixels: i64| (pixels as f64 * scale).round().clamp(0.0, f64::from(most)) as u32;
-    let (across, down) = frame.map_or((0, 0), |frame| {
-        (
-            length(i64::from(frame.width)),
-            length(i64::from(frame.height)),
-        )
-    });
-    let (width, height) = (
-        across.max(scaled(CAPTION_WIDTH, dpi).min(most)),
-        caption + down.min(most - caption),
-    );
+    let down = frame.map_or(0, |frame| length(i64::from(frame.height)));
+    let (width, height) = (most, caption + down.min(most - caption));
     // The gap to the edge, or what a display too small for it leaves.
     let place = |start: i32, length: u32, size: u32, far: bool| {
         let gap = i64::from(margin.min(length.saturating_sub(size) / 2));

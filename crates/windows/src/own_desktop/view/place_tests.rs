@@ -140,8 +140,8 @@ fn its_longest_side_is_the_setting_and_the_picture_keeps_its_shape() {
     let laid = layout(&tall, WORK, 96, &watch(Corner::BottomRight, 360));
     assert_eq!(laid.window.height, 360);
     assert_eq!(laid.parts, [(1, [0, 22, 100, 360])]);
-    // Its caption needs its width, whatever the picture's is.
-    assert_eq!(laid.window.width, 240);
+    // Its caption needs the whole width, whatever the picture's is.
+    assert_eq!(laid.window.width, 360);
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn a_small_window_is_drawn_as_large_as_life_and_no_larger() {
     let small = [(1, bounds(300, 300, 200, 100))];
     let laid = layout(&small, WORK, 96, &watch(Corner::BottomRight, 360));
     assert_eq!(laid.parts, [(1, [0, 22, 200, 122])]);
-    assert_eq!((laid.window.width, laid.window.height), (240, 122));
+    assert_eq!((laid.window.width, laid.window.height), (360, 122));
 }
 
 #[test]
@@ -205,7 +205,7 @@ fn a_display_smaller_than_the_window_asked_for_holds_it_to_its_own_size() {
 #[test]
 fn with_no_window_to_draw_it_is_its_caption_alone() {
     let laid = layout(&[], WORK, 96, &watch(Corner::BottomRight, 360));
-    assert_eq!((laid.window.width, laid.window.height), (240, 22));
+    assert_eq!((laid.window.width, laid.window.height), (360, 22));
     assert_eq!((right(&laid), bottom(&laid)), (1904, 1024));
     assert!(laid.parts.is_empty());
 }
