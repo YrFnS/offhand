@@ -19,6 +19,8 @@ use super::window::{Window, WindowHandle};
 use crate::actions::Key;
 use crate::error::{Error, ErrorCode};
 
+mod sleep;
+
 /// One act the fake was asked to perform.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Received {
@@ -80,25 +82,6 @@ impl FakePlatform {
     pub fn set_window(&mut self, window: Window, tree: RawElement) {
         self.scripted.retain(|(old, _)| old.handle != window.handle);
         self.scripted.push((window, tree));
-    }
-
-    /// A sleep that takes no time and counts what it was asked to sleep.
-    /// A test passes it to `Session::with_pause`, so this desktop knows how
-    /// long its session has slept.
-    pub fn sleeper(&self) -> impl FnMut(Duration) + use<> {
-        let slept = Rc::clone(&self.slept);
-        move |time| slept.set(slept.get() + time)
-    }
-
-    /// How long the session has slept in all through `sleeper`.
-    pub fn slept(&self) -> Duration {
-        self.slept.get()
-    }
-
-    /// Scripts a screen that is still to come: what `set_window` does, done
-    /// once the session has slept `after` in all through `sleeper`.
-    pub fn set_window_after(&mut self, after: Duration, window: Window, tree: RawElement) {
-        self.later.push((after, window, tree));
     }
 
     /// Makes the next call to any `Platform` method fail with `error` and
