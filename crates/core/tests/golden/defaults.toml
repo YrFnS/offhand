@@ -20,6 +20,8 @@ set_chars = 10000
 scroll_steps = 100
 session_lines = 500
 request_millis = 3000
+change_looks = 3
+change_pause_millis = 150
 
 [safety]
 risk_words = [

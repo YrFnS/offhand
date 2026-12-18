@@ -19,6 +19,8 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.limits.scroll_steps, 100);
     assert_eq!(config.limits.session_lines, 500);
     assert_eq!(config.limits.request_millis, 3000);
+    assert_eq!(config.limits.change_looks, 3);
+    assert_eq!(config.limits.change_pause_millis, 150);
     assert_eq!(config.actions.scroll_amount, 3);
     assert_eq!(config.drive.type_pause_millis, 5);
     assert_eq!(config.safety.confirm_millis, 30_000);
@@ -46,7 +48,7 @@ fn the_defaults_are_the_golden_file() {
     };
     assert_eq!(named("actions"), Some(1));
     assert_eq!(named("drive"), Some(1));
-    assert_eq!(named("limits"), Some(10));
+    assert_eq!(named("limits"), Some(12));
     assert_eq!(named("safety"), Some(10));
 }
 
@@ -172,4 +174,14 @@ fn a_file_sets_the_pause_between_typed_characters() {
     assert_eq!(pause("[drive]\ntype_pause_millis = 0"), Ok(0), "no pause");
     let typo = pause("[drive]\ntype_pause = 40").expect_err("no such key");
     assert_eq!(typo.code, ErrorCode::InvalidConfig);
+}
+
+#[test]
+fn a_file_sets_how_a_batch_looks_for_a_change() {
+    let text = "[limits]\nchange_looks = 5\nchange_pause_millis = 40\n";
+    let limits = Config::from_toml(text).expect("a valid config").limits;
+    assert_eq!((limits.change_looks, limits.change_pause_millis), (5, 40));
+    let off = "[limits]\nchange_looks = 0\nchange_pause_millis = 0\n";
+    let limits = Config::from_toml(off).expect("no look, no pause").limits;
+    assert_eq!((limits.change_looks, limits.change_pause_millis), (0, 0));
 }
