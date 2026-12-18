@@ -7,7 +7,8 @@ use offhand_core::actions::Key;
 use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
-    Answer, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
+    Answer, ElementAction, ElementHandle, InputEvent, PersonInput, PersonWatch, Platform,
+    RawElement, Window, WindowHandle,
 };
 use windows::Win32::Foundation::{E_ACCESSDENIED, HWND};
 use windows::Win32::UI::Accessibility::UIA_E_TIMEOUT;
@@ -15,6 +16,7 @@ use windows::core::HRESULT;
 
 use crate::com::ComApartment;
 use crate::listed::{Listed, Seen, Verdict};
+use crate::person::InputWatch;
 use crate::tree::TreeReader;
 use crate::watch::Watch;
 use crate::window_list;
@@ -41,6 +43,9 @@ pub struct WindowsPlatform {
     listed: Listed,
     /// The watch on the one key `presses` was last asked about.
     watch: Option<Watch>,
+    /// The watch for the person's own mouse and keyboard, while core has
+    /// one running: for a drive batch.
+    person: Option<InputWatch>,
     /// The wait after each character of a typed text.
     typing_pause: Duration,
     // Last, because fields drop in this order and COM must outlive `reader`.
@@ -80,6 +85,7 @@ impl WindowsPlatform {
             timeout,
             listed: Listed::default(),
             watch: None,
+            person: None,
             typing_pause: Duration::from_millis(Drive::default().type_pause_millis.into()),
             _apartment: apartment,
         })
@@ -291,11 +297,37 @@ impl Platform for WindowsPlatform {
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
-        crate::input::post(event, self.typing_pause)
+        let post = || crate::input::post(event, self.typing_pause);
+        // A wheel of no notches posts nothing.
+        let nothing = matches!(event, InputEvent::Wheel { amount: 0, .. });
+        match &self.person {
+            // A watch that runs must see what offhand posts go by.
+            Some(person) if !nothing => person.posting(post),
+            Some(_) | None => post(),
+        }
     }
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
-        crate::dialog::ask(question, wait)
+        let answer = crate::dialog::ask(question, wait);
+        // What the person did to answer is not theirs taking over.
+        if let Some(person) = &mut self.person {
+            person.forget();
+        }
+        answer
+    }
+
+    fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
+        match watch {
+            PersonWatch::Start { moves } => {
+                // One watch at a time: dropping the old one removes its
+                // hooks before the new one sets its own.
+                self.person = None;
+                self.person = Some(InputWatch::start(moves)?);
+            }
+            PersonWatch::Look => {}
+            PersonWatch::End => self.person = None,
+        }
+        Ok(self.person.as_ref().map(InputWatch::seen))
     }
 
     fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {

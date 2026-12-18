@@ -5,7 +5,9 @@
 //! takes a picture of one window or one display through GDI, and posts the
 //! mouse and keyboard input of drive mode. It lists the running apps and
 //! the displays too, and opens an app, a folder or an address through the
-//! shell. Off Windows the crate is empty.
+//! shell. While a drive batch posts input it watches the mouse and the
+//! keyboard for input that is not its own, and keeps the moment of it and
+//! nothing else (see `person`). Off Windows the crate is empty.
 
 #![cfg(windows)]
 
@@ -43,6 +45,9 @@ mod mapping_tests;
 mod open;
 #[cfg(test)]
 mod open_tests;
+mod person;
+#[cfg(test)]
+mod person_tests;
 mod platform;
 #[cfg(test)]
 mod platform_tests;
