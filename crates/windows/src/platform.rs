@@ -321,4 +321,12 @@ impl Platform for WindowsPlatform {
     fn displays(&mut self) -> Result<Vec<offhand_core::platform::Display>, Error> {
         crate::display_list::list()
     }
+
+    fn open(
+        &mut self,
+        target: &offhand_core::platform::OpenTarget,
+        names: usize,
+    ) -> Result<(), Error> {
+        crate::open::open(target, names, self.timeout)
+    }
 }
