@@ -4,10 +4,11 @@ use std::sync::OnceLock;
 
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{Window, WindowHandle};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetForegroundWindow,
@@ -17,39 +18,46 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, PWSTR, Result};
 
+use crate::listed::{Owner, Seen};
 use crate::mapping;
 
 /// The longest path Windows allows, in UTF-16 units.
 const PATH_UNITS: usize = 32_768;
 
 /// The windows the task switcher would offer, front to back, without
-/// offhand's own. None of these calls waits on the app that owns a window,
-/// so a hung app cannot stall it.
-pub(crate) fn list() -> Result<Vec<Window>> {
-    let mut handles = top_level()?;
-    // `ours` asks Windows which program owns the window, so it comes last.
-    handles.retain(|&hwnd| {
-        shown(hwnd) && in_switcher(extended_style(hwnd), owned(hwnd)) && !ours(hwnd)
-    });
+/// offhand's own, each with what Windows says of the process that made it.
+/// None of these calls waits on the app that owns a window, so a hung app
+/// cannot stall it.
+pub(crate) fn list() -> Result<Vec<(Window, Seen)>> {
+    // `maker` opens the window's process, so it comes last.
+    let found: Vec<(HWND, Maker)> = top_level()?
+        .into_iter()
+        .filter(|&hwnd| shown(hwnd) && in_switcher(extended_style(hwnd), owned(hwnd)))
+        .map(|hwnd| (hwnd, maker(hwnd)))
+        .filter(|(_, maker)| !maker.ours())
+        .collect();
 
     // SAFETY: the call takes no argument.
     let foreground = unsafe { GetForegroundWindow() };
     // A dialog is not listed; while it has the keyboard, its owner counts.
-    let focused = if handles.contains(&foreground) {
+    let focused = if found.iter().any(|&(hwnd, _)| hwnd == foreground) {
         foreground
     } else {
         // SAFETY: a handle that names no window makes the call return null.
         unsafe { GetAncestor(foreground, GA_ROOTOWNER) }
     };
 
-    Ok(handles
+    Ok(found
         .into_iter()
-        .map(|hwnd| Window {
-            handle: WindowHandle(hwnd.0 as usize as u64),
-            app: app(hwnd),
-            title: title(hwnd),
-            bounds: bounds(hwnd),
-            focused: hwnd == focused,
+        .map(|(hwnd, maker)| {
+            let window = Window {
+                handle: WindowHandle(hwnd.0 as usize as u64),
+                app: maker.app(),
+                title: title(hwnd),
+                bounds: bounds(hwnd),
+                focused: hwnd == focused,
+            };
+            (window, maker.seen())
         })
         .collect())
 }
@@ -60,24 +68,80 @@ pub(crate) fn exists(hwnd: HWND) -> bool {
     unsafe { IsWindow(Some(hwnd)) }.as_bool()
 }
 
-/// True for a window of offhand: one of this process, such as the question
-/// `dialog` shows, or of any process that runs a program with the file
-/// name of this one, wherever on disk, because one caller may run several
-/// offhands. offhand lists, reads and acts on none of them, so that only
-/// the person at the machine can answer a question. A process whose
-/// program Windows will not name is not offhand's.
-pub(crate) fn ours(hwnd: HWND) -> bool {
-    static OWN: OnceLock<Option<String>> = OnceLock::new();
-    let process = process(hwnd);
-    if process == std::process::id() {
-        return true;
+/// The process that made a window, as Windows reports it at one moment
+/// and from one opening of that process.
+pub(crate) struct Maker {
+    /// Its id, or zero for a handle that names no window.
+    process: u32,
+    /// When it started, or nothing when Windows will not open it.
+    started: Option<u64>,
+    /// The full path of its program, or nothing when Windows will not say
+    /// which it is.
+    path: Option<String>,
+}
+
+impl Maker {
+    pub(crate) fn seen(&self) -> Seen {
+        match (self.process, self.started) {
+            (0, _) => Seen::Gone,
+            (_, None) => Seen::Unopened,
+            (process, Some(started)) => Seen::Owned(Owner { process, started }),
+        }
     }
-    let own = OWN.get_or_init(|| {
-        let path = std::env::current_exe().ok()?;
-        Some(path.to_string_lossy().into_owned())
-    });
-    let both = own.as_deref().zip(image_path(process));
-    both.is_some_and(|(own, theirs)| mapping::same_program(own, &theirs))
+
+    /// True for a window of offhand: one of this process, such as the
+    /// question `dialog` shows, or of any process that runs a program with
+    /// the file name of this one, wherever on disk, because one caller may
+    /// run several offhands. offhand lists, reads and acts on none of
+    /// them, so that only the person at the machine can answer a question.
+    /// A process whose program Windows will not name is not offhand's.
+    pub(crate) fn ours(&self) -> bool {
+        static OWN: OnceLock<Option<String>> = OnceLock::new();
+        if self.process == std::process::id() {
+            return true;
+        }
+        let own = OWN.get_or_init(|| {
+            let path = std::env::current_exe().ok()?;
+            Some(path.to_string_lossy().into_owned())
+        });
+        let both = own.as_deref().zip(self.path.as_deref());
+        both.is_some_and(|(own, theirs)| mapping::same_program(own, theirs))
+    }
+
+    /// The program's file name without its extension, or nothing when
+    /// Windows will not say which program it is.
+    fn app(&self) -> String {
+        let path = self.path.as_deref();
+        path.map_or_else(String::new, mapping::app_name)
+    }
+}
+
+/// The process that made the window `hwnd`.
+pub(crate) fn maker(hwnd: HWND) -> Maker {
+    let process = process(hwnd);
+    // SAFETY: the call takes no pointer; an id that names no process fails.
+    let opened = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) };
+    let Ok(handle) = opened else {
+        return Maker {
+            process,
+            started: None,
+            path: None,
+        };
+    };
+    // A process that ended between the two calls above may have left its
+    // id to the one that was opened. No id changes hands while a handle to
+    // its process is open, so a window that still reports the id was made
+    // by the process opened; otherwise the window is gone.
+    let still = self::process(hwnd) == process;
+    let read = Maker {
+        process: if still { process } else { 0 },
+        started: started(handle),
+        path: image_path(handle),
+    };
+    // SAFETY: `handle` came from `OpenProcess` above and is closed once.
+    // A failure to close leaves nothing to do.
+    _ = unsafe { CloseHandle(handle) };
+    read
 }
 
 /// The id of the process that made the window, or zero for a handle that
@@ -159,17 +223,21 @@ fn owned(hwnd: HWND) -> bool {
     unsafe { GetWindow(hwnd, GW_OWNER) }.is_ok()
 }
 
-/// The owning program's file name without its extension, or nothing when
-/// Windows will not say which program it is.
-fn app(hwnd: HWND) -> String {
-    image_path(process(hwnd)).map_or_else(String::new, |path| mapping::app_name(&path))
+/// When the process behind `handle` started, in the 100-nanosecond steps
+/// Windows counts time in.
+fn started(handle: HANDLE) -> Option<u64> {
+    let mut times = [FILETIME::default(); 4];
+    let [created, exited, kernel, user] = &mut times;
+    // SAFETY: `handle` is open with the right this call needs, and each
+    // pointer is to a `FILETIME` of `times`, which the call fills.
+    unsafe { GetProcessTimes(handle, created, exited, kernel, user) }.ok()?;
+    let [created, ..] = times;
+    Some(u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime))
 }
 
-/// The full path of the program a process runs, or nothing when Windows
-/// will not say which it is.
-fn image_path(process: u32) -> Option<String> {
-    // SAFETY: the call takes no pointer; an id that names no process fails.
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) }.ok()?;
+/// The full path of the program the process behind `handle` runs, or
+/// nothing when Windows will not say which it is.
+fn image_path(handle: HANDLE) -> Option<String> {
     let mut path = vec![0_u16; PATH_UNITS];
     let mut length = PATH_UNITS as u32;
     // SAFETY: `handle` is open, and the call writes at most `length` units
@@ -182,9 +250,6 @@ fn image_path(process: u32) -> Option<String> {
             &raw mut length,
         )
     };
-    // SAFETY: `handle` came from `OpenProcess` above and is closed once.
-    // A failure to close leaves nothing to do.
-    _ = unsafe { CloseHandle(handle) };
     read.ok()?;
     Some(String::from_utf16_lossy(&path[..length as usize]))
 }

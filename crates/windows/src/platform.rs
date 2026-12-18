@@ -12,11 +12,19 @@ use windows::Win32::UI::Accessibility::UIA_E_TIMEOUT;
 use windows::core::HRESULT;
 
 use crate::com::ComApartment;
+use crate::listed::{Listed, Seen, Verdict};
 use crate::tree::TreeReader;
 use crate::window_list;
 
 /// Windows, read and acted on through UI Automation. It belongs to the
 /// thread that made it.
+///
+/// A window handle is the number Windows knows the window by, and Windows
+/// gives the number of a closed window to a new one. So `listed` keeps who
+/// made each window `windows` listed, and a handle is good only while that
+/// process still has the window (`admit`): a handle that no listing gave
+/// out, or whose window is gone, names nothing, whatever window has the
+/// number now.
 ///
 /// An element handle is a number from a counter that only grows, so no two
 /// elements ever share one. `reader` keeps the live element behind every
@@ -27,6 +35,7 @@ pub struct WindowsPlatform {
     reader: TreeReader,
     next_handle: u64,
     timeout: Duration,
+    listed: Listed,
     // Last, because fields drop in this order and COM must outlive `reader`.
     _apartment: ComApartment,
 }
@@ -61,15 +70,49 @@ impl WindowsPlatform {
             reader: TreeReader::new(timeout).map_err(start)?,
             next_handle: 1,
             timeout,
+            listed: Listed::default(),
             _apartment: apartment,
         })
     }
 
-    fn snapshot_error(&self, window: WindowHandle, error: &windows::core::Error) -> Error {
-        if !window_list::exists(hwnd(window)) {
-            return no_window(window);
+    /// Fails unless `window` is still the window that was listed under
+    /// its handle, and is not offhand's own. One opening of the window's
+    /// process answers both.
+    ///
+    /// offhand's own window, in this process or another, is refused: the
+    /// only one offhand makes is the question to the person at the machine,
+    /// and a caller that could read it or act on it could answer it.
+    fn admit(&self, window: HWND) -> Result<(), Error> {
+        let maker = window_list::maker(window);
+        if maker.ours() {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                "the window is offhand's own, and offhand neither reads its own windows nor acts \
+                 on them",
+            ));
         }
-        self.io_error(error, "read the window")
+        let handle = number(window);
+        match self.listed.judge(handle, maker.seen()) {
+            Verdict::Same => Ok(()),
+            Verdict::Gone => Err(Error::new(
+                ErrorCode::StaleRef,
+                format!("no window has the handle {handle}; list the windows again"),
+            )),
+            Verdict::Unknown => Err(Error::new(
+                ErrorCode::Io,
+                format!(
+                    "Windows will not say which process made the window {handle}, so nothing \
+                     shows that it is still the window that was listed"
+                ),
+            )),
+        }
+    }
+
+    /// The error for a failed read of a window: it closed meanwhile, or
+    /// its app did not answer as it should.
+    fn snapshot_error(&self, window: HWND, error: &windows::core::Error) -> Error {
+        let gone = self.admit(window).err();
+        gone.unwrap_or_else(|| self.io_error(error, "read the window"))
     }
 
     /// The error for a failed read of one element: it is gone, or its app
@@ -105,25 +148,29 @@ fn hwnd(window: WindowHandle) -> HWND {
     HWND(window.0 as usize as *mut c_void)
 }
 
-fn no_window(window: WindowHandle) -> Error {
-    Error::new(
-        ErrorCode::StaleRef,
-        format!("no window has the handle {}", window.0),
-    )
+#[cfg(test)]
+impl WindowsPlatform {
+    /// What Windows does when it gives the handle of a closed window to a
+    /// new one, which no test can make it do: from here on the window that
+    /// has `window`'s number was made by another process than the one
+    /// remembered, a later one with the same id.
+    pub(crate) fn hand_to_another(&mut self, window: WindowHandle) {
+        let Seen::Owned(mut owner) = now(window.0) else {
+            panic!("the window is there, and Windows says who made it");
+        };
+        owner.started -= 1;
+        self.listed.relist([(window.0, owner)], now);
+    }
 }
 
-/// Refuses a window of offhand, this process or another (`window_list::ours`).
-/// The only one offhand makes is the question to the person at the
-/// machine, and a caller that could read it or act on it could answer it.
-fn not_ours(window: HWND) -> Result<(), Error> {
-    if window_list::ours(window) {
-        return Err(Error::new(
-            ErrorCode::Refused,
-            "the window is offhand's own, and offhand neither reads its own windows nor acts \
-             on them",
-        ));
-    }
-    Ok(())
+/// The number a window handle is given out as.
+fn number(window: HWND) -> u64 {
+    window.0 as usize as u64
+}
+
+/// What Windows says right now of the window with the handle `handle`.
+fn now(handle: u64) -> Seen {
+    window_list::maker(hwnd(WindowHandle(handle))).seen()
 }
 
 /// The error for a handle that no window's latest snapshot gave out.
@@ -147,7 +194,7 @@ fn not_built() -> Error {
 
 impl Platform for WindowsPlatform {
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
-        window_list::list().map_err(|error| {
+        let listed = window_list::list().map_err(|error| {
             Error::new(
                 ErrorCode::Io,
                 format!(
@@ -155,21 +202,27 @@ impl Platform for WindowsPlatform {
                     error.message()
                 ),
             )
-        })
+        })?;
+        let owners = listed.iter().filter_map(|(window, seen)| match seen {
+            Seen::Owned(owner) => Some((window.handle.0, *owner)),
+            // Nothing is remembered of such a window, so `admit` lets no
+            // call through to it.
+            Seen::Gone | Seen::Unopened => None,
+        });
+        self.listed.relist(owners, now);
+        Ok(listed.into_iter().map(|(window, _)| window).collect())
     }
 
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
-        not_ours(hwnd(window))?;
+        let window = hwnd(window);
+        self.admit(window)?;
         self.reader
-            .read(hwnd(window), &mut self.next_handle)
+            .read(window, &mut self.next_handle)
             .map_err(|error| self.snapshot_error(window, &error))
     }
 
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
-        if !window_list::exists(hwnd(window)) {
-            return Err(no_window(window));
-        }
-        not_ours(hwnd(window))?;
+        self.admit(hwnd(window))?;
         let focused = self.reader.focused(hwnd(window));
         focused.map_err(|error| self.read_error(&error))
     }
@@ -178,9 +231,9 @@ impl Platform for WindowsPlatform {
         let Some((window, _)) = self.reader.live(element) else {
             return Err(unknown(element));
         };
-        // No snapshot is taken of offhand's own windows, so no handle names
-        // an element of one; this holds even if that ever changes.
-        not_ours(window)?;
+        // An element is of its window: once that window is gone, the
+        // element is, whatever window has the number now.
+        self.admit(window)?;
         let read = self
             .reader
             .element(element)
@@ -192,7 +245,7 @@ impl Platform for WindowsPlatform {
         let Some((window, live)) = self.reader.live(element) else {
             return Err(unknown(element));
         };
-        not_ours(window)?;
+        self.admit(window)?;
         let setting_off = self.reader.auto_set_focus_off();
         self.reader
             .refresh(live)

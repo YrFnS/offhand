@@ -73,7 +73,9 @@ impl Holder {
     /// Reads the window `pick` names into a new snapshot and returns its
     /// number, its text form and its JSON form. The window of the first
     /// `observe` that works is the session's window from then on: naming
-    /// another is `refused`, and naming none reads that window again.
+    /// another is `refused`, and naming none reads that window again. Once
+    /// that window is gone every `observe` is `stale_ref`, also when a new
+    /// window has its handle.
     pub fn observe(
         &mut self,
         platform: &mut dyn Platform,
@@ -82,6 +84,17 @@ impl Holder {
     ) -> Result<(u64, String, Value), Error> {
         self.running()?;
         let bound_to = self.bound.as_ref().map(|bound| bound.window.handle);
+        // The list below is a new truth for every handle in it, so a new
+        // window that got the bound one's handle would pass for it there.
+        // The platform is asked about the bound window before that, while
+        // it still knows which window the handle named; what it answers
+        // matters only when the window is gone.
+        if let Some(handle) = bound_to
+            && let Err(gone) = platform.focused(handle)
+            && gone.code == ErrorCode::StaleRef
+        {
+            return Err(gone);
+        }
         let again;
         let pick = match (pick, bound_to) {
             (Pick::Keyboard, Some(handle)) => {
