@@ -72,7 +72,7 @@ pub(super) fn tree() -> RawElement {
     password.capabilities = edit;
     password.state.password = true;
 
-    let mut root = node(1, Role::Window, "Mail", Some((0, 0, 800, 600)));
+    let mut root = node(1, Role::Window, "Mail", Some((-400, 0, 1200, 600)));
     root.children = vec![save, send, to, archive, inbox, unread, password];
     root
 }
@@ -95,21 +95,27 @@ pub(super) fn tree_focused_on(name: &str) -> RawElement {
     root
 }
 
-/// Puts `tree` on the fixture window's screen, in place of what was there.
-pub(super) fn show(fake: &mut FakePlatform, tree: RawElement) {
-    let window = Window {
+/// The fixture window as the platform lists it: in front, and wide enough
+/// to reach onto the monitor on the left, so it holds every element of
+/// `tree()` that has a place on screen.
+pub(super) fn window() -> Window {
+    Window {
         handle: WINDOW,
         app: "Mail".to_owned(),
         title: "Inbox".to_owned(),
         bounds: Bounds {
-            x: 0,
+            x: -400,
             y: 0,
-            width: 800,
+            width: 1200,
             height: 600,
         },
         focused: true,
-    };
-    fake.set_window(window, tree);
+    }
+}
+
+/// Puts `tree` on the fixture window's screen, in place of what was there.
+pub(super) fn show(fake: &mut FakePlatform, tree: RawElement) {
+    fake.set_window(window(), tree);
 }
 
 pub(super) fn fake_with(tree: RawElement) -> FakePlatform {

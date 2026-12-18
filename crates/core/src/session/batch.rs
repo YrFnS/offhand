@@ -231,10 +231,10 @@ impl Session {
                 Mode::Background | Mode::Drive => Some(self.asking),
             },
         )?;
-        let perform = match self.mode {
+        let drives = match self.mode {
             Mode::DryRun => return Ok(()),
-            Mode::Background => background::perform,
-            Mode::Drive => drive::perform,
+            Mode::Background => false,
+            Mode::Drive => true,
         };
         // A second look, between the checks and the act: `admit` can last
         // as long as a question to the person stays open, and they may have
@@ -243,6 +243,10 @@ impl Session {
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let mut pause =
             |platform: &mut dyn Platform, time| stop_key.wait(platform, time, &mut *sleep);
-        perform(platform, &step, &mut pause)
+        if drives {
+            drive::perform(platform, self.window, &step, &mut pause)
+        } else {
+            background::perform(platform, &step, &mut pause)
+        }
     }
 }

@@ -5,18 +5,26 @@ use std::time::Duration;
 
 use super::admit::Step;
 use super::fresh::Spot;
+use super::front::{self, Aim};
 use super::held::Held;
 use crate::actions::{Button, Modifiers};
 use crate::error::{Error, ErrorCode};
-use crate::platform::{InputEvent, InputKey, Modifier, Platform};
+use crate::platform::{InputEvent, InputKey, Modifier, Platform, WindowHandle};
 
 pub(super) fn perform(
     platform: &mut dyn Platform,
+    window: WindowHandle,
     step: &Step<'_>,
     pause: &mut dyn FnMut(&mut dyn Platform, Duration) -> Result<(), Error>,
 ) -> Result<(), Error> {
     // The whole line is laid out before its first event is posted, so an
     // element with no place on screen stops the line with nothing done.
+    let mut aims = Vec::new();
+    let mut centre = |spot: &Spot| {
+        let aim = middle(spot)?;
+        aims.push(aim);
+        Ok::<_, Error>(InputEvent::PointerMove { x: aim.x, y: aim.y })
+    };
     let events = match step {
         Step::Act { handle, action } => return platform.act(*handle, action),
         Step::Wait(time) => return pause(platform, *time),
@@ -67,6 +75,9 @@ pub(super) fn perform(
             })
             .collect(),
     };
+    // The window is read last of all, so what it says is as fresh as it
+    // can be when the first event goes out.
+    front::check(platform, window, &aims)?;
     // Every event goes through the guard, so nothing stays held down.
     let mut held = Held::new(platform);
     events.iter().try_for_each(|event| held.post(event))
@@ -91,8 +102,8 @@ fn holding(modifiers: Modifiers, tap: [InputEvent; 2], times: usize) -> Vec<Inpu
     down.chain(taps).chain(up).collect()
 }
 
-/// A pointer move to the middle of the element.
-fn centre(spot: &Spot) -> Result<InputEvent, Error> {
+/// The middle of the element, where the pointer goes.
+fn middle(spot: &Spot) -> Result<Aim, Error> {
     let nowhere = || {
         Error::new(
             ErrorCode::Refused,
@@ -105,13 +116,14 @@ fn centre(spot: &Spot) -> Result<InputEvent, Error> {
         .bounds
         .filter(|bounds| bounds.width > 0 && bounds.height > 0)
         .ok_or_else(nowhere)?;
-    let middle = |start: i32, size: u32| {
+    let half = |start: i32, size: u32| {
         i32::try_from(i64::from(start) + i64::from(size / 2))
             .ok()
             .ok_or_else(nowhere)
     };
-    Ok(InputEvent::PointerMove {
-        x: middle(bounds.x, bounds.width)?,
-        y: middle(bounds.y, bounds.height)?,
+    Ok(Aim {
+        id: spot.element.id,
+        x: half(bounds.x, bounds.width)?,
+        y: half(bounds.y, bounds.height)?,
     })
 }
