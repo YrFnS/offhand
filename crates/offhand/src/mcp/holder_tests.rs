@@ -1,9 +1,9 @@
-use offhand_core::config::{Config, Limits};
+use offhand_core::config::{Config, Limits, Safety};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::perception::Filter;
 use offhand_core::platform::fake::Received;
-use offhand_core::platform::{ElementAction, ElementHandle};
+use offhand_core::platform::{Answer, ElementAction, ElementHandle};
 use serde_json::json;
 
 use super::holder::Holder;
@@ -172,14 +172,37 @@ fn act_with_a_stale_snapshot_number_runs_nothing() {
 #[test]
 fn a_line_the_gate_stops_reaches_the_caller_and_not_the_platform() {
     let mut platform = desktop();
+    let config = Config {
+        safety: Safety {
+            confirm_millis: 250,
+            ..Safety::default()
+        },
+        ..Config::default()
+    };
+    let calls = [observe_mail(), act(1, "click #2\nclick #7")];
+    let out = calls_on(Ok(&mut platform), BACKGROUND, &config, &calls);
+    // Nobody at the fake machine answers the question.
+    let stopped = "ran 0 lines\nline 1 stopped the batch: needs_confirm: nobody at the machine answered within 250 ms: \"Send\" matches the risk word `send`\ndropped 1 line";
+    assert_eq!(out[1], failed(stopped));
+    assert!(platform.received().is_empty());
+    let [(question, wait)] = platform.asked() else {
+        panic!("the person is asked once");
+    };
+    assert!(question.contains("Command: click #2\n"), "{question}");
+    assert_eq!(wait.as_millis(), 250, "the wait comes from the config");
+}
+
+#[test]
+fn a_line_the_person_approves_runs() {
+    let mut platform = desktop();
+    platform.answer(Answer::Yes);
     let out = calls(
         &mut platform,
         BACKGROUND,
-        &[observe_mail(), act(1, "click #2\nclick #7")],
+        &[observe_mail(), act(1, "click #2")],
     );
-    let stopped = "ran 0 lines\nline 1 stopped the batch: needs_confirm: \"Send\" matches the risk word `send`\ndropped 1 line";
-    assert_eq!(out[1], failed(stopped));
-    assert!(platform.received().is_empty());
+    assert_eq!(out[1], passed("ran 1 line"));
+    assert_eq!(platform.received().len(), 1);
 }
 
 #[test]
