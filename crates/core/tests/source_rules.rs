@@ -82,3 +82,21 @@ fn core_depends_on_no_other_workspace_crate() {
         "core must not depend on a platform crate or the binary"
     );
 }
+
+/// The screen shows the desktop that takes input, and offhand never makes
+/// another desktop that one: no file names the Windows call that would, or
+/// the access right it needs, in any case of letters. The name is put
+/// together here, so that this file does not hold it either.
+#[test]
+fn nothing_changes_the_desktop_the_screen_shows() {
+    let call = ["switch", "desktop"].concat();
+    let naming: Vec<String> = files_under("crates")
+        .iter()
+        .filter(|(_, text)| text.to_lowercase().contains(&call))
+        .map(|(path, _)| path.display().to_string())
+        .collect();
+    assert!(
+        naming.is_empty(),
+        "the input desktop is changed: {naming:#?}"
+    );
+}
