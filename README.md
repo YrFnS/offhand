@@ -49,7 +49,10 @@ and the only file it writes is the picture you name with
 checked on every push: [`deny.toml`](deny.toml) bans network, telemetry and
 crash-report crates, and
 [`network_rules.rs`](crates/core/tests/network_rules.rs) fails when offhand's
-own code names a network API.
+own code names a network API outside the files it lists. Those open or
+listen on a socket of the same computer: on Linux offhand reaches the X
+server through its Unix socket, never over the network, and refuses a
+`DISPLAY` that names a host.
 
 ## Prior art
 
