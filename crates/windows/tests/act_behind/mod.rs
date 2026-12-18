@@ -1,5 +1,8 @@
 //! Acting on a Character Map that is not in front, which must leave the
 //! foreground window the one it was. Part of the `act` tests.
+//!
+//! The last test changes what is checked, expanded and selected, in front
+//! or behind, as Windows left each Character Map.
 
 use std::thread::sleep;
 use std::time::Duration;
@@ -149,5 +152,110 @@ fn acts_behind_the_window_in_front_but_takes_focus_only_in_it() {
             acts_behind(&mut platform, character_map);
         }
         assert_eq!(front(&mut platform), before, "the window in front stays");
+    }
+}
+
+/// Acts on an element of `character_map`, wherever that window is, and
+/// fails when the action brought that window to the front. Unlike
+/// `act_behind` it lets the foreground go from one window that is not ours
+/// to another, which a person at work on the desktop does all the time.
+fn does_and_stays_behind(
+    platform: &mut WindowsPlatform,
+    character_map: &CharacterMap,
+    on: &RawElement,
+    action: ElementAction,
+) {
+    let before = foreground();
+    let what = format!("{action:?} on {:?} {:?}", on.role, on.name);
+    act(platform, on, action).unwrap_or_else(|error| panic!("{what} runs: {error}"));
+    sleep(SETTLE);
+    let (after, ours) = (foreground(), character_map.window.0 as usize);
+    assert!(
+        before == ours || after != ours,
+        "{what} brought its window ({ours:#x}) to the front, where {before:#x} was"
+    );
+}
+
+/// Toggle, Expand, Select and Collapse on one Character Map, wherever it
+/// is: each takes effect, and none brings the window to the front.
+fn changes_state(platform: &mut WindowsPlatform, character_map: &CharacterMap) {
+    let font = |root: &RawElement| find(root, Role::ComboBox, "Font :").clone();
+    let advanced = |root: &RawElement| find(root, Role::CheckBox, ADVANCED).clone();
+    // Reads the window until `state` of it is `wanted`.
+    let becomes = |platform: &mut WindowsPlatform,
+                   state: &dyn Fn(&RawElement) -> Option<bool>,
+                   wanted: bool| {
+        let read = wait_for(|| {
+            let root = read(platform, character_map);
+            (state(&root) == Some(wanted)).then_some(root)
+        });
+        read.unwrap_or_else(|| panic!("the state read is {wanted} after the action"))
+    };
+    let does = |platform: &mut WindowsPlatform, on: &RawElement, action| {
+        does_and_stays_behind(platform, character_map, on, action);
+    };
+
+    let root = read(platform, character_map);
+    let combo = font(&root);
+    assert!(combo.capabilities.expand, "{combo:?}");
+    assert_eq!(combo.state.expanded, Some(false));
+    does(platform, &combo, ElementAction::Expand);
+    let root = becomes(platform, &|root| font(root).state.expanded, true);
+
+    let shown = |item: &&RawElement| {
+        item.role == Role::ListItem && item.bounds.is_some() && item.state.selected == Some(false)
+    };
+    let list = font_list(&root).expect("the expanded combo box shows its list");
+    let item = list.children.iter().find(shown);
+    let item = item.expect("the list shows an item that is not selected");
+    assert!(item.capabilities.select, "{item:?}");
+    does(platform, item, ElementAction::Select);
+    let is_selected = |root: &RawElement| {
+        let items = font_list(root).map(|list| list.children.iter());
+        items?.find(|now| now.name == item.name)?.state.selected
+    };
+    let root = becomes(platform, &is_selected, true);
+
+    does(platform, &font(&root), ElementAction::Collapse);
+    let root = becomes(platform, &|root| font(root).state.expanded, false);
+
+    // Last: it adds controls to the window, and takes them away again.
+    let check_box = advanced(&root);
+    assert!(check_box.capabilities.toggle, "{check_box:?}");
+    assert_eq!(check_box.state.checked, Some(false));
+    does(platform, &check_box, ElementAction::Toggle);
+    let root = becomes(platform, &|root| advanced(root).state.checked, true);
+    does(platform, &advanced(&root), ElementAction::Toggle);
+    becomes(platform, &|root| advanced(root).state.checked, false);
+}
+
+#[test]
+#[ignore = "starts two Character Maps on the real desktop"]
+fn toggles_expands_selects_and_collapses_in_front_and_behind() {
+    let (_alone, mut platform) = desktop();
+    // At most one of the two is in front, so one or both are acted on behind.
+    let character_maps = [start(&mut platform), start(&mut platform)];
+    // Whichever of the two is going to come to the front is there by now.
+    sleep(4 * SETTLE);
+    let [first, second] = &character_maps;
+    println!(
+        "Character Maps: {:#x} and {:#x}",
+        first.window.0, second.window.0
+    );
+    for (number, character_map) in character_maps.iter().enumerate() {
+        let before = front(&mut platform);
+        let place = if before == Some(character_map.window) {
+            "in front"
+        } else if before.is_some_and(|front| character_maps.iter().any(|c| c.window == front)) {
+            "behind the other Character Map"
+        } else {
+            "behind a window that is not ours"
+        };
+        println!(
+            "RAN: Character Map {number} ({:#x}) is {place} ({:#x})",
+            character_map.window.0,
+            foreground()
+        );
+        changes_state(&mut platform, character_map);
     }
 }
