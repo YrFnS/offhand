@@ -8,9 +8,13 @@ use std::path::{Path, PathBuf};
 /// Files that may name a network API, as paths from the workspace root with
 /// `/` between folders, each with its reason beside it. offhand sends
 /// nothing anywhere: none of these opens a connection to another computer.
-const ALLOWED: [&str; 3] = [
-    // Linux: opens the Unix socket of this computer's own X server, the
-    // only way to ask it anything. Its test holds it to Unix socket names.
+const ALLOWED: [&str; 4] = [
+    // Listens as a D-Bus bus on a Unix socket in a temporary folder, and on
+    // TCP for the connection no bus address may make offhand open.
+    "crates/linux/src/bus_tests.rs",
+    // Linux: opens the Unix socket of this computer's own X server or D-Bus
+    // bus, the only way to ask either anything. Its test holds it to Unix
+    // socket names.
     "crates/linux/src/local.rs",
     // Listens, on TCP for the connection offhand must never open, and as
     // an X server's Unix socket in a temporary folder.
@@ -58,11 +62,36 @@ const X11RB_NAMES: [&str; 9] = [
     "ConnectAddress",
 ];
 
+/// zbus's own ways to a bus, as its version 6.7.0 has them. Each opens the
+/// connection itself from a bus address, over TCP where the address says
+/// so, or is what such a connection is held as: `Transport`, which an
+/// address is parsed into and which opens it; `ibus`, which asks a program
+/// for an address and opens it; `tcp_stream`, which takes a TCP stream;
+/// `MessageStream` and `build_message_stream`, a connection's messages.
+/// `Connection::session`, `Connection::system` and `Builder::address` open
+/// one too, and their names are words offhand uses for other things. They
+/// and all of the above are in zbus's `comms` feature, which offhand builds
+/// without: `crates/linux/src/bus_tests.rs` holds the workspace to that.
+/// No file names one, the files in `ALLOWED` included.
+const ZBUS_NAMES: [&str; 5] = [
+    "Transport",
+    "ibus",
+    "tcp_stream",
+    "MessageStream",
+    "build_message_stream",
+];
+
+/// True for a name that opens a connection through a crate offhand depends
+/// on, which no file may name.
+fn is_crates_own_way(word: &str) -> bool {
+    X11RB_NAMES.contains(&word) || ZBUS_NAMES.contains(&word)
+}
+
 /// True for a listed name and for any name with `socket` in it, which covers
 /// `UdpSocket`, `ToSocketAddrs`, `SocketAddr` and the C socket calls.
 fn is_network_name(word: &str) -> bool {
     NETWORK_NAMES.contains(&word)
-        || X11RB_NAMES.contains(&word)
+        || is_crates_own_way(word)
         || word.to_ascii_lowercase().contains("socket")
 }
 
@@ -199,10 +228,10 @@ fn no_rust_file_names_a_network_api() {
             .to_string_lossy()
             .replace('\\', "/");
         // A file in ALLOWED may name std's network API, and is held to
-        // x11rb's names like every other: none opens a connection through
-        // x11rb.
+        // x11rb's and zbus's names like every other: none opens a
+        // connection through either.
         let named: fn(&str) -> bool = if ALLOWED.contains(&shown.as_str()) {
-            |word| X11RB_NAMES.contains(&word)
+            is_crates_own_way
         } else {
             is_network_name
         };
@@ -276,4 +305,24 @@ let desktop = Desktop::connect_to(Some(display), false, limit)?;
 let connected = stream.connect_addr(&named)?; disconnect(reconnect);
 "#;
     assert_eq!(network_lines(a_stream_offhand_opened), [0_usize; 0]);
+}
+
+#[test]
+fn zbuss_own_ways_to_a_bus_are_network_names() {
+    let named = r#"let transport = Transport::Tcp(tcp);
+let bus = zbus::connection::Builder::ibus()?.build().await?;
+let bus = Builder::tcp_stream(stream).build().await?;
+fn held(messages: zbus::MessageStream) {}
+let messages = builder.build_message_stream().await?;
+"#;
+    assert_eq!(network_lines(named), [1, 2, 3, 4, 5]);
+
+    let messages_on_a_stream_offhand_opened = r#"use zbus::connection::handshake::Command;
+let call = Message::method_call(path, member)?.destination(to)?.build(&body)?;
+let door = bus_address::door(&address)?; let session = Bus::open(&door, limit)?;
+"#;
+    assert_eq!(
+        network_lines(messages_on_a_stream_offhand_opened),
+        [0_usize; 0]
+    );
 }

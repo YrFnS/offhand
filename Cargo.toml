@@ -20,6 +20,10 @@ toml = "1.2.3"
 # The X11 protocol in Rust, with no C library under it. `randr` is the
 # extension that lists the displays.
 x11rb = { version = "0.14.0", features = ["randr"] }
+# The D-Bus protocol in Rust, for AT-SPI. `core` alone is its messages and
+# the lines of its handshake: no connection, no runtime and no way to open
+# a socket, which offhand does itself.
+zbus = { version = "6.7.0", default-features = false, features = ["core"] }
 windows = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

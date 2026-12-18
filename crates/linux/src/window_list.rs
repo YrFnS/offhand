@@ -71,9 +71,28 @@ pub(crate) fn seen(desktop: &Desktop, id: Id) -> Result<Seen, Error> {
     Ok(maker(desktop, id)?.map_or(Seen::Gone, |maker| maker.seen()))
 }
 
+/// `inner`, what the app of the window `id` draws in, with the frame the
+/// window manager put around it: `_NET_FRAME_EXTENTS` holds how wide that
+/// is on the left, the right, the top and the bottom. `inner` itself when
+/// the window manager says nothing.
+pub(crate) fn framed(desktop: &Desktop, id: Id, inner: Bounds) -> Result<Bounds, Error> {
+    let edges = desktop.property(id, desktop.atoms._NET_FRAME_EXTENTS, 4)?;
+    let edges = edges.as_ref().and_then(GetPropertyReply::value32);
+    let edges: Vec<u32> = edges.map(Iterator::collect).unwrap_or_default();
+    let [left, right, top, bottom] = edges[..] else {
+        return Ok(inner);
+    };
+    Ok(Bounds {
+        x: inner.x.saturating_sub_unsigned(left),
+        y: inner.y.saturating_sub_unsigned(top),
+        width: inner.width.saturating_add(left).saturating_add(right),
+        height: inner.height.saturating_add(top).saturating_add(bottom),
+    })
+}
+
 /// The window `id` names, without the keyboard, and the process behind it.
 /// None when the window is gone.
-fn read(desktop: &Desktop, id: Id) -> Result<Option<(Window, Maker)>, Error> {
+pub(crate) fn read(desktop: &Desktop, id: Id) -> Result<Option<(Window, Maker)>, Error> {
     let conn = desktop.conn();
     let size = conn.get_geometry(id).map_err(lost)?;
     // The window's own corner on the root window: its place on the desktop.

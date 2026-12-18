@@ -1,37 +1,62 @@
-//! The Linux platform, on an X11 desktop. So far it only lists: the windows
-//! the window manager manages, the running apps that own one, and the
-//! displays. Reading a window, acting on one, input, capture, the question
-//! to the person and the watch on a key all answer `unsupported`.
+//! The Linux platform, on an X11 desktop. So far it lists the windows the
+//! window manager manages, the running apps that own one and the displays,
+//! and reads the elements of a window. Acting on a window, input, capture,
+//! the question to the person and the watch on a key all answer
+//! `unsupported`.
 //!
 //! It speaks the X11 protocol itself, over the Unix socket of the display
-//! `DISPLAY` names, which is one of this computer or is refused, and asks
-//! the server only: no request here waits on an app. offhand makes
-//! no window of its own on Linux yet, so no window is left out as its own.
-//! Off Linux the crate is empty.
+//! `DISPLAY` names, which is one of this computer or is refused, and a
+//! listing asks the server only: no request of one waits on an app. A
+//! window's elements come from its app, over the accessibility bus
+//! (AT-SPI on D-Bus), which is a Unix socket of this computer too or is
+//! refused; there every wait for the app has the same limit as a wait for
+//! the server. offhand makes no window of its own on Linux yet, so no
+//! window is left out as its own. Off Linux the crate is empty.
 
 #![cfg(target_os = "linux")]
 
+mod a11y_bus;
+#[cfg(test)]
+mod a11y_bus_tests;
 mod app_list;
 #[cfg(test)]
 mod app_list_tests;
+mod atspi;
+mod bus;
+mod bus_address;
+#[cfg(test)]
+mod bus_address_tests;
+#[cfg(test)]
+mod bus_tests;
 mod display_list;
 #[cfg(test)]
 mod display_list_tests;
 mod display_name;
 #[cfg(test)]
 mod display_name_tests;
+mod frame;
+#[cfg(test)]
+mod frame_tests;
 mod listed;
 #[cfg(test)]
 mod listed_tests;
 mod local;
 #[cfg(test)]
 mod local_tests;
+mod mapping;
+#[cfg(test)]
+mod mapping_tests;
 mod platform;
+#[cfg(test)]
+mod platform_read_tests;
 #[cfg(test)]
 mod platform_tests;
 mod process;
 #[cfg(test)]
 mod process_tests;
+mod tree;
+#[cfg(test)]
+mod tree_tests;
 mod window_list;
 #[cfg(test)]
 mod window_list_tests;
@@ -39,5 +64,6 @@ mod x11;
 #[cfg(test)]
 mod x11_tests;
 
+pub use a11y_bus::{Accessibility, accessibility};
 pub use platform::LinuxPlatform;
 pub use x11::{NoDisplay, display_server};

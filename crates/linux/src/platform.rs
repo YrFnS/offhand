@@ -10,9 +10,18 @@ use offhand_core::platform::{
     WindowHandle,
 };
 
+use crate::a11y_bus::{self, Named};
+use crate::frame::{self, Shown};
 use crate::listed::{Owner, Seen, Verdict, judge};
 use crate::x11::Desktop;
-use crate::{app_list, display_list, window_list};
+use crate::{app_list, display_list, tree, window_list};
+
+/// The most elements one read of a window takes. Core asks for the whole
+/// tree and cuts what it prints itself, so this only ends the read of an
+/// app that never stops listing children.
+// shortcut: a window with more elements than this is read up to here and
+// nothing says so; make it a setting when a real window is that large.
+const ELEMENTS_MOST: usize = 50_000;
 
 /// One X11 desktop, asked through one connection to its server.
 ///
@@ -25,13 +34,28 @@ use crate::{app_list, display_list, window_list};
 pub struct LinuxPlatform {
     desktop: Desktop,
     listed: HashMap<u64, Owner>,
+    /// The longest one wait for a bus may take.
+    request: Duration,
+    /// The handle the next element read gets. No handle is given twice.
+    next_element: u64,
 }
 
 /// The error of a method that waits for a later version.
 fn not_yet(what: &str) -> Error {
     Error::new(
         ErrorCode::Unsupported,
-        format!("offhand cannot {what} on Linux yet; it lists windows, apps and displays there"),
+        format!(
+            "offhand cannot {what} on Linux yet; it lists windows, apps and displays there and \
+             reads a window's elements"
+        ),
+    )
+}
+
+/// The error for a handle no window has.
+fn gone(handle: u64) -> Error {
+    Error::new(
+        ErrorCode::StaleRef,
+        format!("no window has the handle {handle}; list the windows again"),
     )
 }
 
@@ -39,11 +63,14 @@ impl LinuxPlatform {
     /// Connects to the X server `DISPLAY` names. Where none is named or
     /// none answers, the error says which (`NoDisplay`). `request` is the
     /// longest one wait for the server may take, now and in every later
-    /// call; a server silent for longer is an `io` error.
+    /// call, and the longest one for the accessibility bus; a server or a
+    /// bus silent for longer is an `io` error.
     pub fn new(request: Duration) -> Result<Self, Error> {
         Ok(Self {
             desktop: Desktop::open(request)?,
             listed: HashMap::new(),
+            request,
+            next_element: 1,
         })
     }
 
@@ -58,10 +85,7 @@ impl LinuxPlatform {
         };
         match judge(self.listed.get(&handle).copied(), now) {
             Verdict::Same => Ok(()),
-            Verdict::Gone => Err(Error::new(
-                ErrorCode::StaleRef,
-                format!("no window has the handle {handle}; list the windows again"),
-            )),
+            Verdict::Gone => Err(gone(handle)),
             Verdict::Unknown => Err(Error::new(
                 ErrorCode::Io,
                 format!(
@@ -100,14 +124,33 @@ impl Platform for LinuxPlatform {
         Ok(made.into_iter().map(|(window, _)| window).collect())
     }
 
+    /// The window's elements, read from its app over the accessibility
+    /// bus (AT-SPI). Which of the app's frames the window is, and when
+    /// that is refused, is the rule of `frame`.
+    // shortcut: each read connects to the bus anew, two or three local
+    // handshakes; keep the connection once reads come often enough to
+    // show in a timing.
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
         self.admit(window)?;
-        Err(not_yet("read a window"))
+        let handle = window.0;
+        let id = u32::try_from(handle).map_err(|_| gone(handle))?;
+        let read = window_list::read(&self.desktop, id)?;
+        let (shown, maker) = read.ok_or_else(|| gone(handle))?;
+        let process = maker.pid.ok_or_else(|| gone(handle))?;
+        let shown = Shown {
+            title: shown.title,
+            inner: shown.bounds,
+            outer: window_list::framed(&self.desktop, id, shown.bounds)?,
+        };
+        let named = Named::read(Some(&self.desktop));
+        let (mut bus, _) = a11y_bus::open(&named, self.request)?;
+        let frame = frame::find(&mut bus, process, &shown)?;
+        tree::read_tree(&mut bus, frame, ELEMENTS_MOST, &mut self.next_element)
     }
 
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
         self.admit(window)?;
-        Err(not_yet("read a window"))
+        Err(not_yet("say which element of a window has the keyboard"))
     }
 
     fn element(&mut self, _: ElementHandle) -> Result<RawElement, Error> {
