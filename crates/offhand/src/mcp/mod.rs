@@ -4,6 +4,7 @@
 
 mod holder;
 mod modern;
+mod print_config;
 mod protocol;
 mod tools;
 
@@ -11,6 +12,8 @@ mod tools;
 mod holder_tests;
 #[cfg(test)]
 mod modern_tests;
+#[cfg(test)]
+mod print_config_tests;
 #[cfg(test)]
 mod protocol_tests;
 #[cfg(test)]
@@ -28,8 +31,12 @@ use crate::args::McpArgs;
 use crate::{config_file, this_os};
 
 /// Serves until standard input closes. Standard output carries protocol
-/// messages and nothing else.
+/// messages and nothing else. With `--print-config` it serves nothing and
+/// prints the harness entries instead.
 pub fn run(args: &McpArgs) -> Result<(), Error> {
+    if args.print_config {
+        return print_config::run(args);
+    }
     let config = config_file::load(args.config.as_deref())?;
     let mode = args.mode.unwrap_or(config.default_mode);
     let mut holder = holder::Holder::new(mode, &config)?;

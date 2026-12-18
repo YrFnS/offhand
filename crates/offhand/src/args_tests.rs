@@ -199,6 +199,16 @@ fn mcp_reads_its_mode_and_config_and_nothing_else() {
         Cli::Mcp(McpArgs {
             mode: Some(Mode::Background),
             config: Some(PathBuf::from("c.toml")),
+            print_config: false,
+        })
+    );
+    let parsed = cli(&["mcp", "--print-config", "--mode", "drive"]).unwrap();
+    assert_eq!(
+        parsed,
+        Cli::Mcp(McpArgs {
+            mode: Some(Mode::Drive),
+            config: None,
+            print_config: true,
         })
     );
     assert_eq!(cli(&["mcp", "-h"]).unwrap(), Cli::Help);
@@ -207,7 +217,8 @@ fn mcp_reads_its_mode_and_config_and_nothing_else() {
         &["mcp", "--mode"][..],
         &["mcp", "--mode", "fast"][..],
         &["mcp", "--config"][..],
-        &["mcp", "--print-config"][..],
+        &["mcp", "--print-config", "--mode", "fast"][..],
+        &["mcp", "--print-config", "--config"][..],
         &["mcp", "click #1"][..],
     ] {
         assert_eq!(

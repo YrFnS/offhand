@@ -33,6 +33,8 @@ pub struct McpArgs {
     /// How the server's one session acts, for its whole life.
     pub mode: Option<Mode>,
     pub config: Option<PathBuf>,
+    /// Print the entry each harness needs to start this server, and stop.
+    pub print_config: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -109,6 +111,7 @@ fn mcp(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
             "--help" | "-h" => return Ok(Cli::Help),
             "--mode" => parsed.mode = Some(value(&mut args, "--mode")?.parse()?),
             "--config" => parsed.config = Some(PathBuf::from(value(&mut args, "--config")?)),
+            "--print-config" => parsed.print_config = true,
             other => return Err(unexpected(other)),
         }
     }

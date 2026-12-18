@@ -1,0 +1,62 @@
+Claude Code: .mcp.json in a project, or ~/.claude.json for every project
+
+{
+  "mcpServers": {
+    "offhand": {
+      "args": [
+        "mcp",
+        "--mode",
+        "background",
+        "--config",
+        "C:\\Users\\me\\offhand.toml"
+      ],
+      "command": "C:\\Program Files\\offhand\\offhand.exe",
+      "type": "stdio"
+    }
+  }
+}
+
+Codex: ~/.codex/config.toml, or .codex/config.toml in a trusted project
+
+[mcp_servers.offhand]
+command = "C:\\Program Files\\offhand\\offhand.exe"
+args = ["mcp", "--mode", "background", "--config", "C:\\Users\\me\\offhand.toml"]
+
+Cursor: .cursor/mcp.json in a project, or ~/.cursor/mcp.json for every project
+
+{
+  "mcpServers": {
+    "offhand": {
+      "args": [
+        "mcp",
+        "--mode",
+        "background",
+        "--config",
+        "C:\\Users\\me\\offhand.toml"
+      ],
+      "command": "C:\\Program Files\\offhand\\offhand.exe",
+      "type": "stdio"
+    }
+  }
+}
+
+OpenCode: opencode.json in a project, or ~/.config/opencode/opencode.json for every project
+
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "offhand": {
+        "command": [
+          "C:\\Program Files\\offhand\\offhand.exe",
+          "mcp",
+          "--mode",
+          "background",
+          "--config",
+          "C:\\Users\\me\\offhand.toml"
+        ],
+        "type": "local"
+      }
+    }
+  }
+}

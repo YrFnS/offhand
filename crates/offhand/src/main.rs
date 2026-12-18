@@ -66,6 +66,10 @@ Options for mcp:
   --mode <dry-run|background|drive>  How the server's one session acts, for its whole life
                                      (default: from the config, else dry-run). The first
                                      window its observe tool chooses is its window for good
+  --print-config                     Print the entry that starts this server, for Claude
+                                     Code, Codex, Cursor and OpenCode, ready to paste into
+                                     the harness's config file, and start no server. A
+                                     --mode or --config given with it goes into the entry
 
 In this build, windows, observe and mcp read the screen, on Windows only. act
 works in dry-run only: it shows what would happen and does nothing. mcp acts
