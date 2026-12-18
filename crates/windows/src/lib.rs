@@ -4,7 +4,8 @@
 //! key of the person's keyboard, by looking and never by posting input, and
 //! takes a picture of one window or one display through GDI, and posts the
 //! mouse and keyboard input of drive mode. It lists the running apps and
-//! the displays too. Off Windows the crate is empty.
+//! the displays too, and opens an app, a folder or an address through the
+//! shell. Off Windows the crate is empty.
 
 #![cfg(windows)]
 
@@ -39,6 +40,9 @@ mod listed_tests;
 mod mapping;
 #[cfg(test)]
 mod mapping_tests;
+mod open;
+#[cfg(test)]
+mod open_tests;
 mod platform;
 #[cfg(test)]
 mod platform_tests;
