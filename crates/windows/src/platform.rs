@@ -20,7 +20,9 @@ use crate::window_list;
 ///
 /// An element handle is a number from a counter that only grows, so no two
 /// elements ever share one. `reader` keeps the live element behind every
-/// handle of each window's latest snapshot, which is what `act` acts on.
+/// handle of each window's latest snapshot, which is what `act` acts on
+/// and `element` reads. The counter starts at 1: the element `focused`
+/// returns carries the handle 0, which names no element kept.
 pub struct WindowsPlatform {
     reader: TreeReader,
     next_handle: u64,
@@ -31,10 +33,12 @@ pub struct WindowsPlatform {
 
 impl WindowsPlatform {
     /// `timeout` is the longest one request to an app may take, so a hung
-    /// app fails a snapshot or an action instead of hanging it. A snapshot
-    /// makes a few requests, and more when a window hosts other processes;
-    /// an action makes two, and a scroll one more for each step after the
-    /// first.
+    /// app fails a snapshot, a read or an action instead of hanging it. A
+    /// snapshot makes a few requests, and more when a window hosts other
+    /// processes; an action makes two, and a scroll one more for each step
+    /// after the first; a read of one element makes two; a read of the
+    /// focused element makes one for it and one for each element above it,
+    /// then two when it is inside the window asked about.
     ///
     /// It also makes the process per-monitor DPI aware (version 2) when
     /// nothing has set an awareness yet, so that window bounds and element
@@ -63,12 +67,19 @@ impl WindowsPlatform {
 
     fn snapshot_error(&self, window: WindowHandle, error: &windows::core::Error) -> Error {
         if !window_list::exists(hwnd(window)) {
-            return Error::new(
-                ErrorCode::StaleRef,
-                format!("no window has the handle {}", window.0),
-            );
+            return no_window(window);
         }
         self.io_error(error, "read the window")
+    }
+
+    /// The error for a failed read of one element: it is gone, or its app
+    /// did not answer as it should.
+    fn read_error(&self, error: &windows::core::Error) -> Error {
+        use windows::Win32::UI::Accessibility::UIA_E_ELEMENTNOTAVAILABLE;
+        if error.code() == HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32) {
+            return Error::new(ErrorCode::StaleRef, crate::act::GONE);
+        }
+        self.io_error(error, "read the element")
     }
 
     /// The `io` error for a failed request to a window's app. `could_not`
@@ -92,6 +103,24 @@ impl WindowsPlatform {
 
 fn hwnd(window: WindowHandle) -> HWND {
     HWND(window.0 as usize as *mut c_void)
+}
+
+fn no_window(window: WindowHandle) -> Error {
+    Error::new(
+        ErrorCode::StaleRef,
+        format!("no window has the handle {}", window.0),
+    )
+}
+
+/// The error for a handle that no window's latest snapshot gave out.
+fn unknown(element: ElementHandle) -> Error {
+    Error::new(
+        ErrorCode::StaleRef,
+        format!(
+            "no element has the handle {}; take a new snapshot of its window",
+            element.0
+        ),
+    )
 }
 
 fn not_built() -> Error {
@@ -121,23 +150,25 @@ impl Platform for WindowsPlatform {
             .map_err(|error| self.snapshot_error(window, &error))
     }
 
-    fn focused(&mut self, _window: WindowHandle) -> Result<Option<RawElement>, Error> {
-        Err(not_built())
+    fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        if !window_list::exists(hwnd(window)) {
+            return Err(no_window(window));
+        }
+        let focused = self.reader.focused(hwnd(window));
+        focused.map_err(|error| self.read_error(&error))
     }
 
-    fn element(&mut self, _element: ElementHandle) -> Result<RawElement, Error> {
-        Err(not_built())
+    fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
+        let read = self
+            .reader
+            .element(element)
+            .ok_or_else(|| unknown(element))?;
+        read.map_err(|error| self.read_error(&error))
     }
 
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
         let Some((window, live)) = self.reader.live(element) else {
-            return Err(Error::new(
-                ErrorCode::StaleRef,
-                format!(
-                    "no element has the handle {}; take a new snapshot of its window",
-                    element.0
-                ),
-            ));
+            return Err(unknown(element));
         };
         self.reader
             .refresh(live)

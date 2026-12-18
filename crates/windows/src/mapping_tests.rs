@@ -14,7 +14,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_TreeItemControlTypeId, UIA_WindowControlTypeId,
 };
 
-use crate::mapping::{Properties, app_name, bounds, capabilities, role, state};
+use crate::mapping::{Properties, app_name, bounds, capabilities, role, state, value_may_be_read};
 
 #[test]
 fn each_control_type_core_knows_gets_its_role() {
@@ -96,6 +96,22 @@ fn an_element_with_no_pattern_has_plain_state_and_no_capability() {
             ..Capabilities::default()
         }
     );
+}
+
+#[test]
+fn a_value_is_read_only_outside_a_password_field() {
+    let read = |password, value_read_only| {
+        value_may_be_read(&Properties {
+            password,
+            value_read_only,
+            ..Properties::default()
+        })
+    };
+    assert!(read(false, Some(false)));
+    assert!(read(false, Some(true)));
+    assert!(!read(false, None));
+    assert!(!read(true, Some(false)));
+    assert!(!read(true, Some(true)));
 }
 
 #[test]

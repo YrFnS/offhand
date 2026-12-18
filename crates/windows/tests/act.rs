@@ -15,11 +15,10 @@ mod common;
 
 use std::time::Instant;
 
-use common::{FIELD, act, all, desktop, facts, find, front, in_front, read, refused, start};
-use common::{wait_for, windows};
+use common::{FIELD, act, all, desktop, find, front, in_front, read, start, wait_for, windows};
 use offhand_core::actions::Direction;
-use offhand_core::error::ErrorCode;
-use offhand_core::perception::Role;
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::perception::{Role, State};
 use offhand_core::platform::{ElementAction, ElementHandle, InputEvent, Platform, RawElement};
 use offhand_windows::WindowsPlatform;
 
@@ -37,6 +36,16 @@ fn scroll(direction: Direction, amount: u32) -> ElementAction {
 
 fn set(text: &str) -> ElementAction {
     ElementAction::SetValue(text.to_owned())
+}
+
+fn refused(result: Result<(), Error>) -> ErrorCode {
+    result.expect_err("the action is refused").code
+}
+
+/// What can be seen of every element: its name, value and state.
+fn facts(root: &RawElement) -> Vec<(String, Option<String>, State)> {
+    let fact = |e: &&RawElement| (e.name.clone(), e.value.clone(), e.state);
+    all(root).iter().map(fact).collect()
 }
 
 #[test]

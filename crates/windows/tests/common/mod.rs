@@ -10,7 +10,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use offhand_core::error::{Error, ErrorCode};
+use offhand_core::error::Error;
 use offhand_core::perception::Role;
 use offhand_core::platform::{ElementAction, Platform, RawElement, Window, WindowHandle};
 use offhand_windows::WindowsPlatform;
@@ -136,14 +136,4 @@ pub fn act(
         on.role, on.name
     );
     result
-}
-
-pub fn refused(result: Result<(), Error>) -> ErrorCode {
-    result.expect_err("the action is refused").code
-}
-
-/// What can be seen of every element: its name, value and state.
-pub fn facts(root: &RawElement) -> Vec<(String, Option<String>, offhand_core::perception::State)> {
-    let fact = |e: &&RawElement| (e.name.clone(), e.value.clone(), e.state);
-    all(root).iter().map(fact).collect()
 }

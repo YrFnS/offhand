@@ -71,6 +71,16 @@ pub(crate) fn children(element: &IUIAutomationElement) -> Result<Vec<IUIAutomati
     elements(unsafe { element.GetCachedChildren() })
 }
 
+/// The element UI Automation returned. Success with no element is how it
+/// reports that there is none.
+pub(crate) fn found(element: Result<IUIAutomationElement>) -> Result<Option<IUIAutomationElement>> {
+    match element {
+        Ok(element) => Ok(Some(element)),
+        Err(error) if error.code().is_ok() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// The elements of an array UI Automation returned. Success with no array
 /// is how it reports none.
 pub(crate) fn elements(
