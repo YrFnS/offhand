@@ -12,7 +12,7 @@ use crate::config::{Limits, Safety};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::{FakePlatform, Received};
-use crate::platform::{ElementAction, InputEvent, InputKey, Modifier};
+use crate::platform::{Answer, ElementAction, InputEvent, InputKey, Modifier};
 
 const ACTING: [Mode; 2] = [Mode::Background, Mode::Drive];
 const STOPPED: &str = "the person at the machine stopped the session with the stop key (esc); \
@@ -28,6 +28,15 @@ fn is_stopped_at(result: &BatchResult, line: usize) {
     let stop = result.stopped.as_ref().expect("the batch stopped");
     assert_eq!((stop.line, stop.error.code), (line, ErrorCode::Refused));
     assert_eq!(stop.error.message, STOPPED);
+}
+
+/// Scripts `looks` looks at the stop key that see no press. A line that
+/// gets as far as acting takes two: one before it, one when it has passed
+/// its checks.
+fn quiet(fake: &mut FakePlatform, looks: usize) {
+    for _ in 0..looks {
+        fake.press(&[]);
+    }
 }
 
 /// A session that has observed, so its watch on the stop key has started
@@ -86,7 +95,7 @@ fn a_stop_before_the_first_line_runs_nothing() {
 fn a_stop_between_two_lines_drops_the_second() {
     let mut fake = fake();
     let (mut session, number) = watching(Mode::Background, &mut fake);
-    fake.press(&[]);
+    quiet(&mut fake, 2);
     fake.press(&moments([0, 300]));
     let lines = batch("click #2\nclick #2\nclick #2");
     let result = session.run(&mut fake, number, &lines).unwrap();
@@ -101,21 +110,48 @@ fn presses_seen_at_different_looks_add_up() {
     let mut fake = fake();
     let (mut session, number) = watching(Mode::Background, &mut fake);
     let [first, late, soon] = moments([0, 601, 700]);
-    // Too long after the first, then soon enough after the second.
+    // Before the first line; too long after, when that line is about to
+    // act; soon enough after the second press, before the second line.
     for press in [first, late, soon] {
         fake.press(&[press]);
     }
     let lines = batch("click #2\nclick #2\nclick #2\nclick #2");
     let result = session.run(&mut fake, number, &lines).unwrap();
-    assert_eq!((result.done, result.dropped), (2, 1));
-    is_stopped_at(&result, 3);
+    assert_eq!((result.done, result.dropped), (1, 2));
+    is_stopped_at(&result, 2);
+}
+
+#[test]
+fn a_stop_while_the_question_is_open_outranks_the_yes() {
+    for mode in ACTING {
+        let mut fake = fake();
+        let (mut session, number) = watching(mode, &mut fake);
+        // Nothing before the line. The gate stops `click #3`, "Send"; the
+        // person stops the session while its question is open, and the
+        // question still gets a yes.
+        quiet(&mut fake, 1);
+        fake.press(&moments([0, 300]));
+        fake.answer(Answer::Yes);
+        let lines = batch("click #3\nclick #2");
+        let result = session.run(&mut fake, number, &lines).unwrap();
+        assert_eq!(fake.asked().len(), 1, "{mode:?}: the question was shown");
+        assert_eq!((result.done, result.dropped), (0, 1), "{mode:?}");
+        is_stopped_at(&result, 1);
+        assert!(fake.received().is_empty(), "{mode:?}");
+
+        let refused = Error::new(ErrorCode::Refused, STOPPED);
+        assert!(session.stopped());
+        assert_eq!(session.run(&mut fake, number, &lines), Err(refused.clone()));
+        assert_eq!(session.observe(&mut fake).unwrap_err(), refused);
+        assert!(fake.received().is_empty(), "{mode:?}");
+    }
 }
 
 #[test]
 fn a_stop_in_drive_mode_leaves_nothing_held_down() {
     let mut fake = fake();
     let (mut session, number) = watching(Mode::Drive, &mut fake);
-    fake.press(&[]);
+    quiet(&mut fake, 2);
     fake.press(&moments([0, 1]));
     let lines = batch("click #2 ctrl\nclick #2 ctrl");
     let result = session.run(&mut fake, number, &lines).unwrap();
@@ -141,9 +177,8 @@ fn a_stop_during_a_wait_ends_the_wait() {
             .with_pause(move |time| log.borrow_mut().push(time));
         let mut fake = fake();
         let number = session.observe(&mut fake).unwrap().0;
-        // Nothing before the line and nothing after its first slice.
-        fake.press(&[]);
-        fake.press(&[]);
+        // Nothing before the line, as it starts or after its first slice.
+        quiet(&mut fake, 3);
         fake.press(&moments([0, 300]));
         let result = session
             .run(&mut fake, number, &batch("wait 1000\nclick #2"))
@@ -188,11 +223,18 @@ fn a_session_whose_stop_key_cannot_be_watched_runs_nothing() {
         fake.fail_next(cannot.clone());
         let number = session.observe(&mut fake).unwrap().0;
 
-        fake.fail_next(cannot);
-        let lines = batch("click #2\nwait 5");
-        let result = session.run(&mut fake, number, &lines).unwrap();
-        assert_eq!((result.done, result.dropped), (0, 1), "{mode:?}");
-        assert_eq!(stop_code(&result), Some(ErrorCode::Refused));
+        // A watch that stays broken fails every look, so no batch runs.
+        for _ in 0..3 {
+            fake.fail_next(cannot.clone());
+            let lines = batch("click #2\nwait 5");
+            let result = session.run(&mut fake, number, &lines).unwrap();
+            assert_eq!((result.done, result.dropped), (0, 1), "{mode:?}");
+            assert_eq!(stop_code(&result), Some(ErrorCode::Refused));
+            assert_eq!(result.stopped.unwrap().error.message, message);
+        }
+        // Also when the look that fails is the one just before the act.
+        fake.fail_after(2, cannot);
+        let result = session.run(&mut fake, number, &batch("click #2")).unwrap();
         assert_eq!(result.stopped.unwrap().error.message, message);
         assert!(fake.received().is_empty(), "{mode:?}");
         assert!(!session.stopped(), "nobody stopped it");

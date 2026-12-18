@@ -174,7 +174,8 @@ pub(super) fn stop_code(result: &BatchResult) -> Option<ErrorCode> {
 
 /// Makes the first thing the next `observe`, or the next line of a batch,
 /// asks of the platform fail with `error`. An acting mode looks at the stop
-/// key before either, and that look goes through.
+/// key before either, and that look goes through. (It looks once more when
+/// a line has passed its checks, after what fails here.)
 pub(super) fn fail_after_the_stop_key(fake: &mut FakePlatform, mode: Mode, error: Error) {
     let looks = match mode {
         Mode::DryRun => 0,
