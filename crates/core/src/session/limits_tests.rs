@@ -18,6 +18,8 @@ fn limits() -> Limits {
         wait_millis: 100,
         key_repeats: 3,
         type_chars: 5,
+        set_chars: 5,
+        scroll_steps: 6,
         session_lines: 2,
         ..Limits::default()
     }
@@ -81,6 +83,42 @@ fn a_type_line_may_send_as_many_characters_as_its_limit_and_no_more() {
     // Five characters in six bytes.
     is_within(r#"type "héllo""#);
     is_over(r#"type "héllo!""#, "limits.type_chars");
+}
+
+#[test]
+fn a_scroll_may_ask_for_as_many_steps_as_its_limit_and_no_more() {
+    is_within("scroll down 6");
+    is_over("scroll down 7", "limits.scroll_steps");
+}
+
+#[test]
+fn a_set_line_may_put_in_as_many_characters_as_its_limit_and_no_more() {
+    for mode in MODES {
+        let mut fake = fake();
+        let mut session = session_with(
+            mode,
+            Limits {
+                session_lines: 9,
+                ..limits()
+            },
+        );
+        let (number, _) = session.observe(&mut fake).unwrap();
+
+        // Five characters in six bytes, into the field "To".
+        let within = batch(r#"set #4 "héllo""#);
+        let result = session.run(&mut fake, number, &within).unwrap();
+        assert_eq!(result.stopped, None, "{mode:?}");
+
+        let over = batch(r#"set #4 "héllo!""#);
+        let result = session.run(&mut fake, number, &over).unwrap();
+        let error = result.stopped.expect("the line stops").error;
+        assert_eq!(error.code, ErrorCode::InvalidCommand, "{mode:?}");
+        assert!(
+            error.message.contains("limits.set_chars"),
+            "{}",
+            error.message
+        );
+    }
 }
 
 #[test]

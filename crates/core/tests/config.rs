@@ -15,6 +15,8 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.limits.wait_millis, 10_000);
     assert_eq!(config.limits.key_repeats, 50);
     assert_eq!(config.limits.type_chars, 10_000);
+    assert_eq!(config.limits.set_chars, 10_000);
+    assert_eq!(config.limits.scroll_steps, 100);
     assert_eq!(config.limits.session_lines, 500);
     assert_eq!(config.limits.request_millis, 3000);
     assert_eq!(config.actions.scroll_amount, 3);
@@ -35,7 +37,7 @@ fn the_defaults_are_the_golden_file() {
             .and_then(|value| value.as_table().map(toml::Table::len))
     };
     assert_eq!(named("actions"), Some(1));
-    assert_eq!(named("limits"), Some(8));
+    assert_eq!(named("limits"), Some(10));
     assert_eq!(named("safety"), Some(3));
 }
 
@@ -83,6 +85,8 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
         ("limits", "wait_millis"),
         ("limits", "key_repeats"),
         ("limits", "type_chars"),
+        ("limits", "set_chars"),
+        ("limits", "scroll_steps"),
         ("limits", "session_lines"),
         ("limits", "request_millis"),
     ] {

@@ -49,6 +49,10 @@ pub struct Limits {
     pub key_repeats: u16,
     /// The most characters one `type` line may send. At least 1.
     pub type_chars: usize,
+    /// The most characters one `set` line may put in a field. At least 1.
+    pub set_chars: usize,
+    /// The most steps one `scroll` line may ask for. At least 1.
+    pub scroll_steps: u32,
     /// The most lines one session may take up in its life. At least 1.
     pub session_lines: usize,
     /// The longest one request to an app may take, in milliseconds, so a
@@ -65,6 +69,8 @@ impl Default for Limits {
             wait_millis: 10_000,
             key_repeats: 50,
             type_chars: 10_000,
+            set_chars: 10_000,
+            scroll_steps: 100,
             session_lines: 500,
             request_millis: 3000,
         }
@@ -166,6 +172,8 @@ impl Config {
             ("limits.wait_millis", limits.wait_millis == 0),
             ("limits.key_repeats", limits.key_repeats == 0),
             ("limits.type_chars", limits.type_chars == 0),
+            ("limits.set_chars", limits.set_chars == 0),
+            ("limits.scroll_steps", limits.scroll_steps == 0),
             ("limits.session_lines", limits.session_lines == 0),
             ("limits.request_millis", limits.request_millis == 0),
         ] {
