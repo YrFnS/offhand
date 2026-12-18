@@ -6,8 +6,17 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+/// The binary, with no display named to it. On Linux `doctor` asks the X
+/// server `DISPLAY` names whether it answers, and no test here looks at that
+/// answer, so none reaches the display of the computer it runs on.
+fn binary() -> Command {
+    let mut binary = Command::new(env!("CARGO_BIN_EXE_offhand"));
+    binary.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+    binary
+}
+
 fn offhand(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_offhand"))
+    binary()
         .args(args)
         .output()
         .expect("the offhand binary runs")
@@ -21,7 +30,7 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn doctor(config: &str, more: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_offhand"))
+    binary()
         .args(["doctor", "--config"])
         .arg(fixture(config))
         .args(more)
@@ -94,6 +103,20 @@ fn a_valid_settings_file_is_ok() {
     let first = shown.lines().next().expect("a first line");
     assert!(first.starts_with("ok       config: "));
     assert!(first.contains("strict.toml"));
+}
+
+/// The binary these tests run is told of no display, whatever display the
+/// computer that runs them has: the platform line says that none was found.
+#[cfg(target_os = "linux")]
+#[test]
+fn no_display_is_named_to_the_binary() {
+    let output = doctor("strict.toml", &["--json"]);
+    let printed: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("one JSON object");
+    assert_eq!(
+        printed["data"]["checks"][1]["message"],
+        "no display server was found: neither DISPLAY nor WAYLAND_DISPLAY is set"
+    );
 }
 
 #[test]
