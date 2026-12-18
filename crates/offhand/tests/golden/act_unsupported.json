@@ -2,7 +2,7 @@
   "command": "act",
   "error": {
     "code": "unsupported",
-    "message": "drive mode needs a platform backend, which this build does not have yet; use --mode dry-run"
+    "message": "offhand cannot read the screen on this OS yet"
   },
   "ok": false,
   "version": 1

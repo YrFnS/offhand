@@ -27,6 +27,10 @@ pub struct ActArgs {
     pub lines: Vec<String>,
     pub stdin: bool,
     pub mode: Option<Mode>,
+    /// The window a real mode acts on. A dry run reads no window.
+    pub pick: Pick,
+    /// The mark `observe` printed for the snapshot the lines' refs are from.
+    pub snapshot: Option<String>,
     pub config: Option<PathBuf>,
     pub json: bool,
 }
@@ -83,7 +87,8 @@ pub struct BenchArgs {
     pub json: bool,
 }
 
-/// Which window `observe` reads.
+/// Which window `observe` reads, `screenshot` captures, `bench` measures
+/// and `act` acts on.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub enum Pick {
     /// The window that has the keyboard.
@@ -123,6 +128,13 @@ fn act(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
             "--stdin" => parsed.stdin = true,
             "--mode" => parsed.mode = Some(value(&mut args, "--mode")?.parse()?),
             "--config" => parsed.config = Some(PathBuf::from(value(&mut args, "--config")?)),
+            "--window" => {
+                let handle = handle(&value(&mut args, "--window")?)?;
+                pick(&mut parsed.pick, Pick::Handle(handle))?;
+            }
+            "--app" => pick(&mut parsed.pick, Pick::App(value(&mut args, "--app")?))?,
+            "--title" => pick(&mut parsed.pick, Pick::Title(value(&mut args, "--title")?))?,
+            "--snapshot" => parsed.snapshot = Some(value(&mut args, "--snapshot")?),
             "--" => parsed.lines.extend(args.by_ref()),
             option if option.starts_with("--") => {
                 return Err(invalid(format!("unknown option `{option}`")));

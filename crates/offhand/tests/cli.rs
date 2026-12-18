@@ -1,5 +1,5 @@
 //! Runs the built binary. The golden files freeze the text and JSON output;
-//! changing one is a breaking change.
+//! changing one is a breaking change. `act` in a real mode is in `act.rs`.
 
 use std::fs;
 use std::io::Write;
@@ -110,18 +110,6 @@ fn an_empty_batch_is_an_error() {
     let output = run(act("fixtures/empty.toml").args(["--json", "", "  "]));
     assert_eq!(output.status.code(), Some(1));
     assert!(stdout(&output).contains(r#""message": "no commands were given""#));
-}
-
-#[test]
-fn acting_modes_are_refused_until_a_backend_exists() {
-    let output = run(act("fixtures/empty.toml").args(["--json", "--mode", "drive", "click #3"]));
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(stdout(&output), golden("act_unsupported.json"));
-
-    let output =
-        run(act("fixtures/empty.toml").args(["--json", "--mode", "background", "click #3"]));
-    assert_eq!(output.status.code(), Some(1));
-    assert!(stdout(&output).contains(r#""code": "unsupported""#));
 }
 
 #[test]

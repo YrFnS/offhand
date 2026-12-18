@@ -1,0 +1,12 @@
+{
+  "command": "act",
+  "data": {
+    "done": 2,
+    "dropped": 0,
+    "mode": "background",
+    "screen_read": true,
+    "stopped": null
+  },
+  "ok": true,
+  "version": 1
+}

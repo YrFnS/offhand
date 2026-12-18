@@ -1,0 +1,16 @@
+{
+  "command": "act",
+  "data": {
+    "done": 1,
+    "dropped": 1,
+    "mode": "background",
+    "screen_read": true,
+    "stopped": {
+      "code": "needs_drive",
+      "line": 2,
+      "message": "background mode cannot do this: `type` uses the keyboard"
+    }
+  },
+  "ok": true,
+  "version": 1
+}

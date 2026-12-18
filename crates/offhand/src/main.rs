@@ -13,6 +13,8 @@ mod window_form;
 mod windows;
 
 #[cfg(test)]
+mod act_tests;
+#[cfg(test)]
 mod args_tests;
 #[cfg(test)]
 mod bench_tests;
@@ -68,6 +70,8 @@ Options for observe:
   --title <text>                     Read the window whose title contains this text, any case
                                      Give at most one of the three. With none, observe
                                      reads the window that has the keyboard
+                                     The first line it prints is `snapshot` and a mark
+                                     of what it read, which act --snapshot takes
   --interactive                      Print only the elements that accept a command
   --within <#id>                     Print only this element and what is inside it
   --text <text>                      Print only the elements whose name or value contains this text
@@ -104,6 +108,13 @@ Options for bench:
 Options for act:
   --mode <dry-run|background|drive>  How to act (default: from the config, else dry-run)
   --stdin                            Read command lines from standard input
+  --window, --app, --title           Choose the window as for observe. background and drive
+                                     need one of them; a dry run reads no window
+  --snapshot <mark>                  The mark observe printed for that window. background and
+                                     drive need it: #ids are the ones that observe printed,
+                                     and when the window's elements have changed since, no
+                                     line runs and the answer is stale_ref: observe again
+                                     The command ends with 1 when a line stopped the batch
 
 Options for mcp:
   --mode <dry-run|background|drive>  How the server's one session acts, for its whole life
@@ -114,10 +125,9 @@ Options for mcp:
                                      the harness's config file, and start no server. A
                                      --mode or --config given with it goes into the entry
 
-In this build, windows, observe, screenshot, bench and mcp read the screen, on Windows
-only. act
-works in dry-run only: it shows what would happen and does nothing. mcp acts
-in background mode, through accessibility; drive mode has no real input yet.
+In this build, windows, observe, screenshot, bench, mcp and act in background or drive
+mode read the screen, on Windows only. A dry run of act reads no screen anywhere: it
+shows what would happen and does nothing.
 
 doctor changes nothing on the computer and reads no window. It prints one line
 per check, each ok, problem or unknown, with what to do under each one that is
@@ -167,12 +177,19 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Cli::Act(args) => {
-            let result = act::run(&args, &mut std::io::stdin().lock());
-            report(
+            let mut held = None;
+            let result = act::run(&args, &mut std::io::stdin().lock(), |config| {
+                Ok(held.insert(this_os::platform(config)?).as_mut())
+            });
+            let stopped = result.as_ref().is_ok_and(act::Outcome::stopped);
+            let printed = report(
                 "act",
                 args.json,
-                result.map(|plan| (plan.to_text(), plan.to_json())),
-            )
+                result.map(|outcome| (outcome.to_text(), outcome.to_json())),
+            );
+            // The batch started, so its JSON says `ok`; a line that stopped
+            // it decides how the command ends.
+            if stopped { ExitCode::FAILURE } else { printed }
         }
         Cli::Bench(args) => {
             let started = Instant::now();
