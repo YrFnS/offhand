@@ -1,6 +1,11 @@
+use std::time::Duration;
+
+use super::Screen;
 use super::fixtures::{
-    MODES, fake, fake_with, handle, run, run_after_change, stop_code, tree_with,
+    MODES, batch, fake, fake_with, handle, run, run_after_change, session_with, stop_code,
+    tree_with,
 };
+use crate::config::Limits;
 use crate::error::ErrorCode;
 use crate::modes::Mode;
 use crate::platform::fake::Received;
@@ -88,6 +93,33 @@ fn an_element_that_already_is_as_asked_is_left_alone_and_the_line_is_done() {
             let result = run(mode, &mut fake, line);
             assert_eq!((result.done, result.stopped), (1, None), "{line}");
             assert!(fake.received().is_empty(), "{line}");
+        }
+    }
+}
+
+#[test]
+fn a_line_that_had_nothing_to_do_looks_for_no_change_and_the_result_says_so() {
+    let looked = Screen::Unchanged { looks: 3 };
+    for (mode, lines, screen) in [
+        (Mode::Background, "check #2", Screen::Already),
+        (Mode::Drive, "check #2\nexpand #2\nwait 1", Screen::Already),
+        // A line that acts is looked after, as in any batch.
+        (Mode::Background, "check #2\nfocus #4", looked.clone()),
+        (Mode::Drive, "select #2\ncheck #2", looked),
+        // A dry run does nothing, whatever the box says.
+        (Mode::DryRun, "check #2", Screen::NotLooked),
+        // A stop after such a line takes nothing from it.
+        (Mode::Background, "check #2\nclick #99", Screen::Already),
+    ] {
+        let mut fake = fake_with(tree(Some(true), Some(true)));
+        let mut session = session_with(mode, Limits::default()).with_pause(fake.sleeper());
+        let number = session.observe(&mut fake).unwrap().0;
+        let result = session.run(&mut fake, number, &batch(lines)).unwrap();
+        assert_eq!(result.screen, screen, "{mode:?}: {lines}");
+        if result.screen == Screen::Already {
+            // It did not wait for a change that no line asked for.
+            let waited = Duration::from_millis(u64::from(lines.ends_with("wait 1")));
+            assert_eq!(fake.slept(), waited, "{mode:?}: {lines}");
         }
     }
 }

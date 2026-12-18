@@ -25,6 +25,13 @@ fn a_batch_that_did_not_look_says_nothing_of_the_screen() {
 }
 
 #[test]
+fn a_batch_that_found_every_element_already_as_asked_says_so() {
+    let line = "nothing to change: each element already was as its line asks".to_owned();
+    let already = (Some(line), json("already", 0, Value::Null));
+    assert_eq!(said(&Screen::Already), already);
+}
+
+#[test]
 fn a_change_is_said_with_the_look_that_saw_it() {
     let line = "screen changed, seen at look 2".to_owned();
     let changed = (Some(line), json("changed", 2, Value::Null));

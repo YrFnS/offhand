@@ -3,7 +3,7 @@
 use std::thread;
 use std::time::Duration;
 
-use super::admit::{admit, named_elements};
+use super::admit::{Step, admit, named_elements};
 use super::ask::Asking;
 use super::change::{self, Screen};
 use super::pause::Pause;
@@ -177,7 +177,10 @@ impl Session {
     /// In background and drive mode, when a line that acts has run, it
     /// then looks at the window again for a change, as `limits` bounds it
     /// (see `change`), and the result says what it saw. That look replaces
-    /// no snapshot: every ref stays as valid or as stale as it was.
+    /// no snapshot: every ref stays as valid or as stale as it was. A line
+    /// that found its element already as it asks did nothing, and is no
+    /// reason to look: the result says `Screen::Already` when no other
+    /// line that ran acts.
     pub fn run(
         &mut self,
         platform: &mut dyn Platform,
@@ -216,6 +219,9 @@ impl Session {
             Mode::Drive => true,
         };
         let mut stopped = None;
+        // Whether a line that ran may have changed the window, and whether
+        // one found its element already as it asks and so did nothing.
+        let (mut acted, mut already) = (false, false);
         // The person's own input is watched from here to the last line.
         let mut watch = self.person.watch(platform, drives)?;
         for (index, command) in batch.iter().enumerate() {
@@ -224,13 +230,17 @@ impl Session {
                 .may_act(platform)
                 .and_then(|()| self.person.check(platform))
                 .and_then(|()| self.line(platform, command));
-            if let Err(error) = ran {
-                let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
-                stopped = Some(Stop {
-                    line: index + 1,
-                    error: self.person.or_stop(platform, stop_key, sleep, error),
-                });
-                break;
+            match ran {
+                Ok(true) => already = true,
+                Ok(false) => acted |= change::acts(command),
+                Err(error) => {
+                    let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
+                    stopped = Some(Stop {
+                        line: index + 1,
+                        error: self.person.or_stop(platform, stop_key, sleep, error),
+                    });
+                    break;
+                }
             }
         }
         self.person.last_look(watch.platform());
@@ -240,25 +250,32 @@ impl Session {
             done,
             dropped: batch.len() - done - usize::from(stopped.is_some()),
             stopped,
-            screen: self.screen_after(platform, &batch[..done]),
+            screen: self.screen_after(platform, acted, already),
         })
     }
 
-    /// What the window shows once the lines in `ran` have run.
-    fn screen_after(&mut self, platform: &mut dyn Platform, ran: &[Command]) -> Screen {
-        let acted = match self.mode {
-            Mode::DryRun => false,
-            Mode::Background | Mode::Drive => ran.iter().any(change::acts),
-        };
-        match &self.snapshot {
-            Some(snapshot) if acted && !self.stop_key.stopped() => change::after_batch(
-                platform,
-                snapshot,
-                &self.limits,
-                &mut self.stop_key,
-                &mut *self.pause,
-            ),
-            Some(_) | None => Screen::NotLooked,
+    /// What the window shows once the lines have run: `acted` when one of
+    /// them may have changed it, and `already` when one found its element
+    /// already as it asks. That one gives the window no reason to change,
+    /// so the batch does not look for a change on its account.
+    fn screen_after(&mut self, platform: &mut dyn Platform, acted: bool, already: bool) -> Screen {
+        match (self.mode, &self.snapshot) {
+            (Mode::DryRun, Some(_) | None) => Screen::NotLooked,
+            (Mode::Background | Mode::Drive, Some(snapshot))
+                if acted && !self.stop_key.stopped() =>
+            {
+                change::after_batch(
+                    platform,
+                    snapshot,
+                    &self.limits,
+                    &mut self.stop_key,
+                    &mut *self.pause,
+                )
+            }
+            (Mode::Background | Mode::Drive, Some(_) | None) if already && !acted => {
+                Screen::Already
+            }
+            (Mode::Background | Mode::Drive, Some(_) | None) => Screen::NotLooked,
         }
     }
 
@@ -302,8 +319,9 @@ impl Session {
     }
 
     /// The one path from a command to the platform: the limits, the
-    /// checks, then the mode.
-    fn line(&mut self, platform: &mut dyn Platform, command: &Command) -> Result<(), Error> {
+    /// checks, then the mode. True when the checks found nothing left to
+    /// do: the element already is as the line asks.
+    fn line(&mut self, platform: &mut dyn Platform, command: &Command) -> Result<bool, Error> {
         if self.used_up() {
             return Err(Error::new(
                 ErrorCode::Refused,
@@ -332,8 +350,9 @@ impl Session {
                 Mode::Background | Mode::Drive => Some(self.asking),
             },
         )?;
+        let already = matches!(step, Step::Already);
         let drives = match self.mode {
-            Mode::DryRun => return Ok(()),
+            Mode::DryRun => return Ok(already),
             Mode::Background => false,
             Mode::Drive => true,
         };
@@ -342,21 +361,15 @@ impl Session {
         // stopped the session meanwhile, whatever the question was told.
         self.stop_key.check(platform)?;
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
-        if drives {
-            let (limits, person) = (&self.limits, &mut self.person);
-            drive::perform(
-                platform,
-                self.window,
-                &step,
-                limits,
-                stop_key,
-                person,
-                sleep,
-            )
+        let (limits, person) = (&self.limits, &mut self.person);
+        let performed = if drives {
+            let window = self.window;
+            drive::perform(platform, window, &step, limits, stop_key, person, sleep)
         } else {
             let mut pause =
                 |platform: &mut dyn Platform, time| stop_key.wait(platform, time, &mut *sleep);
-            background::perform(platform, &step, &self.limits, &mut pause)
-        }
+            background::perform(platform, &step, limits, &mut pause)
+        };
+        performed.map(|()| already)
     }
 }
