@@ -11,7 +11,12 @@ use serde_json::{Value, json};
 use crate::args::{ObserveArgs, Pick};
 use crate::window_form;
 
-/// The text form and the JSON form of the window `args` choose.
+/// The text form and the JSON form of the window `args` choose, each with
+/// the snapshot's mark: the first line of the text, and `mark` in the JSON.
+/// `offhand act --snapshot` takes it. It is the mark of the whole window,
+/// whatever the filters and the size cap print, and an element keeps its id
+/// under them, so a ref from a filtered list is good for the same mark. It
+/// is the mark of this window: the same elements in another have another.
 pub fn run(
     args: &ObserveArgs,
     limits: &Limits,
@@ -19,7 +24,11 @@ pub fn run(
 ) -> Result<(String, Value), Error> {
     let window = choose(&args.pick, platform.windows()?, &COMMAND_LINE)?;
     let snapshot = Snapshot::from_tree(platform.snapshot(window.handle)?);
-    print(&window, &snapshot, &args.filter, limits)
+    let (text, mut data) = print(&window, &snapshot, &args.filter, limits)?;
+    let mark = snapshot.mark(window.handle);
+    let text = format!("snapshot {mark}\n{text}");
+    data["mark"] = mark.into();
+    Ok((text, data))
 }
 
 /// The text form, a line naming the window and then one line per element
@@ -53,7 +62,7 @@ pub struct Advice {
     pub several: &'static str,
 }
 
-const COMMAND_LINE: Advice = Advice {
+pub const COMMAND_LINE: Advice = Advice {
     none: "; `offhand windows` lists the open windows",
     several: "; choose one with --window",
 };

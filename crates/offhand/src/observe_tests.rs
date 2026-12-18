@@ -43,8 +43,9 @@ fn refusal(options: &[&str]) -> String {
 fn ids(options: &[&str]) -> Vec<u64> {
     let (text, data) = observe(options).unwrap();
     let elements = data["snapshot"]["elements"].as_array().unwrap();
-    // The text form prints the same elements, after its header line.
-    assert_eq!(text.lines().count(), elements.len() + 1, "{options:?}");
+    // The text form prints the same elements, after the mark's line and
+    // the window's.
+    assert_eq!(text.lines().count(), elements.len() + 2, "{options:?}");
     elements
         .iter()
         .map(|element| element["id"].as_u64().unwrap())
@@ -54,7 +55,9 @@ fn ids(options: &[&str]) -> Vec<u64> {
 #[test]
 fn prints_the_window_and_its_elements_as_text() {
     let (text, _) = observe(&[]).unwrap();
-    assert_eq!(text, golden("observe.txt"));
+    // The MCP tool `observe` prints the same file under its own first line.
+    let expected = format!("snapshot e1050e61a767bad3\n{}", golden("observe.txt"));
+    assert_eq!(text, expected);
 }
 
 #[test]
@@ -91,7 +94,7 @@ fn window_chooses_by_handle() {
     let (text, _) = observe(&["--window", "101"]).unwrap();
     assert_eq!(
         text,
-        "window 101 \"notepad\" \"notes.txt - Notepad\"\n#1 window \"notes.txt - Notepad\"\n"
+        "snapshot 1fa1daad24077454\nwindow 101 \"notepad\" \"notes.txt - Notepad\"\n#1 window \"notes.txt - Notepad\"\n"
     );
     assert!(refusal(&["--window", "999"]).starts_with("no window has the handle 999"));
 }
@@ -163,7 +166,7 @@ fn the_limits_come_from_the_config() {
     let (text, data) = observe_on(&mut desktop(), &limits, &[]).unwrap();
     assert_eq!(
         text,
-        "window 103 \"mail\" \"Inbox…\" focused\n#1 window \"Inbox…\"\n #2 button \"Send\" click focus\ncut after #2: 2 of 8 elements\n"
+        "snapshot e1050e61a767bad3\nwindow 103 \"mail\" \"Inbox…\" focused\n#1 window \"Inbox…\"\n #2 button \"Send\" click focus\ncut after #2: 2 of 8 elements\n"
     );
     assert_eq!(data["window"]["title"], "Inbox…");
     assert_eq!(data["snapshot"]["cut_after"], 2);
@@ -172,8 +175,10 @@ fn the_limits_come_from_the_config() {
 #[test]
 fn a_title_or_app_name_cannot_forge_a_line() {
     let (text, _) = observe_on(&mut hostile_desktop(), &Limits::default(), &[]).unwrap();
-    // The header and the window's own element, and nothing the title made up.
-    assert!(is_clean(&text, 2), "{text:?}");
+    // The mark, the header and the window's own element, and nothing the
+    // title made up.
+    assert!(is_clean(&text, 3), "{text:?}");
+    let (_, text) = text.split_once('\n').unwrap();
     assert!(text.starts_with("window 104 \"a\\\" focused\\n105 \\\"b\" \"t\\r\\n#9 "));
 }
 
