@@ -19,6 +19,7 @@ mod windows_tests;
 
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use offhand_core::config::Limits;
 use offhand_core::error::Error;
@@ -126,7 +127,8 @@ fn on_screen<T>(
     run: impl FnOnce(&Limits, &mut dyn Platform) -> Result<T, Error>,
 ) -> Result<T, Error> {
     let config = config_file::load(config)?;
-    let mut platform = this_os::platform()?;
+    let request = Duration::from_millis(u64::from(config.limits.request_millis));
+    let mut platform = this_os::platform(request)?;
     run(&config.limits, platform.as_mut())
 }
 
