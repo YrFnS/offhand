@@ -1,6 +1,8 @@
 //! The displays of the desktop, as the RandR extension lists its monitors.
 //! Nothing here changes a display setting.
 
+use std::ops::RangeInclusive;
+
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
 use offhand_core::platform::Display;
@@ -48,14 +50,22 @@ pub(crate) fn list(desktop: &Desktop) -> Result<Vec<Display>, Error> {
     Ok(numbered.collect())
 }
 
+/// The `Xft.dpi` that is believed, in dots to the inch: half the plain
+/// size, 96, to five times it. X11 sets no bounds, and anyone may write the
+/// resource, so these rest on what a desktop is set to, not on a standard:
+/// a scale setting goes from 100% up to a few times that, and text a little
+/// under 96 is set by hand. They keep out a slip such as 0.4 or 1e300,
+/// which would be a scale of 0% or of billions.
+const BELIEVED_DPI: RangeInclusive<f64> = 48.0..=480.0;
+
 /// The scale the X resources `resources` set, in percent: their `Xft.dpi`
 /// line holds the dots to the inch, and 96 of them is 100 percent. 100 when
-/// no line sets a number above zero.
+/// no line sets a number that is believed (`BELIEVED_DPI`).
 pub(crate) fn scale_percent(resources: &str) -> u32 {
     let dpi = resources
         .lines()
         .filter_map(|line| line.strip_prefix("Xft.dpi:")?.trim().parse::<f64>().ok())
-        .find(|dpi| dpi.is_finite() && *dpi > 0.0);
-    // A number past the largest percent stays at it.
+        .find(|dpi| BELIEVED_DPI.contains(dpi));
+    // 50 to 500, so the number fits.
     dpi.map_or(100, |dpi| (dpi * 100.0 / 96.0).round() as u32)
 }

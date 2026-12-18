@@ -33,5 +33,21 @@ fn a_setting_that_is_no_size_is_100_percent() {
     ] {
         assert_eq!(scale_percent(bad), 100, "{bad}");
     }
-    assert_eq!(scale_percent("Xft.dpi: 1e300"), u32::MAX);
+}
+
+#[test]
+fn a_size_outside_half_to_five_times_is_not_believed() {
+    for outside in [
+        "Xft.dpi: 0.4",
+        "Xft.dpi: 47.9",
+        "Xft.dpi: 480.1",
+        "Xft.dpi: 4294967295",
+        "Xft.dpi: 1e300",
+        "Xft.dpi: inf",
+    ] {
+        assert_eq!(scale_percent(outside), 100, "{outside}");
+    }
+    // Both ends are believed.
+    assert_eq!(scale_percent("Xft.dpi: 48"), 50);
+    assert_eq!(scale_percent("Xft.dpi: 480"), 500);
 }
