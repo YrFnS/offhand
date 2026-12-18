@@ -1,6 +1,6 @@
 //! The fake platform, used the way another crate's tests would use it.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Button, Direction, Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
@@ -278,4 +278,46 @@ fn an_injected_failure_reaches_every_method() {
         fake.confirm("Send it?", Duration::from_secs(1)),
         Ok(Answer::Yes)
     );
+
+    // A watch that fails to start has not started.
+    let esc = Key::Named(NamedKey::Escape);
+    fail(&mut fake);
+    assert_eq!(fake.presses(esc).unwrap_err().code, ErrorCode::Io);
+    assert!(fake.watched().is_empty());
+}
+
+#[test]
+fn a_failure_can_be_put_after_calls_that_go_through() {
+    let mut fake = FakePlatform::new();
+    fake.fail_after(2, Error::new(ErrorCode::Io, "the OS said no"));
+    assert_eq!(fake.windows(), Ok(Vec::new()));
+    assert_eq!(fake.windows(), Ok(Vec::new()));
+    assert_eq!(fake.windows().unwrap_err().code, ErrorCode::Io);
+    assert_eq!(fake.windows(), Ok(Vec::new()));
+}
+
+#[test]
+fn a_watched_key_reports_the_presses_scripted_for_each_call() {
+    let mut fake = FakePlatform::new();
+    let (esc, f9) = (Key::Named(NamedKey::Escape), Key::Named(NamedKey::F(9)));
+    let first = Instant::now();
+    let second = first + Duration::from_millis(300);
+    fake.press(&[first, second]);
+    fake.press(&[]);
+    fake.press(&[second]);
+
+    // The call that starts the watch has seen nothing yet.
+    assert_eq!(fake.presses(esc), Ok(Vec::new()));
+    assert_eq!(fake.presses(esc), Ok(vec![first, second]));
+    assert_eq!(fake.presses(esc), Ok(Vec::new()));
+    // Another key is another watch, which starts with nothing too.
+    assert_eq!(fake.presses(f9), Ok(Vec::new()));
+    assert_eq!(fake.presses(f9), Ok(vec![second]));
+    assert_eq!(
+        fake.presses(f9),
+        Ok(Vec::new()),
+        "nobody presses unscripted"
+    );
+    assert_eq!(fake.watched(), [esc, f9]);
+    assert!(fake.received().is_empty(), "a watch is no act");
 }

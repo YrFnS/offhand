@@ -13,16 +13,13 @@ use crate::platform::{InputEvent, InputKey, Modifier, Platform};
 pub(super) fn perform(
     platform: &mut dyn Platform,
     step: &Step<'_>,
-    pause: &mut dyn FnMut(Duration),
+    pause: &mut dyn FnMut(&mut dyn Platform, Duration) -> Result<(), Error>,
 ) -> Result<(), Error> {
     // The whole line is laid out before its first event is posted, so an
     // element with no place on screen stops the line with nothing done.
     let events = match step {
         Step::Act { handle, action } => return platform.act(*handle, action),
-        Step::Wait(time) => {
-            pause(*time);
-            return Ok(());
-        }
+        Step::Wait(time) => return pause(platform, *time),
         Step::Approved => return Ok(()),
         Step::Click {
             on,

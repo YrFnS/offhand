@@ -1,12 +1,13 @@
 //! A line the safety gate stops runs only when the person at the machine
 //! says yes: that line, that once, on the element they were shown.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::fixtures::{
-    batch, fake, fake_with, handle, run, run_after_change, session, session_with, show, stop_code,
-    tree, tree_focused_on, tree_with,
+    batch, fail_after_the_stop_key, fake, fake_with, handle, run, run_after_change, session,
+    session_with, show, stop_code, tree, tree_focused_on, tree_with,
 };
+use crate::actions::Key;
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -72,6 +73,10 @@ impl Platform for Changing {
             show(&mut self.fake, next);
         }
         Ok(answer)
+    }
+
+    fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {
+        self.fake.presses(key)
     }
 }
 
@@ -158,11 +163,12 @@ fn a_platform_that_fails_or_cannot_ask_stops_the_batch_and_reaches_nothing() {
     ];
     for mode in ACTING {
         for (code, message, shown) in failures {
-            // No snapshot and no element: the question is the first thing
-            // the line asks of the platform, so that is the call that fails.
+            // No snapshot and no element: after the look at the stop key,
+            // the question is the first thing the line asks of the
+            // platform, so that is the call that fails.
             let mut fake = fake();
             fake.answer(Answer::Yes);
-            fake.fail_next(Error::new(code, message));
+            fail_after_the_stop_key(&mut fake, mode, Error::new(code, message));
             let lines = batch("confirm \"Go on?\"\nscroll down 2");
             let result = session(mode).run(&mut fake, 0, &lines).unwrap();
 

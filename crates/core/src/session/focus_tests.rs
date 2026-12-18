@@ -1,11 +1,11 @@
 //! `type` and `key` act on the element that holds keyboard focus, so the
 //! session asks the platform which one that is just before the line runs.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::fixtures::{
-    MODES, batch, fake, fake_with, handle, run, run_after_change, session, show, stop_code,
-    tree_focused_on, tree_with,
+    MODES, batch, fail_after_the_stop_key, fake, fake_with, handle, run, run_after_change, session,
+    show, stop_code, tree_focused_on, tree_with,
 };
 use crate::actions::{Key, NamedKey};
 use crate::error::{Error, ErrorCode};
@@ -70,6 +70,10 @@ impl Platform for Shifting {
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
         self.fake.confirm(question, wait)
+    }
+
+    fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {
+        self.fake.presses(key)
     }
 }
 
@@ -284,7 +288,7 @@ fn a_platform_that_cannot_say_what_has_focus_stops_the_line() {
             let (number, _) = session.observe(&mut fake).unwrap();
 
             let error = Error::new(ErrorCode::Unsupported, "this OS cannot say what has focus");
-            fake.fail_next(error.clone());
+            fail_after_the_stop_key(&mut fake, mode, error.clone());
             let result = session
                 .run(&mut fake, number, &batch(&format!("{line}\nwait 1")))
                 .unwrap();

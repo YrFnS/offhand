@@ -3,7 +3,9 @@
 //! A line takes one path: `admit` checks it against the screen as `fresh`
 //! reads it at that moment (the safety gate included, and through `ask` the
 //! person at the machine when the gate wants them) and returns a `Step`,
-//! and only a `Step` reaches the code that calls the platform.
+//! and only a `Step` reaches the code that calls the platform. Before each
+//! line, `stop_key` looks whether the person at the machine has stopped the
+//! session.
 
 mod admit;
 mod ask;
@@ -13,6 +15,7 @@ mod drive;
 mod fresh;
 mod held;
 mod limits;
+mod stop_key;
 
 pub use batch::{BatchResult, Session, Stop};
 
@@ -38,3 +41,5 @@ mod fresh_tests;
 mod held_tests;
 #[cfg(test)]
 mod limits_tests;
+#[cfg(test)]
+mod stop_key_tests;

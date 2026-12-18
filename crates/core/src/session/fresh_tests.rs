@@ -2,7 +2,8 @@
 //! are when it runs, not on what the snapshot said they were.
 
 use super::fixtures::{
-    MODES, batch, fake, handle, run_after_change, session, stop_code, tree, tree_with,
+    MODES, batch, fail_after_the_stop_key, fake, handle, run_after_change, session, stop_code,
+    tree, tree_with,
 };
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -142,7 +143,7 @@ fn a_platform_that_cannot_read_an_element_stops_the_line() {
         let (number, _) = session.observe(&mut fake).unwrap();
 
         let error = Error::new(ErrorCode::Unsupported, "this OS cannot read one element");
-        fake.fail_next(error.clone());
+        fail_after_the_stop_key(&mut fake, mode, error.clone());
         let result = session
             .run(&mut fake, number, &batch("click #2\nclick #2"))
             .unwrap();

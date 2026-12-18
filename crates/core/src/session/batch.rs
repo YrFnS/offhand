@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use super::admit::{admit, named_elements};
 use super::ask::Asking;
+use super::stop_key::StopKey;
 use super::{background, drive, limits};
 use crate::actions::Command;
 use crate::config::{Actions, Limits, Safety};
@@ -40,6 +41,12 @@ pub struct Stop {
 /// In background and drive mode, a line the safety gate stops is put to
 /// the person at the machine through `Platform::confirm`, and runs only on
 /// their yes: that line, that once. A dry run asks nobody.
+///
+/// In those two modes the person can also stop the session for good, by
+/// pressing the stop key as `[safety]` says. The key is watched from the
+/// first `observe` or `run`, and looked at before every line and through
+/// every `wait`. A session whose stop key cannot be watched runs no line.
+/// A dry run posts nothing and watches nothing.
 pub struct Session {
     window: WindowHandle,
     mode: Mode,
@@ -52,14 +59,15 @@ pub struct Session {
     /// How many lines the session has taken up, whatever became of them.
     lines: usize,
     asking: Asking,
+    stop_key: StopKey,
     pause: Box<dyn FnMut(Duration)>,
 }
 
 impl Session {
     /// `limits` bounds what one line and the whole session may ask for, and
     /// `actions` fills in what a line leaves open. The person at the machine
-    /// is asked as the default `[safety]` settings say; `with_confirmation`
-    /// takes the configured ones.
+    /// is asked, and stops the session, as the default `[safety]` settings
+    /// say; `with_confirmation` takes the configured ones.
     pub fn new(
         window: WindowHandle,
         mode: Mode,
@@ -77,15 +85,18 @@ impl Session {
             snapshot: None,
             lines: 0,
             asking: Asking::from_settings(&Safety::default()),
+            stop_key: StopKey::from_settings(&Safety::default()),
             pause: Box::new(thread::sleep),
         }
     }
 
     /// Takes from `safety` how long a question to the person at the machine
-    /// waits and how much of the caller's and the screen's text it shows.
+    /// waits and how much of the caller's and the screen's text it shows,
+    /// and which key, pressed how often and how fast, stops the session.
     #[must_use]
     pub fn with_confirmation(mut self, safety: &Safety) -> Self {
         self.asking = Asking::from_settings(safety);
+        self.stop_key = StopKey::from_settings(safety);
         self
     }
 
@@ -99,7 +110,17 @@ impl Session {
     /// Reads the window's tree into a new current snapshot and returns it
     /// with its number; the first is 1. Refs to an older snapshot are
     /// stale from here on, and after a failure no snapshot is current.
+    ///
+    /// `refused`, with nothing read, once the person at the machine has
+    /// stopped the session.
     pub fn observe(&mut self, platform: &mut dyn Platform) -> Result<(u64, &Snapshot), Error> {
+        // A session whose stop key cannot be watched may still read: a
+        // read acts on nothing.
+        if let Err(stop) = self.may_act(platform)
+            && self.stop_key.stopped()
+        {
+            return Err(stop);
+        }
         // The platform ends the old handles' life with this call.
         self.snapshot = None;
         let tree = platform.snapshot(self.window)?;
@@ -110,17 +131,23 @@ impl Session {
 
     /// Runs `batch` in order against snapshot number `snapshot`; pass 0
     /// before the first `observe`. The first line that fails or is refused
-    /// stops the batch and drops the rest.
+    /// stops the batch and drops the rest. So does the person at the
+    /// machine, with the stop key: the line about to run is `refused`.
     ///
     /// Fails as a whole with `stale_ref`, before any line runs, when
     /// `snapshot` is not the current number, or when a line names an
-    /// element and no snapshot is current.
+    /// element and no snapshot is current; and with `refused` once the
+    /// person has stopped the session.
     pub fn run(
         &mut self,
         platform: &mut dyn Platform,
         snapshot: u64,
         batch: &[Command],
     ) -> Result<BatchResult, Error> {
+        // A stopped session says so, whatever else is wrong with the batch.
+        if self.stopped() {
+            self.may_act(platform)?;
+        }
         if snapshot != self.number {
             return Err(Error::new(
                 ErrorCode::StaleRef,
@@ -138,7 +165,10 @@ impl Session {
             ));
         }
         for (index, command) in batch.iter().enumerate() {
-            if let Err(error) = self.line(platform, command) {
+            let ran = self
+                .may_act(platform)
+                .and_then(|()| self.line(platform, command));
+            if let Err(error) = ran {
                 return Ok(BatchResult {
                     done: index,
                     stopped: Some(Stop {
@@ -154,6 +184,21 @@ impl Session {
             stopped: None,
             dropped: 0,
         })
+    }
+
+    /// Whether the person at the machine has stopped this session with the
+    /// stop key. Nothing lifts that stop.
+    pub const fn stopped(&self) -> bool {
+        self.stop_key.stopped()
+    }
+
+    /// A look at the stop key, in the modes that act. Nothing is held down
+    /// between two lines (see `held`), so a stop here leaves nothing held.
+    fn may_act(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
+        match self.mode {
+            Mode::DryRun => Ok(()),
+            Mode::Background | Mode::Drive => self.stop_key.check(platform),
+        }
     }
 
     /// The one path from a command to the platform: the limits, the
@@ -182,10 +227,13 @@ impl Session {
                 Mode::Background | Mode::Drive => Some(self.asking),
             },
         )?;
+        let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
+        let mut pause =
+            |platform: &mut dyn Platform, time| stop_key.wait(platform, time, &mut *sleep);
         match self.mode {
             Mode::DryRun => Ok(()),
-            Mode::Background => background::perform(platform, &step, &mut *self.pause),
-            Mode::Drive => drive::perform(platform, &step, &mut *self.pause),
+            Mode::Background => background::perform(platform, &step, &mut pause),
+            Mode::Drive => drive::perform(platform, &step, &mut pause),
         }
     }
 }

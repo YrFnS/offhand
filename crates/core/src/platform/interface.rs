@@ -1,12 +1,13 @@
 //! The trait each OS crate implements.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::action::ElementAction;
 use super::answer::Answer;
 use super::input::InputEvent;
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Window, WindowHandle};
+use crate::actions::Key;
 use crate::error::Error;
 
 /// One operating system, as core sees it: it reports facts and performs
@@ -64,4 +65,16 @@ pub trait Platform {
     /// the deadline it closes itself, which is `Answer::TimedOut`. A
     /// platform that cannot show a dialog fails with `unsupported`.
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error>;
+
+    /// Watches one key of the person's own keyboard. The first call that
+    /// names `key` starts the watch and returns nothing. Each call after it
+    /// returns the moments the person pressed the key since the call
+    /// before, oldest first; a key held down is one press. Naming another
+    /// key ends the watch of the first.
+    ///
+    /// The watch only looks: the key reaches the person's app as it always
+    /// did, and nothing is kept of any other key. It returns at once. Of
+    /// presses nobody asked about, a platform keeps the latest 256 or more.
+    /// A platform that cannot watch `key` fails with `unsupported`.
+    fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error>;
 }

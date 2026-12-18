@@ -3,7 +3,7 @@
 use super::{BatchResult, Session};
 use crate::actions::{Command, parse_batch};
 use crate::config::{Actions, Limits};
-use crate::error::ErrorCode;
+use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Bounds, Capabilities, Role};
 use crate::platform::fake::FakePlatform;
@@ -170,4 +170,15 @@ pub(super) fn run_after_change(
 /// The code the batch stopped with. None when every line ran.
 pub(super) fn stop_code(result: &BatchResult) -> Option<ErrorCode> {
     result.stopped.as_ref().map(|stop| stop.error.code)
+}
+
+/// Makes the first thing the next `observe`, or the next line of a batch,
+/// asks of the platform fail with `error`. An acting mode looks at the stop
+/// key before either, and that look goes through.
+pub(super) fn fail_after_the_stop_key(fake: &mut FakePlatform, mode: Mode, error: Error) {
+    let looks = match mode {
+        Mode::DryRun => 0,
+        Mode::Background | Mode::Drive => 1,
+    };
+    fake.fail_after(looks, error);
 }

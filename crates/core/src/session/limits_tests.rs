@@ -66,7 +66,8 @@ fn a_wait_may_last_as_long_as_its_limit_and_no_longer() {
     let lines = batch("wait 100\nwait 101");
     let result = session.run(&mut fake(), 0, &lines).unwrap();
     assert_eq!(result.done, 1);
-    assert_eq!(*paused.borrow(), [Duration::from_millis(100)]);
+    // One `wait 100`, slept in the slices between looks at the stop key.
+    assert_eq!(*paused.borrow(), [Duration::from_millis(50); 2]);
 }
 
 #[test]

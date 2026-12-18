@@ -1,7 +1,8 @@
 //! The Windows platform: lists the open windows, reads one window's element
 //! tree and acts on its elements, all through UI Automation, and asks the
-//! person at the machine a question in a message box. Off Windows the crate
-//! is empty.
+//! person at the machine a question in a message box. It also watches one
+//! key of the person's keyboard, by looking and never by posting input. Off
+//! Windows the crate is empty.
 
 #![cfg(windows)]
 
@@ -25,6 +26,9 @@ mod platform;
 #[cfg(test)]
 mod platform_tests;
 mod tree;
+mod watch;
+#[cfg(test)]
+mod watch_tests;
 mod window_list;
 #[cfg(test)]
 mod window_list_tests;

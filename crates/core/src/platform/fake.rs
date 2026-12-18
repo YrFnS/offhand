@@ -1,7 +1,7 @@
 //! A scripted platform, so core is tested with no desktop.
 
 use std::collections::VecDeque;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::action::ElementAction;
 use super::answer::Answer;
@@ -9,6 +9,7 @@ use super::input::InputEvent;
 use super::interface::Platform;
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Window, WindowHandle};
+use crate::actions::Key;
 use crate::error::{Error, ErrorCode};
 
 /// One act the fake was asked to perform.
@@ -27,14 +28,18 @@ pub enum Received {
 /// that changed, and the element a tree marks as focused holds the focus.
 ///
 /// Nobody sits at this machine unless a test scripts them: a question
-/// with no answer scripted gets none, which is `Answer::TimedOut`.
+/// with no answer scripted gets none, which is `Answer::TimedOut`, and a
+/// watched key is pressed only when a test scripts the press.
 #[derive(Debug, Default)]
 pub struct FakePlatform {
     scripted: Vec<(Window, RawElement)>,
     received: Vec<Received>,
     answers: VecDeque<Answer>,
     asked: Vec<(String, Duration)>,
-    failure: Option<Error>,
+    pressed: VecDeque<Vec<Instant>>,
+    watched: Vec<Key>,
+    /// How many calls go through before the one that fails, and its error.
+    failure: Option<(usize, Error)>,
 }
 
 impl FakePlatform {
@@ -52,7 +57,13 @@ impl FakePlatform {
     /// Makes the next call to any `Platform` method fail with `error` and
     /// do nothing else.
     pub fn fail_next(&mut self, error: Error) {
-        self.failure = Some(error);
+        self.fail_after(0, error);
+    }
+
+    /// Lets the next `calls` calls to `Platform` methods through, then
+    /// makes the one after them fail with `error` and do nothing else.
+    pub fn fail_after(&mut self, calls: usize, error: Error) {
+        self.failure = Some((calls, error));
     }
 
     /// Every action and input event that succeeded, oldest first. Reads
@@ -73,8 +84,28 @@ impl FakePlatform {
         &self.asked
     }
 
+    /// Scripts what the person does with the watched key: the moments one
+    /// call to `presses` reports, oldest first. Each call that reads a
+    /// watch already started takes the oldest script; with none left, the
+    /// person pressed nothing.
+    pub fn press(&mut self, moments: &[Instant]) {
+        self.pressed.push_back(moments.to_vec());
+    }
+
+    /// Every key a watch was started for, oldest first.
+    pub fn watched(&self) -> &[Key] {
+        &self.watched
+    }
+
     fn injected_failure(&mut self) -> Result<(), Error> {
-        self.failure.take().map_or(Ok(()), Err)
+        match self.failure.take() {
+            Some((0, error)) => Err(error),
+            Some((calls, error)) => {
+                self.failure = Some((calls - 1, error));
+                Ok(())
+            }
+            None => Ok(()),
+        }
     }
 
     fn tree(&self, window: WindowHandle) -> Result<&RawElement, Error> {
@@ -156,5 +187,16 @@ impl Platform for FakePlatform {
         self.injected_failure()?;
         self.asked.push((question.to_owned(), wait));
         Ok(self.answers.pop_front().unwrap_or(Answer::TimedOut))
+    }
+
+    fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {
+        self.injected_failure()?;
+        // As on a real desktop, the call that starts a watch has seen no
+        // press yet.
+        if self.watched.last() != Some(&key) {
+            self.watched.push(key);
+            return Ok(Vec::new());
+        }
+        Ok(self.pressed.pop_front().unwrap_or_default())
     }
 }
