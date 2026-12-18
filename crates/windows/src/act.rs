@@ -8,10 +8,14 @@
 //! asks for: while it is on, UI Automation itself sets the focus to an
 //! element before it calls one of the element's patterns, and that brings
 //! the element's window to the front (measured in `tests/foreground` on
-//! Win32, Windows Forms, WPF and Chromium controls). `SetFocus` brings the
-//! window to the front with either setting. So `Focus` is refused for a
-//! window that is not in front, and so is every action where the setting
-//! could not be turned off. `may_act` is the one place that decides.
+//! Win32, Windows Forms, WPF and Chromium controls). Expand and Collapse
+//! are held to the same rule on less: with the setting off they left a
+//! Character Map behind another window where it was, on its combo box of
+//! fonts, a Win32 control (`tests/act_behind`); no other framework was
+//! measured. `SetFocus` brings the window to the front with either setting.
+//! So `Focus` is refused for a window that is not in front, and so is every
+//! action where the setting could not be turned off. `may_act` is the one
+//! place that decides.
 //!
 //! One Invoke breaks this with the setting off: on an item of Character
 //! Map's open list of fonts, a Win32 list item, it closed the list and
@@ -27,11 +31,12 @@ use offhand_core::error::ErrorCode;
 use offhand_core::platform::ElementAction;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationElement, IUIAutomationInvokePattern, IUIAutomationScrollPattern,
-    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
-    ScrollAmount, ScrollAmount_NoAmount, ScrollAmount_SmallDecrement, ScrollAmount_SmallIncrement,
-    UIA_E_ELEMENTNOTAVAILABLE, UIA_E_ELEMENTNOTENABLED, UIA_E_INVALIDOPERATION, UIA_E_NOTSUPPORTED,
-    UIA_InvokePatternId, UIA_IsScrollPatternAvailablePropertyId, UIA_PATTERN_ID,
+    IUIAutomationElement, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
+    IUIAutomationScrollPattern, IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern,
+    IUIAutomationValuePattern, ScrollAmount, ScrollAmount_NoAmount, ScrollAmount_SmallDecrement,
+    ScrollAmount_SmallIncrement, UIA_E_ELEMENTNOTAVAILABLE, UIA_E_ELEMENTNOTENABLED,
+    UIA_E_INVALIDOPERATION, UIA_E_NOTSUPPORTED, UIA_ExpandCollapsePatternId, UIA_InvokePatternId,
+    UIA_IsScrollPatternAvailablePropertyId, UIA_PATTERN_ID,
     UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollPatternId,
     UIA_ScrollVerticallyScrollablePropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId,
     UIA_ValuePatternId,
@@ -39,7 +44,7 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::{BSTR, Interface};
 
 use crate::cache;
-use crate::mapping::Properties;
+use crate::mapping::{self, Properties};
 use crate::tree;
 use crate::window_list;
 
@@ -148,7 +153,13 @@ pub(crate) fn may_act(
             "the element's window is not in front, and taking focus would bring it to the \
              front; it can be done once that window is the one in front",
         )),
-        ElementAction::Press | ElementAction::SetValue(_) | ElementAction::Scroll { .. }
+        ElementAction::Press
+        | ElementAction::SetValue(_)
+        | ElementAction::Scroll { .. }
+        | ElementAction::Toggle
+        | ElementAction::Expand
+        | ElementAction::Collapse
+        | ElementAction::Select
             if !auto_set_focus_off =>
         {
             Err(unsupported(
@@ -165,7 +176,12 @@ pub(crate) fn may_act(
             // None is refused by `perform`, for what the element lacks.
             Some(Press::Invoke | Press::Toggle | Press::Select) | None => Ok(()),
         },
-        ElementAction::SetValue(_) | ElementAction::Scroll { .. } => Ok(()),
+        ElementAction::SetValue(_)
+        | ElementAction::Scroll { .. }
+        | ElementAction::Toggle
+        | ElementAction::Expand
+        | ElementAction::Collapse
+        | ElementAction::Select => Ok(()),
     }
 }
 
@@ -193,17 +209,8 @@ pub(crate) fn perform(
                 // SAFETY: `invoke` is a live COM object, which is all the call needs.
                 unsafe { invoke.Invoke() }?;
             }
-            Some(Press::Toggle) => {
-                let toggle: IUIAutomationTogglePattern = pattern(element, UIA_TogglePatternId)?;
-                // SAFETY: `toggle` is a live COM object, which is all the call needs.
-                unsafe { toggle.Toggle() }?;
-            }
-            Some(Press::Select) => {
-                let item: IUIAutomationSelectionItemPattern =
-                    pattern(element, UIA_SelectionItemPatternId)?;
-                // SAFETY: `item` is a live COM object, which is all the call needs.
-                unsafe { item.Select() }?;
-            }
+            Some(Press::Toggle) => toggle(element)?,
+            Some(Press::Select) => select(element)?,
             None => {
                 return Err(unsupported(
                     "the element cannot be pressed through accessibility: it offers no \
@@ -241,8 +248,26 @@ pub(crate) fn perform(
                 unsafe { scroll.Scroll(horizontal, vertical) }?;
             }
         }
+        ElementAction::Toggle if properties.toggle.is_some() => toggle(element)?,
+        ElementAction::Toggle => return Err(unsupported("the element cannot be toggled")),
+        ElementAction::Select if properties.selected.is_some() => select(element)?,
+        ElementAction::Select => return Err(unsupported("the element cannot be selected")),
+        ElementAction::Expand => fold(element, &properties, true)?,
+        ElementAction::Collapse => fold(element, &properties, false)?,
     }
     Ok(())
+}
+
+fn toggle(element: &IUIAutomationElement) -> Result<(), Failed> {
+    let toggle: IUIAutomationTogglePattern = pattern(element, UIA_TogglePatternId)?;
+    // SAFETY: `toggle` is a live COM object, which is all the call needs.
+    Ok(unsafe { toggle.Toggle() }?)
+}
+
+fn select(element: &IUIAutomationElement) -> Result<(), Failed> {
+    let item: IUIAutomationSelectionItemPattern = pattern(element, UIA_SelectionItemPatternId)?;
+    // SAFETY: `item` is a live COM object, which is all the call needs.
+    Ok(unsafe { item.Select() }?)
 }
 
 /// The pattern `id` of `element`, which the refresh fetched with it.
@@ -250,4 +275,20 @@ fn pattern<T: Interface>(element: &IUIAutomationElement, id: UIA_PATTERN_ID) -> 
     // SAFETY: `element` is a live COM object. The call itself asks the
     // pattern for the interface `T` and fails when it has none.
     Ok(unsafe { element.GetCachedPatternAs(id) }?)
+}
+
+/// Expands the element when `open`, and collapses it otherwise.
+fn fold(element: &IUIAutomationElement, properties: &Properties, open: bool) -> Result<(), Failed> {
+    if !mapping::capabilities(properties).expand {
+        return Err(unsupported("the element cannot be expanded or collapsed"));
+    }
+    let folds: IUIAutomationExpandCollapsePattern = pattern(element, UIA_ExpandCollapsePatternId)?;
+    if open {
+        // SAFETY: `folds` is a live COM object, which is all the call needs.
+        unsafe { folds.Expand() }?;
+    } else {
+        // SAFETY: `folds` is a live COM object, which is all the call needs.
+        unsafe { folds.Collapse() }?;
+    }
+    Ok(())
 }

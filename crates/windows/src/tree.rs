@@ -16,8 +16,8 @@ use windows::Win32::UI::Accessibility::{
     ExpandCollapseState, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition,
     IUIAutomationElement, ToggleState, TreeScope_Subtree, UIA_BoundingRectanglePropertyId,
     UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_FrameworkIdPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_InvokePatternId,
-    UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
+    UIA_ExpandCollapsePatternId, UIA_FrameworkIdPropertyId, UIA_HasKeyboardFocusPropertyId,
+    UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
     UIA_IsInvokePatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
     UIA_IsPasswordPropertyId, UIA_IsScrollPatternAvailablePropertyId,
     UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
@@ -71,9 +71,10 @@ const VALUE_PROPERTIES: [UIA_PROPERTY_ID; 2] = [UIA_RuntimeIdPropertyId, UIA_Val
 
 /// The patterns an action goes through. Fetching a pattern reads none of
 /// its properties, so the Value pattern here asks for no value.
-const ACTION_PATTERNS: [UIA_PATTERN_ID; 5] = [
+const ACTION_PATTERNS: [UIA_PATTERN_ID; 6] = [
     UIA_InvokePatternId,
     UIA_TogglePatternId,
+    UIA_ExpandCollapsePatternId,
     UIA_SelectionItemPatternId,
     UIA_ValuePatternId,
     UIA_ScrollPatternId,

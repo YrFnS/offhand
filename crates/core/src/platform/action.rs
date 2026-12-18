@@ -14,4 +14,12 @@ pub enum ElementAction {
     SetValue(String),
     /// Scrolls the element's content by `amount` wheel notches.
     Scroll { direction: Direction, amount: u32 },
+    /// Flips a check box or a switch to its next state.
+    Toggle,
+    /// Shows what the element holds folded away: a list, a menu, a branch.
+    Expand,
+    /// Folds it away again.
+    Collapse,
+    /// Makes the element the selected one of its group.
+    Select,
 }
