@@ -7,6 +7,10 @@ use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::safety::RiskRules;
 
+mod drive;
+
+pub use drive::Drive;
+
 /// The config file. A missing key keeps its default; an unknown key is an
 /// error, so a typo cannot silently do nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
@@ -34,24 +38,6 @@ pub struct Actions {
 impl Default for Actions {
     fn default() -> Self {
         Self { scroll_amount: 3 }
-    }
-}
-
-/// How drive mode posts real input.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Drive {
-    /// How long a `type` line waits after each character it types, in
-    /// milliseconds, so that a slow app reads each one. 0 types without a
-    /// wait.
-    pub type_pause_millis: u32,
-}
-
-impl Default for Drive {
-    fn default() -> Self {
-        Self {
-            type_pause_millis: 5,
-        }
     }
 }
 
@@ -385,6 +371,7 @@ impl Config {
                 ),
             ));
         }
+        config.drive.check()?;
         config.risk_rules()?;
         config.safety.watched_key()?;
         Ok(config)
