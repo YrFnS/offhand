@@ -1,0 +1,9 @@
+{
+  "command": "bench",
+  "error": {
+    "code": "invalid_args",
+    "message": "--runs needs a count of runs, 1 or more, not `0`"
+  },
+  "ok": false,
+  "version": 1
+}
