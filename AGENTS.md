@@ -76,7 +76,9 @@ is checked in review.
 - **background** acts on one bound app through accessibility actions and
   leaves the user's pointer, focus and clipboard alone. On a desktop of its
   own, which a run chooses in place of the user's, it also opens its apps
-  there. An action it cannot perform that way is refused with `needs_drive`.
+  there. There it also sends a click that no accessibility action performs,
+  typed text and a plain key to an app's window as posted messages. An action
+  it cannot perform that way is refused with `needs_drive`.
 - **drive** posts real mouse and keyboard input. The user opts in per session.
 
 ## Safety
