@@ -137,6 +137,20 @@ fn a_pace_shorter_than_two_looks_of_the_watch_is_refused() {
 }
 
 #[test]
+fn a_grace_in_which_the_person_does_not_pause_a_batch_is_one_second_at_most() {
+    let drive = |text: &str| Config::from_toml(&format!("[drive]\n{text}"));
+    for millis in [1001, 10_000] {
+        assert_eq!(
+            refused(&format!("[drive]\npause_grace_millis = {millis}")),
+            "drive.pause_grace_millis must be at most 1000"
+        );
+    }
+    assert!(drive("pause_grace_millis = 1000").is_ok());
+    // The time a resume listens makes the tool stricter, and keeps its bound.
+    assert!(drive("pause_quiet_millis = 10000").is_ok());
+}
+
+#[test]
 fn a_stop_key_that_not_every_keyboard_has_is_refused() {
     let file = |key: &str| format!("[safety]\nstop_key = '{key}'");
     // The function keys past F12, a letter of one layout, punctuation.

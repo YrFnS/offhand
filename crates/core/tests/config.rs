@@ -210,10 +210,10 @@ fn a_file_sets_how_the_persons_own_input_pauses_a_drive_session() {
         (0, 10_000)
     );
     assert_eq!(set.type_pause_millis, 5, "what it does not name stays");
-    for key in ["pause_grace_millis", "pause_quiet_millis"] {
-        let error = drive(&format!("[drive]\n{key} = 10001")).expect_err("too long");
+    for (key, most) in [("pause_grace_millis", 1000), ("pause_quiet_millis", 10_000)] {
+        let error = drive(&format!("[drive]\n{key} = {}", most + 1)).expect_err("too long");
         assert_eq!(error.code, ErrorCode::InvalidConfig);
-        assert_eq!(error.message, format!("drive.{key} must be at most 10000"));
+        assert_eq!(error.message, format!("drive.{key} must be at most {most}"));
     }
     let word = drive("[drive]\npause_on_move = \"yes\"").expect_err("not true or false");
     assert_eq!(word.code, ErrorCode::InvalidConfig);

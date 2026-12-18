@@ -4,11 +4,18 @@ use serde::Deserialize;
 
 use crate::error::{Error, ErrorCode};
 
-/// The longest `pause_grace_millis` and `pause_quiet_millis` may be. A
-/// longer grace would leave whole batches blind to the person, and a
-/// longer quiet time would make resuming hang; ten seconds is also what
-/// one `wait` line may pause by default.
-const PAUSE_MILLIS_MOST: u32 = 10_000;
+/// The longest `pause_grace_millis` may be. The grace is for the hand that
+/// started the batch or answered a question: it lets go of the key or the
+/// button and comes to rest well inside a second, and the default is 300.
+/// Each millisecond more is one in which the person's own input does not
+/// pause a drive batch, and a batch shorter than the grace is not paused
+/// at all, because each batch starts the grace again.
+const PAUSE_GRACE_MILLIS_MOST: u32 = 1000;
+
+/// The longest `pause_quiet_millis` may be. A longer quiet time would make
+/// resuming hang; ten seconds is also what one `wait` line may pause by
+/// default.
+const PAUSE_QUIET_MILLIS_MOST: u32 = 10_000;
 
 /// How drive mode posts real input, and how the person's own mouse and
 /// keyboard pause it.
@@ -28,12 +35,12 @@ pub struct Drive {
     /// answered a question, their input does not pause the session yet, in
     /// milliseconds: the hand that made the last click is still moving. 0
     /// counts their input from the first moment. At most
-    /// `PAUSE_MILLIS_MOST`.
+    /// `PAUSE_GRACE_MILLIS_MOST`.
     pub pause_grace_millis: u32,
     /// How long a paused session listens when it is told to go on, in
     /// milliseconds: it goes on only when the person used neither the
     /// mouse nor the keyboard in that time. 0 goes on without listening.
-    /// At most `PAUSE_MILLIS_MOST`.
+    /// At most `PAUSE_QUIET_MILLIS_MOST`.
     pub pause_quiet_millis: u32,
 }
 
@@ -51,14 +58,15 @@ impl Default for Drive {
 impl Drive {
     /// Fails when a value is out of bounds. An error names the setting.
     pub(super) fn check(&self) -> Result<(), Error> {
-        for (key, millis) in [
-            ("pause_grace_millis", self.pause_grace_millis),
-            ("pause_quiet_millis", self.pause_quiet_millis),
+        let (grace, quiet) = (self.pause_grace_millis, self.pause_quiet_millis);
+        for (key, millis, most) in [
+            ("pause_grace_millis", grace, PAUSE_GRACE_MILLIS_MOST),
+            ("pause_quiet_millis", quiet, PAUSE_QUIET_MILLIS_MOST),
         ] {
-            if millis > PAUSE_MILLIS_MOST {
+            if millis > most {
                 return Err(Error::new(
                     ErrorCode::InvalidConfig,
-                    format!("drive.{key} must be at most {PAUSE_MILLIS_MOST}"),
+                    format!("drive.{key} must be at most {most}"),
                 ));
             }
         }
