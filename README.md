@@ -18,8 +18,10 @@ actions under them have been seen to work on test windows, and the commands
 have not yet run from the command line or the server on a real window.
 `offhand mcp --read-only` is a server with only the two tools that change
 nothing, `observe` and `status`; it has run in tests only. On Linux
-(X11) offhand only lists the windows, apps and displays so far, and macOS has
-no platform yet: on both it shows a dry run and reads no window.
+(X11) offhand lists the windows, apps and displays and reads a window through
+the accessibility bus, and cannot act on a window or take a screenshot there
+yet; it has run only on GTK 3 test windows on a virtual display. macOS has no
+platform yet: there offhand shows a dry run and reads no window.
 [`PLAN.md`](PLAN.md) says what ran and what did not.
 
 ## Try it
@@ -57,8 +59,9 @@ crash-report crates, and
 [`network_rules.rs`](crates/core/tests/network_rules.rs) fails when offhand's
 own code names a network API outside the files it lists. Those open or
 listen on a socket of the same computer: on Linux offhand reaches the X
-server through its Unix socket, never over the network, and refuses a
-`DISPLAY` that names a host.
+server, the session bus and the accessibility bus through their Unix
+sockets, never over the network, and refuses a `DISPLAY` that names a host
+and a bus address that names anything but a Unix socket.
 
 ## Prior art
 
