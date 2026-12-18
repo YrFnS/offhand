@@ -5,7 +5,8 @@
 //! person at the machine when the gate wants them) and returns a `Step`,
 //! and only a `Step` reaches the code that calls the platform. Before each
 //! line, `stop_key` looks whether the person at the machine has stopped the
-//! session.
+//! session. Before drive mode posts input, `front` reads the session's
+//! window: it must be in front, and hold each point the pointer goes to.
 
 mod admit;
 mod ask;
@@ -13,6 +14,7 @@ mod background;
 mod batch;
 mod drive;
 mod fresh;
+mod front;
 mod held;
 mod limits;
 mod stop_key;
@@ -37,6 +39,8 @@ mod fixtures;
 mod focus_tests;
 #[cfg(test)]
 mod fresh_tests;
+#[cfg(test)]
+mod front_tests;
 #[cfg(test)]
 mod held_tests;
 #[cfg(test)]
