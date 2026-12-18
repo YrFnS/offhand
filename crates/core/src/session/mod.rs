@@ -36,6 +36,8 @@ pub use change::Screen;
 #[cfg(test)]
 mod admit_tests;
 #[cfg(test)]
+mod ask_hidden_tests;
+#[cfg(test)]
 mod ask_tests;
 #[cfg(test)]
 mod background_tests;

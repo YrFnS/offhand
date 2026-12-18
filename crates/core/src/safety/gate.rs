@@ -3,7 +3,7 @@
 use super::rules::RiskRules;
 use crate::actions::{Command, Key, KeyPress, NamedKey, Target};
 use crate::perception::Element;
-use crate::text::printable;
+use crate::text::{printable, visible};
 
 /// The most characters of a control's label a reason repeats.
 const LABEL_CHARS: usize = 60;
@@ -89,15 +89,17 @@ fn drag(
     Some(both.join("; "))
 }
 
-/// An element's name as a reason repeats it: in quotes, each character
-/// that could rewrite the line as its escape, and `LABEL_CHARS` characters
-/// of that at most, with a mark where it was cut and never inside an
-/// escape. So a reason is no longer for a name written to make it long.
+/// An element's name as a reason repeats it: in quotes, each character as
+/// the question to the person writes it, an escape for one that could
+/// rewrite the line or hide in it, and `LABEL_CHARS` characters of that at
+/// most, with a mark where it was cut and never inside an escape. So a
+/// reason is no longer, in the question too, for a name written to make it
+/// long and push the risk word out of view.
 fn label(element: &Element) -> String {
     let mut shown = String::from('"');
     let mut left = LABEL_CHARS;
     for c in element.name.chars() {
-        let piece = printable(c.encode_utf8(&mut [0; 4]));
+        let piece = visible(c.encode_utf8(&mut [0; 4]));
         let Some(rest) = left.checked_sub(piece.chars().count()) else {
             shown.push('…');
             break;
