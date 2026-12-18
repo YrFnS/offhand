@@ -51,10 +51,11 @@ impl WindowsPlatform {
     /// `timeout` is the longest one request to an app may take, so a hung
     /// app fails a snapshot, a read or an action instead of hanging it. A
     /// snapshot makes a few requests, and more when a window hosts other
-    /// processes; an action makes two, and a scroll one more for each step
-    /// after the first; a read of one element makes two; a read of the
-    /// focused element makes one for it and one for each element above it,
-    /// then two when it is inside the window asked about.
+    /// processes or is a browser's whose page is still to come
+    /// (`set_page_reads`); an action makes two, and a scroll one more for
+    /// each step after the first; a read of one element makes two; a read
+    /// of the focused element makes one for it and one for each element
+    /// above it, then two when it is inside the window asked about.
     ///
     /// It also makes the process per-monitor DPI aware (version 2) when
     /// nothing has set an awareness yet, so that window bounds and element
@@ -88,6 +89,16 @@ impl WindowsPlatform {
     /// setting `drive.type_pause_millis`. A new platform has its default.
     pub const fn set_typing_pause(&mut self, pause: Duration) {
         self.typing_pause = pause;
+    }
+
+    /// Sets how a snapshot reads a browser's window while no web page is
+    /// in what it read: at most `reads` times, once when that is below 2,
+    /// with `pause` before each read after the first. These are the
+    /// settings `web.page_reads` and `web.page_pause_millis`, and a new
+    /// platform has their defaults. Each of those reads is one request.
+    pub const fn set_page_reads(&mut self, reads: u32, pause: Duration) {
+        self.reader
+            .set_page_reads(crate::tree::PageReads { reads, pause });
     }
 
     /// Asks UI Automation for the desktop's root element, the one above
