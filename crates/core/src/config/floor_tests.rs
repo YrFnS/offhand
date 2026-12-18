@@ -190,6 +190,63 @@ fn a_one_letter_address_scheme_is_refused() {
     assert!(Config::from_toml(longer).is_ok());
 }
 
+/// Loads a config whose only address scheme is `entry`, written as TOML
+/// writes a string, and holds its refusal to name it as `shown`.
+fn is_no_scheme(entry: &str, shown: &str) {
+    assert_eq!(
+        refused(&format!("[safety]\nopen_schemes = [\"https\", {entry}]")),
+        format!(
+            "safety.open_schemes names `{shown}`, which is not a scheme, so text that is a path \
+             could pass for an address and open unasked, and no setting switches off the rule \
+             that `open` asks before it opens a path; a scheme is a letter followed by letters, \
+             digits, `+`, `-` or `.`, as in open_schemes = [\"http\", \"https\"]"
+        )
+    );
+}
+
+#[test]
+fn a_scheme_that_is_the_start_of_a_whole_path_is_refused() {
+    is_no_scheme(r"'\\?\C'", r"\\?\c");
+}
+
+#[test]
+fn a_scheme_that_is_the_start_of_a_device_path_is_refused() {
+    is_no_scheme(r"'\\.\C'", r"\\.\c");
+}
+
+#[test]
+fn a_scheme_with_a_slash_in_it_is_refused() {
+    is_no_scheme("'https://example.com'", "https://example.com");
+}
+
+#[test]
+fn a_scheme_with_a_backslash_in_it_is_refused() {
+    is_no_scheme(r"'docs\notes'", r"docs\notes");
+}
+
+#[test]
+fn a_scheme_with_a_colon_in_it_is_refused() {
+    is_no_scheme("'ms:settings'", "ms:settings");
+}
+
+#[test]
+fn a_scheme_with_a_space_in_it_is_refused() {
+    is_no_scheme("'my app'", "my app");
+}
+
+#[test]
+fn a_scheme_that_starts_with_no_letter_is_refused() {
+    is_no_scheme("'1password'", "1password");
+    is_no_scheme("'+x'", "+x");
+}
+
+#[test]
+fn schemes_and_no_scheme_at_all_load() {
+    let schemes = |list: &str| Config::from_toml(&format!("[safety]\nopen_schemes = {list}"));
+    assert!(schemes("[]").is_ok());
+    assert!(schemes("[\"HTTPS://\", \"mailto:\", \"ms-settings\", \"x.y+z\", \"h2\"]").is_ok());
+}
+
 #[test]
 fn a_pace_shorter_than_two_looks_of_the_watch_is_refused() {
     for millis in [1, 19] {
