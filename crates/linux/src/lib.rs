@@ -33,6 +33,8 @@ mod process;
 #[cfg(test)]
 mod process_tests;
 mod window_list;
+#[cfg(test)]
+mod window_list_tests;
 mod x11;
 #[cfg(test)]
 mod x11_tests;

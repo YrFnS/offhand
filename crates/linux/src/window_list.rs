@@ -5,7 +5,7 @@
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{Window, WindowHandle};
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, GetPropertyReply, Window as Id};
+use x11rb::protocol::xproto::{Atom, AtomEnum, ConnectionExt, GetPropertyReply, Window as Id};
 
 use crate::listed::{Owner, Seen};
 use crate::process;
@@ -115,29 +115,44 @@ fn maker(desktop: &Desktop, id: Id) -> Result<Option<Maker>, Error> {
 /// The window's title: the one EWMH keeps in UTF-8, or else the older
 /// `WM_NAME`. Empty when the window has neither; None when it is gone.
 fn title(desktop: &Desktop, id: Id) -> Result<Option<String>, Error> {
-    let utf8 = desktop.atoms.UTF8_STRING;
-    for property in [desktop.atoms._NET_WM_NAME, AtomEnum::WM_NAME.into()] {
-        let Some(read) = desktop.property(id, property, TITLE_LONGS)? else {
+    let names = [desktop.atoms._NET_WM_NAME, AtomEnum::WM_NAME.into()];
+    let names = names.into_iter();
+    let reads = names.map(|name| desktop.property(id, name, TITLE_LONGS));
+    first_text(reads, desktop.atoms.UTF8_STRING)
+}
+
+/// The first text among `reads`, the reads of a window's name properties
+/// in the order they are believed, of which a later one is made only when
+/// the ones before hold no text. `utf8` is the type of a UTF-8 property.
+/// Empty when none holds text; None when the window is gone.
+pub(crate) fn first_text(
+    reads: impl Iterator<Item = Result<Option<GetPropertyReply>, Error>>,
+    utf8: Atom,
+) -> Result<Option<String>, Error> {
+    for read in reads {
+        let Some(read) = read? else {
             return Ok(None);
         };
-        if !read.value.is_empty() {
-            return Ok(Some(text(&read, read.type_ == utf8)));
+        if let Some(title) = text(&read, read.type_ == utf8) {
+            return Ok(Some(title));
         }
     }
     Ok(Some(String::new()))
 }
 
-/// A text property as a string. One that is not UTF-8 is Latin-1.
+/// A text property as a string, or None when it holds no text: it is not
+/// set, is empty, or is not in bytes. One that is not UTF-8 is Latin-1.
 // shortcut: compound text, which old apps used for titles outside Latin-1,
 // is read as Latin-1 too; decode it if a real title ever comes out wrong.
-pub(crate) fn text(read: &GetPropertyReply, utf8: bool) -> String {
-    if read.format != 8 {
-        String::new()
-    } else if utf8 {
+pub(crate) fn text(read: &GetPropertyReply, utf8: bool) -> Option<String> {
+    if read.format != 8 || read.value.is_empty() {
+        return None;
+    }
+    Some(if utf8 {
         String::from_utf8_lossy(&read.value).into_owned()
     } else {
         read.value.iter().map(|&byte| char::from(byte)).collect()
-    }
+    })
 }
 
 /// The first number of a property that holds 32-bit numbers.
