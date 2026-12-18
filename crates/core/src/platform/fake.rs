@@ -15,7 +15,12 @@ pub enum Received {
 }
 
 /// A platform that answers from a script and records what it is told to
-/// do. It checks nothing: any handle is accepted by `act`.
+/// do. It checks nothing: any handle is accepted by `act`, and no act
+/// changes the script.
+///
+/// The scripted trees are the screen. `focused` and `element` answer from
+/// them as they are when asked, so scripting a window again is a screen
+/// that changed, and the element a tree marks as focused holds the focus.
 #[derive(Debug, Default)]
 pub struct FakePlatform {
     scripted: Vec<(Window, RawElement)>,
@@ -41,13 +46,43 @@ impl FakePlatform {
         self.failure = Some(error);
     }
 
-    /// Every action and input event that succeeded, oldest first.
+    /// Every action and input event that succeeded, oldest first. Reads
+    /// are not listed.
     pub fn received(&self) -> &[Received] {
         &self.received
     }
 
     fn injected_failure(&mut self) -> Result<(), Error> {
         self.failure.take().map_or(Ok(()), Err)
+    }
+
+    fn tree(&self, window: WindowHandle) -> Result<&RawElement, Error> {
+        self.scripted
+            .iter()
+            .find(|(scripted, _)| scripted.handle == window)
+            .map(|(_, tree)| tree)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::StaleRef,
+                    format!("no window has the handle {}", window.0),
+                )
+            })
+    }
+}
+
+/// The first element at or below `node`, in tree order, that `wanted` says
+/// yes to.
+fn find<'a>(node: &'a RawElement, wanted: &dyn Fn(&RawElement) -> bool) -> Option<&'a RawElement> {
+    if wanted(node) {
+        return Some(node);
+    }
+    node.children.iter().find_map(|child| find(child, wanted))
+}
+
+fn without_children(node: &RawElement) -> RawElement {
+    RawElement {
+        children: Vec::new(),
+        ..node.clone()
     }
 }
 
@@ -59,14 +94,26 @@ impl Platform for FakePlatform {
 
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
         self.injected_failure()?;
+        self.tree(window).cloned()
+    }
+
+    fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        self.injected_failure()?;
+        let holds_focus = |node: &RawElement| node.state.focused;
+        Ok(find(self.tree(window)?, &holds_focus).map(without_children))
+    }
+
+    fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
+        self.injected_failure()?;
+        let is_it = |node: &RawElement| node.handle == element;
         self.scripted
             .iter()
-            .find(|(scripted, _)| scripted.handle == window)
-            .map(|(_, tree)| tree.clone())
+            .find_map(|(_, tree)| find(tree, &is_it))
+            .map(without_children)
             .ok_or_else(|| {
                 Error::new(
                     ErrorCode::StaleRef,
-                    format!("no window has the handle {}", window.0),
+                    format!("no element has the handle {}", element.0),
                 )
             })
     }

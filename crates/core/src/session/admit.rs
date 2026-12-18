@@ -2,39 +2,33 @@
 
 use std::time::Duration;
 
+use super::fresh::{self, Spot};
 use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target};
 use crate::error::{Error, ErrorCode};
-use crate::perception::{Capabilities, Element, Snapshot};
-use crate::platform::{ElementAction, ElementHandle};
+use crate::perception::{Capabilities, Snapshot};
+use crate::platform::{ElementAction, ElementHandle, Platform, WindowHandle};
 use crate::safety::{self, Decision, RiskRules};
-
-/// An element a line acts on, with the handle the platform knows it by.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Spot<'a> {
-    pub element: &'a Element,
-    pub handle: ElementHandle,
-}
 
 /// A line that passed every check. `admit` is the only place one is made,
 /// so nothing reaches the platform around the safety gate.
 #[derive(Debug)]
 pub(super) enum Step<'a> {
     Click {
-        on: Spot<'a>,
+        on: Spot,
         button: Button,
         double: bool,
         modifiers: Modifiers,
     },
     Move {
-        to: Spot<'a>,
+        to: Spot,
     },
     Drag {
-        from: Spot<'a>,
-        to: Spot<'a>,
+        from: Spot,
+        to: Spot,
     },
     Scroll {
         /// None scrolls wherever the pointer is.
-        on: Option<Spot<'a>>,
+        on: Option<Spot>,
         direction: Direction,
         amount: u32,
     },
@@ -76,44 +70,25 @@ pub(super) fn named_elements(command: &Command) -> Vec<u32> {
         .collect()
 }
 
-/// Checks one line against the current snapshot and the risk rules.
-/// `focus` is the id of the element known to hold keyboard focus, and
-/// `scroll_amount` is what a `scroll` with no amount turns the wheel by.
+/// Checks one line against the screen as it is now and the risk rules.
+/// `snapshot` says which elements the line's ids name, and `scroll_amount`
+/// is what a `scroll` with no amount turns the wheel by.
 pub(super) fn admit<'a>(
+    platform: &mut dyn Platform,
+    window: WindowHandle,
+    snapshot: Option<&Snapshot>,
     command: &'a Command,
-    snapshot: Option<&'a Snapshot>,
-    focus: Option<u32>,
     rules: &RiskRules,
     scroll_amount: u32,
 ) -> Result<Step<'a>, Error> {
-    let spot = |id: u32| {
-        let found = snapshot.and_then(|snapshot| {
-            Some(Spot {
-                element: snapshot.element(id)?,
-                handle: snapshot.handle(id)?,
-            })
-        });
-        found.ok_or_else(|| {
-            Error::new(
-                ErrorCode::InvalidCommand,
-                format!("the snapshot has no element #{id}"),
-            )
-        })
-    };
-
-    // 1. Every element the line acts on exists: the ones it names, or for
-    // `type` and `key` the focused one, which must be known. A guess there
-    // would let a line past the gate unjudged.
-    let subjects = match command {
-        Command::Type { .. } | Command::Key { .. } => {
-            let focused = focus.and_then(|id| spot(id).ok()).ok_or_else(|| {
-                Error::new(
-                    ErrorCode::StaleRef,
-                    "the focused element is not known; `focus` an element first, or observe again",
-                )
-            })?;
-            vec![focused]
-        }
+    // 1. Every element the line acts on is read again, and the checks below
+    // judge those answers: for `type` and `key` the element that holds focus
+    // now, whatever the snapshot said, and otherwise each element the line
+    // names, which must still be what the snapshot listed. A read the
+    // platform cannot answer stops the line: a guess would let it past the
+    // gate unjudged.
+    let focused = match command {
+        Command::Type { .. } | Command::Key { .. } => Some(fresh::focused(platform, window)?),
         Command::Click { .. }
         | Command::Move { .. }
         | Command::Drag { .. }
@@ -122,29 +97,41 @@ pub(super) fn admit<'a>(
         | Command::Focus { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
-        | Command::Confirm { .. } => named_elements(command)
-            .into_iter()
-            .map(spot)
-            .collect::<Result<Vec<_>, _>>()?,
+        | Command::Confirm { .. } => None,
     };
+    let named = named_elements(command)
+        .into_iter()
+        .map(|id| fresh::named(platform, snapshot, id))
+        .collect::<Result<Vec<_>, _>>()?;
 
-    // 2. The safety gate, on the first of them.
-    let subject = subjects.first().map(|spot| spot.element);
-    match safety::check(command, subject, rules) {
+    // 2. The safety gate, on the focused element or the first one named.
+    let first_named = named.first().map(|spot| &spot.element);
+    match safety::check(command, focused.as_ref().or(first_named), rules) {
         Decision::Allow => {}
         Decision::Confirm(reason) => return Err(Error::new(ErrorCode::NeedsConfirm, reason)),
     }
 
     // 3. None of them is disabled.
-    if let Some(disabled) = subjects.iter().find(|spot| !spot.element.state.enabled) {
+    if focused.is_some_and(|element| !element.state.enabled) {
+        return Err(Error::new(
+            ErrorCode::Refused,
+            "the focused element is disabled",
+        ));
+    }
+    if let Some(disabled) = named.iter().find(|spot| !spot.element.state.enabled) {
         return Err(Error::new(
             ErrorCode::Refused,
             format!("#{} is disabled", disabled.element.id),
         ));
     }
 
+    let spot = |id: u32| {
+        let read = named.iter().find(|spot| spot.element.id == id);
+        read.cloned()
+            .expect("check 1 read every element the line names")
+    };
     let place = |target: &Target| match target {
-        Target::Element(id) => spot(*id),
+        Target::Element(id) => Ok(spot(*id)),
         Target::Point { .. } => Err(Error::new(
             ErrorCode::Unsupported,
             "a point is a screenshot pixel, and screenshots are not built yet; name an element",
@@ -179,13 +166,13 @@ pub(super) fn admit<'a>(
         Command::Type { text } => Step::Type { text },
         Command::Key { presses } => Step::Key { presses },
         Command::Set { element, value } => act(
-            spot(*element)?,
+            &spot(*element),
             |can| can.set_value,
             ElementAction::SetValue(value.clone()),
             "be set",
         )?,
         Command::Focus { element } => act(
-            spot(*element)?,
+            &spot(*element),
             |can| can.focus,
             ElementAction::Focus,
             "take focus",
@@ -209,7 +196,7 @@ pub(super) fn admit<'a>(
 }
 
 fn act<'a>(
-    spot: Spot<'a>,
+    spot: &Spot,
     capable: fn(&Capabilities) -> bool,
     action: ElementAction,
     verb: &str,

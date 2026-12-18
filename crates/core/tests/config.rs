@@ -12,6 +12,12 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.limits.batch_lines, 50);
     assert_eq!(config.limits.snapshot_elements, 500);
     assert_eq!(config.limits.snapshot_text_chars, 80);
+    assert_eq!(config.limits.wait_millis, 10_000);
+    assert_eq!(config.limits.key_repeats, 50);
+    assert_eq!(config.limits.type_chars, 10_000);
+    assert_eq!(config.limits.session_lines, 500);
+    assert_eq!(config.limits.request_millis, 3000);
+    assert_eq!(config.actions.scroll_amount, 3);
     assert!(config.risk_rules().is_ok());
 }
 
@@ -28,7 +34,8 @@ fn the_defaults_are_the_golden_file() {
             .get(section)
             .and_then(|value| value.as_table().map(toml::Table::len))
     };
-    assert_eq!(named("limits"), Some(3));
+    assert_eq!(named("actions"), Some(1));
+    assert_eq!(named("limits"), Some(8));
     assert_eq!(named("safety"), Some(3));
 }
 
@@ -67,4 +74,35 @@ fn a_snapshot_limit_of_zero_is_refused_by_name() {
         assert_eq!(error.message, format!("limits.{key} must be at least 1"));
         assert!(Config::from_toml(&format!("[limits]\n{key} = 1")).is_ok());
     }
+}
+
+#[test]
+fn an_executor_setting_of_zero_is_refused_by_name() {
+    for (section, key) in [
+        ("actions", "scroll_amount"),
+        ("limits", "wait_millis"),
+        ("limits", "key_repeats"),
+        ("limits", "type_chars"),
+        ("limits", "session_lines"),
+        ("limits", "request_millis"),
+    ] {
+        let error = Config::from_toml(&format!("[{section}]\n{key} = 0"))
+            .expect_err("a limit of nothing allows nothing");
+        assert_eq!(error.code, ErrorCode::InvalidConfig, "{key}");
+        assert_eq!(error.message, format!("{section}.{key} must be at least 1"));
+        assert!(Config::from_toml(&format!("[{section}]\n{key} = 1")).is_ok());
+    }
+}
+
+#[test]
+fn a_file_sets_the_executor_settings() {
+    let text = "[actions]\nscroll_amount = 5\n\n[limits]\nwait_millis = 250\nkey_repeats = 2\ntype_chars = 40\nsession_lines = 9\nrequest_millis = 100\n";
+    let config = Config::from_toml(text).expect("a valid config");
+    assert_eq!(config.actions.scroll_amount, 5);
+    assert_eq!(config.limits.wait_millis, 250);
+    assert_eq!(config.limits.key_repeats, 2);
+    assert_eq!(config.limits.type_chars, 40);
+    assert_eq!(config.limits.session_lines, 9);
+    assert_eq!(config.limits.request_millis, 100);
+    assert_eq!(config.limits.batch_lines, 50, "what it does not name stays");
 }

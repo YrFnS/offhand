@@ -13,8 +13,24 @@ use crate::safety::RiskRules;
 pub struct Config {
     /// The mode used when a call names none.
     pub default_mode: Mode,
+    pub actions: Actions,
     pub limits: Limits,
     pub safety: Safety,
+}
+
+/// What a command does when its line leaves a choice open.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Actions {
+    /// How many wheel notches a `scroll` that names no amount turns. At
+    /// least 1.
+    pub scroll_amount: u32,
+}
+
+impl Default for Actions {
+    fn default() -> Self {
+        Self { scroll_amount: 3 }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -27,6 +43,17 @@ pub struct Limits {
     /// The most characters of a name or a value a snapshot prints. At
     /// least 1.
     pub snapshot_text_chars: usize,
+    /// The longest one `wait` line may pause, in milliseconds. At least 1.
+    pub wait_millis: u32,
+    /// The most times one key press may repeat, as in `tab*3`. At least 1.
+    pub key_repeats: u16,
+    /// The most characters one `type` line may send. At least 1.
+    pub type_chars: usize,
+    /// The most lines one session may take up in its life. At least 1.
+    pub session_lines: usize,
+    /// The longest one request to an app may take, in milliseconds, so a
+    /// hung app fails a call instead of hanging it. At least 1.
+    pub request_millis: u32,
 }
 
 impl Default for Limits {
@@ -35,6 +62,11 @@ impl Default for Limits {
             batch_lines: 50,
             snapshot_elements: 500,
             snapshot_text_chars: 80,
+            wait_millis: 10_000,
+            key_repeats: 50,
+            type_chars: 10_000,
+            session_lines: 500,
+            request_millis: 3000,
         }
     }
 }
@@ -123,14 +155,21 @@ impl Config {
                 ));
             }
         }
-        for (key, value) in [
-            ("limits.snapshot_elements", config.limits.snapshot_elements),
+        let limits = &config.limits;
+        for (key, zero) in [
+            ("actions.scroll_amount", config.actions.scroll_amount == 0),
+            ("limits.snapshot_elements", limits.snapshot_elements == 0),
             (
                 "limits.snapshot_text_chars",
-                config.limits.snapshot_text_chars,
+                limits.snapshot_text_chars == 0,
             ),
+            ("limits.wait_millis", limits.wait_millis == 0),
+            ("limits.key_repeats", limits.key_repeats == 0),
+            ("limits.type_chars", limits.type_chars == 0),
+            ("limits.session_lines", limits.session_lines == 0),
+            ("limits.request_millis", limits.request_millis == 0),
         ] {
-            if value == 0 {
+            if zero {
                 return Err(Error::new(
                     ErrorCode::InvalidConfig,
                     format!("{key} must be at least 1"),

@@ -4,11 +4,12 @@ use std::thread;
 use std::time::Duration;
 
 use super::admit::{admit, named_elements};
-use super::{background, drive};
+use super::{background, drive, limits};
 use crate::actions::Command;
+use crate::config::{Actions, Limits};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::perception::{Role, Snapshot};
+use crate::perception::Snapshot;
 use crate::platform::{Platform, WindowHandle};
 use crate::safety::RiskRules;
 
@@ -38,27 +39,35 @@ pub struct Session {
     window: WindowHandle,
     mode: Mode,
     rules: RiskRules,
-    scroll_amount: u32,
+    limits: Limits,
+    actions: Actions,
     /// The number of the current snapshot; 0 before the first one.
     number: u64,
     snapshot: Option<Snapshot>,
-    /// The id of the element known to hold keyboard focus, which `type`
-    /// and `key` act on. None when the session cannot tell.
-    focus: Option<u32>,
+    /// How many lines the session has taken up, whatever became of them.
+    lines: usize,
     pause: Box<dyn FnMut(Duration)>,
 }
 
 impl Session {
-    /// `scroll_amount` is how many notches a `scroll` with no amount turns.
-    pub fn new(window: WindowHandle, mode: Mode, rules: RiskRules, scroll_amount: u32) -> Self {
+    /// `limits` bounds what one line and the whole session may ask for, and
+    /// `actions` fills in what a line leaves open.
+    pub fn new(
+        window: WindowHandle,
+        mode: Mode,
+        rules: RiskRules,
+        limits: Limits,
+        actions: Actions,
+    ) -> Self {
         Self {
             window,
             mode,
             rules,
-            scroll_amount,
+            limits,
+            actions,
             number: 0,
             snapshot: None,
-            focus: None,
+            lines: 0,
             pause: Box::new(thread::sleep),
         }
     }
@@ -76,12 +85,9 @@ impl Session {
     pub fn observe(&mut self, platform: &mut dyn Platform) -> Result<(u64, &Snapshot), Error> {
         // The platform ends the old handles' life with this call.
         self.snapshot = None;
-        self.focus = None;
         let tree = platform.snapshot(self.window)?;
         self.number += 1;
         let snapshot: &Snapshot = self.snapshot.insert(Snapshot::from_tree(tree));
-        let focused = snapshot.elements().iter().find(|el| el.state.focused);
-        self.focus = focused.map(|element| element.id);
         Ok((self.number, snapshot))
     }
 
@@ -133,60 +139,32 @@ impl Session {
         })
     }
 
-    /// The one path from a command to the platform: the checks, then the
-    /// mode.
+    /// The one path from a command to the platform: the limits, the
+    /// checks, then the mode.
     fn line(&mut self, platform: &mut dyn Platform, command: &Command) -> Result<(), Error> {
+        if self.lines >= self.limits.session_lines {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                format!(
+                    "the session has taken up the {} lines limits.session_lines allows; start a new session",
+                    self.limits.session_lines
+                ),
+            ));
+        }
+        self.lines += 1;
+        limits::check(command, &self.limits)?;
         let step = admit(
-            command,
+            platform,
+            self.window,
             self.snapshot.as_ref(),
-            self.focus,
+            command,
             &self.rules,
-            self.scroll_amount,
+            self.actions.scroll_amount,
         )?;
-        let done = match self.mode {
+        match self.mode {
             Mode::DryRun => Ok(()),
             Mode::Background => background::perform(platform, &step, &mut *self.pause),
             Mode::Drive => drive::perform(platform, &step, &mut *self.pause),
-        };
-        // A line that failed part-way may have moved focus anywhere.
-        self.focus = if done.is_ok() {
-            focus_after(command, self.focus, self.snapshot.as_ref())
-        } else {
-            None
-        };
-        done
-    }
-}
-
-/// True for an element that text is typed into.
-fn holds_text(snapshot: Option<&Snapshot>, id: u32) -> bool {
-    let role = snapshot
-        .and_then(|snapshot| snapshot.element(id))
-        .map(|element| element.role);
-    matches!(role, Some(Role::TextField | Role::Document))
-}
-
-/// Where keyboard focus is known to be once `command` has run. None when
-/// the line may have moved it: the next `type` or `key` is then refused
-/// until a `focus` or a new snapshot says where it is.
-fn focus_after(command: &Command, before: Option<u32>, snapshot: Option<&Snapshot>) -> Option<u32> {
-    match command {
-        Command::Focus { element } => Some(*element),
-        Command::Wait { .. } => before,
-        // Plain text stays in the text field it is typed into. Enter or Tab
-        // can leave it, and on any other control a typed character can
-        // press it or jump elsewhere.
-        Command::Type { text } if !text.chars().any(char::is_control) => {
-            before.filter(|&id| holds_text(snapshot, id))
         }
-        Command::Type { .. }
-        | Command::Click { .. }
-        | Command::Move { .. }
-        | Command::Drag { .. }
-        | Command::Scroll { .. }
-        | Command::Set { .. }
-        | Command::Key { .. }
-        | Command::Open { .. }
-        | Command::Confirm { .. } => None,
     }
 }

@@ -2,6 +2,7 @@
 
 use super::{BatchResult, Session};
 use crate::actions::{Command, parse_batch};
+use crate::config::{Actions, Limits};
 use crate::error::ErrorCode;
 use crate::modes::Mode;
 use crate::perception::{Bounds, Capabilities, Role};
@@ -11,8 +12,9 @@ use crate::safety::RiskRules;
 
 pub(super) const WINDOW: WindowHandle = WindowHandle(7);
 pub(super) const MODES: [Mode; 3] = [Mode::DryRun, Mode::Background, Mode::Drive];
-/// What a `scroll` with no amount turns by in these tests.
-pub(super) const SCROLL: u32 = 3;
+/// What a `scroll` with no amount turns by in these tests. Not the default,
+/// so they show the session takes it from its settings.
+pub(super) const SCROLL: u32 = 4;
 
 fn node(id: u64, role: Role, name: &str, bounds: Option<(i32, i32, u32, u32)>) -> RawElement {
     let mut node = RawElement::new(handle(id), role, name);
@@ -93,7 +95,8 @@ pub(super) fn tree_focused_on(name: &str) -> RawElement {
     root
 }
 
-pub(super) fn fake_with(tree: RawElement) -> FakePlatform {
+/// Puts `tree` on the fixture window's screen, in place of what was there.
+pub(super) fn show(fake: &mut FakePlatform, tree: RawElement) {
     let window = Window {
         handle: WINDOW,
         app: "Mail".to_owned(),
@@ -106,8 +109,12 @@ pub(super) fn fake_with(tree: RawElement) -> FakePlatform {
         },
         focused: true,
     };
-    let mut fake = FakePlatform::new();
     fake.set_window(window, tree);
+}
+
+pub(super) fn fake_with(tree: RawElement) -> FakePlatform {
+    let mut fake = FakePlatform::new();
+    show(&mut fake, tree);
     fake
 }
 
@@ -120,9 +127,18 @@ pub(super) fn rules() -> RiskRules {
     RiskRules::new(&list(&["send", "delete"]), &list(&["alt+f4"]), &[]).unwrap()
 }
 
+/// A session on the fixture window with `limits`, whose `wait` sleeps for
+/// real.
+pub(super) fn session_with(mode: Mode, limits: Limits) -> Session {
+    let actions = Actions {
+        scroll_amount: SCROLL,
+    };
+    Session::new(WINDOW, mode, rules(), limits, actions)
+}
+
 /// A session on the fixture window whose `wait` returns at once.
 pub(super) fn session(mode: Mode) -> Session {
-    Session::new(WINDOW, mode, rules(), SCROLL).with_pause(|_| {})
+    session_with(mode, Limits::default()).with_pause(|_| {})
 }
 
 pub(super) fn batch(lines: &str) -> Vec<Command> {
@@ -134,6 +150,21 @@ pub(super) fn run(mode: Mode, platform: &mut dyn Platform, lines: &str) -> Batch
     let mut session = session(mode);
     let (number, _) = session.observe(platform).unwrap();
     session.run(platform, number, &batch(lines)).unwrap()
+}
+
+/// Observes `tree()`, puts `now` on the screen, then runs `lines` against
+/// the snapshot: the screen changed after it was read.
+pub(super) fn run_after_change(
+    mode: Mode,
+    now: RawElement,
+    lines: &str,
+) -> (BatchResult, FakePlatform) {
+    let mut fake = fake();
+    let mut session = session(mode);
+    let (number, _) = session.observe(&mut fake).unwrap();
+    show(&mut fake, now);
+    let result = session.run(&mut fake, number, &batch(lines)).unwrap();
+    (result, fake)
 }
 
 /// The code the batch stopped with. None when every line ran.
