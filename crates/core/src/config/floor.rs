@@ -145,13 +145,13 @@ pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
         return refuse(
             "stop_key",
             &format!(
-                "`{}` is a key that not every keyboard has",
+                "`{}` is not one of the keys the stop key may be",
                 printable(&safety.stop_key)
             ),
             STOPS,
             &format!(
-                "name a letter, a digit, a named key such as esc, tab or home, or f1 to \
-                 f{STOP_KEY_F_MOST}, as in stop_key = \"esc\""
+                "name a letter, a digit, a named key such as esc, tab, space or home, or f1 \
+                 to f{STOP_KEY_F_MOST}, as in stop_key = \"esc\""
             ),
         );
     }

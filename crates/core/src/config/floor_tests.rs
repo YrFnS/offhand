@@ -166,15 +166,17 @@ fn a_grace_in_which_the_person_does_not_pause_a_batch_is_one_second_at_most() {
 #[test]
 fn a_stop_key_that_not_every_keyboard_has_is_refused() {
     let file = |key: &str| format!("[safety]\nstop_key = '{key}'");
-    // The function keys past F12, a letter of one layout, punctuation.
-    for key in ["f13", "F24", "é", ";", "quote"] {
+    // The function keys past F12, a letter of one layout, punctuation, and
+    // the space bar as a character: every keyboard has it, and the message
+    // says how it is written.
+    for key in ["f13", "F24", "é", ";", "quote", " "] {
         assert_eq!(
             refused(&file(key)),
             format!(
-                "safety.stop_key `{key}` is a key that not every keyboard has, and no setting \
-                 switches off the rule that the stop key stops everything; name a letter, a \
-                 digit, a named key such as esc, tab or home, or f1 to f12, as in \
-                 stop_key = \"esc\""
+                "safety.stop_key `{key}` is not one of the keys the stop key may be, and no \
+                 setting switches off the rule that the stop key stops everything; name a \
+                 letter, a digit, a named key such as esc, tab, space or home, or f1 to f12, \
+                 as in stop_key = \"esc\""
             )
         );
     }
