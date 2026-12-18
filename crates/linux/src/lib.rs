@@ -31,6 +31,10 @@ mod bus_answer_tests;
 #[cfg(test)]
 mod bus_tests;
 mod capture;
+#[cfg(test)]
+mod capture_own_tests;
+#[cfg(test)]
+mod capture_tests;
 mod display_list;
 #[cfg(test)]
 mod display_list_tests;
