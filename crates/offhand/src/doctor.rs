@@ -326,11 +326,11 @@ pub fn run(args: &DoctorArgs) -> Report {
         }
         Err(error) => (Config::default(), ConfigFact::Bad(shown(&error.message))),
     };
+    let request = Duration::from_millis(u64::from(config.limits.request_millis));
     // Where offhand only lists so far, the report is of the display server.
-    if let Some(display) = this_os::display_server() {
+    if let Some(display) = this_os::display_server(request) {
         return Report::listing_only(&fact, &display);
     }
-    let request = Duration::from_millis(u64::from(config.limits.request_millis));
     Report::of(&Facts {
         config: fact,
         os: this_os::facts(request, config.safety.watched_key()),

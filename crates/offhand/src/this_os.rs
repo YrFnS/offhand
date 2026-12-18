@@ -26,9 +26,10 @@ pub fn platform(config: &Config) -> Result<Box<dyn Platform>, Error> {
     }
     #[cfg(target_os = "linux")]
     {
-        // The Linux platform only lists so far, and no setting reaches that.
-        let _ = config;
-        Ok(Box::new(offhand_linux::LinuxPlatform::new()?))
+        // The Linux platform only lists so far, and of the settings only
+        // the longest wait for one answer reaches that.
+        let request = Duration::from_millis(u64::from(config.limits.request_millis));
+        Ok(Box::new(offhand_linux::LinuxPlatform::new(request)?))
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -43,12 +44,13 @@ pub fn platform(config: &Config) -> Result<Box<dyn Platform>, Error> {
 
 /// What display server this computer runs, on an OS where offhand only
 /// lists windows, apps and displays so far, which is Linux. None on any
-/// other OS. It asks the server for a connection and for nothing else.
-pub fn display_server() -> Option<DisplayServer> {
+/// other OS. It asks the server for a connection and for nothing else, and
+/// waits for it no longer than `request` at a time.
+pub fn display_server(request: Duration) -> Option<DisplayServer> {
     #[cfg(target_os = "linux")]
     {
         use offhand_linux::NoDisplay;
-        let (x11, wayland) = match offhand_linux::display_server() {
+        let (x11, wayland) = match offhand_linux::display_server(request) {
             Ok(display) => (Some((display, Ok(()))), false),
             Err(NoDisplay::Refused { display, error }) => (Some((display, Err(error))), false),
             Err(NoDisplay::NotLocal { display }) => {
@@ -62,6 +64,7 @@ pub fn display_server() -> Option<DisplayServer> {
     }
     #[cfg(not(target_os = "linux"))]
     {
+        let _ = request;
         None
     }
 }

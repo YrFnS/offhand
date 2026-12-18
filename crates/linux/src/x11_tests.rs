@@ -1,9 +1,11 @@
+use std::time::Duration;
+
 use offhand_core::error::{Error, ErrorCode};
 
 use crate::x11::{Desktop, NoDisplay};
 
 fn absent(display: Option<&str>, wayland: bool) -> NoDisplay {
-    match Desktop::connect_to(display, wayland) {
+    match Desktop::connect_to(display, wayland, Duration::from_secs(1)) {
         Ok(_) => panic!("an X server answers at {display:?}"),
         Err(absent) => absent,
     }

@@ -1,16 +1,20 @@
 //! Runs the built binary with a `DISPLAY` that could send it to the
-//! network, and listens for the connection it must never open. No test
-//! here touches a display: the ones named have no X server.
+//! network, and listens for the connection it must never open; and with
+//! one whose server never answers. No test here touches a display: the
+//! ones named have no X server.
 
 #![cfg(target_os = "linux")]
 
 use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::{SocketAddr, UnixListener};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{JoinHandle, sleep, spawn};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use std::{env, fs, process};
 
 use serde_json::Value;
 
@@ -74,17 +78,33 @@ impl TcpWatch {
     }
 }
 
-/// What `offhand <command> --json` prints with `DISPLAY` set to `display`,
-/// and the code it ends with.
+/// What `offhand <command> --json` prints with `DISPLAY` set to `display`
+/// and the defaults for settings, and the code it ends with.
 fn offhand(command: &str, display: &str) -> (Option<i32>, Value) {
     let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/empty.toml");
-    let output = Command::new(env!("CARGO_BIN_EXE_offhand"))
+    offhand_with(command, display, &config)
+}
+
+/// The same with the settings file `config`.
+fn offhand_with(command: &str, display: &str, config: &Path) -> (Option<i32>, Value) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_offhand"))
         .args([command, "--json", "--config"])
         .arg(config)
         .env("DISPLAY", display)
         .env_remove("WAYLAND_DISPLAY")
-        .output()
-        .expect("the offhand binary runs");
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the offhand binary starts");
+    // A command that waits with no end fails its test and does not hang it.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while child.try_wait().expect("a child to wait for").is_none() {
+        if Instant::now() > deadline {
+            child.kill().expect("the child is stopped");
+            panic!("offhand {command} did not end with DISPLAY={display}");
+        }
+        sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().expect("the child's output");
     let printed = serde_json::from_slice(&output.stdout).expect("one JSON object");
     (output.status.code(), printed)
 }
@@ -122,4 +142,44 @@ fn no_display_name_makes_the_binary_open_a_tcp_connection() {
         assert!(message.contains(&format!("DISPLAY={display}")), "{message}");
     }
     assert_eq!(watch.seen(), 0, "TCP connections were opened");
+}
+
+#[test]
+fn a_silent_x_server_ends_the_command_at_limits_request_millis() {
+    // The abstract socket of a display that has no X server, so nothing is
+    // written to the folder X servers use.
+    let found = (30_000..40_000_u16).rev().find_map(|number| {
+        let file = format!("/tmp/.X11-unix/X{number}");
+        let name = SocketAddr::from_abstract_name(&file).ok()?;
+        let listener = UnixListener::bind_addr(&name).ok()?;
+        (!Path::new(&file).exists()).then_some((number, listener))
+    });
+    let (number, listener) = found.expect("a display that is not there");
+    // It takes every connection and never says a word.
+    spawn(move || {
+        let mut held = Vec::new();
+        for taken in listener.incoming() {
+            held.push(taken);
+        }
+    });
+    let config = env::temp_dir().join(format!("offhand-silent-{}.toml", process::id()));
+    fs::write(&config, "[limits]\nrequest_millis = 300\n").expect("a settings file");
+
+    let silent = "no answer within 300 ms (limits.request_millis)";
+    for command in ["windows", "doctor"] {
+        let began = Instant::now();
+        let (ended, printed) = offhand_with(command, &format!(":{number}"), &config);
+        let took = began.elapsed();
+        assert_eq!(ended, Some(1), "{command}");
+        let (code, said) = match command {
+            "doctor" => (&Value::Null, &printed["data"]["checks"][1]["message"]),
+            _ => (&printed["error"]["code"], &printed["error"]["message"]),
+        };
+        assert!(code.is_null() || code == "io", "{command}: {printed}");
+        let said = said.as_str().expect("a message");
+        assert!(said.contains(silent), "{command}: {said}");
+        let limit = Duration::from_millis(300);
+        assert!(took >= limit && took < limit * 20, "{command}: {took:?}");
+    }
+    fs::remove_file(&config).expect("the settings file is removed");
 }

@@ -10,15 +10,26 @@ use std::os::unix::net::{SocketAddr, UnixListener};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{Sender, channel};
 use std::thread::{JoinHandle, sleep, spawn};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{env, fs, process};
 
+use offhand_core::error::{Error, ErrorCode};
 use x11rb::rust_connection::{PollMode, Stream};
 
 use crate::display_name::Named;
 use crate::local::Local;
 use crate::x11::{Desktop, NoDisplay};
+
+/// The longest these tests let a server be waited for.
+const LIMIT: Duration = Duration::from_millis(200);
+
+/// Display 7, the one the tests' own sockets stand for.
+const SEVEN: Named = Named {
+    number: 7,
+    screen: 0,
+};
 
 /// A folder of one test's own, for the socket it listens at, removed when
 /// the test ends.
@@ -105,7 +116,7 @@ impl TcpWatch {
 }
 
 fn absent(display: &str) -> NoDisplay {
-    match Desktop::connect_to(Some(display), false) {
+    match Desktop::connect_to(Some(display), false, LIMIT) {
         Ok(_) => panic!("an X server answers at {display}"),
         Err(absent) => absent,
     }
@@ -152,7 +163,7 @@ fn the_file_that_opens_the_socket_names_no_way_to_another_computer() {
 fn the_stream_hands_out_what_the_server_sent_and_read_never_waits() {
     let folder = Folder::new("stream");
     let listener = UnixListener::bind(folder.door()).expect("a socket in the folder");
-    let local = Local::open(&folder.door()).expect("the socket takes a connection");
+    let local = Local::open(&folder.door(), LIMIT).expect("the socket takes a connection");
     let (mut server, _) = listener.accept().expect("the connection");
     let (mut read, mut none) = ([0; 3], Vec::new());
     let kind = |read: std::io::Result<usize>| read.map_err(|error| error.kind());
@@ -191,7 +202,7 @@ fn the_stream_hands_out_what_the_server_sent_and_read_never_waits() {
 fn with_no_socket_file_the_abstract_socket_of_the_same_name_is_opened() {
     let folder = Folder::new("abstract");
     let door = folder.door();
-    let missing = Local::open(&door).map(drop);
+    let missing = Local::open(&door, LIMIT).map(drop);
     assert_eq!(
         missing.map_err(|error| error.kind()),
         Err(ErrorKind::NotFound)
@@ -200,7 +211,7 @@ fn with_no_socket_file_the_abstract_socket_of_the_same_name_is_opened() {
     let name = SocketAddr::from_abstract_name(door.as_os_str().as_bytes()).unwrap();
     let listener = UnixListener::bind_addr(&name).expect("an abstract socket");
     assert!(!door.exists());
-    Local::open(&door).expect("the abstract socket takes a connection");
+    Local::open(&door, LIMIT).expect("the abstract socket takes a connection");
     listener.accept().expect("the connection");
 }
 
@@ -209,11 +220,7 @@ fn a_server_that_closes_before_it_answers_is_refused() {
     let folder = Folder::new("closes");
     let listener = UnixListener::bind(folder.door()).expect("a socket in the folder");
     let closing = spawn(move || drop(listener.accept()));
-    let named = Named {
-        number: 7,
-        screen: 0,
-    };
-    let Err(absent) = Desktop::connect_at(&folder.door(), named, ":7") else {
+    let Err(absent) = Desktop::connect_at(&folder.door(), SEVEN, ":7", LIMIT) else {
         panic!("a server that says nothing is no X server");
     };
     closing.join().unwrap();
@@ -222,4 +229,65 @@ fn a_server_that_closes_before_it_answers_is_refused() {
     };
     assert_eq!(display, ":7");
     assert!(!error.is_empty());
+}
+
+/// A server at `door` that takes one connection and never says a word, for
+/// as long as what this gives back is kept.
+fn silent(door: &Path) -> Sender<()> {
+    let listener = UnixListener::bind(door).expect("a socket in the folder");
+    let (keep, kept) = channel::<()>();
+    spawn(move || {
+        let held = listener.accept();
+        _ = kept.recv();
+        drop(held);
+    });
+    keep
+}
+
+/// What `work` gives and how long it took. It runs on a thread of its own,
+/// so that a wait with no end fails the test and does not hang it.
+fn ended<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> (T, Duration) {
+    let (tell, told) = channel();
+    spawn(move || {
+        let began = Instant::now();
+        let done = work();
+        _ = tell.send((done, began.elapsed()));
+    });
+    told.recv_timeout(LIMIT * 50)
+        .expect("the wait for a silent X server ends")
+}
+
+#[test]
+fn a_server_that_never_answers_is_given_up_on_at_the_limit() {
+    let folder = Folder::new("silent");
+    let door = folder.door();
+    let _server = silent(&door);
+    let (absent, took) = ended(move || Desktop::connect_at(&door, SEVEN, ":7", LIMIT).err());
+    let absent = absent.expect("a server that says nothing is no X server");
+    let NoDisplay::Refused { error, .. } = &absent else {
+        panic!("{absent:?}");
+    };
+    assert_eq!(error, "no answer within 200 ms (limits.request_millis)");
+    assert!(took >= LIMIT && took < LIMIT * 10, "{took:?}");
+    assert_eq!(Error::from(absent).code, ErrorCode::Io);
+}
+
+#[test]
+fn every_wait_of_the_stream_ends_at_the_limit() {
+    let folder = Folder::new("waits");
+    let door = folder.door();
+    let _server = silent(&door);
+    let (kinds, took) = ended(move || {
+        let local = Local::open(&door, LIMIT).expect("the socket takes a connection");
+        let answer = local.poll(PollMode::Readable);
+        // A server that reads nothing leaves no room after a while.
+        let mut writes = (0..10_000).map(|_| local.write(&[0; 65_536], &mut Vec::new()));
+        let full = writes.find_map(Result::err);
+        (
+            answer.map_err(|error| error.kind()),
+            full.map(|error| error.kind()),
+        )
+    });
+    assert_eq!(kinds, (Err(ErrorKind::TimedOut), Some(ErrorKind::TimedOut)));
+    assert!(took >= LIMIT * 2 && took < LIMIT * 20, "{took:?}");
 }
