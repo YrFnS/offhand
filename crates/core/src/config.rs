@@ -188,7 +188,7 @@ pub struct Safety {
     /// fewer than the 256 unread presses a platform is sure to keep.
     pub stop_presses: u8,
     /// The longest time from the first of those presses to the last, in
-    /// milliseconds. At least 1.
+    /// milliseconds. At least 1, and 200 for each press after the first.
     pub stop_millis: u32,
     /// How long after offhand itself posts `stop_key`, in drive mode, a
     /// press of that key still counts as offhand's own and not the

@@ -15,6 +15,11 @@ use crate::safety::RiskRules;
 /// reported by then, it never will.
 const STOP_OWN_MILLIS_MOST: u32 = 1000;
 
+/// The least time `safety.stop_millis` must leave for each press of the
+/// stop key after the first: the shortest double-click time the mouse
+/// settings of Windows offer, which is as fast as an OS asks a hand to be.
+const STOP_GAP_MILLIS_LEAST: u32 = 200;
+
 const ASKS: &str = "sending, deleting and paying wait for a yes from the person at the machine";
 const STOPS: &str = "the stop key stops everything";
 
@@ -44,6 +49,23 @@ pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
             ASKS,
             "name at least one shortcut, as in risk_keys = [\"alt+f4\", \"ctrl+enter\"], or \
              leave the key out for the defaults",
+        );
+    }
+    // A `u8` of presses: the product fits.
+    let gaps = u32::from(safety.stop_presses).saturating_sub(1);
+    let least = gaps * STOP_GAP_MILLIS_LEAST;
+    if safety.stop_millis < least {
+        return refuse(
+            "stop_millis",
+            &format!(
+                "leaves {} ms for {} presses of the stop key, faster than a hand presses",
+                safety.stop_millis, safety.stop_presses
+            ),
+            STOPS,
+            &format!(
+                "give at least {least}, which is {STOP_GAP_MILLIS_LEAST} for each press after \
+                 the first, or ask for fewer presses in safety.stop_presses"
+            ),
         );
     }
     let defaults = Safety::default();
