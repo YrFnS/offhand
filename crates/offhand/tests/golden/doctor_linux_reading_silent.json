@@ -15,7 +15,7 @@
         "status": "problem"
       },
       {
-        "fix": "Log out and in again, which starts the accessibility bus anew. If AT_SPI_BUS_ADDRESS is set, it must name a Unix socket of this computer.",
+        "fix": "Log out and in again, which starts the accessibility bus anew. Where AT_SPI_BUS_ADDRESS or DBUS_SESSION_BUS_ADDRESS is set, each must name a Unix socket of this computer.",
         "message": "offhand got no answer from the accessibility bus: the D-Bus bus stopped answering: no answer within 3000 ms (limits.request_millis)",
         "name": "screen reading",
         "status": "problem"

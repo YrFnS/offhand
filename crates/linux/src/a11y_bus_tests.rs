@@ -85,11 +85,19 @@ fn the_variable_is_believed_before_the_property_and_that_before_the_session() {
     let folder = session.address();
     let folder = folder.trim_start_matches("unix:path=");
     let folder = folder.trim_end_matches("/bus,guid=0123");
-    let named = Named {
+    let mut named = Named {
         runtime: Some(folder.to_owned()),
         ..Named::default()
     };
     open(&named, LIMIT).expect("the session bus of the runtime folder");
+    // And when the variable says so in the words of an address.
+    named.session = Some("unix:runtime=yes".to_owned());
+    open(&named, LIMIT).expect("the session bus of the runtime folder");
+    named.runtime = None;
+    let Err(NoBus::Failed(refused)) = open(&named, LIMIT) else {
+        panic!("a folder nothing names is taken");
+    };
+    assert_eq!(refused.code, ErrorCode::Unsupported);
 }
 
 #[test]

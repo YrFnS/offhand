@@ -13,35 +13,57 @@ use offhand_core::error::{Error, ErrorCode};
 use crate::local::Door;
 
 /// The door `addresses` names: its first address, of those a `;` sets
-/// apart, that is a Unix socket by its file (`unix:path=`) or by its
-/// abstract name (`unix:abstract=`). Every other address is passed over,
-/// and when none is left the bus is refused with `unsupported`.
-pub(crate) fn door(addresses: &str) -> Result<Door, Error> {
-    addresses.split(';').find_map(local).ok_or_else(|| {
-        Error::new(
-            ErrorCode::Unsupported,
+/// apart, that is a Unix socket by its file (`unix:path=`), by its
+/// abstract name (`unix:abstract=`), or as the socket `bus` of the
+/// session's folder (`unix:runtime=yes`), which is `runtime`, what
+/// `XDG_RUNTIME_DIR` holds. Every other address is passed over, as is the
+/// last kind where there is no such folder, and when none is left the bus
+/// is refused with `unsupported`.
+pub(crate) fn door(addresses: &str, runtime: Option<&str>) -> Result<Door, Error> {
+    let mut each = addresses.split(';');
+    let found = each.find_map(|address| local(address, runtime));
+    found.ok_or_else(|| {
+        let message = if addresses.split(';').any(in_runtime) {
+            format!(
+                "the bus address `{addresses}` names the socket `bus` in the folder \
+                 XDG_RUNTIME_DIR names, and XDG_RUNTIME_DIR is not set"
+            )
+        } else {
             format!(
                 "offhand uses local buses only, and the bus address `{addresses}` names no Unix \
                  socket of this computer; it opens no network connection"
-            ),
-        )
+            )
+        };
+        Error::new(ErrorCode::Unsupported, message)
     })
 }
 
-/// The door one address names, or None when it names anything else. An
-/// address is a transport, a colon, and `key=value` pairs with commas
-/// between them.
-fn local(address: &str) -> Option<Door> {
+/// What `key` holds in `address`, when that is the address of a Unix
+/// socket. An address is a transport, a colon, and `key=value` pairs with
+/// commas between them.
+fn value(address: &str, key: &str) -> Option<Vec<u8>> {
     let pairs = address.strip_prefix("unix:")?;
-    let value = |key: &str| {
-        let mut pairs = pairs.split(',').filter_map(|pair| pair.split_once('='));
-        let (_, value) = pairs.find(|(name, _)| *name == key)?;
-        unescaped(value)
-    };
-    if let Some(path) = value("path") {
+    let mut pairs = pairs.split(',').filter_map(|pair| pair.split_once('='));
+    let (_, value) = pairs.find(|(name, _)| *name == key)?;
+    unescaped(value)
+}
+
+/// True for an address that names the socket `bus` of the session's
+/// folder.
+fn in_runtime(address: &str) -> bool {
+    value(address, "runtime").as_deref() == Some(b"yes".as_slice())
+}
+
+/// The door one address names, or None when it names anything else.
+fn local(address: &str, runtime: Option<&str>) -> Option<Door> {
+    if let Some(path) = value(address, "path") {
         return Some(Door::File(PathBuf::from(OsString::from_vec(path))));
     }
-    value("abstract").map(Door::Abstract)
+    if let Some(name) = value(address, "abstract") {
+        return Some(Door::Abstract(name));
+    }
+    let folder = runtime.filter(|_| in_runtime(address))?;
+    Some(Door::File(PathBuf::from(folder).join("bus")))
 }
 
 /// `value` with each `%` and the two hex digits after it as the byte they

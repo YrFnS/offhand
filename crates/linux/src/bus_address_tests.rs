@@ -10,7 +10,29 @@ fn file(path: &str) -> Result<Door, ErrorCode> {
 }
 
 fn named(addresses: &str) -> Result<Door, ErrorCode> {
-    door(addresses).map_err(|refused| refused.code)
+    door(addresses, None).map_err(|refused| refused.code)
+}
+
+#[test]
+fn the_session_bus_of_the_runtime_folder_is_taken_where_there_is_such_a_folder() {
+    let within = |addresses: &str| {
+        let found = door(addresses, Some("/run/user/7"));
+        found.map_err(|refused| refused.code)
+    };
+    assert_eq!(within("unix:runtime=yes"), file("/run/user/7/bus"));
+    let second = "tcp:host=a,port=1;unix:runtime=yes";
+    assert_eq!(within(second), file("/run/user/7/bus"));
+    // Only `yes` says so, and only of a Unix socket.
+    for other in ["unix:runtime=no", "unix:runtime=", "tcp:runtime=yes"] {
+        assert_eq!(within(other), Err(ErrorCode::Unsupported), "{other}");
+    }
+    // With no such folder the address is passed over, and says why when
+    // no other is left.
+    assert_eq!(named("unix:runtime=yes;unix:path=/b"), file("/b"));
+    let refused = door("unix:runtime=yes", None).expect_err("no folder");
+    assert_eq!(refused.code, ErrorCode::Unsupported);
+    let said = &refused.message;
+    assert!(said.contains("XDG_RUNTIME_DIR is not set"), "{said}");
 }
 
 #[test]
@@ -48,6 +70,7 @@ fn anything_else_is_refused_and_says_why() {
         // The folders in which a server makes a socket up: no socket's name.
         "unix:dir=/tmp",
         "unix:tmpdir=/tmp",
+        // The session's folder, and these tests name none.
         "unix:runtime=yes",
         "unix:",
         "unix:path=",
@@ -64,7 +87,7 @@ fn anything_else_is_refused_and_says_why() {
     ] {
         assert_eq!(named(other), Err(ErrorCode::Unsupported), "{other}");
     }
-    let refused = door("tcp:host=example.com,port=4000").expect_err("a host");
+    let refused = door("tcp:host=example.com,port=4000", None).expect_err("a host");
     assert_eq!(
         refused.message,
         "offhand uses local buses only, and the bus address `tcp:host=example.com,port=4000` \
