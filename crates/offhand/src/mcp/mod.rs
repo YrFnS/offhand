@@ -22,7 +22,6 @@ mod test_client;
 mod tools_tests;
 
 use std::io;
-use std::time::Duration;
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Platform;
@@ -40,10 +39,9 @@ pub fn run(args: &McpArgs) -> Result<(), Error> {
     let config = config_file::load(args.config.as_deref())?;
     let mode = args.mode.unwrap_or(config.default_mode);
     let mut holder = holder::Holder::new(mode, &config)?;
-    let request = Duration::from_millis(u64::from(config.limits.request_millis));
     // With no platform the server still answers the protocol, and the
     // tools that need the screen say why they cannot have it.
-    let mut platform = this_os::platform(request);
+    let mut platform = this_os::platform(&config);
     let platform: Result<&mut dyn Platform, &Error> = match &mut platform {
         Ok(platform) => Ok(platform.as_mut()),
         Err(error) => Err(error),
