@@ -6,6 +6,7 @@ mod config_file;
 mod doctor;
 mod mcp;
 mod observe;
+mod screenshot;
 mod this_os;
 mod window_form;
 mod windows;
@@ -17,6 +18,8 @@ mod doctor_tests;
 #[cfg(test)]
 mod observe_tests;
 #[cfg(test)]
+mod screenshot_tests;
+#[cfg(test)]
 mod test_desktop;
 #[cfg(test)]
 mod windows_tests;
@@ -25,7 +28,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use offhand_core::config::Limits;
+use offhand_core::config::Config;
 use offhand_core::error::Error;
 use offhand_core::output;
 use offhand_core::platform::Platform;
@@ -40,6 +43,8 @@ offhand: let an AI agent use your computer while you keep using it
 Usage:
   offhand windows [options]         List the open windows: handle, app, title
   offhand observe [options]         Print the elements of one window
+  offhand screenshot [options]      Save a picture of one window or one display as a PNG
+                                    file, and print where its pixels are on screen
   offhand act [options] [LINE]...   Run command lines, one command per LINE
   offhand mcp [options]             Serve observe, act, status, stop and resume to an
                                     agent as MCP tools, on standard input and output
@@ -63,6 +68,22 @@ Options for observe:
   --text <text>                      Print only the elements whose name or value contains this text
   --role <word>                      Print only the elements with this role, such as button or field
 
+Options for screenshot:
+  --out <file.png>                   Write the picture to this file, in place of any file
+                                     of that name. Always needed
+  --window, --app, --title           Choose the window as for observe. With none of them and
+                                     no --display, the window that has the keyboard
+  --display <number>                 Capture a whole display in place of a window: 1 is the
+                                     main display, the others follow from left to right
+                                     A picture whose longer side has more pixels than
+                                     screenshot.side_pixels in the config (1568 unless set)
+                                     is scaled down. Under the window or display it prints
+                                     `image`, the picture's size in pixels; `screen`, the
+                                     place it shows, in screen points; and `scale`, the
+                                     points one pixel covers, across and down. The pixel x,y
+                                     of the picture starts at the screen point
+                                     screen x + x * scale, screen y + y * scale
+
 Options for act:
   --mode <dry-run|background|drive>  How to act (default: from the config, else dry-run)
   --stdin                            Read command lines from standard input
@@ -76,7 +97,7 @@ Options for mcp:
                                      the harness's config file, and start no server. A
                                      --mode or --config given with it goes into the entry
 
-In this build, windows, observe and mcp read the screen, on Windows only. act
+In this build, windows, observe, screenshot and mcp read the screen, on Windows only. act
 works in dry-run only: it shows what would happen and does nothing. mcp acts
 in background mode, through accessibility; drive mode has no real input yet.
 
@@ -95,7 +116,13 @@ fn main() -> ExitCode {
     // JSON, and only when it was asked to.
     let json_command = args
         .first()
-        .filter(|command| matches!(command.as_str(), "act" | "doctor" | "observe" | "windows"))
+        .filter(|command| {
+            let command = command.as_str();
+            matches!(
+                command,
+                "act" | "doctor" | "observe" | "screenshot" | "windows"
+            )
+        })
         .filter(|_| args.iter().any(|arg| arg == "--json"))
         .cloned();
     let cli = match args::parse(args.into_iter()) {
@@ -149,13 +176,21 @@ fn main() -> ExitCode {
             }
         },
         Cli::Observe(args) => {
-            let result = on_screen(args.config.as_deref(), |limits, platform| {
-                observe::run(&args, limits, platform)
+            let result = on_screen(args.config.as_deref(), |config, platform| {
+                observe::run(&args, &config.limits, platform)
             });
             report("observe", args.json, result)
         }
+        Cli::Screenshot(args) => {
+            let result = on_screen(args.config.as_deref(), |config, platform| {
+                screenshot::run(&args, config, platform)
+            });
+            report("screenshot", args.json, result)
+        }
         Cli::Windows(args) => {
-            let result = on_screen(args.config.as_deref(), windows::run);
+            let result = on_screen(args.config.as_deref(), |config, platform| {
+                windows::run(&config.limits, platform)
+            });
             report("windows", args.json, result)
         }
     }
@@ -165,12 +200,12 @@ fn main() -> ExitCode {
 /// platform for this OS.
 fn on_screen<T>(
     config: Option<&Path>,
-    run: impl FnOnce(&Limits, &mut dyn Platform) -> Result<T, Error>,
+    run: impl FnOnce(&Config, &mut dyn Platform) -> Result<T, Error>,
 ) -> Result<T, Error> {
     let config = config_file::load(config)?;
     let request = Duration::from_millis(u64::from(config.limits.request_millis));
     let mut platform = this_os::platform(request)?;
-    run(&config.limits, platform.as_mut())
+    run(&config, platform.as_mut())
 }
 
 /// Prints a command's result as text or as the JSON envelope.

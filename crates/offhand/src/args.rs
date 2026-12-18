@@ -14,6 +14,7 @@ pub enum Cli {
     Doctor(DoctorArgs),
     Mcp(McpArgs),
     Observe(ObserveArgs),
+    Screenshot(ScreenshotArgs),
     Windows(WindowsArgs),
     Help,
     Version,
@@ -59,6 +60,18 @@ pub struct ObserveArgs {
     pub json: bool,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ScreenshotArgs {
+    /// The file the picture is written to.
+    pub out: PathBuf,
+    /// The window to capture, when no display is asked for.
+    pub pick: Pick,
+    /// The number of the display to capture in place of a window.
+    pub display: Option<u32>,
+    pub config: Option<PathBuf>,
+    pub json: bool,
+}
+
 /// Which window `observe` reads.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub enum Pick {
@@ -81,6 +94,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         "doctor" => doctor(args),
         "mcp" => mcp(args),
         "observe" => observe(args),
+        "screenshot" => screenshot(args),
         "windows" => windows(args),
         "help" | "--help" | "-h" => Ok(Cli::Help),
         "version" | "--version" | "-V" => Ok(Cli::Version),
@@ -174,6 +188,44 @@ fn observe(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         }
     }
     Ok(Cli::Observe(parsed))
+}
+
+fn screenshot(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
+    let mut parsed = ScreenshotArgs::default();
+    let mut out = None;
+    while let Some(arg) = args.next() {
+        let option = arg.as_str();
+        match option {
+            "--help" | "-h" => return Ok(Cli::Help),
+            "--json" => parsed.json = true,
+            "--config" => parsed.config = Some(PathBuf::from(value(&mut args, option)?)),
+            "--out" => out = Some(PathBuf::from(value(&mut args, option)?)),
+            "--window" => {
+                let handle = handle(&value(&mut args, option)?)?;
+                pick(&mut parsed.pick, Pick::Handle(handle))?;
+            }
+            "--app" => pick(&mut parsed.pick, Pick::App(value(&mut args, option)?))?,
+            "--title" => pick(&mut parsed.pick, Pick::Title(value(&mut args, option)?))?,
+            "--display" => parsed.display = Some(display(&value(&mut args, option)?)?),
+            other => return Err(unexpected(other)),
+        }
+    }
+    if parsed.display.is_some() && parsed.pick != Pick::Keyboard {
+        return Err(invalid("give a window or --display, not both".to_owned()));
+    }
+    let missing = || invalid("screenshot needs --out <file.png>, the file to write".to_owned());
+    parsed.out = out.ok_or_else(missing)?;
+    Ok(Cli::Screenshot(parsed))
+}
+
+/// A display's number, which counts from 1.
+fn display(text: &str) -> Result<u32, Error> {
+    let number = text.parse().ok().filter(|number| *number > 0);
+    number.ok_or_else(|| {
+        invalid(format!(
+            "--display needs the number of a display, such as 1, not `{text}`"
+        ))
+    })
 }
 
 /// Records the window that was asked for. Asking twice is an error.

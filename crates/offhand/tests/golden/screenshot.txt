@@ -1,0 +1,4 @@
+window 103 "mail" "Inbox (2)\n#1 button \"OK\" click" focused
+image 400x300 pixels, scaled down from 800x600
+screen -1280,0 800x600 points
+scale 2 2 points per pixel

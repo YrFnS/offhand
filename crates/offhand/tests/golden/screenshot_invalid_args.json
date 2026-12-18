@@ -1,0 +1,9 @@
+{
+  "command": "screenshot",
+  "error": {
+    "code": "invalid_args",
+    "message": "screenshot needs --out <file.png>, the file to write"
+  },
+  "ok": false,
+  "version": 1
+}
