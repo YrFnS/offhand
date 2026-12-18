@@ -7,7 +7,7 @@ use super::Safety;
 use crate::actions::{Key, NamedKey};
 use crate::error::{Error, ErrorCode};
 use crate::safety::RiskRules;
-use crate::text::printable;
+use crate::text::{is_invisible, printable, visible};
 
 /// The most `safety.stop_settle_millis` and `safety.stop_pace_millis` may
 /// be. For the pace, a key offhand pressed stays down and nothing looks at
@@ -70,6 +70,23 @@ pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
             format!("safety.{key} {is}, and no setting switches off the rule that {rule}; {valid}"),
         ))
     };
+    // The risk rules compare letters and digits that take space, and drop
+    // an entry with none: a file would list a word that counts for nothing.
+    let worded = |word: &&String| {
+        let counts = |c: char| c.is_alphanumeric() && !is_invisible(c);
+        word.chars().any(counts)
+    };
+    if let Some(word) = safety.risk_words.iter().find(|word| !worded(word)) {
+        return Err(Error::new(
+            ErrorCode::InvalidConfig,
+            format!(
+                "safety.risk_words names `{}`, which holds no letter and no digit and so \
+                 matches no name on a screen; write a word or a phrase, as in \
+                 risk_words = [\"archive\"]",
+                visible(word)
+            ),
+        ));
+    }
     let chars = confirm_chars_least(rules);
     if safety.confirm_chars < chars {
         return refuse(
