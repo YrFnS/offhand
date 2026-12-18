@@ -151,24 +151,7 @@ fn see(
     snapshot: Option<&Snapshot>,
     command: &Command,
 ) -> Result<Seen, Error> {
-    let mut keys_to = |presses: &[KeyPress], verb| {
-        own_input::keys_to(platform, frame, snapshot, presses, verb).map(Some)
-    };
-    let (focused, typing) = match command {
-        Command::Type { .. } => keys_to(&[], "`type`")?,
-        Command::Key { presses } => keys_to(presses, "`key`")?,
-        Command::Click { .. }
-        | Command::Move { .. }
-        | Command::Drag { .. }
-        | Command::Scroll { .. }
-        | Command::Set { .. }
-        | Command::Focus { .. }
-        | Command::State { .. }
-        | Command::Open { .. }
-        | Command::Wait { .. }
-        | Command::Confirm { .. } => None,
-    }
-    .unzip();
+    let (focused, typing) = own_input::keys_to(platform, frame, snapshot, command)?.unzip();
     let named = named_elements(command)
         .into_iter()
         .map(|id| fresh::named(platform, snapshot, id))
