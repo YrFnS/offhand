@@ -1,6 +1,8 @@
 //! A scripted platform, so core is tested with no desktop.
 
+use std::cell::Cell;
 use std::collections::VecDeque;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use super::action::ElementAction;
@@ -28,6 +30,8 @@ pub enum Received {
 /// The scripted trees are the screen. `focused` and `element` answer from
 /// them as they are when asked, so scripting a window again is a screen
 /// that changed, and the element a tree marks as focused holds the focus.
+/// A screen scripted with `set_window_after` changes while a session
+/// sleeps through `sleeper`.
 ///
 /// Nobody sits at this machine unless a test scripts them: a question
 /// with no answer scripted gets none, which is `Answer::TimedOut`, and a
@@ -49,6 +53,11 @@ pub struct FakePlatform {
     displays: Vec<Display>,
     /// How many calls go through before the one that fails, and its error.
     failure: Option<(usize, Error)>,
+    /// How long the session under test has slept in all, as `sleeper`
+    /// counts it.
+    slept: Rc<Cell<Duration>>,
+    /// The screens still to come, each with the time slept that brings it.
+    later: Vec<(Duration, Window, RawElement)>,
 }
 
 impl FakePlatform {
@@ -61,6 +70,25 @@ impl FakePlatform {
     pub fn set_window(&mut self, window: Window, tree: RawElement) {
         self.scripted.retain(|(old, _)| old.handle != window.handle);
         self.scripted.push((window, tree));
+    }
+
+    /// A sleep that takes no time and counts what it was asked to sleep.
+    /// A test passes it to `Session::with_pause`, so this desktop knows how
+    /// long its session has slept.
+    pub fn sleeper(&self) -> impl FnMut(Duration) + use<> {
+        let slept = Rc::clone(&self.slept);
+        move |time| slept.set(slept.get() + time)
+    }
+
+    /// How long the session has slept in all through `sleeper`.
+    pub fn slept(&self) -> Duration {
+        self.slept.get()
+    }
+
+    /// Scripts a screen that is still to come: what `set_window` does, done
+    /// once the session has slept `after` in all through `sleeper`.
+    pub fn set_window_after(&mut self, after: Duration, window: Window, tree: RawElement) {
+        self.later.push((after, window, tree));
     }
 
     /// Makes the next call to any `Platform` method fail with `error` and
@@ -134,7 +162,17 @@ impl FakePlatform {
         self.displays = displays;
     }
 
+    /// Where every `Platform` method starts: the screens whose time has
+    /// come are put up, and the call fails when a test scripted that.
     fn injected_failure(&mut self) -> Result<(), Error> {
+        let slept = self.slept.get();
+        let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.later)
+            .into_iter()
+            .partition(|(after, ..)| *after <= slept);
+        self.later = later;
+        for (_, window, tree) in due {
+            self.set_window(window, tree);
+        }
         match self.failure.take() {
             Some((0, error)) => Err(error),
             Some((calls, error)) => {
