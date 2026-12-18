@@ -35,10 +35,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes xvfb xauth openbox gtk-3-examples
+      # With OFFHAND_REQUIRE_DISPLAY set they fail where they would print
+      # NOT VERIFIED for what this server gives: the keyboard for the demo
+      # window. A primary display and a scale other than 100% it does not
+      # give, and those stay NOT VERIFIED. The step also fails unless as
+      # many tests passed as it names: cargo is content with none to run.
       - if: matrix.os == 'ubuntu-latest'
+        env:
+          OFFHAND_REQUIRE_DISPLAY: "1"
         run: |
-          xvfb-run -a cargo test --locked -p offhand-linux --lib -- --ignored --nocapture
-          xvfb-run -a cargo test --locked -p offhand --test linux_lists -- --ignored --nocapture
+          set -o pipefail
+          display_tests() {
+            xvfb-run -a cargo test --locked "${@:2}" -- --ignored --nocapture | tee "$RUNNER_TEMP/display-tests.log"
+            grep "^test result: ok\. $1 passed; 0 failed" "$RUNNER_TEMP/display-tests.log"
+          }
+          display_tests 2 -p offhand-linux --lib
+          display_tests 1 -p offhand --test linux_lists
 
   # Known vulnerabilities, licenses and sources of every dependency (deny.toml).
   deny:

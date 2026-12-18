@@ -21,6 +21,15 @@ use serde_json::Value;
 const PATIENCE: Duration = Duration::from_secs(20);
 const DEMO: &str = "gtk3-demo";
 
+/// Set where the display is a virtual X server with openbox, as in CI:
+/// what that pair gives, the keyboard for the demo window, must then be
+/// seen, and the test fails where it would print `NOT VERIFIED`.
+const REQUIRED: &str = "OFFHAND_REQUIRE_DISPLAY";
+
+fn required() -> bool {
+    std::env::var_os(REQUIRED).is_some()
+}
+
 /// A program this test started, stopped when the test ends, however it
 /// ends.
 struct Started(Child);
@@ -128,6 +137,22 @@ fn the_binary_lists_the_demo_window_its_app_and_the_display() {
         .find(|line| line.starts_with(&start));
     let line = line.unwrap_or_else(|| panic!("a line that starts with {start}"));
     println!("RAN: offhand windows: {line} (bounds {bounds})");
+    // A window manager gives a new window the keyboard a moment after it
+    // lists it.
+    let has_keyboard = || {
+        let mut windows = listed("windows")?.into_iter();
+        let shown = windows.find(|window| &window["handle"] == handle)?;
+        (shown["focused"] == true).then_some(())
+    };
+    if wait_for(has_keyboard).is_some() {
+        println!("RAN: offhand windows marks the demo's window focused");
+    } else {
+        assert!(
+            !required(),
+            "the window manager did not give the demo the keyboard, and {REQUIRED} is set"
+        );
+        println!("NOT VERIFIED: focus: the window manager did not give the demo the keyboard");
+    }
 
     let displays = listed("displays").expect("the displays are listed");
     let text = lines("displays");
