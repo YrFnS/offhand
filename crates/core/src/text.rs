@@ -70,3 +70,25 @@ pub fn shorten(text: &str, max_chars: usize) -> String {
         head
     }
 }
+
+/// `text` cut to `max_chars` and put in quotes, with every character that
+/// could end the quote, end the line or hide written as an escape the
+/// command lexer reads.
+pub fn quote(text: &str, max_chars: usize) -> String {
+    let mut quoted = String::from('"');
+    for c in shorten(text, max_chars).chars() {
+        match c {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            other if is_unprintable(other) || is_invisible(other) => {
+                quoted.push_str(&escape(other));
+            }
+            other => quoted.push(other),
+        }
+    }
+    quoted.push('"');
+    quoted
+}

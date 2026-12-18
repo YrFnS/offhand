@@ -12,7 +12,7 @@
 
 use super::element::{Capabilities, Element, State};
 use super::view::View;
-use crate::text::{escape, is_invisible, is_unprintable, shorten};
+use crate::text::quote;
 
 impl View<'_> {
     /// One line per element, then one line saying where the cap cut the
@@ -88,26 +88,4 @@ fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 12]
         (enabled && scroll, "scroll"),
         (enabled && focus, "focus"),
     ]
-}
-
-/// `text` cut to `max_chars` and put in quotes, with every character that
-/// could end the quote, end the line or hide written as an escape the
-/// command lexer reads.
-fn quote(text: &str, max_chars: usize) -> String {
-    let mut quoted = String::from('"');
-    for c in shorten(text, max_chars).chars() {
-        match c {
-            '"' => quoted.push_str("\\\""),
-            '\\' => quoted.push_str("\\\\"),
-            '\n' => quoted.push_str("\\n"),
-            '\r' => quoted.push_str("\\r"),
-            '\t' => quoted.push_str("\\t"),
-            other if is_unprintable(other) || is_invisible(other) => {
-                quoted.push_str(&escape(other));
-            }
-            other => quoted.push(other),
-        }
-    }
-    quoted.push('"');
-    quoted
 }
