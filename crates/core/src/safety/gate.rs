@@ -20,6 +20,8 @@ pub enum Decision {
 /// target, which for a drag is where it starts and for a point is the
 /// element at that point, or the focused element for `type` and `key`.
 /// `end` is the element a drag ends on. Each is None when it is not known.
+/// A drag is judged at both ends, whatever the first one says, and a
+/// reason to ask about it says what is at each.
 pub fn check(
     command: &Command,
     element: Option<&Element>,
@@ -29,12 +31,7 @@ pub fn check(
     let reason = match command {
         Command::Confirm { question } => Some(printable(question)),
         Command::Click { target, .. } => press(*target, element, rules),
-        // A drag presses the button where it starts, as a click does, and
-        // lets it go where it ends: what is dropped there lands on that
-        // element.
-        Command::Drag { from, to } => press(*from, element, rules).or_else(|| {
-            press(*to, end, rules).map(|reason| format!("where the drag ends, {reason}"))
-        }),
+        Command::Drag { from, to } => drag((*from, element), (*to, end), rules),
         Command::Type { text } => element.and_then(|element| risky_typing(text, element, rules)),
         Command::Set { .. } => element.and_then(password_field),
         Command::Key { presses } => risky_keys(presses, element, rules),
@@ -67,13 +64,37 @@ fn press(target: Target, element: Option<&Element>, rules: &RiskRules) -> Option
     }
 }
 
+/// Why a drag is asked about. It presses the button where it starts, as a
+/// click does, and lets it go where it ends: what is dropped there lands
+/// on that element. So each end is judged, and when either needs a yes the
+/// reason names both, the one that needs none too: the person approves the
+/// whole drag, and must be told where it lets go. An end that is a
+/// numbered element no screen was read for is left out.
+fn drag(
+    start: (Target, Option<&Element>),
+    end: (Target, Option<&Element>),
+    rules: &RiskRules,
+) -> Option<String> {
+    let (starts, ends) = (press(start.0, start.1, rules), press(end.0, end.1, rules));
+    if starts.is_none() && ends.is_none() {
+        return None;
+    }
+    let harmless = |element: &Element| format!("{} matches no risk word", label(element));
+    let starts = starts.or_else(|| start.1.map(harmless));
+    let ends = ends.or_else(|| end.1.map(harmless));
+    let ends = ends.map(|ends| format!("where the drag ends, {ends}"));
+    let both: Vec<String> = starts.into_iter().chain(ends).collect();
+    Some(both.join("; "))
+}
+
+/// An element's name as a reason repeats it.
+fn label(element: &Element) -> String {
+    format!("\"{}\"", printable(&shorten(&element.name, LABEL_CHARS)))
+}
+
 fn risky_label(element: &Element, rules: &RiskRules) -> Option<String> {
-    rules.risky_word(&element.name).map(|word| {
-        format!(
-            "\"{}\" matches the risk word `{word}`",
-            printable(&shorten(&element.name, LABEL_CHARS))
-        )
-    })
+    let risky = rules.risky_word(&element.name);
+    risky.map(|word| format!("{} matches the risk word `{word}`", label(element)))
 }
 
 fn password_field(element: &Element) -> Option<String> {

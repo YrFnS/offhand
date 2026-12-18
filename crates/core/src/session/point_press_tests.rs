@@ -18,6 +18,7 @@ use crate::platform::fake::FakePlatform;
 use crate::platform::{Answer, ElementHandle, RawElement};
 
 const SEND: &str = "\"Send\" matches the risk word `send`";
+const SAVE: &str = "\"Save draft\" matches no risk word";
 
 fn unknown(point: &str) -> String {
     format!("nothing says what is at the point {point}, so a press there cannot be judged")
@@ -209,23 +210,34 @@ fn a_move_and_the_wheel_press_nothing_and_are_not_asked_about() {
 fn a_press_on_a_disabled_element_at_a_point_is_refused() {
     let disabled = "the element at the point 740,210 is disabled";
     stops(fake, "click 740,210", ErrorCode::Refused, disabled);
+    // At either end of a drag.
     stops(fake, "drag 540,210 740,210", ErrorCode::Refused, disabled);
+    stops(fake, "drag 740,210 540,210", ErrorCode::Refused, disabled);
     // The gate comes first, as for a numbered element.
     let send_off = || fake_with(tree_with("Send", |send| send.state.enabled = false));
     stops(send_off, "click 640,210", ErrorCode::NeedsConfirm, SEND);
+    // And a yes to a drag does not post it onto a disabled element.
+    let mut fake = fake();
+    fake.answer(Answer::Yes);
+    let result = run_pictured(Mode::Drive, &mut fake, "drag 640,210 740,210");
+    let stopped = result.stopped.map(|stop| stop.error);
+    assert_eq!(stopped, Some(Error::new(ErrorCode::Refused, disabled)));
+    assert!(fake.received().is_empty());
 }
 
 #[test]
 fn a_drag_on_points_is_judged_at_both_ends() {
     let posted = posts_unasked(&mut Desk::new(), "drag 540,210 520,205");
     assert_eq!(posted, [to(140, 210), LEFT_DOWN, to(120, 205), LEFT_UP]);
-    let ends = format!("where the drag ends, {SEND}");
+    // The reason says what is at each end, whichever needs the yes.
+    let starts = format!("{SEND}; where the drag ends, {SAVE}");
+    let ends = format!("{SAVE}; where the drag ends, {SEND}");
     for (line, reason) in [
-        ("drag 640,210 540,210", SEND),
-        ("drag 640,210 #2", SEND),
-        ("drag 540,210 640,210", ends.as_str()),
-        ("drag #2 640,210", ends.as_str()),
-        ("drag 540,210 #3", ends.as_str()),
+        ("drag 640,210 540,210", &starts),
+        ("drag 640,210 #2", &starts),
+        ("drag 540,210 640,210", &ends),
+        ("drag #2 640,210", &ends),
+        ("drag 540,210 #3", &ends),
     ] {
         stops(fake, line, ErrorCode::NeedsConfirm, reason);
     }
@@ -233,10 +245,82 @@ fn a_drag_on_points_is_judged_at_both_ends() {
     let mut desk = Desk::new();
     desk.blind = true;
     let result = run_pictured(Mode::DryRun, &mut desk, "drag #2 540,210");
-    let reason = format!("where the drag ends, {}", unknown("540,210"));
+    let reason = format!("{SAVE}; where the drag ends, {}", unknown("540,210"));
     assert_eq!(
         result.stopped.map(|stop| stop.error),
         Some(Error::new(ErrorCode::NeedsConfirm, reason))
+    );
+}
+
+/// What the person is shown of `line` in drive mode on `fake`, from the
+/// command on. Nobody answers: nothing is posted, and the result carries
+/// the reason they were shown.
+fn shown_of(mut fake: FakePlatform, line: &str) -> String {
+    let result = run_pictured(Mode::Drive, &mut fake, line);
+    assert!(fake.received().is_empty(), "{line}");
+    let [(question, _)] = fake.asked() else {
+        panic!("{line} asks once, not {} times", fake.asked().len());
+    };
+    let (_, shown) = question.split_once("\n\n").expect("offhand's words first");
+    let (_, reason) = shown.split_once("\nReason: ").expect("a reason");
+    let unanswered = format!("nobody at the machine answered within 30000 ms: {reason}");
+    let stopped = result.stopped.map(|stop| stop.error);
+    assert_eq!(
+        stopped,
+        Some(Error::new(ErrorCode::NeedsConfirm, unanswered)),
+        "{line}"
+    );
+    shown.to_owned()
+}
+
+#[test]
+fn the_one_question_about_a_drag_names_both_ends() {
+    // A risky start and a risky end.
+    let bin = fake_with(tree_with("Save draft", |save| {
+        save.name = "Delete all".to_owned();
+    }));
+    assert_eq!(
+        shown_of(bin, "drag 640,210 540,210"),
+        format!(
+            "Command: drag 640,210 540,210\n\
+             Element: button \"Send\"\n\
+             Where the drag ends: button \"Delete all\"\n\
+             Reason: {SEND}; where the drag ends, \"Delete all\" matches the risk word `delete`"
+        )
+    );
+    // A harmless start, and an end the platform names nothing at.
+    let mut bare = tree();
+    bare.bounds = None;
+    assert_eq!(
+        shown_of(fake_with(bare), "drag 540,210 1000,500"),
+        format!(
+            "Command: drag 540,210 1000,500\n\
+             Element: button \"Save draft\"\n\
+             Reason: {SAVE}; where the drag ends, {}",
+            unknown("1000,500")
+        )
+    );
+    // A risky start and a harmless end.
+    assert_eq!(
+        shown_of(fake(), "drag 640,210 540,210"),
+        format!(
+            "Command: drag 640,210 540,210\n\
+             Element: button \"Send\"\n\
+             Where the drag ends: button \"Save draft\"\n\
+             Reason: {SEND}; where the drag ends, {SAVE}"
+        )
+    );
+    // One yes is for both ends: nothing more is asked, and the drag runs.
+    let mut bin = fake_with(tree_with("Save draft", |save| {
+        save.name = "Delete all".to_owned();
+    }));
+    bin.answer(Answer::Yes);
+    let result = run_pictured(Mode::Drive, &mut bin, "drag 640,210 540,210");
+    assert_eq!(result.stopped, None);
+    assert_eq!(bin.asked().len(), 1);
+    assert_eq!(
+        bin.received(),
+        [to(240, 210), LEFT_DOWN, to(140, 210), LEFT_UP]
     );
 }
 

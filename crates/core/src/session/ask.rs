@@ -33,10 +33,12 @@ impl Asking {
 /// is made printable, so it stays on its own line, and is cut to
 /// `asking.chars`. Text on its way into a password field is not shown, only
 /// how long it is: the screen may be in view of others, and the person
-/// approves that it is typed, not what it says.
+/// approves that it is typed, not what it says. `end` is the element a
+/// drag ends on, which the person approves with the one it starts on.
 pub(super) fn question(
     command: &Command,
     element: Option<&Element>,
+    end: Option<&Element>,
     reason: &str,
     asking: Asking,
 ) -> String {
@@ -51,9 +53,11 @@ pub(super) fn question(
          Command: {}\n",
         quoted(&shown(command, element))
     );
-    if let Some(element) = element {
-        let name = quoted(&element.name);
-        words.push_str(&format!("Element: {} \"{name}\"\n", element.role.word()));
+    for (what, element) in [("Element", element), ("Where the drag ends", end)] {
+        if let Some(element) = element {
+            let name = quoted(&element.name);
+            words.push_str(&format!("{what}: {} \"{name}\"\n", element.role.word()));
+        }
     }
     words.push_str(&format!("Reason: {}", quoted(reason)));
     words
@@ -100,17 +104,19 @@ fn shown(command: &Command, element: Option<&Element>) -> String {
     format!("{verb} ({count} {noun}, not shown)")
 }
 
-/// Asks the person at the machine whether `command` may run. Only a yes is
+/// Asks the person at the machine whether `command` may run, on the
+/// element it acts on and, for a drag, the one it ends on. Only a yes is
 /// `Ok`; anything else is `needs_confirm`, with a message that says which
 /// it was, then the gate's `reason`.
 pub(super) fn approval(
     platform: &mut dyn Platform,
     asking: Asking,
     command: &Command,
-    element: Option<&Element>,
+    (element, end): (Option<&Element>, Option<&Element>),
     reason: &str,
 ) -> Result<(), Error> {
-    let answer = platform.confirm(&question(command, element, reason, asking), asking.wait);
+    let question = question(command, element, end, reason, asking);
+    let answer = platform.confirm(&question, asking.wait);
     let outcome = match answer {
         Ok(Answer::Yes) => return Ok(()),
         Ok(Answer::No) => "the person at the machine said no".to_owned(),

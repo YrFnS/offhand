@@ -204,7 +204,7 @@ pub(super) fn admit<'a>(
             let Some(asking) = asking else {
                 return Err(Error::new(ErrorCode::NeedsConfirm, reason));
             };
-            ask::approval(platform, asking, command, element, &reason)?;
+            ask::approval(platform, asking, command, (element, end), &reason)?;
             let now = see(platform, frame, snapshot, command)?;
             if approved_for(&now, command) != approved_for(&seen, command) {
                 return Err(Error::new(

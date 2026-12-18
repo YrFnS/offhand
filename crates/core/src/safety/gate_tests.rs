@@ -75,21 +75,38 @@ fn a_drag_is_judged_on_the_element_it_starts_on() {
 fn a_drag_is_judged_on_the_element_it_ends_on_too() {
     // What is dragged is let go there, as onto a bin.
     let (save, delete) = (element("Save draft", false), element("Delete", false));
-    assert_eq!(
-        drop_on("drag #1 #2", Some(&save), Some(&delete)),
-        Decision::Confirm(
-            "where the drag ends, \"Delete\" matches the risk word `delete`".to_owned()
-        )
-    );
+    let send = element("Send", false);
     assert_eq!(
         drop_on("drag #1 #2", Some(&save), Some(&save)),
         Decision::Allow
     );
-    // The start is judged first, and its reason is the one given.
-    assert_eq!(
-        drop_on("drag #1 #2", Some(&delete), Some(&delete)),
-        Decision::Confirm("\"Delete\" matches the risk word `delete`".to_owned())
+    // A reason to ask says what is at each end, whichever needs the yes.
+    let (harmless, risky) = (
+        "\"Save draft\" matches no risk word",
+        "\"Delete\" matches the risk word `delete`",
     );
+    for (start, end, reason) in [
+        (
+            &save,
+            &delete,
+            format!("{harmless}; where the drag ends, {risky}"),
+        ),
+        (
+            &delete,
+            &save,
+            format!("{risky}; where the drag ends, {harmless}"),
+        ),
+        (
+            &send,
+            &delete,
+            format!("\"Send\" matches the risk word `send`; where the drag ends, {risky}"),
+        ),
+    ] {
+        assert_eq!(
+            drop_on("drag #1 #2", Some(start), Some(end)),
+            Decision::Confirm(reason)
+        );
+    }
 }
 
 #[test]
@@ -115,7 +132,9 @@ fn a_press_on_a_point_is_judged_on_the_element_there() {
     assert_eq!(
         drop_on("drag #1 3,4", Some(&save), Some(&close)),
         Decision::Confirm(
-            "where the drag ends, \"Close\" matches the risk word `close`".to_owned()
+            "\"Save draft\" matches no risk word; where the drag ends, \"Close\" matches the \
+             risk word `close`"
+                .to_owned()
         )
     );
 }
@@ -136,7 +155,19 @@ fn a_press_on_a_point_needs_approval_when_nothing_says_what_is_there() {
     let save = element("Save draft", false);
     assert_eq!(
         drop_on("drag #1 3,4", Some(&save), None),
-        Decision::Confirm(format!("where the drag ends, {}", unknown("3,4")))
+        Decision::Confirm(format!(
+            "\"Save draft\" matches no risk word; where the drag ends, {}",
+            unknown("3,4")
+        ))
+    );
+    // Nothing is known of either end.
+    assert_eq!(
+        decide("drag 1,2 3,4", None),
+        Decision::Confirm(format!(
+            "{}; where the drag ends, {}",
+            unknown("1,2"),
+            unknown("3,4")
+        ))
     );
     // A numbered element that was not read is one of a dry run on the
     // command line, which reads no screen and says so.
