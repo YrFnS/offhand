@@ -28,7 +28,8 @@ pub(super) enum Step<'a> {
         to: Spot,
     },
     Scroll {
-        /// None scrolls wherever the pointer is.
+        /// None names no place. Background and drive mode refuse it: the
+        /// wheel would turn wherever the pointer is.
         on: Option<Spot>,
         direction: Direction,
         amount: u32,

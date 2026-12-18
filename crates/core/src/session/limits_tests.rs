@@ -88,7 +88,16 @@ fn a_type_line_may_send_as_many_characters_as_its_limit_and_no_more() {
 
 #[test]
 fn a_scroll_may_ask_for_as_many_steps_as_its_limit_and_no_more() {
-    is_within("scroll down 6");
+    // Drive mode scrolls only on an element, and an element needs a
+    // snapshot.
+    for mode in [Mode::DryRun, Mode::Drive] {
+        let mut fake = fake();
+        let mut session = limited(mode);
+        let number = session.observe(&mut fake).unwrap().0;
+        let lines = batch("scroll #6 down 6");
+        let result = session.run(&mut fake, number, &lines).unwrap();
+        assert_eq!(result.stopped, None, "{mode:?}");
+    }
     is_over("scroll down 7", "limits.scroll_steps");
 }
 

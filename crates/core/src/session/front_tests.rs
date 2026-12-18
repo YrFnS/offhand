@@ -105,12 +105,11 @@ fn refuses(listed: &Result<Vec<Window>, Error>, lines: &[&str], code: ErrorCode,
 }
 
 /// Every kind of line that posts input: with a point, and with none.
-const POSTING: [&str; 7] = [
+const POSTING: [&str; 6] = [
     "click #2",
     "move #2",
     "drag #2 #3",
     "scroll #6 down",
-    "scroll up",
     r#"type "hi""#,
     "key tab",
 ];
@@ -156,7 +155,7 @@ fn a_point_outside_the_window_is_refused_by_its_element() {
     // A drag that starts inside and ends outside posts none of its events.
     refuses(&main_monitor, &["drag #2 #6"], ErrorCode::Refused, outside);
     // Lines with no point are not held to the window's rectangle.
-    for line in ["scroll up", r#"type "hi""#, "key tab"] {
+    for line in [r#"type "hi""#, "key tab"] {
         let (stopped, platform) = run_listing(Mode::Drive, main_monitor.clone(), line);
         assert_eq!(stopped, None, "{line}");
         assert!(!platform.fake.received().is_empty(), "{line}");
@@ -255,10 +254,14 @@ fn background_and_dry_run_do_not_look_at_the_windows() {
 
 #[test]
 fn the_look_comes_after_the_layout_and_after_the_stop_key() {
-    // #7 has no place on screen: the line stops before the windows are read.
-    let (stopped, platform) = run_listing(Mode::Drive, Ok(Vec::new()), "click #7");
-    assert_eq!(stopped.map(|error| error.code), Some(ErrorCode::Refused));
-    assert_eq!(platform.reads, 0);
+    // #7 has no place on screen, and a scroll that names none has none to
+    // hold to the window: the line stops before the windows are read.
+    for line in ["click #7", "scroll up"] {
+        let (stopped, platform) = run_listing(Mode::Drive, Ok(Vec::new()), line);
+        let code = stopped.map(|error| error.code);
+        assert_eq!(code, Some(ErrorCode::Refused), "{line}");
+        assert_eq!(platform.reads, 0, "{line}");
+    }
 
     // The person stops the session while the line is checked: the second
     // look at the stop key sees it, and the windows are not read.
