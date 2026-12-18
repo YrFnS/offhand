@@ -1,0 +1,4 @@
+snapshot 1fa1daad24077454
+window 101 "notepad" "notes.txt - Notepad"
+#1 window "notes.txt - Notepad"
+no picture: unsupported: the window 101 shows no picture

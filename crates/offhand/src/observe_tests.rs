@@ -268,6 +268,11 @@ fn a_picture_that_cannot_be_taken_keeps_the_snapshot() {
     );
     data["no_picture"] = json!({ "code": "unsupported", "message": said });
     assert_eq!(seen.data, data);
+    assert_eq!(seen.text, golden("observe_no_picture.txt"));
+    assert_eq!(
+        printed("observe", seen.data),
+        golden("observe_no_picture.json")
+    );
     assert_eq!(out.size(), None);
 }
 
