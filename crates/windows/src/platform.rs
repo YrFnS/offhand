@@ -379,4 +379,14 @@ impl Platform for WindowsPlatform {
     fn shown_to_person(&mut self) -> bool {
         self.person_is_shown()
     }
+
+    fn post(
+        &mut self,
+        window: WindowHandle,
+        what: &offhand_core::platform::Posted,
+    ) -> Result<(), Error> {
+        crate::post::only_there(self.own.is_some())?;
+        self.admit(hwnd(window))?;
+        crate::post::post(&self.reader, hwnd(window), what)
+    }
 }

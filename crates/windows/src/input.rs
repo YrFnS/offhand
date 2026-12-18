@@ -267,19 +267,7 @@ pub(crate) fn stroke(key: InputKey, release: bool) -> Result<KEYBDINPUT, Error> 
         InputKey::Modifier(Modifier::Shift) => (VK_SHIFT, false),
         InputKey::Modifier(Modifier::Alt) => (VK_MENU, false),
         InputKey::Modifier(Modifier::Meta) => (VK_LWIN, true),
-        InputKey::Key(key) => {
-            let code = virtual_key(key).and_then(|code| u16::try_from(code).ok());
-            let code = code.ok_or_else(|| {
-                Error::new(
-                    ErrorCode::Unsupported,
-                    format!(
-                        "on Windows a key line presses a named key, a letter from a to z or a \
-                         digit, and `{key}` is none of them; a type line types any character"
-                    ),
-                )
-            })?;
-            (VIRTUAL_KEY(code), is_extended(key))
-        }
+        InputKey::Key(key) => code(key)?,
     };
     let mut flags = KEYBD_EVENT_FLAGS(0);
     if extended {
@@ -293,6 +281,22 @@ pub(crate) fn stroke(key: InputKey, release: bool) -> Result<KEYBDINPUT, Error> 
         dwFlags: flags,
         ..Default::default()
     })
+}
+
+/// The virtual-key code of `key`, and whether Windows calls the key
+/// extended. `unsupported` for a key with no code of its own.
+pub(crate) fn code(key: Key) -> Result<(VIRTUAL_KEY, bool), Error> {
+    let code = virtual_key(key).and_then(|code| u16::try_from(code).ok());
+    let code = code.ok_or_else(|| {
+        Error::new(
+            ErrorCode::Unsupported,
+            format!(
+                "on Windows a key line presses a named key, a letter from a to z or a digit, \
+                 and `{key}` is none of them; a type line types any character"
+            ),
+        )
+    })?;
+    Ok((VIRTUAL_KEY(code), is_extended(key)))
 }
 
 /// True for a key Windows calls extended: the keys between the letters and

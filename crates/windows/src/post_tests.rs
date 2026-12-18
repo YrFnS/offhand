@@ -1,0 +1,114 @@
+//! Posted input: which messages a click, a text and a key become, and
+//! what a post that Windows refuses answers. Nothing here posts a message.
+
+use offhand_core::actions::{Key, NamedKey};
+use offhand_core::error::ErrorCode;
+use windows::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, ERROR_NOT_ENOUGH_QUOTA, POINT, RECT,
+    WIN32_ERROR,
+};
+use windows::Win32::UI::WindowsAndMessaging::{WM_CHAR, WM_KEYDOWN, WM_KEYUP};
+
+use crate::post::{Message, only_there, place, pressed, send, typed};
+
+const ENTER: usize = 0x0D;
+
+fn refused(error: WIN32_ERROR) -> windows::core::Result<()> {
+    Err(windows::core::Error::from_hresult(error.to_hresult()))
+}
+
+#[test]
+fn nothing_is_posted_from_a_platform_on_the_persons_desktop() {
+    assert_eq!(only_there(true), Ok(()));
+    let refused = only_there(false).expect_err("the person's desktop takes no message");
+    assert_eq!(refused.code, ErrorCode::Unsupported);
+    assert!(refused.message.contains("the agent's own desktop only"));
+}
+
+#[test]
+fn a_text_is_one_message_for_each_utf16_unit_and_enter_for_a_line_break() {
+    let character = |unit: u16| (WM_CHAR, usize::from(unit), 1);
+    let typed = typed("aé\t😀\n").expect("every character can be typed");
+    let (characters, enter) = typed.split_at(5);
+    // The last character is outside the first 65536: two units.
+    let units: Vec<Message> = "aé\t😀".encode_utf16().map(character).collect();
+    assert_eq!(characters, units);
+    let [down, up] = enter else {
+        panic!("a line break is one press: {enter:?}");
+    };
+    assert_eq!((down.0, down.1), (WM_KEYDOWN, ENTER));
+    assert_eq!((up.0, up.1), (WM_KEYUP, ENTER));
+}
+
+#[test]
+fn a_control_character_stops_the_whole_text() {
+    let refused = typed("ab\u{1b}c").expect_err("Esc is a key, not a character");
+    assert_eq!(refused.code, ErrorCode::Unsupported);
+    assert!(refused.message.contains("key line"), "{refused}");
+}
+
+#[test]
+fn a_key_is_a_press_and_a_release_with_its_code() {
+    let [down, up] = pressed(Key::Named(NamedKey::Backspace)).expect("Backspace has a code");
+    assert_eq!((down.0, down.1), (WM_KEYDOWN, 0x08));
+    assert_eq!((up.0, up.1), (WM_KEYUP, 0x08));
+    // One press, and no mark of an extended key or of a key that was down.
+    assert_eq!(down.2 & 0xFFFF, 1);
+    assert_eq!(down.2 >> 24, 0);
+    // The release says the key was down and goes up.
+    assert_eq!(up.2 >> 30, 0b11);
+    assert_eq!(up.2 & 0x3FFF_FFFF, down.2);
+
+    let [delete, _] = pressed(Key::Named(NamedKey::Delete)).expect("Delete has a code");
+    assert_eq!((delete.2 >> 24) & 1, 1, "Delete is an extended key");
+    let no_code = pressed(Key::Char('é')).expect_err("its key depends on the layout");
+    assert_eq!(no_code.code, ErrorCode::Unsupported);
+}
+
+#[test]
+fn a_click_is_placed_in_the_client_area_or_not_at_all() {
+    let client = RECT {
+        left: 0,
+        top: 0,
+        right: 300,
+        bottom: 200,
+    };
+    let at = |x, y| place(POINT { x, y }, client);
+    assert_eq!(at(0, 0), Some(0));
+    assert_eq!(at(299, 199), Some((199 << 16) | 299));
+    // The frame: above, left of, right of and below the client area.
+    for (x, y) in [(10, -1), (-1, 10), (300, 10), (10, 200)] {
+        assert_eq!(at(x, y), None, "({x}, {y})");
+    }
+}
+
+#[test]
+fn a_full_queue_is_tried_again_and_another_refusal_says_how_much_was_queued() {
+    let messages: Vec<Message> = (0..3).map(|unit| (WM_CHAR, unit, 1)).collect();
+
+    // Full twice, then there is room: every message goes out once, in order.
+    let (mut full, mut posted) = (2, Vec::new());
+    let sent = send(&messages, |message| {
+        if full > 0 {
+            full -= 1;
+            return refused(ERROR_NOT_ENOUGH_QUOTA);
+        }
+        posted.push(message);
+        Ok(())
+    });
+    assert_eq!((sent, &posted), (Ok(()), &messages));
+
+    for (error, code) in [
+        (ERROR_ACCESS_DENIED, ErrorCode::PermissionMissing),
+        (ERROR_INVALID_WINDOW_HANDLE, ErrorCode::Io),
+    ] {
+        let mut tried = 0;
+        let stopped = send(&messages, |_| {
+            tried += 1;
+            if tried == 3 { refused(error) } else { Ok(()) }
+        });
+        let stopped = stopped.expect_err("Windows refused the third message");
+        assert_eq!((stopped.code, tried), (code, 3), "{stopped}");
+        assert!(stopped.message.contains("queued 2 of these 3"), "{stopped}");
+    }
+}

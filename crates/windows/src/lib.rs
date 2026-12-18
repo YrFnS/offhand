@@ -9,7 +9,9 @@
 //! keyboard for input that is not its own, and keeps the moment of it and
 //! nothing else (see `person`). A platform can be made for a desktop of its
 //! own instead, where it starts classic apps and acts on them out of the
-//! person's sight (see `own_desktop`). Off Windows the crate is empty.
+//! person's sight (see `own_desktop`), and where a click, text and a plain
+//! key go to one window as messages (see `post`). Off Windows the crate is
+//! empty.
 
 #![cfg(windows)]
 
@@ -62,6 +64,9 @@ mod person_thread_tests;
 mod platform;
 #[cfg(test)]
 mod platform_tests;
+mod post;
+#[cfg(test)]
+mod post_tests;
 mod tree;
 mod watch;
 #[cfg(test)]
