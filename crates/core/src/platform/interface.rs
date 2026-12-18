@@ -230,4 +230,20 @@ pub trait Platform {
             "this platform cannot say which element is at a point",
         ))
     }
+
+    /// Whether the person is shown the agent's own desktop right now. A
+    /// platform made for that desktop that shows it to the person, in a
+    /// window on theirs, answers true only while that window is there to
+    /// be seen at this moment: it exists, is not hidden or minimised, lies
+    /// on a display, and what serves it still runs. That it once was shown
+    /// is no answer. False on the person's desktop, which they see without
+    /// it. It only looks.
+    ///
+    /// It does not say that nothing covers that window, or that the person
+    /// looks at it.
+    ///
+    /// The body here is that of a platform that shows the person nothing.
+    fn shown_to_person(&mut self) -> bool {
+        false
+    }
 }

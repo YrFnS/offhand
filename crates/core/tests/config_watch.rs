@@ -1,8 +1,15 @@
 //! The `[watch]` settings are a contract: their names, defaults and bounds.
 
+use std::time::{Duration, Instant};
+
+use offhand_core::actions::Key;
 use offhand_core::config::{Config, Corner, Watch};
 use offhand_core::desktop::Shown;
-use offhand_core::error::ErrorCode;
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::fake::FakePlatform;
+use offhand_core::platform::{
+    Answer, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
+};
 
 #[test]
 fn the_defaults_show_the_agents_own_desktop_and_the_golden_file_names_each() {
@@ -86,4 +93,76 @@ fn what_is_said_of_the_watch_window_is_one_sentence_each() {
         failed.said(),
         "the person is not shown this desktop: Windows could not make the watch window: no"
     );
+    assert_eq!(
+        Shown::Lost.said(),
+        "the person is not shown this desktop: the watch window was there, is lost, and has not \
+         been put back"
+    );
+}
+
+#[test]
+fn what_is_shown_now_is_the_platforms_answer_now_and_not_what_was_true_at_the_start() {
+    // A watch window that was there: lost when the answer is no, and found
+    // again when it is yes.
+    assert_eq!(Shown::Yes.now(true), Shown::Yes);
+    assert_eq!(Shown::Yes.now(false), Shown::Lost);
+    assert_eq!(Shown::Lost.now(false), Shown::Lost);
+    assert_eq!(Shown::Lost.now(true), Shown::Yes);
+    // One that was turned off or never made is not there, whatever is said.
+    let failed = || Shown::Failed("no".to_owned());
+    for answer in [true, false] {
+        assert_eq!(Shown::Off.now(answer), Shown::Off);
+        assert_eq!(failed().now(answer), failed());
+    }
+}
+
+/// A platform that has only what the trait makes it have.
+struct Bare;
+
+fn none<T>() -> Result<T, Error> {
+    Err(Error::new(ErrorCode::Unsupported, "a bare platform"))
+}
+
+impl Platform for Bare {
+    fn windows(&mut self) -> Result<Vec<Window>, Error> {
+        none()
+    }
+    fn snapshot(&mut self, _: WindowHandle) -> Result<RawElement, Error> {
+        none()
+    }
+    fn focused(&mut self, _: WindowHandle) -> Result<Option<RawElement>, Error> {
+        none()
+    }
+    fn element(&mut self, _: ElementHandle) -> Result<RawElement, Error> {
+        none()
+    }
+    fn act(&mut self, _: ElementHandle, _: &ElementAction) -> Result<(), Error> {
+        none()
+    }
+    fn input(&mut self, _: &InputEvent) -> Result<(), Error> {
+        none()
+    }
+    fn confirm(&mut self, _: &str, _: Duration) -> Result<Answer, Error> {
+        none()
+    }
+    fn presses(&mut self, _: Key) -> Result<Vec<Instant>, Error> {
+        none()
+    }
+}
+
+#[test]
+fn a_platform_shows_the_person_nothing_unless_it_says_so() {
+    assert!(!Bare.shown_to_person(), "the trait's own answer is no");
+    let mut fake = FakePlatform::new();
+    assert!(!fake.shown_to_person(), "nobody scripted a watch window");
+    fake.set_shown(true);
+    // A call that is made to fail is not this one: it only looks.
+    fake.fail_next(Error::new(ErrorCode::Io, "the next call fails"));
+    assert!(fake.shown_to_person());
+    assert_eq!(
+        fake.windows().map_err(|error| error.code),
+        Err(ErrorCode::Io)
+    );
+    fake.set_shown(false);
+    assert!(!fake.shown_to_person());
 }

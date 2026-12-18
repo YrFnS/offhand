@@ -5,6 +5,9 @@
 use offhand_core::config::{Corner, Watch};
 use offhand_core::perception::Bounds;
 
+/// What the watch window's caption begins with, and its title.
+pub(crate) const TITLE: &str = "offhand: the agent's desktop";
+
 /// The dots to the inch of a display at a scale of 100 percent. The three
 /// lengths below are pixels on such a display, and grow with the scale.
 const UNIT_DPI: u32 = 96;

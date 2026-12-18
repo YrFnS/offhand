@@ -7,8 +7,21 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TRANSPARENT,
 };
 
-use super::view::style;
+use super::view::{seen, style};
 use crate::window_list::in_switcher;
+
+#[test]
+fn the_person_is_shown_the_desktop_only_by_a_served_window_that_is_there_to_be_seen() {
+    assert!(seen(true, true, true, false, true));
+    // One thing wrong is enough: a thread that ended or panicked, a window
+    // that is gone, hidden, minimised, or on no display.
+    for wrong in 0..5 {
+        let right = |thing: usize| thing != wrong;
+        let answer = seen(right(0), right(1), right(2), !right(3), right(4));
+        assert!(!answer, "wrong thing {wrong}");
+    }
+    assert!(!seen(false, false, false, true, false));
+}
 
 #[test]
 fn it_is_never_activated_and_see_through_to_the_mouse_whatever_the_setting() {

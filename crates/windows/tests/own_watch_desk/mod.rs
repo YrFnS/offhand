@@ -13,12 +13,12 @@ use offhand_core::platform::{
     CaptureTarget, ElementAction, OpenTarget, Platform, Window, WindowHandle,
 };
 use offhand_windows::WindowsPlatform;
-use windows::Win32::Foundation::{FILETIME, HWND, RECT};
+use windows::Win32::Foundation::{FILETIME, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GUITHREADINFO, GWL_EXSTYLE, GetGUIThreadInfo, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetWindowDisplayAffinity,
-    WINDOW_DISPLAY_AFFINITY,
+    GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW, SHOW_WINDOW_CMD,
+    SetWindowDisplayAffinity, ShowWindowAsync, WINDOW_DISPLAY_AFFINITY, WM_CLOSE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -80,6 +80,22 @@ pub fn watch_window() -> Option<(usize, Bounds, u32, bool)> {
 pub fn exists(window: usize) -> bool {
     // SAFETY: the call accepts any value and only says whether it is a window.
     on_the_persons_desktop(move || unsafe { IsWindow(Some(HWND(window as *mut c_void))) }.as_bool())
+}
+
+/// Asks the watch window to close, or with `how` shows it that way, as any
+/// program on the person's desktop can: neither waits for it to be done.
+pub fn told(window: usize, how: Option<SHOW_WINDOW_CMD>) {
+    on_the_persons_desktop(move || {
+        let window = HWND(window as *mut c_void);
+        // SAFETY: both calls take the handle and numbers by value and only
+        // put a request in the queue of the window's thread.
+        unsafe {
+            match how {
+                Some(how) => _ = ShowWindowAsync(window, how),
+                None => _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)),
+            }
+        }
+    });
 }
 
 /// Lets the watch window into captures of the display, or keeps it out.

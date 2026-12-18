@@ -304,6 +304,7 @@ impl Holder {
     /// reads no screen either. When the key cannot be watched, the last
     /// line says so after what it says anyway.
     pub fn status_after_look(&mut self, platform: &mut dyn Platform) -> String {
+        self.look_for_watch(platform);
         let mut unwatched = None;
         if let Some(bound) = &mut self.bound {
             unwatched = bound.session.may_act(platform).err();

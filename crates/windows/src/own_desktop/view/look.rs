@@ -34,15 +34,13 @@ use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFOR
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, HWND_TOP, HWND_TOPMOST,
-    IsIconic, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowPos, WS_EX_NOACTIVATE,
+    IsIconic, IsWindowVisible, SET_WINDOW_POS_FLAGS, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, WS_EX_NOACTIVATE,
 };
 use windows::core::BOOL;
 
-use super::place::{Found, Layout, Scene, layout, scene};
+use super::place::{Found, Layout, Scene, TITLE, layout, scene};
 use crate::{mapping, window_list};
-
-/// What the watch window's caption begins with.
-pub(crate) const TITLE: &str = "offhand: the agent's desktop";
 
 /// The looks of one watch window, and the thumbnails it draws.
 pub(super) struct Look {
@@ -73,30 +71,38 @@ impl Look {
 
     /// Looks, and when anything is other than at the last look, moves the
     /// watch window to where it now belongs, without activating it, and
-    /// draws in it what is there now. The first look shows it. It gives
-    /// the caption to draw when that look changed anything.
-    pub(super) fn again(&mut self) -> Option<(String, u32)> {
+    /// draws in it what is there now. The first look shows it. A watch
+    /// window that something hid, minimised or moved since is other than
+    /// it was, and is put right the same way. It gives the caption to draw
+    /// when that look changed anything, and why the person is not shown
+    /// the desktop when it could not put the window where it belongs.
+    pub(super) fn again(&mut self) -> Result<Option<(String, u32)>, String> {
         let seen = scene(found(self.desktop, self.job));
-        let (work, dpi) = main_display()?;
+        let (work, dpi) = main_display().ok_or("Windows did not say where the main display is")?;
         let laid = layout(&seen.windows, work, dpi, &self.watch);
         let first = self.last.is_none();
-        if self.last.as_ref() == Some(&(seen.clone(), laid.clone())) {
-            return None;
+        // SAFETY: each call takes the handle by value and only looks.
+        let (hidden, minimised) = unsafe {
+            let hidden = !IsWindowVisible(self.window).as_bool();
+            (hidden, IsIconic(self.window).as_bool())
+        };
+        let as_it_was = self.last.as_ref() == Some(&(seen.clone(), laid.clone()));
+        if as_it_was && !hidden && !minimised && self.at() == Some(laid.window) {
+            return Ok(None);
+        }
+        if minimised {
+            // SAFETY: the window is this thread's own. This way of showing
+            // one brings it back from minimised and does not activate it.
+            _ = unsafe { ShowWindow(self.window, SW_SHOWNOACTIVATE) };
         }
         self.clear();
         let place = laid.window;
-        let (above, order) = match (first, self.watch.on_top) {
-            (true, true) => (Some(HWND_TOPMOST), SWP_SHOWWINDOW),
-            (true, false) => (Some(HWND_TOP), SWP_SHOWWINDOW),
-            (false, true | false) => (None, SWP_NOZORDER),
-        };
+        let (above, flags) = placing(first, self.watch.on_top);
         let (width, height) = (place.width as i32, place.height as i32);
         // SAFETY: the window is this thread's own and alive. The call
         // moves and shows it and, by its flag, does not activate it.
-        _ = unsafe {
-            let flags = SWP_NOACTIVATE | order;
-            SetWindowPos(self.window, above, place.x, place.y, width, height, flags)
-        };
+        unsafe { SetWindowPos(self.window, above, place.x, place.y, width, height, flags) }
+            .map_err(|error| error.message())?;
         for &(source, [left, top, right, bottom]) in &laid.parts {
             let source = HWND(source as *mut c_void);
             // SAFETY: the destination is this thread's own window; a
@@ -134,7 +140,15 @@ impl Look {
             None => format!("{TITLE}: nothing is open"),
         };
         self.last = Some((seen, laid.clone()));
-        Some((said, laid.caption))
+        Ok(Some((said, laid.caption)))
+    }
+
+    /// Where the watch window is now, which another program can change.
+    fn at(&self) -> Option<Bounds> {
+        let mut rect = RECT::default();
+        // SAFETY: the pointer is to `rect`, which the call fills.
+        unsafe { GetWindowRect(self.window, &raw mut rect) }.ok()?;
+        mapping::bounds(rect)
     }
 
     /// Takes every thumbnail out of the watch window.
@@ -149,6 +163,19 @@ impl Look {
 impl Drop for Look {
     fn drop(&mut self) {
         self.clear();
+    }
+}
+
+/// How the watch window is put in its place: what it goes above, and the
+/// flags of the call. Every look shows it without activating it. Only the
+/// `first` one says where it stands among the person's windows, above them
+/// all when `on_top`; a later one leaves that as it is.
+pub(super) fn placing(first: bool, on_top: bool) -> (Option<HWND>, SET_WINDOW_POS_FLAGS) {
+    let shown = SWP_NOACTIVATE | SWP_SHOWWINDOW;
+    match (first, on_top) {
+        (true, true) => (Some(HWND_TOPMOST), shown),
+        (true, false) => (Some(HWND_TOP), shown),
+        (false, true | false) => (None, shown | SWP_NOZORDER),
     }
 }
 
