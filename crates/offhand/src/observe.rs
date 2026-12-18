@@ -18,9 +18,16 @@ pub struct Observed {
     pub text: String,
     pub data: Value,
     /// A picture was asked for and no file holds it. The snapshot is printed
-    /// all the same, and the command ends with 1, as `offhand screenshot`
-    /// does when it writes no picture.
+    /// all the same.
     pub no_picture: bool,
+}
+
+impl Observed {
+    /// How the command ends: with 1 when a picture was asked for and not
+    /// written, as `offhand screenshot` does when it writes no picture.
+    pub fn exit_code(&self) -> u8 {
+        u8::from(self.no_picture)
+    }
 }
 
 /// The text form and the JSON form of the window `args` choose, each with

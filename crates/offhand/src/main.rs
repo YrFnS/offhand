@@ -267,17 +267,13 @@ fn main() -> ExitCode {
             });
             // The window was read, so its JSON says `ok`; a picture that was
             // asked for and not written decides how the command ends.
-            let no_picture = result.as_ref().is_ok_and(|seen| seen.no_picture);
+            let code = result.as_ref().ok().map(observe::Observed::exit_code);
             let printed = report(
                 "observe",
                 args.json,
                 result.map(|seen| (seen.text, seen.data)),
             );
-            if no_picture {
-                ExitCode::FAILURE
-            } else {
-                printed
-            }
+            code.map_or(printed, ExitCode::from)
         }
         Cli::Screenshot(args) => {
             let result = on_screen(args.config.as_deref(), |config, platform| {
