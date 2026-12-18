@@ -313,4 +313,12 @@ impl Platform for WindowsPlatform {
             CaptureTarget::Display(number) => crate::capture::display(number),
         }
     }
+
+    fn apps(&mut self) -> Result<Vec<offhand_core::platform::App>, Error> {
+        crate::app_list::list()
+    }
+
+    fn displays(&mut self) -> Result<Vec<offhand_core::platform::Display>, Error> {
+        crate::display_list::list()
+    }
 }

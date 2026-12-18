@@ -3,19 +3,26 @@
 //! person at the machine a question in a message box. It also watches one
 //! key of the person's keyboard, by looking and never by posting input, and
 //! takes a picture of one window or one display through GDI, and posts the
-//! mouse and keyboard input of drive mode. Off Windows the crate is empty.
+//! mouse and keyboard input of drive mode. It lists the running apps and
+//! the displays too. Off Windows the crate is empty.
 
 #![cfg(windows)]
 
 mod act;
 #[cfg(test)]
 mod act_tests;
+mod app_list;
+#[cfg(test)]
+mod app_list_tests;
 mod cache;
 mod capture;
 #[cfg(test)]
 mod capture_tests;
 mod com;
 mod dialog;
+mod display_list;
+#[cfg(test)]
+mod display_list_tests;
 mod dpi;
 mod elevation;
 #[cfg(test)]
