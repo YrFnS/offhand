@@ -15,6 +15,8 @@ mod window_form;
 mod windows;
 
 #[cfg(test)]
+mod act_screen_tests;
+#[cfg(test)]
 mod act_tests;
 #[cfg(test)]
 mod apps_tests;

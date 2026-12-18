@@ -4,6 +4,11 @@
     "done": 2,
     "dropped": 0,
     "mode": "background",
+    "screen": {
+      "error": null,
+      "looks": 3,
+      "state": "unchanged"
+    },
     "screen_read": true,
     "stopped": null
   },

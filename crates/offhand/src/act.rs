@@ -16,7 +16,7 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::platform::Platform;
 use offhand_core::safety::{Decision, check};
-use offhand_core::session::{BatchResult, Session};
+use offhand_core::session::{BatchResult, Screen, Session};
 use offhand_core::text::printable;
 use serde_json::{Value, json};
 
@@ -180,8 +180,9 @@ impl Plan {
 
 impl Ran {
     /// The lines that ran, then, when one stopped the batch, that line with
-    /// its error code and how many lines were dropped: what the MCP tool
-    /// `act` says, after the mode.
+    /// its error code and how many lines were dropped, then what the
+    /// session saw of its window afterwards: what the MCP tool `act` says,
+    /// after the mode.
     pub fn to_text(&self) -> String {
         let mut text = format!("{}: ran {}\n", self.mode.as_str(), lines(self.result.done));
         if let Some(stop) = &self.result.stopped {
@@ -195,6 +196,10 @@ impl Ran {
                 printable(&stop.error.message),
                 lines(self.result.dropped)
             );
+        }
+        if let Some(line) = screen_line(&self.result.screen) {
+            text.push_str(&line);
+            text.push('\n');
         }
         text
     }
@@ -213,7 +218,50 @@ impl Ran {
             "done": self.result.done,
             "stopped": stopped,
             "dropped": self.result.dropped,
+            "screen": screen_json(&self.result.screen),
         })
+    }
+}
+
+/// What a batch saw of its window after the lines that ran, as `--json`
+/// gives it: always `state`, `looks` and `error`. `looks` is the look that
+/// showed the change when the state is `changed`, and otherwise how many
+/// looks showed none. `error` is null unless the state is `unknown`, and
+/// then says why the next look was not taken.
+pub fn screen_json(screen: &Screen) -> Value {
+    let (state, looks, error) = match screen {
+        Screen::NotLooked => ("not_looked", 0, None),
+        Screen::Changed { looks } => ("changed", *looks, None),
+        Screen::Unchanged { looks } => ("unchanged", *looks, None),
+        Screen::Unknown { looks, error } => ("unknown", *looks, Some(error)),
+    };
+    let error = error.map(|error| json!({ "code": error.code.as_str(), "message": error.message }));
+    json!({ "state": state, "looks": looks, "error": error })
+}
+
+/// The line that says what a batch saw of its window after the lines that
+/// ran, as `offhand act` and the MCP tool `act` both end with it. None when
+/// it did not look. The error's message can repeat text from the screen.
+pub fn screen_line(screen: &Screen) -> Option<String> {
+    let looks = |count: u32| match count {
+        1 => "1 look".to_owned(),
+        _ => format!("{count} looks"),
+    };
+    match screen {
+        Screen::NotLooked => None,
+        Screen::Changed { looks } => Some(format!("screen changed, seen at look {looks}")),
+        Screen::Unchanged { looks: count } => {
+            Some(format!("no screen change seen in {}", looks(*count)))
+        }
+        Screen::Unknown {
+            looks: count,
+            error,
+        } => Some(format!(
+            "screen not read after {}: {}: {}",
+            looks(*count),
+            error.code.as_str(),
+            printable(&error.message)
+        )),
     }
 }
 
