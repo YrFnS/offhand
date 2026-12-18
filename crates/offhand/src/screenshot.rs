@@ -2,6 +2,7 @@
 //! PNG file, and print where the picture's pixels are on screen.
 
 use std::fs;
+use std::path::Path;
 
 use offhand_core::config::Config;
 use offhand_core::error::{Error, ErrorCode};
@@ -46,19 +47,28 @@ pub fn run(
             )
         }
     };
-    let shot = Screenshot::new(platform.capture(target)?, config.screenshot.side_pixels)?;
-    fs::write(&args.out, shot.to_png()).map_err(|error| {
-        Error::new(
-            ErrorCode::Io,
-            format!(
-                "the picture was not written to {}: {error}",
-                args.out.display()
-            ),
-        )
-    })?;
-    let (text, mut data) = print(&shot);
+    let (text, mut data) = save(target, &args.out, config, platform)?;
     data[key] = shown;
     Ok((format!("{line}\n{text}"), data))
+}
+
+/// Captures `target`, writes the picture to `out` in place of any file of
+/// that name, and returns what `print` says of it. `offhand observe
+/// --screenshot` takes its picture here too.
+pub fn save(
+    target: CaptureTarget,
+    out: &Path,
+    config: &Config,
+    platform: &mut dyn Platform,
+) -> Result<(String, Value), Error> {
+    let shot = Screenshot::new(platform.capture(target)?, config.screenshot.side_pixels)?;
+    fs::write(out, shot.to_png()).map_err(|error| {
+        Error::new(
+            ErrorCode::Io,
+            format!("the picture was not written to {}: {error}", out.display()),
+        )
+    })?;
+    Ok(print(&shot))
 }
 
 /// The picture's size, the place on screen it shows and the scale between

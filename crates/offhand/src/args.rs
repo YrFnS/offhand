@@ -70,6 +70,8 @@ pub struct ObserveArgs {
     pub pick: Pick,
     /// Which elements of the window to print.
     pub filter: Filter,
+    /// The file a picture of the window is written to, when one is asked for.
+    pub screenshot: Option<PathBuf>,
     pub config: Option<PathBuf>,
     pub json: bool,
 }
@@ -236,6 +238,7 @@ fn observe(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
             "--within" => parsed.filter.subtree = Some(element(&value(&mut args, option)?)?),
             "--text" => parsed.filter.text = Some(value(&mut args, option)?),
             "--role" => parsed.filter.role = Some(role(&value(&mut args, option)?)?),
+            "--screenshot" => parsed.screenshot = Some(PathBuf::from(value(&mut args, option)?)),
             other => return Err(unexpected(other)),
         }
     }

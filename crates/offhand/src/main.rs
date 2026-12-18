@@ -88,6 +88,11 @@ Options for observe:
   --within <#id>                     Print only this element and what is inside it
   --text <text>                      Print only the elements whose name or value contains this text
   --role <word>                      Print only the elements with this role, such as button or field
+  --screenshot <file.png>            Also write a picture of the window to this file, in place
+                                     of any file of that name, and print `image`, `screen`
+                                     and `scale` under the elements, as screenshot does. When
+                                     no picture is written, the last line starts `no picture`
+                                     (`no_picture` in JSON) and the command ends with 1
 
 Options for screenshot:
   --out <file.png>                   Write the picture to this file, in place of any file
@@ -258,9 +263,21 @@ fn main() -> ExitCode {
         },
         Cli::Observe(args) => {
             let result = on_screen(args.config.as_deref(), |config, platform| {
-                observe::run(&args, &config.limits, platform)
+                observe::run(&args, config, platform)
             });
-            report("observe", args.json, result)
+            // The window was read, so its JSON says `ok`; a picture that was
+            // asked for and not written decides how the command ends.
+            let no_picture = result.as_ref().is_ok_and(|seen| seen.no_picture);
+            let printed = report(
+                "observe",
+                args.json,
+                result.map(|seen| (seen.text, seen.data)),
+            );
+            if no_picture {
+                ExitCode::FAILURE
+            } else {
+                printed
+            }
         }
         Cli::Screenshot(args) => {
             let result = on_screen(args.config.as_deref(), |config, platform| {
