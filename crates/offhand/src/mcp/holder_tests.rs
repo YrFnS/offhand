@@ -12,7 +12,7 @@ use offhand_core::platform::{
 use serde_json::json;
 
 use super::holder::Holder;
-use super::test_client::{BACKGROUND, act, calls, calls_on, failed, observe_mail, passed};
+use super::test_client::{BACKGROUND, act, acted, calls, calls_on, failed, observe_mail, passed};
 use crate::args::Pick;
 use crate::test_desktop::{bare, desktop, window};
 
@@ -119,7 +119,7 @@ fn act_runs_the_lines_through_the_session() {
     let mut platform = desktop();
     let lines = "set #4 \"ana@example.com\"\n\nclick #7";
     let out = calls(&mut platform, BACKGROUND, &[observe_mail(), act(1, lines)]);
-    assert_eq!(out[1], passed("ran 2 lines"));
+    assert_eq!(out[1], acted("ran 2 lines"));
     let set = ElementAction::SetValue("ana@example.com".to_owned());
     assert_eq!(
         platform.received(),
@@ -206,7 +206,7 @@ fn a_line_the_person_approves_runs() {
         BACKGROUND,
         &[observe_mail(), act(1, "click #2")],
     );
-    assert_eq!(out[1], passed("ran 1 line"));
+    assert_eq!(out[1], acted("ran 1 line"));
     assert_eq!(platform.received().len(), 1);
 }
 
@@ -215,8 +215,7 @@ fn a_batch_reports_where_it_stopped_and_what_it_dropped() {
     let mut platform = desktop();
     let lines = "click #7\nfocus #8\nwait 1\nwait 1";
     let out = calls(&mut platform, BACKGROUND, &[observe_mail(), act(1, lines)]);
-    let stopped =
-        "ran 1 line\nline 2 stopped the batch: unsupported: #8 cannot take focus\ndropped 2 lines";
+    let stopped = "ran 1 line\nline 2 stopped the batch: unsupported: #8 cannot take focus\ndropped 2 lines\nno screen change seen in 3 looks";
     assert_eq!(out[1], failed(stopped));
     assert_eq!(platform.received().len(), 1);
 }
@@ -267,7 +266,7 @@ fn stop_refuses_observe_and_act_until_resume() {
     assert_eq!(out[5], passed("stopped"));
     assert_eq!(out[6], passed("resumed"));
     // The snapshot from before the stop is still the current one.
-    assert_eq!(out[7], passed("ran 1 line"));
+    assert_eq!(out[7], acted("ran 1 line"));
     assert!(out[8].0.starts_with("snapshot 2\n"), "{out:?}");
     assert_eq!(out[9], passed("resumed"));
     assert_eq!(platform.received().len(), 1);

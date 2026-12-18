@@ -5,6 +5,7 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::perception::{Filter, Role};
 use offhand_core::platform::{Platform, WindowHandle};
+use offhand_core::session::Screen;
 use offhand_core::text::{printable, shorten};
 use serde_json::{Map, Value, json};
 
@@ -187,14 +188,32 @@ fn act(
         Mode::Background | Mode::Drive => "ran",
     };
     let ran = format!("{verb} {}", lines(result.done));
+    let screen = screen(&result.screen);
     match result.stopped {
-        None => Ok(ran),
+        None => Ok(format!("{ran}{screen}")),
         Some(stop) => Err(Failed(format!(
-            "{ran}\nline {} stopped the batch: {}\ndropped {}",
+            "{ran}\nline {} stopped the batch: {}\ndropped {}{screen}",
             stop.line,
             coded(&stop.error),
             lines(result.dropped)
         ))),
+    }
+}
+
+/// The last line of an `act` result: what the session saw of its window
+/// after the lines that ran. Empty when it did not look.
+fn screen(screen: &Screen) -> String {
+    match screen {
+        Screen::NotLooked => String::new(),
+        Screen::Changed { looks } => format!("\nscreen changed, seen at look {looks}"),
+        Screen::Unchanged { looks } => {
+            format!("\nno screen change seen in {}", self::looks(*looks))
+        }
+        Screen::Unknown { looks, error } => format!(
+            "\nscreen not read after {}: {}",
+            self::looks(*looks),
+            coded(error)
+        ),
     }
 }
 
@@ -218,6 +237,14 @@ fn lines(count: usize) -> String {
         "1 line".to_owned()
     } else {
         format!("{count} lines")
+    }
+}
+
+fn looks(count: u32) -> String {
+    if count == 1 {
+        "1 look".to_owned()
+    } else {
+        format!("{count} looks")
     }
 }
 

@@ -9,6 +9,8 @@ mod protocol;
 mod tools;
 
 #[cfg(test)]
+mod act_screen_tests;
+#[cfg(test)]
 mod holder_tests;
 #[cfg(test)]
 mod modern_tests;
