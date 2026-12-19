@@ -93,6 +93,8 @@ mod keysym;
 mod keysym_tests;
 mod lend;
 #[cfg(test)]
+mod lend_live_tests;
+#[cfg(test)]
 mod lend_tests;
 mod listed;
 #[cfg(test)]
