@@ -40,7 +40,7 @@ fn ask_app<B: serde::Serialize + zbus::wire::DynamicType>(
 
 /// Puts the keyboard on the element `element` names, and holds the app to
 /// have done it.
-fn grab_focus(platform: &LinuxPlatform, element: ElementHandle) {
+pub(crate) fn grab_focus(platform: &LinuxPlatform, element: ElementHandle) {
     let asked = ("org.a11y.atspi.Component", "GrabFocus");
     assert_eq!(ask_app(platform, element, asked, &()), Some(true));
 }

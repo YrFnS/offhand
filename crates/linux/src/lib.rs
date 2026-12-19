@@ -89,6 +89,8 @@ mod pixels;
 mod pixels_tests;
 mod platform;
 #[cfg(test)]
+mod platform_act_tests;
+#[cfg(test)]
 mod platform_element_tests;
 #[cfg(test)]
 mod platform_read_tests;
