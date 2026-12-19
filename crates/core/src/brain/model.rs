@@ -1,6 +1,8 @@
 //! The model, as the loop sees it: it is shown a turn and answers with
 //! text.
 
+use std::time::Duration;
+
 /// What the loop shows the model for one reply: all of it, each time. The
 /// loop keeps no history for the model beyond `answer`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,4 +38,11 @@ pub trait Model {
     /// `reply`, and runs nothing of it that the command grammar does not
     /// take.
     fn reply(&mut self, turn: &Turn<'_>) -> Result<String, ModelError>;
+
+    /// How much of the last `reply` was spent on the way to the model and
+    /// back, for the step timing log. None for a model in this process,
+    /// which has no way to go: such a model leaves this out.
+    fn transport(&self) -> Option<Duration> {
+        None
+    }
 }

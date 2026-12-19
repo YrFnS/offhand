@@ -205,7 +205,8 @@ pub fn run_streamed<'p, M: Model>(
             }
             steps.push(step);
         },
-    );
+    )
+    .end;
     Ok(Outcome {
         mode,
         desktop,
