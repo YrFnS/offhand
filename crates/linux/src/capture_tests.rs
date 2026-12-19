@@ -28,7 +28,7 @@ use x11rb::protocol::xproto::{
 
 use crate::LinuxPlatform;
 use crate::platform_tests::{
-    PATIENCE, Started, platform, required, turn, wait_for, window_manager,
+    PATIENCE, Started, platform, required, settled, turn, wait_for, window_manager,
 };
 use crate::stacking::overlap;
 use crate::x11::Desktop;
@@ -94,10 +94,10 @@ impl Drop for Demo {
     }
 }
 
-/// The first window `pick` picks, once the listing has one.
+/// The first window `pick` picks, once two listings in a row agree on it.
 pub(crate) fn listed(platform: &mut LinuxPlatform, pick: impl Fn(&Window) -> bool) -> Window {
-    let listed = wait_for(|| platform.windows().ok()?.into_iter().find(&pick));
-    listed.unwrap_or_else(|| panic!("the window is listed: {:?}", platform.windows()))
+    let listed = settled(platform, pick);
+    listed.unwrap_or_else(|| panic!("the window is listed, settled: {:?}", platform.windows()))
 }
 
 pub(crate) fn take(platform: &mut LinuxPlatform, window: &Window) -> Result<Captured, Error> {

@@ -22,18 +22,18 @@ use crate::atspi::{self, Fact, Node};
 use crate::bus::{Bus, read};
 use crate::frame::{self, Shown};
 use crate::platform_tests::{
-    PATIENCE, platform, required, start_with, turn, wait_for, window_manager,
+    PATIENCE, platform, required, settled, start_with, turn, wait_for, window_manager,
 };
 use crate::tree_tests::flat;
 
 const FACTORY: &str = "gtk3-widget-factory";
 const DEMO: &str = "gtk3-demo";
 
-/// The window `pick` picks, once it is listed and its app shows it on the
-/// accessibility bus, with its elements.
+/// The window `pick` picks, once two listings in a row agree on it and its
+/// app shows it on the accessibility bus, with its elements.
 fn shown(platform: &mut LinuxPlatform, pick: impl Fn(&Window) -> bool) -> (Window, RawElement) {
-    let listed = wait_for(|| platform.windows().ok()?.into_iter().find(&pick));
-    let window = listed.expect("the demo's window is listed");
+    let listed = settled(platform, pick);
+    let window = listed.expect("the demo's window is listed, the same in two listings");
     let mut refused = None;
     let read = wait_for(|| {
         let read = platform.snapshot(window.handle);
