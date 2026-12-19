@@ -353,9 +353,9 @@ pub fn screen_line(screen: &Screen) -> Option<String> {
     }
 }
 
-// shortcut: a copy of the private `lines` behind the MCP tool `act`; share
-// one once a third place counts lines.
-fn lines(count: usize) -> String {
+// shortcut: the MCP tool `act` keeps a private copy of this, which
+// `offhand run` shares; give the tool this one when its text next changes.
+pub fn lines(count: usize) -> String {
     if count == 1 {
         "1 line".to_owned()
     } else {

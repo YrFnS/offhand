@@ -1,0 +1,9 @@
+{
+  "command": "run",
+  "error": {
+    "code": "unsupported",
+    "message": "no model is set up yet: this build of offhand asks no model of its own. Pass --script <file> to run the task with replies written by hand, one for each turn and a line `---` between two"
+  },
+  "ok": false,
+  "version": 1
+}

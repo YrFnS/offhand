@@ -1,0 +1,223 @@
+//! `offhand run`: one task, worked on by offhand's own loop, which is
+//! core's `brain`, with a model in this process.
+//!
+//! The model is a script so far: `--script` names a file of replies, one
+//! for each turn, and without it the command says that no model is set up
+//! yet. The loop runs the lines of each reply through a core session made
+//! as `offhand act` and `offhand mcp` make theirs, in the mode and on the
+//! desktop the command line chose. Nothing a reply holds chooses either.
+//!
+//! On the person's desktop the task is about the window the command line
+//! names, which is there before the first step, and a real mode needs it
+//! named. On the agent's own desktop, which is made for the run and starts
+//! empty, the session has no window until a line of the model's opened an
+//! app: it then takes the window `--app` or `--title` names, or with
+//! neither the one window that desktop has.
+//!
+//! A dry run reads its window and judges every line of every reply as a
+//! real run would, and does nothing, so the window reads the same at each
+//! step (see `brain`).
+
+use std::fs;
+use std::process::ExitCode;
+
+use offhand_core::brain::{self, End, Scripted, Step, Task};
+use offhand_core::config::{Config, Run};
+use offhand_core::desktop::{Desktop, Shown};
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::modes::Mode;
+use offhand_core::platform::{Platform, WindowHandle};
+use offhand_core::session::Session;
+use serde_json::Value;
+
+use crate::args::{Pick, RunArgs};
+use crate::observe::{COMMAND_LINE, choose};
+use crate::{act_own, config_file, this_os};
+
+mod print;
+
+/// What became of a task.
+pub struct Outcome {
+    mode: Mode,
+    desktop: Desktop,
+    /// The sentence of a run that is not on the desktop asked for (see
+    /// `Desktop::set_aside`).
+    aside: Option<&'static str>,
+    task: String,
+    /// Every reply of the model, oldest first, with what became of it.
+    steps: Vec<Step>,
+    end: End,
+    /// The `[run]` settings the task was bounded by.
+    bounds: Run,
+}
+
+/// `offhand run`, on this computer: prints what became of the task, and
+/// ends with 0 only for a task that was done.
+pub fn command(args: &RunArgs) -> ExitCode {
+    let (result, done) = run_watched(args, |config, desktop| {
+        this_os::watched(config, desktop, false)
+    });
+    let printed = crate::report("run", args.json, result);
+    // The task was worked on, so its JSON says `ok`; how it ended decides
+    // how the command ends.
+    if done { printed } else { ExitCode::FAILURE }
+}
+
+/// `run_on` with a platform from `make`, which also says whether the
+/// person is shown the agent's own desktop: the result as it is printed,
+/// and whether the task was done. When the person was to be shown that
+/// desktop and was not, the result says so, as `offhand act` does (see
+/// `act_own::unseen`).
+pub fn run_watched(
+    args: &RunArgs,
+    make: impl FnOnce(&Config, Desktop) -> Result<(Box<dyn Platform>, Option<Shown>), Error>,
+) -> (Result<(String, Value), Error>, bool) {
+    let (mut held, mut shown) = (None, None);
+    let result = run_on(args, |config, desktop| {
+        let (platform, watch) = make(config, desktop)?;
+        shown = watch;
+        Ok(held.insert(platform).as_mut())
+    });
+    // What is true of the watch window now, at the end of the run.
+    let shown = shown
+        .zip(held.as_mut())
+        .map(|(shown, platform)| shown.now(platform.shown_to_person()));
+    let done = result.as_ref().is_ok_and(Outcome::done);
+    let printed = |outcome: Outcome| (outcome.to_text(), outcome.to_json());
+    let result = result.map(|outcome| act_own::unseen(shown.as_ref(), printed(outcome)));
+    (result, done)
+}
+
+/// Works on the task of `args`. `screen` is asked for the platform once
+/// the arguments, the config and the script have passed, and is told which
+/// desktop the platform is for: the one `--desktop` chose, or with none the
+/// `default_desktop` setting (see `Desktop::of_run`).
+pub fn run_on<'p>(
+    args: &RunArgs,
+    screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
+) -> Result<Outcome, Error> {
+    let Some(script) = &args.script else {
+        return Err(Error::new(
+            ErrorCode::Unsupported,
+            "no model is set up yet: this build of offhand asks no model of its own. Pass \
+             --script <file> to run the task with replies written by hand, one for each turn \
+             and a line `---` between two",
+        ));
+    };
+    let config = config_file::load(args.config.as_deref())?;
+    let rules = config.risk_rules()?;
+    let mode = args.mode.unwrap_or(config.default_mode);
+    let desktop = Desktop::of_run(args.desktop, config.default_desktop, mode)?;
+    let aside = Desktop::set_aside(args.desktop, config.default_desktop, mode);
+    named(&args.pick, mode, desktop)?;
+    let replies = fs::read_to_string(script).map_err(|error| {
+        let script = script.display();
+        Error::new(
+            ErrorCode::Io,
+            format!("reading the script {script}: {error}"),
+        )
+    })?;
+    let mut model = Scripted::from_text(&replies);
+    let platform = screen(&config, desktop)?;
+    let limits = config.limits.clone();
+    let mut session = Session::unbound(mode, rules, limits, config.actions.clone())
+        .with_confirmation(&config.safety)
+        .with_person(&config.drive)
+        .on_desktop(desktop)?;
+    match desktop {
+        // The window is there before the task starts, and a run that
+        // names none that is there ends here.
+        Desktop::Person => {
+            let window = choose(&args.pick, platform.windows()?, &COMMAND_LINE)?;
+            session.bind(window.handle)?;
+        }
+        Desktop::Own => {}
+    }
+    let task = Task {
+        words: &args.task,
+        run: &config.run,
+        limits: &config.limits,
+    };
+    let mut steps = Vec::new();
+    let end = brain::run(
+        &task,
+        &mut session,
+        platform,
+        &mut model,
+        &mut |platform| own_window(&args.pick, platform),
+        &mut |step| steps.push(step),
+    );
+    Ok(Outcome {
+        mode,
+        desktop,
+        aside,
+        task: args.task.clone(),
+        steps,
+        end,
+        bounds: config.run,
+    })
+}
+
+/// `invalid_args` for a run in `mode` on `desktop` whose window choice
+/// cannot stand.
+fn named(pick: &Pick, mode: Mode, desktop: Desktop) -> Result<(), Error> {
+    let message = match (mode, desktop, pick) {
+        (Mode::Background | Mode::Drive, Desktop::Person, Pick::Keyboard) => format!(
+            "{} mode acts on one window: name it with --window, --app or --title. The window \
+             that has the keyboard is not taken for it, since that is as a rule the one this \
+             command was typed in",
+            mode.as_str()
+        ),
+        (Mode::Background | Mode::Drive, Desktop::Own, Pick::Handle(_)) => {
+            "--window names a window that was listed before this run, and the agent's own \
+             desktop is made for the run, so nothing listed a window of it: leave --window \
+             out, and the run takes the window its `open` line brings, or the one --app or \
+             --title names"
+                .to_owned()
+        }
+        // A dry run acts on nothing, so it may read the window that has
+        // the keyboard as `offhand observe` does.
+        (
+            Mode::DryRun,
+            Desktop::Person | Desktop::Own,
+            Pick::Keyboard | Pick::Handle(_) | Pick::App(_) | Pick::Title(_),
+        )
+        | (
+            Mode::Background | Mode::Drive,
+            Desktop::Person,
+            Pick::Handle(_) | Pick::App(_) | Pick::Title(_),
+        )
+        | (
+            Mode::Background | Mode::Drive,
+            Desktop::Own,
+            Pick::Keyboard | Pick::App(_) | Pick::Title(_),
+        ) => return Ok(()),
+    };
+    Err(Error::new(ErrorCode::InvalidArgs, message))
+}
+
+/// The window a session on the agent's own desktop takes once that desktop
+/// has one: the one `pick` names there, or with no name the only one. The
+/// model chooses none: its `open` line opened an app, and this is asked
+/// before each look until it answers.
+fn own_window(pick: &Pick, platform: &mut dyn Platform) -> Result<WindowHandle, Error> {
+    let windows = platform.windows()?;
+    match pick {
+        Pick::Keyboard => match windows.as_slice() {
+            [only] => Ok(only.handle),
+            [] => Err(Error::new(
+                ErrorCode::StaleRef,
+                "no window is on the agent's own desktop yet: an `open` line opens an app \
+                 there, and a `wait` line after it gives a slow window time",
+            )),
+            [_, _, ..] => Err(Error::new(
+                ErrorCode::InvalidArgs,
+                "more than one window is on the agent's own desktop, and this run was told \
+                 none by name: the person runs it again with --app or --title",
+            )),
+        },
+        Pick::Handle(_) | Pick::App(_) | Pick::Title(_) => {
+            choose(pick, windows, &act_own::ADVICE).map(|window| window.handle)
+        }
+    }
+}

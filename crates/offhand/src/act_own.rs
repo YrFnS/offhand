@@ -27,7 +27,7 @@ use crate::args::{ActArgs, Pick};
 use crate::observe::{Advice, choose};
 
 /// What to do when the window named is not on that desktop, or two are.
-const ADVICE: Advice = Advice {
+pub const ADVICE: Advice = Advice {
     none: " on the agent's own desktop; an `open` line opens its app there, and a `wait` line \
            after it gives a slow window time",
     several: "; name one by its title with --title",
