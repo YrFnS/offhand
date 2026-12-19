@@ -13,6 +13,7 @@ pause_on_move = true
 pause_grace_millis = 300
 pause_quiet_millis = 1000
 front_tap = false
+pointer_speed = 0
 
 [limits]
 batch_lines = 50

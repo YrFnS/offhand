@@ -17,6 +17,17 @@ const PAUSE_GRACE_MILLIS_MOST: u32 = 1000;
 /// default.
 const PAUSE_QUIET_MILLIS_MOST: u32 = 10_000;
 
+/// The slowest `pointer_speed` may be, short of 0. A travel takes at most
+/// a second (see the session's `travel`), so a slower speed would be cut
+/// to that second on nearly every way longer than this many points, and
+/// the setting would not say how fast the pointer goes.
+const POINTER_SPEED_LEAST: u32 = 100;
+
+/// The fastest `pointer_speed` may be. At this speed the pointer crosses a
+/// 4K screen in a fifth of a second; faster still is a jump, which 0 asks
+/// for without the reads each step of a travel costs.
+const POINTER_SPEED_MOST: u32 = 20_000;
+
 /// How drive mode posts real input, and how the person's own mouse and
 /// keyboard pause it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -55,6 +66,16 @@ pub struct Drive {
     /// by the person brings it forward. The key is the one input drive
     /// mode posts while its window is not in front.
     pub front_tap: bool,
+    /// How fast the pointer travels to where a line moves it, in screen
+    /// points per second, along an eased way that starts and ends slowly,
+    /// with each step of it a pointer move of its own. 0 jumps, as a move
+    /// with no easing does, and is the default: an app that needs to see
+    /// the pointer travel, as some need for a drag, is the exception.
+    /// Otherwise at least `POINTER_SPEED_LEAST` and at most
+    /// `POINTER_SPEED_MOST`. The pointer travels only inside the
+    /// session's window: from a place outside it, or one the platform
+    /// cannot read, it jumps.
+    pub pointer_speed: u32,
 }
 
 impl Default for Drive {
@@ -65,6 +86,7 @@ impl Default for Drive {
             pause_grace_millis: 300,
             pause_quiet_millis: 1000,
             front_tap: false,
+            pointer_speed: 0,
         }
     }
 }
@@ -83,6 +105,16 @@ impl Drive {
                     format!("drive.{key} must be at most {most}"),
                 ));
             }
+        }
+        let speed = self.pointer_speed;
+        if speed != 0 && !(POINTER_SPEED_LEAST..=POINTER_SPEED_MOST).contains(&speed) {
+            return Err(Error::new(
+                ErrorCode::InvalidConfig,
+                format!(
+                    "drive.pointer_speed must be 0, which jumps, or from \
+                     {POINTER_SPEED_LEAST} to {POINTER_SPEED_MOST} screen points per second"
+                ),
+            ));
         }
         Ok(())
     }

@@ -29,6 +29,7 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.drive.pause_grace_millis, 300);
     assert_eq!(config.drive.pause_quiet_millis, 1000);
     assert!(!config.drive.front_tap);
+    assert_eq!(config.drive.pointer_speed, 0);
     assert_eq!(config.safety.confirm_millis, 30_000);
     assert_eq!(config.safety.confirm_chars, 300);
     assert_eq!(config.safety.stop_key, "esc");
@@ -55,7 +56,7 @@ fn the_defaults_are_the_golden_file() {
             .and_then(|value| value.as_table().map(toml::Table::len))
     };
     assert_eq!(named("actions"), Some(1));
-    assert_eq!(named("drive"), Some(5));
+    assert_eq!(named("drive"), Some(6));
     assert_eq!(named("limits"), Some(14));
     assert_eq!(named("safety"), Some(10));
     assert_eq!(named("web"), Some(2));
@@ -355,4 +356,25 @@ fn stdin_bytes_has_a_most_that_a_config_cannot_raise() {
         assert_eq!(error.code, ErrorCode::InvalidConfig, "{bytes}");
         assert_eq!(error.message, "limits.stdin_bytes must be at most 64000000");
     }
+}
+
+#[test]
+fn a_file_sets_how_fast_the_pointer_travels_and_0_jumps() {
+    let speed = |text: &str| Config::from_toml(text).map(|config| config.drive.pointer_speed);
+    assert_eq!(speed(""), Ok(0), "it jumps unless a file says otherwise");
+    assert_eq!(speed("[drive]\npointer_speed = 0"), Ok(0));
+    assert_eq!(speed("[drive]\npointer_speed = 100"), Ok(100));
+    assert_eq!(speed("[drive]\npointer_speed = 1500"), Ok(1500));
+    assert_eq!(speed("[drive]\npointer_speed = 20000"), Ok(20_000));
+    for out in [1, 99, 20_001, i64::from(u32::MAX)] {
+        let error = speed(&format!("[drive]\npointer_speed = {out}")).expect_err("out of bounds");
+        assert_eq!(error.code, ErrorCode::InvalidConfig, "{out}");
+        assert_eq!(
+            error.message,
+            "drive.pointer_speed must be 0, which jumps, or from 100 to 20000 screen points per \
+             second"
+        );
+    }
+    let below = speed("[drive]\npointer_speed = -1").expect_err("not a speed");
+    assert_eq!(below.code, ErrorCode::InvalidConfig);
 }
