@@ -122,16 +122,22 @@ fn a_window_manager_moves_folds_and_fronts_a_window_and_no_workspace_is_switched
 
     change(&mut platform, other, WindowChange::Front);
     let folded = change(&mut platform, one, WindowChange::Minimize);
-    let shown_again = change(&mut platform, one, WindowChange::Restore);
+    let shown_again = change(&mut platform, one, WindowChange::Front);
+    assert_eq!(shown_again.state, WindowState::Normal);
     println!(
-        "RAN: minimized (in front: {}) and restored through a map (in front: {})",
+        "RAN: minimized (in front: {}) and brought back by `window front` (in front: {})",
         folded.front, shown_again.front
     );
     change(&mut platform, one, WindowChange::Maximize);
     change(&mut platform, one, WindowChange::Minimize);
+    let unfolded = change(&mut platform, one, WindowChange::Front);
+    assert_eq!(unfolded.state, WindowState::Maximized);
     let unfolded = change(&mut platform, one, WindowChange::Restore);
     assert_eq!(unfolded.state, WindowState::Normal);
-    println!("RAN: a window minimized while maximized was restored to neither");
+    println!(
+        "RAN: a window minimized while maximized came back maximized by `window front` and \
+         was then restored to neither"
+    );
 
     change(&mut platform, other, WindowChange::Front);
     let fronted = change(&mut platform, one, WindowChange::Front);
@@ -217,22 +223,28 @@ fn only_the_front_and_a_window_brought_back_take_the_front_and_the_keyboard() {
     assert_eq!(in_front(&own, &atoms), theirs);
     println!("RAN: maximized and restored behind another window, it stayed behind");
 
-    // What `restore_takes_front` says: a minimized window that is mapped
-    // again gets the front, and the answer is read late enough to say so.
+    // What `restore_takes_front` says, so core asks for no restore of a
+    // minimized window. One that comes all the same, of a window minimized
+    // after core looked, is refused and nothing is asked: the window stays
+    // minimized, and the front and the keyboard stay where they were.
     assert!(platform.restore_takes_front());
-    change(&mut platform, one, WindowChange::Minimize);
+    let folded = change(&mut platform, one, WindowChange::Minimize);
     assert_eq!(in_front(&own, &atoms), theirs);
-    let mapped = change(&mut platform, one, WindowChange::Restore);
+    let restore = WindowChange::Restore;
+    let error = refused(platform.window(one, Some(restore)), restore);
+    assert_eq!(error.code, ErrorCode::Refused, "{error:?}");
+    assert!(error.message.contains("run `window front`"), "{error:?}");
     holds(
         &mut platform,
         one,
-        mapped,
+        folded,
         "`window restore` of a minimized window",
     );
-    assert_eq!(in_front(&own, &atoms), ours);
-    assert!(mapped.front, "{mapped:?}");
+    assert_eq!(in_front(&own, &atoms), theirs);
     println!(
-        "RAN: a minimized window that was mapped again took the front, and the answer said so"
+        "RAN: `window restore` of a minimized window was refused, and the window stayed \
+         minimized and behind: {}",
+        error.message
     );
 }
 
@@ -263,16 +275,19 @@ fn every_answer_is_of_a_window_that_has_stopped_changing() {
         assert_eq!((sized.bounds.x, sized.bounds.y), (x, y), "round {round}");
         step(WindowChange::Maximize);
         // Every other round by way of minimized, from where openbox
-        // brings the window back in steps and still maximized.
+        // brings the window back in steps and still maximized, and only
+        // for `window front`.
         if round % 2 == 1 {
             step(WindowChange::Minimize);
+            let shown = step(WindowChange::Front);
+            assert_eq!(shown.state, WindowState::Maximized, "round {round}");
         }
         let back = step(WindowChange::Restore);
         assert_eq!(back.bounds, sized.bounds, "round {round}");
     }
     println!(
-        "RAN: 20 rounds of move, resize, maximize and restore, 10 of them through minimized: \
-         each answer was what the window read as {} ms later",
+        "RAN: 20 rounds of move, resize, maximize and restore, 10 of them through minimized \
+         and back by `window front`: each answer was what the window read as {} ms later",
         LATER.as_millis()
     );
 }

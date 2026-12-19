@@ -324,18 +324,23 @@ fn minimize_maximize_and_the_front_are_the_messages_ewmh_and_icccm_name() {
 }
 
 #[test]
-fn a_restore_maps_a_minimized_window_and_unmaximizes_a_maximized_one() {
-    let asked = |state| {
-        let was = window(state, false);
-        let restore = request(WindowChange::Restore, &was, FULL).unwrap().unwrap();
-        sent(restore, &ATOMS, BARE)
-    };
-    assert_eq!(asked(WindowState::Minimized), Sent::Map);
+fn a_restore_unmaximizes_a_maximized_window_and_asks_nothing_of_a_minimized_one() {
+    let restore = |state, front| request(WindowChange::Restore, &window(state, front), FULL);
     // _NET_WM_STATE_REMOVE (0) of both maximized atoms.
+    let asked = restore(WindowState::Maximized, false).unwrap().unwrap();
     assert_eq!(
-        asked(WindowState::Maximized),
+        sent(asked, &ATOMS, BARE),
         Sent::Message(304, [0, 305, 306, 2, 0])
     );
+    // A window manager may give a window that is mapped again the front,
+    // so a window that reads as minimized here, after core's own look, is
+    // not mapped: the answer names the line that takes the front.
+    for front in [false, true] {
+        let error = restore(WindowState::Minimized, front).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Refused, "{error:?}");
+        assert!(error.message.contains("run `window front`"), "{error:?}");
+        assert!(error.message.ends_with("Nothing was asked"), "{error:?}");
+    }
 }
 
 #[test]
@@ -355,7 +360,7 @@ fn every_request_is_a_message_of_ours_or_a_request_on_the_window() {
                 };
                 match sent(asked, &ATOMS, BARE) {
                     Sent::Message(kind, _) => assert!((303..=311).contains(&kind), "{to}"),
-                    Sent::Configure { .. } | Sent::Map => {}
+                    Sent::Configure { .. } => {}
                 }
             }
         }
