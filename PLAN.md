@@ -1033,9 +1033,9 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   X server, and the owner allowed installing the Linux test packages in
   WSL on the build machine. `x11rb` is in, for listing and for pictures,
   and `zbus`, for reading a window's elements. The pictures' tests have
-  run in WSL, as the CI step is written, and not yet in CI. The listing's tests on a virtual X server
+  run in WSL, as the CI step is written, and passed in CI on `3aaeb72`. The listing's tests on a virtual X server
   passed in CI on `6bad577`; the reading's have run in WSL, as the CI
-  step is written, and not yet in CI. The biggest risk found was that AT-SPI gives no window id, and GTK4 no
+  step is written, and passed in CI on `3aaeb72`. The biggest risk found was that AT-SPI gives no window id, and GTK4 no
   screen position. Settled for what was tried, GTK 3 under openbox:
   - A window's accessible frame is found without a window id. The apps
     asked are the ones whose bus connection belongs to the process the
