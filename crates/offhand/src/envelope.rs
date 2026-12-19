@@ -1,30 +1,58 @@
 //! Prints what a command found, as text or as the JSON envelope.
 
+use std::fmt::Display;
+use std::io::{self, Write};
 use std::process::ExitCode;
 
-use offhand_core::error::Error;
+use offhand_core::error::{Error, ErrorCode};
 use offhand_core::output;
 use offhand_core::text::printable;
 use serde_json::Value;
 
-/// Prints a command's result as text or as the JSON envelope.
-pub fn report(command: &str, json: bool, result: Result<(String, Value), Error>) -> ExitCode {
-    match result {
-        Ok((text, data)) => {
-            if json {
-                println!("{:#}", output::success(command, data));
-            } else {
-                print!("{text}");
-            }
-            ExitCode::SUCCESS
-        }
+/// Writes `text` to standard output. An output that is closed or full,
+/// which `offhand help | head -1` leaves, is an `io` error: `print!`
+/// would panic on it.
+pub fn print(text: impl Display) -> Result<(), Error> {
+    let mut out = io::stdout().lock();
+    write!(out, "{text}")
+        .and_then(|()| out.flush())
+        .map_err(|error| {
+            Error::new(
+                ErrorCode::Io,
+                format!("writing to standard output: {error}"),
+            )
+        })
+}
+
+/// `code` for what was printed. What was not is said on standard error,
+/// which may be closed as well, and ends with a failure.
+fn ended(printed: Result<(), Error>, code: ExitCode) -> ExitCode {
+    match printed {
+        Ok(()) => code,
         Err(error) => {
-            if json {
-                println!("{:#}", output::failure(command, &error));
-            } else {
-                eprintln!("offhand: {}", printable(&error.message));
-            }
+            _ = writeln!(io::stderr(), "offhand: {}", printable(&error.message));
             ExitCode::FAILURE
         }
     }
+}
+
+/// Prints `text`, which is all a command has to say.
+pub fn show(text: impl Display) -> ExitCode {
+    ended(print(text), ExitCode::SUCCESS)
+}
+
+/// Prints a command's result as text or as the JSON envelope.
+pub fn report(command: &str, json: bool, result: Result<(String, Value), Error>) -> ExitCode {
+    let code = if result.is_ok() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    };
+    let printed = match result {
+        Ok((_, data)) if json => print(format_args!("{:#}\n", output::success(command, data))),
+        Ok((text, _)) => print(text),
+        Err(error) if json => print(format_args!("{:#}\n", output::failure(command, &error))),
+        Err(error) => Err(error),
+    };
+    ended(printed, code)
 }

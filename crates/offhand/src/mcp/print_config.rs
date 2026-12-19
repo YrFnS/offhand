@@ -72,8 +72,7 @@ pub fn run(args: &McpArgs, desktop: Option<Desktop>, no_watch: bool) -> Result<(
     let run = (args.mode, desktop);
     let exe = unicode(exe)?;
     let shown = render_all(&exe, args.read_only, run, no_watch, config.as_deref());
-    print!("{shown}");
-    Ok(())
+    crate::envelope::print(shown)
 }
 
 /// `render_on` for a call that named no desktop: what this module's tests

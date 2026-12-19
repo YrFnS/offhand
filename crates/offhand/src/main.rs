@@ -253,7 +253,7 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(error) => {
             if let Some(command) = json_command {
-                println!("{:#}", output::failure(&command, &error));
+                _ = envelope::print(format_args!("{:#}\n", output::failure(&command, &error)));
             } else {
                 eprintln!(
                     "offhand: {}\nRun `offhand help` for usage.",
@@ -266,14 +266,8 @@ fn main() -> ExitCode {
     // Where an `act` or `mcp` line runs, and whether it is watched.
     let (desktop, no_watch) = cli.place();
     match cli {
-        Cli::Help => {
-            print!("{HELP}");
-            ExitCode::SUCCESS
-        }
-        Cli::Version => {
-            println!("offhand {}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
-        }
+        Cli::Help => envelope::show(HELP),
+        Cli::Version => envelope::show(format_args!("offhand {}\n", env!("CARGO_PKG_VERSION"))),
         Cli::Act(args) | Cli::ActOn(_, args) | Cli::ActNoWatch(_, args) => {
             act(&args, desktop, no_watch)
         }
@@ -329,10 +323,7 @@ fn main() -> ExitCode {
             });
             report("screenshot", args.json, result)
         }
-        Cli::Skill => {
-            print!("{}", skill::SKILL);
-            ExitCode::SUCCESS
-        }
+        Cli::Skill => envelope::show(skill::SKILL),
         Cli::Windows(args) => {
             let result = on_screen(args.config.as_deref(), |config, platform| {
                 windows::run(&config.limits, platform)
