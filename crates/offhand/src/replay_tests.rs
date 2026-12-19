@@ -1,0 +1,135 @@
+//! `offhand replay` prints the runs of a timing log as the golden files
+//! say, and refuses a file that holds a line that is no record.
+
+use std::fs;
+use std::path::PathBuf;
+
+use offhand_core::error::ErrorCode;
+
+use crate::args::{Cli, ReplayArgs, parse};
+use crate::replay::run;
+use crate::test_desktop::{golden, printed};
+
+/// The golden log the records of `step_log` are held to.
+fn golden_log() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/step_log.jsonl")
+}
+
+/// A log in the temporary folder that holds `text`, removed when the test
+/// ends.
+struct Log(PathBuf);
+
+impl Log {
+    fn new(test: &str, text: &str) -> Self {
+        let name = format!("offhand-replay-{}-{test}.jsonl", std::process::id());
+        let file = std::env::temp_dir().join(name);
+        fs::write(&file, text).expect("the temporary folder takes a file");
+        Self(file)
+    }
+
+    fn args(&self) -> ReplayArgs {
+        ReplayArgs {
+            file: self.0.clone(),
+            json: false,
+        }
+    }
+}
+
+impl Drop for Log {
+    fn drop(&mut self) {
+        _ = fs::remove_file(&self.0);
+    }
+}
+
+#[test]
+fn the_text_and_the_json_are_as_the_golden_files_say() {
+    let args = ReplayArgs {
+        file: golden_log(),
+        json: true,
+    };
+    let (text, data) = run(&args).expect("the golden log reads");
+    assert_eq!(text, golden("replay.txt"));
+    assert_eq!(printed("replay", data), golden("replay.json"));
+}
+
+#[test]
+fn runs_that_share_a_file_are_told_apart_and_a_missing_record_is_said() {
+    let lines: Vec<String> = fs::read_to_string(golden_log())
+        .expect("the golden log reads")
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let other = |line: &str| line.replace("1766140000000-4242", "1766140000001-4243");
+    // The second run's start and first step come between the first's, and
+    // its end is missing; a blank line is passed over.
+    let text = [
+        lines[0].clone(),
+        other(&lines[0]),
+        lines[1].clone(),
+        String::new(),
+        other(&lines[1]),
+        lines[6].clone(),
+    ]
+    .join("\n");
+    let log = Log::new("two", &text);
+    let (text, data) = run(&log.args()).expect("the log reads");
+    let runs = data["runs"].as_array().expect("a list of runs");
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0]["steps"].as_array().map(Vec::len), Some(1));
+    assert_eq!(runs[0]["end"]["state"], "failed");
+    assert_eq!(runs[1]["run"], "1766140000001-4243");
+    assert!(runs[1]["end"].is_null());
+    assert!(text.ends_with("  no end record\n"), "{text}");
+    let empty = Log::new("empty", "");
+    assert_eq!(run(&empty.args()).unwrap().0, "the log holds no run\n");
+}
+
+#[test]
+fn a_line_that_is_no_record_refuses_the_whole_file_and_names_the_line() {
+    let first = fs::read_to_string(golden_log()).expect("the golden log reads");
+    let first = first.lines().next().expect("a first line").to_owned();
+    let log = Log::new("bad", &format!("{first}\n{{\"record\":\"step\"}}\n"));
+    let error = run(&log.args()).expect_err("the second line is no record");
+    assert_eq!(error.code, ErrorCode::InvalidArgs);
+    assert!(error.message.starts_with("line 2 of "), "{}", error.message);
+    assert!(
+        error.message.ends_with("`run` is missing"),
+        "{}",
+        error.message
+    );
+    let missing = ReplayArgs {
+        file: std::env::temp_dir().join("offhand-replay-no-such-log.jsonl"),
+        json: false,
+    };
+    assert_eq!(run(&missing).unwrap_err().code, ErrorCode::Io);
+}
+
+#[test]
+fn replay_takes_one_file_and_json_and_nothing_else() {
+    let cli = |args: &[&str]| parse(args.iter().map(|arg| (*arg).to_owned()));
+    let replay = |file: &str, json| {
+        Ok(Cli::Replay(ReplayArgs {
+            file: PathBuf::from(file),
+            json,
+        }))
+    };
+    assert_eq!(cli(&["replay", "a.jsonl"]), replay("a.jsonl", false));
+    assert_eq!(
+        cli(&["replay", "--json", "a.jsonl"]),
+        replay("a.jsonl", true)
+    );
+    assert_eq!(cli(&["replay", "--help"]), Ok(Cli::Help));
+    for bad in [
+        &["replay"][..],
+        &["replay", "a", "b"],
+        &["replay", "a", "--config", "c"],
+    ] {
+        let error = cli(bad).expect_err("refused");
+        assert_eq!(error.code, ErrorCode::InvalidArgs, "{bad:?}");
+    }
+    assert_eq!(
+        cli(&["replay", "a"]).map(|cli| cli.place()),
+        Ok((None, false))
+    );
+    assert!(crate::HELP.contains("  offhand replay [options] FILE  "));
+}

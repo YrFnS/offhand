@@ -1,0 +1,7 @@
+run 1766140000000-4242: background on the agent's own desktop, model script
+  step 1, nothing: observe 1.200 ms, transport none, inference 3.400 ms, dispatch none, response none
+  step 2, lines set click wait, ran 1, stopped refused, screen changed: observe 1.200 ms, transport none, inference 3.400 ms, dispatch 0.800 ms, response 150.000 ms
+  step 3, lines type expand, ran 0, stopped stale_ref: observe 1.200 ms, transport 0.900 ms, inference 3.400 ms, dispatch 0.030 ms, response none
+  step 4, done, check changed: observe 1.200 ms, transport none, inference 3.400 ms, dispatch none, response none
+  step 5, fail: observe 1.200 ms, transport none, inference 3.400 ms, dispatch none, response none
+  end failed after 5 steps, last look none
