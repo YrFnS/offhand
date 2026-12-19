@@ -9,6 +9,7 @@ scroll_amount = 3
 
 [drive]
 type_pause_millis = 5
+type_settle_millis = 200
 pause_on_move = true
 pause_grace_millis = 300
 pause_quiet_millis = 1000

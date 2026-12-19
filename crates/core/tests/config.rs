@@ -25,6 +25,7 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.limits.change_pause_millis, 150);
     assert_eq!(config.actions.scroll_amount, 3);
     assert_eq!(config.drive.type_pause_millis, 5);
+    assert_eq!(config.drive.type_settle_millis, 200);
     assert!(config.drive.pause_on_move);
     assert_eq!(config.drive.pause_grace_millis, 300);
     assert_eq!(config.drive.pause_quiet_millis, 1000);
@@ -56,7 +57,7 @@ fn the_defaults_are_the_golden_file() {
             .and_then(|value| value.as_table().map(toml::Table::len))
     };
     assert_eq!(named("actions"), Some(1));
-    assert_eq!(named("drive"), Some(6));
+    assert_eq!(named("drive"), Some(7));
     assert_eq!(named("limits"), Some(14));
     assert_eq!(named("safety"), Some(10));
     assert_eq!(named("web"), Some(2));
@@ -201,6 +202,19 @@ fn a_file_sets_the_pause_between_typed_characters() {
     assert_eq!(pause("[drive]\ntype_pause_millis = 0"), Ok(0), "no pause");
     let typo = pause("[drive]\ntype_pause = 40").expect_err("no such key");
     assert_eq!(typo.code, ErrorCode::InvalidConfig);
+}
+
+#[test]
+fn a_file_sets_how_long_a_lent_key_stays_lent_after_its_last_press() {
+    let settle = |text: &str| Config::from_toml(text).map(|config| config.drive.type_settle_millis);
+    assert_eq!(settle("[drive]\ntype_settle_millis = 0"), Ok(0), "at once");
+    assert_eq!(settle("[drive]\ntype_settle_millis = 5000"), Ok(5000));
+    let error = settle("[drive]\ntype_settle_millis = 5001").expect_err("too long");
+    assert_eq!(error.code, ErrorCode::InvalidConfig);
+    assert_eq!(
+        error.message,
+        "drive.type_settle_millis must be at most 5000"
+    );
 }
 
 #[test]

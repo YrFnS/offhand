@@ -17,6 +17,10 @@ const PAUSE_GRACE_MILLIS_MOST: u32 = 1000;
 /// default.
 const PAUSE_QUIET_MILLIS_MOST: u32 = 10_000;
 
+/// The longest `type_settle_millis` may be: a batch that typed through a
+/// lent key ends that much later, and a longer wait would read as a hang.
+const TYPE_SETTLE_MILLIS_MOST: u32 = 5000;
+
 /// The slowest `pointer_speed` may be, short of 0. A travel takes at most
 /// a second (see the session's `travel`), so a slower speed would be cut
 /// to that second on nearly every way longer than this many points, and
@@ -37,6 +41,14 @@ pub struct Drive {
     /// milliseconds, so that a slow app reads each one. 0 types without a
     /// wait.
     pub type_pause_millis: u32,
+    /// How long a key that a `type` line lent to a character stays lent
+    /// after its last press, in milliseconds, before it is given back.
+    /// Linux only: X sends a key and not a character, and an app that
+    /// gets to the press after the key is given back reads nothing for
+    /// it. A batch that typed through a lent key ends up to this much
+    /// later; nothing waits where none was lent. 0 gives back at once. At
+    /// most `TYPE_SETTLE_MILLIS_MOST`.
+    pub type_settle_millis: u32,
     /// Whether a move of the person's own mouse pauses a drive session. A
     /// key or a button they press and a wheel they turn always do. False
     /// lets a bumped mouse pass, and with it a hand that moves the pointer
@@ -82,6 +94,7 @@ impl Default for Drive {
     fn default() -> Self {
         Self {
             type_pause_millis: 5,
+            type_settle_millis: 200,
             pause_on_move: true,
             pause_grace_millis: 300,
             pause_quiet_millis: 1000,
@@ -95,7 +108,9 @@ impl Drive {
     /// Fails when a value is out of bounds. An error names the setting.
     pub(super) fn check(&self) -> Result<(), Error> {
         let (grace, quiet) = (self.pause_grace_millis, self.pause_quiet_millis);
+        let settle = self.type_settle_millis;
         for (key, millis, most) in [
+            ("type_settle_millis", settle, TYPE_SETTLE_MILLIS_MOST),
             ("pause_grace_millis", grace, PAUSE_GRACE_MILLIS_MOST),
             ("pause_quiet_millis", quiet, PAUSE_QUIET_MILLIS_MOST),
         ] {
