@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::error::{Error, ErrorCode};
-use crate::text::printable;
+use crate::text::{fold, printable};
 
 /// The most `max_steps` may be. A step is one reply of the model, which
 /// the person pays for, so the bound keeps a typo from asking for a run
@@ -138,9 +138,4 @@ impl Run {
             .filter(|(_, note)| !note.trim().is_empty())
             .map(|(key, note)| (key.as_str(), note.as_str()))
     }
-}
-
-/// `text` with case folded away, as `--app` folds an app's name.
-fn fold(text: &str) -> String {
-    text.to_uppercase().to_lowercase()
 }

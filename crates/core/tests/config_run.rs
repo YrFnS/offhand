@@ -88,6 +88,14 @@ fn the_persons_notes_load_as_written() {
 }
 
 #[test]
+fn an_apps_note_is_found_by_the_fold_app_uses() {
+    let run = Config::from_toml("[run.app_notes]\n\"Straße\" = \"x\"")
+        .expect("a valid config")
+        .run;
+    assert_eq!(run.app_note("STRASSE"), Some(("Straße", "x")));
+}
+
+#[test]
 fn a_blank_note_is_no_note() {
     let run = Config::from_toml("[run.app_notes]\nmail = \" \\n \"")
         .expect("a valid config")
