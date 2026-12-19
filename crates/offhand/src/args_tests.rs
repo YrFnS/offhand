@@ -362,3 +362,24 @@ fn act_and_mcp_take_no_watch_with_or_without_a_desktop_and_no_other_command_does
     assert!(help.contains("is never the active one, lets every click through"));
     assert!(help.contains("--mode, --desktop, --no-watch, --config or --read-only"));
 }
+
+/// Under each "Options for" heading, every option's text and every line
+/// that goes on with it start in one column.
+#[test]
+fn the_help_text_of_every_option_starts_in_one_column() {
+    const COLUMN: usize = 37;
+    let mut options = false;
+    for line in crate::HELP.lines() {
+        if line.is_empty() || !line.starts_with(' ') {
+            options = line.starts_with("Options for");
+            continue;
+        }
+        if !options {
+            continue;
+        }
+        let (head, text) = line.split_at(COLUMN.min(line.len()));
+        let lead = head.trim_end();
+        assert!(head.ends_with(' ') && !text.starts_with(' '), "{line:?}");
+        assert!(lead.is_empty() || lead.starts_with("  --"), "{line:?}");
+    }
+}
