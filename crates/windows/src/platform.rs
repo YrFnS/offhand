@@ -3,11 +3,11 @@
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use offhand_core::actions::Key;
+use offhand_core::actions::{Key, WindowChange};
 use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
-    Answer, ElementAction, ElementHandle, InputEvent, PersonInput, PersonWatch, Platform,
+    Answer, ElementAction, ElementHandle, InputEvent, PersonInput, PersonWatch, Placed, Platform,
     RawElement, Window, WindowHandle,
 };
 use windows::Win32::Foundation::HWND;
@@ -388,5 +388,10 @@ impl Platform for WindowsPlatform {
         crate::post::only_there(self.own.is_some())?;
         self.admit(hwnd(window))?;
         crate::post::post(&self.reader, hwnd(window), what)
+    }
+
+    fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
+        self.admit(hwnd(window))?;
+        crate::window_control::arrange(hwnd(window), to, self.own.is_some(), self.timeout)
     }
 }

@@ -10,7 +10,9 @@
 //! nothing else (see `person`). A platform can be made for a desktop of its
 //! own instead, where it starts classic apps and acts on them out of the
 //! person's sight (see `own_desktop`), and where a click, text and a plain
-//! key go to one window as messages (see `post`). Off Windows the crate is
+//! key go to one window as messages (see `post`). It moves, resizes,
+//! minimizes, maximizes and restores a window, and asks Windows to bring
+//! one to the front (see `window_control`). Off Windows the crate is
 //! empty.
 
 #![cfg(windows)]
@@ -71,6 +73,9 @@ mod tree;
 mod watch;
 #[cfg(test)]
 mod watch_tests;
+mod window_control;
+#[cfg(test)]
+mod window_control_tests;
 mod window_list;
 #[cfg(test)]
 mod window_list_tests;
