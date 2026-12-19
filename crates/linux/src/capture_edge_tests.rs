@@ -159,7 +159,7 @@ fn the_name_of_the_servers_pixmap_is_given_back_after_each_capture() {
     // mask apart.
     let conn = desktop.conn();
     let mask = conn.setup().resource_id_mask;
-    let step = mask & mask.wrapping_neg();
+    let step = 1u32 << mask.trailing_zeros();
     let first = conn.generate_id().expect("an id");
     for _ in 0..3 {
         solid(capture::window(&desktop, window), home, "redirected");
