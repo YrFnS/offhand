@@ -302,6 +302,12 @@ fn fresh(bus: &mut Bus, kept: &Kept) -> Result<Read, Error> {
     Ok(one)
 }
 
+/// What its app says of the element `kept` stands for as it is now, with
+/// no value: what `act` decides by.
+pub(crate) fn read_facts(bus: &mut Bus, kept: &Kept) -> Result<Facts, Error> {
+    fresh(bus, kept).map(|one| one.facts)
+}
+
 /// The element `kept` stands for as it is now, without its children, under
 /// `handle`. `stale_ref` when its app no longer knows it, or answers for
 /// it with no state.

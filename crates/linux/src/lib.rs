@@ -23,6 +23,15 @@
 mod a11y_bus;
 #[cfg(test)]
 mod a11y_bus_tests;
+mod act;
+#[cfg(test)]
+mod act_plan_tests;
+#[cfg(test)]
+mod act_refuse_tests;
+#[cfg(test)]
+mod act_select_tests;
+#[cfg(test)]
+mod act_tests;
 mod action_names;
 mod app_list;
 #[cfg(test)]

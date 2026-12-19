@@ -317,4 +317,5 @@ fn focus_needs_the_component_interface_and_a_row_is_selected_by_its_parent() {
     row.parent_selects = true;
     assert!(row.capabilities().select && row.capabilities().press);
     assert!(!facts(32, SHOWN, &[]).capabilities().focus);
+    assert!(facts(23, FRAME, &[]).active() && !facts(23, SHOWN, &[]).active());
 }
