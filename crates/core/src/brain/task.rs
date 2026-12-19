@@ -176,6 +176,7 @@ pub fn run(
     // What the model is told of its last reply, and the window it was
     // shown then.
     let (mut answer, mut shown) = (String::new(), None);
+    let instructions = words::instructions(session.desktop());
     let mut last = None;
     // The number of the session's current snapshot.
     let mut number = 0;
@@ -212,7 +213,7 @@ pub fn run(
         }
         steps += 1;
         let turn = Turn {
-            instructions: words::INSTRUCTIONS,
+            instructions: &instructions,
             task: task.words,
             answer: &answer,
             screen: screen.shown(),
