@@ -103,11 +103,7 @@ pub fn run_on<'p>(
         }
     };
     let text = if args.stdin {
-        let mut text = String::new();
-        stdin.read_to_string(&mut text).map_err(|error| {
-            Error::new(ErrorCode::Io, format!("reading standard input: {error}"))
-        })?;
-        text
+        read_stdin(stdin, config.limits.stdin_bytes)?
     } else {
         args.lines.join("\n")
     };
@@ -156,6 +152,32 @@ pub fn run_on<'p>(
     }
     let result = session.run(platform, number, &batch)?;
     Ok(Outcome::Ran(Ran { on, result }))
+}
+
+/// Standard input as text, refused whole when it holds more than `most`
+/// bytes: one byte past them is read, never the rest, so input that does
+/// not end is refused too.
+fn read_stdin(stdin: &mut dyn Read, most: usize) -> Result<String, Error> {
+    let failed = |error: std::io::Error| {
+        Error::new(ErrorCode::Io, format!("reading standard input: {error}"))
+    };
+    let past = u64::try_from(most).map_or(u64::MAX, |most| most.saturating_add(1));
+    let mut bytes = Vec::new();
+    stdin.take(past).read_to_end(&mut bytes).map_err(failed)?;
+    if bytes.len() > most {
+        return Err(Error::new(
+            ErrorCode::InvalidCommand,
+            format!(
+                "standard input holds more than the {most} bytes limits.stdin_bytes allows, \
+                 so no line was run"
+            ),
+        ));
+    }
+    // Read from the bytes, so text that is not UTF-8 fails as a read of
+    // standard input always has.
+    let mut text = String::new();
+    bytes.as_slice().read_to_string(&mut text).map_err(failed)?;
+    Ok(text)
 }
 
 /// The window choice and the mark that a real mode cannot do without.
