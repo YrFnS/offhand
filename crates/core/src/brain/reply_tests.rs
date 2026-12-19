@@ -107,13 +107,35 @@ fn done_and_fail_end_the_task_and_stand_alone() {
 
 #[test]
 fn done_needs_its_words_and_nothing_else() {
-    for reply in [
-        "done",
-        "done saved",
-        "done \"a\" \"b\"",
-        "fail",
-        "Done \"a\"",
+    let done = "is not taken: `done` is written `done \"what was done\"`: the word, then what \
+                was done in quotes, not empty, and nothing after it";
+    let fail = "is not taken: `fail` is written `fail \"why\"`: the word, then why in quotes, \
+                not empty, and nothing after it";
+    for (reply, form) in [
+        ("done", done),
+        ("done saved", done),
+        ("done \"a\" \"b\"", done),
+        ("done \"\"", done),
+        ("done \"   \"", done),
+        ("done \"\u{200b}\"", done),
+        ("  done\"\"", done),
+        ("done \"unclosed", done),
+        ("fail", fail),
+        ("fail \"\"", fail),
+        ("fail why", fail),
+        ("I am finished.\ndone", done),
+        ("```\nfail \"\"\n```", fail),
     ] {
+        let said = read(reply).unwrap_err();
+        assert!(said.ends_with(form), "{reply}: {said}");
+        let line = reply.lines().last().map(str::trim).unwrap_or_default();
+        assert!(
+            said.starts_with(&format!("`{line}` ")) || line == "```",
+            "{said}"
+        );
+    }
+    // A word that only starts like one is no end of a task.
+    for reply in ["Done \"a\"", "donee \"a\"", "failed \"a\""] {
         let said = read(reply);
         assert_eq!(said, Err("it holds no command line".to_owned()), "{reply}");
     }

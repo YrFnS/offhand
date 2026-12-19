@@ -19,15 +19,17 @@
 //! Every line that is meant must be one the grammar takes, or the reply
 //! runs nothing: a model that wrote one line wrong may have meant the
 //! others to follow it. `done` and `fail` stand alone, so that `done` is
-//! said of a window the model was shown after its last lines ran.
+//! said of a window the model was shown after its last lines ran. Each
+//! takes its reason in quotes, and a reason that shows nothing is not
+//! taken: a line that opens with either word and is written otherwise
+//! runs nothing, and the model is told the form.
 //!
 //! Talk is never run and never read for a meaning. Nothing here knows a
 //! word but `done` and `fail`: a line runs when `parse_line` takes it, and
 //! for no other reason.
 
 use crate::actions::{Command, Token, lex, parse_line};
-use crate::error::Error;
-use crate::text::{printable, shorten};
+use crate::text::{is_invisible, is_unprintable, printable, shorten};
 
 /// The most characters of a line the model wrote that are told back to it.
 const ECHO_CHARS: usize = 80;
@@ -50,17 +52,72 @@ enum Line {
     End(Reply),
 }
 
-fn line(text: &str) -> Result<Line, Error> {
-    if let Ok(tokens) = lex(text)
-        && let [Token::Word(word), Token::Quoted(reason)] = tokens.as_slice()
-    {
-        match word.as_str() {
-            "done" => return Ok(Line::End(Reply::Done(reason.clone()))),
-            "fail" => return Ok(Line::End(Reply::Fail(reason.clone()))),
-            _ => {}
+/// The word that ends a task, which a line opens with.
+#[derive(Debug, Clone, Copy)]
+enum EndWord {
+    Done,
+    Fail,
+}
+
+impl EndWord {
+    /// The word `text` opens with, when it is `done` or `fail`.
+    fn of(text: &str) -> Option<Self> {
+        let word = text
+            .trim_start()
+            .split(|c: char| c.is_whitespace() || c == '"')
+            .next();
+        match word {
+            Some("done") => Some(Self::Done),
+            Some("fail") => Some(Self::Fail),
+            _ => None,
         }
     }
-    parse_line(text).map(Line::Command)
+
+    /// How a line with this word is written.
+    const fn form(self) -> &'static str {
+        match self {
+            Self::Done => {
+                "`done` is written `done \"what was done\"`: the word, then what was done in \
+                 quotes, not empty, and nothing after it"
+            }
+            Self::Fail => {
+                "`fail` is written `fail \"why\"`: the word, then why in quotes, not empty, \
+                 and nothing after it"
+            }
+        }
+    }
+
+    fn reply(self, reason: String) -> Reply {
+        match self {
+            Self::Done => Reply::Done(reason),
+            Self::Fail => Reply::Fail(reason),
+        }
+    }
+}
+
+/// True for a reason that shows nothing: empty, or only spaces and
+/// characters that take no room.
+fn blank(reason: &str) -> bool {
+    reason
+        .chars()
+        .all(|c| c.is_whitespace() || is_invisible(c) || is_unprintable(c))
+}
+
+/// One line that is meant, or why it is not taken, in words for the model.
+fn line(text: &str) -> Result<Line, String> {
+    let echo = || shorten(&printable(text.trim()), ECHO_CHARS);
+    if let Some(word) = EndWord::of(text) {
+        if let Ok(tokens) = lex(text)
+            && let [Token::Word(_), Token::Quoted(reason)] = tokens.as_slice()
+            && !blank(reason)
+        {
+            return Ok(Line::End(word.reply(reason.clone())));
+        }
+        return Err(format!("`{}` is not taken: {}", echo(), word.form()));
+    }
+    parse_line(text)
+        .map(Line::Command)
+        .map_err(|error| format!("`{}` is no command line: {}", echo(), error.message))
 }
 
 /// The mark that opens and closes a code fence.
@@ -112,7 +169,7 @@ pub(super) fn parse(reply: &str, most: usize) -> Result<Reply, String> {
         let counts = if fenced {
             inside
         } else {
-            !meant.is_empty() || line(text).is_ok()
+            !meant.is_empty() || line(text).is_ok() || EndWord::of(text).is_some()
         };
         if counts && !text.trim().is_empty() {
             meant.push(text);
@@ -127,11 +184,7 @@ pub(super) fn parse(reply: &str, most: usize) -> Result<Reply, String> {
     let mut commands = Vec::new();
     let mut end = None;
     for text in &meant {
-        let read = line(text).map_err(|error| {
-            let echo = shorten(&printable(text.trim()), ECHO_CHARS);
-            format!("`{echo}` is no command line: {}", error.message)
-        })?;
-        match read {
+        match line(text)? {
             Line::Command(command) => commands.push(command),
             Line::End(reply) => end = Some(reply),
         }
