@@ -15,7 +15,7 @@ use crate::frame::{self, Shown};
 use crate::listed::{Owner, Seen, Verdict, judge};
 use crate::watch::Watch;
 use crate::x11::Desktop;
-use crate::{app_list, capture, display_list, tree, window_list};
+use crate::{app_list, capture, display_list, tree, window_list, xwayland};
 
 /// The most elements one read of a window takes. Core asks for the whole
 /// tree and cuts what it prints itself, so this only ends the read of an
@@ -180,6 +180,7 @@ impl Platform for LinuxPlatform {
         {
             return watch.take();
         }
+        xwayland::refuse(&self.desktop)?;
         // Dropping the watch on another key ends its thread.
         self.watch = None;
         self.watch = Some(Watch::start(key, self.request)?);
