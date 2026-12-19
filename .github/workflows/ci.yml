@@ -41,7 +41,7 @@ jobs:
       # and one times how long the server is held for 400 captures: those
       # five take about 38 s in a debug build on four cores, the other
       # nine under 1 s. One more changes a window under the window manager
-      # 90 times and reads it again 300 ms after each answer: about 45 s.
+      # 90 times and reads it again 300 ms after each answer: about 40 s.
       - if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
