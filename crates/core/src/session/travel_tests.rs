@@ -104,6 +104,9 @@ fn every_way_is_bounded_monotone_and_never_steps_in_place() {
         ((-400, 599), (799, 0), 20_000),
         ((5, 5), (6, 5), 100),
         ((5, 5), (5, 9), 1500),
+        // Slow ways whose first and last steps round onto one point.
+        ((7, 0), (101, 70), 100),
+        ((0, 0), (100, 0), 100),
         ((i32::MIN, 0), (i32::MAX, 3), 20_000),
     ];
     for (from, end, points) in ways {
