@@ -36,14 +36,14 @@
 //!   `_NET_WM_STATE_MAXIMIZED_VERT` and `_HORZ` (`_NET_WM_STATE`). Whether a
 //!   window manager brings a window it maximizes forward is its own; core
 //!   asks for it on the person's desktop only of a window in front.
-//! - The restore of a minimized window maps it, which ICCCM names as the
-//!   request to leave `IconicState`. A window minimized while maximized
-//!   comes back maximized, so the maximize is then removed too. A window
-//!   manager may give a window it brings back the front and the keyboard,
-//!   as openbox does: the platform says so (`restore_takes_front`), core
-//!   then asks for no such restore on the person's desktop, and one that
-//!   is asked for all the same is read back once the window is steady,
-//!   with the front it then has. Nothing here undoes it.
+//! - The restore of a minimized window is never asked. ICCCM names mapping
+//!   the window as the request to leave `IconicState`, and a window
+//!   manager may give a window that is mapped the front and the keyboard,
+//!   as openbox does. The platform says so (`restore_takes_front`) and
+//!   core then asks for no such restore on the person's desktop; one that
+//!   comes all the same, of a window minimized after core looked at it, is
+//!   `refused` here with nothing asked, and the answer names
+//!   `window front`.
 //! - The front is `_NET_ACTIVE_WINDOW` from a tool acting for the person
 //!   (source 2), asked of a minimized window too: openbox brings it back,
 //!   maximized if it was, and in front. For `window front` and
@@ -56,9 +56,10 @@
 //!   so it reads as minimized. No key is pressed here: the
 //!   key of `drive.front_tap` is core's.
 //!
-//! With no window manager, minimize, maximize, restore of a minimized or
-//! maximized window and the front are `unsupported`: nothing then keeps a
-//! window folded or full, nor says which is in front.
+//! With no window manager, minimize, maximize, the restore of a maximized
+//! window (and of one that reads as minimized) and the front are
+//! `unsupported`: nothing then keeps a window folded or full, nor says
+//! which is in front.
 //!
 //! The state is read from the window: minimized while ICCCM's `WM_STATE`
 //! holds `IconicState`, maximized while `_NET_WM_STATE` holds both
@@ -79,7 +80,7 @@ use std::time::{Duration, Instant};
 
 use offhand_core::actions::WindowChange;
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::{Placed, WindowState};
+use offhand_core::platform::Placed;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask,
@@ -185,7 +186,6 @@ pub(crate) fn arrange(
     };
     ask(desktop, &atoms, id, request)?;
     let deadline = Instant::now() + wait;
-    let mut twice = to == WindowChange::Restore && was.state == WindowState::Minimized;
     // The read before this one, and how many in a row gave the same.
     let (mut last, mut same) = (None, 0);
     loop {
@@ -194,11 +194,6 @@ pub(crate) fn arrange(
         last = Some(now);
         if settled(to, &was, &now, same) || Instant::now() >= deadline {
             return Ok(now);
-        }
-        // Back from minimized, and maximized as it was before that.
-        if twice && now.state == WindowState::Maximized && manager.maximize {
-            twice = false;
-            ask(desktop, &atoms, id, Request::Maximized(false))?;
         }
         sleep(LOOK);
     }
@@ -221,7 +216,6 @@ fn ask(desktop: &Desktop, atoms: &Atoms, id: Id, request: Request) -> Result<(),
             let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
             conn.send_event(false, desktop.root, mask, event)
         }
-        Sent::Map => conn.map_window(id),
         Sent::Configure { at, size } => {
             let mut changes = ConfigureWindowAux::new();
             if let Some(at) = at {

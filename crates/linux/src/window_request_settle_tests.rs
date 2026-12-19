@@ -79,9 +79,9 @@ fn no_change_is_read_back_before_the_window_has_read_the_same_often_enough() {
         // the change is not the answer.
         assert!(!settled(to, &was, &was, STEADY), "{to}");
     }
-    // A restore from minimized, whose rectangle need not change.
+    // The front of a minimized window, which brings it back.
     let folded = window(WindowState::Minimized, false);
     let back = window(WindowState::Normal, true);
-    assert!(!settled(WindowChange::Restore, &folded, &back, STEADY - 1));
-    assert!(settled(WindowChange::Restore, &folded, &back, STEADY));
+    assert!(!settled(WindowChange::Front, &folded, &back, STEADY - 1));
+    assert!(settled(WindowChange::Front, &folded, &back, STEADY));
 }

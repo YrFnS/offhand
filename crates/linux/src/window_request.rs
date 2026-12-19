@@ -87,8 +87,6 @@ pub(crate) enum Request {
     },
     /// `WM_CHANGE_STATE` to `IconicState`.
     Iconify,
-    /// `MapWindow`: back from `IconicState`.
-    Map,
     /// `_NET_WM_STATE` adding (true) or removing both maximized atoms.
     Maximized(bool),
     /// `_NET_ACTIVE_WINDOW`.
@@ -110,10 +108,26 @@ fn not_taken(change: WindowChange, manager: Manager) -> Error {
     )
 }
 
+/// The `refused` of the restore of a minimized window. ICCCM's request for
+/// it is to map the window, and a window manager may give a window that is
+/// mapped the front and the keyboard, as openbox does, which only `window
+/// front` takes. Core asks for no such restore on the person's desktop
+/// (`Platform::restore_takes_front`), so this is the answer for a window
+/// that was minimized after core looked at it.
+fn back_takes_front() -> Error {
+    Error::new(
+        ErrorCode::Refused,
+        "the session's window is minimized, and the window manager may give a minimized window \
+         that is brought back the front and the keyboard, and only `window front` does that; \
+         run `window front`, which brings a minimized window back. Nothing was asked",
+    )
+}
+
 /// The request that makes a window that reads as `was` what `to` asks,
 /// of a desktop whose window manager is `manager`. None when nothing is to
 /// be asked: the window is so already, or it is minimized or maximized and
-/// `to` is for one that is neither (see `Platform::window`).
+/// `to` is for one that is neither (see `Platform::window`). The restore
+/// of a minimized window is never asked (`back_takes_front`).
 pub(crate) fn request(
     to: WindowChange,
     was: &Placed,
@@ -146,7 +160,8 @@ pub(crate) fn request(
         WindowChange::Maximize => taken(manager.maximize, Request::Maximized(true)),
         WindowChange::Restore => match was.state {
             WindowState::Normal => Ok(None),
-            WindowState::Minimized => taken(manager.runs, Request::Map),
+            WindowState::Minimized if manager.runs => Err(back_takes_front()),
+            WindowState::Minimized => Err(not_taken(to, manager)),
             WindowState::Maximized => taken(manager.maximize, Request::Maximized(false)),
         },
     }
@@ -163,8 +178,6 @@ pub(crate) enum Sent {
         at: Option<(i32, i32)>,
         size: Option<(u32, u32)>,
     },
-    /// `MapWindow` on the window itself.
-    Map,
 }
 
 /// What a window manager is told with a place, for a window it frames.
@@ -234,7 +247,6 @@ pub(crate) fn sent(request: Request, atoms: &Atoms, framed: Framed) -> Sent {
             size,
             managed: false,
         } => Sent::Configure { at, size },
-        Request::Map => Sent::Map,
         Request::Iconify => Sent::Message(atoms.WM_CHANGE_STATE, [ICONIC, 0, 0, 0, 0]),
         Request::Maximized(add) => Sent::Message(
             atoms._NET_WM_STATE,
