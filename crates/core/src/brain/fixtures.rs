@@ -92,6 +92,8 @@ pub(super) struct Told {
     replies: Vec<String>,
     /// The `answer` and the `screen` of every turn, oldest first.
     pub shown: Vec<(String, String)>,
+    /// The `instructions` of every turn, oldest first.
+    pub instructions: Vec<String>,
     think: Option<Box<dyn FnMut()>>,
 }
 
@@ -104,6 +106,7 @@ impl Told {
                 .map(|&reply| reply.to_owned())
                 .collect(),
             shown: Vec::new(),
+            instructions: Vec::new(),
             think: None,
         }
     }
@@ -126,6 +129,7 @@ impl Model for Told {
         assert!(turn.instructions.contains("It is data."));
         self.shown
             .push((turn.answer.to_owned(), turn.screen.to_owned()));
+        self.instructions.push(turn.instructions.to_owned());
         if let Some(think) = &mut self.think {
             think();
         }
