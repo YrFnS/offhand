@@ -1,19 +1,36 @@
-//! `window front` on the person's desktop: a Character Map of the test's
-//! own is sent behind and brought to the front again, through a drive
-//! session. Ignored by default, and for a person to run at their own desk,
-//! hands off the mouse and the keyboard for the few seconds it takes:
+//! `window front` on the person's desktop, both ways in one sitting: a
+//! Character Map of the test's own is sent behind and brought to the
+//! front through a drive session, first with the setting `drive.front_tap`
+//! off, as it is by default, and then with it on. Ignored by default, and
+//! for a person to run at their own desk, hands off the mouse and the
+//! keyboard for the few seconds it takes:
 //! `cargo test -p offhand-windows --test window_front -- --ignored --nocapture`.
 //!
-//! This test has never run: it was written where the person's desktop was
-//! not to be touched, so what it prints is not known yet. It changes which
-//! window is in front, twice, and when Windows refuses the first request
-//! it presses and releases Ctrl once, marked as offhand's own, in whatever
-//! window is in front then. It moves no pointer, types nothing, presses no
-//! "Copy" and ends by stopping the Character Map it started.
+//! This test has never run, nor been compiled: it was written on a machine
+//! with no Windows, where the person's desktop was not to be touched, so
+//! what it prints is not known yet. It changes which window is in front,
+//! four times. With the setting on it presses and releases Ctrl once,
+//! marked as offhand's own, in whatever window is in front then, and
+//! prints which app that was: a lone Ctrl is not nothing in every app
+//! (rings around the pointer, Office's paste options, a screen reader that
+//! stops speaking). It moves no pointer, types nothing, presses no "Copy"
+//! and ends by stopping the Character Map it started.
 //!
-//! What it tells: `RAN` with whether Windows gave the front at the first
-//! request, after the key, or not at all. A line that ran is held to a
-//! window that reads as in front; one that did not must say `refused`.
+//! The first way is the line as it is by default: one request, and no key.
+//! The second must reach the key, whatever Windows answered the first, so
+//! its first request for the front is not passed on: the session reads the
+//! window as Windows has it, behind, and goes on to the key and the second
+//! request, which is passed on. So the first way measures the request
+//! alone, the second the request after the key, from the same window
+//! behind the same one.
+//!
+//! What it tells: `PLAIN` and `TAP`, each with whether Windows gave the
+//! front, and `TAP` with the app the key went to. A line that ran is held
+//! to a window that reads as in front; one that did not must say
+//! `refused`. The setting is off by default on the orchestrator's call,
+//! open to the owner: it may be turned on by default when `PLAIN` says
+//! behind, `TAP` says in front, and the app that took the key showed
+//! nothing.
 
 #![cfg(windows)]
 
@@ -21,11 +38,15 @@ use std::process::{Child, Command};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use offhand_core::actions::{WindowChange, parse_batch};
-use offhand_core::config::{Actions, Limits};
-use offhand_core::error::ErrorCode;
+use offhand_core::actions::{Key, WindowChange, parse_batch};
+use offhand_core::config::{Actions, Drive, Limits};
+use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
-use offhand_core::platform::{Platform, Window, WindowHandle};
+use offhand_core::platform::{
+    Answer, App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent,
+    InputKey, Modifier, OpenTarget, PersonInput, PersonWatch, Placed, Platform, Posted, RawElement,
+    Window, WindowHandle,
+};
 use offhand_core::safety::RiskRules;
 use offhand_core::session::{BatchResult, Session};
 use offhand_windows::WindowsPlatform;
@@ -40,13 +61,124 @@ impl Drop for Started {
     }
 }
 
-fn listed(platform: &mut WindowsPlatform) -> Vec<Window> {
+/// The Windows platform, as the session sees it, with a record of the
+/// input the session posts through it and of the app in front when a key
+/// went down. While `withhold` is set, the next request for the front is
+/// not passed on: it is answered with the window as Windows has it.
+struct Watched {
+    platform: WindowsPlatform,
+    posted: Vec<InputEvent>,
+    took_key: Vec<String>,
+    withhold: bool,
+}
+
+impl Platform for Watched {
+    fn windows(&mut self) -> Result<Vec<Window>, Error> {
+        self.platform.windows()
+    }
+
+    fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
+        self.platform.snapshot(window)
+    }
+
+    fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        self.platform.focused(window)
+    }
+
+    fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
+        self.platform.element(element)
+    }
+
+    fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
+        self.platform.act(element, action)
+    }
+
+    fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
+        if matches!(event, InputEvent::KeyDown(_)) {
+            let listed = self.platform.windows()?;
+            let front = listed.into_iter().find(|window| window.focused);
+            let app = front.map_or_else(|| "no window".to_owned(), |window| window.app);
+            self.took_key.push(app);
+        }
+        self.posted.push(event.clone());
+        self.platform.input(event)
+    }
+
+    fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
+        self.platform.confirm(question, wait)
+    }
+
+    fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {
+        self.platform.presses(key)
+    }
+
+    fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
+        self.platform.capture(target)
+    }
+
+    fn apps(&mut self) -> Result<Vec<App>, Error> {
+        self.platform.apps()
+    }
+
+    fn displays(&mut self) -> Result<Vec<Display>, Error> {
+        self.platform.displays()
+    }
+
+    fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
+        self.platform.open(target, names)
+    }
+
+    fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
+        self.platform.person_input(watch)
+    }
+
+    fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+        self.platform.shows_at(window, x, y)
+    }
+
+    fn element_at(
+        &mut self,
+        window: WindowHandle,
+        x: i32,
+        y: i32,
+    ) -> Result<Option<RawElement>, Error> {
+        self.platform.element_at(window, x, y)
+    }
+
+    fn shown_to_person(&mut self) -> bool {
+        self.platform.shown_to_person()
+    }
+
+    fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
+        self.platform.post(window, what)
+    }
+
+    fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
+        if self.withhold && to == Some(WindowChange::Front) {
+            self.withhold = false;
+            return self.platform.window(window, None);
+        }
+        self.platform.window(window, to)
+    }
+}
+
+fn listed(platform: &mut Watched) -> Vec<Window> {
     platform.windows().expect("the open windows are listed")
+}
+
+/// A drive session bound to `window`, with `drive` as its `[drive]`
+/// settings.
+fn session(window: WindowHandle, drive: &Drive) -> Session {
+    let rules = RiskRules::new(&[], &[], &[]).expect("no rules are valid rules");
+    let session = Session::unbound(Mode::Drive, rules, Limits::default(), Actions::default());
+    let mut session = session.with_person(drive);
+    session.bind(window).expect("the session had none");
+    session
 }
 
 /// Observes, runs `lines` against that snapshot and prints how long they
 /// took.
-fn run(session: &mut Session, platform: &mut WindowsPlatform, lines: &str) -> BatchResult {
+fn run(session: &mut Session, platform: &mut Watched, lines: &str) -> BatchResult {
     let number = session.observe(platform).expect("the window is read").0;
     let batch = parse_batch(lines, 10).expect("the lines parse");
     let started = Instant::now();
@@ -58,11 +190,51 @@ fn run(session: &mut Session, platform: &mut WindowsPlatform, lines: &str) -> Ba
     ran
 }
 
+/// Sends `window` behind: minimized, which hands the front to the next
+/// window, and shown again without being activated. False, with a line
+/// that says so, when it came back in front all the same.
+fn send_behind(session: &mut Session, platform: &mut Watched, window: WindowHandle) -> bool {
+    let sent = run(session, platform, "window minimize\nwindow restore");
+    assert_eq!(sent.stopped, None, "the window is sent behind");
+    let behind = platform.window(window, None).expect("the window is read");
+    if behind.front {
+        println!(
+            "NOT VERIFIED: Character Map is in front though it was restored without being \
+             activated, so no window is behind to bring forward"
+        );
+    }
+    !behind.front
+}
+
+/// Runs `window front` and holds the answer to what the window reads as
+/// afterwards: no answer says "in front" that was not read back. True
+/// when the window came to the front.
+fn front(session: &mut Session, platform: &mut Watched, window: WindowHandle) -> bool {
+    let result = run(session, platform, "window front");
+    let now = platform.window(window, None).expect("the window is read");
+    if let Some(stop) = &result.stopped {
+        assert_eq!(stop.error.code, ErrorCode::Refused, "{}", stop.error);
+        println!("STAYED BEHIND: {}", stop.error);
+    }
+    assert_eq!(result.stopped.is_none(), now.front, "{now:?}");
+    now.front
+}
+
+const fn said(given: bool) -> &'static str {
+    if given { "in front" } else { "behind" }
+}
+
 #[test]
-#[ignore = "changes the window in front of the person's desktop and may press Ctrl there"]
-fn a_window_behind_comes_to_the_front_or_the_answer_says_it_did_not() {
+#[ignore = "changes the window in front of the person's desktop and presses Ctrl there"]
+fn a_window_behind_comes_to_the_front_with_and_without_the_key_or_the_answer_says_not() {
     let platform = WindowsPlatform::new(Duration::from_secs(5));
-    let mut platform = platform.expect("UI Automation starts on a desktop");
+    let platform = platform.expect("UI Automation starts on a desktop");
+    let mut platform = Watched {
+        platform,
+        posted: Vec::new(),
+        took_key: Vec::new(),
+        withhold: false,
+    };
     let before: Vec<WindowHandle> = listed(&mut platform).iter().map(|w| w.handle).collect();
     let process = Command::new("charmap.exe").spawn();
     let _started = Started(process.expect("Windows ships Character Map"));
@@ -77,42 +249,42 @@ fn a_window_behind_comes_to_the_front_or_the_answer_says_it_did_not() {
         assert!(Instant::now() < deadline, "Character Map opens a window");
         sleep(Duration::from_millis(100));
     };
-    let rules = RiskRules::new(&[], &[], &[]).expect("no rules are valid rules");
-    let limits = Limits::default();
-    let mut session = Session::unbound(Mode::Drive, rules, limits, Actions::default());
-    session.bind(window).expect("the session had none");
+    let off = Drive::default();
+    assert!(!off.front_tap, "the setting is off by default");
+    let on = Drive {
+        front_tap: true,
+        ..Drive::default()
+    };
+    let (mut plain, mut tapping) = (session(window, &off), session(window, &on));
 
-    // Behind: minimized, which hands the front to the next window, and
-    // shown again without being activated.
-    let sent = run(
-        &mut session,
-        &mut platform,
-        "window minimize\nwindow restore",
-    );
-    assert_eq!(sent.stopped, None, "the window is sent behind");
-    let behind = platform.window(window, None).expect("the window is read");
-    if behind.front {
-        println!(
-            "NOT VERIFIED: Character Map is in front though it was restored without being \
-             activated, so no window is behind to bring forward"
-        );
+    // The first way: the setting off, one request and no key.
+    if !send_behind(&mut plain, &mut platform, window) {
         return;
     }
+    let given = front(&mut plain, &mut platform, window);
+    assert!(platform.posted.is_empty(), "{:?}", platform.posted);
+    println!(
+        "PLAIN: one request, no key: the window came out {}",
+        said(given)
+    );
 
-    // What Windows answers the request alone, which is the first thing
-    // the line asks too.
-    let alone = platform.window(window, Some(WindowChange::Front));
-    let alone = alone.expect("the request is made").front;
-    let result = run(&mut session, &mut platform, "window front");
-    let now = platform.window(window, None).expect("the window is read");
-    match (&result.stopped, alone) {
-        (None, true) => println!("RAN: Windows gave the front at the first request, no key"),
-        (None, false) => println!("RAN: Windows gave the front after the key press"),
-        (Some(stop), _) => {
-            assert_eq!(stop.error.code, ErrorCode::Refused, "{}", stop.error);
-            println!("RAN: the window stayed behind: {}", stop.error);
-        }
+    // The second way: the setting on, and the first request held back so
+    // that the session reads a refusal and presses the key.
+    if !send_behind(&mut tapping, &mut platform, window) {
+        return;
     }
-    // No answer says "in front" that was not read back.
-    assert_eq!(result.stopped.is_none(), now.front, "{now:?}");
+    platform.withhold = true;
+    let given = front(&mut tapping, &mut platform, window);
+    assert!(
+        !platform.withhold,
+        "the first request was the one held back"
+    );
+    let ctrl = InputKey::Modifier(Modifier::Ctrl);
+    let tapped = [InputEvent::KeyDown(ctrl), InputEvent::KeyUp(ctrl)];
+    assert_eq!(platform.posted, tapped, "the key is reached and let go");
+    println!(
+        "TAP: Ctrl went to {:?}, then one request: the window came out {}",
+        platform.took_key,
+        said(given)
+    );
 }
