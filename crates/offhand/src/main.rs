@@ -29,6 +29,8 @@ mod act_stdin_tests;
 #[cfg(test)]
 mod act_tests;
 #[cfg(test)]
+mod act_window_tests;
+#[cfg(test)]
 mod apps_tests;
 #[cfg(test)]
 mod args_tests;
@@ -143,7 +145,11 @@ Options for bench:
 
 Options for act:
   --mode <dry-run|background|drive>  How to act (default: from the config, else dry-run)
-  --stdin                            Read command lines from standard input
+                                     `window move X,Y`, `window resize WxH`, `window minimize`,
+                                     `window maximize` and `window restore` run in drive, and
+                                     in background on the agent's own desktop; `window front`
+                                     runs in drive only
+  --stdin                          Read command lines from standard input
   --window, --app, --title           Choose the window as for observe. background and drive
                                      need one of them; a dry run reads no window
   --snapshot <mark>                  The mark observe printed for that window. background and

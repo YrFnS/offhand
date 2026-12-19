@@ -1,0 +1,132 @@
+//! `window` lines through `offhand act`, against the scripted desktop: the
+//! mail window, which has the keyboard, on one display it fits.
+
+use std::path::Path;
+
+use offhand_core::actions::WindowChange;
+use offhand_core::desktop::Desktop;
+use offhand_core::perception::Bounds;
+use offhand_core::platform::fake::FakePlatform;
+use offhand_core::platform::{Display, Platform, WindowHandle};
+
+use crate::act::run_on;
+use crate::act_tests::{act, observed};
+use crate::args::{Cli, parse};
+use crate::test_desktop::desktop;
+
+const MAIL: WindowHandle = WindowHandle(103);
+const LINES: [&str; 6] = [
+    "window front",
+    "window move 100,80",
+    "window resize 700x500",
+    "window minimize",
+    "window maximize",
+    "window restore",
+];
+
+fn machine() -> FakePlatform {
+    let mut platform = desktop();
+    platform.set_installed(&["Mail"]);
+    let bounds = Bounds {
+        x: -1920,
+        y: 0,
+        width: 3840,
+        height: 1080,
+    };
+    platform.set_displays(vec![Display {
+        number: 1,
+        bounds,
+        scale_percent: 100,
+        primary: true,
+    }]);
+    platform
+}
+
+fn mail(platform: &mut FakePlatform) -> Bounds {
+    let listed = platform.windows().expect("the fake lists");
+    let mail = listed.into_iter().find(|window| window.handle == MAIL);
+    mail.expect("the mail window is listed").bounds
+}
+
+#[test]
+fn a_dry_run_allows_each_window_line_and_asks_the_desktop_nothing() {
+    let mut platform = machine();
+    let planned = act(&mut platform, &LINES).expect("the lines parse");
+    let text = planned.to_text();
+    for line in LINES {
+        assert!(text.contains(&format!("  allow    {line}\n")), "{text}");
+    }
+    assert!(platform.window_changes().is_empty());
+}
+
+#[test]
+fn drive_runs_them_on_the_window_the_mark_names() {
+    let mut platform = machine();
+    let (mark, _) = observed(&mut platform, &[]);
+    let options = ["--mode", "drive", "--window", "103", "--snapshot", &mark];
+    let lines = ["window move 100,80", "window resize 700x500"];
+    let ran = act(&mut platform, &[&options[..], &lines[..]].concat());
+    let ran = ran.expect("the batch runs");
+    assert!(!ran.stopped(), "{}", ran.to_text());
+    let text = ran.to_text();
+    assert!(text.starts_with("drive on the person's desktop: ran 2 lines\n"));
+    let now = mail(&mut platform);
+    assert_eq!((now.x, now.y, now.width, now.height), (100, 80, 700, 500));
+    assert!(platform.received().is_empty(), "no input is posted for it");
+}
+
+#[test]
+fn background_leaves_the_persons_desktop_as_it_is() {
+    for line in LINES {
+        let mut platform = machine();
+        let (mark, _) = observed(&mut platform, &[]);
+        let options = ["--mode", "background", "--app", "MAIL", "--snapshot", &mark];
+        let ran = act(&mut platform, &[&options[..], &[line]].concat());
+        let json = ran.expect("the batch is taken").to_json();
+        assert_eq!(json["stopped"]["code"], "needs_drive", "{line}");
+        assert_eq!(json["stopped"]["line"], 1, "{line}");
+        assert!(platform.window_changes().is_empty(), "{line}");
+    }
+}
+
+#[test]
+fn background_runs_them_on_the_agents_own_desktop_except_the_front() {
+    let own = |lines: &[&str]| {
+        let mut platform = machine();
+        let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/empty.toml");
+        let config = config.display().to_string();
+        let options = ["act", "--config", &config, "--mode", "background"];
+        let named = ["--desktop", "own", "--app", "MAIL", "open \"Mail\""];
+        let line = options.iter().chain(&named).chain(lines);
+        let parsed = parse(line.map(|word| (*word).to_owned())).expect("the options parse");
+        let Cli::ActOn(desktop, args) = parsed else {
+            panic!("expected act on a desktop, not {parsed:?}");
+        };
+        assert_eq!(desktop, Desktop::Own);
+        let ran = run_on(&args, Some(desktop), &mut std::io::empty(), |_, _| {
+            Ok(&mut platform)
+        });
+        let json = ran.expect("the batch is taken").to_json();
+        (json, platform.window_changes().to_vec())
+    };
+    let (json, asked) = own(&["window minimize", "window restore", "window maximize"]);
+    assert_eq!(
+        (&json["done"], &json["desktop"]),
+        (&4.into(), &"own".into())
+    );
+    assert!(json["stopped"].is_null(), "{json}");
+    let changes = [
+        WindowChange::Minimize,
+        WindowChange::Restore,
+        WindowChange::Maximize,
+    ];
+    assert_eq!(asked, changes.map(|change| (MAIL, change)));
+
+    let (json, asked) = own(&["window front", "window minimize"]);
+    assert_eq!(json["stopped"]["code"], "unsupported", "{json}");
+    assert_eq!(
+        (&json["stopped"]["line"], &json["dropped"]),
+        (&2.into(), &1.into())
+    );
+    assert!(asked.is_empty());
+}
