@@ -81,6 +81,10 @@ stop_pace_millis = 30
 side_pixels = 1568
 few_elements = 10
 
+[timing]
+log = false
+file = "timing.jsonl"
+
 [watch]
 show = true
 refresh_millis = 250
