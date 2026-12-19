@@ -3,7 +3,7 @@
 //! otherwise: the point is a `stale_ref` until a new picture is sent.
 
 use super::fixtures::{batch, stop_code};
-use super::point_fixtures::{LEFT_DOWN, LEFT_UP, to};
+use super::point_fixtures::{LEFT_DOWN, LEFT_UP, picture, to};
 use super::window::picture_is_old;
 use super::window_tests::{LINES, desk, observed};
 use crate::actions::WindowChange;
@@ -88,4 +88,42 @@ fn a_line_that_changes_no_place_or_size_keeps_the_picture() {
         // Background mode has no pointer, which is all that stops it.
         assert_eq!(stop_code(&pointed), code, "{mode:?}");
     }
+}
+
+/// A `window` line that was refused may have changed a part of the window,
+/// so the picture is forgotten all the same, and the answer does not say
+/// that the line ran.
+#[test]
+fn a_refused_window_line_forgets_the_picture_and_is_not_said_to_have_run() {
+    // Refused after the request: the app takes a part of the size.
+    let mut fake = desk(true);
+    fake.set_size_limits((300, 200), (u32::MAX, u32::MAX));
+    let (mut session, number) = observed(Mode::Drive, Desktop::Person, &mut fake);
+    let refused = session.run(&mut fake, number, &batch("window resize 100x100"));
+    assert_eq!(stop_code(&refused.unwrap()), Some(ErrorCode::Refused));
+    let next = session.run(&mut fake, number, &batch("move 5,5"));
+    let stale = next.expect_err("no line of it runs");
+    assert_eq!(stale, picture_is_old());
+    assert!(
+        stale
+            .message
+            .contains("whether that line ran or was refused")
+    );
+    assert!(!stale.message.contains("has run"), "{stale}");
+
+    // Refused before anything was asked: a minimized window is not moved.
+    // A new picture is sent after the minimize, so only the move forgets.
+    let mut fake = desk(true);
+    let (mut session, number) = observed(Mode::Drive, Desktop::Person, &mut fake);
+    session
+        .run(&mut fake, number, &batch("window minimize"))
+        .unwrap();
+    let (number, _) = session.observe(&mut fake).unwrap();
+    session.pictured(picture(1200, 600));
+    let refused = session.run(&mut fake, number, &batch("window move 1,1"));
+    assert_eq!(stop_code(&refused.unwrap()), Some(ErrorCode::Refused));
+    assert_eq!(fake.window_changes().len(), 1, "the move was not asked");
+    let next = session.run(&mut fake, number, &batch("move 5,5"));
+    assert_eq!(next.expect_err("no line of it runs"), picture_is_old());
+    assert!(fake.received().is_empty());
 }

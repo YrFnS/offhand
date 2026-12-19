@@ -69,8 +69,8 @@ fn drive_runs_a_window_line_and_a_point_of_the_picture_before_it_is_stale() {
     let text = acted["content"][0]["text"].as_str().expect("a text");
     let failed = &(acted["isError"] == true);
     let stale = "ran 2 lines\nline 3 stopped the batch: stale_ref: a point is a pixel of the \
-                 latest picture of the window, and a `window` line has run since that picture \
-                 was sent";
+                 latest picture of the window, and a `window` line came since that picture was \
+                 sent";
     assert!(*failed && text.starts_with(stale), "{text}");
     assert_eq!(
         platform.window_changes(),
