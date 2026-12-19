@@ -62,3 +62,19 @@ fn a_preferred_file_that_is_no_entry_still_takes_its_id() {
         ErrorCode::InvalidCommand
     );
 }
+
+#[test]
+fn a_link_to_a_folder_is_not_followed_and_a_link_to_a_file_is_read() {
+    let scratch = Scratch::new("links");
+    let apps = scratch.root.join("data/applications");
+    scratch.entry("editor.desktop", "Name=Editor\nExec=editor");
+    // Followed, four links to the folder itself would give this one file
+    // thousands of ids.
+    for name in ["a", "b", "c", "d"] {
+        symlink(".", apps.join(name)).unwrap();
+    }
+    symlink(&apps, apps.join("whole")).unwrap();
+    symlink(apps.join("editor.desktop"), apps.join("linked.desktop")).unwrap();
+    assert_eq!(ids(&scratch), ["editor.desktop", "linked.desktop"]);
+    assert_eq!(all(&scratch.places)["linked.desktop"].entry.name, "Editor");
+}

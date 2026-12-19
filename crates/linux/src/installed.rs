@@ -17,9 +17,9 @@ use crate::xdg::Places;
 // shortcut: a constant, not a setting, until a real entry comes near it.
 pub(crate) const ENTRY_BYTES: u64 = 256 * 1024;
 
-/// How deep below an `applications` folder files are looked for, so a
-/// link that loops ends.
-const DEPTH: usize = 6;
+/// How many folders deep below an `applications` folder files are looked
+/// for.
+pub(crate) const DEPTH: usize = 6;
 
 /// One `.desktop` file that counts for its id.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,7 +54,9 @@ pub(crate) fn all(places: &Places) -> BTreeMap<String, Found> {
 }
 
 /// The `.desktop` files under `folder`, each with its id, which starts
-/// with `prefix`.
+/// with `prefix`. A link to a file is read as that file. A link to a
+/// folder is not followed: one that leads back up would list every file
+/// again under each name the link gives it.
 fn walk(folder: &Path, prefix: &str, depth: usize, files: &mut Vec<(String, PathBuf)>) {
     let Ok(listed) = fs::read_dir(folder) else {
         return;
@@ -67,7 +69,7 @@ fn walk(folder: &Path, prefix: &str, depth: usize, files: &mut Vec<(String, Path
         };
         let path = folder.join(name);
         if path.is_dir() {
-            if depth < DEPTH {
+            if depth < DEPTH && !path.is_symlink() {
                 walk(&path, &format!("{prefix}{name}-"), depth + 1, files);
             }
         } else if name.ends_with(".desktop") {
