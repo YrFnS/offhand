@@ -1,0 +1,38 @@
+{
+  "command": "run",
+  "data": {
+    "desktop": "person",
+    "end": {
+      "message": "done in 2 steps: the message is open",
+      "state": "done"
+    },
+    "mode": "dry-run",
+    "steps": [
+      {
+        "done": 1,
+        "dropped": 0,
+        "lines": [
+          "click #7"
+        ],
+        "said": "I open the message.\nclick #7",
+        "screen": {
+          "error": null,
+          "looks": 0,
+          "state": "not_looked"
+        },
+        "stopped": null,
+        "took": "lines"
+      },
+      {
+        "agreed": true,
+        "look": "same",
+        "reason": "the message is open",
+        "said": "done \"the message is open\"",
+        "took": "done"
+      }
+    ],
+    "task": "open Ana's message"
+  },
+  "ok": true,
+  "version": 1
+}

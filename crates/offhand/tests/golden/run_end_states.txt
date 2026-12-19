@@ -1,0 +1,10 @@
+done
+failed
+max_steps
+no_progress
+no_command
+needs_confirm
+stopped
+paused
+model
+model
