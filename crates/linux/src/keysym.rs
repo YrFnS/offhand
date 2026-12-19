@@ -1,6 +1,6 @@
 //! The keysym, the X server's name for what a key gives, of a character
-//! a `type` line types, and the two a key gives in the first group of the
-//! keyboard's layout. Nothing here asks the server.
+//! a `type` line types, and the two a key gives in the first or the
+//! second group of the keyboard's layout. Nothing here asks the server.
 //!
 //! A character in Latin-1 is named by its own code; any other by its code
 //! plus `0x0100_0000`, as the X11 protocol's appendix on keysyms has it.
@@ -75,14 +75,18 @@ pub(crate) fn cased(character: char) -> bool {
     one(character.to_lowercase()) != one(character.to_uppercase())
 }
 
-/// The keysyms of the first two levels of the first group of a key that
-/// lists `names`: level 1 with nothing held, level 2 with Shift. The core
-/// protocol reads a key that lists one keysym `K`, or `K` and nothing, as
-/// lower and upper case of `K` where `K` has case, and as `K` twice where
-/// it has none.
-pub(crate) fn levels(names: &[u32]) -> [u32; 2] {
-    let first = names.first().copied().unwrap_or(NO_SYMBOL);
-    let second = names.get(1).copied().unwrap_or(NO_SYMBOL);
+/// The keysyms of the first two levels of a key that lists `names`, in
+/// the group `group` of the layout, its first (0) or its second (1):
+/// level 1 with nothing held, level 2 with Shift. The core protocol lists
+/// the first group's two, then the second group's two, and reads a key
+/// that lists nothing for the second group as its first there too. Within
+/// a group it reads one keysym `K`, or `K` and nothing, as lower and upper
+/// case of `K` where `K` has case, and as `K` twice where it has none.
+pub(crate) fn levels(names: &[u32], group: usize) -> [u32; 2] {
+    let at = |place: usize| names.get(place).copied().unwrap_or(NO_SYMBOL);
+    let second_group = group == 1 && [at(2), at(3)] != [NO_SYMBOL; 2];
+    let from = if second_group { 2 } else { 0 };
+    let (first, second) = (at(from), at(from + 1));
     if second != NO_SYMBOL {
         return [first, second];
     }
@@ -103,9 +107,19 @@ fn one(mut characters: impl Iterator<Item = char>) -> Option<char> {
 
 /// The keysyms a spare key lists while it is lent for `keysym`: the
 /// keysym on both levels, so that a Shift held cannot change it, and
-/// nothing on the rest of the `per` a key lists.
+/// nothing on the rest of the `per` a key lists. Such a key has one group,
+/// so it gives the keysym whichever group is active.
 pub(crate) fn lent(per: usize, keysym: u32) -> Vec<u32> {
     (0..per)
         .map(|level| if level < 2 { keysym } else { NO_SYMBOL })
         .collect()
+}
+
+/// Whether a key that lists `names` is still as it was lent for `keysym`:
+/// the keysym on both levels, and after them nothing but the keysym
+/// again, as the server lists the one group of a key for its second too.
+pub(crate) fn is_lent(names: &[u32], keysym: u32) -> bool {
+    let levels = names.iter().take(2).all(|name| *name == keysym);
+    let rest = |name: &u32| *name == keysym || *name == NO_SYMBOL;
+    keysym != NO_SYMBOL && !names.is_empty() && levels && names.iter().all(rest)
 }

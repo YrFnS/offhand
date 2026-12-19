@@ -5,7 +5,7 @@
 //! `OFFHAND_REQUIRE_DISPLAY` says the display is a virtual one.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -14,7 +14,7 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{InputEvent, InputKey, Platform};
 
 use crate::platform_tests::{platform, required, turn, wait_for};
-use crate::watch::{EVERY, KEPT, Shared, Unread, is_down, spawn};
+use crate::watch::{EVERY, KEPT, Shared, Unread, is_down, spawn, unlooked};
 
 const FAST: Duration = Duration::from_millis(1);
 
@@ -50,6 +50,31 @@ fn a_press_is_a_key_that_was_up_and_is_down() {
     assert_eq!(presses.len(), 2, "a key held down is one press");
     assert!(presses[0] <= presses[1]);
     assert_eq!(take(&unread).expect("a watch that runs"), []);
+}
+
+#[test]
+fn the_thread_does_not_look_while_the_unread_presses_are_locked() {
+    let down = Arc::new(AtomicBool::new(false));
+    let theirs = Arc::clone(&down);
+    let state = move || Ok(theirs.load(Ordering::SeqCst));
+    let unread = spawn(FAST, state).expect("a thread starts");
+    let many_looks = FAST * 30;
+    sleep(many_looks);
+    // A key that offhand presses and lets go with the lock held, as
+    // typing does on the watched key, is down at no look.
+    let own = unlooked(&unread);
+    down.store(true, Ordering::SeqCst);
+    sleep(many_looks);
+    down.store(false, Ordering::SeqCst);
+    drop(own);
+    sleep(many_looks);
+    assert_eq!(take(&unread).expect("a watch that runs"), []);
+    // The same without the lock is a press.
+    down.store(true, Ordering::SeqCst);
+    sleep(many_looks);
+    down.store(false, Ordering::SeqCst);
+    sleep(many_looks);
+    assert_eq!(take(&unread).expect("a watch that runs").len(), 1);
 }
 
 #[test]

@@ -6,10 +6,9 @@
 //! release of every key and button it presses.
 //!
 //! The server is asked after each event whether it took it, so an event
-//! this returns `Ok` for was posted. A `Text` presses and releases its own
-//! keys (`typing`).
-
-use std::time::Duration;
+//! this returns `Ok` for was posted. A `Text` is not posted here: the
+//! platform lays it out and types it (`typing`), with the wait after each
+//! character and its presses announced.
 
 use offhand_core::actions::{Button, Direction, Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
@@ -22,7 +21,7 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 
-use crate::typing::Typing;
+use crate::person::{Person, Posts};
 use crate::x11::{Desktop, lost};
 
 /// Posts `event` to the desktop.
@@ -53,10 +52,29 @@ pub(crate) fn post(desktop: &Desktop, event: &InputEvent) -> Result<(), Error> {
         }
         InputEvent::KeyDown(key) => fake(desktop, KEY_PRESS_EVENT, keycode(desktop, *key)?, 0, 0),
         InputEvent::KeyUp(key) => fake(desktop, KEY_RELEASE_EVENT, keycode(desktop, *key)?, 0, 0),
-        // With no wait between two characters: the platform, which has the
-        // setting for that wait, lays out and types a text itself.
-        InputEvent::Text(text) => Typing::plan(desktop, text)?.post(desktop, Duration::ZERO),
+        InputEvent::Text(_) => Err(Error::new(
+            ErrorCode::Unsupported,
+            "typed text is laid out and typed by the platform; nothing was typed here",
+        )),
     }
+}
+
+/// Posts through `post` with `posts` announced to the watch first, since
+/// the server may report an event before `post` returns, and taken back
+/// where the post fails: an announcement left standing would take the
+/// person's next press for offhand's own.
+pub(crate) fn announced(
+    person: Option<&Person>,
+    posts: Option<Posts>,
+    post: impl FnOnce() -> Result<(), Error>,
+) -> Result<(), Error> {
+    let told = person.zip(posts);
+    let told = told.map(|(person, posts)| (person, person.posting(posts)));
+    let posted = post();
+    if let (Err(_), Some((person, posts))) = (&posted, told) {
+        person.retract(posts);
+    }
+    posted
 }
 
 /// Posts one event and waits for the server to say it took it. `detail`

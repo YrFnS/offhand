@@ -30,6 +30,7 @@ x11rb::atom_manager! {
         _NET_ACTIVE_WINDOW,
         _NET_CLIENT_LIST,
         _NET_FRAME_EXTENTS,
+        _OFFHAND_LENT,
         UTF8_STRING,
         _NET_WM_NAME,
         _NET_WM_PID,

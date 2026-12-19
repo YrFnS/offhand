@@ -16,6 +16,8 @@ use crate::atspi::Node;
 use crate::bus::Bus;
 use crate::frame::{self, Shown};
 use crate::handles::Handles;
+use crate::input::announced;
+use crate::lend::Lends;
 use crate::listed::{Owner, Seen, Verdict, judge};
 use crate::person::{Person, counts};
 use crate::tree::Kept;
@@ -61,6 +63,16 @@ pub struct LinuxPlatform {
     person: Option<Person>,
     /// The wait after each typed character.
     typing_pause: Duration,
+    /// The spare keys lent to typed characters and not yet given back.
+    lends: Lends,
+}
+
+impl Drop for LinuxPlatform {
+    /// A key still lent is given back however the platform ends, a panic
+    /// included.
+    fn drop(&mut self) {
+        _ = self.lends.give_back(&self.desktop);
+    }
 }
 
 impl LinuxPlatform {
@@ -79,6 +91,7 @@ impl LinuxPlatform {
             watch: None,
             person: None,
             typing_pause: Duration::from_millis(Drive::default().type_pause_millis.into()),
+            lends: Lends::default(),
         })
     }
 
@@ -239,32 +252,32 @@ impl Platform for LinuxPlatform {
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
+        // What an offhand that was killed left lent or held is given back
+        // before anything is posted.
+        self.lends.recover(&self.desktop)?;
         // A text is laid out first, with nothing posted: the keys it
-        // presses depend on the layout.
+        // presses depend on the layout. Its lent keys stay lent until an
+        // event that is not text.
         let typed = match event {
-            InputEvent::Text(text) => Some(Typing::plan(&self.desktop, text)?),
+            InputEvent::Text(text) => Some(Typing::plan(&self.desktop, &mut self.lends, text)?),
             InputEvent::PointerMove { .. }
             | InputEvent::ButtonDown(_)
             | InputEvent::ButtonUp(_)
             | InputEvent::Wheel { .. }
             | InputEvent::KeyDown(_)
-            | InputEvent::KeyUp(_) => None,
+            | InputEvent::KeyUp(_) => {
+                self.lends.give_back(&self.desktop)?;
+                None
+            }
         };
         let posts = typed
             .as_ref()
             .map_or_else(|| counts(event), |typed| Some(typed.posts()));
-        // The watch is told first: the server may report the event before
-        // this returns.
-        let announced = self.person.as_ref().zip(posts);
-        let announced = announced.map(|(person, posts)| person.posting(posts));
-        let posted = match &typed {
-            Some(typed) => typed.post(&self.desktop, self.typing_pause),
-            None => crate::input::post(&self.desktop, event),
-        };
-        if let (Err(_), Some(person), Some(posts)) = (&posted, &self.person, announced) {
-            person.retract(posts);
-        }
-        posted
+        let (desktop, lends, pause) = (&self.desktop, &mut self.lends, self.typing_pause);
+        announced(self.person.as_ref(), posts, || match &typed {
+            Some(typed) => typed.post(desktop, lends, self.watch.as_ref(), pause),
+            None => crate::input::post(desktop, event),
+        })
     }
 
     /// Reads the desktop's own files and starts a program of their naming
@@ -299,6 +312,8 @@ impl Platform for LinuxPlatform {
     fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
         match watch {
             PersonWatch::Start { moves } => {
+                // A batch begins: no key stays lent from before it.
+                self.lends.give_back(&self.desktop)?;
                 // The old watch ends first: two would each hold a thread.
                 self.person = None;
                 xwayland::refuse(&self.desktop)?;
@@ -310,6 +325,8 @@ impl Platform for LinuxPlatform {
             PersonWatch::Look => self.person.as_ref().map(Person::seen).transpose(),
             PersonWatch::End => {
                 self.person = None;
+                // The batch is over: its lent keys are given back.
+                self.lends.give_back(&self.desktop)?;
                 Ok(None)
             }
         }
