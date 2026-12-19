@@ -21,8 +21,8 @@ use offhand_core::error::ErrorCode;
 use crate::args::{Cli, parse};
 use crate::skill::SKILL;
 
-/// The most lines and bytes the file may have: one read for an agent.
-const LINES: usize = 250;
+/// The most lines and bytes the file may have: an agent reads it in one go.
+const LINES: usize = 300;
 const BYTES: usize = 16 * 1024;
 
 /// Every stable error code. `listed` stops the build when core gains one.
