@@ -19,6 +19,7 @@ x11rb::atom_manager! {
         _NET_ACTIVE_WINDOW,
         _NET_WM_DESKTOP,
         _NET_CURRENT_DESKTOP,
+        _NET_FRAME_EXTENTS,
         WM_STATE,
         WM_CHANGE_STATE,
     }
@@ -28,6 +29,8 @@ x11rb::atom_manager! {
 pub(crate) const ICONIC: u32 = 3;
 /// EWMH's source indication of a tool that acts for the person.
 pub(crate) const SOURCE_TOOL: u32 = 2;
+/// The gravity that places the corner of the window's frame.
+pub(crate) const NORTH_WEST_GRAVITY: u32 = 1;
 /// The gravity that places the window itself and not its frame.
 pub(crate) const STATIC_GRAVITY: u32 = 10;
 /// How many reads in a row must give a window the same before the read is
@@ -163,19 +166,63 @@ pub(crate) enum Sent {
     Map,
 }
 
-/// How `request` is sent.
-pub(crate) fn sent(request: Request, atoms: &Atoms) -> Sent {
+/// What a window manager is told with a place, for a window it frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Framed {
+    /// Whether the window's own gravity is static: its place is then its
+    /// own corner's, and otherwise its frame's.
+    pub(crate) fixed: bool,
+    /// How far the frame's corner is left of and above the window's own.
+    pub(crate) left: u32,
+    pub(crate) top: u32,
+}
+
+/// `Framed` from a window's `WM_NORMAL_HINTS` (ICCCM: the flags first, and
+/// the gravity last of eighteen numbers, there when the flag `PWinGravity`
+/// is set) and its `_NET_FRAME_EXTENTS` (left, right, top, bottom). A
+/// window that has neither is of north-west gravity in no frame.
+pub(crate) fn framed(hints: &[u32], extents: &[u32]) -> Framed {
+    let gravity = hints.first().is_some_and(|flags| flags & (1 << 9) != 0);
+    let width = |at: usize| extents.get(at).copied().unwrap_or(0);
+    Framed {
+        fixed: gravity && hints.get(17) == Some(&STATIC_GRAVITY),
+        left: width(0),
+        top: width(2),
+    }
+}
+
+/// How `request` is sent. `framed` is read for a place asked of a window
+/// manager: the place is asked in the window's own gravity, where that is
+/// static, and else as the place of its frame's corner, in north-west
+/// gravity, which is the gravity of a window that names none. A window
+/// manager may keep the place it was asked for as one in the window's own
+/// gravity whatever gravity the request named: openbox, asked in static
+/// gravity for a window of north-west gravity, put the frame's corner there
+/// after the next maximize and restore, and took no request for that place
+/// again.
+pub(crate) fn sent(request: Request, atoms: &Atoms, framed: Framed) -> Sent {
     match request {
         Request::Place {
             at,
             size,
             managed: true,
         } => {
+            let (gravity, left, top) = if framed.fixed {
+                (STATIC_GRAVITY, 0, 0)
+            } else {
+                (NORTH_WEST_GRAVITY, framed.left, framed.top)
+            };
             // A signed number of the protocol is carried by its bits.
-            let (x, y) = at.map_or((0, 0), |(x, y)| (x.cast_unsigned(), y.cast_unsigned()));
+            let (x, y) = at.map_or((0, 0), |(x, y)| {
+                let (x, y) = (
+                    x.saturating_sub_unsigned(left),
+                    y.saturating_sub_unsigned(top),
+                );
+                (x.cast_unsigned(), y.cast_unsigned())
+            });
             let (width, height) = size.unwrap_or((0, 0));
             let given = |there: bool, flags: u32| if there { flags } else { 0 };
-            let flags = STATIC_GRAVITY
+            let flags = gravity
                 | given(at.is_some(), 1 << 8 | 1 << 9)
                 | given(size.is_some(), 1 << 10 | 1 << 11)
                 | SOURCE_TOOL << 12;
