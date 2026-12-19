@@ -173,8 +173,9 @@ impl Platform for LinuxPlatform {
         Err(not_yet("watch a key"))
     }
 
-    /// A window as itself or not at all, and a display as the screen
-    /// shows it: `capture` says when the pixels of a window can be had.
+    /// A window as the server holds it or refused, and a display as the
+    /// screen shows it: `capture` says when the pixels of a window can be
+    /// had, and what of them its app may not have drawn.
     fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
         match target {
             CaptureTarget::Window(window) => {
