@@ -34,6 +34,8 @@ mod capture;
 #[cfg(test)]
 mod capture_composite_tests;
 #[cfg(test)]
+mod capture_edge_tests;
+#[cfg(test)]
 mod capture_own_tests;
 #[cfg(test)]
 mod capture_race_tests;
