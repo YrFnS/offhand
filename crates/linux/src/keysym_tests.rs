@@ -3,7 +3,7 @@
 
 use offhand_core::error::ErrorCode;
 
-use crate::keysym::{NO_SYMBOL, RETURN, TAB, cased, character, lent, levels, of, same};
+use crate::keysym::{NO_SYMBOL, RETURN, TAB, cased, character, is_lent, lent, levels, of, same};
 
 #[test]
 fn a_latin1_character_is_named_by_its_code_and_any_other_by_its_unicode_keysym() {
@@ -61,19 +61,45 @@ fn a_keysym_is_read_back_as_its_character() {
 
 #[test]
 fn a_key_that_lists_one_cased_keysym_gives_its_upper_case_with_shift() {
-    assert_eq!(levels(&[0x61, 0x41]), [0x61, 0x41]);
-    assert_eq!(levels(&[0x31, 0x21, 0, 0]), [0x31, 0x21]);
-    assert_eq!(levels(&[0x61, NO_SYMBOL]), [0x61, 0x41]);
-    assert_eq!(levels(&[0x41]), [0x61, 0x41], "lower and upper case of K");
-    assert_eq!(levels(&[0xe9, NO_SYMBOL]), [0xe9, 0xc9]);
-    assert_eq!(levels(&[0x0100_03bb]), [0x0100_03bb, 0x0100_039b]);
+    assert_eq!(levels(&[0x61, 0x41], 0), [0x61, 0x41]);
+    assert_eq!(levels(&[0x31, 0x21, 0, 0], 0), [0x31, 0x21]);
+    assert_eq!(levels(&[0x61, NO_SYMBOL], 0), [0x61, 0x41]);
+    assert_eq!(
+        levels(&[0x41], 0),
+        [0x61, 0x41],
+        "lower and upper case of K"
+    );
+    assert_eq!(levels(&[0xe9, NO_SYMBOL], 0), [0xe9, 0xc9]);
+    assert_eq!(levels(&[0x0100_03bb], 0), [0x0100_03bb, 0x0100_039b]);
     // No case: the same on both levels.
-    assert_eq!(levels(&[RETURN, NO_SYMBOL]), [RETURN, RETURN]);
-    assert_eq!(levels(&[0x31]), [0x31, 0x31]);
-    assert_eq!(levels(&[0x0100_0639]), [0x0100_0639, 0x0100_0639]);
+    assert_eq!(levels(&[RETURN, NO_SYMBOL], 0), [RETURN, RETURN]);
+    assert_eq!(levels(&[0x31], 0), [0x31, 0x31]);
+    assert_eq!(levels(&[0x0100_0639], 0), [0x0100_0639, 0x0100_0639]);
     // `ß` in upper case is two letters.
-    assert_eq!(levels(&[0xdf]), [0xdf, 0xdf]);
-    assert_eq!(levels(&[]), [NO_SYMBOL, NO_SYMBOL]);
+    assert_eq!(levels(&[0xdf], 0), [0xdf, 0xdf]);
+    assert_eq!(levels(&[], 0), [NO_SYMBOL, NO_SYMBOL]);
+}
+
+#[test]
+fn the_second_group_of_a_key_is_its_third_and_fourth_keysym_or_its_first_group_again() {
+    // `a A` in the first group and the Arabic sheen in the second, as
+    // `us,ara` lists the key.
+    let two = [0x61, 0x41, 0x5d4, 0x5f0, NO_SYMBOL];
+    assert_eq!(levels(&two, 0), [0x61, 0x41]);
+    assert_eq!(levels(&two, 1), [0x5d4, 0x5f0]);
+    // One keysym in the second group: both levels, by its case.
+    assert_eq!(levels(&[0x31, 0x21, 0x71], 1), [0x71, 0x51]);
+    assert_eq!(levels(&[0x31, 0x21, 0x0100_0661, 0], 1), [0x0100_0661; 2]);
+    // A key of one group gives the same in the second, however the
+    // server lists it.
+    assert_eq!(
+        levels(&[RETURN, NO_SYMBOL, RETURN, NO_SYMBOL], 1),
+        [RETURN; 2]
+    );
+    assert_eq!(levels(&[0x61, 0x41, NO_SYMBOL, NO_SYMBOL], 1), [0x61, 0x41]);
+    assert_eq!(levels(&[0x61, 0x41], 1), [0x61, 0x41]);
+    assert_eq!(levels(&[0x61], 1), [0x61, 0x41]);
+    assert_eq!(levels(&[], 1), [NO_SYMBOL, NO_SYMBOL]);
 }
 
 #[test]
@@ -92,4 +118,20 @@ fn a_lent_key_gives_its_keysym_on_both_levels_and_nothing_else() {
     assert_eq!(lent(2, 0x0100_0639), [0x0100_0639, 0x0100_0639]);
     assert_eq!(lent(1, 0x61), [0x61]);
     assert_eq!(lent(7, 0x61).len(), 7);
+}
+
+#[test]
+fn a_key_is_still_lent_while_it_lists_the_keysym_as_lent_or_as_the_server_repeats_it() {
+    for per in [1, 2, 4, 7] {
+        assert!(is_lent(&lent(per, 0xe9), 0xe9), "{per}");
+    }
+    // The server lists the one group of a key for its second too.
+    assert!(is_lent(&[0xe9, 0xe9, 0xe9, 0xe9, NO_SYMBOL], 0xe9));
+    // Another keysym, a key of the layout, a key given back and no key.
+    assert!(!is_lent(&[0xe9, 0xe9, NO_SYMBOL], 0x61));
+    assert!(!is_lent(&[0xe9, 0xc9, NO_SYMBOL], 0xe9));
+    assert!(!is_lent(&[0xe9, 0xe9, 0x61], 0xe9));
+    assert!(!is_lent(&[NO_SYMBOL; 4], 0xe9));
+    assert!(!is_lent(&[NO_SYMBOL; 4], NO_SYMBOL));
+    assert!(!is_lent(&[], 0xe9));
 }

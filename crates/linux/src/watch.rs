@@ -11,8 +11,14 @@
 //! mark of one. `EVERY` is shorter than a key stays down under a finger,
 //! and core holds the key down for at least twice as long when it posts it
 //! itself (`safety.stop_pace_millis`).
+//!
+//! A typed character may be on the watched key too, and core does not
+//! count those presses as its own. So the thread looks with the unread
+//! presses locked, and typing holds that lock from the press of such a
+//! key to its release (`Watch::own`): no look falls between the two, and
+//! the watch sees none of them.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -88,6 +94,9 @@ pub(crate) type Shared = Arc<Mutex<Unread>>;
 /// thread its connection to the server.
 pub(crate) struct Watch {
     key: Key,
+    /// The code of the key on the keyboard, as the layout had it when
+    /// the watch began.
+    code: u8,
     unread: Shared,
 }
 
@@ -104,7 +113,7 @@ impl Watch {
         let own = Desktop::open(request)?;
         let code = keycode(&own, InputKey::Key(key))?;
         let unread = spawn(EVERY, move || down(&own, code))?;
-        Ok(Self { key, unread })
+        Ok(Self { key, code, unread })
     }
 
     pub(crate) const fn key(&self) -> Key {
@@ -117,6 +126,20 @@ impl Watch {
         let mut unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
         unread.take()
     }
+
+    /// Keeps the watch from looking for as long as what it returns
+    /// lives, where `code` is the key it watches: offhand is about to
+    /// press that key and let it go, and those are not the person's.
+    /// None for any other key.
+    pub(crate) fn own(&self, code: u8) -> Option<MutexGuard<'_, Unread>> {
+        (code == self.code).then(|| unlooked(&self.unread))
+    }
+}
+
+/// The unread presses of `shared`, locked: the thread does not look at
+/// the keyboard until the lock is let go.
+pub(crate) fn unlooked(shared: &Shared) -> MutexGuard<'_, Unread> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Whether the key with the code `code` is down right now.
@@ -145,12 +168,13 @@ pub(crate) fn spawn(
         // press.
         let mut was_down = None;
         loop {
-            let looked = state();
             let Some(unread) = kept.upgrade() else {
                 return;
             };
-            let mut unread = unread.lock().unwrap_or_else(PoisonError::into_inner);
-            match looked {
+            // Locked before the look, so that none falls inside a press
+            // offhand makes itself (`Watch::own`).
+            let mut unread = unlooked(&unread);
+            match state() {
                 Ok(down) => {
                     let pressed = down && was_down == Some(false);
                     // A broken watch reports nothing more, so it looks no

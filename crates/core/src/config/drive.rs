@@ -35,9 +35,7 @@ const POINTER_SPEED_MOST: u32 = 20_000;
 pub struct Drive {
     /// How long a `type` line waits after each character it types, in
     /// milliseconds, so that a slow app reads each one. 0 types without a
-    /// wait. On Linux a character that no key of the layout gives is
-    /// typed on a spare key that is lent it for this long, so an app that
-    /// reads the key later than that may miss the character.
+    /// wait.
     pub type_pause_millis: u32,
     /// Whether a move of the person's own mouse pauses a drive session. A
     /// key or a button they press and a wheel they turn always do. False

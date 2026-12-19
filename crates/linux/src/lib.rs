@@ -91,6 +91,9 @@ mod installed_tests;
 mod keysym;
 #[cfg(test)]
 mod keysym_tests;
+mod lend;
+#[cfg(test)]
+mod lend_tests;
 mod listed;
 #[cfg(test)]
 mod listed_tests;

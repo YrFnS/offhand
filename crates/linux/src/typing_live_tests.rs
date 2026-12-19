@@ -5,13 +5,15 @@
 //!
 //! A window of the test's own takes the keyboard, and a second connection
 //! records each key press the window gets and reads what the key gives
-//! from the server's layout as it is when the press arrives, with Shift as
-//! the press says: as an app reads a key.
+//! from the server's layout as it is when it gets to the press, with Shift
+//! as the press says: as an app reads a key. It reads the first group of
+//! the layout; `typing_group_tests` types through a second one.
 
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle, sleep};
 use std::time::{Duration, Instant};
 
+use offhand_core::actions::Key;
 use offhand_core::error::ErrorCode;
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{InputEvent, InputKey, Modifier, PersonWatch, Platform};
@@ -32,13 +34,13 @@ use crate::typing::Layout;
 use crate::watch::EVERY;
 use crate::x11::Desktop;
 
-/// The wait after each character in these tests: long enough that the
-/// recorder reads a lent key before it is given back on a busy computer.
+/// The wait after each character in the first test: long enough to tell
+/// a text typed with it from one typed without.
 const PAUSE: Duration = Duration::from_millis(30);
 /// The keysym of Caps Lock.
 const CAPS_LOCK: u32 = 0xffe5;
 
-fn skipped(what: &str) -> bool {
+pub(crate) fn skipped(what: &str) -> bool {
     if required() {
         return false;
     }
@@ -50,7 +52,7 @@ fn skipped(what: &str) -> bool {
 }
 
 /// A window of the test's own, in front, that has the keyboard.
-fn typed_into(own: &Desktop) -> Window {
+pub(crate) fn typed_into(own: &Desktop) -> Window {
     let place = Bounds {
         x: 0,
         y: 0,
@@ -72,7 +74,7 @@ fn given(conn: &impl Connection, code: u8, state: KeyButMask) -> Option<char> {
     let asked = conn.get_keyboard_mapping(code, 1).expect("a request");
     let names = asked.reply().expect("the server lists the key").keysyms;
     let level = usize::from(state.contains(KeyButMask::SHIFT));
-    match levels(&names)[level] {
+    match levels(&names, 0)[level] {
         RETURN => Some('\n'),
         TAB => Some('\t'),
         keysym => character(keysym),
@@ -80,8 +82,9 @@ fn given(conn: &impl Connection, code: u8, state: KeyButMask) -> Option<char> {
 }
 
 /// Records the characters of the first `count` key presses on `window`
-/// that give one, on a connection of its own.
-fn recorder(window: Window, count: usize) -> JoinHandle<String> {
+/// that give one, on a connection of its own. It gets to each press
+/// `late`: that long after the press arrived.
+pub(crate) fn recorder(window: Window, count: usize, late: Duration) -> JoinHandle<String> {
     let (ready, started) = mpsc::channel();
     let recording = thread::spawn(move || {
         let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
@@ -93,6 +96,7 @@ fn recorder(window: Window, count: usize) -> JoinHandle<String> {
         while seen.chars().count() < count && Instant::now() < deadline {
             match conn.poll_for_event().expect("the connection holds") {
                 Some(Event::KeyPress(press)) => {
+                    sleep(late);
                     seen.extend(given(conn, press.detail, press.state));
                 }
                 Some(_) => {}
@@ -112,12 +116,19 @@ fn recorder(window: Window, count: usize) -> JoinHandle<String> {
 }
 
 /// Types `text` as core does in drive mode: one event to a character.
-fn type_each(platform: &mut LinuxPlatform, text: &str) {
+pub(crate) fn type_each(platform: &mut LinuxPlatform, text: &str) {
     for c in text.chars() {
         let event = InputEvent::Text(c.to_string());
         let typed = platform.input(&event);
         typed.unwrap_or_else(|error| panic!("{c:?} types: {error:?}"));
     }
+}
+
+/// Waits for a watch that was just dropped to close its connection, with
+/// one of the test's still open: the X server starts anew when its last
+/// connection closes, and the next test must not connect into that.
+pub(crate) fn settled() {
+    sleep(EVERY * 10);
 }
 
 #[test]
@@ -133,19 +144,42 @@ fn typed_text_arrives_as_typed_whatever_the_layout_and_the_layout_is_given_back(
     let window = typed_into(&own);
     let before = Layout::read(&own).expect("the layout");
     let text = "Hello, wörld! é λ ع 😀\tA~\n";
-    let recording = recorder(window, text.chars().count());
+    let count = u32::try_from(text.chars().count()).expect("a short text");
+    let recording = recorder(window, text.chars().count(), Duration::ZERO);
     let watch = platform.person_input(PersonWatch::Start { moves: true });
     watch.expect("the watch starts").expect("a watch runs");
 
+    let began = Instant::now();
     type_each(&mut platform, text);
+    // The wait follows each character, an ordinary one too.
+    assert!(began.elapsed() >= PAUSE * count, "{:?}", began.elapsed());
 
     assert_eq!(recording.join().expect("the recorder ends"), text);
-    assert_eq!(Layout::read(&own).expect("the layout"), before);
     // Every press, of Shift and of a lent key too, was announced.
     sleep(EVERY * 10);
     let seen = platform.person_input(PersonWatch::Look).expect("a look");
     assert_eq!(seen.expect("a watch runs").latest, None, "own input only");
+    // The lent keys are given back where the batch ends.
+    let lent = |now: Layout| {
+        let changed = |code: &u8| now.of(*code) != before.of(*code);
+        before
+            .spares()
+            .into_iter()
+            .filter(changed)
+            .collect::<Vec<_>>()
+    };
+    let first = lent(Layout::read(&own).expect("the layout"));
+    assert_eq!(first.len(), 5, "a key for each of ö, é, λ, ع and 😀");
     _ = platform.person_input(PersonWatch::End);
+    assert_eq!(Layout::read(&own).expect("the layout"), before);
+    // The next lend takes none of them: a reader still behind reads
+    // nothing for a press of theirs, and not this character.
+    type_each(&mut platform, "λ");
+    let next = lent(Layout::read(&own).expect("the layout"));
+    assert!(next.len() == 1 && !first.contains(&next[0]), "{next:?}");
+    drop(platform);
+    assert_eq!(Layout::read(&own).expect("the layout"), before);
+    settled();
     done(own.conn().destroy_window(window));
     println!(
         "RAN: {} characters typed on this X server, the layout given back",
@@ -204,7 +238,7 @@ fn a_modifier_held_or_caps_lock_on_a_letter_types_nothing() {
     assert_eq!(held, ErrorCode::Refused);
 
     let caps = before
-        .key_for(CAPS_LOCK)
+        .key_for(CAPS_LOCK, 0)
         .expect("the layout has Caps Lock")
         .0;
     let unlock = Unlock { own: &own, caps };
@@ -216,7 +250,44 @@ fn a_modifier_held_or_caps_lock_on_a_letter_types_nothing() {
     type_each(&mut platform, "1ع");
     drop(unlock);
 
+    // The key lent to the Arabic letter is given back when the platform
+    // is dropped.
+    drop(platform);
     assert_eq!(Layout::read(&own).expect("the layout"), before);
     done(own.conn().destroy_window(window));
     println!("RAN: typing refused with Shift held, and with Caps Lock on for a letter");
+}
+
+#[test]
+#[ignore = "needs a virtual X server; see platform_tests"]
+fn the_watch_on_the_stop_key_sees_no_press_of_a_character_typed_on_that_key() {
+    if skipped("typing a character that is on the stop key") {
+        return;
+    }
+    let _turn = turn();
+    let mut platform = platform();
+    let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
+    let window = typed_into(&own);
+    let stop = Key::Char('a');
+    let first = platform.presses(stop).expect("the watch starts");
+    assert_eq!(first, [], "the first call only starts the watch");
+    sleep(EVERY * 10);
+
+    type_each(&mut platform, &"a".repeat(300));
+    sleep(EVERY * 10);
+    let seen = platform.presses(stop).expect("the watch runs");
+    assert_eq!(seen.len(), 0, "typed presses are offhand's own");
+
+    // The watch still sees a press that typing did not make.
+    let code = Layout::read(&own).expect("the layout").key_for(0x61, 0);
+    let code = code.expect("the layout has the key").0;
+    fake(&own, KEY_PRESS_EVENT, code, 0, 0).expect("a press");
+    sleep(EVERY * 10);
+    fake(&own, KEY_RELEASE_EVENT, code, 0, 0).expect("a release");
+    sleep(EVERY * 10);
+    assert_eq!(platform.presses(stop).expect("the watch runs").len(), 1);
+    drop(platform);
+    settled();
+    done(own.conn().destroy_window(window));
+    println!("RAN: 300 typed presses of the stop key's character, none seen by its watch");
 }
