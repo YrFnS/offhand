@@ -142,6 +142,8 @@ mod window_list;
 mod window_list_tests;
 mod window_request;
 #[cfg(test)]
+mod window_request_settle_tests;
+#[cfg(test)]
 mod window_request_tests;
 mod x11;
 #[cfg(test)]

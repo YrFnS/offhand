@@ -8,7 +8,7 @@ use offhand_core::perception::Bounds;
 use offhand_core::platform::{Placed, WindowState};
 
 use crate::window_request::{
-    Atoms, Manager, Request, Sent, elsewhere, manager, request, sent, settled, state,
+    Atoms, Manager, Request, Sent, elsewhere, manager, request, sent, state,
 };
 
 /// Atoms as a server might number them: each another number.
@@ -45,7 +45,7 @@ const RESIZE: WindowChange = WindowChange::Resize {
     width: 900,
     height: 600,
 };
-const ALL: [WindowChange; 6] = [
+pub(crate) const ALL: [WindowChange; 6] = [
     WindowChange::Front,
     MOVE,
     RESIZE,
@@ -54,7 +54,7 @@ const ALL: [WindowChange; 6] = [
     WindowChange::Restore,
 ];
 
-fn window(state: WindowState, front: bool) -> Placed {
+pub(crate) fn window(state: WindowState, front: bool) -> Placed {
     Placed {
         state,
         bounds: Bounds {
@@ -305,35 +305,4 @@ fn a_window_on_another_workspace_is_elsewhere_unless_it_is_on_every_one() {
     // A window or a desktop that says nothing of workspaces.
     assert!(!elsewhere(None, Some(0)));
     assert!(!elsewhere(Some(1), None));
-}
-
-#[test]
-fn a_maximize_is_read_back_only_once_the_size_has_moved_too() {
-    let was = normal();
-    // The atoms are set and the frame is still at its old size.
-    let atoms_first = window(WindowState::Maximized, false);
-    assert!(!settled(WindowChange::Maximize, &was, &atoms_first));
-    let mut full = atoms_first;
-    full.bounds = Bounds {
-        x: 0,
-        y: 19,
-        width: 1280,
-        height: 1005,
-    };
-    assert!(settled(WindowChange::Maximize, &was, &full));
-    // Back from maximized: the state alone is not enough either.
-    let restored_at_full_size = window(WindowState::Normal, false);
-    let mut maximized = full;
-    maximized.state = WindowState::Maximized;
-    let mut still_full = restored_at_full_size;
-    still_full.bounds = full.bounds;
-    assert!(!settled(WindowChange::Restore, &maximized, &still_full));
-    assert!(settled(
-        WindowChange::Restore,
-        &maximized,
-        &restored_at_full_size
-    ));
-    // A change that keeps the size is read back by its state alone.
-    let folded = window(WindowState::Minimized, false);
-    assert!(settled(WindowChange::Minimize, &was, &folded));
 }
