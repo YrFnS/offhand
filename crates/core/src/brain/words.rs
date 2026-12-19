@@ -31,6 +31,10 @@ Reply with command lines, one per line, and nothing after them. These are the co
   confirm \"question\"  ask the person at the machine a yes or no question
 A number such as #7 is only good for the window as it is shown in this turn.
 
+You may put the lines in one code fence: a line that starts with ``` before them and one \
+after. Then only the lines inside it are your reply. More than one fenced block, a fence that \
+is not closed, or ``` anywhere but at the start of a line, and none of your reply runs.
+
 When the window shows that the task is done, reply with the one line
   done \"what was done\"
 and when the task cannot be done, with the one line

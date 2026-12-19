@@ -6,8 +6,13 @@
 //!
 //! Which lines are meant is decided by the reply's shape alone:
 //!
-//! - A reply with a code fence means the lines inside its fences, and
-//!   what is outside them is the model's talk.
+//! - A reply with a code fence means the lines inside it, and what is
+//!   outside it is the model's talk. A fence is a line that starts with
+//!   three backticks, with or without a word after them, and holds no
+//!   other three. A reply holds one fenced block at most: more than one,
+//!   a fence that is opened and not closed, or three backticks anywhere
+//!   but at the start of a line, and none of the reply runs. Each says
+//!   which rule it broke.
 //! - A reply with none means its lines from the first one the grammar
 //!   takes: what is before that is the model's talk.
 //!
@@ -58,20 +63,49 @@ fn line(text: &str) -> Result<Line, Error> {
     parse_line(text).map(Line::Command)
 }
 
-/// The line that opens or closes a code fence, with or without a word
-/// after the marks.
-fn is_fence(text: &str) -> bool {
-    text.trim_start().starts_with("```")
+/// The mark that opens and closes a code fence.
+const FENCE: &str = "```";
+
+/// Why a reply with a fence mark that opens no fence runs nothing.
+pub(super) const MARK_INSIDE: &str = "it holds ``` somewhere other than at the start of a line: \
+     a fence is a line that starts with ``` and holds no other ```";
+
+/// Why a reply with a fence that is not closed runs nothing.
+pub(super) const UNCLOSED: &str = "it opens a code fence and never closes it";
+
+/// Why a reply with more than one fenced block runs nothing.
+pub(super) const BLOCKS: &str =
+    "it holds more than one fenced block: put every line in one block, or use no fence";
+
+/// Whether `text` opens or closes a code fence: it starts with the mark,
+/// with or without a word after it. A mark anywhere else in it breaks the
+/// format.
+fn is_fence(text: &str) -> Result<bool, String> {
+    match text.find(FENCE) {
+        None => Ok(false),
+        Some(0) if !text.trim_start_matches('`').contains(FENCE) => Ok(true),
+        Some(_) => Err(MARK_INSIDE.to_owned()),
+    }
 }
 
 /// What `reply` asks for, or why none of it runs, in words for the model.
 /// More than `most` lines is too many, as for a batch of `offhand mcp`.
 pub(super) fn parse(reply: &str, most: usize) -> Result<Reply, String> {
-    let fenced = reply.lines().any(is_fence);
+    let mut fences = 0;
+    for text in reply.lines() {
+        fences += usize::from(is_fence(text)?);
+    }
+    if fences % 2 == 1 {
+        return Err(UNCLOSED.to_owned());
+    }
+    if fences > 2 {
+        return Err(BLOCKS.to_owned());
+    }
+    let fenced = fences == 2;
     let mut inside = false;
     let mut meant = Vec::new();
     for text in reply.lines() {
-        if is_fence(text) {
+        if is_fence(text)? {
             inside = !inside;
             continue;
         }
