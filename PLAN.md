@@ -1192,9 +1192,14 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     for the app's first drawing, which the Damage extension would tell.
   - With no compositing manager, any mapped window in front refuses the
     picture: a menu or a tooltip of the window's own app too, and a
-    window cut to a shape counts by its whole rectangle. Between the
-    check before the read and the one after it, a window can come and go
-    unseen.
+    window cut to a shape counts by its whole rectangle.
+  - The X server is held (`GrabServer`) from the first look at the window
+    to the last byte of its pixels, so no window can come, go, move or
+    change size between the check and the read. Every other X program
+    waits meanwhile: on Xvfb, release build, 0.25 to 0.85 ms for a window
+    of 300x200 and 2.5 to 10 ms for one of 1280x1024 (fastest and slowest
+    of 200). Not measured on a real desktop, where a large window under a
+    busy server may hold it longer.
   - Read in unit tests only, on no server: 24 bits a pixel, the most
     significant byte first, blue before red. Read nowhere: depths 30, 16
     and 8, which answer `unsupported`.
