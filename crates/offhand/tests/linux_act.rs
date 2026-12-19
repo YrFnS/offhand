@@ -1,5 +1,5 @@
-//! Runs the built binary with `act` in drive mode on a real X server and a
-//! real accessibility bus. Ignored by default; run under a private virtual
+//! Runs the built binary with `act` in drive and in background mode on a
+//! real X server and a real accessibility bus. Ignored by default; run under a private virtual
 //! server with a session bus of its own, so that nothing shows on a desktop
 //! and no bus of a desktop is asked:
 //! `xvfb-run -a dbus-run-session -- cargo test -p offhand --test
@@ -18,12 +18,15 @@
 //! `observe`, then `act --mode drive` with the mark `observe` printed, and
 //! `observe` again to read what the line did. A click on an element goes
 //! through the element's fresh read (`Platform::element`), and a key goes
-//! to the element the keyboard is on (`Platform::focused`).
+//! to the element the keyboard is on (`Platform::focused`). In background
+//! mode a `set` and a `focus` go through accessibility calls of the app,
+//! and a `check` on a field, which has no box to check, is `unsupported`.
 
 #![cfg(target_os = "linux")]
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -31,6 +34,14 @@ use serde_json::Value;
 
 const PATIENCE: Duration = Duration::from_secs(20);
 const DEMO: &str = "gtk3-demo";
+
+/// The tests take turns: each starts a window manager and a demo window of
+/// the same title on the one display.
+static TURN: Mutex<()> = Mutex::new(());
+
+fn turn() -> MutexGuard<'static, ()> {
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// A program this test started, stopped when the test ends, however it
 /// ends.
@@ -120,7 +131,11 @@ fn settled(title: &str) -> Read {
 /// What `act --mode drive` did with `line`, on the window `read` was taken
 /// from: the number of lines it ran, or what stopped the batch.
 fn drive(read: &Read, line: &str) -> Result<u64, String> {
-    let args = ["act", "--mode", "drive", "--window", &read.handle];
+    act_in("drive", read, line)
+}
+
+fn act_in(mode: &str, read: &Read, line: &str) -> Result<u64, String> {
+    let args = ["act", "--mode", mode, "--window", &read.handle];
     let args = [&args[..], &["--snapshot", &read.mark, "--json", line]].concat();
     let printed = json(&offhand(&args).unwrap_or_else(|printed| printed));
     let done = printed["data"]["done"].as_u64();
@@ -157,6 +172,7 @@ fn first(read: &Read, is: impl Fn(&Value) -> bool) -> u64 {
 #[test]
 #[ignore = "starts a window manager and a GTK demo on the X display and drives its window"]
 fn a_click_on_an_element_and_a_key_change_what_the_next_observe_reads() {
+    let _turn = turn();
     // On a display that has a window manager already, this one ends itself.
     let _window_manager = start("openbox", &[]);
     let managed = wait_for(|| offhand(&["windows"]).ok());
@@ -205,4 +221,76 @@ fn a_click_on_an_element_and_a_key_change_what_the_next_observe_reads() {
     println!(
         "RAN: offhand act --mode drive \"click #{plain}\" and \"key x\" on {DEMO} entry_buffer: the field reads {typed:?}"
     );
+}
+
+/// The line of `act --mode background` that `line` gives, tried until its
+/// window is the active one, which `focus` asks of it, and each try reads
+/// the window again.
+fn background_when_active(title: &str, line: impl Fn(&Read) -> String) {
+    let ran = wait_for(|| {
+        let read = observe(title)?;
+        act_in("background", &read, &line(&read)).ok()
+    });
+    assert_eq!(ran, Some(1), "{title:?}: the line ran");
+}
+
+#[test]
+#[ignore = "starts a window manager and a GTK demo on the X display and acts on its window"]
+fn a_set_and_a_focus_in_background_mode_change_what_the_next_observe_reads() {
+    let _turn = turn();
+    let _window_manager = start("openbox", &[]);
+    let managed = wait_for(|| offhand(&["windows"]).ok());
+    managed.expect("offhand lists the windows once a window manager runs");
+    let _entries = start(DEMO, &["--run=entry_buffer"]);
+    let title = "Entry Buffer";
+    let read = settled(title);
+    let shows = |one: &Value| {
+        let field = one["role"] == "field" && one["capabilities"]["set_value"] == true;
+        field && one["state"]["password"] == false
+    };
+    let hides = |one: &Value| one["role"] == "field" && one["state"]["password"] == true;
+    let (plain, hidden) = (first(&read, shows), first(&read, hides));
+
+    // The text shows in the field that shows its buffer.
+    let text = "written by act";
+    background_when_active(title, |read| {
+        format!("set #{} \"{text}\"", first(read, shows))
+    });
+    let written = wait_for(|| {
+        let after = observe(title)?;
+        let value = element(&after, first(&after, shows))["value"]
+            .as_str()?
+            .to_owned();
+        (value == text).then_some(value)
+    });
+    assert!(
+        written.is_some(),
+        "the next observe reads the text that was set"
+    );
+    println!(
+        "RAN: offhand act --mode background \"set #{plain} ...\" on {DEMO} entry_buffer: the field reads {text:?}"
+    );
+
+    // The keyboard goes to the password field, whose value stays unread.
+    background_when_active(title, |read| format!("focus #{}", first(read, hides)));
+    let moved = wait_for(|| {
+        let after = observe(title)?;
+        let hidden = element(&after, first(&after, hides));
+        (hidden["state"]["focused"] == true).then(|| hidden["value"].is_null())
+    });
+    assert_eq!(
+        moved,
+        Some(true),
+        "the next observe reads the keyboard on the password field"
+    );
+    println!(
+        "RAN: offhand act --mode background \"focus #{hidden}\" on {DEMO} entry_buffer: the next observe reads the password field focused, with no value"
+    );
+
+    // A field has no box to check: the line is refused and nothing moves.
+    let read = settled(title);
+    let refused = act_in("background", &read, &format!("check #{plain}"));
+    let refused = refused.expect_err("a field cannot be checked");
+    assert!(refused.contains("unsupported"), "{refused}");
+    println!("RAN: offhand act --mode background \"check #{plain}\" on a field: unsupported");
 }
