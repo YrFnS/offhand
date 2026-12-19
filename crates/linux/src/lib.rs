@@ -99,6 +99,8 @@ mod mimeapps;
 mod mimeapps_tests;
 mod open;
 #[cfg(test)]
+mod open_launch_tests;
+#[cfg(test)]
 mod open_tests;
 mod person;
 #[cfg(test)]
