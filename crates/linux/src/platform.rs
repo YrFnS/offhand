@@ -351,4 +351,10 @@ impl Platform for LinuxPlatform {
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
         window_control::arrange(&self.desktop, id, to, self.request)
     }
+
+    /// A window manager decides what a window it brings back gets, and
+    /// openbox gives it the front and the keyboard (`window_control`).
+    fn restore_takes_front(&mut self) -> bool {
+        true
+    }
 }

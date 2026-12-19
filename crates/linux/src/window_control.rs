@@ -39,10 +39,15 @@
 //! - The restore of a minimized window maps it, which ICCCM names as the
 //!   request to leave `IconicState`. A window minimized while maximized
 //!   comes back maximized, so the maximize is then removed too. A window
-//!   manager may give a window it brings back the front; what is read
-//!   back says so, and nothing here undoes it.
+//!   manager may give a window it brings back the front and the keyboard,
+//!   as openbox does: the platform says so (`restore_takes_front`), core
+//!   then asks for no such restore on the person's desktop, and one that
+//!   is asked for all the same is read back once the window is steady,
+//!   with the front it then has. Nothing here undoes it.
 //! - The front is `_NET_ACTIVE_WINDOW` from a tool acting for the person
-//!   (source 2). For `window front` and `window restore`, a window on
+//!   (source 2), asked of a minimized window too: openbox brings it back,
+//!   maximized if it was, and in front. For `window front` and
+//!   `window restore`, a window on
 //!   another workspace of the person's (`_NET_WM_DESKTOP` is not
 //!   `_NET_CURRENT_DESKTOP`) is `refused` and nothing is asked, since a
 //!   window manager brings such a window forward by switching the person
