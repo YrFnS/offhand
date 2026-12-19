@@ -333,3 +333,15 @@ fn the_reads_for_a_web_page_are_bounded() {
     let low = Config::from_toml("[limits]\nrequest_millis = 249").expect_err("too short");
     assert_eq!(Err((low.code, low.message)), too_long(250, 249));
 }
+
+#[test]
+fn stdin_bytes_has_a_most_that_a_config_cannot_raise() {
+    let config = |bytes: i64| Config::from_toml(&format!("[limits]\nstdin_bytes = {bytes}"));
+    let most = config(64_000_000).expect("the most is taken");
+    assert_eq!(most.limits.stdin_bytes, 64_000_000);
+    for bytes in [64_000_001, i64::MAX] {
+        let error = config(bytes).expect_err("more than the most");
+        assert_eq!(error.code, ErrorCode::InvalidConfig, "{bytes}");
+        assert_eq!(error.message, "limits.stdin_bytes must be at most 64000000");
+    }
+}
