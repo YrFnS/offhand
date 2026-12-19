@@ -5,8 +5,10 @@
 //! (`act`), takes a picture of a window or a display, posts mouse and key
 //! input through XTEST, watches one key of the keyboard for the stop key
 //! and watches the person's own mouse and keyboard, so that drive mode
-//! runs and their input pauses it. Acting on a window, typed text and the
-//! question to the person answer `unsupported`. On XWayland the two watches do too, and so nothing posts
+//! runs and their input pauses it, and asks the window manager to move,
+//! resize, minimize, maximize or restore a window or bring it to the front
+//! (`window_control`). Typed text and the question to the person answer
+//! `unsupported`. On XWayland the two watches do too, and so nothing posts
 //! input there (`xwayland`).
 //!
 //! It speaks the X11 protocol itself, over the Unix socket of the display
@@ -132,9 +134,13 @@ mod tree_tests;
 mod watch;
 #[cfg(test)]
 mod watch_tests;
+mod window_control;
 mod window_list;
 #[cfg(test)]
 mod window_list_tests;
+mod window_request;
+#[cfg(test)]
+mod window_request_tests;
 mod x11;
 #[cfg(test)]
 mod x11_tests;
