@@ -35,9 +35,11 @@ jobs:
       # read through. x11-utils is xwininfo, which says where a window is,
       # and xprop. The tests that take pictures need nothing more: the
       # windows they cover, move and redirect they reach over X themselves.
-      # Five of them take 500 pictures each while another connection
-      # covers, moves or resizes the window, or time how long the server is
-      # held: about 45 s more in a debug build on four cores.
+      # Twelve need the X server alone. Four of them take 500 pictures
+      # each while another connection covers, moves or resizes the window,
+      # and one times how long the server is held for 400 captures: those
+      # five take about 38 s in a debug build on four cores, the other
+      # seven under 1 s.
       - if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
