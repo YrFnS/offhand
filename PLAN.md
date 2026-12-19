@@ -1186,11 +1186,23 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
 
   Open from the pictures:
   - xcompmgr was the only compositing manager tried, by hand; the tests
-    redirect the windows themselves. Not tried: picom, mutter, kwin,
-    xfwm4; a manager that draws into the overlay window, where the root
-    window, which a display is read from, may not hold what the screen
-    shows; a window in 32 bits of a real toolkit (GTK 3 made none under
-    xcompmgr); a manager that stops redirecting a full-screen window.
+    redirect the windows themselves and own its selection themselves. No
+    manager that draws with OpenGL was tried: picom, mutter and kwin, nor
+    xfwm4. Not tried either: a manager that draws into the overlay
+    window, where the root window, which a display is read from, may not
+    hold what the screen shows; a window in 32 bits of a real toolkit
+    (GTK 3 made none under xcompmgr); a manager that stops redirecting a
+    full-screen window.
+  - A capture has no time limit of its own: each request to the server
+    waits at most `limits.request_millis`, and a capture sends several
+    (the look at the window, the windows in front, the pixmap's name,
+    the read), so one can take several times that. For a window the
+    server is held all that time, but for the conversion of the pixels.
+  - A reply whose header claims 4 GiB makes `x11rb` set aside that much
+    before it reads a byte: a server that sent one (a test's own, not a
+    real X server) took 18.9 s, then the capture ended with `io`. This
+    holds for any reply over the connection, on `main` too, and nothing
+    here bounds it.
   - Pixels a window's app has not drawn are read as if it had, and
     nothing waits for a drawing, which the Damage extension would tell.
     The project's owner may decide otherwise; for now it is accepted and
