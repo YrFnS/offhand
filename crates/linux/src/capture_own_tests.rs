@@ -11,7 +11,7 @@ use offhand_core::perception::Bounds;
 use offhand_core::platform::{CaptureTarget, Captured, Platform, WindowHandle};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    AtomEnum, ColormapAlloc, ConnectionExt as _, CreateWindowAux, PropMode, Window as Id,
+    AtomEnum, ColormapAlloc, ConnectionExt as _, CreateWindowAux, PropMode, Visualid, Window as Id,
     WindowClass,
 };
 use x11rb::wrapper::ConnectionExt as _;
@@ -23,17 +23,57 @@ use crate::capture_tests::{
 use crate::platform_tests::{PATIENCE, platform, required, turn, wait_for, window_manager};
 use crate::x11::Desktop;
 
+/// The first visual of 32 bits of the screen. None where the server has
+/// none.
+fn visual32(own: &Desktop) -> Option<Visualid> {
+    let mut screens = own.conn().setup().roots.iter();
+    let screen = screens.find(|screen| screen.root == own.root);
+    let screen = screen.expect("the screen of the root window");
+    let mut depths = screen.allowed_depths.iter();
+    let deep = depths.find(|depth| depth.depth == 32)?;
+    Some(deep.visuals.first()?.visual_id)
+}
+
+/// A window of the test's own inside `parent`, `GREEN` within a border of
+/// `MAGENTA`, that no window manager is asked about and that is not yet
+/// shown. With `deep` it is one of 32 bits with an alpha of 0, and None
+/// where the server has no such visual.
+pub(crate) fn made(
+    own: &Desktop,
+    parent: Id,
+    place: Bounds,
+    border: u16,
+    deep: bool,
+) -> Option<Id> {
+    let conn = own.conn();
+    let window = conn.generate_id().expect("an id");
+    let mut look = CreateWindowAux::new()
+        .background_pixel(0x0012_c456)
+        .border_pixel(0x00ff_00ff)
+        .override_redirect(1);
+    // Depth and visual 0: those of the parent.
+    let (mut depth, mut visual) = (0, 0);
+    if deep {
+        (depth, visual) = (32, visual32(own)?);
+        let colours = conn.generate_id().expect("an id");
+        done(conn.create_colormap(ColormapAlloc::NONE, colours, own.root, visual));
+        look = look.colormap(colours);
+    }
+    let (x, y) = (place.x as i16, place.y as i16);
+    let (width, height) = (place.width as u16, place.height as u16);
+    let class = WindowClass::INPUT_OUTPUT;
+    done(conn.create_window(
+        depth, window, parent, x, y, width, height, border, class, visual, &look,
+    ));
+    Some(window)
+}
+
 /// A window of the test's own in 32 bits, 301x200, every pixel `GREEN`
 /// and fully see-through, for the window manager to manage. None where
 /// the server has no visual of 32 bits.
 fn deep(own: &Desktop) -> Option<Id> {
     let conn = own.conn();
-    let mut screens = conn.setup().roots.iter();
-    let screen = screens.find(|screen| screen.root == own.root);
-    let screen = screen.expect("the screen of the root window");
-    let mut depths = screen.allowed_depths.iter();
-    let deep = depths.find(|depth| depth.depth == 32)?;
-    let visual = deep.visuals.first()?.visual_id;
+    let visual = visual32(own)?;
     let (colours, window) = (conn.generate_id().ok()?, conn.generate_id().ok()?);
     done(conn.create_colormap(ColormapAlloc::NONE, colours, own.root, visual));
     // A window of another depth than its parent names its own border and

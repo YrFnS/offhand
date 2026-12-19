@@ -118,12 +118,6 @@ pub(crate) struct Holder {
 }
 
 impl Holder {
-    /// True when the pixels are the window's own, kept by the server, and
-    /// not what the screen shows where the window is.
-    pub(crate) const fn kept(&self) -> bool {
-        self.named.is_some()
-    }
-
     /// Gives back the name of the server's pixmap. The pixmap is the
     /// server's own and stays.
     pub(crate) fn release(self, desktop: &Desktop) {
