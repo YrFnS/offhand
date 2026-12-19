@@ -1,6 +1,7 @@
 //! Command-line argument parsing.
 
 mod bench;
+mod replay;
 mod run;
 #[cfg(test)]
 mod run_tests;
@@ -15,6 +16,7 @@ use offhand_core::perception::Filter;
 use offhand_core::platform::WindowHandle;
 
 pub use self::bench::BenchArgs;
+pub use self::replay::ReplayArgs;
 pub use self::run::RunArgs;
 pub use self::values::role;
 use self::values::{display, element, handle};
@@ -37,6 +39,7 @@ pub enum Cli {
     /// `mcp` with `--no-watch`, and the desktop it names, if any.
     McpNoWatch(Option<Desktop>, McpArgs),
     Observe(ObserveArgs),
+    Replay(ReplayArgs),
     Run(RunArgs),
     Screenshot(ScreenshotArgs),
     Skill,
@@ -60,6 +63,7 @@ impl Cli {
             | Self::Doctor(_)
             | Self::Mcp(_)
             | Self::Observe(_)
+            | Self::Replay(_)
             | Self::Run(_)
             | Self::Screenshot(_)
             | Self::Skill
@@ -163,6 +167,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         "doctor" => doctor(args),
         "mcp" => mcp(args),
         "observe" => observe(args),
+        "replay" => replay::parse(args),
         "run" => run::parse(args),
         "screenshot" => screenshot(args),
         // It prints one file and takes no option, `--json` included.

@@ -1,6 +1,6 @@
 //! The per-step timing log of `offhand run`: how long each step took, one
 //! JSON object per line, appended to the file `timing.file` names while
-//! `timing.log` is on.
+//! `timing.log` is on. `offhand replay` reads it back (see `read`).
 //!
 //! A run writes three kinds of record, each with the `record` it is and the
 //! `run` it belongs to, a mark made of the time the run started and its
@@ -21,7 +21,7 @@
 //! A key whose part did not happen is null: absent, never zero. No record
 //! holds a text of the screen, the model, the task or the lines: no name,
 //! no value, no reason, no typed text. Only numbers, and words from the
-//! fixed lists.
+//! fixed lists `read` takes.
 
 use std::time::Duration;
 
@@ -33,6 +33,10 @@ use offhand_core::modes::Mode;
 use serde_json::{Value, json};
 
 use crate::act::screen_json;
+
+pub mod read;
+#[cfg(test)]
+mod read_tests;
 
 /// The format the records are written in. A record of another is refused.
 pub const FORMAT: u64 = 1;

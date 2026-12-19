@@ -1,0 +1,99 @@
+{
+  "command": "replay",
+  "data": {
+    "runs": [
+      {
+        "desktop": "own",
+        "end": {
+          "last_look_us": null,
+          "state": "failed",
+          "steps": 5
+        },
+        "mode": "background",
+        "model": "script",
+        "run": "1766140000000-4242",
+        "steps": [
+          {
+            "check": null,
+            "commands": [],
+            "dispatch_us": null,
+            "inference_us": 3400,
+            "observe_us": 1200,
+            "ran": null,
+            "response_us": null,
+            "screen": null,
+            "step": 1,
+            "stopped": null,
+            "took": "nothing",
+            "transport_us": null
+          },
+          {
+            "check": null,
+            "commands": [
+              "set",
+              "click",
+              "wait"
+            ],
+            "dispatch_us": 800,
+            "inference_us": 3400,
+            "observe_us": 1200,
+            "ran": 1,
+            "response_us": 150000,
+            "screen": "changed",
+            "step": 2,
+            "stopped": "refused",
+            "took": "lines",
+            "transport_us": null
+          },
+          {
+            "check": null,
+            "commands": [
+              "type",
+              "expand"
+            ],
+            "dispatch_us": 30,
+            "inference_us": 3400,
+            "observe_us": 1200,
+            "ran": 0,
+            "response_us": null,
+            "screen": null,
+            "step": 3,
+            "stopped": "stale_ref",
+            "took": "lines",
+            "transport_us": 900
+          },
+          {
+            "check": "changed",
+            "commands": [],
+            "dispatch_us": null,
+            "inference_us": 3400,
+            "observe_us": 1200,
+            "ran": null,
+            "response_us": null,
+            "screen": null,
+            "step": 4,
+            "stopped": null,
+            "took": "done",
+            "transport_us": null
+          },
+          {
+            "check": null,
+            "commands": [],
+            "dispatch_us": null,
+            "inference_us": 3400,
+            "observe_us": 1200,
+            "ran": null,
+            "response_us": null,
+            "screen": null,
+            "step": 5,
+            "stopped": null,
+            "took": "fail",
+            "transport_us": null
+          }
+        ]
+      }
+    ]
+  },
+  "ok": true,
+  "version": 1
+}
