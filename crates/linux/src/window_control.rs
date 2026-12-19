@@ -35,10 +35,13 @@
 //!   manager may give a window it brings back the front; what is read
 //!   back says so, and nothing here undoes it.
 //! - The front is `_NET_ACTIVE_WINDOW` from a tool acting for the person
-//!   (source 2). A window on another workspace of the person's
-//!   (`_NET_WM_DESKTOP` is not `_NET_CURRENT_DESKTOP`) is `refused` and
-//!   nothing is asked, since a window manager brings such a window forward
-//!   by switching the person to that workspace. No key is pressed here: the
+//!   (source 2). For `window front` and `window restore`, a window on
+//!   another workspace of the person's (`_NET_WM_DESKTOP` is not
+//!   `_NET_CURRENT_DESKTOP`) is `refused` and nothing is asked, since a
+//!   window manager brings such a window forward by switching the person
+//!   to that workspace. The check comes before the window's state is
+//!   judged: a window manager marks a window on another workspace Iconic,
+//!   so it reads as minimized. No key is pressed here: the
 //!   key of `drive.front_tap` is core's.
 //!
 //! With no window manager, minimize, maximize, restore of a minimized or
@@ -140,22 +143,28 @@ pub(crate) fn arrange(
         return Ok(was);
     };
     let manager = managed(desktop, &atoms)?;
-    let Some(request) = request(to, &was, manager)? else {
-        return Ok(was);
-    };
-    if request == Request::Front {
+    // Before the request is chosen: a window manager marks a window on
+    // another workspace Iconic (ICCCM), so it reads as minimized there, and
+    // bringing it forward or mapping it again could switch the person's
+    // workspace.
+    if matches!(to, WindowChange::Front | WindowChange::Restore) {
         let on = first(desktop, id, atoms._NET_WM_DESKTOP)?;
         let current = first(desktop, desktop.root, atoms._NET_CURRENT_DESKTOP)?;
         if elsewhere(on, current) {
             return Err(Error::new(
                 ErrorCode::Refused,
-                "the session's window is on another workspace than the one the person is \
-                 shown, and the window manager would bring it to the front by switching the \
-                 person's workspace, which offhand does not do. Nothing was asked; the person \
-                 can bring the window to their workspace",
+                format!(
+                    "the session's window is on another workspace than the one the person is \
+                     shown, and the window manager could bring it forward for `window {to}` by \
+                     switching the person's workspace, which offhand does not do. Nothing was \
+                     asked; the person can bring the window to their workspace"
+                ),
             ));
         }
     }
+    let Some(request) = request(to, &was, manager)? else {
+        return Ok(was);
+    };
     ask(desktop, &atoms, id, request)?;
     let deadline = Instant::now() + wait;
     let mut twice = to == WindowChange::Restore && was.state == WindowState::Minimized;
