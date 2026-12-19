@@ -11,6 +11,7 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{Placed, Platform, WindowHandle, WindowState};
 use x11rb::connection::Connection;
+use x11rb::cookie::VoidCookie;
 use x11rb::protocol::xproto::{
     AtomEnum, ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask, PropMode,
     Window as Id, WindowClass,
@@ -63,8 +64,11 @@ impl<'a> StandIn<'a> {
 impl Drop for StandIn<'_> {
     fn drop(&mut self) {
         let conn = self.0.conn();
-        _ = conn.delete_property(self.0.root, self.0.atoms._NET_CLIENT_LIST);
-        _ = conn.flush();
+        // Waited for: the connection goes right after, and a server drops
+        // what a client that left had sent and not seen answered. The list
+        // would stay, and the next test take the display for a managed one.
+        let deleted = conn.delete_property(self.0.root, self.0.atoms._NET_CLIENT_LIST);
+        _ = deleted.map(VoidCookie::check);
     }
 }
 
