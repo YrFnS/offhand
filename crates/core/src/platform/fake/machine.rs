@@ -1,8 +1,9 @@
 //! What the scripted machine has, apart from its windows: the apps and
-//! displays it lists, and what `open` finds and opened.
+//! displays it lists, the pictures `capture` gives, and what `open` finds
+//! and opened.
 
 use super::FakePlatform;
-use crate::platform::{App, Display, OpenTarget};
+use crate::platform::{App, CaptureTarget, Captured, Display, OpenTarget};
 
 impl FakePlatform {
     /// Scripts the apps `apps` lists, in place of any scripted before. The
@@ -15,6 +16,20 @@ impl FakePlatform {
     /// before. A fake with none scripted is a desktop with no display.
     pub fn set_displays(&mut self, displays: Vec<Display>) {
         self.displays = displays;
+    }
+
+    /// Scripts the picture `capture` gives of `target`, in place of any
+    /// scripted for it before. A window or a display with no picture
+    /// scripted has none to give.
+    pub fn set_picture(&mut self, target: CaptureTarget, picture: Captured) {
+        self.pictures.retain(|(of, _)| *of != target);
+        self.pictures.push((target, picture));
+    }
+
+    /// The target of every call to `capture`, oldest first, also of a call
+    /// that failed or had no picture to give.
+    pub fn captured(&self) -> &[CaptureTarget] {
+        &self.captured
     }
 
     /// Scripts the apps installed on this machine, running or not, by the
