@@ -24,7 +24,13 @@
 //!    window behind would then take the person's keyboard with no
 //!    `window front` asked. A window that is maximized already is let
 //!    be. On the agent's own desktop nothing is in front, and the line
-//!    runs as the other four.
+//!    runs as the other four. For the same reason, where the platform
+//!    says that a minimized window may come back in front
+//!    (`Platform::restore_takes_front`, an X11 window manager), drive
+//!    mode on the person's desktop refuses `window restore` of a
+//!    minimized window before anything is asked and names `window front`,
+//!    which is asked of a minimized window there and brings it back. A
+//!    restore that only undoes a maximize runs everywhere.
 //! 2. The front, honestly. Drive mode asks the platform for the front and
 //!    reads back which window is in front. A system often refuses a
 //!    program that is not in front itself. With the setting
@@ -229,6 +235,12 @@ fn request(
     change: WindowChange,
 ) -> Result<Placed, Error> {
     let was = platform.window(window, None)?;
+    let person = matches!(desktop, Desktop::Person);
+    let minimized = was.state == WindowState::Minimized;
+    // Bringing this window back may take the person's front (see the
+    // module under 1), so only `window front` does it.
+    let fronts = person && minimized && platform.restore_takes_front();
+    let back = if fronts { "front" } else { "restore" };
     let folded = |blocks: bool, what: &str| {
         if !blocks {
             return Ok(());
@@ -237,7 +249,7 @@ fn request(
             ErrorCode::Refused,
             format!(
                 "the session's window is {}, and a window is {what} only while it is not; run \
-                 `window restore` first. Nothing was changed",
+                 `window {back}` first. Nothing was changed",
                 state_word(was.state)
             ),
         ))
@@ -245,7 +257,7 @@ fn request(
     let normal = was.state == WindowState::Normal;
     match change {
         WindowChange::Front if was.front => return Ok(was),
-        WindowChange::Front => folded(was.state == WindowState::Minimized, "brought to the front")?,
+        WindowChange::Front => folded(minimized && !fronts, "brought to the front")?,
         WindowChange::Move { x, y } => {
             folded(!normal, "moved")?;
             on_a_display(platform, change, Bounds { x, y, ..was.bounds })?;
@@ -260,10 +272,18 @@ fn request(
             on_a_display(platform, change, asked)?;
         }
         WindowChange::Maximize => {
-            let person = matches!(desktop, Desktop::Person);
             if person && !was.front && was.state != WindowState::Maximized {
-                return Err(maximize_behind(was.state));
+                return Err(maximize_behind(was.state, fronts));
             }
+        }
+        WindowChange::Restore if fronts => {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                "the session's window is minimized, and on this desktop a minimized window that \
+                 is brought back may take the front and the keyboard, and only `window front` \
+                 does that; run `window front`, which brings a minimized window back here. \
+                 Nothing was changed",
+            ));
         }
         WindowChange::Minimize | WindowChange::Restore => {}
     }
@@ -271,9 +291,11 @@ fn request(
 }
 
 /// `refused` for `window maximize` on the person's desktop while the
-/// session's window is not in front (see the module under 1).
-fn maximize_behind(state: WindowState) -> Error {
+/// session's window is not in front (see the module under 1). `fronts`
+/// says that `window front` brings a minimized window back here.
+fn maximize_behind(state: WindowState, fronts: bool) -> Error {
     let (is, first) = match state {
+        WindowState::Minimized if fronts => ("minimized", "run `window front` first"),
         WindowState::Minimized => (
             "minimized",
             "run `window restore` and then `window front` first",

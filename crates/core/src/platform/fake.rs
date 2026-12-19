@@ -383,4 +383,8 @@ impl Platform for FakePlatform {
         self.injected_failure()?;
         self.place(window, to)
     }
+
+    fn restore_takes_front(&mut self) -> bool {
+        self.restores_in_front()
+    }
 }
