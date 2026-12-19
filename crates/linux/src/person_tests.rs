@@ -63,7 +63,7 @@ fn what_input_posts_is_announced_as_presses_notches_and_moves_only() {
     );
     assert_eq!(counts(&wheel(3)), Some((Kind::Button, 3)));
     // A release is never reported, a wheel of no notches posts nothing and
-    // a text is not posted at all.
+    // a text's presses are counted from its layout (`typing_tests`).
     assert_eq!(counts(&InputEvent::KeyUp(key)), None);
     assert_eq!(counts(&InputEvent::ButtonUp(Button::Left)), None);
     assert_eq!(counts(&wheel(0)), None);

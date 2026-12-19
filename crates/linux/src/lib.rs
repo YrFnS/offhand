@@ -3,10 +3,11 @@
 //! reads the elements of a window, one of its elements again and the one
 //! that has its keyboard, acts on an element through accessibility calls
 //! (`act`), takes a picture of a window or a display, posts mouse and key
-//! input through XTEST, watches one key of the keyboard for the stop key
-//! and watches the person's own mouse and keyboard, so that drive mode
-//! runs and their input pauses it. Acting on a window, typed text and the
-//! question to the person answer `unsupported`. On XWayland the two watches do too, and so nothing posts
+//! input through XTEST, types text whatever the keyboard layout
+//! (`typing`), watches one key of the keyboard for the stop key and
+//! watches the person's own mouse and keyboard, so that drive mode runs
+//! and their input pauses it. Acting on a window and the question to the
+//! person answer `unsupported`. On XWayland the two watches do too, and so nothing posts
 //! input there (`xwayland`).
 //!
 //! It speaks the X11 protocol itself, over the Unix socket of the display
@@ -72,6 +73,9 @@ mod handles_tests;
 mod input;
 #[cfg(test)]
 mod input_tests;
+mod keysym;
+#[cfg(test)]
+mod keysym_tests;
 mod listed;
 #[cfg(test)]
 mod listed_tests;
@@ -108,6 +112,9 @@ mod tree;
 mod tree_one_tests;
 #[cfg(test)]
 mod tree_tests;
+mod typing;
+#[cfg(test)]
+mod typing_tests;
 mod watch;
 #[cfg(test)]
 mod watch_tests;

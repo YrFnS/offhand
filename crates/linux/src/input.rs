@@ -6,8 +6,10 @@
 //! release of every key and button it presses.
 //!
 //! The server is asked after each event whether it took it, so an event
-//! this returns `Ok` for was posted. A `Text` is not typed yet and answers
-//! `unsupported`.
+//! this returns `Ok` for was posted. A `Text` presses and releases its own
+//! keys (`typing`).
+
+use std::time::Duration;
 
 use offhand_core::actions::{Button, Direction, Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
@@ -20,6 +22,7 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 
+use crate::typing::Typing;
 use crate::x11::{Desktop, lost};
 
 /// Posts `event` to the desktop.
@@ -50,17 +53,15 @@ pub(crate) fn post(desktop: &Desktop, event: &InputEvent) -> Result<(), Error> {
         }
         InputEvent::KeyDown(key) => fake(desktop, KEY_PRESS_EVENT, keycode(desktop, *key)?, 0, 0),
         InputEvent::KeyUp(key) => fake(desktop, KEY_RELEASE_EVENT, keycode(desktop, *key)?, 0, 0),
-        InputEvent::Text(_) => Err(Error::new(
-            ErrorCode::Unsupported,
-            "offhand cannot type text on Linux yet; a key line presses a named key, a letter \
-             or a digit there",
-        )),
+        // With no wait between two characters: the platform, which has the
+        // setting for that wait, lays out and types a text itself.
+        InputEvent::Text(text) => Typing::plan(desktop, text)?.post(desktop, Duration::ZERO),
     }
 }
 
 /// Posts one event and waits for the server to say it took it. `detail`
 /// is the key or the button, and (`x`, `y`) where a move goes.
-fn fake(desktop: &Desktop, kind: u8, detail: u8, x: i16, y: i16) -> Result<(), Error> {
+pub(crate) fn fake(desktop: &Desktop, kind: u8, detail: u8, x: i16, y: i16) -> Result<(), Error> {
     // Time 0: now. Device 0: the core pointer and keyboard.
     let sent = desktop
         .conn()
@@ -152,7 +153,8 @@ pub(crate) fn physical(map: &[u8], logical: u8) -> Option<u8> {
 }
 
 /// The server's name for `key`. `unsupported` for a character whose key
-/// depends on the keyboard layout, as on Windows.
+/// depends on the keyboard layout, as on Windows; a type line types any
+/// character.
 pub(crate) fn keysym(key: InputKey) -> Result<u32, Error> {
     let named = match key {
         InputKey::Modifier(Modifier::Ctrl) => 0xffe3,

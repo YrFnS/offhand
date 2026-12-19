@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::Key;
+use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
     Answer, App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent,
@@ -16,8 +17,9 @@ use crate::bus::Bus;
 use crate::frame::{self, Shown};
 use crate::handles::Handles;
 use crate::listed::{Owner, Seen, Verdict, judge};
-use crate::person::Person;
+use crate::person::{Person, counts};
 use crate::tree::Kept;
+use crate::typing::Typing;
 use crate::watch::Watch;
 use crate::x11::Desktop;
 use crate::{act, app_list, capture, display_list, tree, window_list, xwayland};
@@ -50,6 +52,8 @@ pub struct LinuxPlatform {
     watch: Option<Watch>,
     /// The watch on the person's own input, while core runs one.
     person: Option<Person>,
+    /// The wait after each typed character.
+    typing_pause: Duration,
 }
 
 /// The error of a method that waits for a later version.
@@ -101,7 +105,14 @@ impl LinuxPlatform {
             handles: Handles::default(),
             watch: None,
             person: None,
+            typing_pause: Duration::from_millis(Drive::default().type_pause_millis.into()),
         })
+    }
+
+    /// Sets the wait after each character a `Text` types, which is the
+    /// setting `drive.type_pause_millis`. A new platform has its default.
+    pub const fn set_typing_pause(&mut self, pause: Duration) {
+        self.typing_pause = pause;
     }
 
     /// Fails unless `window` is still the window the latest listing gave
@@ -255,13 +266,28 @@ impl Platform for LinuxPlatform {
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
+        // A text is laid out first, with nothing posted: the keys it
+        // presses depend on the layout.
+        let typed = match event {
+            InputEvent::Text(text) => Some(Typing::plan(&self.desktop, text)?),
+            InputEvent::PointerMove { .. }
+            | InputEvent::ButtonDown(_)
+            | InputEvent::ButtonUp(_)
+            | InputEvent::Wheel { .. }
+            | InputEvent::KeyDown(_)
+            | InputEvent::KeyUp(_) => None,
+        };
+        let posts = typed
+            .as_ref()
+            .map_or_else(|| counts(event), |typed| Some(typed.posts()));
         // The watch is told first: the server may report the event before
         // this returns.
-        let announced = self
-            .person
-            .as_ref()
-            .and_then(|person| person.posting(event));
-        let posted = crate::input::post(&self.desktop, event);
+        let announced = self.person.as_ref().zip(posts);
+        let announced = announced.map(|(person, posts)| person.posting(posts));
+        let posted = match &typed {
+            Some(typed) => typed.post(&self.desktop, self.typing_pause),
+            None => crate::input::post(&self.desktop, event),
+        };
         if let (Err(_), Some(person), Some(posts)) = (&posted, &self.person, announced) {
             person.retract(posts);
         }
