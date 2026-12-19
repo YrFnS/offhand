@@ -90,14 +90,17 @@ use x11rb::protocol::xproto::{
 use crate::platform::gone;
 use crate::stacking;
 use crate::window_request::{
-    Atoms, Framed, Manager, Request, Sent, elsewhere, framed, manager, request, sent, settled,
-    state,
+    Atoms, Framed, Manager, Request, STEADY, Sent, elsewhere, framed, manager, request, sent,
+    settled, state, steady,
 };
 use crate::x11::{Desktop, lost, there};
 
 /// How long the wait between two reads of a window that was asked to
 /// change is.
 const LOOK: Duration = Duration::from_millis(5);
+// An answer is of a window that read the same for longer than the steps a
+// window manager moves it in are apart (see `STEADY`).
+const _: () = assert!(LOOK.saturating_mul(STEADY).as_millis() >= 100);
 /// How much of `_NET_SUPPORTED` and `_NET_WM_STATE` is read, in atoms.
 const ATOMS_MOST: u32 = 1024;
 
@@ -190,7 +193,7 @@ pub(crate) fn arrange(
     let (mut last, mut same) = (None, 0);
     loop {
         let now = now(&atoms)?;
-        same = if last == Some(now) { same + 1 } else { 1 };
+        same = steady(last.as_ref(), &now, same);
         last = Some(now);
         if settled(to, &was, &now, same) || Instant::now() >= deadline {
             return Ok(now);

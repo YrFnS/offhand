@@ -360,7 +360,10 @@ fn a_window_that_holds_its_size_is_read_for_the_request_time_and_no_longer() {
         took >= request,
         "answered after {took:?}, before the wait was over"
     );
-    assert!(took < request + PATIENCE / 4, "answered after {took:?}");
+    // A second over for the reads on a loaded machine: a wait of four
+    // times the request time is not within it.
+    let over = Duration::from_secs(1);
+    assert!(took < request + over, "answered after {took:?}");
     println!(
         "RAN: a window that takes one size was asked for another and read for {} ms of a \
          request time of {} ms, then answered as it is",

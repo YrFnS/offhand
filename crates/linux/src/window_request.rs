@@ -285,6 +285,14 @@ pub(crate) fn elsewhere(window: Option<u32>, current: Option<u32>) -> bool {
     }
 }
 
+/// How many reads in a row, `now` counted, have given the window the same
+/// as `now`: one more than `same`, the count up to `last`, the read before
+/// it, when the two are one in state, rectangle and front, and one when
+/// any of the three differs or there was no read before.
+pub(crate) fn steady(last: Option<&Placed>, now: &Placed, same: u32) -> u32 {
+    if last == Some(now) { same + 1 } else { 1 }
+}
+
 /// Whether `now`, read after `to` was asked of a window that read as
 /// `was`, is the answer: it shows the change, where the change resizes the
 /// window its size has moved too, and the window has stopped changing:
