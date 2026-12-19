@@ -24,6 +24,11 @@ use crate::{
     act, app_list, capture, display_list, open, tree, window_control, window_list, xwayland,
 };
 
+mod errors;
+
+pub(crate) use errors::gone;
+use errors::{not_yet, unknown};
+
 /// The most elements one read of a window takes. Core asks for the whole
 /// tree and cuts what it prints itself, so this only ends the read of an
 /// app that never stops listing children.
@@ -52,40 +57,6 @@ pub struct LinuxPlatform {
     watch: Option<Watch>,
     /// The watch on the person's own input, while core runs one.
     person: Option<Person>,
-}
-
-/// The error of a method that waits for a later version.
-fn not_yet(what: &str) -> Error {
-    Error::new(
-        ErrorCode::Unsupported,
-        format!(
-            "offhand cannot {what} on Linux yet; it lists windows, apps and displays there, \
-             reads a window's elements, one element of it and the one that has the keyboard, \
-             acts on an element through accessibility, takes a picture of a window or a display, \
-             posts mouse and key input and watches the stop key"
-        ),
-    )
-}
-
-/// The error for an element handle no snapshot gave out, or one whose life
-/// has ended.
-fn unknown(element: ElementHandle) -> Error {
-    Error::new(
-        ErrorCode::StaleRef,
-        format!(
-            "no snapshot gave out the element handle {}, or it is of an earlier snapshot of its \
-             window; observe the window again",
-            element.0
-        ),
-    )
-}
-
-/// The error for a handle no window has.
-pub(crate) fn gone(handle: u64) -> Error {
-    Error::new(
-        ErrorCode::StaleRef,
-        format!("no window has the handle {handle}; list the windows again"),
-    )
 }
 
 impl LinuxPlatform {
