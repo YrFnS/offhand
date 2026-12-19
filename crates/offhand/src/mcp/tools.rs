@@ -64,7 +64,9 @@ pub fn list() -> Value {
                 change the observed window as a whole, in drive mode and, on the agent's own \
                 desktop, in background mode, and a picture from before one of them is stale for \
                 a point; on the person's desktop `window maximize` runs only while the window is \
-                in front. `window front` brings the window in front of the others, in drive mode \
+                in front, and `window restore` of a minimized window is refused where the window \
+                may come back in front: the answer names `window front`, which brings it back \
+                there. `window front` brings the window in front of the others, in drive mode \
                 only: it asks the system once, and only with the setting `drive.front_tap` on \
                 does a refusal also press and let go of Ctrl, which the app in front takes, \
                 before it asks again. `#id` names an element of the snapshot whose number \
