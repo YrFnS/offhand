@@ -309,7 +309,7 @@ fn title(hwnd: HWND) -> String {
 
 /// The window's rectangle, or an empty one at the origin for a window that
 /// closed while it was being listed.
-fn bounds(hwnd: HWND) -> Bounds {
+pub(crate) fn bounds(hwnd: HWND) -> Bounds {
     let mut rect = RECT::default();
     // SAFETY: the pointer is to `rect`, which the call fills.
     _ = unsafe { GetWindowRect(hwnd, &raw mut rect) };
