@@ -19,7 +19,17 @@ const SAID_CHARS: usize = 200;
 impl Outcome {
     /// Whether the task was done, which ends the command with 0.
     pub const fn done(&self) -> bool {
-        matches!(self.end, End::Done(_))
+        match &self.end {
+            End::Done(_) => true,
+            End::Failed(_)
+            | End::Steps
+            | End::NoProgress
+            | End::NoCommand
+            | End::NeedsConfirm(_)
+            | End::Stopped
+            | End::Paused
+            | End::Model(_) => false,
+        }
     }
 
     /// The mode and the desktop, then each step: what the model said, on
