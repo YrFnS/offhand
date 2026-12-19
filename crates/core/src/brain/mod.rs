@@ -1,0 +1,36 @@
+//! offhand's own loop: look at the window, ask a model, run the lines it
+//! answers with, look again.
+//!
+//! The loop is `task`. It knows no platform and no model: it is lent a
+//! session, which is the one path to the safety gate and the platform that
+//! `offhand mcp` uses too, and a `Model`, which is shown a `Turn` and
+//! answers with text. `reply` reads that text, `words` holds what the model
+//! is told, and `script` is the model that reads its replies from a text,
+//! for demos and tests.
+//!
+//! What the model writes and what the screen shows are untrusted text. Of
+//! the session the loop calls what reads the window, what runs a batch,
+//! and, while the session has no window, what gives it one: nothing a
+//! reply holds reaches the mode, the desktop, a setting, a limit, the
+//! window the session has, a question to the person, a stop or a pause.
+
+mod model;
+mod reply;
+mod script;
+mod task;
+mod words;
+
+pub use model::{Model, ModelError, Turn};
+pub use script::Scripted;
+pub use task::{End, Step, Task, Took, run};
+
+#[cfg(test)]
+mod fixtures;
+#[cfg(test)]
+mod guard_tests;
+#[cfg(test)]
+mod reply_tests;
+#[cfg(test)]
+mod script_tests;
+#[cfg(test)]
+mod task_tests;

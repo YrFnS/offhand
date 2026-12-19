@@ -280,6 +280,11 @@ impl Session {
         }
     }
 
+    /// The mode the session was made in. Nothing changes it.
+    pub const fn mode(&self) -> Mode {
+        self.mode
+    }
+
     /// Whether the person at the machine has stopped this session with the
     /// stop key. Nothing lifts that stop.
     pub const fn stopped(&self) -> bool {
