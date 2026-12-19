@@ -18,18 +18,26 @@ pub(super) struct Aim {
 
 /// What a line is refused with when the session's window is not in front:
 /// the answer names `window front`, and `window restore` before it for a
-/// window that the platform reads as minimized. A platform that cannot say
-/// is answered as for a window that is not minimized.
+/// window that the platform reads as minimized. Where the platform says
+/// that a minimized window may come back in front, `window restore` of
+/// one is refused (see `window`), and the answer names `window front`
+/// alone, which brings it back there. A platform that cannot say how the
+/// window is placed is answered as for a window that is not minimized.
 fn behind(platform: &mut dyn Platform, window: WindowHandle) -> Error {
     let placed = platform.window(window, None);
     let minimized = placed.is_ok_and(|placed| placed.state == WindowState::Minimized);
-    let (is, first) = if minimized {
+    let (is, first) = if !minimized {
+        ("not in front", "run `window front` first")
+    } else if platform.restore_takes_front() {
+        (
+            "minimized",
+            "run `window front` first, which brings a minimized window back here",
+        )
+    } else {
         (
             "minimized",
             "run `window restore` and then `window front` first",
         )
-    } else {
-        ("not in front", "run `window front` first")
     };
     Error::new(
         ErrorCode::Refused,

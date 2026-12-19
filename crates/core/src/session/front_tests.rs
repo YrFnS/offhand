@@ -3,7 +3,8 @@
 
 use std::time::{Duration, Instant};
 
-use super::fixtures::{batch, fake, handle, session, window};
+use super::fixtures::{batch, fake, handle, run, session, window};
+use super::window_tests::desk;
 use crate::actions::{Button, Key, NamedKey};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -316,4 +317,31 @@ fn the_look_comes_after_the_layout_and_after_the_stop_key() {
     assert_eq!(result.done, 0);
     assert_eq!(platform.reads, 0);
     assert!(platform.fake.received().is_empty());
+}
+
+/// Where the platform says that a minimized window may come back in front,
+/// `window restore` of one is refused (`window_restore_tests`), so a line
+/// that posts input is not sent there: its refusal names `window front`
+/// alone.
+#[test]
+fn a_minimized_window_is_sent_to_window_front_alone_where_a_restore_is_refused() {
+    for line in POSTING {
+        let mut fake = desk(true);
+        fake.set_restore_takes_front(true);
+        let lines = format!("window minimize\n{line}");
+        let result = run(Mode::Drive, &mut fake, &lines);
+        let stop = result.stopped.expect("the second line stops");
+        assert_eq!((result.done, stop.line), (1, 2), "{line}");
+        assert_eq!(
+            stop.error,
+            Error::new(
+                ErrorCode::Refused,
+                "the session's window is minimized, and drive mode posts input only to the \
+                 window in front and does not bring it there on its own; run `window front` \
+                 first, which brings a minimized window back here"
+            ),
+            "{line}"
+        );
+        assert!(fake.received().is_empty(), "{line} posted input");
+    }
 }
