@@ -66,9 +66,13 @@
 //! `_NET_ACTIVE_WINDOW` on the root names it. The rectangle is the one the
 //! list of windows gives.
 //!
-//! What ran: under Xvfb with no window manager, a move and a resize of a
-//! window of the test's own, and the refusals. With openbox: written as a
-//! test that CI runs, not run on any machine yet. No real desktop.
+//! What ran, on windows of the tests' own (`window_control_tests`,
+//! `window_control_wm_tests`): under Xvfb with no window manager, a move
+//! and a resize, also of a window in a border, and the refusals; under
+//! Xvfb with openbox 3.6.1, all six changes, the refusals on another
+//! workspace, and what takes the front. Both ran in WSL, and the display
+//! step of the Linux CI job runs the same tests. No other window manager,
+//! no XWayland and no real desktop.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
