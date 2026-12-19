@@ -2,7 +2,7 @@
 
 use std::vec::IntoIter;
 
-use super::command::{Button, Command, Direction, StateVerb, Target};
+use super::command::{Button, Command, Direction, StateVerb, Target, WindowChange};
 use super::key::{KeyPress, Modifiers};
 use super::lex::{Token, lex};
 use crate::error::{Error, ErrorCode};
@@ -53,6 +53,9 @@ pub fn parse_line(line: &str) -> Result<Command, Error> {
         "key" => key(&mut args)?,
         "focus" => Command::Focus {
             element: args.element()?,
+        },
+        "window" => Command::Window {
+            change: window(&mut args)?,
         },
         "open" => Command::Open {
             what: args.quoted("an app name or address")?,
@@ -130,6 +133,48 @@ fn key(args: &mut Args) -> Result<Command, Error> {
         presses.push(KeyPress::parse(&next)?);
     }
     Ok(Command::Key { presses })
+}
+
+/// What follows `window`: a word, and for `move` a screen point, which may
+/// lie left of or above the main display, and for `resize` a size.
+fn window(args: &mut Args) -> Result<WindowChange, Error> {
+    let verb = args.word("front, move, resize, minimize, maximize or restore")?;
+    Ok(match verb.as_str() {
+        "front" => WindowChange::Front,
+        "minimize" => WindowChange::Minimize,
+        "maximize" => WindowChange::Maximize,
+        "restore" => WindowChange::Restore,
+        "move" => {
+            let word = args.word("a screen point such as `100,80`")?;
+            let place = word.split_once(',').and_then(|(x, y)| {
+                let (x, y) = (x.parse().ok()?, y.parse().ok()?);
+                Some(WindowChange::Move { x, y })
+            });
+            place.ok_or_else(|| {
+                invalid(format!(
+                    "`{word}` is not a screen point; use two whole numbers, as in `100,80`"
+                ))
+            })?
+        }
+        "resize" => {
+            let word = args.word("a size such as `900x600`")?;
+            let size = word.split_once('x').and_then(|(width, height)| {
+                let (width, height) = (width.parse().ok()?, height.parse().ok()?);
+                Some(WindowChange::Resize { width, height })
+            });
+            size.ok_or_else(|| {
+                invalid(format!(
+                    "`{word}` is not a size; use a width and a height, as in `900x600`"
+                ))
+            })?
+        }
+        other => {
+            return Err(invalid(format!(
+                "unknown window command `{other}`; use front, move, resize, minimize, maximize \
+                 or restore"
+            )));
+        }
+    })
 }
 
 fn direction(word: &str) -> Option<Direction> {

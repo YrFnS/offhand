@@ -43,9 +43,12 @@ pub fn check(
                 printable(what)
             )
         }),
+        // A `window` line sends, deletes, pays and closes nothing, changes
+        // nothing the window holds, and another of them undoes it.
         Command::Move { .. }
         | Command::Scroll { .. }
         | Command::Focus { .. }
+        | Command::Window { .. }
         | Command::Wait { .. } => None,
     };
     reason.map_or(Decision::Allow, Decision::Confirm)

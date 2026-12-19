@@ -6,7 +6,8 @@
 //! and the rectangle of the screen it showed, which is the window's, as a
 //! platform captures a window. `Session::pictured` is told that, and the
 //! next `observe` forgets it: a picture belongs to the snapshot it came
-//! with.
+//! with. So does a `window` line of the session's own that moves or
+//! resizes the window (see `window`).
 //!
 //! A pixel is a place in the window, not on the screen: it is mapped onto
 //! the window's rectangle as the platform lists it when the line runs, so
@@ -32,8 +33,10 @@ use crate::platform::{Platform, WindowHandle};
 pub(super) struct Frame {
     /// None while the session has no window yet (see `own_desktop`).
     pub window: Option<WindowHandle>,
-    /// None when the current snapshot came with no picture.
+    /// None when the current snapshot came with no picture, and once a
+    /// `window` line made the session forget it, which `reshaped` says.
     pub picture: Option<Shown>,
+    pub reshaped: bool,
     pub mode: Mode,
     pub desktop: Desktop,
     /// The element `type` and `key` go to on the agent's own desktop, by
@@ -89,6 +92,7 @@ fn named(command: &Command) -> Vec<(u32, u32)> {
         | Command::State { .. }
         | Command::Type { .. }
         | Command::Key { .. }
+        | Command::Window { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
         | Command::Confirm { .. } => Vec::new(),
@@ -113,13 +117,20 @@ const fn presses(command: &Command) -> bool {
         | Command::State { .. }
         | Command::Type { .. }
         | Command::Key { .. }
+        | Command::Window { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
         | Command::Confirm { .. } => false,
     }
 }
 
-fn no_picture() -> Error {
+/// What a point is answered with when the session has no picture: none
+/// came with the snapshot, or a `window` line made it forget the one that
+/// did, which `reshaped` says.
+fn no_picture(reshaped: bool) -> Error {
+    if reshaped {
+        return super::window::picture_is_old();
+    }
     Error::new(
         ErrorCode::StaleRef,
         "a point is a pixel of a picture of the window, and the session sent none with its \
@@ -130,11 +141,15 @@ fn no_picture() -> Error {
 /// `stale_ref`, before any line of `batch` runs, when one of them names a
 /// point and the session's current snapshot came with no picture: a pixel
 /// of no picture names no place, as an element of no snapshot does.
-pub(super) fn need_a_picture(picture: Option<&Shown>, batch: &[Command]) -> Result<(), Error> {
+pub(super) fn need_a_picture(
+    picture: Option<&Shown>,
+    reshaped: bool,
+    batch: &[Command],
+) -> Result<(), Error> {
     if picture.is_some() || batch.iter().all(|command| named(command).is_empty()) {
         return Ok(());
     }
-    Err(no_picture())
+    Err(no_picture(reshaped))
 }
 
 /// The points of one line, as the screen has them when the line runs.
@@ -164,7 +179,7 @@ impl Points {
         if pixels.is_empty() {
             return Ok(Self::default());
         }
-        let picture = frame.picture.ok_or_else(no_picture)?;
+        let picture = frame.picture.ok_or_else(|| no_picture(frame.reshaped))?;
         if let Some((x, y)) = pixels.iter().find(|(x, y)| picture.point(*x, *y).is_none()) {
             return Err(Error::new(
                 ErrorCode::InvalidCommand,

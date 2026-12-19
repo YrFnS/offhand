@@ -71,6 +71,28 @@ impl StateVerb {
     }
 }
 
+/// What a `window` line asks of the session's own window as a whole. A
+/// line can name no other window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowChange {
+    /// Brings it in front of the other windows, where it takes the keyboard.
+    Front,
+    /// Puts the top left corner of its rectangle at a screen point.
+    Move {
+        x: i32,
+        y: i32,
+    },
+    /// Gives its rectangle a width and a height, in screen points.
+    Resize {
+        width: u32,
+        height: u32,
+    },
+    Minimize,
+    Maximize,
+    /// Leaves it neither minimized nor maximized.
+    Restore,
+}
+
 /// One parsed command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -111,6 +133,11 @@ pub enum Command {
     State {
         verb: StateVerb,
         element: u32,
+    },
+    /// `window front`, `window move 100,80`, `window resize 900x600`,
+    /// `window minimize`, `window maximize` or `window restore`.
+    Window {
+        change: WindowChange,
     },
     Open {
         what: String,

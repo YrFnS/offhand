@@ -94,6 +94,7 @@ fn longest_question_texts(config: &Config, word: &str) -> (usize, usize) {
         (format!("move {point}"), None, None),
         (format!("focus #{far}"), None, None),
         (format!("wait {far}"), None, None),
+        (format!("window move {0},{0}", i32::MIN), None, None),
     ];
     for (from, start) in &ends {
         for verb in StateVerb::ALL {

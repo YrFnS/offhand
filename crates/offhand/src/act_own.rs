@@ -110,7 +110,8 @@ const fn needs_no_window(command: &Command) -> bool {
         | Command::Set { .. }
         | Command::Key { .. }
         | Command::Focus { .. }
-        | Command::State { .. } => false,
+        | Command::State { .. }
+        | Command::Window { .. } => false,
     }
 }
 

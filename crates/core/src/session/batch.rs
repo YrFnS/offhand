@@ -58,6 +58,8 @@ pub struct Session {
     /// What the picture sent with the current snapshot showed, which is
     /// what a point is a pixel of (see `point`). No pixel of it is kept.
     pub(super) picture: Option<Shown>,
+    /// Whether a `window` line made it forget that picture (see `window`).
+    pub(super) reshaped: bool,
     /// On the agent's own desktop, the element of the current snapshot the
     /// last `focus` line named: where `type` and `key` go (see `own_input`).
     pub(super) typing: Option<u32>,
@@ -102,6 +104,7 @@ impl Session {
             number: 0,
             snapshot: None,
             picture: None,
+            reshaped: false,
             typing: None,
             lines: 0,
             asking: Asking::from_settings(&Safety::default()),
@@ -153,6 +156,7 @@ impl Session {
         }
         // The platform ends the old handles' life with this call.
         (self.snapshot, self.picture, self.typing) = (None, None, None);
+        self.reshaped = false;
         let tree = platform.snapshot(self.window.ok_or_else(own_desktop::no_window)?)?;
         self.number += 1;
         let snapshot: &Snapshot = self.snapshot.insert(Snapshot::from_tree(tree));
@@ -211,7 +215,7 @@ impl Session {
                 "the batch names an element and no snapshot is current; observe first",
             ));
         }
-        point::need_a_picture(self.picture.as_ref(), batch)?;
+        point::need_a_picture(self.picture.as_ref(), self.reshaped, batch)?;
         let drives = match self.mode {
             Mode::DryRun | Mode::Background => false,
             Mode::Drive => true,
@@ -348,6 +352,7 @@ impl Session {
         let frame = point::Frame {
             window: self.window,
             picture: self.picture,
+            reshaped: self.reshaped,
             mode: self.mode,
             desktop: self.desktop,
             typing: self.typing,
@@ -375,6 +380,7 @@ impl Session {
         // stopped the session meanwhile, whatever the question was told.
         self.stop_key.check(platform)?;
         *began |= change::acts(command) && !already;
+        self.reshaping(&step);
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let (limits, person) = (&self.limits, &mut self.person);
         let performed = if drives {

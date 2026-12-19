@@ -31,4 +31,4 @@ pub use open::{OpenTarget, pick};
 pub use person::{PersonInput, PersonWatch};
 pub use post::Posted;
 pub use tree::{ElementHandle, RawElement};
-pub use window::{Window, WindowHandle};
+pub use window::{Placed, Window, WindowHandle, WindowState};

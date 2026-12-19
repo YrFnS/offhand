@@ -6,7 +6,7 @@ mod key;
 mod lex;
 mod parse;
 
-pub use command::{Button, Command, Direction, StateVerb, Target};
+pub use command::{Button, Command, Direction, StateVerb, Target, WindowChange};
 pub use key::{Key, KeyCombo, KeyPress, Modifiers, NamedKey};
 // For the reply of offhand's own loop, whose `done` line is no command.
 pub(crate) use lex::{Token, lex};

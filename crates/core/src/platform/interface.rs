@@ -11,8 +11,8 @@ use super::open::OpenTarget;
 use super::person::{PersonInput, PersonWatch};
 use super::post::Posted;
 use super::tree::{ElementHandle, RawElement};
-use super::window::{Window, WindowHandle};
-use crate::actions::Key;
+use super::window::{Placed, Window, WindowHandle};
+use crate::actions::{Key, WindowChange};
 use crate::error::{Error, ErrorCode};
 
 /// One operating system, as core sees it: it reports facts and performs
@@ -271,6 +271,39 @@ pub trait Platform {
         Err(Error::new(
             ErrorCode::Unsupported,
             "this platform cannot post input to one window",
+        ))
+    }
+
+    /// `window` as it is right now: minimized, maximized or neither, its
+    /// rectangle, and whether it is in front. With `to`, the OS is asked
+    /// for that change first, and the answer is what the window reads as
+    /// afterwards, never what was asked: an app may refuse a size or take
+    /// part of it, and the OS may refuse to bring a window to the front.
+    /// Core compares, and reports no change it did not read back.
+    ///
+    /// A change is asked without waiting on the app, which may hang. The
+    /// window is then read until it shows the change, for as long as one
+    /// request to an app may take, and no longer.
+    ///
+    /// `Move` and `Resize` are asked only of a window that is neither
+    /// minimized nor maximized, and `Front` only of one that is not
+    /// minimized: any other is answered as it is, with nothing asked.
+    /// `Move`, `Resize`, `Minimize` and `Restore` leave the pointer, the
+    /// keyboard focus and the window in front as they are, but that a
+    /// window in front that is minimized hands the front on, as it does
+    /// for the person. `Maximize` may bring the window forward where the OS
+    /// does. `Front` takes the front and the keyboard, so core asks for it
+    /// in drive mode only. On the agent's own desktop nothing is in front,
+    /// and a platform made for it answers `Front` with `unsupported`.
+    ///
+    /// The body here is that of a platform that says nothing of how a
+    /// window is placed and changes none.
+    fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
+        let _ = (window, to);
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "this platform cannot move, resize, minimize, maximize or restore a window, or bring \
+             it to the front",
         ))
     }
 }
