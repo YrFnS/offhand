@@ -7,9 +7,9 @@
 //! with every window on it and without the pointer.
 //!
 //! A window is captured as itself or refused, but for pixels its app has
-//! not drawn (below). What the server gives of
-//! one was seen in runs on Xvfb 21.1.22 with openbox 3.6.1, a `gtk3-demo`
-//! window, windows of the tests' own and, by hand, xcompmgr 1.1.8:
+//! not drawn (below). What the server gives of one was seen in runs on Xvfb
+//! 21.1.22 with openbox 3.6.1, a `gtk3-demo` window, windows of the tests'
+//! own and, by hand, xcompmgr 1.1.8:
 //!
 //! - Nothing redirects the window (no compositing manager): the server has
 //!   no picture of it, only the screen. `GetImage` on the window gave its
@@ -37,15 +37,17 @@
 //! pixels, and the read of those pixels, are one step for the server: it
 //! is held for this connection (`GrabServer`) from the first look to the
 //! last byte of the pixels, and let go however the capture ends. No other
-//! program can map, move, resize or cover a window in between. Without the
-//! hold, a window that another program covered, moved or resized all the
-//! while gave pictures with pixels of another window or of none, in 19 to
-//! 278 of 500. With it, in 500 pictures for each of those four, none
+//! program can map, move, resize or cover a window in between, so the look
+//! is not repeated after the read. With neither the hold nor such a second
+//! look, a window that another program covered, moved or resized all the
+//! while gave pictures with pixels of another window or of none, 19 to 278
+//! of 500; with the second look and no hold, 43 to 175 of 2,000 in a
+//! review. With the hold, none of 500 for each of those four
 //! (`capture_race_tests`). While the server is held, every other X program
 //! waits: of 200 captures on Xvfb, release build, a window of 300x200 held
 //! it 0.25 ms at the fastest and 0.85 ms at the slowest, one of 1280x1024
-//! 2.5 ms and 10 ms; a debug build takes about ten times that for the large
-//! one. The pixels are turned into a picture after the server is let go.
+//! 2.5 ms and 10 ms; a debug build held it 21 to 45 ms for the large one.
+//! The pixels are turned into a picture after the server is let go.
 //!
 //! What a window's app has not drawn is not its own, and nothing here can
 //! tell it from what the app drew. offhand redirects no window itself, and
