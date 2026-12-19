@@ -1,10 +1,11 @@
 //! The Linux platform, on an X11 desktop. So far it lists the windows the
 //! window manager manages, the running apps that own one and the displays,
-//! reads the elements of a window, takes a picture of a window or a
-//! display, posts mouse and key input through XTEST, watches one key of
-//! the keyboard for the stop key and watches the person's own mouse and
-//! keyboard, so that drive mode runs and their input pauses it. Acting on
-//! a window, typed text and the question to the person answer
+//! reads the elements of a window, one of its elements again and the one
+//! that has its keyboard, takes a picture of a window or a display, posts
+//! mouse and key input through XTEST, watches one key of the keyboard for
+//! the stop key and watches the person's own mouse and keyboard, so that
+//! drive mode runs and their input pauses it. Acting on an element or a
+//! window, typed text and the question to the person answer
 //! `unsupported`. On XWayland the two watches do too, and so nothing posts
 //! input there (`xwayland`).
 //!
@@ -54,6 +55,9 @@ mod display_name_tests;
 mod frame;
 #[cfg(test)]
 mod frame_tests;
+mod handles;
+#[cfg(test)]
+mod handles_tests;
 mod input;
 #[cfg(test)]
 mod input_tests;
@@ -74,6 +78,8 @@ mod pixels;
 mod pixels_tests;
 mod platform;
 #[cfg(test)]
+mod platform_element_tests;
+#[cfg(test)]
 mod platform_read_tests;
 #[cfg(test)]
 mod platform_tests;
@@ -84,6 +90,8 @@ mod stacking;
 #[cfg(test)]
 mod stacking_tests;
 mod tree;
+#[cfg(test)]
+mod tree_one_tests;
 #[cfg(test)]
 mod tree_tests;
 mod watch;

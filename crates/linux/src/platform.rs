@@ -11,7 +11,10 @@ use offhand_core::platform::{
 };
 
 use crate::a11y_bus::{self, Named};
+use crate::atspi::Node;
+use crate::bus::Bus;
 use crate::frame::{self, Shown};
+use crate::handles::Handles;
 use crate::listed::{Owner, Seen, Verdict, judge};
 use crate::person::Person;
 use crate::watch::Watch;
@@ -40,6 +43,8 @@ pub struct LinuxPlatform {
     request: Duration,
     /// The handle the next element read gets. No handle is given twice.
     next_element: u64,
+    /// What stands behind the handles of each window's latest snapshot.
+    handles: Handles,
     /// The watch on the one key `presses` was last asked about.
     watch: Option<Watch>,
     /// The watch on the person's own input, while core runs one.
@@ -52,8 +57,22 @@ fn not_yet(what: &str) -> Error {
         ErrorCode::Unsupported,
         format!(
             "offhand cannot {what} on Linux yet; it lists windows, apps and displays there, \
-             reads a window's elements, takes a picture of a window or a display, posts mouse and \
-             key input and watches the stop key"
+             reads a window's elements, one element of it and the one that has the keyboard, \
+             takes a picture of a window or a display, posts mouse and key input and watches the \
+             stop key"
+        ),
+    )
+}
+
+/// The error for an element handle no snapshot gave out, or one whose life
+/// has ended.
+fn unknown(element: ElementHandle) -> Error {
+    Error::new(
+        ErrorCode::StaleRef,
+        format!(
+            "no snapshot gave out the element handle {}, or it is of an earlier snapshot of its \
+             window; observe the window again",
+            element.0
         ),
     )
 }
@@ -78,6 +97,7 @@ impl LinuxPlatform {
             listed: HashMap::new(),
             request,
             next_element: 1,
+            handles: Handles::default(),
             watch: None,
             person: None,
         })
@@ -106,6 +126,28 @@ impl LinuxPlatform {
     }
 }
 
+impl LinuxPlatform {
+    /// A connection to the accessibility bus, and the frame of its app that
+    /// is `window`, which is admitted first.
+    fn frame_of(&self, window: WindowHandle) -> Result<(Bus, Node), Error> {
+        self.admit(window)?;
+        let handle = window.0;
+        let id = u32::try_from(handle).map_err(|_| gone(handle))?;
+        let read = window_list::read(&self.desktop, id)?;
+        let (shown, maker) = read.ok_or_else(|| gone(handle))?;
+        let process = maker.pid.ok_or_else(|| gone(handle))?;
+        let shown = Shown {
+            title: shown.title,
+            inner: shown.bounds,
+            outer: window_list::framed(&self.desktop, id, shown.bounds)?,
+        };
+        let named = Named::read(Some(&self.desktop));
+        let (mut bus, _) = a11y_bus::open(&named, self.request)?;
+        let frame = frame::find(&mut bus, process, &shown)?;
+        Ok((bus, frame))
+    }
+}
+
 #[cfg(test)]
 impl LinuxPlatform {
     /// What the X server does when it gives the id of a closed window to a
@@ -115,6 +157,12 @@ impl LinuxPlatform {
     pub(crate) fn hand_to_another(&mut self, window: WindowHandle) {
         let owner = self.listed.get_mut(&window.0);
         owner.expect("a window of the latest listing").started -= 1;
+    }
+
+    /// The object on the accessibility bus that `element` was given out
+    /// for, so that a test can ask the app something of its own.
+    pub(crate) fn node_of(&self, element: ElementHandle) -> Option<Node> {
+        Some(self.handles.find(element.0)?.1.node.clone())
     }
 }
 
@@ -130,6 +178,9 @@ impl Platform for LinuxPlatform {
                 Seen::Gone | Seen::Unknown => None,
             });
         self.listed = owners.collect();
+        // An element is of its window: once that is gone, so is the element.
+        self.handles
+            .retain(|window| self.listed.contains_key(&window));
         Ok(made.into_iter().map(|(window, _)| window).collect())
     }
 
@@ -140,30 +191,33 @@ impl Platform for LinuxPlatform {
     // handshakes; keep the connection once reads come often enough to
     // show in a timing.
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
-        self.admit(window)?;
-        let handle = window.0;
-        let id = u32::try_from(handle).map_err(|_| gone(handle))?;
-        let read = window_list::read(&self.desktop, id)?;
-        let (shown, maker) = read.ok_or_else(|| gone(handle))?;
-        let process = maker.pid.ok_or_else(|| gone(handle))?;
-        let shown = Shown {
-            title: shown.title,
-            inner: shown.bounds,
-            outer: window_list::framed(&self.desktop, id, shown.bounds)?,
-        };
+        let (mut bus, frame) = self.frame_of(window)?;
+        let first = self.next_element;
+        let (tree, kept) = tree::read_tree(&mut bus, frame, ELEMENTS_MOST, &mut self.next_element)?;
+        self.handles.keep(window.0, first, kept);
+        Ok(tree)
+    }
+
+    /// The element of the window that says it has the keyboard, read as
+    /// `element` reads one, with no handle that names it: core acts through
+    /// none it is given here. The search is `tree::read_focused`'s.
+    fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        let (mut bus, frame) = self.frame_of(window)?;
+        let nobody = ElementHandle(0);
+        tree::read_focused(&mut bus, frame, ELEMENTS_MOST, nobody)
+    }
+
+    /// One element of a window's latest snapshot as its app says it is
+    /// now. What the snapshot took for a password field is still one.
+    fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
+        let (window, kept) = self
+            .handles
+            .find(element.0)
+            .ok_or_else(|| unknown(element))?;
+        self.admit(WindowHandle(window))?;
         let named = Named::read(Some(&self.desktop));
         let (mut bus, _) = a11y_bus::open(&named, self.request)?;
-        let frame = frame::find(&mut bus, process, &shown)?;
-        tree::read_tree(&mut bus, frame, ELEMENTS_MOST, &mut self.next_element)
-    }
-
-    fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
-        self.admit(window)?;
-        Err(not_yet("say which element of a window has the keyboard"))
-    }
-
-    fn element(&mut self, _: ElementHandle) -> Result<RawElement, Error> {
-        Err(not_yet("read an element"))
+        tree::read_one(&mut bus, kept, element)
     }
 
     fn act(&mut self, _: ElementHandle, _: &ElementAction) -> Result<(), Error> {

@@ -31,7 +31,10 @@ const DEMO: &str = "gtk3-demo";
 
 /// The window `pick` picks, once two listings in a row agree on it and its
 /// app shows it on the accessibility bus, with its elements.
-fn shown(platform: &mut LinuxPlatform, pick: impl Fn(&Window) -> bool) -> (Window, RawElement) {
+pub(crate) fn shown(
+    platform: &mut LinuxPlatform,
+    pick: impl Fn(&Window) -> bool,
+) -> (Window, RawElement) {
     let listed = settled(platform, pick);
     let window = listed.expect("the demo's window is listed, the same in two listings");
     let mut refused = None;

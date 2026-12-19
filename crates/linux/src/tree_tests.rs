@@ -23,12 +23,12 @@ pub(crate) const APP: &str = ":1.7";
 pub(crate) const PROCESS: u32 = 4242;
 
 /// The states as GTK 3 sent them, the low half and the high one.
-const SHOWN: u64 = 1_124_075_776; // enabled, focusable, sensitive, showing, visible
+pub(crate) const SHOWN: u64 = 1_124_075_776; // enabled, focusable, sensitive, showing, visible
 const SHOWN_MIXED: u64 = 1_124_075_520 | 1 << 32; // sensitive, not enabled
 const GREYED_CHECKED: u64 = 1_107_298_320; // neither sensitive nor enabled
 const HIDDEN: u64 = 1_090_521_344; // visible, not showing: on another page
 const FRAME: u64 = 1_126_170_882;
-const ENTRY: u64 = 1_191_192_960; // editable, single line, shown
+pub(crate) const ENTRY: u64 = 1_191_192_960; // editable, single line, shown
 const TABLE: u64 = SHOWN | 1 << 31; // manages its descendants
 
 const NOWHERE: (i32, i32, i32, i32) = (i32::MIN, i32::MIN, 1, 1);
@@ -113,7 +113,7 @@ pub(crate) fn app(test: &str, things: Vec<Thing>) -> Fake {
     Fake::start(test, move |call| says(&things, call))
 }
 
-fn node(path: &str) -> Node {
+pub(crate) fn node(path: &str) -> Node {
     Node {
         app: APP.to_owned(),
         path: path.to_owned(),
@@ -123,7 +123,7 @@ fn node(path: &str) -> Node {
 /// The tree below `/frame` of the app on `fake`, of `most` elements.
 fn tree(fake: &Fake, most: usize) -> Result<RawElement, Error> {
     let mut bus = Bus::open(&fake.door(), LIMIT)?;
-    read_tree(&mut bus, node("/frame"), most, &mut 1)
+    read_tree(&mut bus, node("/frame"), most, &mut 1).map(|(tree, _)| tree)
 }
 
 /// Every element of `tree`, parents before children.
@@ -141,7 +141,7 @@ pub(crate) fn flat(tree: &RawElement) -> Vec<&RawElement> {
 const EDITS: &[&str] = &["Action", "Component", "EditableText", "Text"];
 const PRESSES: &[&str] = &["Action", "Component"];
 
-fn a_window() -> Vec<Thing> {
+pub(crate) fn a_window() -> Vec<Thing> {
     let thing = |path, role, name, states| Thing {
         path,
         role,
