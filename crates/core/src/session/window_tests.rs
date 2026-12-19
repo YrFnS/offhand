@@ -259,8 +259,6 @@ fn a_window_is_held_to_a_visible_part_of_a_display() {
         ("window move 30000,30000", Some("on any display")),
         ("window move -2147483648,2147483647", Some("on any display")),
         ("window resize 64x64", None),
-        ("window resize 63x600", Some("on any display")),
-        ("window resize 1200x0", Some("on any display")),
         ("window resize 3840x1080", None),
         ("window resize 3841x1080", Some("larger than the displays")),
         ("window resize 1200x1081", Some("larger than the displays")),

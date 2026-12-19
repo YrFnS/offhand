@@ -2,7 +2,9 @@
 
 use std::vec::IntoIter;
 
-use super::command::{Button, Command, Direction, StateVerb, Target, WindowChange};
+use super::command::{
+    Button, Command, Direction, StateVerb, Target, WINDOW_SIDE_LEAST, WindowChange,
+};
 use super::key::{KeyPress, Modifiers};
 use super::lex::{Token, lex};
 use crate::error::{Error, ErrorCode};
@@ -136,7 +138,8 @@ fn key(args: &mut Args) -> Result<Command, Error> {
 }
 
 /// What follows `window`: a word, and for `move` a screen point, which may
-/// lie left of or above the main display, and for `resize` a size.
+/// lie left of or above the main display, and for `resize` a size of at
+/// least `WINDOW_SIDE_LEAST` each way.
 fn window(args: &mut Args) -> Result<WindowChange, Error> {
     let verb = args.word("front, move, resize, minimize, maximize or restore")?;
     Ok(match verb.as_str() {
@@ -162,11 +165,21 @@ fn window(args: &mut Args) -> Result<WindowChange, Error> {
                 let (width, height) = (width.parse().ok()?, height.parse().ok()?);
                 Some(WindowChange::Resize { width, height })
             });
-            size.ok_or_else(|| {
+            let size = size.ok_or_else(|| {
                 invalid(format!(
                     "`{word}` is not a size; use a width and a height, as in `900x600`"
                 ))
-            })?
+            })?;
+            if let WindowChange::Resize { width, height } = size
+                && (width < WINDOW_SIDE_LEAST || height < WINDOW_SIDE_LEAST)
+            {
+                return Err(invalid(format!(
+                    "`{word}` is too small: a window is resized to at least \
+                     {WINDOW_SIDE_LEAST}x{WINDOW_SIDE_LEAST}, since less would show too little \
+                     of it for anybody to see it or bring it back"
+                )));
+            }
+            size
         }
         other => {
             return Err(invalid(format!(
