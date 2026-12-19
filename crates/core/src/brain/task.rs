@@ -304,7 +304,7 @@ fn halted(session: &Session) -> Option<End> {
 
 /// What the session answered for a line that waited for the person's yes
 /// and did not get it. None for a batch that met no such line.
-fn unanswered(result: &Result<BatchResult, Error>) -> Option<String> {
+pub(super) fn unanswered(result: &Result<BatchResult, Error>) -> Option<String> {
     let error = match result {
         Ok(result) => &result.stopped.as_ref()?.error,
         Err(error) => error,

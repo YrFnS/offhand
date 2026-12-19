@@ -38,3 +38,5 @@ mod reply_tests;
 mod script_tests;
 #[cfg(test)]
 mod task_tests;
+#[cfg(test)]
+mod words_tests;
