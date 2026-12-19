@@ -2,12 +2,13 @@
 //! window it brings back the front, as an X11 window manager does
 //! (`Platform::restore_takes_front`): in drive mode on the person's desktop
 //! the line is refused with nothing asked and names `window front`, which
-//! brings the window back there (see `window`). A desktop that says
-//! nothing of it, as Windows, restores as before.
+//! brings the window back there (see `window`). A desktop that says its
+//! restore activates nothing, as Windows, restores as before, and one
+//! that says nothing is taken for the first kind.
 
 use super::BatchResult;
 use super::fixtures::{WINDOW, batch};
-use super::window_tests::{desk, observed};
+use super::window_tests::{Unbuilt, desk, observed};
 use crate::actions::WindowChange;
 use crate::desktop::Desktop;
 use crate::error::ErrorCode;
@@ -120,8 +121,9 @@ fn on_the_agents_own_desktop_a_minimized_window_is_restored() {
     assert!(!fake.windows().unwrap()[0].focused);
 }
 
-/// A desktop that says nothing of it restores a minimized window, and
-/// `window front` of one names `window restore` (`window_front_tests`).
+/// A desktop that says its restore activates nothing restores a minimized
+/// window, and `window front` of one names `window restore`
+/// (`window_front_tests`).
 #[test]
 fn a_desktop_whose_restore_activates_nothing_restores_a_minimized_window() {
     let mut fake = desk(false);
@@ -129,4 +131,14 @@ fn a_desktop_whose_restore_activates_nothing_restores_a_minimized_window() {
     assert_eq!((result.done, result.stopped), (2, None));
     assert_eq!(state(&mut fake), WindowState::Normal);
     assert!(!fake.windows().unwrap()[0].focused);
+}
+
+/// A platform that has not said (the trait's own body) is taken for one
+/// whose restore may take the front, so a new platform brings no minimized
+/// window back unchecked. The fake says that its restore does not, until
+/// a test scripts otherwise.
+#[test]
+fn a_platform_that_has_not_said_is_taken_to_bring_a_window_back_in_front() {
+    assert!(Unbuilt(desk(false)).restore_takes_front());
+    assert!(!desk(false).restore_takes_front());
 }
