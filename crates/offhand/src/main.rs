@@ -149,7 +149,7 @@ Options for act:
                                      `window maximize` and `window restore` run in drive, and
                                      in background on the agent's own desktop; `window front`
                                      runs in drive only
-  --stdin                          Read command lines from standard input
+  --stdin                            Read command lines from standard input
   --window, --app, --title           Choose the window as for observe. background and drive
                                      need one of them; a dry run reads no window
   --snapshot <mark>                  The mark observe printed for that window. background and
