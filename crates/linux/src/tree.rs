@@ -24,6 +24,14 @@
 //! such object. The second ends the read with `io`, since what was read by
 //! then is a part of the window and nothing would say so: the bus answers
 //! for a connection that is gone, under a name of its own (`APP_GONE`).
+//!
+//! One element is read again by the same two questions (`read_one`), and
+//! the one with the keyboard is found by the first trip of each level,
+//! which says who is focused, and stops at the first level that has one
+//! (`read_focused`). Neither reads children, and neither reads a value that
+//! the tree would not: what the snapshot took for a password field stays
+//! one (`Kept`), whatever its app says now. An element or an app that is
+//! gone is `stale_ref` there, since the element is what was asked for.
 
 use std::collections::HashSet;
 use std::mem::take;
@@ -46,6 +54,37 @@ pub(crate) const APP_GONE: [&str; 3] = [
     "org.freedesktop.DBus.Error.NameHasNoOwner",
     "org.freedesktop.DBus.Error.NoReply",
 ];
+
+/// What a later read of one element needs of the snapshot that gave its
+/// handle out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Kept {
+    pub(crate) node: Node,
+    /// The snapshot took it for a password field or for a part of one.
+    pub(crate) password: bool,
+}
+
+/// The `stale_ref` for an element that is not there.
+fn vanished() -> Error {
+    Error::new(
+        ErrorCode::StaleRef,
+        "the element is gone from its app; observe the window again",
+    )
+}
+
+/// The answers to `calls`, each to the one element a read asks about: its
+/// app leaving the bus is the element gone.
+fn alone(bus: &mut Bus, calls: &[Message]) -> Result<Vec<Answer>, Error> {
+    let answers = bus.answers(calls)?;
+    let gone = |answer: &Answer| {
+        let refused = answer.as_ref().err();
+        refused.is_some_and(|refusal| APP_GONE.contains(&refusal.name.as_str()))
+    };
+    if answers.iter().any(gone) {
+        return Err(vanished());
+    }
+    Ok(answers)
+}
 
 /// The answers to `calls`, each to an element of the tree. An app that
 /// left the bus is an `io` error, whichever element was its.
@@ -120,25 +159,32 @@ impl Read {
 }
 
 /// The tree below `frame`, the frame itself as its root, of `most`
-/// elements at most. An element's handle is `next_handle` plus its place
-/// in the order it was read in, parents before children.
+/// elements at most, and what a later read of each element needs, in the
+/// order of their handles. An element's handle is `next_handle` plus its
+/// place in the order it was read in, parents before children; one that
+/// went away while the tree was read has a handle and is not in the tree.
 pub(crate) fn read_tree(
     bus: &mut Bus,
     frame: Node,
     most: usize,
     next_handle: &mut u64,
-) -> Result<RawElement, Error> {
+) -> Result<(RawElement, Vec<Kept>), Error> {
     let mut met = HashSet::from([frame.clone()]);
     let mut all = vec![Read::new(frame, false)];
     let mut level = 0..1;
     while !level.is_empty() {
         describe(bus, &mut all, level.clone())?;
         let below = all.len();
-        open(bus, &mut all, level, most, &mut met)?;
+        open(bus, &mut all, level, most, &mut met, true)?;
         level = below..all.len();
     }
     let first = *next_handle;
     *next_handle += all.len() as u64;
+    let kept = all.iter().map(|one| Kept {
+        node: one.node.clone(),
+        password: one.facts.password(),
+    });
+    let kept: Vec<Kept> = kept.collect();
     // From the last element to the first, so that each one's children are
     // built before it.
     let mut built: Vec<Option<RawElement>> = all.iter().map(|_| None).collect();
@@ -148,23 +194,67 @@ pub(crate) fn read_tree(
             continue;
         }
         let children = take(&mut one.children).into_iter();
-        built[place] = Some(RawElement {
-            handle: ElementHandle(first + place as u64),
-            role: mapping::role(one.facts.role),
-            name: take(&mut one.name),
-            value: take(&mut one.value),
-            state: one.facts.state(),
-            bounds: one.facts.bounds(),
-            capabilities: one.facts.capabilities(),
-            children: children.filter_map(|child| built[child].take()).collect(),
-        });
+        let children = children.filter_map(|child| built[child].take()).collect();
+        built[place] = Some(raw(one, ElementHandle(first + place as u64), children));
     }
-    built.swap_remove(0).ok_or_else(|| {
+    let tree = built.swap_remove(0).ok_or_else(|| {
         Error::new(
             ErrorCode::StaleRef,
             "the window's app no longer knows the window; list the windows again",
         )
-    })
+    });
+    Ok((tree?, kept))
+}
+
+/// `one` as core's element, with the `children` it was given.
+fn raw(one: &mut Read, handle: ElementHandle, children: Vec<RawElement>) -> RawElement {
+    RawElement {
+        handle,
+        role: mapping::role(one.facts.role),
+        name: take(&mut one.name),
+        value: take(&mut one.value),
+        state: one.facts.state(),
+        bounds: one.facts.bounds(),
+        capabilities: one.facts.capabilities(),
+        children,
+    }
+}
+
+/// What is asked for the value of an element, when it has one that may be
+/// read: never a password field's.
+fn value_fact(facts: &Facts) -> Option<Fact> {
+    match facts.held() {
+        Held::Text => Some(Fact::Text),
+        Held::Number => Some(Fact::Value),
+        Held::Nothing => None,
+    }
+}
+
+/// The value an answer to `fact` holds.
+fn value_of(fact: Fact, answer: &Answer) -> Option<String> {
+    match fact {
+        Fact::Text => read(answer),
+        Fact::Value => atspi::held::<f64>(answer).map(|held| held.to_string()),
+        Fact::Role
+        | Fact::Name
+        | Fact::States
+        | Fact::Interfaces
+        | Fact::Children
+        | Fact::ChildCount
+        | Fact::Extents => None,
+    }
+}
+
+/// Reads the value of `one`, which is already described, when it has one.
+fn fill_value(bus: &mut Bus, one: &mut Read) -> Result<(), Error> {
+    let Some(fact) = value_fact(&one.facts) else {
+        return Ok(());
+    };
+    let asked = atspi::ask(bus, &one.node, fact)?;
+    one.value = alone(bus, &[asked])?
+        .first()
+        .and_then(|said| value_of(fact, said));
+    Ok(())
 }
 
 /// The first trip: what each element of `level` is.
@@ -183,13 +273,14 @@ fn describe(bus: &mut Bus, all: &mut [Read], level: Range<usize>) -> Result<(), 
 }
 
 /// The second trip: the children of each element of `level`, which go to
-/// the end of `all` until it holds `most`, and its value.
+/// the end of `all` until it holds `most`, and its value when `values`.
 fn open(
     bus: &mut Bus,
     all: &mut Vec<Read>,
     level: Range<usize>,
     most: usize,
     met: &mut HashSet<Node>,
+    values: bool,
 ) -> Result<(), Error> {
     let (mut asked, mut wanted) = (Vec::new(), Vec::new());
     for place in level {
@@ -202,11 +293,7 @@ fn open(
         } else {
             Fact::Children
         };
-        let value = match one.facts.held() {
-            Held::Text => Some(Fact::Text),
-            Held::Number => Some(Fact::Value),
-            Held::Nothing => None,
-        };
+        let value = values.then(|| value_fact(&one.facts)).flatten();
         for fact in [Some(children), value].into_iter().flatten() {
             asked.push(atspi::ask(bus, &one.node, fact)?);
             wanted.push((place, fact));
@@ -225,10 +312,7 @@ fn open(
                     counted.push(place);
                 }
             }
-            Fact::Text => all[place].value = read(answer),
-            Fact::Value => {
-                all[place].value = atspi::held::<f64>(answer).map(|held| held.to_string());
-            }
+            Fact::Text | Fact::Value => all[place].value = value_of(fact, answer),
             Fact::Role | Fact::Name | Fact::States | Fact::Interfaces | Fact::Extents => {}
         }
     }
@@ -253,4 +337,59 @@ fn adopt(all: &mut Vec<Read>, place: usize, answer: &Answer, most: usize, met: &
             all.push(Read::new(child, inside_password));
         }
     }
+}
+
+/// The element `kept` stands for as it is now, without its children, under
+/// `handle`. `stale_ref` when its app no longer knows it, or answers for
+/// it with no state.
+pub(crate) fn read_one(
+    bus: &mut Bus,
+    kept: &Kept,
+    handle: ElementHandle,
+) -> Result<RawElement, Error> {
+    let mut one = Read::new(kept.node.clone(), kept.password);
+    let mut asked = Vec::new();
+    for fact in WHAT {
+        asked.push(atspi::ask(bus, &one.node, fact)?);
+    }
+    one.describe(&alone(bus, &asked)?);
+    // GTK 3 still answers for a widget it destroyed, with no state at all;
+    // a live element with none is neither enabled nor showing.
+    if one.gone || one.facts.states == 0 {
+        return Err(vanished());
+    }
+    fill_value(bus, &mut one)?;
+    Ok(raw(&mut one, handle, Vec::new()))
+}
+
+/// The element below `frame` that has the keyboard, without its children
+/// and under `handle`, or None when none says it has. Of `most` elements
+/// at most are looked at; the levels nearest the frame come first, and the
+/// first level with a focused element decides, the first of that level
+/// when it has several. No value is asked for, the found element's
+/// neither: core judges it by what it is, and its text may be a document.
+pub(crate) fn read_focused(
+    bus: &mut Bus,
+    frame: Node,
+    most: usize,
+    handle: ElementHandle,
+) -> Result<Option<RawElement>, Error> {
+    let mut met = HashSet::from([frame.clone()]);
+    let mut all = vec![Read::new(frame, false)];
+    let mut level = 0..1;
+    while !level.is_empty() {
+        describe(bus, &mut all, level.clone())?;
+        if all[0].gone {
+            return Err(vanished());
+        }
+        let focused = |one: &&Read| !one.gone && one.facts.state().focused;
+        if let Some(place) = all[level.clone()].iter().position(|one| focused(&one)) {
+            let one = &mut all[level.start + place];
+            return Ok(Some(raw(one, handle, Vec::new())));
+        }
+        let below = all.len();
+        open(bus, &mut all, level, most, &mut met, false)?;
+        level = below..all.len();
+    }
+    Ok(None)
 }

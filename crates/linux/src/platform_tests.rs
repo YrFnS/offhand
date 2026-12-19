@@ -216,14 +216,13 @@ fn the_demo_window_is_listed_with_its_app_and_only_its_handle_is_taken() {
         println!("NOT VERIFIED: focus: the window manager did not give the demo the keyboard");
     }
 
-    // A listed window is let through: its elements are read, and which of
-    // them has the keyboard is not said yet.
+    // A listed window is let through: its elements are read, and so is the
+    // one that has the keyboard, whichever it is.
     let read = platform.snapshot(handle);
     assert_eq!(read.expect("the listed window is read").role, Role::Window);
-    assert_eq!(
-        code(platform.focused(handle), "focused"),
-        ErrorCode::Unsupported
-    );
+    platform
+        .focused(handle)
+        .expect("the listed window's keyboard is read");
     // An id the listing did not give out names nothing.
     for unlisted in [0, u64::from(u32::MAX), u64::from(u32::MAX) + 1, u64::MAX] {
         let refused = platform.snapshot(WindowHandle(unlisted));

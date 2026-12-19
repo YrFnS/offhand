@@ -1,0 +1,208 @@
+//! Runs the built binary with `act` in drive mode on a real X server and a
+//! real accessibility bus. Ignored by default; run under a private virtual
+//! server with a session bus of its own, so that nothing shows on a desktop
+//! and no bus of a desktop is asked:
+//! `xvfb-run -a dbus-run-session -- cargo test -p offhand --test
+//! linux_act -- --ignored --nocapture`.
+//! It needs `openbox`, `gtk3-demo` and the accessibility bus (Debian:
+//! `openbox`, `gtk-3-examples`, `at-spi2-core`, `dbus`).
+//!
+//! The test starts a window manager and one GTK demo window, and stops
+//! both by the process ids it started them under. The demo is told to use
+//! X11 only, so it opens on the display `DISPLAY` names and never on a
+//! Wayland desktop. What the test holds of the demo is only this: the Entry
+//! Buffer window has a field that shows its text and a password field that
+//! hides the same text.
+//!
+//! Each line goes through the binary as a person's harness would send it:
+//! `observe`, then `act --mode drive` with the mark `observe` printed, and
+//! `observe` again to read what the line did. A click on an element goes
+//! through the element's fresh read (`Platform::element`), and a key goes
+//! to the element the keyboard is on (`Platform::focused`).
+
+#![cfg(target_os = "linux")]
+
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+const PATIENCE: Duration = Duration::from_secs(20);
+const DEMO: &str = "gtk3-demo";
+
+/// A program this test started, stopped when the test ends, however it
+/// ends.
+struct Started(Child);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        _ = self.0.kill();
+        _ = self.0.wait();
+    }
+}
+
+fn start(program: &str, arguments: &[&str]) -> Started {
+    let started = Command::new(program)
+        .args(arguments)
+        .env("GDK_BACKEND", "x11")
+        .env_remove("WAYLAND_DISPLAY")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    Started(started.unwrap_or_else(|error| panic!("{program} starts: {error}")))
+}
+
+/// Asks again until `ask` answers or patience runs out.
+fn wait_for<T>(mut ask: impl FnMut() -> Option<T>) -> Option<T> {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let answer = ask();
+        if answer.is_some() || Instant::now() > deadline {
+            return answer;
+        }
+        sleep(Duration::from_millis(100));
+    }
+}
+
+/// What `offhand <args>` prints with the defaults for settings, when it
+/// ends with 0.
+fn offhand(args: &[&str]) -> Result<String, String> {
+    let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/empty.toml");
+    let output = Command::new(env!("CARGO_BIN_EXE_offhand"))
+        .args(args)
+        .arg("--config")
+        .arg(config)
+        .output()
+        .expect("the offhand binary runs");
+    let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+    if output.status.success() {
+        Ok(printed)
+    } else {
+        Err(printed)
+    }
+}
+
+fn json(printed: &str) -> Value {
+    serde_json::from_str(printed).expect("one JSON object")
+}
+
+/// The window titled `title` as `observe --json` reads it: its handle, its
+/// mark and its elements.
+struct Read {
+    handle: String,
+    mark: String,
+    elements: Vec<Value>,
+}
+
+fn observe(title: &str) -> Option<Read> {
+    let printed = offhand(&["observe", "--title", title, "--json"]).ok()?;
+    let printed = json(&printed);
+    let data = &printed["data"];
+    Some(Read {
+        handle: data["window"]["handle"].to_string(),
+        mark: data["mark"].as_str()?.to_owned(),
+        elements: data["snapshot"]["elements"].as_array()?.clone(),
+    })
+}
+
+/// The window once two reads in a row have one mark: it is listed a moment
+/// before its app says what is in it, and may go on filling it.
+fn settled(title: &str) -> Read {
+    let read = wait_for(|| {
+        let (first, second) = (observe(title)?, observe(title)?);
+        (first.mark == second.mark).then_some(second)
+    });
+    read.unwrap_or_else(|| panic!("offhand reads the window {title:?}"))
+}
+
+/// What `act --mode drive` did with `line`, on the window `read` was taken
+/// from: the number of lines it ran, or what stopped the batch.
+fn drive(read: &Read, line: &str) -> Result<u64, String> {
+    let args = ["act", "--mode", "drive", "--window", &read.handle];
+    let args = [&args[..], &["--snapshot", &read.mark, "--json", line]].concat();
+    let printed = json(&offhand(&args).unwrap_or_else(|printed| printed));
+    let done = printed["data"]["done"].as_u64();
+    match (&printed["data"]["stopped"], done) {
+        (Value::Null, Some(done)) if printed["ok"] == true => Ok(done),
+        _ => Err(printed.to_string()),
+    }
+}
+
+/// The line of `act` that does what a harness would: it is tried until the
+/// window manager has put the window in front, which drive mode asks of the
+/// window, and each try reads the window again.
+fn drive_when_in_front(title: &str, line: impl Fn(&Read) -> String) {
+    let ran = wait_for(|| {
+        let read = observe(title)?;
+        drive(&read, &line(&read)).ok()
+    });
+    assert_eq!(ran, Some(1), "{title:?}: the line ran");
+}
+
+fn element(read: &Read, id: u64) -> &Value {
+    let found = read.elements.iter().find(|one| one["id"] == id);
+    found.unwrap_or_else(|| panic!("the element #{id} is in the read"))
+}
+
+/// The id of the first element that `is` holds for.
+fn first(read: &Read, is: impl Fn(&Value) -> bool) -> u64 {
+    let found = read.elements.iter().find(|one| is(one));
+    found
+        .and_then(|one| one["id"].as_u64())
+        .expect("an element of the kind")
+}
+
+#[test]
+#[ignore = "starts a window manager and a GTK demo on the X display and drives its window"]
+fn a_click_on_an_element_and_a_key_change_what_the_next_observe_reads() {
+    // On a display that has a window manager already, this one ends itself.
+    let _window_manager = start("openbox", &[]);
+    let managed = wait_for(|| offhand(&["windows"]).ok());
+    managed.expect("offhand lists the windows once a window manager runs");
+    let _entries = start(DEMO, &["--run=entry_buffer"]);
+    let title = "Entry Buffer";
+    let read = settled(title);
+    let shows = |one: &Value| {
+        let field = one["role"] == "field" && one["capabilities"]["set_value"] == true;
+        field && one["state"]["password"] == false
+    };
+    let hides = |one: &Value| one["role"] == "field" && one["state"]["password"] == true;
+    let (plain, hidden) = (first(&read, shows), first(&read, hides));
+    let focused = |read: &Read, id: u64| element(read, id)["state"]["focused"] == true;
+
+    // A click on the password field takes the keyboard to it. It is judged
+    // by the element's fresh read, which gives no value for it.
+    drive_when_in_front(title, |read| format!("click #{}", first(read, hides)));
+    let moved = wait_for(|| {
+        let after = observe(title)?;
+        let (plain, hidden) = (first(&after, shows), first(&after, hides));
+        (focused(&after, hidden) && !focused(&after, plain)).then_some(())
+    });
+    assert!(
+        moved.is_some(),
+        "the next observe reads the keyboard on the password field"
+    );
+    println!(
+        "RAN: offhand act --mode drive \"click #{hidden}\" on {DEMO} entry_buffer: the next observe reads the password field focused"
+    );
+
+    // A key goes to the field that has the keyboard, which a click gave it.
+    drive_when_in_front(title, |read| format!("click #{}", first(read, shows)));
+    let before = element(&settled(title), plain)["value"]
+        .as_str()
+        .unwrap_or_default()
+        .len();
+    drive_when_in_front(title, |_| "key x".to_owned());
+    let typed = wait_for(|| {
+        let after = observe(title)?;
+        let field = element(&after, first(&after, shows));
+        let value = field["value"].as_str()?.to_owned();
+        (value.len() == before + 1 && value.contains('x')).then_some(value)
+    });
+    let typed = typed.expect("the field shows the key that was sent");
+    println!(
+        "RAN: offhand act --mode drive \"click #{plain}\" and \"key x\" on {DEMO} entry_buffer: the field reads {typed:?}"
+    );
+}
