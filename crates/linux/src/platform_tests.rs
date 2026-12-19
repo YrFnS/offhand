@@ -84,6 +84,24 @@ pub(crate) fn wait_for<T>(mut ask: impl FnMut() -> Option<T>) -> Option<T> {
     }
 }
 
+/// The window `pick` picks, once two listings in a row, a tenth of a second
+/// apart, give it the same: a window that has just opened or moved is
+/// listed while its app or the window manager still settles it, as a demo
+/// window listed 402 pixels wide and 469 a moment later was. None when
+/// patience runs out first.
+pub(crate) fn settled(
+    platform: &mut LinuxPlatform,
+    pick: impl Fn(&Window) -> bool,
+) -> Option<Window> {
+    let mut last: Option<Window> = None;
+    wait_for(|| {
+        let now = platform.windows().ok()?.into_iter().find(&pick);
+        let agree = now.is_some() && now == last;
+        last = now;
+        agree.then(|| last.clone()).flatten()
+    })
+}
+
 pub(crate) fn platform() -> LinuxPlatform {
     LinuxPlatform::new(PATIENCE).expect("an X server answers at DISPLAY; run this under xvfb-run")
 }

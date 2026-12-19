@@ -1145,7 +1145,11 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     the CI step, with the other tests around it, it failed 3 times in
     32 runs of 9 tests and in none of 14 runs of the 5 tests before the
     pictures; with so few runs that is no difference to speak of. The
-    test is as it was.
+    test, and the tests of pictures that wait for a listed window, now
+    wait, at most 20 s, until two listings 0.1 s apart agree on the
+    window before they read it. Whether that ends the failures is not
+    known yet: the 60 runs alone that would say were not taken, on a
+    machine with no window manager or GTK demo.
 
   Settled for the pictures, for what was tried (Xvfb 21.1.22, openbox
   3.6.1, GTK 3, and xcompmgr 1.1.8 by hand):
