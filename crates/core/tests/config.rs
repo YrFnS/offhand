@@ -28,6 +28,7 @@ fn an_empty_file_is_the_defaults() {
     assert!(config.drive.pause_on_move);
     assert_eq!(config.drive.pause_grace_millis, 300);
     assert_eq!(config.drive.pause_quiet_millis, 1000);
+    assert!(!config.drive.front_tap);
     assert_eq!(config.safety.confirm_millis, 30_000);
     assert_eq!(config.safety.confirm_chars, 300);
     assert_eq!(config.safety.stop_key, "esc");
@@ -54,7 +55,7 @@ fn the_defaults_are_the_golden_file() {
             .and_then(|value| value.as_table().map(toml::Table::len))
     };
     assert_eq!(named("actions"), Some(1));
-    assert_eq!(named("drive"), Some(4));
+    assert_eq!(named("drive"), Some(5));
     assert_eq!(named("limits"), Some(14));
     assert_eq!(named("safety"), Some(10));
     assert_eq!(named("web"), Some(2));
@@ -218,6 +219,16 @@ fn a_file_sets_how_the_persons_own_input_pauses_a_drive_session() {
         assert_eq!(error.message, format!("drive.{key} must be at most {most}"));
     }
     let word = drive("[drive]\npause_on_move = \"yes\"").expect_err("not true or false");
+    assert_eq!(word.code, ErrorCode::InvalidConfig);
+}
+
+#[test]
+fn a_file_turns_on_the_key_window_front_presses_and_it_is_off_otherwise() {
+    let tap = |text: &str| Config::from_toml(text).map(|config| config.drive.front_tap);
+    assert_eq!(tap(""), Ok(false));
+    assert_eq!(tap("[drive]\nfront_tap = true"), Ok(true));
+    assert_eq!(tap("[drive]\nfront_tap = false"), Ok(false));
+    let word = tap("[drive]\nfront_tap = \"yes\"").expect_err("not true or false");
     assert_eq!(word.code, ErrorCode::InvalidConfig);
 }
 

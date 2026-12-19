@@ -126,7 +126,8 @@ impl Session {
     }
 
     /// Takes from `drive` how the person's own mouse and keyboard pause a
-    /// drive session, in place of the default `[drive]` settings.
+    /// drive session, and whether `window front` may press its key, in
+    /// place of the default `[drive]` settings.
     #[must_use]
     pub fn with_person(mut self, drive: &Drive) -> Self {
         self.person.drive_as(drive);
