@@ -104,6 +104,8 @@ mod stop_key_tests;
 #[cfg(test)]
 mod window_front_tests;
 #[cfg(test)]
+mod window_maximize_tests;
+#[cfg(test)]
 mod window_picture_tests;
 #[cfg(test)]
 mod window_tests;

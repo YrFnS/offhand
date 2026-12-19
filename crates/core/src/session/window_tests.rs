@@ -105,10 +105,13 @@ fn each_mode_and_desktop_answers_each_line_as_the_module_says() {
             let mut fake = desk(false);
             let result = run(mode, desktop, &mut fake, line);
             let front = change == WindowChange::Front;
+            // The window is behind, where drive mode maximizes nothing.
+            let maximize = change == WindowChange::Maximize;
             let (code, asked) = match (mode, desktop) {
                 (Mode::DryRun, _) => (None, false),
                 (Mode::Background, Desktop::Person) => (Some(ErrorCode::NeedsDrive), false),
                 (Mode::Background, Desktop::Own) if front => (Some(ErrorCode::Unsupported), false),
+                (Mode::Drive, _) if maximize => (Some(ErrorCode::Refused), false),
                 (Mode::Background, Desktop::Own) | (Mode::Drive, _) => (None, true),
             };
             assert_eq!(stop_code(&result), code, "{mode:?} {desktop:?}: {line}");
@@ -169,7 +172,8 @@ fn each_change_is_read_back_from_the_window() {
         (Mode::Background, Desktop::Own),
         (Mode::Drive, Desktop::Person),
     ] {
-        let mut fake = desk(false);
+        // On the person's desktop a window is maximized only in front.
+        let mut fake = desk(desktop == Desktop::Person);
         let (mut session, number) = observed(mode, desktop, &mut fake);
         let mut ran = |fake: &mut FakePlatform, lines: &str| {
             let result = session.run(fake, number, &batch(lines)).unwrap();

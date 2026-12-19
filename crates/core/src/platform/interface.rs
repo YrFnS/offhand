@@ -292,8 +292,9 @@ pub trait Platform {
     /// keyboard focus and the window in front as they are, but that a
     /// window in front that is minimized hands the front on, as it does
     /// for the person. `Maximize` may bring the window forward where the OS
-    /// does. `Front` takes the front and the keyboard, so core asks for it
-    /// in drive mode only. On the agent's own desktop nothing is in front,
+    /// does, so on the person's desktop core asks for it only of a window
+    /// in front. `Front` takes the front and the keyboard, so core asks for
+    /// it in drive mode only. On the agent's own desktop nothing is in front,
     /// and a platform made for it answers `Front` with `unsupported`.
     ///
     /// The body here is that of a platform that says nothing of how a
