@@ -41,6 +41,7 @@ use crate::observe::{COMMAND_LINE, choose};
 use crate::{act_own, config_file, this_os};
 
 mod print;
+mod timing_file;
 
 #[cfg(test)]
 mod config_tests;
@@ -52,6 +53,8 @@ mod end_tests;
 mod print_tests;
 #[cfg(test)]
 mod stream_tests;
+#[cfg(test)]
+mod timing_tests;
 
 /// What became of a task.
 pub struct Outcome {
@@ -169,6 +172,8 @@ pub fn run_streamed<'p, M: Model>(
         )
     })?;
     let mut model = model(&replies);
+    let used = config_file::used(args.config.as_deref());
+    let mut log = timing_file::TimingFile::open(&config.timing, used.as_deref())?;
     let platform = screen(&config, desktop)?;
     let limits = config.limits.clone();
     let mut session = Session::unbound(mode, rules, limits, config.actions.clone())
@@ -193,7 +198,10 @@ pub fn run_streamed<'p, M: Model>(
         show(out, &print::head(mode, desktop, aside, &args.task));
     }
     let mut steps = Vec::new();
-    let end = brain::run(
+    if let Some(log) = &mut log {
+        log.start(mode, desktop);
+    }
+    let ended = brain::run(
         &task,
         &mut session,
         platform,
@@ -203,10 +211,19 @@ pub fn run_streamed<'p, M: Model>(
             if let Some(out) = out.as_deref_mut() {
                 show(out, &print::step_text(mode, steps.len() + 1, &step));
             }
+            if let Some(log) = &mut log {
+                log.step(steps.len() + 1, &step);
+            }
             steps.push(step);
         },
-    )
-    .end;
+    );
+    if let Some(log) = &mut log {
+        log.end(&ended, steps.len());
+        if let Some(failed) = log.failed() {
+            eprintln!("offhand: {failed}");
+        }
+    }
+    let end = ended.end;
     Ok(Outcome {
         mode,
         desktop,

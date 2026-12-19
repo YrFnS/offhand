@@ -14,6 +14,7 @@ mod observe;
 mod run;
 mod screenshot;
 mod skill;
+mod step_log;
 mod this_os;
 mod window_form;
 mod windows;
@@ -48,6 +49,8 @@ mod run_tests;
 mod screenshot_tests;
 #[cfg(test)]
 mod skill_tests;
+#[cfg(test)]
+mod step_log_tests;
 #[cfg(test)]
 mod test_desktop;
 #[cfg(all(test, windows))]
@@ -190,6 +193,8 @@ Options for run:
                                      one on the person's desktop. On the agent's own, an
                                      `open` line of the model's brings it. The [run] table of
                                      the config bounds a task; 0 is for a task that was done
+                                     With timing.log on, each step's times are appended to
+                                     timing.file: no text of the screen, model or lines
 
 Options for mcp:
   --mode <dry-run|background|drive>  How the server's one session acts, for its whole life
