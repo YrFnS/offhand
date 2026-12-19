@@ -13,6 +13,7 @@ use offhand_core::platform::{
 use crate::a11y_bus::{self, Named};
 use crate::frame::{self, Shown};
 use crate::listed::{Owner, Seen, Verdict, judge};
+use crate::person::Person;
 use crate::watch::Watch;
 use crate::x11::Desktop;
 use crate::{app_list, capture, display_list, tree, window_list, xwayland};
@@ -41,6 +42,8 @@ pub struct LinuxPlatform {
     next_element: u64,
     /// The watch on the one key `presses` was last asked about.
     watch: Option<Watch>,
+    /// The watch on the person's own input, while core runs one.
+    person: Option<Person>,
 }
 
 /// The error of a method that waits for a later version.
@@ -76,6 +79,7 @@ impl LinuxPlatform {
             request,
             next_element: 1,
             watch: None,
+            person: None,
         })
     }
 
@@ -167,7 +171,17 @@ impl Platform for LinuxPlatform {
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
-        crate::input::post(&self.desktop, event)
+        // The watch is told first: the server may report the event before
+        // this returns.
+        let announced = self
+            .person
+            .as_ref()
+            .and_then(|person| person.posting(event));
+        let posted = crate::input::post(&self.desktop, event);
+        if let (Err(_), Some(person), Some(posts)) = (&posted, &self.person, announced) {
+            person.retract(posts);
+        }
+        posted
     }
 
     fn confirm(&mut self, _: &str, _: Duration) -> Result<Answer, Error> {
@@ -187,15 +201,27 @@ impl Platform for LinuxPlatform {
         Ok(Vec::new())
     }
 
-    /// The watch on the person's own input is not built yet. Starting one
-    /// is an error, and not the answer of a platform that cannot tell its
-    /// input from theirs, so that drive mode posts nothing their input
-    /// could not pause. No watch ever runs, so there is none to look at or
-    /// to end: a session that posts nothing asks all the same, and runs.
+    /// The watch on the person's own mouse and keyboard (`person`). One
+    /// whose thread has lost the server answers `io` at each `Look` until
+    /// `End` or a new `Start`; on XWayland, or a server without XInput
+    /// 2.1, `Start` is `unsupported` and no watch runs, so drive mode
+    /// refuses.
     fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
         match watch {
-            PersonWatch::Start { .. } => Err(not_yet("watch the person's own mouse and keyboard")),
-            PersonWatch::Look | PersonWatch::End => Ok(None),
+            PersonWatch::Start { moves } => {
+                // The old watch ends first: two would each hold a thread.
+                self.person = None;
+                xwayland::refuse(&self.desktop)?;
+                let started = Person::start(moves, self.request)?;
+                let seen = started.seen()?;
+                self.person = Some(started);
+                Ok(Some(seen))
+            }
+            PersonWatch::Look => self.person.as_ref().map(Person::seen).transpose(),
+            PersonWatch::End => {
+                self.person = None;
+                Ok(None)
+            }
         }
     }
 
