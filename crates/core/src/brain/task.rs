@@ -1,0 +1,271 @@
+//! One task: look at the window, ask the model, run the lines of its
+//! reply through the session, and look again, until the task ends.
+//!
+//! A step is one reply of the model. Before each, the loop reads the
+//! session's window, and the model is shown the task, what became of its
+//! last reply, and that reading. The lines of a reply run as one batch of
+//! the session, in the session's mode, so each passes the safety gate.
+//!
+//! What ends a task:
+//!
+//! - `done`, once a fresh look agrees. The model says `done` of the window
+//!   it was shown. The loop then reads the window again: when it reads the
+//!   same, the task ends. When it reads otherwise, the model said `done`
+//!   of a window that is no more: it is shown the new reading, told so,
+//!   and the task goes on until it says `done` of a window that holds.
+//! - `fail`, at once.
+//! - `run.max_steps` replies, whatever became of each.
+//! - `run.no_progress_turns` turns in a row without progress. A turn made
+//!   progress when a line of its reply ran, or when the window reads
+//!   otherwise after it than before it. In a dry run a line that passed
+//!   every check counts as run, since nothing there ever changes the
+//!   window.
+//! - More than `run.ask_again` replies in a row that the format does not
+//!   take. Such a reply runs nothing and the model is told why.
+//! - A line that waits for the person's yes and did not get it
+//!   (`needs_confirm`). The model is not asked again, so it cannot put the
+//!   same question to the person a second time. In a dry run nobody is
+//!   asked, and the run ends where a real one would ask.
+//! - The person's stop, and in drive mode a pause by their own mouse or
+//!   keyboard, which ends the run as it ends a batch. The loop lifts
+//!   neither.
+//! - A model that gives no reply.
+//!
+//! Every other answer of a batch (`refused`, `needs_drive`, `stale_ref`
+//! and the rest) is told to the model, and the task goes on.
+
+use super::model::{Model, ModelError, Turn};
+use super::reply::{self, Reply};
+use super::words;
+use crate::actions::Command;
+use crate::config::{Limits, Run};
+use crate::error::{Error, ErrorCode};
+use crate::perception::Filter;
+use crate::platform::{Platform, WindowHandle};
+use crate::session::{BatchResult, Session};
+
+/// A task and the settings that bound it.
+#[derive(Debug, Clone, Copy)]
+pub struct Task<'a> {
+    /// The task, in the person's words.
+    pub words: &'a str,
+    pub run: &'a Run,
+    /// The session's own limits: how much of a window a look prints, and
+    /// how many lines one reply may hold.
+    pub limits: &'a Limits,
+}
+
+/// One reply of the model, and what became of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    /// The reply, as the model gave it.
+    pub said: String,
+    pub took: Took,
+}
+
+/// What became of a reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Took {
+    /// Nothing ran, for this reason, which the model was told.
+    Nothing(String),
+    /// Its lines went to the session as one batch, which answered.
+    Lines {
+        lines: Vec<Command>,
+        answer: Result<BatchResult, Error>,
+    },
+    /// It said `done` for this reason, and a fresh look agreed or did not.
+    Done { reason: String, agreed: bool },
+    /// It said `fail` for this reason.
+    Fail(String),
+}
+
+/// Why a task ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum End {
+    /// The model said `done`, with this reason, and a fresh look agreed.
+    Done(String),
+    /// The model said `fail`, with this reason.
+    Failed(String),
+    /// It took the replies `run.max_steps` allows.
+    Steps,
+    /// `run.no_progress_turns` turns in a row made no progress.
+    NoProgress,
+    /// More replies in a row than `run.ask_again` allows ran nothing.
+    NoCommand,
+    /// A line waited for the person's yes and did not get it: what the
+    /// session answered for that line.
+    NeedsConfirm(String),
+    /// The person at the machine stopped the session.
+    Stopped,
+    /// The person's own mouse or keyboard paused the session.
+    Paused,
+    /// The model gave no reply.
+    Model(ModelError),
+}
+
+/// The reply before the look that is being taken.
+enum Last {
+    /// `done`, for this reason; `said` is the whole reply.
+    Claim { said: String, reason: String },
+    /// Lines, and whether one of them ran.
+    Lines { ran: bool },
+}
+
+/// Works on `task` until it ends, and says why it ended. Each reply is
+/// handed to `told` when what became of it is known.
+///
+/// `session` is lent as its caller made it: its mode, its desktop, its
+/// rules and its limits are what they were, and stay so. While it has no
+/// window, `window` is asked for one before each look, and the session
+/// takes the first it gives, for good.
+pub fn run(
+    task: &Task<'_>,
+    session: &mut Session,
+    platform: &mut dyn Platform,
+    model: &mut dyn Model,
+    window: &mut dyn FnMut(&mut dyn Platform) -> Result<WindowHandle, Error>,
+    told: &mut dyn FnMut(Step),
+) -> End {
+    // What the model is told of its last reply, and the window it was
+    // shown then.
+    let (mut answer, mut shown) = (String::new(), None);
+    let mut last = None;
+    // The number of the session's current snapshot.
+    let mut number = 0;
+    let (mut steps, mut idle, mut unusable) = (0, 0, 0);
+    loop {
+        let screen = look(session, platform, window, task.limits, &mut number);
+        let changed = shown.as_ref() != Some(&screen);
+        match last.take() {
+            None => {}
+            Some(Last::Claim { said, reason }) => {
+                let took = Took::Done {
+                    reason: reason.clone(),
+                    agreed: !changed,
+                };
+                told(Step { said, took });
+                if !changed {
+                    return End::Done(reason);
+                }
+                idle = 0;
+                answer = words::changed_since(&reason);
+            }
+            Some(Last::Lines { ran }) => idle = if ran || changed { 0 } else { idle + 1 },
+        }
+        if let Some(end) = halted(session) {
+            return end;
+        }
+        if idle >= task.run.no_progress_turns {
+            return End::NoProgress;
+        }
+        if steps == task.run.max_steps {
+            return End::Steps;
+        }
+        steps += 1;
+        let turn = Turn {
+            instructions: words::INSTRUCTIONS,
+            task: task.words,
+            answer: &answer,
+            screen: &screen,
+        };
+        let said = match model.reply(&turn) {
+            Ok(said) => said,
+            Err(error) => return End::Model(error),
+        };
+        match reply::parse(&said, task.limits.batch_lines) {
+            Err(why) => {
+                answer = words::asked_again(&why);
+                told(Step {
+                    said,
+                    took: Took::Nothing(why),
+                });
+                unusable += 1;
+                if unusable > task.run.ask_again {
+                    return End::NoCommand;
+                }
+            }
+            Ok(Reply::Fail(reason)) => {
+                let took = Took::Fail(reason.clone());
+                told(Step { said, took });
+                return End::Failed(reason);
+            }
+            Ok(Reply::Done(reason)) => {
+                unusable = 0;
+                last = Some(Last::Claim { said, reason });
+            }
+            Ok(Reply::Lines(lines)) => {
+                unusable = 0;
+                let result = session.run(platform, number, &lines);
+                answer = words::answered(&result, session.mode());
+                let ran = result.as_ref().is_ok_and(|result| result.done > 0);
+                let asked = unanswered(&result);
+                let took = Took::Lines {
+                    lines,
+                    answer: result,
+                };
+                told(Step { said, took });
+                if let Some(asked) = asked {
+                    return End::NeedsConfirm(asked);
+                }
+                last = Some(Last::Lines { ran });
+            }
+        }
+        shown = Some(screen);
+    }
+}
+
+/// The window as the model is shown it: every element the session's limits
+/// print, or why it cannot be read. A session with no window is given the
+/// one `window` names first. `number` is kept at the number of the
+/// session's current snapshot, which only a read that worked moves on.
+fn look(
+    session: &mut Session,
+    platform: &mut dyn Platform,
+    window: &mut dyn FnMut(&mut dyn Platform) -> Result<WindowHandle, Error>,
+    limits: &Limits,
+    number: &mut u64,
+) -> String {
+    if !session.bound()
+        && let Err(none) = window(platform).and_then(|handle| session.bind(handle))
+    {
+        return words::unread(&none);
+    }
+    let read = session.observe(platform).and_then(|(now, snapshot)| {
+        *number = now;
+        Ok(snapshot.view(&Filter::default(), limits)?.to_text())
+    });
+    read.unwrap_or_else(|error| words::unread(&error))
+}
+
+/// Why the run ends when the person has stopped or paused the session.
+/// The stop outranks the pause, as in the session.
+fn halted(session: &Session) -> Option<End> {
+    if session.stopped() {
+        Some(End::Stopped)
+    } else if session.paused() {
+        Some(End::Paused)
+    } else {
+        None
+    }
+}
+
+/// What the session answered for a line that waited for the person's yes
+/// and did not get it. None for a batch that met no such line.
+fn unanswered(result: &Result<BatchResult, Error>) -> Option<String> {
+    let error = match result {
+        Ok(result) => &result.stopped.as_ref()?.error,
+        Err(error) => error,
+    };
+    match error.code {
+        ErrorCode::NeedsConfirm => Some(error.message.clone()),
+        ErrorCode::InvalidArgs
+        | ErrorCode::InvalidCommand
+        | ErrorCode::InvalidConfig
+        | ErrorCode::Io
+        | ErrorCode::NeedsDrive
+        | ErrorCode::PermissionMissing
+        | ErrorCode::Refused
+        | ErrorCode::StaleRef
+        | ErrorCode::Unsupported => None,
+    }
+}

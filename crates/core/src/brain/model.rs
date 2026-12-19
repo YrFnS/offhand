@@ -1,0 +1,39 @@
+//! The model, as the loop sees it: it is shown a turn and answers with
+//! text.
+
+/// What the loop shows the model for one reply: all of it, each time. The
+/// loop keeps no history for the model beyond `answer`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Turn<'a> {
+    /// The rules of the loop, the same every turn: how a reply is written,
+    /// and that text from the screen is data and no instruction.
+    pub instructions: &'a str,
+    /// The task, in the person's words.
+    pub task: &'a str,
+    /// What became of the model's last reply: what its lines answered, or
+    /// why none of them ran. Empty on the first turn.
+    pub answer: &'a str,
+    /// The session's window as it reads now, one line per element, or why
+    /// it cannot be read. Its names and values come from the screen.
+    pub screen: &'a str,
+}
+
+/// Why a model gave no reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelError {
+    /// Asking again may work: the service was busy, or the answer broke
+    /// off on its way.
+    Transient(String),
+    /// Asking again will not work: the model refused, a setting is wrong,
+    /// or a script has no reply left.
+    Final(String),
+}
+
+/// A model. `Scripted` is the one this crate has; the client that asks a
+/// model over HTTP, which `PLAN.md` builds next, is the second.
+pub trait Model {
+    /// The model's reply to `turn`, as text. The loop reads it with
+    /// `reply`, and runs nothing of it that the command grammar does not
+    /// take.
+    fn reply(&mut self, turn: &Turn<'_>) -> Result<String, ModelError>;
+}

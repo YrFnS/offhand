@@ -8,6 +8,8 @@ mod parse;
 
 pub use command::{Button, Command, Direction, StateVerb, Target};
 pub use key::{Key, KeyCombo, KeyPress, Modifiers, NamedKey};
+// For the reply of offhand's own loop, whose `done` line is no command.
+pub(crate) use lex::{Token, lex};
 pub use parse::{parse_batch, parse_line};
 
 #[cfg(test)]
