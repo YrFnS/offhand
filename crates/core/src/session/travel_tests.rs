@@ -145,6 +145,35 @@ fn a_long_slow_way_takes_a_second_at_most_in_a_hundred_steps() {
     assert_eq!(waited, TRAVEL_MOST);
 }
 
+/// The longest wait before one step of the way from 0,0 to `end`.
+fn longest_wait(end: (i32, i32), points: u32) -> Duration {
+    let waits = way((0, 0), end, points).into_iter().map(|(wait, _)| wait);
+    waits.max().expect("a way has a step")
+}
+
+#[test]
+fn the_longest_wait_before_a_step_is_six_parts_of_a_slow_diagonal() {
+    // A diagonal of 70 points at the slowest speed the config takes has a
+    // part of 14.1 ms for each point. The steps of its last six parts
+    // round onto the point before the end and onto the end, each posted
+    // once, so the last step waits for all six.
+    let longest = longest_wait((70, 70), 100);
+    assert_eq!(longest, Duration::from_nanos(84_852_814));
+    // No way waits longer: every one of up to 150 points a side, and
+    // longer ones flat, sloped and diagonal, across the setting's speeds.
+    // A way the other way round, or with its sides swapped, has the same
+    // waits.
+    for points in [100, 101, 137, 150, 1000, 20_000] {
+        let short = (1..=150).flat_map(|dx| (0..=dx).map(move |dy| (dx, dy)));
+        let long = (151..6000).step_by(13);
+        let long = long.flat_map(|dx| [0, dx / 3, dx].map(|dy| (dx, dy)));
+        for end in short.chain(long) {
+            let wait = longest_wait(end, points);
+            assert!(wait <= longest, "{wait:?} to {end:?} at {points}");
+        }
+    }
+}
+
 #[test]
 fn with_no_speed_a_move_jumps_as_it_always_did() {
     let mut fake = fake();

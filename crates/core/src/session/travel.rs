@@ -19,9 +19,13 @@
 //! as a drag's second, start where the line's own move before left it.
 //!
 //! The speed is the setting. How fine and how long a way may be is not:
-//! a step is made every `STEP`, and no way takes longer than
-//! `TRAVEL_MOST`, so a line posts at most `STEPS_MOST` steps for each
-//! place it moves to, however slow the speed and long the way.
+//! the time of a way is cut into equal parts of `STEP` at most, or into
+//! one part for each point of its longer side where that is fewer, and a
+//! step is due at the end of each part. A step that would fall on the
+//! point before it is not posted, so two steps can be several parts
+//! apart (see `STEP`). No way takes longer than `TRAVEL_MOST`, so a line
+//! posts at most `STEPS_MOST` steps for each place it moves to, however
+//! slow the speed and long the way.
 
 use std::time::Duration;
 
@@ -29,8 +33,19 @@ use crate::error::{Error, ErrorCode};
 use crate::perception::Bounds;
 use crate::platform::{InputEvent, Platform, WindowHandle};
 
-/// How often the pointer steps along its way: a hundred times a second,
-/// as fine as a person can see it move and as an app samples it.
+/// The parts a way's time is cut into, with a step due at the end of
+/// each: a hundredth of a second, as fine as a person can see the pointer
+/// move and as an app samples it.
+///
+/// It is not the longest wait between two steps. A way has at most one
+/// part for each point of its longer side, so on a short slow way a part
+/// is longer: 14.1 ms on a diagonal at 100 points a second, the slowest
+/// speed the config takes. And where a way eases, at its ends, the steps
+/// of several parts round onto one point, which is posted once, and their
+/// waits add up. The longest wait that makes is six such parts, 84.9 ms,
+/// before the last step of a diagonal of 68 to 70 points at that speed.
+/// `travel_tests` tries the ways and speeds it names and finds no longer
+/// one.
 pub(super) const STEP: Duration = Duration::from_millis(10);
 
 /// The longest one way takes. A hand crosses a screen in well under a
