@@ -130,3 +130,20 @@ fn background_runs_them_on_the_agents_own_desktop_except_the_front() {
     );
     assert!(asked.is_empty());
 }
+
+#[test]
+fn a_dry_run_refuses_a_size_no_display_could_show() {
+    let mut platform = machine();
+    let Err(error) = act(&mut platform, &["window resize 0x0"]) else {
+        panic!("a dry run allowed a window of no size");
+    };
+    assert_eq!(error.code.as_str(), "invalid_command");
+    assert!(error.message.contains("at least 64x64"), "{error}");
+    let planned = act(&mut platform, &["window resize 64x64"]).expect("the least size");
+    assert!(
+        planned
+            .to_text()
+            .contains("  allow    window resize 64x64\n")
+    );
+    assert!(platform.window_changes().is_empty());
+}

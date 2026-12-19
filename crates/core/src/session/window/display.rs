@@ -3,16 +3,15 @@
 //! brought back, and asks for no rectangle larger than the displays
 //! together.
 
-use crate::actions::WindowChange;
+use crate::actions::{WINDOW_SIDE_LEAST, WindowChange};
 use crate::error::{Error, ErrorCode};
 use crate::perception::Bounds;
 use crate::platform::{Display, Platform};
 
 /// The least width and height, in screen points, of the part of the
-/// window that `window move` and `window resize` leave on one display.
-// shortcut: a constant; make it a `[limits]` setting when someone wants a
-// window parked further off a display, or held further onto one.
-pub(super) const SHOWN_LEAST: u32 = 64;
+/// window that `window move` and `window resize` leave on one display:
+/// the least size the grammar takes for `window resize`.
+pub(super) const SHOWN_LEAST: u32 = WINDOW_SIDE_LEAST;
 
 /// `refused` when the rectangle `asked` for the window would show too
 /// little of it on every display, or is larger than the displays together.

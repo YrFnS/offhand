@@ -71,6 +71,14 @@ impl StateVerb {
     }
 }
 
+/// The least width and the least height, in screen points, that
+/// `window resize` takes, and that `window move` and `window resize` leave
+/// of the window on one display: less would show too little for anybody
+/// to see the window or bring it back.
+// shortcut: a constant; make it a `[limits]` setting when someone wants a
+// window parked further off a display, or held further onto one.
+pub const WINDOW_SIDE_LEAST: u32 = 64;
+
 /// What a `window` line asks of the session's own window as a whole. A
 /// line can name no other window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
