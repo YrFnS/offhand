@@ -106,6 +106,10 @@ pub(super) struct Pause {
     /// here, beside the person's input, because the key is posted input
     /// that their own pauses.
     front_tap: bool,
+    /// How fast a pointer move travels (`drive.pointer_speed`, see
+    /// `travel`), kept here as `front_tap` is: each step of the way is
+    /// posted input that their own pauses.
+    pointer_speed: u32,
 }
 
 impl Pause {
@@ -122,6 +126,7 @@ impl Pause {
             stop_within: Duration::ZERO,
             paused: false,
             front_tap: false,
+            pointer_speed: 0,
         };
         pause.drive_as(&Drive::default());
         pause.stop_as(&Safety::default());
@@ -135,11 +140,18 @@ impl Pause {
         self.grace = millis(drive.pause_grace_millis);
         self.quiet = millis(drive.pause_quiet_millis);
         self.front_tap = drive.front_tap;
+        self.pointer_speed = drive.pointer_speed;
     }
 
     /// Whether `window front` may press its one key (see `front_tap`).
     pub const fn front_tap(&self) -> bool {
         self.front_tap
+    }
+
+    /// How fast a pointer move travels, in screen points per second; 0
+    /// jumps (see `travel`).
+    pub const fn pointer_speed(&self) -> u32 {
+        self.pointer_speed
     }
 
     /// Takes from `safety` how long the stop key's presses may take.

@@ -12,7 +12,8 @@
 //! A `window` line acts on that window as a whole (see `window`).
 //! Drive mode looks at the stop key again before each event it posts, and
 //! `pause` looks there for the person's own mouse and keyboard, which
-//! pause the session.
+//! pause the session. With `drive.pointer_speed` set, `travel` lays a
+//! pointer move out as the steps of an eased way, each an event of its own.
 //! After a batch that acted, `change` looks at the window again and tells
 //! the caller whether it changed.
 
@@ -34,6 +35,7 @@ mod point;
 mod result;
 mod state;
 mod stop_key;
+mod travel;
 mod window;
 
 pub use batch::Session;
@@ -104,6 +106,8 @@ mod state_check_tests;
 mod state_tests;
 #[cfg(test)]
 mod stop_key_tests;
+#[cfg(test)]
+mod travel_tests;
 #[cfg(test)]
 mod window_front_tests;
 #[cfg(test)]

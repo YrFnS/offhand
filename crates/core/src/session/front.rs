@@ -5,6 +5,7 @@
 //! the keys, and must hold every point the line moves the pointer to.
 
 use crate::error::{Error, ErrorCode};
+use crate::perception::Bounds;
 use crate::platform::{Platform, WindowHandle, WindowState};
 
 /// A point a line moves the pointer to: the middle of element `#id`.
@@ -41,7 +42,7 @@ fn behind(platform: &mut dyn Platform, window: WindowHandle) -> Error {
 
 /// Reads `window` as it is right now: `stale_ref` when it is no longer
 /// listed, `refused` when it is not the window in front or when one of
-/// `aims` lies outside it.
+/// `aims` lies outside it. `Ok` is its rectangle as listed.
 ///
 /// A window's left and top edges are inside it; its right and bottom
 /// edges, at `x + width` and `y + height`, are not. So a window with no
@@ -50,7 +51,7 @@ pub(super) fn check(
     platform: &mut dyn Platform,
     window: WindowHandle,
     aims: &[Aim],
-) -> Result<(), Error> {
+) -> Result<Bounds, Error> {
     let listed = platform.windows()?;
     let now = listed
         .iter()
@@ -77,6 +78,6 @@ pub(super) fn check(
             ErrorCode::Refused,
             format!("#{} lies outside the session's window", aim.id),
         )),
-        None => Ok(()),
+        None => Ok(bounds),
     }
 }
