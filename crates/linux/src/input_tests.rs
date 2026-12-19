@@ -169,7 +169,8 @@ fn posted_input_arrives_at_the_server() {
     let off = post(InputEvent::PointerMove { x: -1, y: 30 });
     assert_eq!(off.expect_err("no such point").code, ErrorCode::Refused);
     assert_eq!((pointer().root_x, pointer().root_y), (40, 30));
-    let text = post(InputEvent::Text("a".to_owned()));
-    assert_eq!(text.expect_err("not built").code, ErrorCode::Unsupported);
+    // Typing is `typing_live_tests`'; a control character types nothing.
+    let text = post(InputEvent::Text("\u{1b}".to_owned()));
+    assert_eq!(text.expect_err("a key's").code, ErrorCode::Unsupported);
     done(conn.destroy_window(window));
 }

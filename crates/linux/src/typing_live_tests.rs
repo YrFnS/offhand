@@ -1,0 +1,222 @@
+//! Typing on a real X server. Ignored by default; `platform_tests` says
+//! how to run them. They post real input, so they run only where
+//! `OFFHAND_REQUIRE_DISPLAY` says the display is a virtual one. They need
+//! the X server alone: no window manager and no toolkit.
+//!
+//! A window of the test's own takes the keyboard, and a second connection
+//! records each key press the window gets and reads what the key gives
+//! from the server's layout as it is when the press arrives, with Shift as
+//! the press says: as an app reads a key.
+
+use std::sync::mpsc;
+use std::thread::{self, JoinHandle, sleep};
+use std::time::{Duration, Instant};
+
+use offhand_core::error::ErrorCode;
+use offhand_core::perception::Bounds;
+use offhand_core::platform::{InputEvent, InputKey, Modifier, PersonWatch, Platform};
+use x11rb::CURRENT_TIME;
+use x11rb::connection::Connection;
+use x11rb::protocol::Event;
+use x11rb::protocol::xproto::{
+    ChangeWindowAttributesAux, ConnectionExt as _, EventMask, InputFocus, KEY_PRESS_EVENT,
+    KEY_RELEASE_EVENT, KeyButMask, Window,
+};
+
+use crate::LinuxPlatform;
+use crate::capture_tests::{done, in_front};
+use crate::input::{fake, post};
+use crate::keysym::{RETURN, TAB, character, levels};
+use crate::platform_tests::{PATIENCE, platform, required, turn};
+use crate::typing::Layout;
+use crate::watch::EVERY;
+use crate::x11::Desktop;
+
+/// The wait after each character in these tests: long enough that the
+/// recorder reads a lent key before it is given back on a busy computer.
+const PAUSE: Duration = Duration::from_millis(30);
+/// The keysym of Caps Lock.
+const CAPS_LOCK: u32 = 0xffe5;
+
+fn skipped(what: &str) -> bool {
+    if required() {
+        return false;
+    }
+    println!(
+        "NOT VERIFIED: {what}: its test types on the display DISPLAY names, which may be the \
+         person's own; set OFFHAND_REQUIRE_DISPLAY on a virtual X server"
+    );
+    true
+}
+
+/// A window of the test's own, in front, that has the keyboard.
+fn typed_into(own: &Desktop) -> Window {
+    let place = Bounds {
+        x: 0,
+        y: 0,
+        width: 160,
+        height: 90,
+    };
+    let window = in_front(own, place);
+    let focus = own
+        .conn()
+        .set_input_focus(InputFocus::PARENT, window, CURRENT_TIME);
+    done(focus);
+    window
+}
+
+/// What a key press gives, read from the layout now: the character, a
+/// line break for Return and a tab for Tab. None for a key that gives no
+/// character, as Shift.
+fn given(conn: &impl Connection, code: u8, state: KeyButMask) -> Option<char> {
+    let asked = conn.get_keyboard_mapping(code, 1).expect("a request");
+    let names = asked.reply().expect("the server lists the key").keysyms;
+    let level = usize::from(state.contains(KeyButMask::SHIFT));
+    match levels(&names)[level] {
+        RETURN => Some('\n'),
+        TAB => Some('\t'),
+        keysym => character(keysym),
+    }
+}
+
+/// Records the characters of the first `count` key presses on `window`
+/// that give one, on a connection of its own.
+fn recorder(window: Window, count: usize) -> JoinHandle<String> {
+    let (ready, started) = mpsc::channel();
+    let recording = thread::spawn(move || {
+        let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
+        let conn = own.conn();
+        let keys = ChangeWindowAttributesAux::new().event_mask(EventMask::KEY_PRESS);
+        done(conn.change_window_attributes(window, &keys));
+        ready.send(()).expect("the test waits");
+        let (mut seen, deadline) = (String::new(), Instant::now() + PATIENCE);
+        while seen.chars().count() < count && Instant::now() < deadline {
+            match conn.poll_for_event().expect("the connection holds") {
+                Some(Event::KeyPress(press)) => {
+                    seen.extend(given(conn, press.detail, press.state));
+                }
+                Some(_) => {}
+                // The connection reads what the server sent when it waits
+                // for an answer.
+                None => {
+                    sleep(Duration::from_micros(100));
+                    let asked = conn.get_input_focus().expect("a request");
+                    asked.reply().expect("the server answers");
+                }
+            }
+        }
+        seen
+    });
+    started.recv().expect("the recorder starts");
+    recording
+}
+
+/// Types `text` as core does in drive mode: one event to a character.
+fn type_each(platform: &mut LinuxPlatform, text: &str) {
+    for c in text.chars() {
+        let event = InputEvent::Text(c.to_string());
+        let typed = platform.input(&event);
+        typed.unwrap_or_else(|error| panic!("{c:?} types: {error:?}"));
+    }
+}
+
+#[test]
+#[ignore = "needs a virtual X server; see platform_tests"]
+fn typed_text_arrives_as_typed_whatever_the_layout_and_the_layout_is_given_back() {
+    if skipped("typing") {
+        return;
+    }
+    let _turn = turn();
+    let mut platform = platform();
+    platform.set_typing_pause(PAUSE);
+    let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
+    let window = typed_into(&own);
+    let before = Layout::read(&own).expect("the layout");
+    let text = "Hello, wörld! é λ ع 😀\tA~\n";
+    let recording = recorder(window, text.chars().count());
+    let watch = platform.person_input(PersonWatch::Start { moves: true });
+    watch.expect("the watch starts").expect("a watch runs");
+
+    type_each(&mut platform, text);
+
+    assert_eq!(recording.join().expect("the recorder ends"), text);
+    assert_eq!(Layout::read(&own).expect("the layout"), before);
+    // Every press, of Shift and of a lent key too, was announced.
+    sleep(EVERY * 10);
+    let seen = platform.person_input(PersonWatch::Look).expect("a look");
+    assert_eq!(seen.expect("a watch runs").latest, None, "own input only");
+    _ = platform.person_input(PersonWatch::End);
+    done(own.conn().destroy_window(window));
+    println!(
+        "RAN: {} characters typed on this X server, the layout given back",
+        text.chars().count()
+    );
+}
+
+/// Turns Caps Lock off at the end of the test, however it ends.
+struct Unlock<'a> {
+    own: &'a Desktop,
+    caps: u8,
+}
+
+impl Unlock<'_> {
+    fn locked(&self) -> bool {
+        let asked = self.own.conn().query_pointer(self.own.root).expect("asks");
+        let mask = asked.reply().expect("the server answers").mask;
+        mask.contains(KeyButMask::LOCK)
+    }
+
+    fn tap(&self) {
+        fake(self.own, KEY_PRESS_EVENT, self.caps, 0, 0).expect("a press");
+        fake(self.own, KEY_RELEASE_EVENT, self.caps, 0, 0).expect("a release");
+    }
+}
+
+impl Drop for Unlock<'_> {
+    fn drop(&mut self) {
+        if self.locked() {
+            self.tap();
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs a virtual X server; see platform_tests"]
+fn a_modifier_held_or_caps_lock_on_a_letter_types_nothing() {
+    if skipped("typing with a modifier held") {
+        return;
+    }
+    let _turn = turn();
+    let mut platform = platform();
+    let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
+    let window = typed_into(&own);
+    let before = Layout::read(&own).expect("the layout");
+    let refused = |platform: &mut LinuxPlatform, text: &str| {
+        let typed = platform.input(&InputEvent::Text(text.to_owned()));
+        typed.expect_err("refused").code
+    };
+
+    // Another client holds Shift, as a person's hand would.
+    let shift = InputKey::Modifier(Modifier::Shift);
+    post(&own, &InputEvent::KeyDown(shift)).expect("the other client holds Shift");
+    let held = refused(&mut platform, "1");
+    post(&own, &InputEvent::KeyUp(shift)).expect("lets go");
+    assert_eq!(held, ErrorCode::Refused);
+
+    let caps = before
+        .key_for(CAPS_LOCK)
+        .expect("the layout has Caps Lock")
+        .0;
+    let unlock = Unlock { own: &own, caps };
+    unlock.tap();
+    assert!(unlock.locked(), "Caps Lock is on");
+    assert_eq!(refused(&mut platform, "a"), ErrorCode::Refused);
+    assert_eq!(refused(&mut platform, "λ"), ErrorCode::Refused);
+    // A digit and an Arabic letter have no case.
+    type_each(&mut platform, "1ع");
+    drop(unlock);
+
+    assert_eq!(Layout::read(&own).expect("the layout"), before);
+    done(own.conn().destroy_window(window));
+    println!("RAN: typing refused with Shift held, and with Caps Lock on for a letter");
+}
