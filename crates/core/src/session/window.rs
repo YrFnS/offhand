@@ -16,7 +16,15 @@
 //!    pointer nor the keyboard, and on the agent's own desktop background
 //!    mode runs them. On the person's desktop they change what the person
 //!    sees, and background mode leaves the person's screen as it is, so
-//!    there they are `needs_drive`.
+//!    there they are `needs_drive`. On the person's desktop drive mode
+//!    runs `window maximize` only while the window is in front, else it
+//!    is `refused` and names `window front`, and `window restore` before
+//!    it for a minimized window: a system may bring a window it maximizes
+//!    forward (Windows has no maximize that does not activate), and a
+//!    window behind would then take the person's keyboard with no
+//!    `window front` asked. A window that is maximized already is let
+//!    be. On the agent's own desktop nothing is in front, and the line
+//!    runs as the other four.
 //! 2. The front, honestly. Drive mode asks the platform for the front and
 //!    reads back which window is in front. A system often refuses a
 //!    program that is not in front itself. Then one key is pressed and let
@@ -151,7 +159,7 @@ pub(super) fn background(
     let why = match (desktop, change) {
         (Desktop::Own, _) => {
             offered(desktop, &Command::Window { change })?;
-            let now = request(platform, window.ok_or_else(no_window)?, change)?;
+            let now = request(platform, (window.ok_or_else(no_window)?, desktop), change)?;
             return read_back(change, &now);
         }
         (Desktop::Person, WindowChange::Front) => {
@@ -179,7 +187,8 @@ pub(super) fn drive(
     person: &mut Pause,
 ) -> Result<(), Error> {
     let window = window.ok_or_else(no_window)?;
-    let now = request(platform, window, change)?;
+    // Drive mode works on the person's desktop and no other.
+    let now = request(platform, (window, Desktop::Person), change)?;
     match change {
         WindowChange::Front if !now.front => {
             // The system refused. Nothing stays down: the guard lets go of
@@ -203,11 +212,12 @@ pub(super) fn drive(
     }
 }
 
-/// Looks at the window, refuses what is not to be asked, asks the
-/// platform for `change`, and returns what the window read as afterwards.
+/// Looks at the window, refuses what is not to be asked on `desktop`, asks
+/// the platform for `change`, and returns what the window read as
+/// afterwards.
 fn request(
     platform: &mut dyn Platform,
-    window: WindowHandle,
+    (window, desktop): (WindowHandle, Desktop),
     change: WindowChange,
 ) -> Result<Placed, Error> {
     let was = platform.window(window, None)?;
@@ -241,9 +251,38 @@ fn request(
             };
             on_a_display(platform, change, asked)?;
         }
-        WindowChange::Minimize | WindowChange::Maximize | WindowChange::Restore => {}
+        WindowChange::Maximize => {
+            let person = matches!(desktop, Desktop::Person);
+            if person && !was.front && was.state != WindowState::Maximized {
+                return Err(maximize_behind(was.state));
+            }
+        }
+        WindowChange::Minimize | WindowChange::Restore => {}
     }
     platform.window(window, Some(change))
+}
+
+/// `refused` for `window maximize` on the person's desktop while the
+/// session's window is not in front (see the module under 1).
+fn maximize_behind(state: WindowState) -> Error {
+    let (is, first) = match state {
+        WindowState::Minimized => (
+            "minimized",
+            "run `window restore` and then `window front` first",
+        ),
+        WindowState::Normal | WindowState::Maximized => {
+            ("not in front", "run `window front` first")
+        }
+    };
+    Error::new(
+        ErrorCode::Refused,
+        format!(
+            "the session's window is {is}, and on the person's desktop a window is maximized \
+             only while it is in front: the system may bring a window it maximizes forward, \
+             where it takes the keyboard, and only `window front` does that; {first}. Nothing \
+             was changed"
+        ),
+    )
 }
 
 /// `refused` unless `now`, read after the platform was asked for
