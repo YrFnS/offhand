@@ -48,6 +48,10 @@ pub(crate) fn process(name: &str) -> Option<u32> {
 }
 
 /// The atom of the mark of the process `process`.
+// shortcut: an X server keeps an atom until it restarts, so each offhand
+// process that types leaves one name there. Keep every process's entry in
+// one property, changed with the server grabbed, if a display ever runs
+// short of atoms.
 pub(crate) fn atom(desktop: &Desktop, process: u32) -> Result<Atom, Error> {
     let asked = desktop.conn().intern_atom(false, name(process).as_bytes());
     Ok(asked.map_err(lost)?.reply().map_err(lost)?.atom)
