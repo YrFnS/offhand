@@ -315,6 +315,29 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   - `done` is checked by reading the window twice and comparing the text. A
     window that changes by itself (a clock, a progress bar) never reads the
     same twice, and such a task ends only at `run.max_steps`.
+  - What `done` proves: that the model said it of a window that was read,
+    and that a fresh look read that window again as the same text, within
+    the limits of a look (`limits.snapshot_elements`,
+    `limits.snapshot_text_chars`). What it does not prove: that the window
+    shows the task done, which stays the model's word; that a change past
+    those limits did not happen; or that an app that ignored a posted line
+    did what was asked. A run that ends `done` says that the model said so
+    of a window that held, and no more.
+  - One run has no bound in time. `run.max_steps` bounds the replies and
+    `limits.session_lines` the lines, and a `wait` line may pause
+    `limits.wait_millis`: at the defaults 500 `wait` lines of 10 seconds
+    can run, about 83 minutes, before the model's own time is counted.
+    The stop key ends it at any moment.
+  - A person who says yes each time can be asked up to 500 questions in one
+    run at the defaults, one for each line `limits.session_lines` allows,
+    as an MCP client can ask in one session. A run asks about one line once,
+    and a no or no answer ends it.
+  - The `Model` trait has one shipped implementation, `Scripted`, against
+    the rule that a trait needs two: the HTTP client is the second, and
+    until it is built the tests' own model is the only other one.
+  - The steps print when the run has ended, not while it runs, so a long
+    run shows nothing until its end. Output while the run goes on is wanted
+    before a real model is asked, and changes the binary alone.
   - Decided here, for the owner to overrule: the words `done` and `fail`;
     that every reply counts as a step, one that is asked again included; that
     a line the person does not approve ends the run instead of being told to
