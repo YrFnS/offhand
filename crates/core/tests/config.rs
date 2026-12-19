@@ -10,6 +10,7 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config, Config::default());
     assert_eq!(config.default_mode, Mode::DryRun);
     assert_eq!(config.limits.batch_lines, 50);
+    assert_eq!(config.limits.stdin_bytes, 4_000_000);
     assert_eq!(config.limits.snapshot_elements, 500);
     assert_eq!(config.limits.snapshot_text_chars, 80);
     assert_eq!(config.limits.wait_millis, 10_000);
@@ -54,7 +55,7 @@ fn the_defaults_are_the_golden_file() {
     };
     assert_eq!(named("actions"), Some(1));
     assert_eq!(named("drive"), Some(4));
-    assert_eq!(named("limits"), Some(13));
+    assert_eq!(named("limits"), Some(14));
     assert_eq!(named("safety"), Some(10));
     assert_eq!(named("web"), Some(2));
 }
@@ -106,6 +107,7 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
         ("limits", "set_chars"),
         ("limits", "scroll_steps"),
         ("limits", "batch_lines"),
+        ("limits", "stdin_bytes"),
         ("limits", "session_lines"),
         ("limits", "request_millis"),
         ("safety", "confirm_millis"),

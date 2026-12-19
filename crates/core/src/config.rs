@@ -60,6 +60,9 @@ impl Default for Actions {
 pub struct Limits {
     /// The most commands one batch may hold. At least 1.
     pub batch_lines: usize,
+    /// The most bytes `offhand act --stdin` reads from standard input.
+    /// Input that holds more runs no line. At least 1.
+    pub stdin_bytes: usize,
     /// The most elements one snapshot prints. At least 1.
     pub snapshot_elements: usize,
     /// The most characters of a name or a value a snapshot prints. At
@@ -105,6 +108,12 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             batch_lines: 50,
+            // A batch at the default limits fits twice over: 50 lines,
+            // each at most a `set` of 10,000 characters, and no character
+            // needs more than 4 bytes of UTF-8 as it is written, but `"`,
+            // `\` and a line break, which take 2. That is about 2 MB; the
+            // rest is room for longer escapes and blank lines.
+            stdin_bytes: 4_000_000,
             snapshot_elements: 500,
             snapshot_text_chars: 80,
             wait_millis: 10_000,
@@ -275,6 +284,7 @@ impl Config {
         for (key, zero) in [
             ("actions.scroll_amount", config.actions.scroll_amount == 0),
             ("limits.batch_lines", limits.batch_lines == 0),
+            ("limits.stdin_bytes", limits.stdin_bytes == 0),
             ("limits.snapshot_elements", limits.snapshot_elements == 0),
             (
                 "limits.snapshot_text_chars",
