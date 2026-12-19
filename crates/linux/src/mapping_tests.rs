@@ -32,6 +32,12 @@ fn facts(role: u32, states: u64, offers: &[&str]) -> Facts {
     facts
 }
 
+/// `facts` with the actions its app named, in the order it numbers them.
+fn naming(mut facts: Facts, names: &[&str]) -> Facts {
+    facts.actions = names.iter().map(|name| (*name).to_owned()).collect();
+    facts
+}
+
 const NONE: Capabilities = Capabilities {
     press: false,
     focus: false,
@@ -117,7 +123,10 @@ fn a_box_is_checked_not_checked_or_mixed_which_is_neither() {
         toggle: true,
         ..NONE
     };
-    assert_eq!(facts(7, SHOWN, &presses).capabilities(), pressed);
+    assert_eq!(
+        naming(facts(7, SHOWN, &presses), &["click"]).capabilities(),
+        pressed
+    );
     // The roles that are checked without the state that says so, and a
     // toggle button, which is `pressed` where a box is `checked`.
     for checkable in [7, 8, 44, 45, 62, 130] {
@@ -142,15 +151,28 @@ fn expanded_and_selected_are_said_only_of_what_can_be() {
     assert_eq!(state(SHOWN | bit(22) | bit(23)).selected, Some(true));
     assert!(state(SHOWN | bit(12)).focused);
 
-    let can = facts(91, SHOWN | bit(9) | bit(22), &[]).capabilities();
-    let wanted = Capabilities {
-        press: true,
+    // A row that says it can be expanded and selected promises neither
+    // until it has an action that expands, and a parent that selects.
+    let row = || facts(56, SHOWN | bit(9) | bit(22), &["Component", "Action"]);
+    let promised = Capabilities {
         focus: true,
-        expand: true,
-        select: true,
         ..NONE
     };
-    assert_eq!(can, wanted);
+    assert_eq!(row().capabilities(), promised);
+    let folds = naming(row(), &["expand or contract", "edit", "activate"]);
+    let wanted = Capabilities {
+        expand: true,
+        ..promised
+    };
+    assert_eq!(folds.capabilities(), wanted);
+    let mut selects = row();
+    selects.parent_selects = true;
+    let wanted = Capabilities {
+        press: true,
+        select: true,
+        ..promised
+    };
+    assert_eq!(selects.capabilities(), wanted);
 }
 
 #[test]
@@ -223,4 +245,76 @@ fn bounds_are_the_place_of_what_is_shown() {
     for empty in [(0, 0, 0, 20), (0, 0, 10, 0), (0, 0, -1, 20), (0, 0, 10, -1)] {
         assert_eq!(rectangle(empty), None, "{empty:?}");
     }
+}
+
+#[test]
+fn an_action_is_picked_by_its_name_and_by_what_its_element_is() {
+    let actions =
+        |role, states, names: &[&str]| naming(facts(role, states, &["Action", "Component"]), names);
+    // A click is a press; Enter (`activate`) is not a click, and an entry's
+    // is the one it has. GTK 3's `press` of a combo box opens a list with a
+    // grab of the mouse and keyboard, so it is no press here.
+    assert_eq!(actions(43, SHOWN, &["click"]).press_action(), Some(0));
+    assert_eq!(actions(11, SHOWN, &["press"]).press_action(), None);
+    assert!(!actions(11, SHOWN, &["press"]).capabilities().press);
+    assert_eq!(actions(33, SHOWN, &["click"]).press_action(), None);
+    let popup = actions(43, SHOWN | 1 << 42, &["click"]);
+    assert!(!popup.capabilities().press);
+    let entry = actions(61, ENTRY, &["activate"]);
+    assert_eq!(entry.press_action(), None);
+    assert!(!entry.capabilities().press);
+
+    // A switch has `toggle`. A box, a toggle button and a check menu item
+    // are flipped by `click`; a button that only clicks, and
+    // an element that is checked by its state alone, are not.
+    assert_eq!(actions(130, SHOWN, &["toggle"]).toggle_action(), Some(0));
+    for role in [7, 8, 62] {
+        let flips = actions(role, SHOWN, &["edit", "click"]).toggle_action();
+        assert_eq!(flips, Some(1), "{role}");
+    }
+    // A radio button is chosen and never unchosen: `click` presses it, and
+    // flips nothing (a `toggle` on one reported done and changed nothing).
+    for role in [44, 45] {
+        let radio = actions(role, SHOWN, &["click"]);
+        assert_eq!(radio.toggle_action(), None, "{role}");
+        let can = radio.capabilities();
+        assert!(can.press && !can.toggle, "{role}");
+        assert_eq!(radio.state().checked, Some(false), "{role}");
+    }
+    assert_eq!(actions(43, SHOWN, &["click"]).toggle_action(), None);
+    let by_state = actions(56, SHOWN | bit(41), &["click", "activate"]);
+    assert_eq!(by_state.toggle_action(), None);
+    assert_eq!(
+        actions(56, SHOWN | bit(41), &["toggle"]).toggle_action(),
+        Some(0)
+    );
+
+    // An expander is a toggle button that can be expanded, and flips by
+    // `activate`, as a tree row does by `expand or contract`; an element
+    // that is not expandable, or has neither, does not fold.
+    let expander = actions(62, SHOWN | bit(9), &["activate"]);
+    assert_eq!(
+        (expander.fold_action(), expander.toggle_action()),
+        (Some(0), Some(0))
+    );
+    let row = actions(
+        56,
+        SHOWN | bit(9),
+        &["expand or contract", "edit", "activate"],
+    );
+    assert_eq!(row.fold_action(), Some(0));
+    assert_eq!(actions(62, SHOWN, &["activate"]).fold_action(), None);
+    assert_eq!(
+        actions(56, SHOWN | bit(9), &["activate"]).fold_action(),
+        None
+    );
+}
+
+#[test]
+fn focus_needs_the_component_interface_and_a_row_is_selected_by_its_parent() {
+    let mut row = facts(32, SHOWN | bit(22), &["Component"]);
+    assert!(row.capabilities().focus && !row.capabilities().select);
+    row.parent_selects = true;
+    assert!(row.capabilities().select && row.capabilities().press);
+    assert!(!facts(32, SHOWN, &[]).capabilities().focus);
 }

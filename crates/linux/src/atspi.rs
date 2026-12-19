@@ -6,8 +6,10 @@ use zbus::message::Message;
 use zbus::wire::OwnedObjectPath;
 
 use crate::bus::{Answer, Bus, PROPERTIES, read};
+use crate::mapping::{Facts, Held};
 
 const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
+pub(crate) const ACTION: &str = "org.a11y.atspi.Action";
 
 /// The path an app gives in place of an object that is not there.
 const NO_OBJECT: &str = "/org/a11y/atspi/null";
@@ -46,6 +48,8 @@ pub(crate) enum Fact {
     Text,
     /// The number it stands at.
     Value,
+    /// How many actions it offers.
+    ActionCount,
 }
 
 /// The call that asks `node` for `fact`.
@@ -70,7 +74,18 @@ pub(crate) fn ask(bus: &mut Bus, node: &Node, fact: Fact) -> Result<Message, Err
             let property = ("org.a11y.atspi.Value", "CurrentValue");
             bus.method(app, path, PROPERTIES, "Get", &property)
         }
+        Fact::ActionCount => {
+            let property = (ACTION, "NActions");
+            bus.method(app, path, PROPERTIES, "Get", &property)
+        }
     }
+}
+
+/// The call that asks `node` for the name of its action number `index`:
+/// the toolkit's own word, such as `click`. `GetActions` gives the same
+/// names translated, which differ with the language of the session.
+pub(crate) fn action_name(bus: &mut Bus, node: &Node, index: i32) -> Result<Message, Error> {
+    bus.method(&node.app, &node.path, ACTION, "GetName", &index)
 }
 
 /// The objects an answer lists, without the ones that are not there.
@@ -94,4 +109,30 @@ pub(crate) fn states(answer: &Answer) -> u64 {
     let halves: Vec<u32> = read(answer).unwrap_or_default();
     let half = |at: usize| u64::from(halves.get(at).copied().unwrap_or(0));
     half(0) | half(1) << 32
+}
+
+/// What is asked for the value of an element, when it has one that may be
+/// read: never a password field's.
+pub(crate) fn value_fact(facts: &Facts) -> Option<Fact> {
+    match facts.held() {
+        Held::Text => Some(Fact::Text),
+        Held::Number => Some(Fact::Value),
+        Held::Nothing => None,
+    }
+}
+
+/// The value an answer to `fact` holds.
+pub(crate) fn value_of(fact: Fact, answer: &Answer) -> Option<String> {
+    match fact {
+        Fact::Text => read(answer),
+        Fact::Value => held::<f64>(answer).map(|held| held.to_string()),
+        Fact::Role
+        | Fact::Name
+        | Fact::States
+        | Fact::Interfaces
+        | Fact::Children
+        | Fact::ChildCount
+        | Fact::Extents
+        | Fact::ActionCount => None,
+    }
 }

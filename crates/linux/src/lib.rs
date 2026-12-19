@@ -1,12 +1,12 @@
 //! The Linux platform, on an X11 desktop. So far it lists the windows the
 //! window manager manages, the running apps that own one and the displays,
 //! reads the elements of a window, one of its elements again and the one
-//! that has its keyboard, takes a picture of a window or a display, posts
-//! mouse and key input through XTEST, watches one key of the keyboard for
-//! the stop key and watches the person's own mouse and keyboard, so that
-//! drive mode runs and their input pauses it. Acting on an element or a
-//! window, typed text and the question to the person answer
-//! `unsupported`. On XWayland the two watches do too, and so nothing posts
+//! that has its keyboard, acts on an element through accessibility calls
+//! (`act`), takes a picture of a window or a display, posts mouse and key
+//! input through XTEST, watches one key of the keyboard for the stop key
+//! and watches the person's own mouse and keyboard, so that drive mode
+//! runs and their input pauses it. Acting on a window, typed text and the
+//! question to the person answer `unsupported`. On XWayland the two watches do too, and so nothing posts
 //! input there (`xwayland`).
 //!
 //! It speaks the X11 protocol itself, over the Unix socket of the display
@@ -23,6 +23,7 @@
 mod a11y_bus;
 #[cfg(test)]
 mod a11y_bus_tests;
+mod action_names;
 mod app_list;
 #[cfg(test)]
 mod app_list_tests;
@@ -55,6 +56,7 @@ mod display_name_tests;
 mod frame;
 #[cfg(test)]
 mod frame_tests;
+mod gone;
 mod handles;
 #[cfg(test)]
 mod handles_tests;
@@ -83,6 +85,7 @@ mod platform_element_tests;
 mod platform_read_tests;
 #[cfg(test)]
 mod platform_tests;
+mod popup;
 mod process;
 #[cfg(test)]
 mod process_tests;

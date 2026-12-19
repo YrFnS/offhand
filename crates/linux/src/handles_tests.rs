@@ -9,6 +9,7 @@ fn kept(paths: &[&str]) -> Vec<Kept> {
             path: (*path).to_owned(),
         },
         password: false,
+        parent_selects: false,
     };
     paths.iter().map(node).collect()
 }

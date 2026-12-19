@@ -14,7 +14,8 @@ use zbus::wire::ObjectPath;
 use crate::atspi::Node;
 use crate::bus::{Bus, DAEMON};
 use crate::bus_tests::{Fake, LIMIT, back, ended, member, refuse};
-use crate::tree::{APP_GONE, read_tree};
+use crate::gone::APP_GONE;
+use crate::tree::read_tree;
 
 /// The name the fake bus gives every connection, an app's too.
 pub(crate) const APP: &str = ":1.7";
@@ -42,6 +43,9 @@ pub(crate) struct Thing {
     pub(crate) states: u64,
     /// The last word of each interface it offers beside Accessible.
     pub(crate) offers: &'static [&'static str],
+    /// The name of each of its actions, which `GetName` gives, if it
+    /// offers Action.
+    pub(crate) actions: &'static [&'static str],
     pub(crate) extents: (i32, i32, i32, i32),
     pub(crate) children: &'static [&'static str],
     /// What `GetText` gives.
@@ -103,6 +107,16 @@ pub(crate) fn says(things: &[Thing], call: &Message) -> Option<Message> {
         ("Get", "CurrentValue") if thing.offers.contains(&"Value") => {
             back(call, &Variant::from(thing.value))
         }
+        ("Get", "NActions") if thing.offers.contains(&"Action") => {
+            back(call, &Variant::from(thing.actions.len() as i32))
+        }
+        ("GetName", _) if thing.offers.contains(&"Action") => {
+            let index = call.body().deserialize::<i32>().ok()?;
+            let named = usize::try_from(index)
+                .ok()
+                .and_then(|at| thing.actions.get(at));
+            back(call, &named.copied().unwrap_or_default())
+        }
         _ => refuse(call, "org.freedesktop.DBus.Error.UnknownMethod"),
     }
 }
@@ -140,6 +154,9 @@ pub(crate) fn flat(tree: &RawElement) -> Vec<&RawElement> {
 
 const EDITS: &[&str] = &["Action", "Component", "EditableText", "Text"];
 const PRESSES: &[&str] = &["Action", "Component"];
+/// What GTK 3 names the one action of a check box, and of an entry.
+const CLICK: &[&str] = &["click"];
+const ACTIVATE: &[&str] = &["activate"];
 
 pub(crate) fn a_window() -> Vec<Thing> {
     let thing = |path, role, name, states| Thing {
@@ -148,6 +165,7 @@ pub(crate) fn a_window() -> Vec<Thing> {
         name,
         states,
         offers: PRESSES,
+        actions: CLICK,
         extents: (15, 396, 108, 21),
         ..Thing::default()
     };
@@ -165,23 +183,27 @@ pub(crate) fn a_window() -> Vec<Thing> {
         thing("/greyed", 7, "checkbutton", GREYED_CHECKED),
         Thing {
             offers: EDITS,
+            actions: ACTIVATE,
             text: "entry",
             ..thing("/entry", 61, "", ENTRY)
         },
         Thing {
             offers: EDITS,
+            actions: ACTIVATE,
             text: "hunter2",
             children: &["/secret/inside"],
             ..thing("/secret", 40, "", ENTRY)
         },
         Thing {
             offers: EDITS,
+            actions: ACTIVATE,
             text: "hunter2",
             children: &["/secret/deeper"],
             ..thing("/secret/inside", 61, "", ENTRY)
         },
         Thing {
             offers: EDITS,
+            actions: ACTIVATE,
             text: "hunter2",
             ..thing("/secret/deeper", 61, "", ENTRY)
         },
