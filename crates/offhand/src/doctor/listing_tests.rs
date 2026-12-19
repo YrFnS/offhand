@@ -130,13 +130,17 @@ fn not_acting_is_a_problem_whatever_display_server_and_bus_are_found() {
 }
 
 #[test]
-fn the_platform_line_names_the_display_and_says_that_offhand_does_not_act() {
+fn the_platform_line_names_the_display_and_says_that_offhand_acts() {
     let line = |display: &DisplayServer| {
         let text = report(display).to_text();
         text.lines().nth(1).unwrap().to_owned()
     };
     let x11 = line(&found(Some((":99", Ok(()))), false));
-    assert!(x11.contains("DISPLAY=:99") && x11.contains("it cannot act on one yet"));
+    assert!(
+        x11.contains("DISPLAY=:99")
+            && x11.contains("acts on its elements")
+            && !x11.contains("cannot act")
+    );
     let wayland = line(&found(None, true));
     assert!(wayland.contains("Wayland") && wayland.contains("needs X11"));
 }

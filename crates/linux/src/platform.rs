@@ -17,9 +17,10 @@ use crate::frame::{self, Shown};
 use crate::handles::Handles;
 use crate::listed::{Owner, Seen, Verdict, judge};
 use crate::person::Person;
+use crate::tree::Kept;
 use crate::watch::Watch;
 use crate::x11::Desktop;
-use crate::{app_list, capture, display_list, tree, window_list, xwayland};
+use crate::{act, app_list, capture, display_list, tree, window_list, xwayland};
 
 /// The most elements one read of a window takes. Core asks for the whole
 /// tree and cuts what it prints itself, so this only ends the read of an
@@ -58,8 +59,8 @@ fn not_yet(what: &str) -> Error {
         format!(
             "offhand cannot {what} on Linux yet; it lists windows, apps and displays there, \
              reads a window's elements, one element of it and the one that has the keyboard, \
-             takes a picture of a window or a display, posts mouse and key input and watches the \
-             stop key"
+             acts on an element through accessibility, takes a picture of a window or a display, \
+             posts mouse and key input and watches the stop key"
         ),
     )
 }
@@ -220,8 +221,37 @@ impl Platform for LinuxPlatform {
         tree::read_one(&mut bus, kept, element)
     }
 
-    fn act(&mut self, _: ElementHandle, _: &ElementAction) -> Result<(), Error> {
-        Err(not_yet("act on an element"))
+    /// One accessibility action on an element of a window's latest
+    /// snapshot, as `act` decides it from what the app says of the element
+    /// now. It posts no input and leaves the pointer and the clipboard
+    /// alone; `Focus` is `unsupported` unless the element's window is the
+    /// active one, since taking focus would make it so. `Focus` on a GTK
+    /// text field makes GTK select its text, which takes the X PRIMARY
+    /// selection (the one a middle click pastes); the CLIPBOARD selection
+    /// is never touched. A press that opens a menu or a list is
+    /// `unsupported`, as GTK 3 opens those with a grab of the pointer and
+    /// the keyboard. An app that does not answer ends the call with `io` at
+    /// the limit, and the action may or may not have happened.
+    fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
+        let (window, kept) = self
+            .handles
+            .find(element.0)
+            .ok_or_else(|| unknown(element))?;
+        let (mut bus, active) = if *action == ElementAction::Focus {
+            let (mut bus, frame) = self.frame_of(WindowHandle(window))?;
+            let kept = Kept {
+                node: frame,
+                password: false,
+                parent_selects: false,
+            };
+            let active = tree::read_facts(&mut bus, &kept)?.active();
+            (bus, active)
+        } else {
+            self.admit(WindowHandle(window))?;
+            let named = Named::read(Some(&self.desktop));
+            (a11y_bus::open(&named, self.request)?.0, false)
+        };
+        act::perform(&mut bus, kept, action, active)
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {

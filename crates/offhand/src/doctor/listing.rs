@@ -35,12 +35,13 @@ pub struct DisplayServer {
     pub reading: Option<Result<bool, Unread>>,
 }
 
-/// A check that waits for offhand to act on a window.
+/// A check that has no probe on this operating system yet (offhand does act on
+/// an element on Linux; these three checks are only not made there).
 fn cannot_act(name: &'static str) -> Check {
     unknown(
         name,
-        "not checked, because offhand cannot act on a window on this operating system yet",
-        "Nothing to do here until the platform line says ok.",
+        "not checked, because offhand has no check for it on this operating system yet",
+        "Nothing to do here: this line says what is not checked, not what is wrong.",
     )
 }
 
@@ -103,31 +104,32 @@ impl Report {
                 PLATFORM,
                 format!(
                     "an X11 display answers at DISPLAY={named}, and on Linux this build of \
-                     offhand lists windows, apps and displays and reads a window: it cannot act \
-                     on one yet"
+                     offhand lists windows, apps and displays, reads a window and acts on its \
+                     elements, and `offhand doctor` does not yet check what acting needs there"
                 ),
-                "Use `offhand windows`, `offhand apps`, `offhand displays` and `offhand observe`, \
-                 which work here. Nothing on this computer needs fixing for this line.",
+                "Use `offhand windows`, `offhand apps`, `offhand displays`, `offhand observe` and \
+                 `offhand act`, which work here. Nothing on this computer needs fixing for this \
+                 line.",
             ),
             (Some((named, Err(error))), _) => problem(
                 PLATFORM,
                 format!("no X server took a connection at DISPLAY={named}: {error}"),
                 "Check that DISPLAY names the X server of your desktop session and that this \
-                 user may connect to it. On Linux offhand lists and reads windows so far, and \
-                 cannot act on one.",
+                 user may connect to it. On Linux offhand needs an X11 display to list, read and \
+                 act on windows.",
             ),
             (None, true) => problem(
                 PLATFORM,
                 "this is a Wayland session with no X11 display (DISPLAY is not set), and offhand \
                  needs X11",
                 "Log in to an X11 session, which a login screen often calls Xorg. On Linux \
-                 offhand lists and reads windows so far, and cannot act on one.",
+                 offhand needs an X11 display to list, read and act on windows.",
             ),
             (None, false) => problem(
                 PLATFORM,
                 "no display server was found: neither DISPLAY nor WAYLAND_DISPLAY is set",
-                "Run offhand inside an X11 desktop session. On Linux offhand lists and reads \
-                 windows so far, and cannot act on one.",
+                "Run offhand inside an X11 desktop session. On Linux offhand needs an \
+                 X11 display to list, read and act on windows.",
             ),
         };
         let screen = screen(display.reading.as_ref());

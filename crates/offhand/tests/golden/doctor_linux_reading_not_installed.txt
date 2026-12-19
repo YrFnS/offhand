@@ -1,12 +1,12 @@
 ok       config: there is no settings file, so the defaults are in use
-problem  platform: an X11 display answers at DISPLAY=:0, and on Linux this build of offhand lists windows, apps and displays and reads a window: it cannot act on one yet
-         Use `offhand windows`, `offhand apps`, `offhand displays` and `offhand observe`, which work here. Nothing on this computer needs fixing for this line.
+problem  platform: an X11 display answers at DISPLAY=:0, and on Linux this build of offhand lists windows, apps and displays, reads a window and acts on its elements, and `offhand doctor` does not yet check what acting needs there
+         Use `offhand windows`, `offhand apps`, `offhand displays`, `offhand observe` and `offhand act`, which work here. Nothing on this computer needs fixing for this line.
 problem  screen reading: this session has no accessibility bus: nothing on the session bus provides org.a11y.Bus
          Install at-spi2-core (on Debian and Ubuntu: `sudo apt install at-spi2-core`), then log in again.
-unknown  acting behind the front window: not checked, because offhand cannot act on a window on this operating system yet
-         Nothing to do here until the platform line says ok.
-unknown  stop key: not checked, because offhand cannot act on a window on this operating system yet
-         Nothing to do here until the platform line says ok.
-unknown  administrator windows: not checked, because offhand cannot act on a window on this operating system yet
-         Nothing to do here until the platform line says ok.
+unknown  acting behind the front window: not checked, because offhand has no check for it on this operating system yet
+         Nothing to do here: this line says what is not checked, not what is wrong.
+unknown  stop key: not checked, because offhand has no check for it on this operating system yet
+         Nothing to do here: this line says what is not checked, not what is wrong.
+unknown  administrator windows: not checked, because offhand has no check for it on this operating system yet
+         Nothing to do here: this line says what is not checked, not what is wrong.
 2 problems found; 3 checks could not be made

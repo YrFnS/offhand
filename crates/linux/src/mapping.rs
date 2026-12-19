@@ -80,6 +80,7 @@ const ROLES: [(u32, Role); 53] = [
 ];
 
 /// The states read here, each by the number of its bit.
+const ACTIVE: u32 = 1;
 const CHECKED: u32 = 4;
 const EDITABLE: u32 = 7;
 const ENABLED: u32 = 8;
@@ -208,6 +209,11 @@ impl Facts {
             expanded: (self.has(EXPANDABLE) || self.has(EXPANDED)).then(|| self.has(EXPANDED)),
             selected: (self.has(SELECTABLE) || self.has(SELECTED)).then(|| self.has(SELECTED)),
         }
+    }
+
+    /// The window is the active one: the frame says so.
+    pub(crate) fn active(&self) -> bool {
+        self.has(ACTIVE)
     }
 
     /// The number of the first of the element's actions that has one of
