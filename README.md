@@ -22,9 +22,10 @@ nothing, `observe` and `status`; it has run in tests only. On Linux
 the accessibility bus and saves a screenshot of a display or a window, and
 cannot act on a window there yet. A window that another one covers gives a
 screenshot only where the X server keeps a picture of it, as it does under a
-compositing manager; elsewhere offhand says that it cannot, and never saves
-the window in front in its place. It has run only on GTK 3 test windows on a
-virtual display. macOS has no
+compositing manager; elsewhere offhand says that it cannot. The screenshot of
+a window whose app has not drawn, as when it hangs, can hold pixels of a
+window that was in front of it: offhand cannot tell them from the app's own.
+It has run only on GTK 3 test windows on a virtual display. macOS has no
 platform yet: there offhand shows a dry run and reads no window.
 [`PLAN.md`](PLAN.md) says what ran and what did not.
 

@@ -6,7 +6,8 @@
 //! A display is its rectangle of the root window: the screen as it shows,
 //! with every window on it and without the pointer.
 //!
-//! A window is captured as itself or not at all. What the server gives of
+//! A window is captured as itself or refused, but for pixels its app has
+//! not drawn (below). What the server gives of
 //! one was seen in runs on Xvfb 21.1.22 with openbox 3.6.1, a `gtk3-demo`
 //! window, windows of the tests' own and, by hand, xcompmgr 1.1.8:
 //!
@@ -46,12 +47,25 @@
 //! 2.5 ms and 10 ms; a debug build takes about ten times that for the large
 //! one. The pixels are turned into a picture after the server is let go.
 //!
-//! offhand redirects no window itself. A pixmap the server has just made
-//! for a window starts as a copy of the screen where the window is: the
-//! first read after another program redirected a covered window held
-//! 12,628 pixels of the window in front, and the next, once the app had
-//! drawn again, none. An app that is slow or hung does not draw again, so a
-//! picture taken that way could be of the window in front.
+//! What a window's app has not drawn is not its own, and nothing here can
+//! tell it from what the app drew. offhand redirects no window itself, and
+//! waits for no drawing:
+//!
+//! - A pixmap the server has just made for a window starts as a copy of
+//!   the screen where the window is. The first read after another program
+//!   redirected a covered window held 12,628 pixels of the window in front,
+//!   and the next, once the app had drawn again, none. A window with no
+//!   background that drew once and then stopped, as a hung app does, and
+//!   that was covered when redirection started, gave half of the cover's
+//!   pixels in every picture, for as long as it did not draw again. A live
+//!   `gtk3-demo` window did not show it in about 850 pictures.
+//! - On the screen, a window with no background that is uncovered keeps
+//!   what was in front of it there until its app draws again. A window of
+//!   the tests' own that did not draw again gave the cover's 5,000 pixels
+//!   of its 60,000 in the picture after the cover went.
+//!
+//! So a picture of the window of a slow or hung app can hold pixels of a
+//! window that was in front of it.
 //!
 //! The picture is of what the app draws in, the rectangle `windows` lists
 //! the window with, without the frame of the window manager. A pixel of it
@@ -111,12 +125,16 @@ impl Drop for Still<'_> {
     }
 }
 
-/// The window `id` as itself, or an error that says why not.
-// shortcut: a pixmap the server made a moment ago, because a compositing
-// manager just started or the window was just shown, holds what was on
-// screen there until the app has drawn, and nothing here waits for that;
-// wait for the window's first Damage event if such a picture ever comes
-// out of a real desktop.
+/// The window `id` as the server holds it, or an error that says why not.
+// shortcut: pixels the app has not drawn are read as if it had. A pixmap
+// the server made a moment ago, because a compositing manager just started
+// or the window was just shown, holds what was on the screen there, and a
+// window with no background keeps on the screen what was in front of it,
+// until the app draws; a hung app does not, and its pictures then hold the
+// other window's pixels for as long as it hangs. Nothing here waits for a
+// drawing or knows of one; the Damage extension would tell when the app
+// last drew. Seen on Xvfb with windows of the tests' own, not from a live
+// app.
 pub(crate) fn window(desktop: &Desktop, id: Id) -> Result<Captured, Error> {
     let (shown, visual, image) = sent(desktop, id)?;
     picture(desktop, shown, visual, &image)
