@@ -32,6 +32,8 @@ mod bus_answer_tests;
 mod bus_tests;
 mod capture;
 #[cfg(test)]
+mod capture_composite_tests;
+#[cfg(test)]
 mod capture_own_tests;
 #[cfg(test)]
 mod capture_race_tests;

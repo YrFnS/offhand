@@ -31,7 +31,7 @@ const AWAY: Bounds = at(700, 600, 300, 200);
 /// What it is resized to and back from.
 const SMALL: Bounds = at(200, 150, 150, 100);
 
-const fn at(x: i32, y: i32, width: u32, height: u32) -> Bounds {
+pub(crate) const fn at(x: i32, y: i32, width: u32, height: u32) -> Bounds {
     Bounds {
         x,
         y,
