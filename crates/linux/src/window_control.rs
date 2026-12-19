@@ -65,7 +65,11 @@
 //! holds `IconicState`, maximized while `_NET_WM_STATE` holds both
 //! maximized atoms (one of them alone is neither), in front while
 //! `_NET_ACTIVE_WINDOW` on the root names it. The rectangle is the one the
-//! list of windows gives.
+//! list of windows gives. Openbox marks a shaded window, one rolled up
+//! into its title bar, Iconic as well, so it reads as minimized:
+//! `window restore` of it is `refused`, `window minimize` answers with
+//! nothing asked, and `window front` unshades it (seen in the review of
+//! this work, in no test).
 //!
 //! What ran, on windows of the tests' own (`window_control_tests`,
 //! `window_control_wm_tests`): under Xvfb with no window manager, a move

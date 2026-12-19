@@ -26,7 +26,8 @@
 //!    be. On the agent's own desktop nothing is in front, and the line
 //!    runs as the other four. For the same reason, where the platform
 //!    says that a minimized window may come back in front
-//!    (`Platform::restore_takes_front`, an X11 window manager), drive
+//!    (`Platform::restore_takes_front`: an X11 window manager, and every
+//!    platform that has not said that its own does not), drive
 //!    mode on the person's desktop refuses `window restore` of a
 //!    minimized window before anything is asked and names `window front`,
 //!    which is asked of a minimized window there and brings it back. A
