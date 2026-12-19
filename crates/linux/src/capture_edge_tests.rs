@@ -178,8 +178,11 @@ struct Monitor<'a>(&'a Desktop, Atom);
 
 impl Drop for Monitor<'_> {
     fn drop(&mut self) {
-        _ = self.0.conn().randr_delete_monitor(self.0.root, self.1);
-        _ = self.0.conn().flush();
+        // Waits for the server's answer: a request only flushed was still
+        // undone when the connection closed, and the display stayed listed
+        // for every later test of the run.
+        let deleted = self.0.conn().randr_delete_monitor(self.0.root, self.1);
+        _ = deleted.map(|asked| asked.check());
     }
 }
 
