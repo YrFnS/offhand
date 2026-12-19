@@ -261,20 +261,29 @@ fn a_folder_goes_to_the_default_app_for_folders_as_one_argument() {
         "Name=Viewer\nExec=viewer\nMimeType=inode/directory;",
     );
     assert_eq!(open(&folder), Ok(launched(files, &["--open", &folder])));
+    // With an app that opens folders set, each of these is refused for
+    // what it is. `.` is a folder that is there, and is not a whole path.
+    let (missing, file) = (scratch.at("missing/"), scratch.at("file.txt"));
+    let whole = "is not a whole path";
+    let refused = [
+        (".", ErrorCode::InvalidCommand, whole),
+        ("relative/folder", ErrorCode::InvalidCommand, whole),
+        (
+            missing.as_str(),
+            ErrorCode::InvalidCommand,
+            "no folder is at",
+        ),
+        (file.as_str(), ErrorCode::Unsupported, "is a file"),
+    ];
+    for (path, wanted, words) in refused {
+        let (code, message) = open(path).unwrap_err();
+        assert_eq!(code, wanted, "{path}: {message}");
+        assert!(message.contains(words), "{path}: {message}");
+    }
     scratch.defaults("inode/directory=viewer.desktop");
-    assert_eq!(open(&folder).unwrap_err().0, ErrorCode::Unsupported);
-    assert_eq!(
-        open("relative/folder").unwrap_err().0,
-        ErrorCode::InvalidCommand
-    );
-    assert_eq!(
-        open(&scratch.at("missing/")).unwrap_err().0,
-        ErrorCode::InvalidCommand
-    );
-    assert_eq!(
-        open(&scratch.at("file.txt")).unwrap_err().0,
-        ErrorCode::Unsupported
-    );
+    let (code, message) = open(&folder).unwrap_err();
+    assert_eq!(code, ErrorCode::Unsupported);
+    assert!(message.contains("takes no folder"), "{message}");
 }
 
 #[test]

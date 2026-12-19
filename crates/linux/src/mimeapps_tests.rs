@@ -149,6 +149,24 @@ fn without_a_default_the_most_preferred_association_counts() {
 }
 
 #[test]
+fn an_app_that_is_hidden_or_not_there_is_never_the_app_for_a_kind() {
+    let scratch = Scratch::new("usable");
+    let mut apps = BTreeMap::new();
+    app(&mut apps, "hidden.desktop", 0, KIND, "Hidden=true");
+    let absent = "TryExec=/nowhere/offhand-missing";
+    app(&mut apps, "absent.desktop", 0, KIND, absent);
+    // Neither by what its own file says it opens,
+    assert_eq!(scratch.handler(&apps), None);
+    // nor added by a list, nor set as the default by one.
+    let ids = "hidden.desktop;absent.desktop;";
+    let lists = format!("[Added Associations]\n{KIND}={ids}\n{}", defaults(ids));
+    scratch.config(0, "mimeapps.list", &lists);
+    assert_eq!(scratch.handler(&apps), None);
+    app(&mut apps, "system.desktop", 1, KIND, "");
+    assert_eq!(scratch.handler(&apps).as_deref(), Some("system.desktop"));
+}
+
+#[test]
 fn a_list_longer_than_the_limit_counts_as_not_there() {
     let scratch = Scratch::new("limit");
     let mut apps = BTreeMap::new();

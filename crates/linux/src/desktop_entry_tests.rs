@@ -21,6 +21,20 @@ fn only_the_first_desktop_entry_group_is_read() {
 }
 
 #[test]
+fn a_second_desktop_entry_group_adds_no_key() {
+    let entry = Entry::parse(
+        "[Desktop Entry]\nType=Application\nName=App\n\
+         [Other]\nIcon=other\n\
+         [Desktop Entry]\nExec=second\nHidden=true\nTerminal=true\n",
+    );
+    assert_eq!(entry.name, "App");
+    assert_eq!(entry.exec, None);
+    assert_eq!(entry.icon, None);
+    assert!(!entry.hidden);
+    assert!(!entry.terminal);
+}
+
+#[test]
 fn an_entry_of_many_keys_is_read_in_one_pass() {
     // As many keys as the most bytes of an entry hold, about 32,000. Each
     // compared with every one before it, that took seconds; in one pass it

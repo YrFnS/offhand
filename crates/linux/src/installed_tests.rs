@@ -6,7 +6,7 @@ use std::os::unix::fs::symlink;
 
 use offhand_core::error::ErrorCode;
 
-use crate::installed::{ENTRY_BYTES, all};
+use crate::installed::{DEPTH, ENTRY_BYTES, all};
 use crate::open_tests::{Scratch, launched};
 
 /// The ids found in the folders of `scratch`.
@@ -77,4 +77,23 @@ fn a_link_to_a_folder_is_not_followed_and_a_link_to_a_file_is_read() {
     symlink(apps.join("editor.desktop"), apps.join("linked.desktop")).unwrap();
     assert_eq!(ids(&scratch), ["editor.desktop", "linked.desktop"]);
     assert_eq!(all(&scratch.places)["linked.desktop"].entry.name, "Editor");
+}
+
+#[test]
+fn files_are_looked_for_some_folders_deep_and_no_deeper() {
+    let scratch = Scratch::new("depth");
+    let at_limit = "d/".repeat(DEPTH);
+    scratch.entry(&format!("{at_limit}in.desktop"), "Name=In\nExec=in");
+    scratch.entry(&format!("{at_limit}d/out.desktop"), "Name=Out\nExec=out");
+    assert_eq!(ids(&scratch), [format!("{}in.desktop", "d-".repeat(DEPTH))]);
+}
+
+#[test]
+fn only_a_file_named_as_an_entry_is_read() {
+    let scratch = Scratch::new("names");
+    scratch.entry("editor.desktop", "Name=Editor\nExec=editor");
+    for name in ["notes.txt", "desktop", "old.desktop.bak", "sub/readme"] {
+        scratch.entry(name, "Name=Other\nExec=other");
+    }
+    assert_eq!(ids(&scratch), ["editor.desktop"]);
 }
