@@ -29,6 +29,11 @@ request_millis = 3000
 change_looks = 3
 change_pause_millis = 150
 
+[run]
+max_steps = 30
+no_progress_turns = 3
+ask_again = 2
+
 [safety]
 # Beside the words below, these always count and no setting removes them:
 # send, post, publish, submit, pay, buy, purchase, checkout, check out,
