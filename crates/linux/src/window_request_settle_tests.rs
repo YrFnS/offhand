@@ -5,7 +5,7 @@ use offhand_core::actions::WindowChange;
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{Placed, WindowState};
 
-use crate::window_request::{STEADY, settled};
+use crate::window_request::{STEADY, settled, steady};
 use crate::window_request_tests::{ALL, window};
 
 const FULL: Bounds = Bounds {
@@ -84,4 +84,26 @@ fn no_change_is_read_back_before_the_window_has_read_the_same_often_enough() {
     let back = window(WindowState::Normal, true);
     assert!(!settled(WindowChange::Front, &folded, &back, STEADY - 1));
     assert!(settled(WindowChange::Front, &folded, &back, STEADY));
+}
+
+#[test]
+fn a_read_that_differs_in_state_rectangle_or_front_alone_starts_the_count_again() {
+    let was = window(WindowState::Normal, false);
+    // The first read, and each one that reads as the one before it.
+    assert_eq!(steady(None, &was, 0), 1);
+    assert_eq!(steady(Some(&was), &was, 1), 2);
+    assert_eq!(steady(Some(&was), &was, STEADY - 1), STEADY);
+    // A window manager gives a window it brought back the front after it
+    // has stopped moving: the front alone is a change.
+    let mut fronted = was;
+    fronted.front = true;
+    assert_eq!(steady(Some(&was), &fronted, STEADY - 1), 1);
+    let mut moved = was;
+    moved.bounds.x += 1;
+    assert_eq!(steady(Some(&was), &moved, STEADY - 1), 1);
+    let mut sized = was;
+    sized.bounds.height += 1;
+    assert_eq!(steady(Some(&was), &sized, STEADY - 1), 1);
+    let folded = window(WindowState::Minimized, false);
+    assert_eq!(steady(Some(&was), &folded, STEADY - 1), 1);
 }
