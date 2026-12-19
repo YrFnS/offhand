@@ -17,7 +17,11 @@ commands toggle, check, uncheck, expand, collapse and select an element: the
 actions under them have been seen to work on test windows, and the commands
 have not yet run from the command line or the server on a real window.
 `offhand mcp --read-only` is a server with only the two tools that change
-nothing, `observe` and `status`; it has run in tests only. On Linux
+nothing, `observe` and `status`; it has run in tests only.
+`offhand run "task"` is the first slice of offhand's own loop: it reads a
+window, asks a model and runs the command lines it answers with, until the
+task is done or a limit stops it. Its only model so far is a file of replies
+written by hand (`--script`), so it calls no model and no service yet. On Linux
 (X11) offhand lists the windows, apps and displays, reads a window through
 the accessibility bus and saves a screenshot of a display or a window, and
 cannot act on a window there yet. A window that another one covers gives a
