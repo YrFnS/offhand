@@ -35,11 +35,11 @@ jobs:
       # read through. x11-utils is xwininfo, which says where a window is,
       # and xprop. The tests that take pictures need nothing more: the
       # windows they cover, move and redirect they reach over X themselves.
-      # Twelve need the X server alone. Four of them take 500 pictures
+      # Thirteen need the X server alone. Four of them take 500 pictures
       # each while another connection covers, moves or resizes the window,
       # and one times how long the server is held for 400 captures: those
       # five take about 38 s in a debug build on four cores, the other
-      # seven under 1 s.
+      # eight under 1 s.
       - if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
@@ -60,7 +60,7 @@ jobs:
             xvfb-run -a dbus-run-session -- cargo test --locked "${@:2}" -- --ignored --nocapture | tee "$RUNNER_TEMP/display-tests.log"
             grep "^test result: ok\. $1 passed; 0 failed" "$RUNNER_TEMP/display-tests.log"
           }
-          display_tests 29 -p offhand-linux --lib
+          display_tests 31 -p offhand-linux --lib
           display_tests 2 -p offhand --test linux_act
           display_tests 1 -p offhand --test linux_lists
           display_tests 1 -p offhand --test linux_local

@@ -114,6 +114,8 @@ mod watch;
 #[cfg(test)]
 mod watch_tests;
 mod window_control;
+#[cfg(test)]
+mod window_control_tests;
 mod window_list;
 #[cfg(test)]
 mod window_list_tests;
