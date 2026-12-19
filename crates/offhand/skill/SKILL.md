@@ -86,6 +86,9 @@ lines from standard input, which keeps typed text out of the process list.
 The CLI sends no picture, so a batch that names a point runs only through
 the server.
 
+`offhand run "task" --script <file>` is no route for you: it is offhand's own
+loop, and its only model so far is a file of replies written by hand.
+
 ## Modes
 
 - **dry-run**, the default: the lines are checked and nothing is done.
