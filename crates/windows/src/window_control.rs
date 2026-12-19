@@ -20,11 +20,14 @@
 //!   minimize does: a minimized window that kept the keyboard would take
 //!   what the person types where they cannot see it.
 //! - Maximize is `SW_MAXIMIZE`. Windows has no request that maximizes
-//!   without activating, and may bring the window forward.
+//!   without activating, and may bring the window forward, so on the
+//!   person's desktop core asks for it only of a window in front.
 //! - The front is `SetForegroundWindow`, which Windows refuses a process
-//!   that is not in front itself unless its input came last; core then
-//!   presses one key through `input` and asks again. No thread's input is
-//!   attached to another's, and the pointer is not moved.
+//!   that is not in front itself unless its input came last. With the
+//!   setting `drive.front_tap` on, core then presses one key through
+//!   `input`, which the app in front takes, and asks again; off, as it is
+//!   by default, core asks once. No thread's input is attached to
+//!   another's, and the pointer is not moved.
 //!
 //! A window is changed whatever its frame offers the person: one with no
 //! maximize button is maximized, one with no sizing border resized, when
