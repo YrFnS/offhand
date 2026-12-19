@@ -8,7 +8,7 @@ use offhand_core::perception::Bounds;
 use offhand_core::platform::{Placed, WindowState};
 
 use crate::window_request::{
-    Atoms, Manager, Request, Sent, elsewhere, manager, request, sent, state,
+    Atoms, Framed, Manager, Request, Sent, elsewhere, framed, manager, request, sent, state,
 };
 
 /// Atoms as a server might number them: each another number.
@@ -22,6 +22,7 @@ const ATOMS: Atoms = Atoms {
     _NET_ACTIVE_WINDOW: 307,
     _NET_WM_DESKTOP: 308,
     _NET_CURRENT_DESKTOP: 309,
+    _NET_FRAME_EXTENTS: 312,
     WM_STATE: 310,
     WM_CHANGE_STATE: 311,
 };
@@ -122,8 +123,15 @@ fn a_window_manager_takes_only_what_it_lists_as_supported() {
     );
 }
 
+/// No frame, and no gravity named: a window as the test's own are.
+const BARE: Framed = Framed {
+    fixed: false,
+    left: 0,
+    top: 0,
+};
+
 #[test]
-fn a_move_and_a_resize_place_the_window_itself_and_not_its_frame() {
+fn a_move_and_a_resize_place_the_window_itself_through_its_frames_corner() {
     let moved = request(MOVE, &normal(), FULL).unwrap().unwrap();
     assert_eq!(
         moved,
@@ -133,28 +141,95 @@ fn a_move_and_a_resize_place_the_window_itself_and_not_its_frame() {
             managed: true,
         }
     );
-    // Static gravity (10), x and y given (bits 8 and 9), from a tool that
-    // acts for the person (2 in bits 12 to 15); -40 by its bits.
+    // North-west gravity (1), x and y given (bits 8 and 9), from a tool
+    // that acts for the person (2 in bits 12 to 15). The frame's corner is
+    // 1 left of the window's own and 20 above it; -41 by its bits.
+    let in_frame = Framed {
+        fixed: false,
+        left: 1,
+        top: 20,
+    };
+    let flags = 1 | 1 << 8 | 1 << 9 | 2 << 12;
+    let sent_move = Sent::Message(303, [flags, (-41_i32).cast_unsigned(), 60, 0, 0]);
+    assert_eq!(sent(moved, &ATOMS, in_frame), sent_move);
+    // In no frame the two corners are one.
+    let bare = Sent::Message(303, [flags, (-40_i32).cast_unsigned(), 80, 0, 0]);
+    assert_eq!(sent(moved, &ATOMS, BARE), bare);
+
+    let resized = request(RESIZE, &normal(), FULL).unwrap().unwrap();
+    let flags = 1 | 1 << 10 | 1 << 11 | 2 << 12;
+    assert_eq!(
+        sent(resized, &ATOMS, in_frame),
+        Sent::Message(303, [flags, 0, 0, 900, 600])
+    );
+}
+
+#[test]
+fn a_window_of_static_gravity_is_placed_by_its_own_corner() {
+    // Static gravity (10) is the window's own: the point is asked as it
+    // is, whatever the frame.
+    let fixed = Framed {
+        fixed: true,
+        left: 1,
+        top: 20,
+    };
+    let moved = request(MOVE, &normal(), FULL).unwrap().unwrap();
     let flags = 10 | 1 << 8 | 1 << 9 | 2 << 12;
     let sent_move = Sent::Message(303, [flags, (-40_i32).cast_unsigned(), 80, 0, 0]);
-    assert_eq!(sent(moved, &ATOMS), sent_move);
-
+    assert_eq!(sent(moved, &ATOMS, fixed), sent_move);
     let resized = request(RESIZE, &normal(), FULL).unwrap().unwrap();
     let flags = 10 | 1 << 10 | 1 << 11 | 2 << 12;
     assert_eq!(
-        sent(resized, &ATOMS),
+        sent(resized, &ATOMS, fixed),
         Sent::Message(303, [flags, 0, 0, 900, 600])
     );
+}
+
+#[test]
+fn the_frame_and_the_gravity_are_read_from_the_windows_own_properties() {
+    // WM_NORMAL_HINTS: eighteen numbers, the flags first and the gravity
+    // last, which counts only with the flag PWinGravity (bit 9).
+    let hints = |flags: u32, gravity: u32| {
+        let mut hints = [0; 18];
+        (hints[0], hints[17]) = (flags, gravity);
+        hints
+    };
+    // _NET_FRAME_EXTENTS: left, right, top, bottom.
+    let extents = [1, 2, 20, 5];
+    let in_frame = Framed {
+        fixed: false,
+        left: 1,
+        top: 20,
+    };
+    assert_eq!(framed(&[], &extents), in_frame);
+    assert_eq!(framed(&hints(1 << 9, 1), &extents), in_frame);
+    // Static gravity that the flags do not announce is not read.
+    assert_eq!(framed(&hints(1 << 8, 10), &extents), in_frame);
+    // A property cut short names no gravity.
+    assert_eq!(framed(&[1 << 9], &extents), in_frame);
+    let fixed = Framed {
+        fixed: true,
+        ..in_frame
+    };
+    assert_eq!(framed(&hints(1 << 9, 10), &extents), fixed);
+    assert_eq!(framed(&hints(1 << 9 | 1 << 4, 10), &extents), fixed);
+    // A window manager that says nothing of its frame.
+    assert_eq!(framed(&[], &[]), BARE);
+    assert_eq!(framed(&[], &[7]).top, 0);
 }
 
 #[test]
 fn with_no_window_manager_a_move_and_a_resize_configure_the_window() {
     let moved = request(MOVE, &normal(), NONE).unwrap().unwrap();
     let at = Some((-40, 80));
-    assert_eq!(sent(moved, &ATOMS), Sent::Configure { at, size: None });
+    assert_eq!(
+        sent(moved, &ATOMS, BARE),
+        Sent::Configure { at, size: None }
+    );
     let resized = request(RESIZE, &normal(), NONE).unwrap().unwrap();
     let size = Some((900, 600));
-    assert_eq!(sent(resized, &ATOMS), Sent::Configure { at: None, size });
+    let configured = Sent::Configure { at: None, size };
+    assert_eq!(sent(resized, &ATOMS, BARE), configured);
 }
 
 #[test]
@@ -226,7 +301,7 @@ fn a_window_already_as_asked_is_asked_nothing() {
 
 #[test]
 fn minimize_maximize_and_the_front_are_the_messages_ewmh_and_icccm_name() {
-    let asked = |to, was: &Placed| sent(request(to, was, FULL).unwrap().unwrap(), &ATOMS);
+    let asked = |to, was: &Placed| sent(request(to, was, FULL).unwrap().unwrap(), &ATOMS, BARE);
     let normal = normal();
     // WM_CHANGE_STATE to IconicState (3).
     let minimized = asked(WindowChange::Minimize, &normal);
@@ -243,10 +318,8 @@ fn minimize_maximize_and_the_front_are_the_messages_ewmh_and_icccm_name() {
 fn a_restore_maps_a_minimized_window_and_unmaximizes_a_maximized_one() {
     let asked = |state| {
         let was = window(state, false);
-        sent(
-            request(WindowChange::Restore, &was, FULL).unwrap().unwrap(),
-            &ATOMS,
-        )
+        let restore = request(WindowChange::Restore, &was, FULL).unwrap().unwrap();
+        sent(restore, &ATOMS, BARE)
     };
     assert_eq!(asked(WindowState::Minimized), Sent::Map);
     // _NET_WM_STATE_REMOVE (0) of both maximized atoms.
@@ -271,7 +344,7 @@ fn every_request_is_a_message_of_ours_or_a_request_on_the_window() {
                 let Ok(Some(asked)) = request(to, &was, FULL) else {
                     continue;
                 };
-                match sent(asked, &ATOMS) {
+                match sent(asked, &ATOMS, BARE) {
                     Sent::Message(kind, _) => assert!((303..=311).contains(&kind), "{to}"),
                     Sent::Configure { .. } | Sent::Map => {}
                 }

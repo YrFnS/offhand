@@ -20,9 +20,13 @@
 //!
 //! What each request is (`window_request` lays them out), and what it
 //! leaves alone:
-//! - A move and a resize are `_NET_MOVERESIZE_WINDOW` with static gravity,
-//!   so the point is where the window's own corner goes, inside the frame,
-//!   as the list of windows gives it. Neither raises nor activates the
+//! - A move and a resize are `_NET_MOVERESIZE_WINDOW`. The point of a
+//!   line is where the window's own corner goes, inside the frame, as the
+//!   list of windows gives it. It is asked in the window's own gravity:
+//!   as it is for a window of static gravity, and for any other as the
+//!   place of the frame's corner in north-west gravity, which lies left of
+//!   and above it by the frame's widths (`_NET_FRAME_EXTENTS`;
+//!   `window_request::sent` says why). Neither raises nor activates the
 //!   window. Where no window manager runs, the window is placed with
 //!   `ConfigureWindow` on itself, which the server does at once.
 //! - Minimize is ICCCM's `WM_CHANGE_STATE` to `IconicState`. A window in
@@ -69,13 +73,15 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{Placed, WindowState};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    Atom, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, Window as Id,
+    Atom, AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask,
+    Window as Id,
 };
 
 use crate::platform::gone;
 use crate::stacking;
 use crate::window_request::{
-    Atoms, Manager, Request, Sent, elsewhere, manager, request, sent, settled, state,
+    Atoms, Framed, Manager, Request, Sent, elsewhere, framed, manager, request, sent, settled,
+    state,
 };
 use crate::x11::{Desktop, lost, there};
 
@@ -192,7 +198,15 @@ pub(crate) fn arrange(
 /// Hands `request` for `id` to the server, which takes it at once.
 fn ask(desktop: &Desktop, atoms: &Atoms, id: Id, request: Request) -> Result<(), Error> {
     let conn = desktop.conn();
-    let sent = match sent(request, atoms) {
+    let managed = matches!(request, Request::Place { managed: true, .. });
+    let framed = if managed {
+        let hints = numbers(desktop, id, AtomEnum::WM_NORMAL_HINTS.into())?;
+        let extents = numbers(desktop, id, atoms._NET_FRAME_EXTENTS)?;
+        framed(&hints.unwrap_or_default(), &extents.unwrap_or_default())
+    } else {
+        Framed::default()
+    };
+    let sent = match sent(request, atoms, framed) {
         Sent::Message(kind, data) => {
             let event = ClientMessageEvent::new(32, id, kind, data);
             let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
