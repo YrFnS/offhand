@@ -17,6 +17,10 @@
 //! is refused; there every wait for the app has the same limit as a wait
 //! for the server. offhand makes no window of its own on Linux yet, so no
 //! window is left out as its own. Off Linux the crate is empty.
+//!
+//! `open` needs no X server: it starts an app by its name, and a folder or
+//! an address with the app the desktop has for it, from the desktop's own
+//! `.desktop` and `mimeapps.list` files and with no shell (`open`).
 
 #![cfg(target_os = "linux")]
 
@@ -56,12 +60,18 @@ mod capture_own_tests;
 mod capture_race_tests;
 #[cfg(test)]
 mod capture_tests;
+mod desktop_entry;
+#[cfg(test)]
+mod desktop_entry_tests;
 mod display_list;
 #[cfg(test)]
 mod display_list_tests;
 mod display_name;
 #[cfg(test)]
 mod display_name_tests;
+mod exec;
+#[cfg(test)]
+mod exec_tests;
 mod frame;
 #[cfg(test)]
 mod frame_tests;
@@ -72,6 +82,7 @@ mod handles_tests;
 mod input;
 #[cfg(test)]
 mod input_tests;
+mod installed;
 mod listed;
 #[cfg(test)]
 mod listed_tests;
@@ -81,6 +92,12 @@ mod local_tests;
 mod mapping;
 #[cfg(test)]
 mod mapping_tests;
+mod mimeapps;
+#[cfg(test)]
+mod mimeapps_tests;
+mod open;
+#[cfg(test)]
+mod open_tests;
 mod person;
 #[cfg(test)]
 mod person_tests;
@@ -117,6 +134,9 @@ mod window_list_tests;
 mod x11;
 #[cfg(test)]
 mod x11_tests;
+mod xdg;
+#[cfg(test)]
+mod xdg_tests;
 mod xwayland;
 #[cfg(test)]
 mod xwayland_tests;

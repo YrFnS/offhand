@@ -7,7 +7,7 @@ use offhand_core::actions::Key;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
     Answer, App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent,
-    PersonInput, PersonWatch, Platform, RawElement, Window, WindowHandle,
+    OpenTarget, PersonInput, PersonWatch, Platform, RawElement, Window, WindowHandle,
 };
 
 use crate::a11y_bus::{self, Named};
@@ -20,7 +20,7 @@ use crate::person::Person;
 use crate::tree::Kept;
 use crate::watch::Watch;
 use crate::x11::Desktop;
-use crate::{act, app_list, capture, display_list, tree, window_list, xwayland};
+use crate::{act, app_list, capture, display_list, open, tree, window_list, xwayland};
 
 /// The most elements one read of a window takes. Core asks for the whole
 /// tree and cuts what it prints itself, so this only ends the read of an
@@ -266,6 +266,13 @@ impl Platform for LinuxPlatform {
             person.retract(posts);
         }
         posted
+    }
+
+    /// Reads the desktop's own files and starts a program of their naming
+    /// (`open`); it needs no X server. Core calls it in drive mode only, as
+    /// offhand has no desktop of its own on Linux yet.
+    fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
+        open::open(target, names, self.request)
     }
 
     fn confirm(&mut self, _: &str, _: Duration) -> Result<Answer, Error> {

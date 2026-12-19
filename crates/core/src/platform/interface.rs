@@ -157,8 +157,10 @@ pub trait Platform {
     /// installed apps under, running or not, and what opens is the very
     /// entry that was picked. A folder is named by its whole path and must
     /// be there. An address goes to the app the OS has for its scheme. The
-    /// text of `target` is never run as a command and never handed to a
-    /// program as an argument.
+    /// text of `target` is never run as a command and no shell reads it: an
+    /// app's name is only matched, and a folder's path or an address
+    /// reaches the app the OS has for it as itself, as one argument where
+    /// the platform starts that app (Linux), and never as an option.
     ///
     /// Beside the codes above, it fails with `invalid_command` when the
     /// target names nothing that is there to open: no app or more than
