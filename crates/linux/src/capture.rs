@@ -46,7 +46,9 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
 use offhand_core::platform::Captured;
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{ConnectionExt as _, Drawable, ImageFormat, Visualid, Window as Id};
+use x11rb::protocol::xproto::{
+    ConnectionExt as _, Drawable, GetImageReply, ImageFormat, Visualid, Window as Id,
+};
 
 use crate::display_list;
 use crate::pixels::{self, Layout};
@@ -71,22 +73,55 @@ fn held(desktop: &Desktop, id: Id) -> Result<(Placed, Holder), Error> {
     Ok((window, stacking::holder(desktop, id, window)?))
 }
 
-/// The window `id` as itself, or an error: never what is in front of it.
+/// The server held for this connection alone, from `hold` until this is
+/// dropped: it takes no request of any other program meanwhile.
+struct Still<'a>(&'a Desktop);
+
+impl<'a> Still<'a> {
+    fn hold(desktop: &'a Desktop) -> Result<Self, Error> {
+        desktop.conn().grab_server().map_err(lost)?;
+        Ok(Self(desktop))
+    }
+}
+
+impl Drop for Still<'_> {
+    fn drop(&mut self) {
+        // On a connection that broke these fail, and nothing is held: the
+        // server lets go when the program that holds it is gone.
+        _ = self.0.conn().ungrab_server();
+        _ = self.0.conn().flush();
+    }
+}
+
+/// The window `id` as itself, or an error that says why not.
 // shortcut: a pixmap the server made a moment ago, because a compositing
 // manager just started or the window was just shown, holds what was on
 // screen there until the app has drawn, and nothing here waits for that;
 // wait for the window's first Damage event if such a picture ever comes
 // out of a real desktop.
 pub(crate) fn window(desktop: &Desktop, id: Id) -> Result<Captured, Error> {
-    let (window, holder) = held(desktop, id)?;
-    let picture = taken(desktop, id, window, &holder);
-    holder.release(desktop);
-    picture
+    let (shown, visual, image) = sent(desktop, id)?;
+    picture(desktop, shown, visual, &image)
 }
 
-/// The pixels `holder` has of `window`, which `id` names.
-fn taken(desktop: &Desktop, id: Id, window: Placed, holder: &Holder) -> Result<Captured, Error> {
-    let shown = overlap(window.inner, holder.place).ok_or_else(|| {
+/// The part of the window `id` the server has pixels of, the visual they
+/// are laid out by, and the pixels as it sent them. The server is held
+/// from the first look at the window to the last byte of its pixels, and
+/// let go however this ends.
+pub(crate) fn sent(desktop: &Desktop, id: Id) -> Result<(Bounds, Visualid, GetImageReply), Error> {
+    let _still = Still::hold(desktop)?;
+    let (window, holder) = held(desktop, id)?;
+    let sent = shown(id, window, &holder).and_then(|shown| {
+        let image = ask(desktop, holder.drawable, holder.place, shown)?;
+        Ok((shown, holder.visual, image))
+    });
+    holder.release(desktop);
+    sent
+}
+
+/// The part of `window`, which `id` names, that `holder` has pixels of.
+fn shown(id: Id, window: Placed, holder: &Holder) -> Result<Bounds, Error> {
+    overlap(window.inner, holder.place).ok_or_else(|| {
         Error::new(
             ErrorCode::Unsupported,
             format!(
@@ -94,21 +129,7 @@ fn taken(desktop: &Desktop, id: Id, window: Placed, holder: &Holder) -> Result<C
                  it does not show; move it onto the screen first"
             ),
         )
-    })?;
-    let picture = read(desktop, holder.drawable, holder.visual, holder.place, shown)?;
-    if !holder.kept() {
-        // The screen was read. It showed the window there, and nothing in
-        // front of it, before the read; this holds the same after it.
-        let (after, again) = held(desktop, id)?;
-        again.release(desktop);
-        if after.inner != window.inner {
-            return Err(Error::new(
-                ErrorCode::Io,
-                format!("the window {id} moved while its picture was taken; take it again"),
-            ));
-        }
-    }
-    Ok(picture)
+    })
 }
 
 /// The display with the number `number`, as `display_list` numbers them.
@@ -131,19 +152,19 @@ pub(crate) fn display(desktop: &Desktop, number: u32) -> Result<Captured, Error>
     };
     let root = stacking::look(desktop, desktop.root)?.ok_or_else(outside)?;
     let shown = overlap(display.bounds, root.inner).ok_or_else(outside)?;
-    read(desktop, desktop.root, root.visual, root.inner, shown)
+    let image = ask(desktop, desktop.root, root.inner, shown)?;
+    picture(desktop, shown, root.visual, &image)
 }
 
 /// The pixels of `shown`, a part of the desktop, out of `drawable`, which
-/// holds the pixels of `place` in the layout of `visual`. `shown` is inside
-/// `place`. A picture larger than `pixels::PIXELS_MOST` is not asked for.
-fn read(
+/// holds the pixels of `place`. `shown` is inside `place`. A picture
+/// larger than `pixels::PIXELS_MOST` is not asked for.
+fn ask(
     desktop: &Desktop,
     drawable: Drawable,
-    visual: Visualid,
     place: Bounds,
     shown: Bounds,
-) -> Result<Captured, Error> {
+) -> Result<GetImageReply, Error> {
     pixels::fits(shown.width, shown.height)?;
     let failed = || {
         Error::new(
@@ -164,8 +185,17 @@ fn read(
     let conn = desktop.conn();
     // Whole pixels (`Z_PIXMAP`), and every bit of each.
     let asked = conn.get_image(ImageFormat::Z_PIXMAP, drawable, x, y, width, height, !0);
-    let image = there(asked.map_err(lost)?.reply())?.ok_or_else(failed)?;
-    let layout = Layout::of(conn.setup(), image.depth, visual)?;
+    there(asked.map_err(lost)?.reply())?.ok_or_else(failed)
+}
+
+/// The picture of `shown` that `image` holds in the layout of `visual`.
+fn picture(
+    desktop: &Desktop,
+    shown: Bounds,
+    visual: Visualid,
+    image: &GetImageReply,
+) -> Result<Captured, Error> {
+    let layout = Layout::of(desktop.conn().setup(), image.depth, visual)?;
     Ok(Captured {
         bounds: shown,
         width: shown.width,
