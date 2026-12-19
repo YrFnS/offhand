@@ -42,6 +42,8 @@ mod config_tests;
 mod done_tests;
 #[cfg(test)]
 mod end_tests;
+#[cfg(test)]
+mod print_tests;
 
 /// What became of a task.
 pub struct Outcome {

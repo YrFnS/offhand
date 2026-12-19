@@ -7,14 +7,24 @@ use offhand_core::brain::{Check, End, ModelError, Step, Took};
 use offhand_core::error::Error;
 use offhand_core::modes::Mode;
 use offhand_core::session::BatchResult;
-use offhand_core::text::{printable, quote};
+use offhand_core::text::{printable, quote, shorten, visible};
 use serde_json::{Value, json};
 
 use super::Outcome;
 use crate::act::{lines, screen_json, screen_line};
 
-/// The most characters of a reply or of the task one line shows.
+/// The most characters of a reply, of the task, or of any other text from
+/// the model or the screen, that one line of the text shows. `--json`
+/// holds the whole text.
+// shortcut: a constant; make it a setting when someone needs longer lines.
 const SAID_CHARS: usize = 200;
+
+/// Text from the model or the screen, as a line of the text shows it: cut
+/// to `SAID_CHARS`, with every character that could end the line, reorder
+/// it or hide in it written as its escape, as in what the model said.
+fn shown(text: &str) -> String {
+    visible(&shorten(text, SAID_CHARS))
+}
 
 impl Outcome {
     /// Whether the task was done, which ends the command with 0.
@@ -50,7 +60,7 @@ impl Outcome {
             let _ = writeln!(text, "step {}: the model said {said}", index + 1);
             self.took(&mut text, &step.took);
         }
-        let (_, ended) = self.ended();
+        let (_, ended) = self.ended(shown);
         let _ = writeln!(text, "{ended}");
         text
     }
@@ -58,10 +68,10 @@ impl Outcome {
     fn took(&self, text: &mut String, took: &Took) {
         // Writing to a String cannot fail.
         let _ = match took {
-            Took::Nothing(why) => writeln!(text, "  nothing ran: {}", printable(why)),
+            Took::Nothing(why) => writeln!(text, "  nothing ran: {}", shown(why)),
             Took::Lines { lines, answer } => {
                 for line in lines {
-                    let _ = writeln!(text, "  {}", printable(&line.to_string()));
+                    let _ = writeln!(text, "  {}", shown(&line.to_string()));
                 }
                 match answer {
                     Ok(result) => self.answered(text, result),
@@ -71,7 +81,7 @@ impl Outcome {
             Took::Done { reason, check } => writeln!(
                 text,
                 "  done: {}\n  {}",
-                printable(reason),
+                shown(reason),
                 match check {
                     Check::Same => "the window read the same on a fresh look",
                     Check::Changed => {
@@ -83,7 +93,7 @@ impl Outcome {
                     }
                 }
             ),
-            Took::Fail(reason) => writeln!(text, "  fail: {}", printable(reason)),
+            Took::Fail(reason) => writeln!(text, "  fail: {}", shown(reason)),
         };
     }
 
@@ -104,25 +114,26 @@ impl Outcome {
             writeln!(text, "  dropped {dropped}")?;
         }
         match screen_line(&result.screen) {
-            Some(screen) => writeln!(text, "  {screen}"),
+            Some(screen) => writeln!(text, "  {}", shown(&screen)),
             None => Ok(()),
         }
     }
 
-    /// How the task ended: a word for `--json`, and a sentence.
-    fn ended(&self) -> (&'static str, String) {
+    /// How the task ended: a word for `--json`, and a sentence, which puts
+    /// the text of the model or the screen it repeats through `show`.
+    fn ended(&self, show: fn(&str) -> String) -> (&'static str, String) {
         let steps = match self.steps.len() {
             1 => "1 step".to_owned(),
             steps => format!("{steps} steps"),
         };
         let bounds = &self.bounds;
         match &self.end {
-            End::Done(reason) => ("done", format!("done in {steps}: {}", printable(reason))),
+            End::Done(reason) => ("done", format!("done in {steps}: {}", show(reason))),
             End::Failed(reason) => (
                 "failed",
                 format!(
                     "not done: the model says the task cannot be done: {}",
-                    printable(reason)
+                    show(reason)
                 ),
             ),
             End::Steps => (
@@ -154,7 +165,7 @@ impl Outcome {
                 format!(
                     "stopped: a line waits for a yes from the person at the machine and did \
                      not get it, and a run does not ask twice: {}",
-                    printable(asked)
+                    show(asked)
                 ),
             ),
             End::Stopped => (
@@ -170,13 +181,13 @@ impl Outcome {
             ),
             End::Model(ModelError::Final(why)) => (
                 "model",
-                format!("stopped: the model gave no reply: {}", printable(why)),
+                format!("stopped: the model gave no reply: {}", show(why)),
             ),
             End::Model(ModelError::Transient(why)) => (
                 "model",
                 format!(
                     "stopped: the model gave no reply, and may give one when asked later: {}",
-                    printable(why)
+                    show(why)
                 ),
             ),
         }
@@ -189,7 +200,8 @@ impl Outcome {
     /// a `state` that is stable and a `message` for a person.
     pub fn to_json(&self) -> Value {
         let steps: Vec<Value> = self.steps.iter().map(step_json).collect();
-        let (state, message) = self.ended();
+        // The JSON keeps the whole text, on one line.
+        let (state, message) = self.ended(printable);
         json!({
             "mode": self.mode.as_str(),
             "desktop": self.desktop.as_str(),
@@ -203,7 +215,7 @@ impl Outcome {
 /// An error on one line: its code, then its message, which can repeat text
 /// from the screen.
 fn said(error: &Error) -> String {
-    format!("{}: {}", error.code.as_str(), printable(&error.message))
+    format!("{}: {}", error.code.as_str(), shown(&error.message))
 }
 
 fn error_json(error: &Error) -> Value {
