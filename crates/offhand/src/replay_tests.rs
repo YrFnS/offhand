@@ -5,6 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use offhand_core::error::ErrorCode;
+use serde_json::Value;
 
 use crate::args::{Cli, ReplayArgs, parse};
 use crate::replay::run;
@@ -43,12 +44,14 @@ impl Drop for Log {
 
 #[test]
 fn the_text_and_the_json_are_as_the_golden_files_say() {
-    let args = ReplayArgs {
-        file: golden_log(),
-        json: true,
+    // Each form is built only when it is the one asked for.
+    let form = |json| {
+        let file = golden_log();
+        run(&ReplayArgs { file, json }).expect("the golden log reads")
     };
-    let (text, data) = run(&args).expect("the golden log reads");
-    assert_eq!(text, golden("replay.txt"));
+    assert_eq!(form(false), (golden("replay.txt"), Value::Null));
+    let (text, data) = form(true);
+    assert_eq!(text, "");
     assert_eq!(printed("replay", data), golden("replay.json"));
 }
 
@@ -72,7 +75,12 @@ fn runs_that_share_a_file_are_told_apart_and_a_missing_record_is_said() {
     ]
     .join("\n");
     let log = Log::new("two", &text);
-    let (text, data) = run(&log.args()).expect("the log reads");
+    let (text, _) = run(&log.args()).expect("the log reads");
+    let json = ReplayArgs {
+        json: true,
+        ..log.args()
+    };
+    let (_, data) = run(&json).expect("the log reads");
     let runs = data["runs"].as_array().expect("a list of runs");
     assert_eq!(runs.len(), 2);
     assert_eq!(runs[0]["steps"].as_array().map(Vec::len), Some(1));
@@ -102,6 +110,37 @@ fn a_line_that_is_no_record_refuses_the_whole_file_and_names_the_line() {
         json: false,
     };
     assert_eq!(run(&missing).unwrap_err().code, ErrorCode::Io);
+}
+
+#[test]
+fn a_line_longer_than_a_record_and_one_that_is_not_text_are_refused() {
+    // No line break in more than a megabyte: the read stops there.
+    let long = Log::new("long", &"1".repeat((1 << 20) + 1));
+    let error = run(&long.args()).expect_err("no record is that long");
+    assert_eq!(error.code, ErrorCode::InvalidArgs);
+    assert!(error.message.starts_with("line 1 of "), "{}", error.message);
+    assert!(
+        error.message.ends_with("it is longer than 1048576 bytes"),
+        "{}",
+        error.message
+    );
+    // A line of just that many bytes is read, and is no record.
+    let most = Log::new("most", &format!("\"{}\"\n", "a".repeat((1 << 20) - 3)));
+    let error = run(&most.args()).expect_err("a word is no record");
+    assert!(
+        error.message.ends_with("it is not a JSON object"),
+        "{}",
+        error.message
+    );
+    let bytes = Log::new("bytes", "");
+    fs::write(&bytes.0, [b'{', 0xff, b'}', b'\n']).expect("the file takes bytes");
+    let error = run(&bytes.args()).expect_err("0xff is in no text");
+    assert_eq!(error.code, ErrorCode::InvalidArgs);
+    assert!(
+        error.message.contains("it is not text"),
+        "{}",
+        error.message
+    );
 }
 
 #[test]
