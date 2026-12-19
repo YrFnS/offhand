@@ -306,7 +306,10 @@ pub trait Platform {
     /// `Move`, `Resize`, `Minimize` and `Restore` leave the pointer, the
     /// keyboard focus and the window in front as they are, but that a
     /// window in front that is minimized hands the front on, as it does
-    /// for the person. `Maximize` may bring the window forward where the OS
+    /// for the person. Where `restore_takes_front` says that a minimized
+    /// window comes back in front, the `Restore` of one is not held to
+    /// that, and `Front` is asked of a minimized window too and brings it
+    /// back. `Maximize` may bring the window forward where the OS
     /// does, so on the person's desktop core asks for it only of a window
     /// in front. `Front` takes the front and the keyboard, so core asks for
     /// it in drive mode only. On the agent's own desktop nothing is in front,
@@ -321,5 +324,18 @@ pub trait Platform {
             "this platform cannot move, resize, minimize, maximize or restore a window, or bring \
              it to the front",
         ))
+    }
+
+    /// Whether this desktop may give a minimized window the front and the
+    /// keyboard when it is brought back: true where bringing a window back
+    /// is asked of a window manager, which decides that itself. Core then
+    /// refuses `Restore` of a minimized window on the person's desktop and
+    /// names `window front`, the line that takes the front, and asks
+    /// `Front` of a minimized window. It says what the desktop does and
+    /// asks nothing of it.
+    ///
+    /// The body here is that of a system whose restore activates nothing.
+    fn restore_takes_front(&mut self) -> bool {
+        false
     }
 }

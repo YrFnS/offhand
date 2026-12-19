@@ -31,6 +31,8 @@ pub(super) struct Placing {
     sizes: Option<((u32, u32), (u32, u32))>,
     /// Whether every window takes no change at all.
     stuck: bool,
+    /// What `Platform::restore_takes_front` answers.
+    back_in_front: bool,
 }
 
 impl FakePlatform {
@@ -61,6 +63,19 @@ impl FakePlatform {
         self.placing.stuck = stuck;
     }
 
+    /// Scripts this desktop to give a minimized window that is brought
+    /// back the front, as an X11 window manager may:
+    /// `Platform::restore_takes_front` then says so, and
+    /// `WindowChange::Front` brings a minimized window back, in front where
+    /// the front rule gives the front.
+    pub const fn set_restore_takes_front(&mut self, takes: bool) {
+        self.placing.back_in_front = takes;
+    }
+
+    pub(super) const fn restores_in_front(&self) -> bool {
+        self.placing.back_in_front
+    }
+
     /// What `Platform::window` answers. Unlike every other act, a change
     /// here changes the script: the window is listed from then on as it
     /// was left, so a session reads back what this desktop did and not
@@ -83,7 +98,7 @@ impl FakePlatform {
             FrontRule::Never => false,
         };
         let screen = self.displays.first().map(|display| display.bounds);
-        let sizes = self.placing.sizes;
+        let (sizes, back) = (self.placing.sizes, self.placing.back_in_front);
         let listed = self.scripted.iter_mut().map(|(listed, _)| listed);
         let mut listed: Vec<_> = listed.collect();
         let at = listed.iter().position(|listed| listed.handle == window);
@@ -95,7 +110,11 @@ impl FakePlatform {
         if let Some(change) = to.filter(|_| !self.placing.stuck) {
             let normal_now = state == WindowState::Normal;
             match change {
-                WindowChange::Front if gives && state != WindowState::Minimized => {
+                WindowChange::Front if gives && (back || state != WindowState::Minimized) => {
+                    // A minimized window comes back, and as neither.
+                    if state == WindowState::Minimized {
+                        state = WindowState::Normal;
+                    }
                     for listed in &mut listed {
                         listed.focused = listed.handle == window;
                     }
