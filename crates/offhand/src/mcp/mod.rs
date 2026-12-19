@@ -36,6 +36,8 @@ mod test_client;
 mod tools_tests;
 #[cfg(test)]
 mod unpause_tests;
+#[cfg(test)]
+mod window_tests;
 
 use std::io::{self, BufRead, Write};
 
