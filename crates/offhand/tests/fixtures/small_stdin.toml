@@ -1,0 +1,3 @@
+# A bound on standard input that a test can reach in a few bytes.
+[limits]
+stdin_bytes = 16
