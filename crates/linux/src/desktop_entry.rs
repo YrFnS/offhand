@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::xdg::Places;
 
@@ -99,7 +99,7 @@ impl Entry {
             .filter(|program| !program.is_empty());
         self.kind == "Application"
             && !self.hidden
-            && tried.is_none_or(|program| found(program, places))
+            && tried.is_none_or(|named| program(named, places).is_some())
     }
 
     /// True for an app the desktop lists: installed, not `NoDisplay`, and
@@ -167,20 +167,23 @@ pub(crate) fn list(value: &str) -> Vec<String> {
     items.filter(|item| !item.is_empty()).collect()
 }
 
-/// True when `program` is an executable file: by its path when it has one,
-/// and otherwise in one of the folders of `$PATH`.
-fn found(program: &str, places: &Places) -> bool {
+/// The executable file that `program` names, for `TryExec` and for `Exec`
+/// alike: itself when it is a whole path, and otherwise the first of that
+/// name in the folders of `$PATH`, of which `places` keeps only those named
+/// by a whole path.
+pub(crate) fn program(program: &str, places: &Places) -> Option<PathBuf> {
     let runs = |path: &Path| {
         fs::metadata(path)
             .is_ok_and(|found| found.is_file() && found.permissions().mode() & 0o111 != 0)
     };
     let path = Path::new(program);
     if path.is_absolute() {
-        runs(path)
+        runs(path).then(|| path.to_owned())
     } else if program.contains('/') {
         // A path from wherever offhand happens to run names nothing.
-        false
+        None
     } else {
-        places.path.iter().any(|folder| runs(&folder.join(program)))
+        let mut named = places.path.iter().map(|folder| folder.join(program));
+        named.find(|path| runs(path))
     }
 }

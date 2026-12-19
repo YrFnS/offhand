@@ -29,13 +29,14 @@ use offhand_core::text::printable;
 
 use crate::exec::{self, Fill, Takes};
 use crate::installed::{self, Found};
-use crate::mimeapps;
 use crate::xdg::Places;
+use crate::{desktop_entry, mimeapps};
 
 /// A program to start, found and not started yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Launch {
-    pub(crate) program: String,
+    /// The whole path of the file to run.
+    pub(crate) program: PathBuf,
     pub(crate) args: Vec<String>,
     /// The folder it runs in, when its entry names one.
     pub(crate) folder: Option<PathBuf>,
@@ -86,12 +87,12 @@ pub(crate) fn resolve(target: &OpenTarget, names: usize, places: &Places) -> Res
             let scheme = address.split_once(':').map_or("", |(scheme, _)| scheme);
             let kind = format!("x-scheme-handler/{}", scheme.to_ascii_lowercase());
             let (id, found) = handler(places, &apps, &kind)?;
-            build(id, found, Some((&address, Takes::Addresses)))
+            build(places, id, found, Some((&address, Takes::Addresses)))
         }
         OpenTarget::Folder(path) => {
             folder(path)?;
             let (id, found) = handler(places, &apps, "inode/directory")?;
-            build(id, found, Some((path, Takes::Files)))
+            build(places, id, found, Some((path, Takes::Files)))
         }
         OpenTarget::App(name) => {
             let listed: Vec<(&String, &Found)> = apps
@@ -103,7 +104,7 @@ pub(crate) fn resolve(target: &OpenTarget, names: usize, places: &Places) -> Res
                 .map(|(_, found)| found.entry.name.as_str())
                 .collect();
             let (id, found) = listed[pick(&shown, name, names)?];
-            build(id, found, None)
+            build(places, id, found, None)
         }
     }
 }
@@ -177,12 +178,19 @@ fn handler<'a>(
 
 /// The program that `found`'s entry, `id`, starts, with `given` (a path or
 /// an address, and what it is) as its one file or address, or why it
-/// cannot be started from here.
-fn build(id: &str, found: &Found, given: Option<(&str, Takes)>) -> Result<Launch, Error> {
+/// cannot be started from here. The program is found as `TryExec` is
+/// (`desktop_entry::program`): by its whole path, or by its name in the
+/// folders of `places.path`, and never from the folder offhand runs in.
+fn build(
+    places: &Places,
+    id: &str,
+    found: &Found,
+    given: Option<(&str, Takes)>,
+) -> Result<Launch, Error> {
     let entry = &found.entry;
-    let unsupported = |why: &str| {
+    let refused = |code: ErrorCode, why: &str| {
         Err(Error::new(
-            ErrorCode::Unsupported,
+            code,
             format!(
                 "the app `{}` ({}) {why}",
                 printable(&entry.name),
@@ -190,6 +198,7 @@ fn build(id: &str, found: &Found, given: Option<(&str, Takes)>) -> Result<Launch
             ),
         ))
     };
+    let unsupported = |why: &str| refused(ErrorCode::Unsupported, why);
     if entry.terminal {
         return unsupported("runs in a terminal, which offhand does not open");
     }
@@ -219,7 +228,29 @@ fn build(id: &str, found: &Found, given: Option<(&str, Takes)>) -> Result<Launch
         location: &location,
     };
     let mut args = exec::expand(&words, &fill).into_iter();
-    let program = args.next().unwrap_or_default();
+    let named = args.next().unwrap_or_default();
+    let whole = Path::new(&named).is_absolute();
+    if !whole && named.contains('/') {
+        return unsupported(&format!(
+            "names its program by a path that is not whole (`{}`), which would be read from \
+             wherever offhand happens to run",
+            printable(&named)
+        ));
+    }
+    let Some(program) = desktop_entry::program(&named, places) else {
+        let place = if whole {
+            "at that path"
+        } else {
+            "in a folder of `PATH` that is named by a whole path"
+        };
+        return refused(
+            ErrorCode::Io,
+            &format!(
+                "names the program `{}`, and no file that can be run is {place}",
+                printable(&named)
+            ),
+        );
+    };
     let folder = entry.path.as_deref().filter(|path| !path.is_empty());
     Ok(Launch {
         program,
@@ -248,7 +279,7 @@ pub(crate) fn launch(launch: &Launch) -> Result<(), Error> {
             ErrorCode::Io,
             format!(
                 "Linux could not start `{}`: {error}",
-                printable(&launch.program)
+                printable(&launch.program.to_string_lossy())
             ),
         )
     })?;
