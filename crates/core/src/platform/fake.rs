@@ -164,20 +164,6 @@ impl FakePlatform {
         &self.watched
     }
 
-    /// Scripts the picture `capture` gives of `target`, in place of any
-    /// scripted for it before. A window or a display with no picture
-    /// scripted has none to give.
-    pub fn set_picture(&mut self, target: CaptureTarget, picture: Captured) {
-        self.pictures.retain(|(of, _)| *of != target);
-        self.pictures.push((target, picture));
-    }
-
-    /// The target of every call to `capture`, oldest first, also of a call
-    /// that failed or had no picture to give.
-    pub fn captured(&self) -> &[CaptureTarget] {
-        &self.captured
-    }
-
     /// Where every `Platform` method starts: the screens whose time has
     /// come are put up, and the call fails when a test scripted that.
     fn injected_failure(&mut self) -> Result<(), Error> {
