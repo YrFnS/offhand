@@ -80,7 +80,8 @@ impl Timed {
 
 /// Lays out `events`, a drive line's, with each pointer move replaced by
 /// the steps of its way at `speed` screen points per second. With `speed`
-/// 0 every event is posted at once, as it always was. The first move
+/// 0, and for a line with no pointer move, every event is posted at once,
+/// as it always was, and the platform is asked nothing. The first move
 /// travels from where the platform says the pointer is, when it is inside
 /// `window` as listed now; from anywhere else it jumps.
 pub(super) fn lay_out(
@@ -89,7 +90,10 @@ pub(super) fn lay_out(
     speed: u32,
     events: Vec<InputEvent>,
 ) -> Vec<Timed> {
-    if speed == 0 {
+    // A line that moves no pointer, as `type` and `key`, has no way to lay
+    // out, and the platform is asked nothing for it.
+    let moves = |event: &InputEvent| matches!(event, InputEvent::PointerMove { .. });
+    if speed == 0 || !events.iter().any(moves) {
         return events.into_iter().map(Timed::now).collect();
     }
     // A look that fails, or a window that is not listed, is no start: the

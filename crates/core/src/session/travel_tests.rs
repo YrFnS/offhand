@@ -10,7 +10,7 @@ use super::stop_key_tests::{is_stopped_at, moments, quiet};
 use super::travel::{self, STEPS_MOST, TRAVEL_MOST, way};
 use crate::actions::Button;
 use crate::config::Drive;
-use crate::error::ErrorCode;
+use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::Bounds;
 use crate::platform::fake::{FakePlatform, Received};
@@ -170,6 +170,26 @@ fn the_longest_wait_before_a_step_is_six_parts_of_a_slow_diagonal() {
         for end in short.chain(long) {
             let wait = longest_wait(end, points);
             assert!(wait <= longest, "{wait:?} to {end:?} at {points}");
+        }
+    }
+}
+
+#[test]
+fn a_line_that_moves_no_pointer_asks_the_platform_nothing_more_at_a_speed() {
+    // A failure scripted for one call falls on the same call with a speed
+    // and without, whichever call it is: a read of the windows or of the
+    // pointer before such a line would take the failure and hide it.
+    let failed = Error::new(ErrorCode::Io, "the desktop did not answer");
+    for lines in ["key tab", "type \"ab\""] {
+        for calls in 0..12 {
+            let [jumps, travels] = [0, 1000].map(|points| {
+                let mut fake = fake();
+                let (mut session, number) = observed(Mode::Drive, &mut fake, &speed(points));
+                fake.fail_after(calls, failed.clone());
+                let result = session.run(&mut fake, number, &batch(lines));
+                (result.map(|result| result.stopped), posted(&fake))
+            });
+            assert_eq!(jumps, travels, "{lines}: {calls}");
         }
     }
 }
