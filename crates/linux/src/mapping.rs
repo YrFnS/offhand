@@ -8,6 +8,12 @@ use offhand_core::perception::{Bounds, Capabilities, Role, State};
 /// The roles this file tells apart by more than their core role.
 const CHECK_BOX: u32 = 7;
 const CHECK_MENU_ITEM: u32 = 8;
+const COMBO_BOX: u32 = 11;
+const MENU: u32 = 33;
+const MENU_ITEM: u32 = 35;
+const POPUP_MENU: u32 = 41;
+const PUSH_BUTTON: u32 = 43;
+const PUSH_BUTTON_MENU: u32 = 129;
 const PASSWORD_TEXT: u32 = 40;
 const PROGRESS_BAR: u32 = 42;
 const RADIO_BUTTON: u32 = 44;
@@ -90,6 +96,7 @@ const VISIBLE: u32 = 30;
 const MANAGES_DESCENDANTS: u32 = 31;
 const INDETERMINATE: u32 = 32;
 const CHECKABLE: u32 = 41;
+const HAS_POPUP: u32 = 42;
 const READ_ONLY: u32 = 43;
 
 /// What AT-SPI says of one element, before it is mapped.
@@ -100,8 +107,19 @@ pub(crate) struct Facts {
     pub(crate) states: u64,
     /// The interfaces the element offers, by the last word of their names.
     pub(crate) action: bool,
+    pub(crate) component: bool,
     pub(crate) editable_text: bool,
+    pub(crate) selection: bool,
     pub(crate) value: bool,
+    /// The names of its actions, in the order `DoAction` numbers them, as
+    /// the toolkit gives them and in lower case. Read apart from the rest
+    /// (`action_names`); empty until then.
+    pub(crate) actions: Vec<String>,
+    /// A child of the element is a menu or a menu item (`popup::fill`).
+    pub(crate) menu_child: bool,
+    /// The element it was listed under offers the Selection interface,
+    /// which is what selects it.
+    pub(crate) parent_selects: bool,
     /// The element is inside a password field.
     pub(crate) inside_password: bool,
     /// Left, top, width and height, as the Component interface gives them.
@@ -124,7 +142,9 @@ impl Facts {
     pub(crate) fn offer(&mut self, interfaces: &[String]) {
         let offers = |name: &str| interfaces.iter().any(|offered| offered == name);
         self.action = offers("org.a11y.atspi.Action");
+        self.component = offers("org.a11y.atspi.Component");
         self.editable_text = offers("org.a11y.atspi.EditableText");
+        self.selection = offers("org.a11y.atspi.Selection");
         self.value = offers("org.a11y.atspi.Value");
     }
 
@@ -190,20 +210,119 @@ impl Facts {
         }
     }
 
-    pub(crate) fn capabilities(&self) -> Capabilities {
-        let (toggle, select) = (self.checkable(), self.has(SELECTABLE));
-        // A bar that shows how far something is offers the Value interface
-        // as a slider does, and nothing sets it.
+    /// The number of the first of the element's actions that has one of
+    /// `names`, trying the names in order.
+    fn action_named(&self, names: &[&str]) -> Option<usize> {
+        let at = |name: &&str| self.actions.iter().position(|action| action == name);
+        names.iter().find_map(at)
+    }
+
+    /// The action that does what a click does. GTK 3 names it `click`
+    /// for a button, a link and a menu item, `press` for a combo box. Not
+    /// `activate`, which is what Enter does: on an entry it submits a
+    /// form, and no click does that.
+    pub(crate) fn press_action(&self) -> Option<usize> {
+        if self.opens_menu() {
+            return None;
+        }
+        self.action_named(&["click", "press"])
+    }
+
+    /// The action that flips a checkable element. A switch has `toggle`.
+    /// `click` flips a box, a toggle button and a check menu item, which
+    /// is why it counts for those roles and for no other (not a radio
+    /// button, which is only ever chosen); and a toggle button that is also expandable, GTK 3's
+    /// expander, flips with `activate`.
+    pub(crate) fn toggle_action(&self) -> Option<usize> {
+        // A radio button is chosen and never unchosen: it has a `click` and
+        // no toggle, as in UI Automation.
+        let by_role = [CHECK_BOX, CHECK_MENU_ITEM, TOGGLE_BUTTON];
+        let mut names = vec!["toggle"];
+        if by_role.contains(&self.role) {
+            names.extend(["click", "press"]);
+        }
+        if self.role == TOGGLE_BUTTON {
+            names.push("activate");
+        }
+        let flips = self.checkable() && ![RADIO_BUTTON, RADIO_MENU_ITEM].contains(&self.role);
+        (flips && !self.opens_menu())
+            .then(|| self.action_named(&names))
+            .flatten()
+    }
+
+    /// Whether pressing the element opens a menu or a list, which GTK 3
+    /// opens with a grab of the pointer and the keyboard that no
+    /// accessibility call can avoid or end (seen on a combo box, a menu
+    /// bar's item and a menu button with a menu). Told by its role (combo
+    /// box, menu, a button that opens a menu), by a child that is a menu
+    /// (`menu_child`: GTK 3 lists a menu button's menu below it), and by
+    /// the state `has popup`, which GTK 3 does not set and other toolkits
+    /// may. A menu button with a popover does not grab and is not told.
+    pub(crate) fn opens_menu(&self) -> bool {
+        let by_role = [COMBO_BOX, MENU, PUSH_BUTTON_MENU].contains(&self.role);
+        by_role || self.menu_child || self.has(HAS_POPUP)
+    }
+
+    /// Whether a child of this role says that its parent opens a menu.
+    pub(crate) fn is_menu(role: u32) -> bool {
+        [MENU, MENU_ITEM, POPUP_MENU].contains(&role)
+    }
+
+    /// Whether the element is a button that `popup::fill` asks about.
+    pub(crate) fn may_hold_menu(&self) -> bool {
+        self.action && [PUSH_BUTTON, TOGGLE_BUTTON].contains(&self.role)
+    }
+
+    /// The action that opens and closes an element that says it can be
+    /// expanded: a tree row has `expand or contract`, and GTK 3's
+    /// expander, a toggle button, `activate`. Each flips, so `act` looks
+    /// at the state first.
+    pub(crate) fn fold_action(&self) -> Option<usize> {
+        let mut names = vec!["expand or contract"];
+        if self.role == TOGGLE_BUTTON {
+            names.push("activate");
+        }
+        self.has(EXPANDABLE)
+            .then(|| self.action_named(&names))
+            .flatten()
+    }
+
+    /// Whether the element can be made the selected one: it is selectable
+    /// and its parent offers the Selection interface that selects it. A menu
+    /// bar's item is not: selecting it opens its menu, with the grab.
+    pub(crate) fn selectable(&self) -> bool {
+        self.has(SELECTABLE) && self.parent_selects && !self.opens_menu()
+    }
+
+    /// Whether the element can take keyboard focus: `GrabFocus` is a call
+    /// of the Component interface.
+    pub(crate) fn takes_focus(&self) -> bool {
+        self.has(FOCUSABLE) && self.component
+    }
+
+    /// Whether the element holds text that can be replaced.
+    pub(crate) fn writes_text(&self) -> bool {
+        self.editable_text && self.has(EDITABLE)
+    }
+
+    /// Whether the element holds a number that can be replaced. A bar that
+    /// shows how far something is offers the Value interface as a slider
+    /// does, and nothing sets it.
+    pub(crate) fn writes_number(&self) -> bool {
         let shows_only = [PROGRESS_BAR, LEVEL_BAR].contains(&self.role);
+        self.value && !shows_only && !self.has(READ_ONLY)
+    }
+
+    pub(crate) fn capabilities(&self) -> Capabilities {
+        let (toggle, select) = (self.toggle_action().is_some(), self.selectable());
         Capabilities {
-            press: self.action || toggle || select,
-            focus: self.has(FOCUSABLE),
-            set_value: (self.editable_text && self.has(EDITABLE))
-                || (self.value && !shows_only && !self.has(READ_ONLY)),
+            press: self.press_action().is_some() || toggle || select,
+            focus: self.takes_focus(),
+            set_value: self.writes_text() || self.writes_number(),
             // AT-SPI has no interface that scrolls an element's content.
             scroll: false,
             toggle,
-            expand: self.has(EXPANDABLE),
+            expand: self.fold_action().is_some(),
             select,
         }
     }

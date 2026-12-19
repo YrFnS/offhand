@@ -10,8 +10,9 @@ use zbus::message::Message;
 
 use crate::bus::{Bus, DAEMON};
 use crate::bus_tests::{Fake, LIMIT};
-use crate::tree::{APP_GONE, Kept, read_focused, read_one};
-use crate::tree_tests::{ENTRY, SHOWN, Thing, a_window, app, node, says};
+use crate::gone::APP_GONE;
+use crate::tree::{Kept, read_focused, read_one};
+use crate::tree_tests::{APP, ENTRY, SHOWN, Thing, a_window, app, node, says};
 
 /// The state bits `FOCUSED` and `CHECKED`.
 const FOCUSED: u64 = 1 << 12;
@@ -23,6 +24,7 @@ fn kept(path: &str, password: bool) -> Kept {
     Kept {
         node: node(path),
         password,
+        parent_selects: false,
     }
 }
 
@@ -165,4 +167,83 @@ fn a_window_its_app_no_longer_knows_has_no_focused_element_to_read() {
     let fake = app("closed", Vec::new());
     let failed = focused(&fake).expect_err("no such frame");
     assert_eq!(failed.code, ErrorCode::StaleRef);
+}
+
+#[test]
+fn what_an_element_can_do_is_read_from_the_names_its_toolkit_gives_its_actions() {
+    let fake = app("names", with("/box", SHOWN | 1 << 22));
+    let boxed = one(&fake, &kept("/box", false)).expect("the box is read");
+    assert!(boxed.capabilities.toggle && boxed.capabilities.press);
+    let calls = fake.calls();
+    // The names, which no language changes; not `GetActions`, which gives
+    // them translated.
+    assert!(
+        calls.contains(&format!("{APP} /box Get NActions")),
+        "{calls:#?}"
+    );
+    assert!(calls.contains(&format!("{APP} /box GetName")), "{calls:#?}");
+    assert!(
+        calls.iter().all(|call| !call.ends_with("GetActions")),
+        "{calls:#?}"
+    );
+
+    // Selected through its parent, which the snapshot said offers it.
+    assert!(!boxed.capabilities.select);
+    let under = Kept {
+        parent_selects: true,
+        ..kept("/box", false)
+    };
+    assert!(one(&fake, &under).expect("read").capabilities.select);
+    // An element with no state at all is gone, whatever it names.
+    let gone = app("names-gone", with("/box", 0));
+    let failed = one(&gone, &kept("/box", false)).expect_err("destroyed");
+    assert_eq!(failed.code, ErrorCode::StaleRef);
+}
+
+#[test]
+fn a_button_that_opens_a_menu_is_told_by_its_children_and_has_nothing_to_press() {
+    let button = |path, role, children| Thing {
+        path,
+        role,
+        states: SHOWN,
+        offers: &["Action", "Component"],
+        actions: &["click"],
+        extents: (15, 396, 108, 21),
+        children,
+        ..Thing::default()
+    };
+    let child = |path, role| Thing {
+        path,
+        role,
+        states: SHOWN,
+        extents: (15, 396, 108, 21),
+        ..Thing::default()
+    };
+    let things = vec![
+        button("/plain", 43, &[]),
+        button("/toggle", 62, &[]),
+        // GTK 3 lists a menu button's menu below it, and an expander's
+        // content, which is no menu, the same way.
+        button("/menubtn", 62, &["/item"]),
+        child("/item", 35),
+        button("/expander", 62, &["/words"]),
+        child("/words", 29),
+        // A menu button with a popover has no child, and is a plain toggle
+        // button to the bus: it did not grab, and it is pressed.
+        button("/popover", 62, &[]),
+    ];
+    let fake = app("menus", things);
+    let pressable = |path| {
+        one(&fake, &kept(path, false))
+            .expect("read")
+            .capabilities
+            .press
+    };
+    assert!(pressable("/plain") && pressable("/toggle") && pressable("/popover"));
+    assert!(pressable("/expander"));
+    assert!(!pressable("/menubtn"));
+    let menu = one(&fake, &kept("/menubtn", false))
+        .expect("read")
+        .capabilities;
+    assert!(!menu.toggle && !menu.expand);
 }

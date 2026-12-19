@@ -39,21 +39,12 @@ use std::ops::Range;
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{ElementHandle, RawElement};
-use zbus::message::Message;
 
-use crate::atspi::{self, Fact, Node};
+use crate::action_names;
+use crate::atspi::{self, Fact, Node, value_fact, value_of};
 use crate::bus::{Answer, Bus, read};
-use crate::mapping::{self, Facts, Held};
-
-/// The errors a bus answers a call with in place of a connection that is
-/// no longer on it: one that left before the call came, by the name
-/// `dbus-daemon` and the name `dbus-broker` give that, and one that left
-/// without answering.
-pub(crate) const APP_GONE: [&str; 3] = [
-    "org.freedesktop.DBus.Error.ServiceUnknown",
-    "org.freedesktop.DBus.Error.NameHasNoOwner",
-    "org.freedesktop.DBus.Error.NoReply",
-];
+use crate::gone::{alone, answered, vanished};
+use crate::mapping::{self, Facts};
 
 /// What a later read of one element needs of the snapshot that gave its
 /// handle out.
@@ -62,46 +53,8 @@ pub(crate) struct Kept {
     pub(crate) node: Node,
     /// The snapshot took it for a password field or for a part of one.
     pub(crate) password: bool,
-}
-
-/// The `stale_ref` for an element that is not there.
-fn vanished() -> Error {
-    Error::new(
-        ErrorCode::StaleRef,
-        "the element is gone from its app; observe the window again",
-    )
-}
-
-/// The answers to `calls`, each to the one element a read asks about: its
-/// app leaving the bus is the element gone.
-fn alone(bus: &mut Bus, calls: &[Message]) -> Result<Vec<Answer>, Error> {
-    let answers = bus.answers(calls)?;
-    let gone = |answer: &Answer| {
-        let refused = answer.as_ref().err();
-        refused.is_some_and(|refusal| APP_GONE.contains(&refusal.name.as_str()))
-    };
-    if answers.iter().any(gone) {
-        return Err(vanished());
-    }
-    Ok(answers)
-}
-
-/// The answers to `calls`, each to an element of the tree. An app that
-/// left the bus is an `io` error, whichever element was its.
-fn answered(bus: &mut Bus, calls: &[Message]) -> Result<Vec<Answer>, Error> {
-    let answers = bus.answers(calls)?;
-    let gone = |answer: &Answer| {
-        let refused = answer.as_ref().err();
-        refused.is_some_and(|refusal| APP_GONE.contains(&refusal.name.as_str()))
-    };
-    if answers.iter().any(gone) {
-        return Err(Error::new(
-            ErrorCode::Io,
-            "the window's app went away while the window was read, so what was read of it is \
-             not the whole window",
-        ));
-    }
-    Ok(answers)
+    /// The element it was listed under offers the Selection interface.
+    pub(crate) parent_selects: bool,
 }
 
 /// What the first trip of a level asks of each element, in this order.
@@ -178,11 +131,18 @@ pub(crate) fn read_tree(
         open(bus, &mut all, level, most, &mut met, true)?;
         level = below..all.len();
     }
+    let live = all.iter_mut().filter(|one| !one.gone);
+    action_names::fill(
+        bus,
+        live.map(|one| (&one.node, &mut one.facts)).collect(),
+        answered,
+    )?;
     let first = *next_handle;
     *next_handle += all.len() as u64;
     let kept = all.iter().map(|one| Kept {
         node: one.node.clone(),
         password: one.facts.password(),
+        parent_selects: one.facts.parent_selects,
     });
     let kept: Vec<Kept> = kept.collect();
     // From the last element to the first, so that each one's children are
@@ -217,31 +177,6 @@ fn raw(one: &mut Read, handle: ElementHandle, children: Vec<RawElement>) -> RawE
         bounds: one.facts.bounds(),
         capabilities: one.facts.capabilities(),
         children,
-    }
-}
-
-/// What is asked for the value of an element, when it has one that may be
-/// read: never a password field's.
-fn value_fact(facts: &Facts) -> Option<Fact> {
-    match facts.held() {
-        Held::Text => Some(Fact::Text),
-        Held::Number => Some(Fact::Value),
-        Held::Nothing => None,
-    }
-}
-
-/// The value an answer to `fact` holds.
-fn value_of(fact: Fact, answer: &Answer) -> Option<String> {
-    match fact {
-        Fact::Text => read(answer),
-        Fact::Value => atspi::held::<f64>(answer).map(|held| held.to_string()),
-        Fact::Role
-        | Fact::Name
-        | Fact::States
-        | Fact::Interfaces
-        | Fact::Children
-        | Fact::ChildCount
-        | Fact::Extents => None,
     }
 }
 
@@ -313,7 +248,12 @@ fn open(
                 }
             }
             Fact::Text | Fact::Value => all[place].value = value_of(fact, answer),
-            Fact::Role | Fact::Name | Fact::States | Fact::Interfaces | Fact::Extents => {}
+            Fact::Role
+            | Fact::Name
+            | Fact::States
+            | Fact::Interfaces
+            | Fact::Extents
+            | Fact::ActionCount => {}
         }
     }
     let mut asked = Vec::new();
@@ -330,24 +270,24 @@ fn open(
 /// of `all`, until it holds `most`.
 fn adopt(all: &mut Vec<Read>, place: usize, answer: &Answer, most: usize, met: &mut HashSet<Node>) {
     let inside_password = all[place].facts.password();
+    let parent_selects = all[place].facts.selection;
     for child in atspi::nodes(answer) {
         let next = all.len();
         if next < most && met.insert(child.clone()) {
             all[place].children.push(next);
-            all.push(Read::new(child, inside_password));
+            let mut read = Read::new(child, inside_password);
+            read.facts.parent_selects = parent_selects;
+            all.push(read);
         }
     }
 }
 
-/// The element `kept` stands for as it is now, without its children, under
-/// `handle`. `stale_ref` when its app no longer knows it, or answers for
-/// it with no state.
-pub(crate) fn read_one(
-    bus: &mut Bus,
-    kept: &Kept,
-    handle: ElementHandle,
-) -> Result<RawElement, Error> {
+/// `kept` as its app says it is now, with the names of its actions and no
+/// value. `stale_ref` when its app no longer knows it, or answers for it
+/// with no state.
+fn fresh(bus: &mut Bus, kept: &Kept) -> Result<Read, Error> {
     let mut one = Read::new(kept.node.clone(), kept.password);
+    one.facts.parent_selects = kept.parent_selects;
     let mut asked = Vec::new();
     for fact in WHAT {
         asked.push(atspi::ask(bus, &one.node, fact)?);
@@ -358,6 +298,19 @@ pub(crate) fn read_one(
     if one.gone || one.facts.states == 0 {
         return Err(vanished());
     }
+    action_names::fill(bus, vec![(&one.node, &mut one.facts)], alone)?;
+    Ok(one)
+}
+
+/// The element `kept` stands for as it is now, without its children, under
+/// `handle`. `stale_ref` when its app no longer knows it, or answers for
+/// it with no state.
+pub(crate) fn read_one(
+    bus: &mut Bus,
+    kept: &Kept,
+    handle: ElementHandle,
+) -> Result<RawElement, Error> {
+    let mut one = fresh(bus, kept)?;
     fill_value(bus, &mut one)?;
     Ok(raw(&mut one, handle, Vec::new()))
 }
@@ -385,6 +338,8 @@ pub(crate) fn read_focused(
         let focused = |one: &&Read| !one.gone && one.facts.state().focused;
         if let Some(place) = all[level.clone()].iter().position(|one| focused(&one)) {
             let one = &mut all[level.start + place];
+            let names = vec![(&one.node, &mut one.facts)];
+            action_names::fill(bus, names, alone)?;
             return Ok(Some(raw(one, handle, Vec::new())));
         }
         let below = all.len();
