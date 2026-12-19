@@ -187,12 +187,14 @@ in double quotes, with `\n`, `\t`, `\"` and `\\` inside it.
   say. Drive mode runs them, in front or not, and background mode only on
   the agent's own desktop: on the person's desktop they are `needs_drive`.
   On the person's desktop `window maximize` runs only while the window is
-  in front. `window front` brings the window in front of the others, in
-  drive mode only. It asks the system once; only when the setting
-  `drive.front_tap` is on does a refusal also press and let go of Ctrl,
-  which the app in front takes, before it asks again. Each is `refused`
-  when the window then does not read as asked, and a picture from before
-  one of the five is stale for a point: `observe` again.
+  in front, and `window restore` of a minimized window is `refused` where
+  the window may come back in front: the answer names `window front`,
+  which brings it back there. `window front` brings the window in front
+  of the others, in drive mode only. It asks the system once; only when
+  the setting `drive.front_tap` is on does a refusal also press and let
+  go of Ctrl, which the app in front takes, before it asks again. Each is
+  `refused` when the window then does not read as asked, and a picture
+  from before one of the five is stale for a point: `observe` again.
 - `toggle #8` flips a box. `check #8` and `uncheck #8` leave it as the word
   says. All three are for an element that lists `toggle`.
 - `expand #9` and `collapse #9` are for an element that lists `expand`.
