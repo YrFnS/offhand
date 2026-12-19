@@ -28,7 +28,7 @@ use crate::platform_read_tests::shown;
 use crate::platform_tests::{PATIENCE, platform, start_with, turn, wait_for, window_manager};
 use crate::tree_tests::flat;
 use crate::typing::{Layout, group};
-use crate::typing_live_tests::{skipped, type_each};
+use crate::typing_live_tests::{kept, skipped, type_each};
 use crate::x11::Desktop;
 
 const DEMO: &str = "gtk3-demo";
@@ -126,6 +126,7 @@ fn text_is_typed_as_asked_whichever_of_two_layout_groups_is_active_or_latched() 
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let mut platform = platform();
     let _window_manager = window_manager(&mut platform);
     let _entries = start_with(DEMO, &["--run=entry_buffer"]);

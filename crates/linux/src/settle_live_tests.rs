@@ -17,7 +17,7 @@ use crate::capture_tests::done;
 use crate::keysym::{NO_SYMBOL, is_lent, lent};
 use crate::platform_tests::{PATIENCE, platform, turn};
 use crate::typing::Layout;
-use crate::typing_live_tests::{recorder, settled, skipped, type_each, typed_into};
+use crate::typing_live_tests::{kept, recorder, settled, skipped, type_each, typed_into};
 use crate::x11::Desktop;
 
 /// The settle time of these tests: long enough to tell a wait for it
@@ -42,6 +42,7 @@ fn a_slow_reader_reads_the_lent_keys_that_a_batch_or_a_key_line_ends_on() {
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let mut platform = platform();
     platform.set_typing_settle(SETTLE);
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
@@ -99,6 +100,7 @@ fn lent_keys_are_given_back_by_a_settled_event_that_is_not_text_and_where_a_batc
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let mut platform = platform();
     platform.set_typing_settle(SETTLE);
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
@@ -146,6 +148,7 @@ fn a_lent_key_another_program_changed_is_left_to_it_and_its_character_lent_anew(
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let mut platform = platform();
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
     let window = typed_into(&own);
