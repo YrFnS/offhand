@@ -38,14 +38,16 @@ pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, 
     }
     #[cfg(target_os = "linux")]
     {
-        // Of the settings a platform has, the longest wait for one answer
-        // and the wait after each typed character reach the Linux one.
+        // Of the settings a platform has, the longest wait for one answer,
+        // the wait after each typed character and the time a lent key
+        // stays lent reach the Linux one.
         let millis = |millis: u32| Duration::from_millis(u64::from(millis));
         let request = millis(config.limits.request_millis);
         match desktop {
             Desktop::Person => {
                 let mut platform = offhand_linux::LinuxPlatform::new(request)?;
                 platform.set_typing_pause(millis(config.drive.type_pause_millis));
+                platform.set_typing_settle(millis(config.drive.type_settle_millis));
                 Ok(Box::new(platform))
             }
             Desktop::Own => Err(Error::new(

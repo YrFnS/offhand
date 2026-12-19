@@ -265,6 +265,20 @@ fn a_line_that_fails_at_its_third_character_names_it_and_says_the_two_before_wer
 }
 
 #[test]
+fn a_control_character_is_refused_with_what_was_typed_before_it() {
+    let escape = refused(&layout(), "\u{1b}");
+    assert_eq!(escape.code, ErrorCode::Unsupported);
+    for said in [
+        "a type line cannot send the control character",
+        "press its key with a key line",
+        "offhand did not type `",
+        "what the line has before that was typed, and nothing after it",
+    ] {
+        assert!(escape.message.contains(said), "{}", escape.message);
+    }
+}
+
+#[test]
 fn a_modifier_held_or_locked_is_in_the_way_but_num_lock() {
     let (shift, lock, control, mod2, mod5) = (1, 1 << 1, 1 << 2, 1 << 4, 1 << 7);
     assert!(in_the_way(0, None, true).is_empty());

@@ -1,5 +1,7 @@
 //! Which spare key is lent next, and which lent keys are kept.
 
+use std::time::{Duration, Instant};
+
 use crate::keysym::{NO_SYMBOL, lent};
 use crate::lend::Lends;
 use crate::typing::Layout;
@@ -15,7 +17,7 @@ fn the_last_spare_key_that_is_not_lent_is_lent_next() {
     assert_eq!(none.next(&[15, 17]), Some(17));
     assert_eq!(none.next(&[]), None, "no spare key and none lent");
 
-    let one = Lends::holding(none.with(17, LAMBDA));
+    let one = Lends::holding(none.with(17, LAMBDA), Duration::ZERO);
     assert!(one.any());
     // A layout read after the lend no longer lists the lent key as spare;
     // one laid out before it still does.
@@ -25,7 +27,7 @@ fn the_last_spare_key_that_is_not_lent_is_lent_next() {
 
 #[test]
 fn with_every_spare_key_lent_the_one_pressed_longest_ago_is_lent_anew() {
-    let mut lends = Lends::holding(vec![(17, LAMBDA), (15, AIN)]);
+    let mut lends = Lends::holding(vec![(17, LAMBDA), (15, AIN)], Duration::ZERO);
     assert_eq!(lends.next(&[]), Some(17));
     assert_eq!(lends.next(&[15, 17]), Some(17));
     // A press of the first makes the other the one pressed longest ago.
@@ -42,7 +44,7 @@ fn with_every_spare_key_lent_the_one_pressed_longest_ago_is_lent_anew() {
 #[test]
 fn a_key_that_was_given_back_is_lent_again_only_after_every_other_spare_key() {
     // 17 was lent and given back, and the layout lists it as spare again.
-    let mut lends = Lends::holding(vec![(17, NO_SYMBOL)]);
+    let mut lends = Lends::holding(vec![(17, NO_SYMBOL)], Duration::ZERO);
     assert!(!lends.any(), "nothing is lent now");
     assert_eq!(lends.next(&[15, 17]), Some(15));
     assert_eq!(lends.next(&[17]), Some(17));
@@ -75,11 +77,31 @@ fn a_lent_key_that_another_program_changed_is_forgotten() {
         names: keys.concat(),
     };
     let all = vec![(8, LAMBDA), (9, AIN), (10, E_ACUTE), (11, E_ACUTE)];
-    let mut lends = Lends::holding(all);
+    let mut lends = Lends::holding(all, Duration::ZERO);
     lends.keep(&layout);
     assert_eq!(lends.with(8, LAMBDA), [(9, AIN), (8, LAMBDA)]);
     // A key outside the layout is no key of it.
-    let mut outside = Lends::holding(vec![(12, LAMBDA)]);
+    let mut outside = Lends::holding(vec![(12, LAMBDA)], Duration::ZERO);
     outside.keep(&layout);
     assert!(!outside.any());
+}
+
+#[test]
+fn a_lent_key_stays_lent_for_the_settle_time_after_its_last_press_and_no_other_wait() {
+    let settle = Duration::from_millis(200);
+    let now = Instant::now();
+    // Nothing was lent, or what was lent is given back: nothing waits.
+    assert_eq!(Lends::settling(settle).due(now), Duration::ZERO);
+    let given = Lends::holding(vec![(17, NO_SYMBOL)], settle);
+    assert_eq!(given.due(now), Duration::ZERO);
+    // A key lent and pressed a moment ago: what is left of the time.
+    let lent = Lends::holding(vec![(17, LAMBDA)], settle);
+    let pressed = Instant::now();
+    assert_eq!(lent.due(pressed + settle), Duration::ZERO, "it has passed");
+    assert_eq!(lent.due(pressed + settle * 2), Duration::ZERO);
+    let left = lent.due(pressed + settle / 4);
+    assert!(left <= settle * 3 / 4 && left >= settle / 2, "{left:?}");
+    // The setting at 0 gives back at once.
+    let at_once = Lends::holding(vec![(17, LAMBDA)], Duration::ZERO);
+    assert_eq!(at_once.due(Instant::now()), Duration::ZERO);
 }

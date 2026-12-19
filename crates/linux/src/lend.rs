@@ -1,4 +1,4 @@
-//! The spare keys that typed text borrows, and the mark that says so.
+//! The spare keys that typed text borrows, and the keys it holds down.
 //!
 //! A spare key is a key code the layout lists no keysym for, so it gives
 //! nothing. Nothing says no keyboard has a key with that code: the one
@@ -8,59 +8,83 @@
 //!
 //! A key stays lent after its press, because the app reads what a key
 //! gives when it gets to the press, from the layout as it is then: a key
-//! given back before that types nothing. Every lent key is given back
-//! together (`give_back`): before an event that is not text, when a batch
-//! begins or ends and when the platform is dropped, a panic included. A
-//! character lent already is typed on its key again, and each other one
-//! takes another spare key: one that was never lent while one is left,
-//! a key that was given back included, so that an app still behind reads
-//! nothing for a press of that key and not a later character. Once every
-//! spare key was lent, the one pressed longest ago is lent anew, and an
-//! app that has not yet read that press reads the new character in its
-//! place.
+//! given back before that types nothing. So every lent key is given back
+//! together (`give_back`), and only once the settle time
+//! (`drive.type_settle_millis`) has passed since a lent key was last
+//! pressed: an event that is not text gives them back where that time
+//! has passed and is posted with them still lent where it has not, and
+//! the start and the end of a batch and the end of the platform, a panic
+//! included, wait what is left of it. A character lent already is typed
+//! on its key again, and each other one takes another spare key: one that
+//! was never lent while one is left, a key that was given back included,
+//! so that an app still behind reads nothing for a press of that key and
+//! not a later character. Once every spare key was lent, the one pressed
+//! longest ago is lent anew, and an app that has not yet read that press
+//! reads the new character in its place.
 //!
-//! A process that is killed gives nothing back, and one killed with
-//! `KILL` cannot. So the root window carries a mark while a key is lent
-//! or Shift is held: the id of the process, the key it holds and each lent
-//! key with its keysym, written before the key changes. The offhand that
-//! next posts input there gives back what a process that is gone left
+//! A key that is lent, and each key while it is held down, is in this
+//! process's mark on the root window (`mark`), written before the key
+//! changes or goes down. The offhand that next starts a batch there, or
+//! posts its first event, undoes what a process that is gone left
 //! (`recover`).
 
-use std::path::Path;
+use std::cell::{Cell, OnceCell};
+use std::collections::HashSet;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use offhand_core::error::{Error, ErrorCode};
 use x11rb::connection::Connection;
 use x11rb::errors::ReplyError;
-use x11rb::protocol::xproto::{
-    AtomEnum, ConnectionExt as _, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, PropMode,
-};
-use x11rb::wrapper::ConnectionExt as _;
+use x11rb::protocol::xproto::{Atom, ConnectionExt as _, KEY_PRESS_EVENT, KEY_RELEASE_EVENT};
 
 use crate::input::fake;
-use crate::keysym::{self, NO_SYMBOL};
-use crate::typing::{Layout, Undo};
+use crate::keysym::{self, NO_SYMBOL, RETURN, SHIFT_L, TAB};
+use crate::mark;
+use crate::typing::{Layout, Undo, untyped};
 use crate::x11::{Desktop, lost};
 
-/// The most 32-bit values of the mark that are read: more than a mark of
-/// every key code holds.
-const MARK_MOST: u32 = 1024;
-
-/// The keys one platform has lent.
+/// The keys one platform has lent and holds down.
 #[derive(Debug, Default)]
 pub(crate) struct Lends {
     /// Each lent key and the keysym it lists, the one pressed longest ago
     /// first. A key that was given back stays, with no keysym.
     lent: Vec<(u8, u32)>,
+    /// When a lent key was last pressed.
+    pressed: Cell<Option<Instant>>,
+    /// How long after that the lent keys stay lent.
+    settle: Duration,
+    /// The keys held down now, 0 for none: Shift, and the key of a
+    /// character.
+    down: Cell<[u8; 2]>,
+    /// The atom of this process's mark, once it was asked for.
+    mark: OnceCell<Atom>,
+    /// The properties of the root window that are no offhand's mark.
+    others: HashSet<Atom>,
     /// Whether what a killed offhand left was looked for.
     looked: bool,
 }
 
 impl Lends {
-    /// The keys `lent`, as if this platform had lent them.
+    /// No key lent, and `settle` as the time a lent one stays lent after
+    /// its last press: the setting `drive.type_settle_millis`.
+    pub(crate) fn settling(settle: Duration) -> Self {
+        let lends = Self::default();
+        Self { settle, ..lends }
+    }
+
+    /// Sets the time a lent key stays lent after its last press.
+    pub(crate) const fn settle(&mut self, settle: Duration) {
+        self.settle = settle;
+    }
+
+    /// The keys `lent`, as if this platform had lent them and pressed one
+    /// just now.
     #[cfg(test)]
-    pub(crate) fn holding(lent: Vec<(u8, u32)>) -> Self {
-        let looked = false;
-        Self { lent, looked }
+    pub(crate) fn holding(lent: Vec<(u8, u32)>, settle: Duration) -> Self {
+        let lends = Self::settling(settle);
+        lends.pressed.set(Some(Instant::now()));
+        Self { lent, ..lends }
     }
 
     /// Whether a key is lent now.
@@ -103,6 +127,18 @@ impl Lends {
         self.lent.retain(|lent| still(layout, *lent));
     }
 
+    /// Writes this process's mark: the keys held down and the keys `lent`.
+    fn write(&self, desktop: &Desktop, lent: &[(u8, u32)]) -> Result<(), Error> {
+        let atom = match self.mark.get() {
+            Some(atom) => *atom,
+            None => {
+                let atom = mark::atom(desktop, std::process::id())?;
+                *self.mark.get_or_init(|| atom)
+            }
+        };
+        mark::write(desktop, atom, self.down.get(), lent)
+    }
+
     /// Lends a key the keysym `keysym` and gives its code: the key that
     /// lists it already, or else the next of `spares`, which list `per`
     /// keysyms each. The mark is written before the key changes.
@@ -119,77 +155,129 @@ impl Lends {
         }
         let code = self.next(spares).ok_or_else(no_spare)?;
         let lent = self.with(code, keysym);
-        mark(desktop, &lent, None)?;
+        self.write(desktop, &lent)?;
         if let Err(failed) = remap(desktop, code, &keysym::lent(per, keysym)) {
             // The key is as it was, so the mark is again too.
-            _ = mark(desktop, &self.lent, None);
-            return Err(failed);
+            _ = self.write(desktop, &self.lent);
+            let named = keysym::character(keysym).map(String::from);
+            let named = named.unwrap_or_else(|| format!("{keysym:#x}"));
+            let message = format!("{}, so {}", failed.message, untyped(&named));
+            return Err(Error::new(failed.code, message));
         }
         self.lent = lent;
         Ok(code)
     }
 
-    /// Presses the key `code`, Shift, with the mark saying so first, and
-    /// gives the guard that lets it go. A release of a key that did not
-    /// go down changes nothing, so one is sent also where the press
-    /// failed.
+    /// Says in the mark that the key `code` is down, or with 0 that none
+    /// is, in `place`: 0 for Shift, 1 for the key of a character.
+    fn down(&self, desktop: &Desktop, place: usize, code: u8) -> Result<(), Error> {
+        let mut down = self.down.get();
+        down[place] = code;
+        self.down.set(down);
+        self.write(desktop, &self.lent)
+    }
+
+    /// Presses the key `code` with the mark saying so first, and gives
+    /// the guard that lets it go and then takes it out of the mark. A
+    /// release of a key that did not go down changes nothing, so one is
+    /// sent also where the press failed.
+    pub(crate) fn press<'a>(
+        &'a self,
+        desktop: &'a Desktop,
+        place: usize,
+        code: u8,
+    ) -> Result<Undo<impl FnMut() -> Result<(), Error> + 'a>, Error> {
+        self.down(desktop, place, code)?;
+        let up = Undo::new(move || {
+            fake(desktop, KEY_RELEASE_EVENT, code, 0, 0)?;
+            self.down(desktop, place, 0)
+        });
+        fake(desktop, KEY_PRESS_EVENT, code, 0, 0)?;
+        Ok(up)
+    }
+
+    /// Holds the key `code`, Shift, until the guard it gives is dropped.
     pub(crate) fn hold<'a>(
         &'a self,
         desktop: &'a Desktop,
         code: u8,
     ) -> Result<Undo<impl FnMut() -> Result<(), Error> + 'a>, Error> {
-        let up = Undo::new(move || {
-            fake(desktop, KEY_RELEASE_EVENT, code, 0, 0)?;
-            mark(desktop, &self.lent, None)
-        });
-        mark(desktop, &self.lent, Some(code))?;
-        fake(desktop, KEY_PRESS_EVENT, code, 0, 0)?;
-        Ok(up)
+        self.press(desktop, 0, code)
     }
 
-    /// Gives every lent key its empty list back and takes the mark away.
-    /// The keys stay known as pressed when they were (`next`).
-    pub(crate) fn give_back(&mut self, desktop: &Desktop) -> Result<(), Error> {
-        if !self.any() {
+    /// Presses the key `code` of a character and lets it go.
+    pub(crate) fn tap(&self, desktop: &Desktop, code: u8) -> Result<(), Error> {
+        let up = self.press(desktop, 1, code)?;
+        if self.has_lent(code) {
+            self.pressed.set(Some(Instant::now()));
+        }
+        up.now()
+    }
+
+    /// Whether the key `code` is lent now.
+    fn has_lent(&self, code: u8) -> bool {
+        let lent = |(lent, keysym): &(u8, u32)| *lent == code && *keysym != NO_SYMBOL;
+        self.lent.iter().any(lent)
+    }
+
+    /// How long the lent keys still stay lent: what is left of the settle
+    /// time since one was last pressed. Nothing where none is lent.
+    pub(crate) fn due(&self, now: Instant) -> Duration {
+        let pressed = self.pressed.get().filter(|_| self.any());
+        let since = pressed.map(|pressed| now.saturating_duration_since(pressed));
+        since.map_or(Duration::ZERO, |since| self.settle.saturating_sub(since))
+    }
+
+    /// Gives every lent key its empty list back and takes them out of the
+    /// mark, once the settle time has passed since one was last pressed:
+    /// with `wait` it waits for what is left of that time, and without it
+    /// gives nothing back where some is left. The keys stay known as
+    /// pressed when they were (`next`). Nothing waits where no key is lent.
+    pub(crate) fn give_back(&mut self, desktop: &Desktop, wait: bool) -> Result<(), Error> {
+        let due = self.due(Instant::now());
+        if !self.any() || !(wait || due.is_zero()) {
             return Ok(());
         }
-        let given = blank(desktop, &self.lent);
+        sleep(due);
+        let given = Layout::read(desktop).and_then(|layout| blank(desktop, &layout, &self.lent));
         self.lent.iter_mut().for_each(|lent| lent.1 = NO_SYMBOL);
         // The mark goes also where a key could not be given back: nothing
         // that reads it later could do more.
-        mark(desktop, &[], None).and(given)
+        self.write(desktop, &self.lent).and(given)
     }
 
-    /// Gives back what an offhand that was killed left on this display: it
-    /// lets go of the key the mark says it held and empties the keys the
-    /// mark says it lent. Done once for a platform, before its first
-    /// event. A mark whose process is still there is left: that offhand is
-    /// typing now.
-    // shortcut: the mark of a killed process is left while `/proc` still
-    // shows its id, until its parent has taken its exit or because a
-    // later process has the id, and the next lend writes over it; add
-    // the start time of the process to the mark if that is ever seen.
-    pub(crate) fn recover(&mut self, desktop: &Desktop) -> Result<(), Error> {
-        if self.looked {
+    /// Undoes what each offhand that is gone left on this display: it
+    /// lets go of the keys its mark says it held down, empties the keys
+    /// the mark says it lent and that still list that, and takes the mark
+    /// away, also where one of those failed. A mark whose process is
+    /// still there is left: that offhand is typing now. Without `again`
+    /// it looks only where this platform has not looked yet.
+    ///
+    /// A mark is no proof that an offhand wrote it, so a key is let go
+    /// only where it is one a `type` line presses (`typed`): no mark has
+    /// Ctrl, Alt or a key that gives no character let go.
+    pub(crate) fn recover(&mut self, desktop: &Desktop, again: bool) -> Result<(), Error> {
+        if self.looked && !again {
             return Ok(());
         }
-        let name = desktop.atoms._OFFHAND_LENT;
-        let left = desktop.property(desktop.root, name, MARK_MOST)?;
-        let said = left.as_ref().and_then(|left| left.value32());
-        let said: Vec<u32> = said.map(Iterator::collect).unwrap_or_default();
-        if let [process, held, lent @ ..] = &said[..]
-            && !Path::new(&format!("/proc/{process}")).exists()
-        {
-            if let Some(code) = u8::try_from(*held).ok().filter(|code| *code != 0) {
-                fake(desktop, KEY_RELEASE_EVENT, code, 0, 0)?;
-            }
-            let lent = lent.as_chunks::<2>().0.iter();
-            let lent = lent.filter_map(|[code, name]| Some((u8::try_from(*code).ok()?, *name)));
-            blank(desktop, &lent.collect::<Vec<_>>())?;
-            mark(desktop, &[], None)?;
-        }
         self.looked = true;
-        Ok(())
+        let left = mark::left(desktop, &mut self.others)?;
+        if left.is_empty() {
+            return Ok(());
+        }
+        let setup = desktop.conn().setup();
+        let keys = setup.min_keycode..=setup.max_keycode;
+        let layout = Layout::read(desktop)?;
+        let mut undone = Ok(());
+        for (atom, values) in left {
+            let (down, lent) = mark::said(&values, &keys);
+            let mut up = down.iter().filter(|code| typed(&layout, **code));
+            let up = up.try_for_each(|code| fake(desktop, KEY_RELEASE_EVENT, *code, 0, 0));
+            let sent = desktop.conn().delete_property(desktop.root, atom);
+            sent.map_err(lost)?.ignore_error();
+            undone = undone.and(up).and(blank(desktop, &layout, &lent));
+        }
+        undone
     }
 }
 
@@ -204,39 +292,24 @@ fn still(layout: &Layout, (code, keysym): (u8, u32)) -> bool {
     })
 }
 
-/// Empties each key of `lent` that the layout still lists as it was lent.
-/// A key that lists anything else is another program's now, or was never
-/// changed, and is left as it is.
-fn blank(desktop: &Desktop, lent: &[(u8, u32)]) -> Result<(), Error> {
-    let layout = Layout::read(desktop)?;
-    let nothing = vec![NO_SYMBOL; layout.per];
-    let ours = |lent: &&(u8, u32)| lent.1 != NO_SYMBOL && still(&layout, **lent);
-    let mut ours = lent.iter().filter(ours);
-    ours.try_for_each(|(code, _)| remap(desktop, *code, &nothing))
+/// Whether a `type` line can press the key `code` of `layout`: one that
+/// lists Shift, Return, Tab or a character.
+fn typed(layout: &Layout, code: u8) -> bool {
+    let pressed =
+        |name: &u32| matches!(*name, SHIFT_L | RETURN | TAB) || keysym::character(*name).is_some();
+    layout
+        .of(code)
+        .is_some_and(|names| names.iter().any(pressed))
 }
 
-/// Writes the mark on the root window: this process, the key it holds
-/// down (0 for none) and each lent key with its keysym. With nothing held
-/// and nothing lent the mark is taken away.
-fn mark(desktop: &Desktop, lent: &[(u8, u32)], held: Option<u8>) -> Result<(), Error> {
-    let (conn, name) = (desktop.conn(), desktop.atoms._OFFHAND_LENT);
-    let lent = lent.iter().filter(|(_, keysym)| *keysym != NO_SYMBOL);
-    let lent: Vec<u32> = lent
-        .flat_map(|(code, keysym)| [(*code).into(), *keysym])
-        .collect();
-    if lent.is_empty() && held.is_none() {
-        let sent = conn.delete_property(desktop.root, name);
-        sent.map_err(lost)?.ignore_error();
-    } else {
-        let mut said = vec![std::process::id(), held.map_or(0, u32::from)];
-        said.extend(lent);
-        let (mode, kind) = (PropMode::REPLACE, AtomEnum::CARDINAL);
-        let sent = conn.change_property32(mode, desktop.root, name, kind, &said);
-        sent.map_err(lost)?.ignore_error();
-    }
-    // The server has the mark before the request that follows it, and
-    // also where none follows.
-    conn.flush().map_err(lost)
+/// Empties each key of `lent` that `layout`, the layout now, still lists
+/// as it was lent. A key that lists anything else is another program's
+/// now, or was never changed, and is left as it is.
+fn blank(desktop: &Desktop, layout: &Layout, lent: &[(u8, u32)]) -> Result<(), Error> {
+    let nothing = vec![NO_SYMBOL; layout.per];
+    let ours = |lent: &&(u8, u32)| lent.1 != NO_SYMBOL && still(layout, **lent);
+    let mut ours = lent.iter().filter(ours);
+    ours.try_for_each(|(code, _)| remap(desktop, *code, &nothing))
 }
 
 fn no_spare() -> Error {

@@ -105,6 +105,11 @@ mod local_tests;
 mod mapping;
 #[cfg(test)]
 mod mapping_tests;
+mod mark;
+#[cfg(test)]
+mod mark_live_tests;
+#[cfg(test)]
+mod mark_tests;
 mod mimeapps;
 #[cfg(test)]
 mod mimeapps_tests;
@@ -132,6 +137,8 @@ mod popup;
 mod process;
 #[cfg(test)]
 mod process_tests;
+#[cfg(test)]
+mod settle_live_tests;
 mod stacking;
 #[cfg(test)]
 mod stacking_tests;
