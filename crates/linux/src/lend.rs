@@ -277,6 +277,8 @@ impl Lends {
             sent.map_err(lost)?.ignore_error();
             undone = undone.and(up).and(blank(desktop, &layout, &lent));
         }
+        // The last mark is gone on the server also where no request follows.
+        desktop.conn().flush().map_err(lost)?;
         undone
     }
 }
