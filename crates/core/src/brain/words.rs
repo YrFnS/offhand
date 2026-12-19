@@ -10,7 +10,7 @@ use crate::desktop::Desktop;
 use crate::error::Error;
 use crate::modes::Mode;
 use crate::session::BatchResult;
-use crate::text::printable;
+use crate::text::{printable, visible};
 
 /// The rules of the loop, shown with every turn on either desktop.
 const INSTRUCTIONS: &str = "\
@@ -74,7 +74,8 @@ const NOTES_END: &str = "--- end of the notes ---";
 /// The rules of the loop on `desktop`, shown with every turn, and after
 /// them the person's notes of `run`: the instructions for every task, and
 /// the note for `app`, the app of the session's window once it has one.
-/// With neither, the rules alone.
+/// With neither, the rules alone. Each note is written as `Run::shown`
+/// writes it, and the key of the app's note with the same escapes.
 pub(super) fn instructions(desktop: Desktop, run: &Run, app: Option<&str>) -> String {
     let mut text = match desktop {
         Desktop::Person => INSTRUCTIONS.to_owned(),
@@ -89,26 +90,15 @@ pub(super) fn instructions(desktop: Desktop, run: &Run, app: Option<&str>) -> St
     text.push_str(NOTES_HEAD);
     if let Some(every) = every {
         text.push_str("\nFor every task:");
-        indented(&mut text, every);
+        text.push_str(&Run::shown(every));
     }
     if let Some((app, note)) = note {
-        text.push_str(&format!("\nFor the app \"{}\":", printable(app)));
-        indented(&mut text, note);
+        text.push_str(&format!("\nFor the app \"{}\":", visible(app)));
+        text.push_str(&Run::shown(note));
     }
     text.push('\n');
     text.push_str(NOTES_END);
     text
-}
-
-/// Adds each line of `note` to `text` on a line of its own, indented by
-/// two spaces, with every character that could end or reorder a line
-/// written as its escape: no note can write the line that closes the
-/// notes.
-fn indented(text: &mut String, note: &str) {
-    for line in note.trim_end().trim_start_matches(['\r', '\n']).lines() {
-        text.push_str("\n  ");
-        text.push_str(&printable(line));
-    }
 }
 
 /// An error as the model is told it: its code, then its message on one
