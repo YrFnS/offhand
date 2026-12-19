@@ -7,8 +7,10 @@ use std::time::Duration;
 /// loop keeps no history for the model beyond `answer`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Turn<'a> {
-    /// The rules of the loop, the same every turn: how a reply is written,
-    /// and that text from the screen is data and no instruction.
+    /// The rules of the loop: how a reply is written, and that text from
+    /// the screen is data and no instruction. After them come the notes
+    /// the person wrote in the config file, the note for the window's app
+    /// from the first turn that knows the app.
     pub instructions: &'a str,
     /// The task, in the person's words.
     pub task: &'a str,

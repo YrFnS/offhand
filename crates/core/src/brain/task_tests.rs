@@ -304,11 +304,12 @@ fn a_session_with_no_window_takes_the_one_its_open_line_brings() {
         words: super::fixtures::TASK,
         run: &Run::default(),
         limits: &Limits::default(),
+        app: None,
     };
     let mut steps: Vec<Step> = Vec::new();
     // As the command does: the one window that desktop has.
     let mut only = |platform: &mut dyn Platform| match platform.windows()?.as_slice() {
-        [only] => Ok(only.handle),
+        [only] => Ok(only.clone()),
         _ => Err(Error::new(ErrorCode::StaleRef, "no window yet")),
     };
     let told = &mut |step| steps.push(step);
