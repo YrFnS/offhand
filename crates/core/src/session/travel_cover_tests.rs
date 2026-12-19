@@ -1,0 +1,100 @@
+//! With `drive.pointer_speed` set, a step of the pointer's way where
+//! another window shows ends the line, as a point a line names is refused
+//! there.
+
+use super::fixtures::batch;
+use super::pause_tests::observed;
+use super::point_fixtures::picture;
+use super::travel_tests::{
+    LEFT_DOWN, LEFT_UP, fake, posted, run_at, save_to_send, speed, three_steps_held, to,
+};
+use crate::error::{Error, ErrorCode};
+use crate::modes::Mode;
+use crate::perception::Bounds;
+use crate::platform::fake::FakePlatform;
+
+/// The fixture desktop with another window over the screen points from
+/// `x`,`y` to `x` + 29,`y` + 19.
+fn covered_at(x: i32, y: i32) -> FakePlatform {
+    let mut fake = fake();
+    fake.set_covers(&[Bounds {
+        x,
+        y,
+        width: 30,
+        height: 20,
+    }]);
+    fake
+}
+
+/// A cover on the way from #2's middle (140,210) to #3's (240,210): it
+/// holds the fourth step, at 175,210, and neither end.
+fn covered() -> FakePlatform {
+    covered_at(170, 200)
+}
+
+fn over_the_fourth_step() -> Error {
+    Error::new(
+        ErrorCode::Refused,
+        "the pointer's way passes 175,210, where another window shows over the session's window, \
+         so the rest of the line was not posted",
+    )
+}
+
+#[test]
+fn a_step_another_window_covers_ends_the_line() {
+    let mut fake = covered();
+    let result = run_at(1000, &mut fake, "drag #2 #3");
+    let stop = result.stopped.expect("the line was refused");
+    assert_eq!((stop.line, stop.error), (1, over_the_fourth_step()));
+    // The steps before the cover, then the button let go: no step on the
+    // cover or past it.
+    assert_eq!(posted(&fake), three_steps_held(&[to(140, 210)]));
+}
+
+#[test]
+fn a_move_to_a_point_ends_at_a_cover_on_its_way() {
+    let mut fake = covered();
+    let (mut session, number) = observed(Mode::Drive, &mut fake, &speed(1000));
+    // A pixel to each screen point: the pixel `x,y` is the point `x - 400, y`.
+    session.pictured(picture(1200, 600));
+    let lines = batch("move 540,210\nmove 640,210");
+    let result = session.run(&mut fake, number, &lines).unwrap();
+    let stop = result.stopped.expect("the line was refused");
+    assert_eq!((stop.line, stop.error), (2, over_the_fourth_step()));
+    let before = [to(140, 210), to(143, 210), to(150, 210), to(162, 210)];
+    assert_eq!(posted(&fake), before);
+}
+
+#[test]
+fn a_way_no_window_covers_is_travelled_where_the_desktop_can_say() {
+    // No other window, and one that ends a point above the way.
+    for mut fake in [covered_at(5000, 5000), covered_at(170, 190)] {
+        let result = run_at(1000, &mut fake, "drag #2 #3");
+        assert_eq!(result.stopped, None);
+        let expected = [vec![to(140, 210), LEFT_DOWN], save_to_send(), vec![LEFT_UP]];
+        assert_eq!(posted(&fake), expected.concat());
+    }
+}
+
+#[test]
+fn only_a_desktop_that_cannot_say_leaves_a_step_to_the_rectangle() {
+    // Before the batch asks which window shows at the first step of the
+    // way to #3, it asks the platform fifteen things: eight for `move #2`,
+    // then for `move #3` the stop key, the element, the stop key again,
+    // the windows and the pointer for the way, and the stop key and the
+    // windows before the step. The sixteenth answer is this one.
+    let answered = |answer: Error| {
+        let mut fake = covered_at(5000, 5000);
+        let (mut session, number) = observed(Mode::Drive, &mut fake, &speed(1000));
+        fake.fail_after(15, answer);
+        let lines = batch("move #2\nmove #3");
+        let result = session.run(&mut fake, number, &lines).unwrap();
+        let stopped = result.stopped.map(|stop| (stop.line, stop.error));
+        (stopped, posted(&fake).len())
+    };
+    let failed = Error::new(ErrorCode::Io, "the desktop did not answer");
+    assert_eq!(answered(failed.clone()), (Some((2, failed)), 1));
+    // The jump and the ten steps of the way.
+    let cannot_say = Error::new(ErrorCode::Unsupported, "this desktop cannot say");
+    assert_eq!(answered(cannot_say), (None, 11));
+}

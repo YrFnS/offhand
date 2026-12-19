@@ -148,6 +148,7 @@ pub(super) fn perform(
         let event = &timed.event;
         if let (true, InputEvent::PointerMove { x, y }) = (timed.on_the_way, event) {
             travel::inside(bounds, *x, *y)?;
+            travel::shows(held.platform(), window, *x, *y)?;
         }
         stop_key.posting(event, || held.post(event), sleep)
     })
