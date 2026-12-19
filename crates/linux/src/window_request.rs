@@ -219,3 +219,20 @@ pub(crate) fn elsewhere(window: Option<u32>, current: Option<u32>) -> bool {
         (None, _) | (_, None) => false,
     }
 }
+
+/// Whether `now`, read after `to` was asked of a window that read as
+/// `was`, is the answer: it shows the change and, where the change
+/// resizes the window, its size has moved too. A window manager sets
+/// `_NET_WM_STATE` before it resizes the frame, so the atoms alone read
+/// a maximized window at its old size.
+pub(crate) fn settled(to: WindowChange, was: &Placed, now: &Placed) -> bool {
+    let resizes = match to {
+        WindowChange::Maximize => was.state != WindowState::Maximized,
+        WindowChange::Restore => was.state == WindowState::Maximized,
+        WindowChange::Front
+        | WindowChange::Move { .. }
+        | WindowChange::Resize { .. }
+        | WindowChange::Minimize => false,
+    };
+    now.shows(to) && (!resizes || now.bounds != was.bounds)
+}
