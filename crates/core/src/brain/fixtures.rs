@@ -144,14 +144,18 @@ pub(super) fn rules() -> RiskRules {
 }
 
 /// A session in `mode` with `limits`, with no window yet, whose `wait`
-/// sleeps on `fake`'s clock.
+/// sleeps on `fake`'s clock and whose steps are timed by it.
 pub(super) fn unbound(mode: Mode, limits: Limits, fake: &FakePlatform) -> Session {
-    Session::unbound(mode, rules(), limits, Actions::default()).with_pause(fake.sleeper())
+    Session::unbound(mode, rules(), limits, Actions::default())
+        .with_pause(fake.sleeper())
+        .with_clock(fake.clock())
 }
 
 /// What a run left behind: why it ended and every step it told.
 pub(super) struct Ran {
     pub end: End,
+    /// The look no step used (see `Ended`).
+    pub last_look: Option<Duration>,
     pub steps: Vec<Step>,
 }
 
@@ -186,10 +190,14 @@ pub(super) fn run_in(
     };
     let mut steps = Vec::new();
     let mut window = |_: &mut dyn Platform| -> Result<WindowHandle, Error> { Ok(WINDOW) };
-    let end = run(&task, session, fake, model, &mut window, &mut |step| {
+    let ended = run(&task, session, fake, model, &mut window, &mut |step| {
         steps.push(step);
     });
-    Ran { end, steps }
+    Ran {
+        end: ended.end,
+        last_look: ended.last_look,
+        steps,
+    }
 }
 
 /// Runs the task in a new session in `mode` with the default settings.

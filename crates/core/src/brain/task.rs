@@ -40,6 +40,7 @@
 
 use super::model::{Model, ModelError, Turn};
 use super::reply::{self, Reply};
+use super::timing::{Ended, Timing};
 use super::words;
 use crate::actions::Command;
 use crate::config::{Limits, Run};
@@ -65,6 +66,8 @@ pub struct Step {
     /// The reply, as the model gave it.
     pub said: String,
     pub took: Took,
+    /// How long each part of the step took.
+    pub timing: Timing,
 }
 
 /// What became of a reply.
@@ -152,14 +155,20 @@ pub enum End {
 
 /// The reply before the look that is being taken.
 enum Last {
-    /// `done`, for this reason; `said` is the whole reply.
-    Claim { said: String, reason: String },
+    /// `done`, for this reason; `said` is the whole reply, and `timing`
+    /// what its step took up to the reply.
+    Claim {
+        said: String,
+        reason: String,
+        timing: Timing,
+    },
     /// Lines, and whether one of them ran.
     Lines { ran: bool },
 }
 
 /// Works on `task` until it ends, and says why it ended. Each reply is
-/// handed to `told` when what became of it is known.
+/// handed to `told` when what became of it is known. Each part of a step
+/// is timed on the session's clock (see `Timing`).
 ///
 /// `session` is lent as its caller made it: its mode, its desktop, its
 /// rules and its limits are what they were, and stay so. While it has no
@@ -172,7 +181,7 @@ pub fn run(
     model: &mut dyn Model,
     window: &mut dyn FnMut(&mut dyn Platform) -> Result<WindowHandle, Error>,
     told: &mut dyn FnMut(Step),
-) -> End {
+) -> Ended {
     // What the model is told of its last reply, and the window it was
     // shown then.
     let (mut answer, mut shown) = (String::new(), None);
@@ -182,19 +191,30 @@ pub fn run(
     let mut number = 0;
     let (mut steps, mut idle, mut unusable) = (0, 0, 0);
     loop {
+        let looked = session.now();
         let screen = look(session, platform, window, task.limits, &mut number);
+        let observe = session.now().saturating_sub(looked);
+        // How a task ends after this look, which no step uses.
+        let ended = |end| Ended {
+            end,
+            last_look: Some(observe),
+        };
         let changed = shown.as_ref() != Some(&screen);
         match last.take() {
             None => {}
-            Some(Last::Claim { said, reason }) => {
+            Some(Last::Claim {
+                said,
+                reason,
+                timing,
+            }) => {
                 let check = screen.check(shown.as_ref());
                 let took = Took::Done {
                     reason: reason.clone(),
                     check,
                 };
-                told(Step { said, took });
+                told(Step { said, took, timing });
                 answer = match check {
-                    Check::Same => return End::Done(reason),
+                    Check::Same => return ended(End::Done(reason)),
                     Check::Changed => words::changed_since(&reason),
                     Check::Unread => words::unread_since(&reason),
                 };
@@ -203,13 +223,13 @@ pub fn run(
             Some(Last::Lines { ran }) => idle = if ran || changed { 0 } else { idle + 1 },
         }
         if let Some(end) = halted(session) {
-            return end;
+            return ended(end);
         }
         if idle >= task.run.no_progress_turns {
-            return End::NoProgress;
+            return ended(End::NoProgress);
         }
         if steps == task.run.max_steps {
-            return End::Steps;
+            return ended(End::Steps);
         }
         steps += 1;
         let turn = Turn {
@@ -218,34 +238,48 @@ pub fn run(
             answer: &answer,
             screen: screen.shown(),
         };
-        let said = match model.reply(&turn) {
+        let asking = session.now();
+        let said = model.reply(&turn);
+        let replied = session.now().saturating_sub(asking);
+        let timing = Timing::replied(observe, replied, model.transport());
+        let said = match said {
             Ok(said) => said,
-            Err(error) => return End::Model(error),
+            Err(error) => return ended(End::Model(error)),
+        };
+        // How a task ends inside this step, which used its look.
+        let inside = |end| Ended {
+            end,
+            last_look: None,
         };
         match reply::parse(&said, task.limits.batch_lines) {
             Err(why) => {
                 answer = words::asked_again(&why);
-                told(Step {
-                    said,
-                    took: Took::Nothing(why),
-                });
+                let took = Took::Nothing(why);
+                told(Step { said, took, timing });
                 unusable += 1;
                 if unusable > task.run.ask_again {
-                    return End::NoCommand;
+                    return inside(End::NoCommand);
                 }
             }
             Ok(Reply::Fail(reason)) => {
                 let took = Took::Fail(reason.clone());
-                told(Step { said, took });
-                return End::Failed(reason);
+                told(Step { said, took, timing });
+                return inside(End::Failed(reason));
             }
             Ok(Reply::Done(reason)) => {
                 unusable = 0;
-                last = Some(Last::Claim { said, reason });
+                last = Some(Last::Claim {
+                    said,
+                    reason,
+                    timing,
+                });
             }
             Ok(Reply::Lines(lines)) => {
                 unusable = 0;
+                let sent = session.now();
                 let result = session.run(platform, number, &lines);
+                let ran_for = session.now().saturating_sub(sent);
+                let timing = timing.ran(ran_for, session.responded());
                 answer = words::answered(&result, session.mode());
                 let ran = result.as_ref().is_ok_and(|result| result.done > 0);
                 let asked = unanswered(&result);
@@ -253,9 +287,9 @@ pub fn run(
                     lines,
                     answer: result,
                 };
-                told(Step { said, took });
+                told(Step { said, took, timing });
                 if let Some(asked) = asked {
-                    return End::NeedsConfirm(asked);
+                    return inside(End::NeedsConfirm(asked));
                 }
                 last = Some(Last::Lines { ran });
             }

@@ -312,7 +312,7 @@ fn a_session_with_no_window_takes_the_one_its_open_line_brings() {
         _ => Err(Error::new(ErrorCode::StaleRef, "no window yet")),
     };
     let told = &mut |step| steps.push(step);
-    let end = run(&task, &mut session, &mut fake, &mut model, &mut only, told);
+    let end = run(&task, &mut session, &mut fake, &mut model, &mut only, told).end;
 
     assert_eq!(end, End::Done("saved".to_owned()));
     assert_eq!(fake.opened(), [OpenTarget::App("Mail".to_owned())]);

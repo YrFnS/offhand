@@ -5,7 +5,7 @@
 //! session, which is the one path to the safety gate and the platform that
 //! `offhand mcp` uses too, and a `Model`, which is shown a `Turn` and
 //! answers with text. `reply` reads that text, `words` holds what the model
-//! is told, and `script` is the model that reads its replies from a text,
+//! is told, `timing` how long each part of a step took, and `script` is the model that reads its replies from a text,
 //! for demos and tests.
 //!
 //! What the model writes and what the screen shows are untrusted text. Of
@@ -18,11 +18,13 @@ mod model;
 mod reply;
 mod script;
 mod task;
+mod timing;
 mod words;
 
 pub use model::{Model, ModelError, Turn};
 pub use script::Scripted;
 pub use task::{Check, End, Step, Task, Took, run};
+pub use timing::{Ended, Timing};
 
 #[cfg(test)]
 mod fixtures;
@@ -38,5 +40,7 @@ mod reply_tests;
 mod script_tests;
 #[cfg(test)]
 mod task_tests;
+#[cfg(test)]
+mod timing_tests;
 #[cfg(test)]
 mod words_tests;

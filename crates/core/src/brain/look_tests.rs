@@ -51,7 +51,7 @@ fn with_no_window(replies: &[&str], bounds: &Run) -> (End, Vec<Step>, Told, Fake
     };
     let mut steps = Vec::new();
     let told = &mut |step| steps.push(step);
-    let end = run(&task, &mut session, &mut fake, &mut model, &mut none, told);
+    let end = run(&task, &mut session, &mut fake, &mut model, &mut none, told).end;
     (end, steps, model, fake)
 }
 
