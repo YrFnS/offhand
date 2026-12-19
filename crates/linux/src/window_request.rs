@@ -134,7 +134,8 @@ pub(crate) fn request(
     };
     let placed = !manager.runs || manager.move_resize;
     match to {
-        WindowChange::Front if was.front || was.state == WindowState::Minimized => Ok(None),
+        // Also of a minimized window: a window manager brings it back.
+        WindowChange::Front if was.front => Ok(None),
         WindowChange::Front => taken(manager.front, Request::Front),
         WindowChange::Move { .. } | WindowChange::Resize { .. } if !normal => Ok(None),
         WindowChange::Move { x, y } => taken(placed, place(Some((x, y)), None)),

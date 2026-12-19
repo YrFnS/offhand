@@ -280,8 +280,6 @@ fn a_window_already_as_asked_is_asked_nothing() {
     let cases = [
         (WindowChange::Front, window(WindowState::Normal, true)),
         (WindowChange::Front, window(WindowState::Maximized, true)),
-        // A minimized window is not brought to the front.
-        (WindowChange::Front, window(WindowState::Minimized, false)),
         (
             WindowChange::Minimize,
             window(WindowState::Minimized, false),
@@ -312,6 +310,17 @@ fn minimize_maximize_and_the_front_are_the_messages_ewmh_and_icccm_name() {
     // _NET_ACTIVE_WINDOW from a tool (2), at CurrentTime (0).
     let front = asked(WindowChange::Front, &normal);
     assert_eq!(front, Sent::Message(307, [2, 0, 0, 0, 0]));
+    // Asked of a minimized window too, which a window manager brings back.
+    let folded = window(WindowState::Minimized, false);
+    assert_eq!(asked(WindowChange::Front, &folded), front);
+    let none = Manager {
+        front: false,
+        ..FULL
+    };
+    assert_eq!(
+        refused(WindowChange::Front, &folded, none),
+        ErrorCode::Unsupported
+    );
 }
 
 #[test]
