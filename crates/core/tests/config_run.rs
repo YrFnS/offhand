@@ -85,6 +85,10 @@ fn the_persons_notes_load_as_written() {
     );
     assert_eq!(run.app_note("Notepad"), None);
     assert_eq!(run.app_note(""), None);
+    // The whole name, not a part of it: "mail" is in "Hotmail", and "mai"
+    // in "mail".
+    assert_eq!(run.app_note("Hotmail"), None);
+    assert_eq!(run.app_note("mai"), None);
 }
 
 #[test]
