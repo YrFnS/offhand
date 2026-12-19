@@ -1,0 +1,7 @@
+{"desktop":"own","format":1,"mode":"background","model":"script","record":"start","run":"1766140000000-4242"}
+{"check":null,"commands":[],"dispatch_us":null,"inference_us":3400,"observe_us":1200,"ran":null,"record":"step","response_us":null,"run":"1766140000000-4242","screen":null,"step":1,"stopped":null,"took":"nothing","transport_us":null}
+{"check":null,"commands":["set","click","wait"],"dispatch_us":800,"inference_us":3400,"observe_us":1200,"ran":1,"record":"step","response_us":150000,"run":"1766140000000-4242","screen":"changed","step":2,"stopped":"refused","took":"lines","transport_us":null}
+{"check":null,"commands":["type","expand"],"dispatch_us":30,"inference_us":3400,"observe_us":1200,"ran":0,"record":"step","response_us":null,"run":"1766140000000-4242","screen":null,"step":3,"stopped":"stale_ref","took":"lines","transport_us":900}
+{"check":"changed","commands":[],"dispatch_us":null,"inference_us":3400,"observe_us":1200,"ran":null,"record":"step","response_us":null,"run":"1766140000000-4242","screen":null,"step":4,"stopped":null,"took":"done","transport_us":null}
+{"check":null,"commands":[],"dispatch_us":null,"inference_us":3400,"observe_us":1200,"ran":null,"record":"step","response_us":null,"run":"1766140000000-4242","screen":null,"step":5,"stopped":null,"took":"fail","transport_us":null}
+{"last_look_us":null,"record":"end","run":"1766140000000-4242","state":"failed","steps":5}
