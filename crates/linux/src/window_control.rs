@@ -69,7 +69,7 @@ use x11rb::protocol::xproto::{
 use crate::platform::gone;
 use crate::stacking;
 use crate::window_request::{
-    Atoms, Manager, Request, Sent, elsewhere, manager, request, sent, state,
+    Atoms, Manager, Request, Sent, elsewhere, manager, request, sent, settled, state,
 };
 use crate::x11::{Desktop, lost, there};
 
@@ -161,7 +161,7 @@ pub(crate) fn arrange(
     let mut twice = to == WindowChange::Restore && was.state == WindowState::Minimized;
     loop {
         let now = now(&atoms)?;
-        if now.shows(to) || Instant::now() >= deadline {
+        if settled(to, &was, &now) || Instant::now() >= deadline {
             return Ok(now);
         }
         // Back from minimized, and maximized as it was before that.
