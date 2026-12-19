@@ -22,6 +22,16 @@
 //! them that is mapped, is drawn and reaches into the window's rectangle
 //! covers it. A window cut to a shape counts by its whole rectangle, so one
 //! that only seems to lie over the window refuses the picture too.
+//!
+//! A compositing manager draws the screen itself, and may draw it into the
+//! Composite overlay window, which `QueryTree` does not list: there the
+//! screen can hold the overlay's pixels over a window that no listed window
+//! covers. So while a program owns the selection `_NET_WM_CM_Sn` (EWMH: a
+//! compositing manager runs on screen n), the screen is not read for a
+//! window, and a window of which the server names no pixmap has no picture.
+//! The overlay window itself is not asked for. A program that draws on the
+//! overlay window and owns no such selection is not seen, and what it draws
+//! over a window can be in that window's picture.
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
@@ -139,6 +149,37 @@ fn kept(desktop: &Desktop, id: Id) -> Result<Option<Pixmap>, Error> {
     Ok(there(named.map_err(lost)?.check())?.map(|()| pixmap))
 }
 
+/// Whether a compositing manager runs on the screen of `desktop`: a
+/// program owns the selection `_NET_WM_CM_Sn`, n the number of the screen.
+fn composited(desktop: &Desktop) -> Result<bool, Error> {
+    let conn = desktop.conn();
+    let mut screens = conn.setup().roots.iter();
+    let screen = screens.position(|screen| screen.root == desktop.root);
+    let screen = screen.expect("the connection was opened on one of the server's screens");
+    // A name the server never heard of is one no program owns.
+    let name = format!("_NET_WM_CM_S{screen}");
+    let named = conn.intern_atom(true, name.as_bytes()).map_err(lost)?;
+    let atom = named.reply().map_err(lost)?.atom;
+    if atom == x11rb::NONE {
+        return Ok(false);
+    }
+    let owner = conn.get_selection_owner(atom).map_err(lost)?;
+    Ok(owner.reply().map_err(lost)?.owner != x11rb::NONE)
+}
+
+/// The error for a window of which a compositing manager draws the screen
+/// and the server names no pixmap.
+fn composited_over(id: Id) -> Error {
+    Error::new(
+        ErrorCode::Unsupported,
+        format!(
+            "a compositing manager draws this screen, and the X server keeps no picture of the \
+             window {id} that can be read, so the screen where it shows may hold what the \
+             manager draws over it; take the display, which shows what the screen shows"
+        ),
+    )
+}
+
 /// The error for a window with another in front of it.
 fn covered(id: Id) -> Error {
     Error::new(
@@ -153,7 +194,8 @@ fn covered(id: Id) -> Error {
 
 /// What holds the pixels of the window `id`, which is `window` and is
 /// viewable: the pixmap the server keeps it or a window around it in, or
-/// the screen, when no window is in front of it. `unsupported` when one is.
+/// the screen, when no window is in front of it and no compositing manager
+/// runs. `unsupported` when neither holds them.
 pub(crate) fn holder(desktop: &Desktop, id: Id, window: Placed) -> Result<Holder, Error> {
     let conn = desktop.conn();
     let gone = || gone(id.into());
@@ -163,6 +205,9 @@ pub(crate) fn holder(desktop: &Desktop, id: Id, window: Placed) -> Result<Holder
         Err(ConnectionError::UnsupportedExtension) => false,
         Err(error) => return Err(lost(error)),
     };
+    // The screen is not read under a compositing manager, so what is in
+    // front of the window there does not matter.
+    let composited = composited(desktop)?;
     let tree = |of: Id| -> Result<Option<QueryTreeReply>, Error> {
         there(conn.query_tree(of).map_err(lost)?.reply())
     };
@@ -194,13 +239,16 @@ pub(crate) fn holder(desktop: &Desktop, id: Id, window: Placed) -> Result<Holder
         }
         let up = tree(parent)?.ok_or_else(gone)?;
         let front = up.children.iter().skip_while(|&&child| child != node);
-        for &other in front.skip(1) {
+        for &other in front.skip(1).filter(|_| !composited) {
             let covers =
                 |other: Placed| other.hides && overlap(other.outer, window.inner).is_some();
             // One that went away meanwhile covers nothing.
             if look(desktop, other)?.is_some_and(covers) {
                 return Err(covered(id));
             }
+        }
+        if parent == desktop.root && composited {
+            return Err(composited_over(id));
         }
         if parent == desktop.root {
             let root = look(desktop, parent)?.ok_or_else(gone)?;

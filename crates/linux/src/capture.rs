@@ -18,6 +18,11 @@
 //!   and only when no window is in front of it there (`stacking`); with one
 //!   in front the answer is `unsupported`. Of a window partly off the
 //!   screen, the part on it is the picture, and its rectangle says so.
+//! - A compositing manager runs (a program owns the selection
+//!   `_NET_WM_CM_Sn`) and the server names no pixmap of the window or of a
+//!   window around it: the screen is not read, since the manager may draw
+//!   over the window into its overlay window, which no listing of windows
+//!   holds, and the answer is `unsupported` (`stacking`).
 //! - The window is redirected (a compositing manager runs, or the window
 //!   has another depth than its parent, as one in 32 bits has): the server
 //!   keeps it in a pixmap, and that is read. It gave the window's own
