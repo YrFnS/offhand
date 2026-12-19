@@ -1,6 +1,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use crate::desktop_entry::{Entry, list, unescape};
 use crate::xdg::Places;
@@ -17,6 +18,25 @@ fn only_the_first_desktop_entry_group_is_read() {
     assert_eq!(entry.kind, "Application");
     assert_eq!(entry.name, "Text Editor ");
     assert_eq!(entry.exec.as_deref(), Some("editor %U"));
+}
+
+#[test]
+fn an_entry_of_many_keys_is_read_in_one_pass() {
+    // As many keys as the most bytes of an entry hold, about 32,000. Each
+    // compared with every one before it, that took seconds; in one pass it
+    // takes a few milliseconds.
+    let mut text = String::from("[Desktop Entry]\nName=Many\n");
+    let mut key = 0;
+    while text.len() < 256 * 1024 {
+        text.push_str(&format!("k{key:05}=\n"));
+        key += 1;
+    }
+    text.push_str("Exec=last\n");
+    let start = Instant::now();
+    let entry = Entry::parse(&text);
+    let took = start.elapsed();
+    assert_eq!(entry.exec.as_deref(), Some("last"));
+    assert!(took < Duration::from_secs(1), "{key} keys took {took:?}");
 }
 
 #[test]

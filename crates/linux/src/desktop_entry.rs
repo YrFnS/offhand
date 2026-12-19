@@ -2,6 +2,7 @@
 //! keys of its `[Desktop Entry]` group that `open` needs, read as data.
 //! Nothing in the file is run here; `exec` reads its command line.
 
+use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -41,7 +42,8 @@ impl Entry {
     /// locale are passed over, and so is a line that is none of these.
     pub(crate) fn parse(text: &str) -> Self {
         let mut entry = Self::default();
-        let mut seen: Vec<&str> = Vec::new();
+        // A set, so that a file of many keys is read in one pass over them.
+        let mut seen: HashSet<&str> = HashSet::new();
         let mut inside = false;
         let mut done = false;
         for line in text.lines() {
@@ -59,10 +61,9 @@ impl Entry {
                 continue;
             };
             let key = key.trim_end();
-            if !inside || seen.contains(&key) {
+            if !inside || !seen.insert(key) {
                 continue;
             }
-            seen.push(key);
             entry.take(key, value.trim_start());
         }
         entry
