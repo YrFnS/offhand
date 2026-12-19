@@ -1,4 +1,5 @@
-//! Making untrusted text safe to show a person.
+//! Making untrusted text safe to show a person, and folding case away to
+//! compare two names.
 
 /// True for a character that can rewrite or reorder a line: a control
 /// character, a Unicode line or paragraph break, or a bidirectional-text
@@ -74,6 +75,14 @@ pub fn visible(text: &str) -> String {
         }
     }
     shown
+}
+
+/// `text` with case folded away, as `--app`, `--title`, `--text` and the
+/// keys of `run.app_notes` are compared. Upper case first, so that a letter
+/// whose capital is two letters matches them: "Straße" and "STRASSE" fold
+/// alike.
+pub fn fold(text: &str) -> String {
+    text.to_uppercase().to_lowercase()
 }
 
 /// `text` cut to `max_chars` characters, with a mark when it was longer.

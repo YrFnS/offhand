@@ -1,7 +1,13 @@
 //! Screen text cannot hide a character or break a line.
 
 use offhand_core::safety::RiskRules;
-use offhand_core::text::{is_invisible, is_unprintable, printable};
+use offhand_core::text::{fold, is_invisible, is_unprintable, printable};
+
+#[test]
+fn a_letter_whose_capital_is_two_letters_folds_to_them() {
+    assert_eq!(fold("Straße"), "strasse");
+    assert_eq!(fold("STRASSE"), "strasse");
+}
 
 #[test]
 fn every_kind_of_hidden_character_is_invisible() {

@@ -7,7 +7,7 @@ use offhand_core::config::{Config, Limits};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::{Filter, Snapshot};
 use offhand_core::platform::{CaptureTarget, Platform, Window};
-use offhand_core::text::printable;
+use offhand_core::text::{fold, printable};
 use serde_json::{Value, json};
 
 use crate::args::{ObserveArgs, Pick};
@@ -148,9 +148,4 @@ pub fn choose(pick: &Pick, windows: Vec<Window>, advice: &Advice) -> Result<Wind
         }
     };
     Err(Error::new(ErrorCode::InvalidArgs, message))
-}
-
-/// `text` with case folded away, the way core folds it for `--text`.
-fn fold(text: &str) -> String {
-    text.to_uppercase().to_lowercase()
 }

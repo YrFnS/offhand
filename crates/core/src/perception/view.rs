@@ -6,6 +6,7 @@ use super::role::Role;
 use super::snapshot::Snapshot;
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
+use crate::text::fold;
 
 /// Which elements to keep. An element is kept when every part that is set
 /// holds for it; the default keeps them all.
@@ -67,12 +68,6 @@ impl Snapshot {
             text_chars: limits.snapshot_text_chars,
         })
     }
-}
-
-/// `text` with case folded away. Upper case first, so that a letter whose
-/// capital is two letters matches them: "Straße" and "STRASSE" fold alike.
-fn fold(text: &str) -> String {
-    text.to_uppercase().to_lowercase()
 }
 
 /// The element `id` and everything below it: the run of deeper elements
