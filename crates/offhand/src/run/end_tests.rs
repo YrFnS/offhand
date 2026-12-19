@@ -1,0 +1,91 @@
+//! How a run ends: the word `--json` gives each end, and the exit code,
+//! which is 0 for a task that was done and for no other end.
+
+use offhand_core::brain::{End, ModelError};
+use offhand_core::config::Run;
+use offhand_core::desktop::Desktop;
+use offhand_core::modes::Mode;
+
+use super::Outcome;
+use super::config_tests::run_with;
+use crate::test_desktop::{desktop, golden, printed};
+
+/// One run of each end, oldest variant first, both kinds of model error.
+fn every_end() -> Vec<End> {
+    vec![
+        End::Done("saved".to_owned()),
+        End::Failed("no Save button".to_owned()),
+        End::Steps,
+        End::NoProgress,
+        End::NoCommand,
+        End::NeedsConfirm("\"Send\" matches the risk word `send`".to_owned()),
+        End::Stopped,
+        End::Paused,
+        End::Model(ModelError::Final("the script ran out".to_owned())),
+        End::Model(ModelError::Transient("busy".to_owned())),
+    ]
+}
+
+/// Where `end` stands in `every_end`, by its variant. A new variant stops
+/// the build here, and the test below then wants it in the list.
+const fn place(end: &End) -> usize {
+    match end {
+        End::Done(_) => 0,
+        End::Failed(_) => 1,
+        End::Steps => 2,
+        End::NoProgress => 3,
+        End::NoCommand => 4,
+        End::NeedsConfirm(_) => 5,
+        End::Stopped => 6,
+        End::Paused => 7,
+        End::Model(ModelError::Final(_)) => 8,
+        End::Model(ModelError::Transient(_)) => 9,
+    }
+}
+
+fn ended(end: End) -> Outcome {
+    Outcome {
+        mode: Mode::Background,
+        desktop: Desktop::Person,
+        aside: None,
+        task: "save the draft".to_owned(),
+        steps: Vec::new(),
+        end,
+        bounds: Run::default(),
+    }
+}
+
+#[test]
+fn the_list_holds_every_end() {
+    let places: Vec<usize> = every_end().iter().map(place).collect();
+    assert_eq!(places, (0..10).collect::<Vec<_>>());
+}
+
+#[test]
+fn only_a_task_that_was_done_ends_with_zero() {
+    for end in every_end() {
+        let is_done = place(&end) == 0;
+        assert_eq!(ended(end.clone()).done(), is_done, "{end:?}");
+    }
+}
+
+#[test]
+fn the_word_of_each_end_is_stable() {
+    let words: String = every_end()
+        .into_iter()
+        .map(|end| {
+            let data = ended(end).to_json();
+            format!("{}\n", data["end"]["state"].as_str().unwrap_or_default())
+        })
+        .collect();
+    assert_eq!(words, golden("run_end_states.txt"));
+}
+
+#[test]
+fn a_run_that_was_done_prints_its_json_as_the_golden_file_says() {
+    let mut platform = desktop();
+    let script = "I open the message.\nclick #7\n---\ndone \"the message is open\"\n";
+    let ran = run_with("golden", "", script, &[], &mut platform);
+    assert!(ran.done());
+    assert_eq!(printed("run", ran.to_json()), golden("run_done.json"));
+}
