@@ -19,7 +19,8 @@
 //! `observe`, then `act --mode drive` with the mark `observe` printed, and
 //! `observe` again to read what the line did. A click on an element goes
 //! through the element's fresh read (`Platform::element`), and a key goes
-//! to the element the keyboard is on (`Platform::focused`). In background
+//! to the element the keyboard is on (`Platform::focused`), and so does
+//! typed text. In background
 //! mode a `set` and a `focus` go through accessibility calls of the app,
 //! and a `check` on a field, which has no box to check, is `unsupported`.
 //! A `window` line asks the window manager, and what it then keeps is read
@@ -174,7 +175,7 @@ fn first(read: &Read, is: impl Fn(&Value) -> bool) -> u64 {
 
 #[test]
 #[ignore = "starts a window manager and a GTK demo on the X display and drives its window"]
-fn a_click_on_an_element_and_a_key_change_what_the_next_observe_reads() {
+fn a_click_on_an_element_a_key_and_typed_text_change_what_the_next_observe_reads() {
     let _turn = turn();
     // On a display that has a window manager already, this one ends itself.
     let _window_manager = start("openbox", &[]);
@@ -223,6 +224,22 @@ fn a_click_on_an_element_and_a_key_change_what_the_next_observe_reads() {
     let typed = typed.expect("the field shows the key that was sent");
     println!(
         "RAN: offhand act --mode drive \"click #{plain}\" and \"key x\" on {DEMO} entry_buffer: the field reads {typed:?}"
+    );
+
+    // Text goes to the same field whatever the layout: an accented Latin
+    // letter, a Greek one, an Arabic one and one outside the Basic
+    // Multilingual Plane, which no key of the server's US layout gives.
+    let text = "é λ ع 😀";
+    drive_when_in_front(title, |_| format!("type \"{text}\""));
+    let typed = wait_for(|| {
+        let after = observe(title)?;
+        let field = element(&after, first(&after, shows));
+        let value = field["value"].as_str()?.to_owned();
+        value.ends_with(text).then_some(value)
+    });
+    let typed = typed.expect("the field shows the text that was typed");
+    println!(
+        "RAN: offhand act --mode drive \"type {text:?}\" on {DEMO} entry_buffer: the field reads {typed:?}"
     );
 }
 
