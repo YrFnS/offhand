@@ -160,6 +160,10 @@ impl Platform for Watched {
         }
         self.platform.window(window, to)
     }
+
+    fn restore_takes_front(&mut self) -> bool {
+        self.platform.restore_takes_front()
+    }
 }
 
 fn listed(platform: &mut Watched) -> Vec<Window> {

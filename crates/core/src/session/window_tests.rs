@@ -333,7 +333,7 @@ fn session_on(desktop: Desktop) -> Session {
 
 /// A platform that has the trait's own body for `window`, as one for
 /// another system has until it builds the changes.
-struct Unbuilt(FakePlatform);
+pub(super) struct Unbuilt(pub(super) FakePlatform);
 
 impl Platform for Unbuilt {
     fn windows(&mut self) -> Result<Vec<Window>, Error> {

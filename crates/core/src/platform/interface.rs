@@ -307,9 +307,10 @@ pub trait Platform {
     /// keyboard focus and the window in front as they are, but that a
     /// window in front that is minimized hands the front on, as it does
     /// for the person. Where `restore_takes_front` says that a minimized
-    /// window comes back in front, the `Restore` of one is not held to
-    /// that, and `Front` is asked of a minimized window too and brings it
-    /// back. `Maximize` may bring the window forward where the OS
+    /// window comes back in front, the platform may refuse the `Restore`
+    /// of one, which core does not ask for on the person's desktop, and
+    /// `Front` is asked of a minimized window too and brings it back.
+    /// `Maximize` may bring the window forward where the OS
     /// does, so on the person's desktop core asks for it only of a window
     /// in front. `Front` takes the front and the keyboard, so core asks for
     /// it in drive mode only. On the agent's own desktop nothing is in front,
@@ -334,8 +335,11 @@ pub trait Platform {
     /// `Front` of a minimized window. It says what the desktop does and
     /// asks nothing of it.
     ///
-    /// The body here is that of a system whose restore activates nothing.
+    /// The body here is that of a platform that has not said: its restore
+    /// is taken for one that may take the front, so no minimized window is
+    /// brought back unchecked. A system whose restore activates nothing
+    /// says so itself, as Windows does.
     fn restore_takes_front(&mut self) -> bool {
-        false
+        true
     }
 }

@@ -8,7 +8,7 @@ use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
     Answer, ElementAction, ElementHandle, InputEvent, PersonInput, PersonWatch, Placed, Platform,
-    RawElement, Window, WindowHandle,
+    Posted, RawElement, Window, WindowHandle,
 };
 use windows::Win32::Foundation::HWND;
 
@@ -380,11 +380,7 @@ impl Platform for WindowsPlatform {
         self.person_is_shown()
     }
 
-    fn post(
-        &mut self,
-        window: WindowHandle,
-        what: &offhand_core::platform::Posted,
-    ) -> Result<(), Error> {
+    fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
         crate::post::only_there(self.own.is_some())?;
         self.admit(hwnd(window))?;
         crate::post::post(&self.reader, hwnd(window), what)
@@ -393,5 +389,10 @@ impl Platform for WindowsPlatform {
     fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
         self.admit(hwnd(window))?;
         crate::window_control::arrange(hwnd(window), to, self.own.is_some(), self.timeout)
+    }
+
+    /// A restore here is `SW_SHOWNOACTIVATE`, which activates nothing.
+    fn restore_takes_front(&mut self) -> bool {
+        false
     }
 }
