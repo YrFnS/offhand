@@ -13,6 +13,10 @@
 //!   same, the task ends. When it reads otherwise, the model said `done`
 //!   of a window that is no more: it is shown the new reading, told so,
 //!   and the task goes on until it says `done` of a window that holds.
+//!   A look that could not read the window agrees with nothing: when the
+//!   window could not be read as the model said `done`, or on the look
+//!   after, the model is told so and the task goes on. So while no window
+//!   can be read, only `fail` or a limit ends the task.
 //! - `fail`, at once.
 //! - `run.max_steps` replies, whatever became of each.
 //! - `run.no_progress_turns` turns in a row without progress. A turn made
@@ -73,16 +77,59 @@ pub enum Took {
         lines: Vec<Command>,
         answer: Result<BatchResult, Error>,
     },
-    /// It said `done` for this reason, and a fresh look agreed or did not.
-    Done { reason: String, agreed: bool },
+    /// It said `done` for this reason, and what the fresh look found.
+    Done { reason: String, check: Check },
     /// It said `fail` for this reason.
     Fail(String),
+}
+
+/// What the look after a `done` found, held against the look the model
+/// said it of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Check {
+    /// Both read the window, and it read the same: the task is done.
+    Same,
+    /// Both read the window, and it read otherwise: `done` was said of a
+    /// window that is no more.
+    Changed,
+    /// One of the two could not read the window, so nothing holds `done`.
+    Unread,
+}
+
+/// One look at the session's window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Look {
+    /// The window, one line per element, as the model is shown it.
+    Read(String),
+    /// Why the window could not be read, as the model is shown it.
+    Failed(String),
+}
+
+impl Look {
+    /// What the model is shown of this look.
+    fn shown(&self) -> &str {
+        match self {
+            Self::Read(text) | Self::Failed(text) => text,
+        }
+    }
+
+    /// What `self`, the look after a `done`, finds of `said`, the look the
+    /// model said it of.
+    fn check(&self, said: Option<&Self>) -> Check {
+        match (said, self) {
+            (Some(Self::Read(said)), Self::Read(now)) if said == now => Check::Same,
+            (Some(Self::Read(_)), Self::Read(_)) => Check::Changed,
+            (Some(Self::Read(_)), Self::Failed(_))
+            | (Some(Self::Failed(_)) | None, Self::Read(_) | Self::Failed(_)) => Check::Unread,
+        }
+    }
 }
 
 /// Why a task ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum End {
-    /// The model said `done`, with this reason, and a fresh look agreed.
+    /// The model said `done`, with this reason, of a window that read the
+    /// same on a fresh look.
     Done(String),
     /// The model said `fail`, with this reason.
     Failed(String),
@@ -139,16 +186,18 @@ pub fn run(
         match last.take() {
             None => {}
             Some(Last::Claim { said, reason }) => {
+                let check = screen.check(shown.as_ref());
                 let took = Took::Done {
                     reason: reason.clone(),
-                    agreed: !changed,
+                    check,
                 };
                 told(Step { said, took });
-                if !changed {
-                    return End::Done(reason);
-                }
-                idle = 0;
-                answer = words::changed_since(&reason);
+                answer = match check {
+                    Check::Same => return End::Done(reason),
+                    Check::Changed => words::changed_since(&reason),
+                    Check::Unread => words::unread_since(&reason),
+                };
+                idle = if changed { 0 } else { idle + 1 };
             }
             Some(Last::Lines { ran }) => idle = if ran || changed { 0 } else { idle + 1 },
         }
@@ -166,7 +215,7 @@ pub fn run(
             instructions: words::INSTRUCTIONS,
             task: task.words,
             answer: &answer,
-            screen: &screen,
+            screen: screen.shown(),
         };
         let said = match model.reply(&turn) {
             Ok(said) => said,
@@ -224,17 +273,20 @@ fn look(
     window: &mut dyn FnMut(&mut dyn Platform) -> Result<WindowHandle, Error>,
     limits: &Limits,
     number: &mut u64,
-) -> String {
+) -> Look {
     if !session.bound()
         && let Err(none) = window(platform).and_then(|handle| session.bind(handle))
     {
-        return words::unread(&none);
+        return Look::Failed(words::unread(&none));
     }
     let read = session.observe(platform).and_then(|(now, snapshot)| {
         *number = now;
         Ok(snapshot.view(&Filter::default(), limits)?.to_text())
     });
-    read.unwrap_or_else(|error| words::unread(&error))
+    match read {
+        Ok(text) => Look::Read(text),
+        Err(error) => Look::Failed(words::unread(&error)),
+    }
 }
 
 /// Why the run ends when the person has stopped or paused the session.

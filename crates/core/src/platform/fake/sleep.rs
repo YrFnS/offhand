@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use super::FakePlatform;
-use crate::platform::{RawElement, Window};
+use crate::platform::{RawElement, Window, WindowHandle};
 
 impl FakePlatform {
     /// A sleep that takes no time and counts what it was asked to sleep.
@@ -25,5 +25,11 @@ impl FakePlatform {
     /// once the session has slept `after` in all through `sleeper`.
     pub fn set_window_after(&mut self, after: Duration, window: Window, tree: RawElement) {
         self.later.push((after, window, tree));
+    }
+
+    /// Scripts a window that closes: it is listed no more, and reading it
+    /// fails, once the session has slept `after` in all through `sleeper`.
+    pub fn close_window_after(&mut self, after: Duration, window: WindowHandle) {
+        self.closing.push((after, window));
     }
 }

@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use offhand_core::brain::{End, ModelError, Step, Took};
+use offhand_core::brain::{Check, End, ModelError, Step, Took};
 use offhand_core::error::Error;
 use offhand_core::modes::Mode;
 use offhand_core::session::BatchResult;
@@ -58,14 +58,19 @@ impl Outcome {
                     Err(error) => writeln!(text, "  no line ran: {}", said(error)),
                 }
             }
-            Took::Done { reason, agreed } => writeln!(
+            Took::Done { reason, check } => writeln!(
                 text,
                 "  done: {}\n  {}",
                 printable(reason),
-                if *agreed {
-                    "the window read the same on a fresh look"
-                } else {
-                    "the window read otherwise on a fresh look, so the task goes on"
+                match check {
+                    Check::Same => "the window read the same on a fresh look",
+                    Check::Changed => {
+                        "the window read otherwise on a fresh look, so the task goes on"
+                    }
+                    Check::Unread => {
+                        "the window could not be read, so `done` is not taken and the task \
+                         goes on"
+                    }
                 }
             ),
             Took::Fail(reason) => writeln!(text, "  fail: {}", printable(reason)),
@@ -168,7 +173,9 @@ impl Outcome {
     }
 
     /// `mode`, `desktop` and `task`; `steps`, each with `said`, the kind
-    /// of reply as `took`, and what belongs to that kind; and `end`, with
+    /// of reply as `took`, and what belongs to that kind (a `done` has
+    /// `agreed`, and `look`: `same`, `changed`, or `unread` when a look
+    /// could not read the window); and `end`, with
     /// a `state` that is stable and a `message` for a person.
     pub fn to_json(&self) -> Value {
         let steps: Vec<Value> = self.steps.iter().map(step_json).collect();
@@ -219,8 +226,14 @@ fn step_json(step: &Step) -> Value {
                 }
             }
         }
-        Took::Done { reason, agreed } => {
-            json!({ "took": "done", "reason": reason, "agreed": agreed })
+        Took::Done { reason, check } => {
+            let look = match check {
+                Check::Same => "same",
+                Check::Changed => "changed",
+                Check::Unread => "unread",
+            };
+            let agreed = *check == Check::Same;
+            json!({ "took": "done", "reason": reason, "agreed": agreed, "look": look })
         }
         Took::Fail(reason) => json!({ "took": "fail", "reason": reason }),
     };

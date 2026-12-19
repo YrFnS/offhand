@@ -36,6 +36,9 @@ use crate::{act_own, config_file, this_os};
 
 mod print;
 
+#[cfg(test)]
+mod done_tests;
+
 /// What became of a task.
 pub struct Outcome {
     mode: Mode,

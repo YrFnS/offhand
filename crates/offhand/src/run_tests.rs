@@ -112,6 +112,7 @@ fn a_dry_run_shows_each_step_and_does_nothing() {
         "took": "done",
         "reason": "the message is open",
         "agreed": true,
+        "look": "same",
     });
     assert_eq!(data["steps"][1], last);
     let end = json!({ "state": "done", "message": "done in 2 steps: the message is open" });

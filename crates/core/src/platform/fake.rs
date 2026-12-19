@@ -77,6 +77,8 @@ pub struct FakePlatform {
     slept: Rc<Cell<Duration>>,
     /// The screens still to come, each with the time slept that brings it.
     later: Vec<(Duration, Window, RawElement)>,
+    /// The windows still to close, each with the time slept that closes it.
+    closing: Vec<(Duration, WindowHandle)>,
     /// The rectangles other windows cover, on a desktop that can say which
     /// window shows at a point. None on one that cannot.
     covers: Option<Vec<Bounds>>,
@@ -182,6 +184,13 @@ impl FakePlatform {
         self.later = later;
         for (_, window, tree) in due {
             self.set_window(window, tree);
+        }
+        let closing = std::mem::take(&mut self.closing);
+        let (due, closing): (Vec<_>, Vec<_>) =
+            closing.into_iter().partition(|(after, _)| *after <= slept);
+        self.closing = closing;
+        for (_, handle) in due {
+            self.scripted.retain(|(window, _)| window.handle != handle);
         }
         match self.failure.take() {
             Some((0, error)) => Err(error),
