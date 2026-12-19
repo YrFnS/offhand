@@ -4,6 +4,7 @@
 //! needs a display.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
@@ -16,13 +17,13 @@ use crate::open::{Launch, launch, open_in, resolve};
 use crate::xdg::Places;
 
 /// Folders of this test's own, removed at the end.
-struct Scratch {
-    root: PathBuf,
-    places: Places,
+pub(crate) struct Scratch {
+    pub(crate) root: PathBuf,
+    pub(crate) places: Places,
 }
 
 impl Scratch {
-    fn new(test: &str) -> Self {
+    pub(crate) fn new(test: &str) -> Self {
         let name = format!("offhand-open-{}-{test}", std::process::id());
         let root = std::env::temp_dir().join(name);
         _ = fs::remove_dir_all(&root);
@@ -32,21 +33,31 @@ impl Scratch {
             data: vec![root.join("data"), root.join("system")],
             config: vec![root.join("config")],
             desktops: Vec::new(),
-            path: Vec::new(),
+            path: vec![root.join("bin")],
         };
         Self { root, places }
     }
 
-    fn at(&self, name: &str) -> String {
+    pub(crate) fn at(&self, name: &str) -> String {
         self.root.join(name).to_str().unwrap().to_owned()
     }
 
+    /// Makes an empty executable file `name` in the one folder of this
+    /// test's `PATH`, and gives its whole path. Nothing here runs it.
+    pub(crate) fn program(&self, name: &str) -> PathBuf {
+        let file = self.root.join("bin").join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        file
+    }
+
     /// Writes an entry as `id` in the most preferred `applications` folder.
-    fn entry(&self, id: &str, keys: &str) {
+    pub(crate) fn entry(&self, id: &str, keys: &str) {
         self.entry_in("data", id, keys);
     }
 
-    fn entry_in(&self, data: &str, id: &str, keys: &str) {
+    pub(crate) fn entry_in(&self, data: &str, id: &str, keys: &str) {
         let file = self.root.join(data).join("applications").join(id);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         let text = format!("[Desktop Entry]\nType=Application\n{keys}\n");
@@ -62,7 +73,7 @@ impl Scratch {
         resolve(&target, 3, &self.places).map_err(|error| (error.code, error.message))
     }
 
-    fn app(&self, name: &str) -> Result<Launch, (ErrorCode, String)> {
+    pub(crate) fn app(&self, name: &str) -> Result<Launch, (ErrorCode, String)> {
         self.resolve(OpenTarget::App(name.to_owned()))
     }
 }
@@ -73,16 +84,16 @@ impl Drop for Scratch {
     }
 }
 
-fn launched(program: &str, args: &[&str]) -> Launch {
+pub(crate) fn launched(program: impl Into<PathBuf>, args: &[&str]) -> Launch {
     Launch {
-        program: program.to_owned(),
+        program: program.into(),
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),
         folder: None,
     }
 }
 
 /// Waits up to five seconds for `path` to be there.
-fn appears(path: &Path) -> bool {
+pub(crate) fn appears(path: &Path) -> bool {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(5) {
         if path.exists() {
@@ -96,6 +107,7 @@ fn appears(path: &Path) -> bool {
 #[test]
 fn an_app_is_picked_by_its_whole_name_among_the_listed_entries() {
     let scratch = Scratch::new("pick");
+    let editor = scratch.program("editor");
     scratch.entry("editor.desktop", "Name=Text Editor\nExec=editor --new %U");
     scratch.entry("viewer.desktop", "Name=Text Viewer\nExec=viewer");
     scratch.entry(
@@ -104,7 +116,7 @@ fn an_app_is_picked_by_its_whole_name_among_the_listed_entries() {
     );
     assert_eq!(
         scratch.app("  text editor "),
-        Ok(launched("editor", &["--new"]))
+        Ok(launched(editor, &["--new"]))
     );
     let (code, message) = scratch.app("Text").unwrap_err();
     assert_eq!(code, ErrorCode::InvalidCommand);
@@ -137,6 +149,8 @@ fn an_ambiguous_name_opens_nothing_and_lists_the_names() {
 #[test]
 fn the_more_preferred_folder_decides_an_id_a_hidden_copy_included() {
     let scratch = Scratch::new("precedence");
+    let (editor, tool) = (scratch.program("home-editor"), scratch.program("home-tool"));
+    scratch.program("system-editor");
     scratch.entry_in(
         "system",
         "editor.desktop",
@@ -147,18 +161,19 @@ fn the_more_preferred_folder_decides_an_id_a_hidden_copy_included() {
     scratch.entry("editor.desktop", "Name=Editor\nExec=home-editor");
     scratch.entry("gone.desktop", "Name=Gone\nHidden=true");
     scratch.entry("sub-tool.desktop", "Name=Tool\nExec=home-tool");
-    assert_eq!(scratch.app("Editor"), Ok(launched("home-editor", &[])));
+    assert_eq!(scratch.app("Editor"), Ok(launched(editor, &[])));
     assert_eq!(
         scratch.app("Gone").unwrap_err().0,
         ErrorCode::InvalidCommand
     );
     // `sub/tool.desktop` has the id `sub-tool.desktop`.
-    assert_eq!(scratch.app("Tool"), Ok(launched("home-tool", &[])));
+    assert_eq!(scratch.app("Tool"), Ok(launched(tool, &[])));
 }
 
 #[test]
 fn an_entry_offhand_cannot_start_is_refused_by_name() {
     let scratch = Scratch::new("refused");
+    let both = scratch.program("both");
     scratch.entry("term.desktop", "Name=Term App\nExec=top\nTerminal=true");
     scratch.entry("bus.desktop", "Name=Bus App\nDBusActivatable=true");
     scratch.entry("both.desktop", "Name=Both\nDBusActivatable=true\nExec=both");
@@ -169,7 +184,7 @@ fn an_entry_offhand_cannot_start_is_refused_by_name() {
         assert_eq!(code, ErrorCode::Unsupported, "{name}: {message}");
         assert!(message.contains(name), "{message}");
     }
-    assert_eq!(scratch.app("Both"), Ok(launched("both", &[])));
+    assert_eq!(scratch.app("Both"), Ok(launched(both, &[])));
 }
 
 #[test]
@@ -179,14 +194,57 @@ fn an_entry_runs_in_the_folder_its_path_names() {
         "tool.desktop",
         "Name=Tool\nExec=tool %i\nPath=/srv/work\nIcon=tool",
     );
-    let mut wanted = launched("tool", &["--icon", "tool"]);
+    let mut wanted = launched(scratch.program("tool"), &["--icon", "tool"]);
     wanted.folder = Some(PathBuf::from("/srv/work"));
     assert_eq!(scratch.app("Tool"), Ok(wanted));
 }
 
 #[test]
+fn a_program_is_run_by_its_whole_path_and_never_from_where_offhand_runs() {
+    let mut scratch = Scratch::new("program");
+    let tool = scratch.program("tool");
+    let plain = scratch.root.join("bin/plain");
+    fs::write(&plain, "").unwrap();
+    scratch.entry("named.desktop", "Name=Named\nExec=tool --flag");
+    scratch.entry(
+        "whole.desktop",
+        &format!("Name=Whole\nExec={}", tool.display()),
+    );
+    scratch.entry("plain.desktop", "Name=Plain\nExec=plain");
+    scratch.entry("absent.desktop", "Name=Absent\nExec=/nowhere/offhand-tool");
+    // `sh` is in the `PATH` of this test, which is not where offhand looks.
+    scratch.entry("shell.desktop", "Name=Shell\nExec=sh");
+    scratch.entry("sub.desktop", "Name=Sub\nExec=sub/prog");
+    scratch.entry("here.desktop", "Name=Here\nExec=./tool");
+    scratch.entry("up.desktop", "Name=Up\nExec=../../prog");
+    assert_eq!(
+        scratch.app("Named"),
+        Ok(launched(tool.clone(), &["--flag"]))
+    );
+    assert_eq!(scratch.app("Whole"), Ok(launched(tool, &[])));
+    for name in ["Plain", "Absent", "Shell"] {
+        let (code, message) = scratch.app(name).unwrap_err();
+        assert_eq!(code, ErrorCode::Io, "{name}: {message}");
+        assert!(message.contains("no file that can be run"), "{message}");
+    }
+    for name in ["Sub", "Here", "Up"] {
+        let (code, message) = scratch.app(name).unwrap_err();
+        assert_eq!(code, ErrorCode::Unsupported, "{name}: {message}");
+        assert!(message.contains("a path that is not whole"), "{message}");
+        // `open` ends there too, before anything is started.
+        let target = OpenTarget::App(name.to_owned());
+        let failed = open_in(scratch.places.clone(), &target, 3, Duration::from_secs(5));
+        assert_eq!(failed.unwrap_err().code, ErrorCode::Unsupported, "{name}");
+    }
+    // With no folder of `PATH` left, a name alone finds nothing.
+    scratch.places.path.clear();
+    assert_eq!(scratch.app("Named").unwrap_err().0, ErrorCode::Io);
+}
+
+#[test]
 fn a_folder_goes_to_the_default_app_for_folders_as_one_argument() {
     let scratch = Scratch::new("folder");
+    let files = scratch.program("files");
     let folder = scratch.at("a folder; $(x)");
     fs::create_dir_all(&folder).unwrap();
     fs::write(scratch.root.join("file.txt"), "").unwrap();
@@ -202,7 +260,7 @@ fn a_folder_goes_to_the_default_app_for_folders_as_one_argument() {
         "viewer.desktop",
         "Name=Viewer\nExec=viewer\nMimeType=inode/directory;",
     );
-    assert_eq!(open(&folder), Ok(launched("files", &["--open", &folder])));
+    assert_eq!(open(&folder), Ok(launched(files, &["--open", &folder])));
     scratch.defaults("inode/directory=viewer.desktop");
     assert_eq!(open(&folder).unwrap_err().0, ErrorCode::Unsupported);
     assert_eq!(
@@ -222,6 +280,7 @@ fn a_folder_goes_to_the_default_app_for_folders_as_one_argument() {
 #[test]
 fn an_address_goes_to_the_app_for_its_scheme() {
     let scratch = Scratch::new("address");
+    let browser = scratch.program("browser");
     let address = "HTTPS://Example.com/a?b=c&d";
     let open = |address: &str| scratch.resolve(OpenTarget::Address(address.to_owned()));
     scratch.entry("browser.desktop", "Name=Browser\nExec=browser %u");
@@ -236,7 +295,7 @@ fn an_address_goes_to_the_app_for_its_scheme() {
         "files.desktop",
         "Name=Files\nExec=files %F\nMimeType=x-scheme-handler/ftp;",
     );
-    assert_eq!(open(address), Ok(launched("browser", &[address])));
+    assert_eq!(open(address), Ok(launched(browser, &[address])));
     // An app that takes the paths of files gets no address.
     assert_eq!(
         open("ftp://example.com/").unwrap_err().0,
