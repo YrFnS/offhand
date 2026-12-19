@@ -286,6 +286,11 @@ impl Platform for FakePlatform {
         Ok(())
     }
 
+    fn pointer(&mut self) -> Result<(i32, i32), Error> {
+        self.injected_failure()?;
+        self.pointer_at()
+    }
+
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
         self.injected_failure()?;
         self.asked.push((question.to_owned(), wait));

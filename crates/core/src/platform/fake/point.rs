@@ -1,10 +1,11 @@
 //! What the scripted desktop says of a screen point: whether a window
-//! shows there, and which element of a window is there.
+//! shows there, which element of a window is there, and where the
+//! pointer is.
 
-use super::{FakePlatform, without_children};
+use super::{FakePlatform, Received, without_children};
 use crate::error::{Error, ErrorCode};
 use crate::perception::Bounds;
-use crate::platform::{RawElement, Window, WindowHandle};
+use crate::platform::{InputEvent, RawElement, Window, WindowHandle};
 
 impl FakePlatform {
     /// Makes this a desktop that can say which window shows at a point, as
@@ -72,6 +73,26 @@ impl FakePlatform {
             ));
         }
         Ok(self.listed(window)?.bounds.holds(x, y) && !self.covered(x, y))
+    }
+
+    /// What `Platform::pointer` answers: where the last pointer move this
+    /// desktop took left the pointer. Before any, it cannot say, as a
+    /// platform that reads no pointer cannot.
+    pub(super) fn pointer_at(&self) -> Result<(i32, i32), Error> {
+        let moved = self
+            .received
+            .iter()
+            .rev()
+            .find_map(|received| match received {
+                Received::Input(InputEvent::PointerMove { x, y }) => Some((*x, *y)),
+                Received::Input(_) | Received::Action(..) => None,
+            });
+        moved.ok_or_else(|| {
+            Error::new(
+                ErrorCode::Unsupported,
+                "this desktop has taken no pointer move, so it cannot say where the pointer is",
+            )
+        })
     }
 
     /// What `Platform::element_at` answers: the last element of the
