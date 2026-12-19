@@ -2,10 +2,15 @@
 //! took (see `step_log`). It reads that one file, and no config, no screen
 //! and no window, and acts on nothing. A line that is not a record of the
 //! log is refused with `invalid_args`, which names the line, and nothing
-//! is printed of the file.
+//! is printed of the file. The file is read a line at a time and only the
+//! form that was asked for is built, so what a log costs to replay is
+//! near its own size: a log is never rotated, and one of a million steps
+//! is no reason to run out of memory.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::fs;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::Path;
 
 use offhand_core::error::{Error, ErrorCode};
@@ -14,9 +19,22 @@ use serde_json::{Value, json};
 use crate::args::ReplayArgs;
 use crate::step_log::read::{self, EndRecord, Kind, Start, StepRecord};
 
-/// The text and the JSON of the runs in `args.file`, oldest first.
+/// The most bytes one line of a log may hold. A record `step_log` writes
+/// is a few hundred; a file that is no log, such as one with no line
+/// break at all, is refused at this many and not read to its end.
+const LINE_BYTES: usize = 1 << 20;
+
+/// The runs in `args.file`, oldest first: as JSON under `--json`, with no
+/// text, and as text otherwise, with no JSON.
 pub fn run(args: &ReplayArgs) -> Result<(String, Value), Error> {
     let runs = runs(&args.file)?;
+    if args.json {
+        // shortcut: the JSON is still built whole before it is printed,
+        // about twenty times the log's size in memory; write it as a
+        // stream when a log too large for that must be read as JSON.
+        let data: Vec<Value> = runs.iter().map(Run::to_json).collect();
+        return Ok((String::new(), json!({ "runs": data })));
+    }
     let mut text = String::new();
     if runs.is_empty() {
         text.push_str("the log holds no run\n");
@@ -24,8 +42,7 @@ pub fn run(args: &ReplayArgs) -> Result<(String, Value), Error> {
     for run in &runs {
         run.write(&mut text);
     }
-    let data: Vec<Value> = runs.iter().map(Run::to_json).collect();
-    Ok((text, json!({ "runs": data })))
+    Ok((text, Value::Null))
 }
 
 /// The records of one run, in the order the file holds them. A second
@@ -41,36 +58,56 @@ struct Run {
 /// Reads `file` into its runs, in the order each first appears. A blank
 /// line is passed over.
 fn runs(file: &Path) -> Result<Vec<Run>, Error> {
-    let text = fs::read_to_string(file).map_err(|error| {
+    let failed = |error: io::Error| {
         let file = file.display();
         Error::new(
             ErrorCode::Io,
             format!("reading the timing log {file}: {error}"),
         )
-    })?;
+    };
+    let mut reader = BufReader::new(File::open(file).map_err(failed)?);
     let mut runs: Vec<Run> = Vec::new();
-    for (index, line) in text.lines().enumerate() {
-        if line.trim().is_empty() {
-            continue;
+    // Where each run is in `runs`: a search of them for every line would
+    // take a log of many runs minutes.
+    let mut places: HashMap<String, usize> = HashMap::new();
+    let mut line = Vec::new();
+    for number in 1_usize.. {
+        line.clear();
+        // One byte past the most, which tells a longer line from a line of
+        // just that many.
+        let most = u64::try_from(LINE_BYTES).map_or(u64::MAX, |most| most.saturating_add(1));
+        let read = reader.by_ref().take(most).read_until(b'\n', &mut line);
+        if read.map_err(failed)? == 0 {
+            break;
         }
-        let record = read::parse(line).map_err(|why| {
-            let (number, file) = (index + 1, file.display());
+        let refused = |why: String| {
+            let file = file.display();
             Error::new(
                 ErrorCode::InvalidArgs,
                 format!("line {number} of {file} is not a record of a timing log: {why}"),
             )
-        })?;
-        let at = runs.iter().position(|run| run.run == record.run);
-        let run = match at {
-            Some(at) => &mut runs[at],
+        };
+        if line.len() > LINE_BYTES {
+            return Err(refused(format!("it is longer than {LINE_BYTES} bytes")));
+        }
+        let text =
+            str::from_utf8(&line).map_err(|error| refused(format!("it is not text: {error}")))?;
+        if text.trim().is_empty() {
+            continue;
+        }
+        let record = read::parse(text).map_err(refused)?;
+        let at = match places.get(&record.run) {
+            Some(&at) => at,
             None => {
+                places.insert(record.run.clone(), runs.len());
                 runs.push(Run {
                     run: record.run,
                     ..Run::default()
                 });
-                runs.last_mut().expect("a run was just pushed")
+                runs.len() - 1
             }
         };
+        let run = &mut runs[at];
         match record.kind {
             Kind::Start(start) => run.start = Some(start),
             Kind::Step(step) => run.steps.push(step),
