@@ -93,7 +93,8 @@ pub(crate) type Posts = (Kind, u64);
 
 /// The events `input` posts for `event` that the watch is told of: a
 /// press, a move or the notches of a wheel. A release is never reported,
-/// so none is announced.
+/// so none is announced. The key presses of a `Text` depend on the layout,
+/// so the platform counts them from the text as laid out (`typing`).
 pub(crate) fn counts(event: &InputEvent) -> Option<Posts> {
     match event {
         InputEvent::PointerMove { .. } => Some((Kind::Move, 1)),
@@ -271,13 +272,12 @@ impl Person {
         tally.seen()
     }
 
-    /// Announces what `input` is about to post for `event`; what it
-    /// returns is for `retract`.
-    pub(crate) fn posting(&self, event: &InputEvent) -> Option<Posts> {
-        let posts = counts(event)?;
+    /// Announces `posts`, which `input` is about to post; what it returns
+    /// is for `retract`.
+    pub(crate) fn posting(&self, posts: Posts) -> Posts {
         let mut tally = self.tally.lock().unwrap_or_else(PoisonError::into_inner);
         tally.expect(posts);
-        Some(posts)
+        posts
     }
 
     /// Takes back what `posting` announced, because the post failed.
