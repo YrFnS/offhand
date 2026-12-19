@@ -5,7 +5,8 @@
 //! of the keyboard for the stop key. Acting on a window, typed text, the
 //! question to the person and the watch on the person's own mouse and
 //! keyboard all answer `unsupported`: with no such watch, core posts
-//! nothing in drive mode, so nothing posts input on Linux yet.
+//! nothing in drive mode, so nothing posts input on Linux yet. On XWayland
+//! the watch on the stop key answers `unsupported` too (`xwayland`).
 //!
 //! It speaks the X11 protocol itself, over the Unix socket of the display
 //! `DISPLAY` names, which is one of this computer or is refused, and a
@@ -91,6 +92,9 @@ mod window_list_tests;
 mod x11;
 #[cfg(test)]
 mod x11_tests;
+mod xwayland;
+#[cfg(test)]
+mod xwayland_tests;
 
 pub use a11y_bus::{Accessibility, accessibility};
 pub use platform::LinuxPlatform;
