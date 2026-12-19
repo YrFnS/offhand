@@ -172,5 +172,14 @@ fn posted_input_arrives_at_the_server() {
     // Typing is `typing_live_tests`'; a control character types nothing.
     let text = post(InputEvent::Text("\u{1b}".to_owned()));
     assert_eq!(text.expect_err("a key's").code, ErrorCode::Unsupported);
+    // The module posts no text itself: the platform lays a text out.
+    let text = crate::input::post(&own, &InputEvent::Text("a".to_owned()));
+    let text = text.expect_err("the platform's");
+    assert_eq!(text.code, ErrorCode::Unsupported);
+    assert!(
+        text.message.contains("nothing was typed here"),
+        "{}",
+        text.message
+    );
     done(conn.destroy_window(window));
 }

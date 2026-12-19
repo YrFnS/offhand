@@ -29,9 +29,10 @@ use crate::LinuxPlatform;
 use crate::capture_tests::{done, in_front};
 use crate::input::{fake, post};
 use crate::keysym::{RETURN, TAB, character, levels};
+use crate::lend::Lends;
 use crate::platform_tests::{PATIENCE, platform, required, turn};
-use crate::typing::Layout;
-use crate::watch::EVERY;
+use crate::typing::{Layout, Typing};
+use crate::watch::{EVERY, Watch};
 use crate::x11::Desktop;
 
 /// The wait after each character in the first test: long enough to tell
@@ -290,4 +291,53 @@ fn the_watch_on_the_stop_key_sees_no_press_of_a_character_typed_on_that_key() {
     settled();
     done(own.conn().destroy_window(window));
     println!("RAN: 300 typed presses of the stop key's character, none seen by its watch");
+}
+
+#[test]
+#[ignore = "needs a virtual X server; see platform_tests"]
+fn a_character_on_the_stop_key_is_not_typed_while_its_watch_may_look() {
+    if skipped("typing on the stop key while its watch looks") {
+        return;
+    }
+    let _turn = turn();
+    let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
+    let typist = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
+    let window = typed_into(&own);
+    let presses = ChangeWindowAttributesAux::new().event_mask(EventMask::KEY_PRESS);
+    done(own.conn().change_window_attributes(window, &presses));
+    let pressed = || {
+        let asked = own.conn().get_input_focus().expect("a request");
+        asked.reply().expect("the server answers");
+        let events = std::iter::from_fn(|| own.conn().poll_for_event().expect("it holds"));
+        events
+            .filter(|event| matches!(event, Event::KeyPress(_)))
+            .count()
+    };
+    let layout = Layout::read(&own).expect("the layout");
+    let code = layout.key_for(0x61, 0).expect("a key gives a").0;
+    let watch = Watch::start(Key::Char('a'), PATIENCE).expect("the watch starts");
+    let typed = Typing::lay_out(&layout, 0, "a", false).expect("laid out");
+    let mut lends = Lends::default();
+
+    // As long as the watch may look, which this test stands in for by
+    // keeping its lock, the key is not pressed.
+    let looking = watch.own(code).expect("the key it watches");
+    thread::scope(|scope| {
+        // A connection is one thread's: the typing thread takes its own.
+        let (typed, watch, lends) = (&typed, &watch, &mut lends);
+        let typing = scope.spawn(move || typed.post(&typist, lends, Some(watch), Duration::ZERO));
+        sleep(EVERY * 10);
+        let early = pressed();
+        drop(looking);
+        let typed = typing.join().expect("the typing ends");
+        typed.expect("typed once the watch has stopped looking");
+        assert_eq!(early, 0, "pressed while the watch could look");
+    });
+    assert_eq!(pressed(), 1, "typed after");
+    sleep(EVERY * 10);
+    assert_eq!(watch.take().expect("the watch runs").len(), 0);
+    drop(watch);
+    settled();
+    done(own.conn().destroy_window(window));
+    println!("RAN: a character on the stop key waited for the watch's lock");
 }

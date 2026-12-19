@@ -29,9 +29,8 @@ use std::time::Duration;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::text::printable;
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{ConnectionExt as _, KEY_PRESS_EVENT, KEY_RELEASE_EVENT};
+use x11rb::protocol::xproto::ConnectionExt as _;
 
-use crate::input::fake;
 use crate::keysym::{self, NO_SYMBOL, NUM_LOCK, SHIFT_L};
 use crate::lend::Lends;
 use crate::person::{Kind, Posts};
@@ -221,7 +220,11 @@ impl Typing {
         }
         let (shift, spares) = (layout.key_for(SHIFT_L, group), layout.spares());
         let laid = |character: char| {
-            let stroke = stroke(layout, group, keysym::of(character)?);
+            let named = keysym::of(character).map_err(|refused| {
+                let message = format!("{}; {}", refused.message, untyped(text));
+                Error::new(refused.code, message)
+            })?;
+            let stroke = stroke(layout, group, named);
             let lacks = match (stroke, shift) {
                 (Stroke::Key { shift: true, .. }, Some((_, true)) | None) => "no Shift key",
                 (Stroke::Lent { .. }, _) if spares.is_empty() && !relend => {
@@ -269,17 +272,17 @@ impl Typing {
             match (*stroke, self.shift) {
                 (Stroke::Key { code, shift: false }, _) => {
                     lends.touch(code);
-                    tap(desktop, watch, code)?;
+                    tap(desktop, lends, watch, code)?;
                 }
                 (Stroke::Key { code, shift: true }, Some(shift)) => {
                     lends.touch(code);
                     let held = lends.hold(desktop, shift)?;
-                    tap(desktop, watch, code)?;
+                    tap(desktop, lends, watch, code)?;
                     held.now()?;
                 }
                 (Stroke::Lent { keysym }, _) => {
                     let code = lends.lend(desktop, &self.spares, self.per, keysym)?;
-                    tap(desktop, watch, code)?;
+                    tap(desktop, lends, watch, code)?;
                 }
                 (Stroke::Key { shift: true, .. }, None) => {
                     let why = "a character was laid out with Shift on a layout with no Shift key";
@@ -294,7 +297,7 @@ impl Typing {
 
 /// What an error says was not typed: `text`, the text of one event. Core
 /// sends a line one character to an event.
-fn untyped(text: &str) -> String {
+pub(crate) fn untyped(text: &str) -> String {
     format!(
         "offhand did not type `{}`; a type line is typed one character at a time, so what the \
          line has before that was typed, and nothing after it",
@@ -331,13 +334,10 @@ impl<F: FnMut() -> Result<(), Error>> Drop for Undo<F> {
     }
 }
 
-/// A press of the key `code` and its release, which follows also where
-/// the press failed: a release of a key that did not go down changes
-/// nothing. The watch on the stop key does not look at the keyboard
-/// meanwhile where the key is the one it watches (`Watch::own`).
-fn tap(desktop: &Desktop, watch: Option<&Watch>, code: u8) -> Result<(), Error> {
+/// A press of the key `code` and its release (`Lends::tap`). The watch on
+/// the stop key does not look at the keyboard meanwhile where the key is
+/// the one it watches (`Watch::own`).
+fn tap(desktop: &Desktop, lends: &Lends, watch: Option<&Watch>, code: u8) -> Result<(), Error> {
     let _unseen = watch.and_then(|watch| watch.own(code));
-    let up = Undo::new(move || fake(desktop, KEY_RELEASE_EVENT, code, 0, 0));
-    fake(desktop, KEY_PRESS_EVENT, code, 0, 0)?;
-    up.now()
+    lends.tap(desktop, code)
 }

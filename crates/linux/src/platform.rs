@@ -69,9 +69,9 @@ pub struct LinuxPlatform {
 
 impl Drop for LinuxPlatform {
     /// A key still lent is given back however the platform ends, a panic
-    /// included.
+    /// included, once its settle time has passed.
     fn drop(&mut self) {
-        _ = self.lends.give_back(&self.desktop);
+        _ = self.lends.give_back(&self.desktop, true);
     }
 }
 
@@ -82,6 +82,8 @@ impl LinuxPlatform {
     /// call, and the longest one for the accessibility bus; a server or a
     /// bus silent for longer is an `io` error.
     pub fn new(request: Duration) -> Result<Self, Error> {
+        let drive = Drive::default();
+        let millis = |millis: u32| Duration::from_millis(millis.into());
         Ok(Self {
             desktop: Desktop::open(request)?,
             listed: HashMap::new(),
@@ -90,8 +92,8 @@ impl LinuxPlatform {
             handles: Handles::default(),
             watch: None,
             person: None,
-            typing_pause: Duration::from_millis(Drive::default().type_pause_millis.into()),
-            lends: Lends::default(),
+            typing_pause: millis(drive.type_pause_millis),
+            lends: Lends::settling(millis(drive.type_settle_millis)),
         })
     }
 
@@ -99,6 +101,13 @@ impl LinuxPlatform {
     /// setting `drive.type_pause_millis`. A new platform has its default.
     pub const fn set_typing_pause(&mut self, pause: Duration) {
         self.typing_pause = pause;
+    }
+
+    /// Sets how long a key lent to a typed character stays lent after its
+    /// last press, which is the setting `drive.type_settle_millis`. A new
+    /// platform has its default.
+    pub fn set_typing_settle(&mut self, settle: Duration) {
+        self.lends.settle(settle);
     }
 
     /// Fails unless `window` is still the window the latest listing gave
@@ -253,11 +262,12 @@ impl Platform for LinuxPlatform {
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
         // What an offhand that was killed left lent or held is given back
-        // before anything is posted.
-        self.lends.recover(&self.desktop)?;
+        // before anything is posted: here where no batch began.
+        self.lends.recover(&self.desktop, false)?;
         // A text is laid out first, with nothing posted: the keys it
         // presses depend on the layout. Its lent keys stay lent until an
-        // event that is not text.
+        // event that is not text finds their settle time over, which no
+        // event waits for, or the batch ends.
         let typed = match event {
             InputEvent::Text(text) => Some(Typing::plan(&self.desktop, &mut self.lends, text)?),
             InputEvent::PointerMove { .. }
@@ -266,7 +276,7 @@ impl Platform for LinuxPlatform {
             | InputEvent::Wheel { .. }
             | InputEvent::KeyDown(_)
             | InputEvent::KeyUp(_) => {
-                self.lends.give_back(&self.desktop)?;
+                self.lends.give_back(&self.desktop, false)?;
                 None
             }
         };
@@ -312,8 +322,10 @@ impl Platform for LinuxPlatform {
     fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
         match watch {
             PersonWatch::Start { moves } => {
-                // A batch begins: no key stays lent from before it.
-                self.lends.give_back(&self.desktop)?;
+                // A batch begins: nothing stays lent or held from before
+                // it, by this offhand or by one that was killed.
+                self.lends.recover(&self.desktop, true)?;
+                self.lends.give_back(&self.desktop, true)?;
                 // The old watch ends first: two would each hold a thread.
                 self.person = None;
                 xwayland::refuse(&self.desktop)?;
@@ -325,8 +337,9 @@ impl Platform for LinuxPlatform {
             PersonWatch::Look => self.person.as_ref().map(Person::seen).transpose(),
             PersonWatch::End => {
                 self.person = None;
-                // The batch is over: its lent keys are given back.
-                self.lends.give_back(&self.desktop)?;
+                // The batch is over: its lent keys are given back, once
+                // their settle time has passed.
+                self.lends.give_back(&self.desktop, true)?;
                 Ok(None)
             }
         }
