@@ -16,6 +16,14 @@ impl FakePlatform {
         move |time| slept.set(slept.get() + time)
     }
 
+    /// A clock that reads how long the session has slept in all through
+    /// `sleeper`, and nothing else: a test passes it to
+    /// `Session::with_clock`, so a step takes the time its sleeps make up.
+    pub fn clock(&self) -> impl FnMut() -> Duration + use<> {
+        let slept = Rc::clone(&self.slept);
+        move || slept.get()
+    }
+
     /// How long the session has slept in all through `sleeper`.
     pub fn slept(&self) -> Duration {
         self.slept.get()

@@ -6,6 +6,7 @@ use std::time::Duration;
 use super::admit::{Step, admit, named_elements};
 use super::ask::Asking;
 use super::change::{self, Screen};
+use super::clock::Clock;
 use super::pause::Pause;
 use super::result::{BatchResult, Stop};
 use super::stop_key::StopKey;
@@ -70,6 +71,8 @@ pub struct Session {
     /// Whether the person's own input has paused the session.
     person: Pause,
     pause: Box<dyn FnMut(Duration)>,
+    /// What steps are timed by (see `clock`).
+    pub(super) clock: Clock,
 }
 
 impl Session {
@@ -111,6 +114,7 @@ impl Session {
             stop_key: StopKey::from_settings(&Safety::default()),
             person: Pause::new(),
             pause: Box::new(thread::sleep),
+            clock: Clock::default(),
         }
     }
 
@@ -190,6 +194,7 @@ impl Session {
         snapshot: u64,
         batch: &[Command],
     ) -> Result<BatchResult, Error> {
+        self.clock.forget();
         // A stopped session says so, whatever else is wrong with the batch.
         if self.stopped() {
             self.may_act(platform)?;
@@ -270,13 +275,10 @@ impl Session {
             (Mode::Background | Mode::Drive, Some(snapshot))
                 if acted && !self.stop_key.stopped() =>
             {
-                change::after_batch(
-                    platform,
-                    snapshot,
-                    &self.limits,
-                    &mut self.stop_key,
-                    &mut *self.pause,
-                )
+                let (limits, stop_key, pause) = (&self.limits, &mut self.stop_key, &mut self.pause);
+                let look =
+                    || change::after_batch(platform, snapshot, limits, stop_key, &mut **pause);
+                self.clock.response(look)
             }
             (Mode::Background | Mode::Drive, Some(_) | None) if already && !acted => {
                 Screen::Already
