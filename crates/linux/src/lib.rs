@@ -1,8 +1,10 @@
 //! The Linux platform, on an X11 desktop. So far it lists the windows the
 //! window manager manages, the running apps that own one and the displays,
-//! reads the elements of a window, and takes a picture of a window or a
-//! display. Acting on a window, input, the question to the person and the
-//! watch on a key all answer `unsupported`.
+//! reads the elements of a window, takes a picture of a window or a
+//! display, and posts mouse and key input through XTEST. Acting on a
+//! window, typed text, the question to the person and the watch on a key
+//! all answer `unsupported`: with no watch on the stop key, core runs no
+//! session that acts, so nothing posts input on Linux yet.
 //!
 //! It speaks the X11 protocol itself, over the Unix socket of the display
 //! `DISPLAY` names, which is one of this computer or is refused, and a
@@ -50,6 +52,9 @@ mod display_name_tests;
 mod frame;
 #[cfg(test)]
 mod frame_tests;
+mod input;
+#[cfg(test)]
+mod input_tests;
 mod listed;
 #[cfg(test)]
 mod listed_tests;
