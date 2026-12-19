@@ -242,7 +242,7 @@ fn drive_mode_takes_no_point_of_a_window_that_is_not_in_front() {
     let result = run_pictured(Mode::Drive, &mut fake, "move 640,400");
     assert_eq!(
         result.stopped.map(|stop| stop.error.message).as_deref(),
-        Some("the session's window is not in front, and drive mode does not bring it there")
+        Some(super::front_tests::BEHIND)
     );
     assert!(fake.received().is_empty());
 }

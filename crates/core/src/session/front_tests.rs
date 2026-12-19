@@ -15,7 +15,9 @@ use crate::platform::{
 };
 
 const GONE: &str = "the session's window is gone; observe again";
-const BEHIND: &str = "the session's window is not in front, and drive mode does not bring it there";
+pub(super) const BEHIND: &str = "the session's window is not in front, and drive mode posts input \
+                                  only to the window in front and does not bring it there on its \
+                                  own; run `window front` first";
 
 /// The fixture screen with a list of windows scripted apart from it, as
 /// when a window changes between a read of its elements and the listing.

@@ -302,7 +302,9 @@ fn after_window_minimize_the_next_drive_line_is_refused_as_not_in_front() {
         assert_eq!(stop.error.code, ErrorCode::Refused, "{line}");
         assert_eq!(
             stop.error.message,
-            "the session's window is not in front, and drive mode does not bring it there"
+            "the session's window is minimized, and drive mode posts input only to the window \
+             in front and does not bring it there on its own; run `window restore` and then \
+             `window front` first"
         );
         assert!(fake.received().is_empty(), "{line} posted input");
     }

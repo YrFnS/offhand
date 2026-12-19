@@ -5,7 +5,7 @@
 //! the keys, and must hold every point the line moves the pointer to.
 
 use crate::error::{Error, ErrorCode};
-use crate::platform::{Platform, WindowHandle};
+use crate::platform::{Platform, WindowHandle, WindowState};
 
 /// A point a line moves the pointer to: the middle of element `#id`.
 #[derive(Debug, Clone, Copy)]
@@ -13,6 +13,30 @@ pub(super) struct Aim {
     pub id: u32,
     pub x: i32,
     pub y: i32,
+}
+
+/// What a line is refused with when the session's window is not in front:
+/// the answer names `window front`, and `window restore` before it for a
+/// window that the platform reads as minimized. A platform that cannot say
+/// is answered as for a window that is not minimized.
+fn behind(platform: &mut dyn Platform, window: WindowHandle) -> Error {
+    let placed = platform.window(window, None);
+    let minimized = placed.is_ok_and(|placed| placed.state == WindowState::Minimized);
+    let (is, first) = if minimized {
+        (
+            "minimized",
+            "run `window restore` and then `window front` first",
+        )
+    } else {
+        ("not in front", "run `window front` first")
+    };
+    Error::new(
+        ErrorCode::Refused,
+        format!(
+            "the session's window is {is}, and drive mode posts input only to the window in \
+             front and does not bring it there on its own; {first}"
+        ),
+    )
 }
 
 /// Reads `window` as it is right now: `stale_ref` when it is no longer
@@ -38,10 +62,7 @@ pub(super) fn check(
             )
         })?;
     if !now.focused {
-        return Err(Error::new(
-            ErrorCode::Refused,
-            "the session's window is not in front, and drive mode does not bring it there",
-        ));
+        return Err(behind(platform, window));
     }
     let within = |start: i32, size: u32, at: i32| {
         let start = i64::from(start);
