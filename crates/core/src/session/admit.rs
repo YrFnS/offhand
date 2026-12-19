@@ -7,7 +7,7 @@ use super::fresh::{self, Spot};
 use super::point::{Frame, Place, Points};
 use super::state;
 use super::{background, own_input};
-use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target};
+use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target, WindowChange};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Bounds, Capabilities, Element, Role, Snapshot};
@@ -63,6 +63,8 @@ pub(super) enum Step<'a> {
     },
     /// The element already is as the line asks: nothing is left to do.
     Already,
+    /// A `window` line: a change of the session's own window (see `window`).
+    Window(WindowChange),
     /// `open`: the kind of thing the line names. Nothing has looked yet
     /// whether it is there; the platform does, in drive mode and in
     /// background mode on the agent's own desktop.
@@ -132,6 +134,7 @@ impl Seen {
             | Command::Set { .. }
             | Command::Focus { .. }
             | Command::State { .. }
+            | Command::Window { .. }
             | Command::Open { .. }
             | Command::Wait { .. }
             | Command::Confirm { .. } => (self.named.first().map(|spot| &spot.element), None),
@@ -197,6 +200,7 @@ pub(super) fn named_elements(command: &Command) -> Vec<u32> {
         | Command::State { element, .. } => vec![Target::Element(*element)],
         Command::Type { .. }
         | Command::Key { .. }
+        | Command::Window { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
         | Command::Confirm { .. } => Vec::new(),
@@ -247,6 +251,7 @@ pub(super) fn admit<'a>(
         OpenTarget::of(what)?;
     }
     super::own_desktop::opens(frame.desktop, command)?;
+    super::window::offered(frame.desktop, command)?;
     own_input::seen_by_person(platform, frame.desktop, command, element)?;
 
     // 3. The safety gate, then the person at the machine when it asks for
@@ -339,6 +344,7 @@ pub(super) fn admit<'a>(
             "take focus",
         )?,
         Command::State { verb, element } => state::step(spot(*element), *verb)?,
+        Command::Window { change } => Step::Window(*change),
         Command::Wait { millis } => Step::Wait(Duration::from_millis(u64::from(*millis))),
         Command::Open { what } => Step::Open(OpenTarget::of(what)?),
         // The gate above stops every `confirm` until a person says yes;

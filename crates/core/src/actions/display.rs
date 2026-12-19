@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::command::{Button, Command, Direction, Target};
+use super::command::{Button, Command, Direction, Target, WindowChange};
 use crate::text::{escape, is_unprintable};
 
 impl fmt::Display for Target {
@@ -22,6 +22,19 @@ impl fmt::Display for Direction {
             Self::Left => "left",
             Self::Right => "right",
         })
+    }
+}
+
+impl fmt::Display for WindowChange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Front => f.write_str("front"),
+            Self::Move { x, y } => write!(f, "move {x},{y}"),
+            Self::Resize { width, height } => write!(f, "resize {width}x{height}"),
+            Self::Minimize => f.write_str("minimize"),
+            Self::Maximize => f.write_str("maximize"),
+            Self::Restore => f.write_str("restore"),
+        }
     }
 }
 
@@ -76,6 +89,7 @@ impl fmt::Display for Command {
             }
             Self::Focus { element } => write!(f, "focus #{element}"),
             Self::State { verb, element } => write!(f, "{} #{element}", verb.word()),
+            Self::Window { change } => write!(f, "window {change}"),
             Self::Open { what } => write!(f, "open {}", quote(what)),
             Self::Wait { millis } => write!(f, "wait {millis}"),
             Self::Confirm { question } => write!(f, "confirm {}", quote(question)),

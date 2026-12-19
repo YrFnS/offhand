@@ -80,6 +80,7 @@ fn shown(command: &Command, element: Option<&Element>) -> String {
         | Command::Key { .. }
         | Command::Focus { .. }
         | Command::State { .. }
+        | Command::Window { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
         | Command::Confirm { .. } => return command.to_string(),

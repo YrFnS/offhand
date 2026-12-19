@@ -50,7 +50,7 @@ impl Session {
     /// another. What the session has counted and seen of the person stays.
     pub fn unbind(&mut self) {
         (self.window, self.snapshot, self.picture) = (None, None, None);
-        self.typing = None;
+        (self.typing, self.reshaped) = (None, false);
     }
 }
 

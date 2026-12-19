@@ -55,6 +55,11 @@ pub(super) fn perform(
         }
         Step::Wait(time) => return person.wait(platform, stop_key, *time, sleep),
         Step::Approved | Step::Already => return Ok(()),
+        // The platform changes the window, which need not be in front; the
+        // one key `window front` may post is the module's own affair.
+        Step::Window(change) => {
+            return super::window::drive(platform, window, *change, stop_key, person);
+        }
         // The platform opens it: no input is posted, and the session's
         // window need not be in front.
         Step::Open(target) => return platform.open(target, limits.open_names),

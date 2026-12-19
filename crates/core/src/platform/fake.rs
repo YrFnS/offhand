@@ -16,15 +16,18 @@ use super::open::{OpenTarget, pick};
 use super::person::{PersonInput, PersonWatch};
 use super::post::Posted;
 use super::tree::{ElementHandle, RawElement};
-use super::window::{Window, WindowHandle};
-use crate::actions::Key;
+use super::window::{Placed, Window, WindowHandle};
+use crate::actions::{Key, WindowChange};
 use crate::error::{Error, ErrorCode};
 use crate::perception::Bounds;
 
 mod machine;
+mod placing;
 mod point;
 mod post;
 mod sleep;
+
+pub use placing::FrontRule;
 
 /// One act the fake was asked to perform.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +38,7 @@ pub enum Received {
 
 /// A platform that answers from a script and records what it is told to
 /// do. It checks nothing: any handle is accepted by `act`, and no act
-/// changes the script.
+/// changes the script, but a change of a window as a whole (see `placing`).
 ///
 /// The scripted trees are the screen. `focused` and `element` answer from
 /// them as they are when asked, so scripting a window again is a screen
@@ -53,6 +56,7 @@ pub struct FakePlatform {
     received: Vec<Received>,
     /// What `post` was handed, and what it takes none of (see `posted`).
     posts: post::Posts,
+    placing: placing::Placing,
     answers: VecDeque<Answer>,
     asked: Vec<(String, Duration)>,
     pressed: VecDeque<Vec<Instant>>,
@@ -382,5 +386,10 @@ impl Platform for FakePlatform {
     fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
         self.injected_failure()?;
         self.posts.take(window, what)
+    }
+
+    fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
+        self.injected_failure()?;
+        self.place(window, to)
     }
 }

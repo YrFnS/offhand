@@ -9,6 +9,7 @@
 //! window: it must be in front, and hold each point the pointer goes to.
 //! A point a line names is a pixel of the picture last sent of that
 //! window, which `point` maps into the window as it is, in every mode.
+//! A `window` line acts on that window as a whole (see `window`).
 //! Drive mode looks at the stop key again before each event it posts, and
 //! `pause` looks there for the person's own mouse and keyboard, which
 //! pause the session.
@@ -32,6 +33,7 @@ mod point;
 mod result;
 mod state;
 mod stop_key;
+mod window;
 
 pub use batch::Session;
 pub use change::Screen;
@@ -99,3 +101,9 @@ mod state_check_tests;
 mod state_tests;
 #[cfg(test)]
 mod stop_key_tests;
+#[cfg(test)]
+mod window_front_tests;
+#[cfg(test)]
+mod window_picture_tests;
+#[cfg(test)]
+mod window_tests;

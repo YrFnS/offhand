@@ -1,13 +1,15 @@
 //! Background mode: accessibility actions only, or `needs_drive`. On the
 //! agent's own desktop it also opens apps (see `own_desktop`), and posts a
-//! click, typed text and a plain key to a window (see `own_input`).
+//! click, typed text and a plain key to a window (see `own_input`), and
+//! moves, resizes, minimizes, maximizes and restores its window (see
+//! `window`).
 
 use std::time::Duration;
 
 use super::admit::Step;
 use super::point::Place;
 use super::stop_key::StopKey;
-use super::{own_input, state};
+use super::{own_input, state, window};
 use crate::actions::{Button, Modifiers};
 use crate::config::Limits;
 use crate::desktop::Desktop;
@@ -48,6 +50,7 @@ pub(super) fn perform(
         }
         Step::Wait(time) => stop_key.wait(platform, *time, sleep),
         Step::Approved | Step::Already => Ok(()),
+        Step::Window(change) => window::background(platform, (window, desktop), *change),
         // An accessibility action acts on an element, and a point names none.
         Step::Scroll {
             on: Some(Place::Point(_)),

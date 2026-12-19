@@ -55,6 +55,9 @@ pub(super) fn check(command: &Command, limits: &Limits) -> Result<(), Error> {
         | Command::Drag { .. }
         | Command::Focus { .. }
         | Command::State { .. }
+        // What a `window` line may ask for depends on the displays, which
+        // are read when it runs (see `window`).
+        | Command::Window { .. }
         | Command::Open { .. }
         | Command::Confirm { .. } => None,
     };

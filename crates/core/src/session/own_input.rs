@@ -105,6 +105,7 @@ pub(super) fn keys_to(
         | Command::Set { .. }
         | Command::Focus { .. }
         | Command::State { .. }
+        | Command::Window { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
         | Command::Confirm { .. } => return Ok(None),
@@ -215,6 +216,7 @@ pub(super) fn performs(desktop: Desktop, command: &Command) -> Result<(), Error>
         | Command::Set { .. }
         | Command::Focus { .. }
         | Command::State { .. }
+        | Command::Window { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
         | Command::Confirm { .. } => return Ok(()),
@@ -292,6 +294,7 @@ pub(super) fn seen_by_person(
             | Command::Set { .. }
             | Command::Focus { .. }
             | Command::State { .. }
+            | Command::Window { .. }
             | Command::Open { .. }
             | Command::Wait { .. }
             | Command::Confirm { .. },
