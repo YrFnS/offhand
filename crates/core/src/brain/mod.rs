@@ -27,6 +27,8 @@ pub use task::{Check, End, Step, Task, Took, run};
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+mod format_tests;
+#[cfg(test)]
 mod guard_tests;
 #[cfg(test)]
 mod look_tests;

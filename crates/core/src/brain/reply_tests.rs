@@ -1,7 +1,7 @@
 //! A reply runs only lines the grammar takes, and all of those it means or
 //! none.
 
-use super::reply::{Reply, parse};
+use super::reply::{BLOCKS, MARK_INSIDE, Reply, UNCLOSED, parse};
 use crate::actions::{Command, parse_batch};
 
 fn lines(text: &str) -> Result<Reply, String> {
@@ -36,8 +36,8 @@ fn a_fence_holds_the_lines_and_the_rest_is_talk() {
         "Here is what I do:\n```text\nclick #2\nwait 5\n```\nThat should save it.",
         // Lines outside a fence are talk too, also ones the grammar takes.
         "click #9\n```\nclick #2\nwait 5\n```\nclick #9",
-        // Two fences are one reply, and a fence left open ends with it.
-        "```\nclick #2\n```\nand then\n   ```sh\nwait 5",
+        // A fence of more marks than three, and one with a word after.
+        "````\nclick #2\nwait 5\n````",
     ] {
         assert_eq!(read(reply), lines("click #2\nwait 5"), "{reply}");
     }
@@ -124,4 +124,42 @@ fn a_reply_holds_no_more_lines_than_a_batch() {
     assert!(parse("wait 1\nwait 2", 2).is_ok());
     let said = parse("wait 1\nwait 2\nwait 3", 2).unwrap_err();
     assert_eq!(said, "it holds more than 2 lines");
+}
+
+#[test]
+fn more_than_one_fenced_block_runs_nothing() {
+    for reply in [
+        // An example, then the lines meant: both would press a button.
+        "For example:\n```\nclick #3\n```\nSo I do:\n```\nclick #2\n```",
+        "```\nclick #2\n```\n```\nwait 5\n```",
+        "```\nclick #2\n```\n```\n```",
+    ] {
+        assert_eq!(read(reply), Err(BLOCKS.to_owned()), "{reply}");
+    }
+}
+
+#[test]
+fn a_fence_that_is_not_closed_runs_nothing() {
+    for reply in [
+        "```\nclick #2",
+        "Here:\n```sh\nclick #2\nwait 5",
+        "```\nclick #2\n```\n```\nwait 5",
+        "click #2\n```",
+    ] {
+        assert_eq!(read(reply), Err(UNCLOSED.to_owned()), "{reply}");
+    }
+}
+
+#[test]
+fn a_fence_mark_anywhere_but_at_the_start_of_its_line_runs_nothing() {
+    for reply in [
+        "  ```\nclick #2\n  ```",
+        "```\nclick #2\n ```",
+        "Press it: ```click #2```",
+        "```click #2```",
+        "```\nclick #2 ```\n```",
+        "click #2\ntype \"```\"",
+    ] {
+        assert_eq!(read(reply), Err(MARK_INSIDE.to_owned()), "{reply}");
+    }
 }
