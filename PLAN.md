@@ -824,8 +824,10 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     keyboard (openbox's handling of that request is not read); what is
     read back says so, and nothing undoes it. Not known: a way to bring a
     window back that every window manager leaves behind.
-  - `window front` of a window on another workspace is refused, not asked:
-    the person can bring the window to their workspace. A window on every
+  - `window front` and `window restore` of a window on another workspace
+    are refused, not asked: the person can bring the window to their
+    workspace. The workspace is checked first, since openbox marks a window
+    on another workspace Iconic and it reads as minimized (seen in CI). A window on every
     workspace, or a desktop that names no workspaces, is asked.
   - With no window manager nothing keeps a window folded or full or says
     which window is in front, so those lines are `unsupported` there. Such
