@@ -11,10 +11,11 @@ use std::path::{Path, PathBuf};
 use crate::desktop_entry::Entry;
 use crate::xdg::Places;
 
-/// The most bytes of one `.desktop` file that are read. Real ones are a
-/// few kilobytes; one longer than this is read up to here.
+/// The most bytes a `.desktop` file may have and be read. Real ones are a
+/// few kilobytes; one longer than this is not read as an entry at all,
+/// because cut short it would say what its file does not.
 // shortcut: a constant, not a setting, until a real entry comes near it.
-const ENTRY_BYTES: u64 = 256 * 1024;
+pub(crate) const ENTRY_BYTES: u64 = 256 * 1024;
 
 /// How deep below an `applications` folder files are looked for, so a
 /// link that loops ends.
@@ -31,8 +32,11 @@ pub(crate) struct Found {
 }
 
 /// Every desktop file id under the `applications` folders of `places`,
-/// with the file that counts for it. A file that cannot be read is left
-/// out, and a folder that is not there holds nothing.
+/// with the file that counts for it, and a folder that is not there holds
+/// nothing. A file that cannot be read as an entry (it does not open, is
+/// too long or is not UTF-8) still takes its id, as an entry that says
+/// nothing and so starts nothing: the copy in a more preferred folder
+/// decides, and a less preferred one is never read in its place.
 pub(crate) fn all(places: &Places) -> BTreeMap<String, Found> {
     let mut found = BTreeMap::new();
     for (level, data) in places.data.iter().enumerate() {
@@ -42,10 +46,8 @@ pub(crate) fn all(places: &Places) -> BTreeMap<String, Found> {
             if found.contains_key(&id) {
                 continue;
             }
-            if let Some(text) = read(&file) {
-                let entry = Entry::parse(&text);
-                found.insert(id, Found { level, file, entry });
-            }
+            let entry = read(&file).map_or_else(Entry::default, |text| Entry::parse(&text));
+            found.insert(id, Found { level, file, entry });
         }
     }
     found
@@ -74,10 +76,16 @@ fn walk(folder: &Path, prefix: &str, depth: usize, files: &mut Vec<(String, Path
     }
 }
 
-/// The text of `file`, or nothing when it is not a file of UTF-8 text.
+/// The whole text of `file`, or nothing when it does not open, is longer
+/// than `ENTRY_BYTES` or is not UTF-8.
 fn read(file: &Path) -> Option<String> {
     let opened = fs::File::open(file).ok()?;
     let mut bytes = Vec::new();
-    opened.take(ENTRY_BYTES).read_to_end(&mut bytes).ok()?;
+    // One byte more than may be there, which tells a longer file.
+    let most = ENTRY_BYTES + 1;
+    opened.take(most).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 == most {
+        return None;
+    }
     String::from_utf8(bytes).ok()
 }

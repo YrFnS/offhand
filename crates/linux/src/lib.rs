@@ -83,6 +83,8 @@ mod input;
 #[cfg(test)]
 mod input_tests;
 mod installed;
+#[cfg(test)]
+mod installed_tests;
 mod listed;
 #[cfg(test)]
 mod listed_tests;
