@@ -61,7 +61,8 @@ pub struct Limits {
     /// The most commands one batch may hold. At least 1.
     pub batch_lines: usize,
     /// The most bytes `offhand act --stdin` reads from standard input.
-    /// Input that holds more runs no line. At least 1.
+    /// Input that holds more runs no line. At least 1, at most
+    /// `STDIN_BYTES_MOST`.
     pub stdin_bytes: usize,
     /// The most elements one snapshot prints. At least 1.
     pub snapshot_elements: usize,
@@ -103,6 +104,11 @@ pub struct Limits {
 /// `limits.snapshot_elements` of them, and no other setting bounds that
 /// when the pause between two looks is 0.
 const CHANGE_LOOKS_MOST: u32 = 20;
+
+/// The most `limits.stdin_bytes` may be. The input is held in memory
+/// whole, so a bound a config could raise without end would be no bound:
+/// the agent that writes the input can edit the config file too.
+const STDIN_BYTES_MOST: usize = 64_000_000;
 
 impl Default for Limits {
     fn default() -> Self {
@@ -312,6 +318,12 @@ impl Config {
                     format!("{key} must be at least 1"),
                 ));
             }
+        }
+        if limits.stdin_bytes > STDIN_BYTES_MOST {
+            return Err(Error::new(
+                ErrorCode::InvalidConfig,
+                format!("limits.stdin_bytes must be at most {STDIN_BYTES_MOST}"),
+            ));
         }
         if limits.change_looks > CHANGE_LOOKS_MOST {
             return Err(Error::new(
