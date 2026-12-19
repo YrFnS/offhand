@@ -114,6 +114,8 @@ mod tree_one_tests;
 mod tree_tests;
 mod typing;
 #[cfg(test)]
+mod typing_live_tests;
+#[cfg(test)]
 mod typing_tests;
 mod watch;
 #[cfg(test)]
