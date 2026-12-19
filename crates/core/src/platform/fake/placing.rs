@@ -29,6 +29,8 @@ pub(super) struct Placing {
     front: FrontRule,
     /// The least and the most width and height a window takes.
     sizes: Option<((u32, u32), (u32, u32))>,
+    /// Whether every window takes no change at all.
+    stuck: bool,
 }
 
 impl FakePlatform {
@@ -50,6 +52,13 @@ impl FakePlatform {
     /// two make a window that takes no other size.
     pub const fn set_size_limits(&mut self, least: (u32, u32), most: (u32, u32)) {
         self.placing.sizes = Some((least, most));
+    }
+
+    /// Scripts the apps of this desktop to take no change of their
+    /// windows, as an app that hangs does: each change is asked, and
+    /// listed by `window_changes`, and nothing changes.
+    pub const fn set_stuck(&mut self, stuck: bool) {
+        self.placing.stuck = stuck;
     }
 
     /// What `Platform::window` answers. Unlike every other act, a change
@@ -82,6 +91,8 @@ impl FakePlatform {
         let normal = held.map_or(listed[at].bounds, |(.., normal)| normal);
         if let Some(change) = to {
             self.placing.asked.push((window, change));
+        }
+        if let Some(change) = to.filter(|_| !self.placing.stuck) {
             let normal_now = state == WindowState::Normal;
             match change {
                 WindowChange::Front if gives && state != WindowState::Minimized => {
