@@ -1,0 +1,229 @@
+//! What `offhand run` prints: each step as text a person can follow, or
+//! the whole run as JSON.
+
+use std::fmt::Write as _;
+
+use offhand_core::brain::{End, ModelError, Step, Took};
+use offhand_core::error::Error;
+use offhand_core::modes::Mode;
+use offhand_core::session::BatchResult;
+use offhand_core::text::{printable, quote};
+use serde_json::{Value, json};
+
+use super::Outcome;
+use crate::act::{lines, screen_json, screen_line};
+
+/// The most characters of a reply or of the task one line shows.
+const SAID_CHARS: usize = 200;
+
+impl Outcome {
+    /// Whether the task was done, which ends the command with 0.
+    pub const fn done(&self) -> bool {
+        matches!(self.end, End::Done(_))
+    }
+
+    /// The mode and the desktop, then each step: what the model said, on
+    /// one line, the lines of its reply, and what they answered. The last
+    /// line says how the task ended. What the model said, and what a line
+    /// answered, can repeat text from the screen.
+    pub fn to_text(&self) -> String {
+        let (mode, desktop) = (self.mode.as_str(), self.desktop.named());
+        let task = quote(&self.task, SAID_CHARS);
+        let mut text = format!("{mode} on {desktop}: task {task}\n");
+        if let Some(aside) = self.aside {
+            text.push_str(aside);
+            text.push('\n');
+        }
+        // Writing to a String cannot fail.
+        for (index, step) in self.steps.iter().enumerate() {
+            let said = quote(&step.said, SAID_CHARS);
+            let _ = writeln!(text, "step {}: the model said {said}", index + 1);
+            self.took(&mut text, &step.took);
+        }
+        let (_, ended) = self.ended();
+        let _ = writeln!(text, "{ended}");
+        text
+    }
+
+    fn took(&self, text: &mut String, took: &Took) {
+        // Writing to a String cannot fail.
+        let _ = match took {
+            Took::Nothing(why) => writeln!(text, "  nothing ran: {}", printable(why)),
+            Took::Lines { lines, answer } => {
+                for line in lines {
+                    let _ = writeln!(text, "  {}", printable(&line.to_string()));
+                }
+                match answer {
+                    Ok(result) => self.answered(text, result),
+                    Err(error) => writeln!(text, "  no line ran: {}", said(error)),
+                }
+            }
+            Took::Done { reason, agreed } => writeln!(
+                text,
+                "  done: {}\n  {}",
+                printable(reason),
+                if *agreed {
+                    "the window read the same on a fresh look"
+                } else {
+                    "the window read otherwise on a fresh look, so the task goes on"
+                }
+            ),
+            Took::Fail(reason) => writeln!(text, "  fail: {}", printable(reason)),
+        };
+    }
+
+    /// What a batch answered, as `offhand act` says it.
+    fn answered(&self, text: &mut String, result: &BatchResult) -> std::fmt::Result {
+        match self.mode {
+            Mode::DryRun => writeln!(
+                text,
+                "  {} passed every check; nothing was done",
+                lines(result.done)
+            )?,
+            Mode::Background | Mode::Drive => writeln!(text, "  ran {}", lines(result.done))?,
+        }
+        if let Some(stop) = &result.stopped {
+            let (line, dropped) = (stop.line, lines(result.dropped));
+            let stopped = said(&stop.error);
+            writeln!(text, "  line {line} stopped the batch: {stopped}")?;
+            writeln!(text, "  dropped {dropped}")?;
+        }
+        match screen_line(&result.screen) {
+            Some(screen) => writeln!(text, "  {screen}"),
+            None => Ok(()),
+        }
+    }
+
+    /// How the task ended: a word for `--json`, and a sentence.
+    fn ended(&self) -> (&'static str, String) {
+        let steps = match self.steps.len() {
+            1 => "1 step".to_owned(),
+            steps => format!("{steps} steps"),
+        };
+        let bounds = &self.bounds;
+        match &self.end {
+            End::Done(reason) => ("done", format!("done in {steps}: {}", printable(reason))),
+            End::Failed(reason) => (
+                "failed",
+                format!(
+                    "not done: the model says the task cannot be done: {}",
+                    printable(reason)
+                ),
+            ),
+            End::Steps => (
+                "max_steps",
+                format!(
+                    "stopped: the task took the {} replies run.max_steps allows and was not \
+                     done by then",
+                    bounds.max_steps
+                ),
+            ),
+            End::NoProgress => (
+                "no_progress",
+                format!(
+                    "stopped: {} turns in a row ran no line and left the window reading the \
+                     same (run.no_progress_turns)",
+                    bounds.no_progress_turns
+                ),
+            ),
+            End::NoCommand => (
+                "no_command",
+                format!(
+                    "stopped: the model was asked again {} times in a row (run.ask_again) and \
+                     its reply still was not command lines alone",
+                    bounds.ask_again
+                ),
+            ),
+            End::NeedsConfirm(asked) => (
+                "needs_confirm",
+                format!(
+                    "stopped: a line waits for a yes from the person at the machine and did \
+                     not get it, and a run does not ask twice: {}",
+                    printable(asked)
+                ),
+            ),
+            End::Stopped => (
+                "stopped",
+                "stopped by the person at the machine, with the stop key".to_owned(),
+            ),
+            End::Paused => (
+                "paused",
+                "stopped: the person's own mouse or keyboard paused the session, or input \
+                 another program posted, and the run ends there as a batch does; a new run \
+                 starts unpaused"
+                    .to_owned(),
+            ),
+            End::Model(ModelError::Final(why)) => (
+                "model",
+                format!("stopped: the model gave no reply: {}", printable(why)),
+            ),
+            End::Model(ModelError::Transient(why)) => (
+                "model",
+                format!(
+                    "stopped: the model gave no reply, and may give one when asked later: {}",
+                    printable(why)
+                ),
+            ),
+        }
+    }
+
+    /// `mode`, `desktop` and `task`; `steps`, each with `said`, the kind
+    /// of reply as `took`, and what belongs to that kind; and `end`, with
+    /// a `state` that is stable and a `message` for a person.
+    pub fn to_json(&self) -> Value {
+        let steps: Vec<Value> = self.steps.iter().map(step_json).collect();
+        let (state, message) = self.ended();
+        json!({
+            "mode": self.mode.as_str(),
+            "desktop": self.desktop.as_str(),
+            "task": self.task,
+            "steps": steps,
+            "end": { "state": state, "message": message },
+        })
+    }
+}
+
+/// An error on one line: its code, then its message, which can repeat text
+/// from the screen.
+fn said(error: &Error) -> String {
+    format!("{}: {}", error.code.as_str(), printable(&error.message))
+}
+
+fn error_json(error: &Error) -> Value {
+    json!({ "code": error.code.as_str(), "message": error.message })
+}
+
+fn step_json(step: &Step) -> Value {
+    let mut data = match &step.took {
+        Took::Nothing(why) => json!({ "took": "nothing", "why": why }),
+        Took::Lines { lines, answer } => {
+            let lines: Vec<String> = lines.iter().map(ToString::to_string).collect();
+            match answer {
+                Ok(result) => {
+                    let stopped = result.stopped.as_ref().map(|stop| {
+                        let mut stopped = error_json(&stop.error);
+                        stopped["line"] = stop.line.into();
+                        stopped
+                    });
+                    json!({
+                        "took": "lines",
+                        "lines": lines,
+                        "done": result.done,
+                        "stopped": stopped,
+                        "dropped": result.dropped,
+                        "screen": screen_json(&result.screen),
+                    })
+                }
+                Err(error) => {
+                    json!({ "took": "lines", "lines": lines, "error": error_json(error) })
+                }
+            }
+        }
+        Took::Done { reason, agreed } => {
+            json!({ "took": "done", "reason": reason, "agreed": agreed })
+        }
+        Took::Fail(reason) => json!({ "took": "fail", "reason": reason }),
+    };
+    data["said"] = step.said.as_str().into();
+    data
+}

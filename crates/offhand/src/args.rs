@@ -1,5 +1,9 @@
 //! Command-line argument parsing.
 
+mod bench;
+mod run;
+#[cfg(test)]
+mod run_tests;
 mod values;
 
 use std::path::PathBuf;
@@ -10,8 +14,10 @@ use offhand_core::modes::Mode;
 use offhand_core::perception::Filter;
 use offhand_core::platform::WindowHandle;
 
+pub use self::bench::BenchArgs;
+pub use self::run::RunArgs;
 pub use self::values::role;
-use self::values::{display, element, handle, runs};
+use self::values::{display, element, handle};
 
 /// What the user asked for.
 #[derive(Debug, PartialEq, Eq)]
@@ -31,6 +37,7 @@ pub enum Cli {
     /// `mcp` with `--no-watch`, and the desktop it names, if any.
     McpNoWatch(Option<Desktop>, McpArgs),
     Observe(ObserveArgs),
+    Run(RunArgs),
     Screenshot(ScreenshotArgs),
     Skill,
     Windows(WindowsArgs),
@@ -53,6 +60,7 @@ impl Cli {
             | Self::Doctor(_)
             | Self::Mcp(_)
             | Self::Observe(_)
+            | Self::Run(_)
             | Self::Screenshot(_)
             | Self::Skill
             | Self::Windows(_)
@@ -129,16 +137,6 @@ pub struct ScreenshotArgs {
     pub json: bool,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct BenchArgs {
-    /// The window to measure.
-    pub pick: Pick,
-    /// How many times each step is measured: one at least.
-    pub runs: u32,
-    pub config: Option<PathBuf>,
-    pub json: bool,
-}
-
 /// Which window `observe` reads, `screenshot` captures, `bench` measures
 /// and `act` acts on.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -160,11 +158,12 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
     match command.as_str() {
         "act" => act(args),
         "apps" => list(args, Cli::Apps),
-        "bench" => bench(args),
+        "bench" => bench::parse(args),
         "displays" => list(args, Cli::Displays),
         "doctor" => doctor(args),
         "mcp" => mcp(args),
         "observe" => observe(args),
+        "run" => run::parse(args),
         "screenshot" => screenshot(args),
         // It prints one file and takes no option, `--json` included.
         "skill" => match args.next().as_deref() {
@@ -342,30 +341,6 @@ fn screenshot(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
     let missing = || invalid("screenshot needs --out <file.png>, the file to write".to_owned());
     parsed.out = out.ok_or_else(missing)?;
     Ok(Cli::Screenshot(parsed))
-}
-
-fn bench(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
-    let mut parsed = BenchArgs {
-        runs: crate::bench::DEFAULT_RUNS,
-        ..BenchArgs::default()
-    };
-    while let Some(arg) = args.next() {
-        let option = arg.as_str();
-        match option {
-            "--help" | "-h" => return Ok(Cli::Help),
-            "--json" => parsed.json = true,
-            "--config" => parsed.config = Some(PathBuf::from(value(&mut args, option)?)),
-            "--window" => {
-                let handle = handle(&value(&mut args, option)?)?;
-                pick(&mut parsed.pick, Pick::Handle(handle))?;
-            }
-            "--app" => pick(&mut parsed.pick, Pick::App(value(&mut args, option)?))?,
-            "--title" => pick(&mut parsed.pick, Pick::Title(value(&mut args, option)?))?,
-            "--runs" => parsed.runs = runs(&value(&mut args, option)?)?,
-            other => return Err(unexpected(other)),
-        }
-    }
-    Ok(Cli::Bench(parsed))
 }
 
 /// Records the window that was asked for. Asking twice is an error.

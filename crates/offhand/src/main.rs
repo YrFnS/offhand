@@ -10,6 +10,7 @@ mod displays;
 mod doctor;
 mod mcp;
 mod observe;
+mod run;
 mod screenshot;
 mod skill;
 mod this_os;
@@ -38,6 +39,8 @@ mod displays_tests;
 mod doctor_tests;
 #[cfg(test)]
 mod observe_tests;
+#[cfg(test)]
+mod run_tests;
 #[cfg(test)]
 mod screenshot_tests;
 #[cfg(test)]
@@ -74,6 +77,8 @@ Usage:
   offhand screenshot [options]      Save a picture of one window or one display as a PNG
                                     file, and print where its pixels are on screen
   offhand act [options] [LINE]...   Run command lines, one command per LINE
+  offhand run [options] TASK        Work on TASK in one window with offhand's own loop:
+                                    look, ask a model, run the lines it answers with
   offhand mcp [options]             Serve observe, act, status, stop, resume and unpause
                                     to an agent as MCP tools, on standard input and output
   offhand bench [options]           Time how long one window takes to list, read and
@@ -167,6 +172,18 @@ Options for act:
                                      windows offhand gives. The [watch] table of the config
                                      sets it: show, corner, side_pixels, refresh_millis, on_top
 
+Options for run:
+  --script <file>                    Take the model's replies from this file, one for each
+                                     turn, with a line `---` between two: command lines, or
+                                     the one line `done \"...\"` or `fail \"...\"`. The only
+                                     model so far: without it run says that none is set up
+  --mode, --desktop                  As for act. A dry run, the default, reads the window and
+                                     judges every line of every reply, and does nothing
+  --window, --app, --title           The window the task is about: background and drive need
+                                     one on the person's desktop. On the agent's own, an
+                                     `open` line of the model's brings it. The [run] table of
+                                     the config bounds a task; 0 is for a task that was done
+
 Options for mcp:
   --mode <dry-run|background|drive>  How the server's one session acts, for its whole life
                                      (default: from the config, else dry-run). The first
@@ -195,7 +212,7 @@ display: the number --display takes; the place of its top left corner and its si
 screen points; `scale`, how large things are drawn on it; and `primary` for the main one.
 Both read the screen, on Windows only in this build.
 
-In this build, windows, observe, screenshot, bench, mcp and act in background or drive
+In this build, windows, observe, screenshot, bench, mcp, run and act in background or drive
 mode read the screen, on Windows only. A dry run of act reads no screen anywhere: it
 shows what would happen and does nothing.
 
@@ -224,6 +241,7 @@ fn main() -> ExitCode {
                     | "displays"
                     | "doctor"
                     | "observe"
+                    | "run"
                     | "screenshot"
                     | "windows"
             )
@@ -303,6 +321,7 @@ fn main() -> ExitCode {
             );
             code.map_or(printed, ExitCode::from)
         }
+        Cli::Run(args) => run::command(&args),
         Cli::Screenshot(args) => {
             let result = on_screen(args.config.as_deref(), |config, platform| {
                 screenshot::run(&args, config, platform)
