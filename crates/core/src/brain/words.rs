@@ -101,3 +101,14 @@ pub(super) fn changed_since(reason: &str) -> String {
         printable(reason)
     )
 }
+
+/// What a model is told that said `done` when the window could not be
+/// read, as it said so or on the look after.
+pub(super) fn unread_since(reason: &str) -> String {
+    format!(
+        "you said the task is done ({}), and the window could not be read, so nothing shows \
+         that it is and the task goes on. While the window cannot be read, `done` is not \
+         taken: send the lines that bring the window, or `fail \"why\"`",
+        printable(reason)
+    )
+}

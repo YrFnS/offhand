@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::fixtures::{Told, WINDOW, fake, handle, rules, run_in, run_with, tree, unbound, window};
 use super::model::ModelError;
 use super::script::Scripted;
-use super::task::{End, Step, Task, Took, run};
+use super::task::{Check, End, Step, Task, Took, run};
 use crate::config::{Actions, Limits, Run};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
@@ -67,7 +67,7 @@ fn a_task_is_done_in_several_steps() {
     assert_eq!(ran.steps[1].said, "```\nclick #2\n```");
     let done = Took::Done {
         reason: "the draft to Sam is saved".to_owned(),
-        agreed: true,
+        check: Check::Same,
     };
     assert_eq!(ran.steps[2].took, done);
 }
@@ -162,11 +162,11 @@ fn done_is_held_against_a_fresh_look() {
     // The first `done` was said of a window that read otherwise on the
     // look after it: the task went on, and the model was shown that window
     // and told so.
-    let claim = |reason: &str, agreed| Took::Done {
+    let claim = |reason: &str, check| Took::Done {
         reason: reason.to_owned(),
-        agreed,
+        check,
     };
-    assert_eq!(ran.steps[0].took, claim("nothing to do", false));
+    assert_eq!(ran.steps[0].took, claim("nothing to do", Check::Changed));
     assert!(
         model.shown[1].0.starts_with(
             "you said the task is done (nothing to do), and the window reads otherwise now"
@@ -176,7 +176,7 @@ fn done_is_held_against_a_fresh_look() {
     );
     assert!(model.shown[1].1.contains("\"To\"=\"late\""));
     // The second was said of the window as the look after it found it.
-    assert_eq!(ran.steps[2].took, claim("now it is", true));
+    assert_eq!(ran.steps[2].took, claim("now it is", Check::Same));
     assert_eq!(ran.end, End::Done("now it is".to_owned()));
     assert_eq!(model.asked(), 3);
 }

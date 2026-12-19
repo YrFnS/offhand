@@ -22,12 +22,14 @@ mod words;
 
 pub use model::{Model, ModelError, Turn};
 pub use script::Scripted;
-pub use task::{End, Step, Task, Took, run};
+pub use task::{Check, End, Step, Task, Took, run};
 
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
 mod guard_tests;
+#[cfg(test)]
+mod look_tests;
 #[cfg(test)]
 mod reply_tests;
 #[cfg(test)]
