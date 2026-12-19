@@ -145,13 +145,16 @@ impl Session {
 }
 
 /// What a point is answered with once a `window` line has made the
-/// session forget its picture.
+/// session forget its picture. The line may have been refused, after the
+/// app took a part of the change or before anything was asked: either
+/// way the picture is not trusted, and the answer does not say it ran.
 pub(super) fn picture_is_old() -> Error {
     Error::new(
         ErrorCode::StaleRef,
-        "a point is a pixel of the latest picture of the window, and a `window` line has run \
-         since that picture was sent, so the window may be elsewhere or another size; call \
-         observe with `screenshot: true` and name a pixel of that picture",
+        "a point is a pixel of the latest picture of the window, and a `window` line came \
+         since that picture was sent, so the window may be elsewhere or another size, whether \
+         that line ran or was refused; call observe with `screenshot: true` and name a pixel \
+         of that picture",
     )
 }
 
