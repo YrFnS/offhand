@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::error::{Error, ErrorCode};
-use crate::text::{fold, printable};
+use crate::text::{fold, is_invisible, is_unprintable, shorten, visible};
 
 /// The most `max_steps` may be. A step is one reply of the model, which
 /// the person pays for, so the bound keeps a typo from asking for a run
@@ -20,15 +20,22 @@ const NO_PROGRESS_TURNS_MOST: usize = 100;
 /// a model that has not kept to the format so far.
 const ASK_AGAIN_MOST: usize = 10;
 
-/// The most characters `instructions` may hold. The text goes to the model
-/// with every turn, which the person pays for, and the agent that offhand
-/// serves can edit the config file, so a bound the file could raise would
-/// be no bound. The text itself is the person's to set, up to this.
+/// The most characters `instructions` may hold, counted as the model is
+/// sent them (see `sent_chars`). The text goes to the model with every
+/// turn, which the person pays for, and the agent that offhand serves can
+/// edit the config file, so a bound the file could raise would be no bound.
+/// The text itself is the person's to set, up to this.
 const INSTRUCTIONS_CHARS_MOST: usize = 4000;
 
-/// The most characters one note of `app_notes` may hold, for the same
-/// reason. One note goes with a turn, beside the instructions.
+/// The most characters one note of `app_notes` may hold, counted the same
+/// way, for the same reason. One note goes with a turn, beside the
+/// instructions.
 const NOTE_CHARS_MOST: usize = 2000;
+
+/// The most characters a key of `app_notes` may hold, with each character
+/// that is sent as its escape counted as that escape: the key of the note
+/// that goes with a turn goes with it.
+const APP_CHARS_MOST: usize = 200;
 
 /// How long offhand's own loop, `offhand run`, goes on with one task.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -48,13 +55,15 @@ pub struct Run {
     /// What the person wants the model told about every task, in their
     /// own words. It is shown to the model beside offhand's own rules and
     /// changes none of them. Empty: nothing is added. At most
-    /// `INSTRUCTIONS_CHARS_MOST` characters.
+    /// `INSTRUCTIONS_CHARS_MOST` characters, as the model is sent them.
     pub instructions: String,
     /// Notes about one app each, keyed by the app's name as `offhand
     /// windows` lists it, with case folded as `--app` folds it. A run
     /// shows the model only the note of the app its window belongs to,
-    /// once it has a window. No key is blank, no two keys fold to the same
-    /// name, and no note holds more than `NOTE_CHARS_MOST` characters.
+    /// once it has a window. No key is blank or holds more than
+    /// `APP_CHARS_MOST` characters, no two keys fold to the same name, and
+    /// no note holds more than `NOTE_CHARS_MOST` characters, as the model
+    /// is sent them.
     pub app_notes: BTreeMap<String, String>,
 }
 
@@ -90,13 +99,13 @@ impl Run {
                 ));
             }
         }
-        let chars = self.instructions.chars().count();
+        let chars = sent_chars(&self.instructions);
         if chars > INSTRUCTIONS_CHARS_MOST {
             return Err(Error::new(
                 ErrorCode::InvalidConfig,
                 format!(
-                    "run.instructions holds {chars} characters, more than the \
-                     {INSTRUCTIONS_CHARS_MOST} it may"
+                    "run.instructions holds {chars} characters as the model is sent it, more \
+                     than the {INSTRUCTIONS_CHARS_MOST} it may"
                 ),
             ));
         }
@@ -105,22 +114,34 @@ impl Run {
             let invalid = |why: String| {
                 Error::new(
                     ErrorCode::InvalidConfig,
-                    format!("run.app_notes `{}` {why}", printable(app)),
+                    format!(
+                        "run.app_notes `{}` {why}",
+                        shorten(&visible(app), APP_CHARS_MOST)
+                    ),
                 )
             };
-            if app.trim().is_empty() {
+            let hidden = |c: char| c.is_whitespace() || is_invisible(c) || is_unprintable(c);
+            if app.chars().all(hidden) {
                 return Err(invalid("names no app".to_owned()));
             }
-            let chars = note.chars().count();
+            let chars = visible(app).chars().count();
+            if chars > APP_CHARS_MOST {
+                return Err(invalid(format!(
+                    "is a name of {chars} characters as the model is sent it, more than the \
+                     {APP_CHARS_MOST} it may hold"
+                )));
+            }
+            let chars = sent_chars(note);
             if chars > NOTE_CHARS_MOST {
                 return Err(invalid(format!(
-                    "holds {chars} characters, more than the {NOTE_CHARS_MOST} a note may"
+                    "holds {chars} characters as the model is sent it, more than the \
+                     {NOTE_CHARS_MOST} a note may"
                 )));
             }
             if let Some(other) = folded.insert(fold(app), app) {
                 return Err(invalid(format!(
                     "and `{}` name the same app, as case is folded",
-                    printable(other)
+                    visible(other)
                 )));
             }
         }
@@ -138,4 +159,22 @@ impl Run {
             .filter(|(_, note)| !note.trim().is_empty())
             .map(|(key, note)| (key.as_str(), note.as_str()))
     }
+
+    /// `note` as the model is shown it: each line on a line of its own,
+    /// indented by two spaces, with every character that could end a line,
+    /// reorder it or hide in it written as its escape. So no note can
+    /// write the line that closes the notes, and none holds a character
+    /// the person who wrote the config file could not see.
+    pub fn shown(note: &str) -> String {
+        let lines = note.trim_end().trim_start_matches(['\r', '\n']).lines();
+        lines.map(|line| format!("\n  {}", visible(line))).collect()
+    }
+}
+
+/// How many characters of `note` the model is sent, from its first to its
+/// last: `Run::shown` less the line break and the indent before the first
+/// line. A character sent as its escape counts as the escape, and each
+/// line after the first as three more, its line break and its indent.
+fn sent_chars(note: &str) -> usize {
+    Run::shown(note).chars().count().saturating_sub(3)
 }

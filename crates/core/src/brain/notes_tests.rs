@@ -87,6 +87,78 @@ fn a_note_cannot_close_the_section_or_leave_its_lines() {
     );
 }
 
+/// The lines of the notes in `told`, after the line that opens them.
+fn section(told: &str) -> Vec<&str> {
+    let opened = told.split_once("--- notes from the person's config file ---\n");
+    opened.expect("a section of notes").1.lines().collect()
+}
+
+#[test]
+fn a_character_that_hides_in_a_note_is_shown_as_its_escape() {
+    // A tag letter and a zero width space, then the joiners of Persian and
+    // Arabic script, a word joiner, a byte order mark, a soft hyphen, a
+    // variation selector and a Hangul filler.
+    let hidden =
+        "pay\u{e0041} no\u{200b}w\nمی\u{200c}روم \u{200d}\u{2060}\u{feff}\u{ad}\u{fe0f}\u{3164}";
+    let notes = Run {
+        instructions: hidden.to_owned(),
+        app_notes: BTreeMap::from([("mail".to_owned(), hidden.to_owned())]),
+        ..Run::default()
+    };
+    let told = instructions(Desktop::Person, &notes, Some("Mail"));
+    let shown = [
+        "  pay\\u{e0041} no\\u{200b}w",
+        "  می\\u{200c}روم \\u{200d}\\u{2060}\\u{feff}\\u{ad}\\u{fe0f}\\u{3164}",
+    ];
+    let lines = [
+        "For every task:",
+        shown[0],
+        shown[1],
+        "For the app \"mail\":",
+        shown[0],
+        shown[1],
+        "--- end of the notes ---",
+    ];
+    assert_eq!(section(&told), lines);
+}
+
+#[test]
+fn the_name_of_a_notes_app_cannot_leave_its_line_or_hide_a_character() {
+    let key = "ma\nil\u{202e}\u{200b}";
+    let notes = Run {
+        app_notes: BTreeMap::from([(key.to_owned(), MAIL.to_owned())]),
+        ..Run::default()
+    };
+    let told = instructions(Desktop::Person, &notes, Some("MA\nIL\u{202e}\u{200b}"));
+    let named = "For the app \"ma\\u{a}il\\u{202e}\\u{200b}\":";
+    let mail = format!("  {MAIL}");
+    assert_eq!(section(&told), [named, &mail, "--- end of the notes ---"]);
+}
+
+#[test]
+fn the_longest_notes_add_their_bounds_to_a_turn_and_no_more() {
+    let config = |every: &str, note: &str| {
+        let text = format!("[run]\ninstructions = \"{every}\"\n[run.app_notes]\nmail = \"{note}\"");
+        crate::config::Config::from_toml(&text).map(|config| config.run)
+    };
+    let chars = |run: &Run| {
+        let told = instructions(Desktop::Person, run, Some("mail"));
+        told.chars().count()
+    };
+    let least = chars(&config("a", "a").expect("a valid config"));
+    // The most of each the config takes: 500 and 250 of U+202E, which are
+    // sent as 4000 and 2000 characters, and as many plain letters.
+    for (every, note) in [
+        ("\u{202e}".repeat(500), "\u{202e}".repeat(250)),
+        ("a".repeat(4000), "ح".repeat(2000)),
+    ] {
+        let most = config(&every, &note).expect("a valid config");
+        assert_eq!(chars(&most), least - 2 + 4000 + 2000);
+    }
+    assert!(config(&"\u{202e}".repeat(4000), "a").is_err());
+    assert!(config("a", &"\u{202e}".repeat(2000)).is_err());
+}
+
 #[test]
 fn the_model_sees_the_note_of_its_windows_app_and_no_other() {
     let mut fake = fake();

@@ -118,7 +118,7 @@ fn the_notes_are_held_to_their_lengths() {
     assert_eq!(error.code, ErrorCode::InvalidConfig);
     assert_eq!(
         error.message,
-        "run.instructions holds 4001 characters, more than the 4000 it may"
+        "run.instructions holds 4001 characters as the model is sent it, more than the 4000 it may"
     );
     // Characters, not bytes, are counted.
     assert!(at("instructions", 0).is_ok());
@@ -129,8 +129,106 @@ fn the_notes_are_held_to_their_lengths() {
     assert_eq!(error.code, ErrorCode::InvalidConfig);
     assert_eq!(
         error.message,
-        "run.app_notes `mail` holds 2001 characters, more than the 2000 a note may"
+        "run.app_notes `mail` holds 2001 characters as the model is sent it, more than the 2000 \
+         a note may"
     );
+}
+
+/// The message of the config whose `[run]` table sets `key` to `words`,
+/// or none when it loads.
+fn refused(key: &str, words: &str) -> Option<String> {
+    let loaded = Config::from_toml(&format!("[run]\n{key} = \"{words}\""));
+    loaded.err().map(|error| {
+        assert_eq!(error.code, ErrorCode::InvalidConfig);
+        error.message
+    })
+}
+
+#[test]
+fn a_note_is_counted_in_characters_not_bytes() {
+    assert_eq!(refused("app_notes.mail", &"ح".repeat(2000)), None);
+    let message = refused("app_notes.mail", &"ح".repeat(2001)).expect("too long");
+    assert!(
+        message.contains("`mail` holds 2001 characters"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_text_is_counted_as_the_model_is_sent_it() {
+    // U+202E is sent as `\u{202e}`, eight characters: 500 of them are the
+    // 4000 the instructions may hold, and 250 the 2000 of a note.
+    let hidden = |count: usize| "\u{202e}".repeat(count);
+    assert_eq!(refused("instructions", &hidden(500)), None);
+    assert!(refused("instructions", &hidden(501)).is_some());
+    assert_eq!(
+        refused("instructions", &hidden(4000)).as_deref(),
+        Some(
+            "run.instructions holds 32000 characters as the model is sent it, more than the \
+             4000 it may"
+        )
+    );
+    assert_eq!(refused("app_notes.mail", &hidden(250)), None);
+    let message = refused("app_notes.mail", &hidden(251)).expect("too long");
+    assert!(message.contains("holds 2008 characters"), "{message}");
+    // Each line after the first is sent with its line break and two spaces
+    // of indent: 1000 lines of one letter are 1000 + 999 * 3 characters.
+    let lines = |count: usize| vec!["a"; count].join("\\n");
+    assert_eq!(refused("instructions", &lines(1000)), None);
+    let message = refused("instructions", &lines(1001)).expect("too long");
+    assert!(message.contains("holds 4001 characters"), "{message}");
+    // Blank lines before the text and anything blank after it are not sent.
+    let padded = format!("\\n\\n{}\\n \\n", "a".repeat(4000));
+    assert_eq!(refused("instructions", &padded), None);
+}
+
+#[test]
+fn a_key_is_held_to_its_length_as_the_model_is_sent_it() {
+    let keyed = |key: &str| refused(&format!("app_notes.\"{key}\""), "x");
+    assert_eq!(keyed(&"a".repeat(200)), None);
+    let long = keyed(&"a".repeat(201)).expect("too long");
+    assert_eq!(
+        long,
+        format!(
+            "run.app_notes `{}…` is a name of 201 characters as the model is sent it, more than \
+             the 200 it may hold",
+            "a".repeat(200)
+        )
+    );
+    // 24 of U+202E are 192 characters as their escapes.
+    let hidden = |count: usize| format!("mail-app{}", "\u{202e}".repeat(count));
+    assert_eq!(keyed(&hidden(24)), None);
+    let message = keyed(&hidden(25)).expect("too long");
+    assert!(message.contains("is a name of 208 characters"), "{message}");
+    assert!(!message.contains('\u{202e}'), "{message}");
+}
+
+#[test]
+fn a_key_that_could_break_a_line_is_escaped_in_each_error() {
+    // A newline, U+202E and a zero width space in the key, written as TOML
+    // escapes.
+    let long = format!(
+        "[run.app_notes]\n\"ma\\nil\\u202E\\u200B\" = \"{}\"",
+        "a".repeat(2001)
+    );
+    let twice =
+        "[run.app_notes]\n\"Ma\\nil\\u202E\\u200B\" = \"x\"\n\"ma\\nil\\u202E\\u200B\" = \"y\"";
+    for (text, message) in [
+        (
+            long.as_str(),
+            "run.app_notes `ma\\u{a}il\\u{202e}\\u{200b}` holds 2001 characters as the model is \
+             sent it, more than the 2000 a note may",
+        ),
+        (
+            twice,
+            "run.app_notes `ma\\u{a}il\\u{202e}\\u{200b}` and `Ma\\u{a}il\\u{202e}\\u{200b}` name \
+             the same app, as case is folded",
+        ),
+    ] {
+        let error = Config::from_toml(text).expect_err(message);
+        assert_eq!(error.code, ErrorCode::InvalidConfig);
+        assert_eq!(error.message, message);
+    }
 }
 
 #[test]
@@ -144,6 +242,11 @@ fn a_note_names_one_app() {
             "[run.app_notes]\n\" \" = \"x\"",
             "run.app_notes ` ` names no app",
         ),
+        // A key of characters that take no space names none either.
+        (
+            "[run.app_notes]\n\"\\u200B \\uFEFF\" = \"x\"",
+            "run.app_notes `\\u{200b} \\u{feff}` names no app",
+        ),
         (
             "[run.app_notes]\nMail = \"x\"\nmail = \"y\"",
             "run.app_notes `mail` and `Mail` name the same app, as case is folded",
@@ -153,6 +256,13 @@ fn a_note_names_one_app() {
         assert_eq!(error.code, ErrorCode::InvalidConfig);
         assert_eq!(error.message, message);
     }
+    // A blank key is not printed whole, however long it is.
+    let blank = format!("[run.app_notes]\n\"{}\" = \"x\"", " ".repeat(5000));
+    let error = Config::from_toml(&blank).expect_err("a blank key");
+    assert_eq!(
+        error.message,
+        format!("run.app_notes `{}…` names no app", " ".repeat(200))
+    );
     let error = Config::from_toml("[run]\napp_note = {}").expect_err("no such key");
     assert_eq!(error.code, ErrorCode::InvalidConfig);
     let error = Config::from_toml("[run]\napp_notes = { mail = 3 }").expect_err("not text");
