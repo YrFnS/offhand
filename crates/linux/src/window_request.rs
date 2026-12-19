@@ -30,6 +30,11 @@ pub(crate) const ICONIC: u32 = 3;
 pub(crate) const SOURCE_TOOL: u32 = 2;
 /// The gravity that places the window itself and not its frame.
 pub(crate) const STATIC_GRAVITY: u32 = 10;
+/// How many reads in a row must give a window the same before the read is
+/// the answer. A window manager moves a window it brings back or folds
+/// away in steps: openbox was seen to move one every 16 ms for 160 ms, so
+/// two reads 5 ms apart agree in the middle of it, and twenty do not.
+pub(crate) const STEADY: u32 = 20;
 /// `_NET_WM_DESKTOP` of a window shown on every workspace.
 const EVERY_DESKTOP: u32 = 0xFFFF_FFFF;
 
@@ -221,11 +226,14 @@ pub(crate) fn elsewhere(window: Option<u32>, current: Option<u32>) -> bool {
 }
 
 /// Whether `now`, read after `to` was asked of a window that read as
-/// `was`, is the answer: it shows the change and, where the change
-/// resizes the window, its size has moved too. A window manager sets
-/// `_NET_WM_STATE` before it resizes the frame, so the atoms alone read
-/// a maximized window at its old size.
-pub(crate) fn settled(to: WindowChange, was: &Placed, now: &Placed) -> bool {
+/// `was`, is the answer: it shows the change, where the change resizes the
+/// window its size has moved too, and the window has stopped changing:
+/// `same` reads in a row, this one counted, gave it so, state, rectangle
+/// and front. A window manager sets `_NET_WM_STATE` before it resizes the
+/// frame, so the atoms alone read a maximized window at its old size; and
+/// it moves a window in steps and may give it the front after, so one
+/// read shows a window that is still on its way.
+pub(crate) fn settled(to: WindowChange, was: &Placed, now: &Placed, same: u32) -> bool {
     let resizes = match to {
         WindowChange::Maximize => was.state != WindowState::Maximized,
         WindowChange::Restore => was.state == WindowState::Maximized,
@@ -234,5 +242,5 @@ pub(crate) fn settled(to: WindowChange, was: &Placed, now: &Placed) -> bool {
         | WindowChange::Resize { .. }
         | WindowChange::Minimize => false,
     };
-    now.shows(to) && (!resizes || now.bounds != was.bounds)
+    now.shows(to) && (!resizes || now.bounds != was.bounds) && same >= STEADY
 }

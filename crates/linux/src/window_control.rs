@@ -6,8 +6,11 @@
 //! never forced past it. A message goes to the root window, where the
 //! window manager listens; the server takes it at once and no app is waited
 //! on. The window is then read every `LOOK` until it shows what was asked
-//! or the wait is over, and what is read then is the answer: never what was
-//! asked.
+//! and `STEADY` reads in a row have given it the same, or the wait is over,
+//! and what is read then is the answer: never what was asked. A window
+//! manager moves a window it brings back in steps and gives it the front
+//! on its own time, so one read that shows the change may be of a window
+//! still on its way.
 //!
 //! Which window manager there is, and what it does, is read each time from
 //! the root window: `_NET_SUPPORTING_WM_CHECK` names a window of its own
@@ -168,9 +171,13 @@ pub(crate) fn arrange(
     ask(desktop, &atoms, id, request)?;
     let deadline = Instant::now() + wait;
     let mut twice = to == WindowChange::Restore && was.state == WindowState::Minimized;
+    // The read before this one, and how many in a row gave the same.
+    let (mut last, mut same) = (None, 0);
     loop {
         let now = now(&atoms)?;
-        if settled(to, &was, &now) || Instant::now() >= deadline {
+        same = if last == Some(now) { same + 1 } else { 1 };
+        last = Some(now);
+        if settled(to, &was, &now, same) || Instant::now() >= deadline {
             return Ok(now);
         }
         // Back from minimized, and maximized as it was before that.
