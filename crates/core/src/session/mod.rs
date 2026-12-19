@@ -21,6 +21,7 @@ mod ask;
 mod background;
 mod batch;
 mod change;
+mod clock;
 mod drive;
 mod fresh;
 mod front;
@@ -51,6 +52,8 @@ mod background_tests;
 mod batch_tests;
 #[cfg(test)]
 mod change_tests;
+#[cfg(test)]
+mod clock_tests;
 #[cfg(test)]
 mod confirm_tests;
 #[cfg(test)]
