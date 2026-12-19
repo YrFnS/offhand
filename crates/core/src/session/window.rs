@@ -27,15 +27,19 @@
 //!    runs as the other four.
 //! 2. The front, honestly. Drive mode asks the platform for the front and
 //!    reads back which window is in front. A system often refuses a
-//!    program that is not in front itself. Then one key is pressed and let
-//!    go (`FRONT_TAP`), through the guard that releases whatever is down
-//!    and after a look at the stop key and at the person's own input, and
-//!    the platform is asked once more. It is the only input drive mode
-//!    posts while its window is not in front: a modifier key alone, with
-//!    nothing between its press and its release, which is no command to
-//!    the window that takes it. The pointer is not moved. A window that is
-//!    still not in front is `refused`, and the answer says what the person
-//!    can do. No answer says "in front" that was not read back.
+//!    program that is not in front itself. With the setting
+//!    `drive.front_tap` off, as it is unless the person turns it on, the
+//!    line is then `refused`, and the answer says that a click by the
+//!    person brings the window forward. With it on, one key is pressed and
+//!    let go (`FRONT_TAP`), through the guard that releases whatever is
+//!    down and after a look at the stop key and at the person's own input
+//!    before each of its two events, and the platform is asked once more.
+//!    That key is the one exception to the rule that drive mode posts
+//!    input only while its window is in front: it goes to whatever app the
+//!    person has in front, which may act on a lone Ctrl, and no page of
+//!    the system's makers says that it gets a program the front. The
+//!    pointer is not moved. A window that is still not in front is
+//!    `refused`. No answer says "in front" that was not read back.
 //! 3. The safety gate allows all six. None sends, deletes, pays or
 //!    closes; none changes what the window holds; each is undone by
 //!    another of them. And none is a way round the drive rule that input
@@ -78,8 +82,9 @@ use crate::platform::{
 };
 
 /// The key drive mode presses and lets go before it asks for the front a
-/// second time: a system gives the front to the program whose input came
-/// last. A modifier alone is no command to the window that takes it.
+/// second time, when `drive.front_tap` is on: a system gives the front
+/// more readily to the program whose input came last. The app in front
+/// takes it, and some act on a lone Ctrl (see `Drive::front_tap`).
 // shortcut: one key, from what other tools do and not from a run here;
 // change it when a run shows a system that wants another.
 pub(super) const FRONT_TAP: InputKey = InputKey::Modifier(Modifier::Ctrl);
@@ -160,7 +165,7 @@ pub(super) fn background(
         (Desktop::Own, _) => {
             offered(desktop, &Command::Window { change })?;
             let now = request(platform, (window.ok_or_else(no_window)?, desktop), change)?;
-            return read_back(change, &now);
+            return read_back(change, &now, false);
         }
         (Desktop::Person, WindowChange::Front) => {
             "`window front` takes the window in front and the keyboard"
@@ -190,7 +195,7 @@ pub(super) fn drive(
     // Drive mode works on the person's desktop and no other.
     let now = request(platform, (window, Desktop::Person), change)?;
     match change {
-        WindowChange::Front if !now.front => {
+        WindowChange::Front if !now.front && person.front_tap() => {
             // The system refused. Nothing stays down: the guard lets go of
             // the key on every way out.
             let mut held = Held::new(platform);
@@ -201,14 +206,14 @@ pub(super) fn drive(
             }
             drop(held);
             let now = platform.window(window, Some(change))?;
-            read_back(change, &now)
+            read_back(change, &now, true)
         }
         WindowChange::Front
         | WindowChange::Move { .. }
         | WindowChange::Resize { .. }
         | WindowChange::Minimize
         | WindowChange::Maximize
-        | WindowChange::Restore => read_back(change, &now),
+        | WindowChange::Restore => read_back(change, &now, false),
     }
 }
 
@@ -286,8 +291,9 @@ fn maximize_behind(state: WindowState) -> Error {
 }
 
 /// `refused` unless `now`, read after the platform was asked for
-/// `change`, is as the line asks.
-fn read_back(change: WindowChange, now: &Placed) -> Result<(), Error> {
+/// `change`, is as the line asks. `tapped` says that `window front`
+/// pressed its key before the last request.
+fn read_back(change: WindowChange, now: &Placed, tapped: bool) -> Result<(), Error> {
     if now.shows(change) {
         return Ok(());
     }
@@ -304,12 +310,17 @@ fn read_back(change: WindowChange, now: &Placed) -> Result<(), Error> {
             format!("{state}, at {x},{y}, {width} by {height}, and {front}")
         }
     };
+    let after = if tapped {
+        ", also after a key press of offhand's own"
+    } else {
+        ""
+    };
     let why = match change {
-        WindowChange::Front => {
+        WindowChange::Front => &format!(
             "The system gives the front to a program in the background only at times, and did \
-             not now, also after a key press of offhand's own. The person at the machine can \
-             bring the window forward with a click on it; then send the lines that need it there"
-        }
+             not now{after}. The person at the machine can bring the window forward with a \
+             click on it; then send the lines that need it there"
+        ),
         WindowChange::Move { .. }
         | WindowChange::Resize { .. }
         | WindowChange::Minimize

@@ -12,6 +12,7 @@ type_pause_millis = 5
 pause_on_move = true
 pause_grace_millis = 300
 pause_quiet_millis = 1000
+front_tap = false
 
 [limits]
 batch_lines = 50

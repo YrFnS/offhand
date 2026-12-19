@@ -10,7 +10,9 @@ use offhand_core::platform::{
 };
 use serde_json::{Value, json};
 
-use super::test_client::{BACKGROUND, act, calls, exchange, failed, hello, observe_mail, request};
+use super::test_client::{
+    BACKGROUND, act, calls, calls_on, exchange, failed, hello, observe_mail, request,
+};
 use crate::test_desktop::desktop;
 
 const MAIL: WindowHandle = WindowHandle(103);
@@ -79,8 +81,9 @@ fn drive_runs_a_window_line_and_a_point_of_the_picture_before_it_is_stale() {
     assert_eq!(platform.received(), [to]);
 }
 
-#[test]
-fn window_front_presses_one_key_and_says_refused_when_the_window_stays_behind() {
+/// The mail window behind another, on a desktop that never gives the
+/// front.
+fn mail_behind() -> FakePlatform {
     let mut platform = machine();
     platform.set_front_rule(FrontRule::Never);
     let tree = platform.snapshot(MAIL).expect("the fake has the tree");
@@ -89,18 +92,41 @@ fn window_front_presses_one_key_and_says_refused_when_the_window_stays_behind() 
     let mut mail = mail.expect("the mail window is listed");
     mail.focused = false;
     platform.set_window(mail, tree);
+    platform
+}
 
-    let asked = [observe_mail(), act(1, "window front\nkey enter")];
-    let out = calls(&mut platform, Mode::Drive, &asked);
-    let (text, failed) = &out[1];
+#[test]
+fn window_front_says_refused_when_the_window_stays_behind_and_presses_a_key_only_if_set() {
     let refused = "ran 0 lines\nline 1 stopped the batch: refused: `window front` was asked for \
                    and the window does not read so: it is neither minimized nor maximized, at \
-                   -1280,0, 800 by 600, and not in front.";
-    assert!(*failed && text.starts_with(refused), "{text}");
+                   -1280,0, 800 by 600, and not in front. The system gives the front to a \
+                   program in the background only at times, and did not now";
+    let asked = [observe_mail(), act(1, "window front\nkey enter")];
+
+    // The default config asks once and presses nothing.
+    let mut platform = mail_behind();
+    let out = calls(&mut platform, Mode::Drive, &asked);
+    let (text, failed) = &out[1];
+    assert!(
+        *failed && text.starts_with(&format!("{refused}. The person")),
+        "{text}"
+    );
     assert!(text.ends_with("\ndropped 1 line"), "{text}");
+    assert!(platform.received().is_empty());
+    assert_eq!(platform.window_changes(), [(MAIL, WindowChange::Front)]);
+
+    // `drive.front_tap` presses Ctrl once and asks again.
+    let mut platform = mail_behind();
+    let mut config = Config::default();
+    config.drive.front_tap = true;
+    let out = calls_on(Ok(&mut platform), Mode::Drive, &config, &asked);
+    let (text, failed) = &out[1];
+    let tapped = format!("{refused}, also after a key press of offhand's own.");
+    assert!(*failed && text.starts_with(&tapped), "{text}");
     let ctrl = InputKey::Modifier(Modifier::Ctrl);
     let pressed = [InputEvent::KeyDown(ctrl), InputEvent::KeyUp(ctrl)];
     assert_eq!(platform.received(), pressed.map(Received::Input));
+    assert_eq!(platform.window_changes().len(), 2);
 }
 
 #[test]

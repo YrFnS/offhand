@@ -101,6 +101,11 @@ pub(super) struct Pause {
     /// person was making is reported as the stop it is.
     stop_within: Duration,
     paused: bool,
+    /// Whether `window front` may press its one key when the system
+    /// refuses it the front (`drive.front_tap`, see `window`). It is kept
+    /// here, beside the person's input, because the key is posted input
+    /// that their own pauses.
+    front_tap: bool,
 }
 
 impl Pause {
@@ -116,6 +121,7 @@ impl Pause {
             quiet: Duration::ZERO,
             stop_within: Duration::ZERO,
             paused: false,
+            front_tap: false,
         };
         pause.drive_as(&Drive::default());
         pause.stop_as(&Safety::default());
@@ -128,6 +134,12 @@ impl Pause {
         self.moves = drive.pause_on_move;
         self.grace = millis(drive.pause_grace_millis);
         self.quiet = millis(drive.pause_quiet_millis);
+        self.front_tap = drive.front_tap;
+    }
+
+    /// Whether `window front` may press its one key (see `front_tap`).
+    pub const fn front_tap(&self) -> bool {
+        self.front_tap
     }
 
     /// Takes from `safety` how long the stop key's presses may take.

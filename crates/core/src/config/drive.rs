@@ -43,6 +43,18 @@ pub struct Drive {
     /// mouse nor the keyboard in that time. 0 goes on without listening.
     /// At most `PAUSE_QUIET_MILLIS_MOST`.
     pub pause_quiet_millis: u32,
+    /// Whether `window front`, when the system does not bring the
+    /// session's window to the front at the first request, presses and
+    /// lets go of Ctrl once and asks again: a system gives the front more
+    /// readily to the program whose input came last. The key goes to the
+    /// app the person has in front then, where a lone Ctrl is not always
+    /// nothing (rings around the pointer, Office's paste options, a screen
+    /// reader that stops speaking, an action in a game), and no page of
+    /// the system's makers says that it works. False asks once, and a
+    /// window that stays behind is `refused` with the answer that a click
+    /// by the person brings it forward. The key is the one input drive
+    /// mode posts while its window is not in front.
+    pub front_tap: bool,
 }
 
 impl Default for Drive {
@@ -52,6 +64,7 @@ impl Default for Drive {
             pause_on_move: true,
             pause_grace_millis: 300,
             pause_quiet_millis: 1000,
+            front_tap: false,
         }
     }
 }
