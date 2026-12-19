@@ -7,12 +7,13 @@ use offhand_core::actions::Key;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
     Answer, App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent,
-    Platform, RawElement, Window, WindowHandle,
+    PersonInput, PersonWatch, Platform, RawElement, Window, WindowHandle,
 };
 
 use crate::a11y_bus::{self, Named};
 use crate::frame::{self, Shown};
 use crate::listed::{Owner, Seen, Verdict, judge};
+use crate::watch::Watch;
 use crate::x11::Desktop;
 use crate::{app_list, capture, display_list, tree, window_list};
 
@@ -38,6 +39,8 @@ pub struct LinuxPlatform {
     request: Duration,
     /// The handle the next element read gets. No handle is given twice.
     next_element: u64,
+    /// The watch on the one key `presses` was last asked about.
+    watch: Option<Watch>,
 }
 
 /// The error of a method that waits for a later version.
@@ -46,8 +49,8 @@ fn not_yet(what: &str) -> Error {
         ErrorCode::Unsupported,
         format!(
             "offhand cannot {what} on Linux yet; it lists windows, apps and displays there, \
-             reads a window's elements, takes a picture of a window or a display and posts mouse \
-             and key input"
+             reads a window's elements, takes a picture of a window or a display, posts mouse and \
+             key input and watches the stop key"
         ),
     )
 }
@@ -72,6 +75,7 @@ impl LinuxPlatform {
             listed: HashMap::new(),
             request,
             next_element: 1,
+            watch: None,
         })
     }
 
@@ -170,8 +174,28 @@ impl Platform for LinuxPlatform {
         Err(not_yet("ask the person at the machine a question"))
     }
 
-    fn presses(&mut self, _: Key) -> Result<Vec<Instant>, Error> {
-        Err(not_yet("watch a key"))
+    fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {
+        if let Some(watch) = &self.watch
+            && watch.key() == key
+        {
+            return watch.take();
+        }
+        // Dropping the watch on another key ends its thread.
+        self.watch = None;
+        self.watch = Some(Watch::start(key, self.request)?);
+        Ok(Vec::new())
+    }
+
+    /// The watch on the person's own input is not built yet. Starting one
+    /// is an error, and not the answer of a platform that cannot tell its
+    /// input from theirs, so that drive mode posts nothing their input
+    /// could not pause. No watch ever runs, so there is none to look at or
+    /// to end: a session that posts nothing asks all the same, and runs.
+    fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
+        match watch {
+            PersonWatch::Start { .. } => Err(not_yet("watch the person's own mouse and keyboard")),
+            PersonWatch::Look | PersonWatch::End => Ok(None),
+        }
     }
 
     /// A window as the server holds it or refused, and a display as the
