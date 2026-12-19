@@ -4,11 +4,12 @@
 //! and no bus of a desktop is asked:
 //! `xvfb-run -a dbus-run-session -- cargo test -p offhand --test
 //! linux_act -- --ignored --nocapture`.
-//! It needs `openbox`, `gtk3-demo` and the accessibility bus (Debian:
-//! `openbox`, `gtk-3-examples`, `at-spi2-core`, `dbus`).
+//! It needs `openbox`, `gtk3-demo`, the accessibility bus, `xprop` and
+//! `xdpyinfo` (Debian: `openbox`, `gtk-3-examples`, `at-spi2-core`, `dbus`,
+//! `x11-utils`).
 //!
-//! The test starts a window manager and one GTK demo window, and stops
-//! both by the process ids it started them under. The demo is told to use
+//! Each test starts a window manager and one GTK demo window, the last a
+//! second one, and stops them by the process ids it started them under. The demo is told to use
 //! X11 only, so it opens on the display `DISPLAY` names and never on a
 //! Wayland desktop. What the test holds of the demo is only this: the Entry
 //! Buffer window has a field that shows its text and a password field that
@@ -21,6 +22,8 @@
 //! to the element the keyboard is on (`Platform::focused`). In background
 //! mode a `set` and a `focus` go through accessibility calls of the app,
 //! and a `check` on a field, which has no box to check, is `unsupported`.
+//! A `window` line asks the window manager, and what it then keeps is read
+//! with `xprop` and `xdpyinfo`, which take no word of offhand's for it.
 
 #![cfg(target_os = "linux")]
 
@@ -293,4 +296,87 @@ fn a_set_and_a_focus_in_background_mode_change_what_the_next_observe_reads() {
     let refused = refused.expect_err("a field cannot be checked");
     assert!(refused.contains("unsupported"), "{refused}");
     println!("RAN: offhand act --mode background \"check #{plain}\" on a field: unsupported");
+}
+
+/// What `program` prints when run with `args`.
+fn printed(program: &str, args: &[&str]) -> String {
+    let output = Command::new(program).args(args).output();
+    let output = output.unwrap_or_else(|error| panic!("{program} runs: {error}"));
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// What the display holds, by its own tools: the window the window manager
+/// names as in front, the window the server gives the keyboard to, and the
+/// state the window manager keeps for the window `handle` names.
+fn held(handle: &str) -> (String, String, String) {
+    let front = printed("xprop", &["-root", "_NET_ACTIVE_WINDOW"]);
+    let server = printed("xdpyinfo", &[]);
+    let keyboard = server.lines().find(|line| line.starts_with("focus:"));
+    let state = printed("xprop", &["-id", handle, "WM_STATE"]);
+    let keyboard = keyboard.expect("xdpyinfo says where the keyboard is");
+    (front.trim().to_owned(), keyboard.to_owned(), state)
+}
+
+/// Whether `front`, as `xprop` prints it, names the window `handle`.
+fn names(front: &str, handle: &str) -> bool {
+    let handle: u64 = handle.parse().expect("a handle is a number");
+    front.ends_with(&format!("# {handle:#x}"))
+}
+
+#[test]
+#[ignore = "starts a window manager and two GTK demos on the X display and drives a window"]
+fn a_minimized_window_comes_back_with_window_front_and_not_with_window_restore() {
+    let _turn = turn();
+    let _window_manager = start("openbox", &[]);
+    let managed = wait_for(|| offhand(&["windows"]).ok());
+    managed.expect("offhand lists the windows once a window manager runs");
+    let _entries = start(DEMO, &["--run=entry_buffer"]);
+    let title = "Entry Buffer";
+    let ours = settled(title).handle;
+    // The window of another app, for the front and the keyboard to be on.
+    let _other = start(DEMO, &["--run=spinner"]);
+    settled("Spinner");
+
+    assert_eq!(drive(&settled(title), "window minimize"), Ok(1));
+    let elsewhere = |held: &(String, String, String)| {
+        held.2.contains("Iconic") && held.0.contains("# 0x") && !names(&held.0, &ours)
+    };
+    let folded = wait_for(|| Some(held(&ours)).filter(elsewhere));
+    folded.expect("the window is minimized and another one is in front");
+    let pause = Duration::from_millis(300);
+    sleep(pause);
+    let folded = held(&ours);
+    assert!(elsewhere(&folded), "{folded:?}");
+
+    // Bringing it back would give it the front, so `window restore` is
+    // refused before anything is asked, and the display stays as it is.
+    let read = observe(title).expect("a minimized window is read");
+    let refused = drive(&read, "window restore").expect_err("the line is refused");
+    assert!(refused.contains(r#""code":"refused""#), "{refused}");
+    assert!(refused.contains("run `window front`"), "{refused}");
+    sleep(pause);
+    assert_eq!(held(&ours), folded, "the front, the keyboard or the window");
+    println!(
+        "RAN: offhand act --mode drive \"window restore\" on a minimized {DEMO} window with \
+         another window in front: refused, naming `window front`; the front stayed {:?}, the \
+         keyboard {:?}, and the window minimized",
+        folded.0, folded.1
+    );
+
+    // `window front` is the line that takes the front, and it brings the
+    // window back.
+    let read = observe(title).expect("a minimized window is read");
+    assert_eq!(drive(&read, "window front"), Ok(1));
+    sleep(pause);
+    let back = held(&ours);
+    assert!(
+        names(&back.0, &ours) && back.2.contains("Normal"),
+        "{back:?}"
+    );
+    assert_ne!(back.1, folded.1, "the keyboard came with the front");
+    println!(
+        "RAN: offhand act --mode drive \"window front\" on that window: it is back, in front \
+         ({:?}) and with the keyboard ({:?})",
+        back.0, back.1
+    );
 }
