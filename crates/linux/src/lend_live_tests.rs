@@ -26,7 +26,7 @@ use crate::mark_live_tests::mark_of;
 use crate::person::Person;
 use crate::platform_tests::{PATIENCE, Started, platform, turn, wait_for};
 use crate::typing::{Layout, Typing};
-use crate::typing_live_tests::{recorder, settled, skipped, type_each, typed_into};
+use crate::typing_live_tests::{kept, recorder, settled, skipped, type_each, typed_into};
 use crate::watch::EVERY;
 use crate::x11::Desktop;
 
@@ -42,6 +42,7 @@ fn a_reader_slower_than_the_wait_after_a_character_reads_every_lent_one() {
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     // With the default wait after a character.
     let mut platform = platform();
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
@@ -125,6 +126,7 @@ fn what_a_killed_offhand_left_lent_and_held_is_given_back_by_the_next_one() {
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
     let window = typed_into(&own);
     let before = Layout::read(&own).expect("the layout");
@@ -196,6 +198,7 @@ fn a_lend_that_fails_presses_no_key_and_takes_its_announcement_back() {
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
     let window = typed_into(&own);
     let presses = ChangeWindowAttributesAux::new().event_mask(EventMask::KEY_PRESS);

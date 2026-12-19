@@ -30,7 +30,7 @@ use crate::capture_tests::{done, in_front};
 use crate::input::{fake, post};
 use crate::keysym::{RETURN, TAB, character, levels};
 use crate::lend::Lends;
-use crate::platform_tests::{PATIENCE, platform, required, turn};
+use crate::platform_tests::{PATIENCE, platform, required, turn, wait_for};
 use crate::typing::{Layout, Typing};
 use crate::watch::{EVERY, Watch};
 use crate::x11::Desktop;
@@ -125,6 +125,16 @@ pub(crate) fn type_each(platform: &mut LinuxPlatform, text: &str) {
     }
 }
 
+/// A connection to keep for the whole of a test, taken once the X server
+/// answers one. The server starts anew when its last connection closes,
+/// as the last one of the test before this just did, and on a busy
+/// machine a connection that comes meanwhile is reset. With this one kept,
+/// no other connection of the test is the server's last.
+pub(crate) fn kept() -> Desktop {
+    let kept = wait_for(|| Desktop::open(PATIENCE).ok());
+    kept.expect("an X server answers at DISPLAY")
+}
+
 /// Waits for a watch that was just dropped to close its connection, with
 /// one of the test's still open: the X server starts anew when its last
 /// connection closes, and the next test must not connect into that.
@@ -139,6 +149,7 @@ fn typed_text_arrives_as_typed_whatever_the_layout_and_the_layout_is_given_back(
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let mut platform = platform();
     platform.set_typing_pause(PAUSE);
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
@@ -222,6 +233,7 @@ fn a_modifier_held_or_caps_lock_on_a_letter_types_nothing() {
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let mut platform = platform();
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
     let window = typed_into(&own);
@@ -266,6 +278,7 @@ fn the_watch_on_the_stop_key_sees_no_press_of_a_character_typed_on_that_key() {
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let mut platform = platform();
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
     let window = typed_into(&own);
@@ -300,6 +313,7 @@ fn a_character_on_the_stop_key_is_not_typed_while_its_watch_may_look() {
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
     let typist = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
     let window = typed_into(&own);

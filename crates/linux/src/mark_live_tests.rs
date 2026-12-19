@@ -26,7 +26,7 @@ use crate::lend_live_tests::{kill, waiting};
 use crate::mark;
 use crate::platform_tests::{PATIENCE, platform, turn, wait_for};
 use crate::typing::Layout;
-use crate::typing_live_tests::{settled, skipped, type_each, typed_into};
+use crate::typing_live_tests::{kept, settled, skipped, type_each, typed_into};
 use crate::x11::Desktop;
 
 const LAMBDA: u32 = 0x0100_03bb;
@@ -85,6 +85,7 @@ fn a_key_is_in_the_mark_before_it_changes_or_goes_down_and_out_of_it_after() {
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let mut platform = platform();
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
     let window = typed_into(&own);
@@ -133,6 +134,7 @@ fn a_typed_key_a_killed_offhand_left_down_is_let_go_and_repeats_no_more() {
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
     let window = typed_into(&own);
     let presses = ChangeWindowAttributesAux::new().event_mask(EventMask::KEY_PRESS);
@@ -177,6 +179,7 @@ fn the_marks_of_two_offhands_both_stay_and_only_a_killed_ones_key_is_emptied() {
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
     let before = Layout::read(&own).expect("the layout");
     let last = *before.spares().last().expect("a spare key");
@@ -233,6 +236,7 @@ fn a_mark_no_offhand_wrote_has_no_key_emptied_and_no_modifier_let_go() {
         return;
     }
     let _turn = turn();
+    let _kept = kept();
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
     let window = typed_into(&own);
     let before = Layout::read(&own).expect("the layout");
