@@ -105,7 +105,8 @@ loop, and its only model so far is a file of replies written by hand.
 - **drive**: real mouse and keyboard input on the person's desktop. It takes
   their pointer and keyboard, so use it only when the person asked for it or
   agreed to it. A line runs only while the session's window is in front, and
-  drive mode does not bring it there: on that `refused`, ask the person to.
+  only `window front` brings it there: when that is `refused` too, ask the
+  person to.
   `type` and `key` go to the element that holds keyboard focus in that
   window, so put it there first with `focus #4`.
 
@@ -180,6 +181,15 @@ in double quotes, with `\n`, `\t`, `\"` and `\\` inside it.
 - `wait 500` waits that many milliseconds.
 - `confirm "Send the email to Sam?"` asks the person at the machine, and the
   batch goes on only after a yes.
+- `window move 100,80` puts the top left of the session's window at that
+  screen point, `window resize 900x600` gives it that size, and
+  `window minimize`, `window maximize` and `window restore` do what they
+  say. Drive mode runs them, in front or not, and background mode only on
+  the agent's own desktop: on the person's desktop they are `needs_drive`.
+  `window front` brings the window in front of the others, in drive mode
+  only. Each is `refused` when the window then does not read as asked, and
+  a picture from before one of the five is stale for a point: `observe`
+  again.
 - `toggle #8` flips a box. `check #8` and `uncheck #8` leave it as the word
   says. All three are for an element that lists `toggle`.
 - `expand #9` and `collapse #9` are for an element that lists `expand`.
