@@ -63,6 +63,19 @@ pub trait Platform {
     /// Posts one raw input event to the desktop.
     fn input(&mut self, event: &InputEvent) -> Result<(), Error>;
 
+    /// Where the pointer is right now, as the screen point
+    /// `InputEvent::PointerMove` would send it to. It only looks. Drive
+    /// mode starts an eased travel there (see `drive.pointer_speed`);
+    /// where it cannot say, the pointer jumps as it does with no easing.
+    ///
+    /// The body here is that of a platform that cannot say.
+    fn pointer(&mut self) -> Result<(i32, i32), Error> {
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "this platform cannot say where the pointer is",
+        ))
+    }
+
     /// Shows `question` to the person at the machine in a dialog of the OS
     /// and blocks until they answer or `wait` has passed. The text is shown
     /// as it is: nothing in it becomes markup, a link or a control. The

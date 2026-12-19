@@ -1,10 +1,13 @@
 //! What the fake platform says of a screen point, asked the way another
 //! crate's tests would ask it.
 
+use offhand_core::actions::Button;
 use offhand_core::error::ErrorCode;
 use offhand_core::perception::{Bounds, Role};
 use offhand_core::platform::fake::FakePlatform;
-use offhand_core::platform::{ElementHandle, Platform, RawElement, Window, WindowHandle};
+use offhand_core::platform::{
+    ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
+};
 
 fn window(handle: u64, title: &str) -> Window {
     Window {
@@ -97,4 +100,18 @@ fn it_names_the_element_of_a_window_at_a_point() {
     assert_eq!(beside.map(|element| element.name).as_deref(), Some("Save"));
     let gone = fake.element_at(WindowHandle(9), 0, 0).unwrap_err();
     assert_eq!(gone.code, ErrorCode::StaleRef);
+}
+
+#[test]
+fn it_says_where_the_pointer_is_once_it_has_moved_it() {
+    let mut fake = FakePlatform::new();
+    let unknown = fake.pointer().unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::Unsupported);
+    fake.input(&InputEvent::PointerMove { x: -900, y: 40 })
+        .unwrap();
+    fake.input(&InputEvent::ButtonDown(Button::Left)).unwrap();
+    assert_eq!(fake.pointer(), Ok((-900, 40)), "a press moves nothing");
+    fake.input(&InputEvent::PointerMove { x: 12, y: 7 })
+        .unwrap();
+    assert_eq!(fake.pointer(), Ok((12, 7)));
 }
