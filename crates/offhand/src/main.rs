@@ -88,8 +88,9 @@ Usage:
   offhand act [options] [LINE]...   Run command lines, one command per LINE
   offhand run [options] TASK        Work on TASK in one window with offhand's own loop:
                                     look, ask a model, run the lines it answers with
-  offhand replay [options] FILE     Print how long each step of each run in FILE took,
-                                    a timing log that run writes while timing.log is on
+  offhand replay [options] FILE     Print how long each step of each run in FILE took, a
+                                    log run writes while timing.log is on. It reads FILE
+                                    alone and acts on nothing; --json is its one option
   offhand mcp [options]             Serve observe, act, status, stop, resume and unpause
                                     to an agent as MCP tools, on standard input and output
   offhand bench [options]           Time how long one window takes to list, read and
@@ -236,9 +237,6 @@ shows what would happen and does nothing.
 doctor changes nothing on the computer and reads no window. It prints one line
 per check, each ok, problem or unknown, with what to do under each one that is
 not ok, and ends with 1 when a check is a problem.
-
-replay reads FILE and nothing else: no config, no screen, no window, and it acts on
-nothing. It takes --json and no other option.
 ";
 
 fn main() -> ExitCode {
