@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::{InputEvent, InputKey, PersonWatch, Platform};
+use offhand_core::platform::{InputEvent, InputKey, Platform};
 
 use crate::platform_tests::{platform, required, turn, wait_for};
 use crate::watch::{EVERY, KEPT, Shared, Unread, is_down, spawn};
@@ -168,14 +168,4 @@ fn a_key_posted_at_the_server_is_a_press_the_watch_reports() {
         no_key.expect_err("no such key").code,
         ErrorCode::Unsupported
     );
-
-    // Drive mode posts nothing here until the person's input is watched:
-    // a watch does not start. A session that posts nothing asks what a
-    // watch has seen all the same, and is told that none runs.
-    let person = platform.person_input(PersonWatch::Start { moves: false });
-    assert_eq!(person.expect_err("not built").code, ErrorCode::Unsupported);
-    for ask in [PersonWatch::Look, PersonWatch::End] {
-        let seen = platform.person_input(ask).expect("no watch to fail");
-        assert_eq!(seen, None, "{ask:?}");
-    }
 }

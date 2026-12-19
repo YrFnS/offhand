@@ -1,12 +1,12 @@
 //! The Linux platform, on an X11 desktop. So far it lists the windows the
 //! window manager manages, the running apps that own one and the displays,
 //! reads the elements of a window, takes a picture of a window or a
-//! display, posts mouse and key input through XTEST, and watches one key
-//! of the keyboard for the stop key. Acting on a window, typed text, the
-//! question to the person and the watch on the person's own mouse and
-//! keyboard all answer `unsupported`: with no such watch, core posts
-//! nothing in drive mode, so nothing posts input on Linux yet. On XWayland
-//! the watch on the stop key answers `unsupported` too (`xwayland`).
+//! display, posts mouse and key input through XTEST, watches one key of
+//! the keyboard for the stop key and watches the person's own mouse and
+//! keyboard, so that drive mode runs and their input pauses it. Acting on
+//! a window, typed text and the question to the person answer
+//! `unsupported`. On XWayland the two watches do too, and so nothing posts
+//! input there (`xwayland`).
 //!
 //! It speaks the X11 protocol itself, over the Unix socket of the display
 //! `DISPLAY` names, which is one of this computer or is refused, and a
@@ -66,6 +66,9 @@ mod local_tests;
 mod mapping;
 #[cfg(test)]
 mod mapping_tests;
+mod person;
+#[cfg(test)]
+mod person_tests;
 mod pixels;
 #[cfg(test)]
 mod pixels_tests;
