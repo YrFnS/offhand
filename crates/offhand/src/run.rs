@@ -32,7 +32,7 @@ use offhand_core::config::{Config, Run};
 use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
-use offhand_core::platform::{Platform, WindowHandle};
+use offhand_core::platform::{Platform, Window};
 use offhand_core::session::Session;
 use serde_json::Value;
 
@@ -49,6 +49,8 @@ mod config_tests;
 mod done_tests;
 #[cfg(test)]
 mod end_tests;
+#[cfg(test)]
+mod notes_tests;
 #[cfg(test)]
 mod print_tests;
 #[cfg(test)]
@@ -180,19 +182,21 @@ pub fn run_streamed<'p, M: Model>(
         .with_confirmation(&config.safety)
         .with_person(&config.drive)
         .on_desktop(desktop)?;
-    match desktop {
+    let app = match desktop {
         // The window is there before the task starts, and a run that
         // names none that is there ends here.
         Desktop::Person => {
             let window = choose(&args.pick, platform.windows()?, &COMMAND_LINE)?;
             session.bind(window.handle)?;
+            Some(window.app)
         }
-        Desktop::Own => {}
-    }
+        Desktop::Own => None,
+    };
     let task = Task {
         words: &args.task,
         run: &config.run,
         limits: &config.limits,
+        app: app.as_deref(),
     };
     if let Some(out) = out.as_deref_mut() {
         show(out, &print::head(mode, desktop, aside, &args.task));
@@ -283,11 +287,11 @@ fn named(pick: &Pick, mode: Mode, desktop: Desktop) -> Result<(), Error> {
 /// has one: the one `pick` names there, or with no name the only one. The
 /// model chooses none: its `open` line opened an app, and this is asked
 /// before each look until it answers.
-fn own_window(pick: &Pick, platform: &mut dyn Platform) -> Result<WindowHandle, Error> {
+fn own_window(pick: &Pick, platform: &mut dyn Platform) -> Result<Window, Error> {
     let windows = platform.windows()?;
     match pick {
         Pick::Keyboard => match windows.as_slice() {
-            [only] => Ok(only.handle),
+            [only] => Ok(only.clone()),
             [] => Err(Error::new(
                 ErrorCode::StaleRef,
                 "no window is on the agent's own desktop yet: an `open` line opens an app \
@@ -299,8 +303,6 @@ fn own_window(pick: &Pick, platform: &mut dyn Platform) -> Result<WindowHandle, 
                  none by name: the person runs it again with --app or --title",
             )),
         },
-        Pick::Handle(_) | Pick::App(_) | Pick::Title(_) => {
-            choose(pick, windows, &act_own::ADVICE).map(|window| window.handle)
-        }
+        Pick::Handle(_) | Pick::App(_) | Pick::Title(_) => choose(pick, windows, &act_own::ADVICE),
     }
 }

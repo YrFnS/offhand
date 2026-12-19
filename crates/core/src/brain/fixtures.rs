@@ -187,10 +187,11 @@ pub(super) fn run_in(
         words: TASK,
         run: bounds,
         limits,
+        app: None,
     };
     let mut steps = Vec::new();
-    let mut window = |_: &mut dyn Platform| -> Result<WindowHandle, Error> { Ok(WINDOW) };
-    let ended = run(&task, session, fake, model, &mut window, &mut |step| {
+    let mut given = |_: &mut dyn Platform| -> Result<Window, Error> { Ok(window()) };
+    let ended = run(&task, session, fake, model, &mut given, &mut |step| {
         steps.push(step);
     });
     Ran {

@@ -5,7 +5,8 @@
 //! session, which is the one path to the safety gate and the platform that
 //! `offhand mcp` uses too, and a `Model`, which is shown a `Turn` and
 //! answers with text. `reply` reads that text, `words` holds what the model
-//! is told, `timing` how long each part of a step took, and `script` is the model that reads its replies from a text,
+//! is told (offhand's rules, then the person's notes from the config
+//! file), `timing` how long each part of a step took, and `script` is the model that reads its replies from a text,
 //! for demos and tests.
 //!
 //! What the model writes and what the screen shows are untrusted text. Of
@@ -34,6 +35,8 @@ mod format_tests;
 mod guard_tests;
 #[cfg(test)]
 mod look_tests;
+#[cfg(test)]
+mod notes_tests;
 #[cfg(test)]
 mod reply_tests;
 #[cfg(test)]

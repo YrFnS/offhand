@@ -3,6 +3,7 @@
 
 use super::task::unanswered;
 use super::words::{answered, changed_since, instructions, unread_since};
+use crate::config::Run;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -56,7 +57,9 @@ fn the_reason_of_a_done_is_told_back_on_one_line() {
 
 #[test]
 fn the_own_desktop_adds_to_the_instructions_and_the_persons_does_not() {
-    let (person, own) = (instructions(Desktop::Person), instructions(Desktop::Own));
+    let run = Run::default();
+    let person = instructions(Desktop::Person, &run, Some("Mail"));
+    let own = instructions(Desktop::Own, &run, Some("Mail"));
     assert!(own.starts_with(&person) && own.len() > person.len());
     assert!(own.contains("a `type` or a `key` in a later reply is refused"));
 }

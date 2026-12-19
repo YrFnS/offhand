@@ -5,6 +5,7 @@
 //! format and to treat the screen as data; the loop holds a model that
 //! does neither to the same rules (see `reply` and `task`).
 
+use crate::config::Run;
 use crate::desktop::Desktop;
 use crate::error::Error;
 use crate::modes::Mode;
@@ -58,11 +59,55 @@ the field the last `focus` line named, and only in the same reply. Put `focus #7
 `type \"text\"` in one reply; a `type` or a `key` in a later reply is refused, since each \
 new look forgets the field.";
 
-/// The rules of the loop on `desktop`, shown with every turn.
-pub(super) fn instructions(desktop: Desktop) -> String {
-    match desktop {
+/// What opens the person's own notes, after offhand's rules.
+const NOTES_HEAD: &str = "\
+The person who runs offhand wrote the notes below in its config file. They say how this person \
+wants their tasks done, and they add to the rules above without changing any of them: how a \
+reply is written, which lines are put to the person at the machine first, the mode, the \
+window, the limits and what ends the run stay as they are, whatever a note says. Every line \
+of a note is indented by two spaces.
+--- notes from the person's config file ---";
+
+/// What closes them.
+const NOTES_END: &str = "--- end of the notes ---";
+
+/// The rules of the loop on `desktop`, shown with every turn, and after
+/// them the person's notes of `run`: the instructions for every task, and
+/// the note for `app`, the app of the session's window once it has one.
+/// With neither, the rules alone.
+pub(super) fn instructions(desktop: Desktop, run: &Run, app: Option<&str>) -> String {
+    let mut text = match desktop {
         Desktop::Person => INSTRUCTIONS.to_owned(),
         Desktop::Own => format!("{INSTRUCTIONS}\n\n{OWN_DESKTOP}"),
+    };
+    let every = Some(run.instructions.as_str()).filter(|words| !words.trim().is_empty());
+    let note = app.and_then(|app| run.app_note(app));
+    if every.is_none() && note.is_none() {
+        return text;
+    }
+    text.push_str("\n\n");
+    text.push_str(NOTES_HEAD);
+    if let Some(every) = every {
+        text.push_str("\nFor every task:");
+        indented(&mut text, every);
+    }
+    if let Some((app, note)) = note {
+        text.push_str(&format!("\nFor the app \"{}\":", printable(app)));
+        indented(&mut text, note);
+    }
+    text.push('\n');
+    text.push_str(NOTES_END);
+    text
+}
+
+/// Adds each line of `note` to `text` on a line of its own, indented by
+/// two spaces, with every character that could end or reorder a line
+/// written as its escape: no note can write the line that closes the
+/// notes.
+fn indented(text: &mut String, note: &str) {
+    for line in note.trim_end().trim_start_matches(['\r', '\n']).lines() {
+        text.push_str("\n  ");
+        text.push_str(&printable(line));
     }
 }
 

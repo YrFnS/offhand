@@ -46,7 +46,7 @@ use crate::actions::Command;
 use crate::config::{Limits, Run};
 use crate::error::{Error, ErrorCode};
 use crate::perception::Filter;
-use crate::platform::{Platform, WindowHandle};
+use crate::platform::{Platform, Window};
 use crate::session::{BatchResult, Session};
 
 /// A task and the settings that bound it.
@@ -58,6 +58,10 @@ pub struct Task<'a> {
     /// The session's own limits: how much of a window a look prints, and
     /// how many lines one reply may hold.
     pub limits: &'a Limits,
+    /// The app of the window the session had before the task started, as
+    /// the platform lists it. None for a session with no window yet: it
+    /// learns the app of the window `run` is given.
+    pub app: Option<&'a str>,
 }
 
 /// One reply of the model, and what became of it.
@@ -174,25 +178,38 @@ enum Last {
 /// rules and its limits are what they were, and stay so. While it has no
 /// window, `window` is asked for one before each look, and the session
 /// takes the first it gives, for good.
+///
+/// The model is shown offhand's rules with each turn, and after them the
+/// person's notes of `run`: the instructions for every task, and the note
+/// for the app of the session's window once the loop knows it. The loop
+/// reads nothing else of them: no note reaches the session, the gate, a
+/// limit or what ends the task.
 pub fn run(
     task: &Task<'_>,
     session: &mut Session,
     platform: &mut dyn Platform,
     model: &mut dyn Model,
-    window: &mut dyn FnMut(&mut dyn Platform) -> Result<WindowHandle, Error>,
+    window: &mut dyn FnMut(&mut dyn Platform) -> Result<Window, Error>,
     told: &mut dyn FnMut(Step),
 ) -> Ended {
     // What the model is told of its last reply, and the window it was
     // shown then.
     let (mut answer, mut shown) = (String::new(), None);
-    let instructions = words::instructions(session.desktop());
+    let mut app = task.app.map(str::to_owned);
     let mut last = None;
     // The number of the session's current snapshot.
     let mut number = 0;
     let (mut steps, mut idle, mut unusable) = (0, 0, 0);
     loop {
         let looked = session.now();
-        let screen = look(session, platform, window, task.limits, &mut number);
+        let screen = look(
+            session,
+            platform,
+            window,
+            task.limits,
+            &mut number,
+            &mut app,
+        );
         let observe = session.now().saturating_sub(looked);
         // How a task ends after this look, which no step uses.
         let ended = |end| Ended {
@@ -232,6 +249,7 @@ pub fn run(
             return ended(End::Steps);
         }
         steps += 1;
+        let instructions = words::instructions(session.desktop(), task.run, app.as_deref());
         let turn = Turn {
             instructions: &instructions,
             task: task.words,
@@ -300,19 +318,26 @@ pub fn run(
 
 /// The window as the model is shown it: every element the session's limits
 /// print, or why it cannot be read. A session with no window is given the
-/// one `window` names first. `number` is kept at the number of the
-/// session's current snapshot, which only a read that worked moves on.
+/// one `window` names first, and `app` is set to that window's app.
+/// `number` is kept at the number of the session's current snapshot, which
+/// only a read that worked moves on.
 fn look(
     session: &mut Session,
     platform: &mut dyn Platform,
-    window: &mut dyn FnMut(&mut dyn Platform) -> Result<WindowHandle, Error>,
+    window: &mut dyn FnMut(&mut dyn Platform) -> Result<Window, Error>,
     limits: &Limits,
     number: &mut u64,
+    app: &mut Option<String>,
 ) -> Look {
-    if !session.bound()
-        && let Err(none) = window(platform).and_then(|handle| session.bind(handle))
-    {
-        return Look::Failed(words::unread(&none));
+    if !session.bound() {
+        let given = window(platform).and_then(|given| {
+            session.bind(given.handle)?;
+            Ok(given.app)
+        });
+        match given {
+            Ok(given) => *app = Some(given),
+            Err(none) => return Look::Failed(words::unread(&none)),
+        }
     }
     let read = session.observe(platform).and_then(|(now, snapshot)| {
         *number = now;

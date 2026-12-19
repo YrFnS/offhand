@@ -45,6 +45,7 @@ fn with_no_window(replies: &[&str], bounds: &Run) -> (End, Vec<Step>, Told, Fake
         words: TASK,
         run: bounds,
         limits: &limits,
+        app: None,
     };
     let mut none = |_: &mut dyn Platform| -> Result<_, Error> {
         Err(Error::new(ErrorCode::StaleRef, "no window is there yet"))
