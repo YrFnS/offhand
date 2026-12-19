@@ -9,7 +9,9 @@
 //! each point the line names, and what the line holds down let go
 //! however it ends. Each step of the way must also lie inside the
 //! session's window as it is listed then, so a drag never carries the
-//! button out of it.
+//! button out of it, and where the platform can say which window shows
+//! at a point, that window must be the one that shows at the step, as it
+//! must at a point a line names (see `point`).
 //!
 //! The pointer travels only inside the session's window. A way that would
 //! start outside it, or where the platform cannot say where the pointer
@@ -45,8 +47,9 @@ pub(super) struct Timed {
     pub wait: Duration,
     pub event: InputEvent,
     /// True for a step on the way to a place the line names, which must
-    /// lie inside the session's window when it is posted. The place
-    /// itself is checked as the line's aims and points are.
+    /// lie inside the session's window when it is posted, where no other
+    /// window shows. The place itself is checked as the line's aims and
+    /// points are.
     pub on_the_way: bool,
 }
 
@@ -169,4 +172,28 @@ pub(super) fn inside(bounds: Bounds, x: i32, y: i32) -> Result<(), Error> {
              rest of the line was not posted"
         ),
     ))
+}
+
+/// `refused` when the platform says another window shows at a step on
+/// the way, over `window`, the session's. A platform that cannot say
+/// which window shows leaves the rectangle to decide alone, as for a
+/// point a line names (see `point`).
+pub(super) fn shows(
+    platform: &mut dyn Platform,
+    window: WindowHandle,
+    x: i32,
+    y: i32,
+) -> Result<(), Error> {
+    match platform.shows_at(window, x, y) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(Error::new(
+            ErrorCode::Refused,
+            format!(
+                "the pointer's way passes {x},{y}, where another window shows over the \
+                 session's window, so the rest of the line was not posted"
+            ),
+        )),
+        Err(cannot_say) if cannot_say.code == ErrorCode::Unsupported => Ok(()),
+        Err(error) => Err(error),
+    }
 }

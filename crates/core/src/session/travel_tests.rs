@@ -16,11 +16,11 @@ use crate::perception::Bounds;
 use crate::platform::fake::{FakePlatform, Received};
 use crate::platform::{InputEvent, Platform, RawElement, Window};
 
-const LEFT_DOWN: InputEvent = InputEvent::ButtonDown(Button::Left);
-const LEFT_UP: InputEvent = InputEvent::ButtonUp(Button::Left);
+pub(super) const LEFT_DOWN: InputEvent = InputEvent::ButtonDown(Button::Left);
+pub(super) const LEFT_UP: InputEvent = InputEvent::ButtonUp(Button::Left);
 
 /// The `[drive]` settings with this speed, and no grace time.
-fn speed(points: u32) -> Drive {
+pub(super) fn speed(points: u32) -> Drive {
     Drive {
         pointer_speed: points,
         ..grace(0)
@@ -33,7 +33,7 @@ fn tree() -> RawElement {
     tree_with("Send", |send| send.name = "Keep".to_owned())
 }
 
-fn fake() -> FakePlatform {
+pub(super) fn fake() -> FakePlatform {
     fake_with(tree())
 }
 
@@ -56,12 +56,12 @@ fn travel_time(points: u32, lines: &str) -> Duration {
 
 /// Runs `lines` in drive mode at `points` per second on `fake`, as a
 /// session that has observed and sleeps through the fake's clock.
-fn run_at(points: u32, fake: &mut FakePlatform, lines: &str) -> super::BatchResult {
+pub(super) fn run_at(points: u32, fake: &mut FakePlatform, lines: &str) -> super::BatchResult {
     let (mut session, number) = observed(Mode::Drive, fake, &speed(points));
     session.run(fake, number, &batch(lines)).unwrap()
 }
 
-fn posted(fake: &FakePlatform) -> Vec<InputEvent> {
+pub(super) fn posted(fake: &FakePlatform) -> Vec<InputEvent> {
     let input = |received: &Received| match received {
         Received::Input(event) => event.clone(),
         Received::Action(..) => panic!("an accessibility action"),
@@ -69,7 +69,7 @@ fn posted(fake: &FakePlatform) -> Vec<InputEvent> {
     fake.received().iter().map(input).collect()
 }
 
-const fn to(x: i32, y: i32) -> InputEvent {
+pub(super) const fn to(x: i32, y: i32) -> InputEvent {
     InputEvent::PointerMove { x, y }
 }
 
@@ -77,12 +77,12 @@ const fn to(x: i32, y: i32) -> InputEvent {
 /// per second: 0.1 s in ten steps of 10 ms, slow at both ends.
 const SAVE_TO_SEND: [i32; 10] = [143, 150, 162, 175, 190, 205, 218, 230, 237, 240];
 
-fn save_to_send() -> Vec<InputEvent> {
+pub(super) fn save_to_send() -> Vec<InputEvent> {
     SAVE_TO_SEND.iter().map(|&x| to(x, 210)).collect()
 }
 
 /// The jump to #2, the press, and the first three steps of the way to #3.
-fn three_steps_held(start: &[InputEvent]) -> Vec<InputEvent> {
+pub(super) fn three_steps_held(start: &[InputEvent]) -> Vec<InputEvent> {
     let steps = [to(143, 210), to(150, 210), to(162, 210)];
     [start, &[LEFT_DOWN], &steps, &[LEFT_UP]].concat()
 }
@@ -264,7 +264,7 @@ fn a_step_outside_the_window_as_it_is_now_ends_the_line() {
 }
 
 #[test]
-fn a_step_is_checked_against_the_rectangle_alone() {
+fn inside_holds_a_step_to_the_windows_rectangle() {
     let bounds = window().bounds;
     assert_eq!(travel::inside(bounds, -400, 0), Ok(()));
     assert_eq!(travel::inside(bounds, 799, 599), Ok(()));
