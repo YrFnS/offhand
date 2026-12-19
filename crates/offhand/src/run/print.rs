@@ -4,6 +4,7 @@
 use std::fmt::Write as _;
 
 use offhand_core::brain::{Check, End, ModelError, Step, Took};
+use offhand_core::desktop::Desktop;
 use offhand_core::error::Error;
 use offhand_core::modes::Mode;
 use offhand_core::session::BatchResult;
@@ -26,6 +27,81 @@ fn shown(text: &str) -> String {
     visible(&shorten(text, SAID_CHARS))
 }
 
+/// The first lines of the text: the mode, the desktop and the task, and
+/// the sentence of a run that is not on the desktop asked for.
+pub fn head(mode: Mode, desktop: Desktop, aside: Option<&str>, task: &str) -> String {
+    let (mode, desktop) = (mode.as_str(), desktop.named());
+    let task = quote(task, SAID_CHARS);
+    let mut text = format!("{mode} on {desktop}: task {task}\n");
+    if let Some(aside) = aside {
+        text.push_str(aside);
+        text.push('\n');
+    }
+    text
+}
+
+/// Step `number` of a run in `mode`, counted from 1: what the model said,
+/// on one line, then what became of it.
+pub fn step_text(mode: Mode, number: usize, step: &Step) -> String {
+    let said = quote(&step.said, SAID_CHARS);
+    let mut text = format!("step {number}: the model said {said}\n");
+    took(mode, &mut text, &step.took);
+    text
+}
+
+fn took(mode: Mode, text: &mut String, took: &Took) {
+    // Writing to a String cannot fail.
+    let _ = match took {
+        Took::Nothing(why) => writeln!(text, "  nothing ran: {}", shown(why)),
+        Took::Lines { lines, answer } => {
+            for line in lines {
+                let _ = writeln!(text, "  {}", shown(&line.to_string()));
+            }
+            match answer {
+                Ok(result) => answered(mode, text, result),
+                Err(error) => writeln!(text, "  no line ran: {}", said(error)),
+            }
+        }
+        Took::Done { reason, check } => writeln!(
+            text,
+            "  done: {}\n  {}",
+            shown(reason),
+            match check {
+                Check::Same => "the window read the same on a fresh look",
+                Check::Changed => {
+                    "the window read otherwise on a fresh look, so the task goes on"
+                }
+                Check::Unread => {
+                    "the window could not be read, so `done` is not taken and the task goes on"
+                }
+            }
+        ),
+        Took::Fail(reason) => writeln!(text, "  fail: {}", shown(reason)),
+    };
+}
+
+/// What a batch answered, as `offhand act` says it.
+fn answered(mode: Mode, text: &mut String, result: &BatchResult) -> std::fmt::Result {
+    match mode {
+        Mode::DryRun => writeln!(
+            text,
+            "  {} passed every check; nothing was done",
+            lines(result.done)
+        )?,
+        Mode::Background | Mode::Drive => writeln!(text, "  ran {}", lines(result.done))?,
+    }
+    if let Some(stop) = &result.stopped {
+        let (line, dropped) = (stop.line, lines(result.dropped));
+        let stopped = said(&stop.error);
+        writeln!(text, "  line {line} stopped the batch: {stopped}")?;
+        writeln!(text, "  dropped {dropped}")?;
+    }
+    match screen_line(&result.screen) {
+        Some(screen) => writeln!(text, "  {}", shown(&screen)),
+        None => Ok(()),
+    }
+}
+
 impl Outcome {
     /// Whether the task was done, which ends the command with 0.
     pub const fn done(&self) -> bool {
@@ -45,78 +121,22 @@ impl Outcome {
     /// The mode and the desktop, then each step: what the model said, on
     /// one line, the lines of its reply, and what they answered. The last
     /// line says how the task ended. What the model said, and what a line
-    /// answered, can repeat text from the screen.
+    /// answered, can repeat text from the screen. A run that prints as it
+    /// goes prints the same text: `head`, then each `step` as it is known,
+    /// then `end_text`.
     pub fn to_text(&self) -> String {
-        let (mode, desktop) = (self.mode.as_str(), self.desktop.named());
-        let task = quote(&self.task, SAID_CHARS);
-        let mut text = format!("{mode} on {desktop}: task {task}\n");
-        if let Some(aside) = self.aside {
-            text.push_str(aside);
-            text.push('\n');
-        }
-        // Writing to a String cannot fail.
+        let mut text = head(self.mode, self.desktop, self.aside, &self.task);
         for (index, step) in self.steps.iter().enumerate() {
-            let said = quote(&step.said, SAID_CHARS);
-            let _ = writeln!(text, "step {}: the model said {said}", index + 1);
-            self.took(&mut text, &step.took);
+            text.push_str(&step_text(self.mode, index + 1, step));
         }
-        let (_, ended) = self.ended(shown);
-        let _ = writeln!(text, "{ended}");
+        text.push_str(&self.end_text());
         text
     }
 
-    fn took(&self, text: &mut String, took: &Took) {
-        // Writing to a String cannot fail.
-        let _ = match took {
-            Took::Nothing(why) => writeln!(text, "  nothing ran: {}", shown(why)),
-            Took::Lines { lines, answer } => {
-                for line in lines {
-                    let _ = writeln!(text, "  {}", shown(&line.to_string()));
-                }
-                match answer {
-                    Ok(result) => self.answered(text, result),
-                    Err(error) => writeln!(text, "  no line ran: {}", said(error)),
-                }
-            }
-            Took::Done { reason, check } => writeln!(
-                text,
-                "  done: {}\n  {}",
-                shown(reason),
-                match check {
-                    Check::Same => "the window read the same on a fresh look",
-                    Check::Changed => {
-                        "the window read otherwise on a fresh look, so the task goes on"
-                    }
-                    Check::Unread => {
-                        "the window could not be read, so `done` is not taken and the task \
-                         goes on"
-                    }
-                }
-            ),
-            Took::Fail(reason) => writeln!(text, "  fail: {}", shown(reason)),
-        };
-    }
-
-    /// What a batch answered, as `offhand act` says it.
-    fn answered(&self, text: &mut String, result: &BatchResult) -> std::fmt::Result {
-        match self.mode {
-            Mode::DryRun => writeln!(
-                text,
-                "  {} passed every check; nothing was done",
-                lines(result.done)
-            )?,
-            Mode::Background | Mode::Drive => writeln!(text, "  ran {}", lines(result.done))?,
-        }
-        if let Some(stop) = &result.stopped {
-            let (line, dropped) = (stop.line, lines(result.dropped));
-            let stopped = said(&stop.error);
-            writeln!(text, "  line {line} stopped the batch: {stopped}")?;
-            writeln!(text, "  dropped {dropped}")?;
-        }
-        match screen_line(&result.screen) {
-            Some(screen) => writeln!(text, "  {}", shown(&screen)),
-            None => Ok(()),
-        }
+    /// The last line of the text, which says how the task ended.
+    pub fn end_text(&self) -> String {
+        let (_, ended) = self.ended(shown);
+        format!("{ended}\n")
     }
 
     /// How the task ended: a word for `--json`, and a sentence, which puts
