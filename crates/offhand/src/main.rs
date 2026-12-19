@@ -8,6 +8,7 @@ mod bench;
 mod config_file;
 mod displays;
 mod doctor;
+mod envelope;
 mod mcp;
 mod observe;
 mod run;
@@ -62,9 +63,9 @@ use offhand_core::error::Error;
 use offhand_core::output;
 use offhand_core::platform::Platform;
 use offhand_core::text::printable;
-use serde_json::Value;
 
 use crate::args::{ActArgs, Cli, McpArgs};
+use crate::envelope::report;
 
 const HELP: &str = "\
 offhand: let an AI agent use your computer while you keep using it
@@ -377,26 +378,4 @@ fn on_screen<T>(
     let config = config_file::load(config)?;
     let mut platform = this_os::platform(&config, Desktop::Person)?;
     run(&config, platform.as_mut())
-}
-
-/// Prints a command's result as text or as the JSON envelope.
-fn report(command: &str, json: bool, result: Result<(String, Value), Error>) -> ExitCode {
-    match result {
-        Ok((text, data)) => {
-            if json {
-                println!("{:#}", output::success(command, data));
-            } else {
-                print!("{text}");
-            }
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            if json {
-                println!("{:#}", output::failure(command, &error));
-            } else {
-                eprintln!("offhand: {}", printable(&error.message));
-            }
-            ExitCode::FAILURE
-        }
-    }
 }
