@@ -55,9 +55,9 @@ const fn listed(code: ErrorCode) -> bool {
 }
 
 /// One example of each is what the skill owes its reader.
-const COMMANDS: [&str; 17] = [
+const COMMANDS: [&str; 18] = [
     "check", "click", "collapse", "confirm", "drag", "expand", "focus", "key", "move", "open",
-    "scroll", "select", "set", "toggle", "type", "uncheck", "wait",
+    "scroll", "select", "set", "toggle", "type", "uncheck", "wait", "window",
 ];
 
 /// The lines of `text` inside the fenced blocks marked `mark`, or with no
