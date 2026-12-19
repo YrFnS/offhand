@@ -52,3 +52,36 @@ fn a_fence_left_open_or_a_mark_inside_a_line_is_told_by_its_rule() {
         );
     }
 }
+
+#[test]
+fn done_with_no_words_is_not_taken_and_the_form_is_told() {
+    let mut fake = fake();
+    let mut model = Told::new(&["done \"\"", "done", "done \" \"", "done \"saved\""]);
+    let ran = run_with(Mode::Background, &mut fake, &mut model);
+    // Asked again twice, as `run.ask_again` says: the third ends the run,
+    // and no `done` was taken.
+    assert_eq!((ran.end, model.asked()), (End::NoCommand, 3));
+    assert!(
+        ran.steps
+            .iter()
+            .all(|step| matches!(step.took, Took::Nothing(_)))
+    );
+    let told = told_first(&model);
+    assert!(
+        told.starts_with(
+            "none of your reply ran: `done \"\"` is not taken: `done` is written \
+                          `done \"what was done\"`"
+        ),
+        "{told}"
+    );
+}
+
+#[test]
+fn a_malformed_fail_is_told_its_form_and_ends_nothing() {
+    let mut fake = fake();
+    let mut model = Told::new(&["fail it cannot be done", "fail \"no Save button\""]);
+    let ran = run_with(Mode::Background, &mut fake, &mut model);
+    assert!(told_first(&model).contains("`fail` is written `fail \"why\"`"));
+    assert_eq!(ran.end, End::Failed("no Save button".to_owned()));
+    assert_eq!(model.asked(), 2);
+}
