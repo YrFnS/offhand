@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use crate::desktop_entry::Entry;
 use crate::installed::Found;
-use crate::mimeapps::{Lists, handler};
+use crate::mimeapps::{LIST_BYTES, Lists, handler};
 use crate::xdg::Places;
 
 const KIND: &str = "inode/directory";
@@ -146,6 +146,24 @@ fn without_a_default_the_most_preferred_association_counts() {
         &format!("[Added Associations]\n{KIND}=plain.desktop;\n"),
     );
     assert_eq!(scratch.handler(&apps).as_deref(), Some("system.desktop"));
+}
+
+#[test]
+fn a_list_longer_than_the_limit_counts_as_not_there() {
+    let scratch = Scratch::new("limit");
+    let mut apps = BTreeMap::new();
+    app(&mut apps, "first.desktop", 1, KIND, "");
+    app(&mut apps, "second.desktop", 1, KIND, "");
+    let sized = |bytes: u64| {
+        let mut text = format!("{}#", defaults("second.desktop"));
+        let more = usize::try_from(bytes).unwrap() - text.len();
+        text.push_str(&"x".repeat(more));
+        text
+    };
+    scratch.config(0, "mimeapps.list", &sized(LIST_BYTES));
+    assert_eq!(scratch.handler(&apps).as_deref(), Some("second.desktop"));
+    scratch.config(0, "mimeapps.list", &sized(LIST_BYTES + 1));
+    assert_eq!(scratch.handler(&apps).as_deref(), Some("first.desktop"));
 }
 
 #[test]

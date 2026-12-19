@@ -12,9 +12,11 @@ use crate::desktop_entry::{Entry, list};
 use crate::installed::Found;
 use crate::xdg::Places;
 
-/// The most bytes of one `mimeapps.list` that are read.
+/// The most bytes a `mimeapps.list` may have and be read; a longer one
+/// counts as not there, because cut short it would say what its file does
+/// not.
 // shortcut: a constant, not a setting, until a real file comes near it.
-const LIST_BYTES: u64 = 1024 * 1024;
+pub(crate) const LIST_BYTES: u64 = 1024 * 1024;
 
 /// The groups of one `mimeapps.list` that are read, each kind with its
 /// desktop file ids in the order written.
@@ -173,10 +175,16 @@ fn says(entry: &Entry, kind: &str) -> bool {
         .any(|named| named.eq_ignore_ascii_case(kind))
 }
 
-/// The text of `file`, or nothing when it is not there or not UTF-8.
+/// The whole text of `file`, or nothing when it is not there, is longer
+/// than `LIST_BYTES` or is not UTF-8.
 fn read(file: &Path) -> Option<String> {
     let opened = fs::File::open(file).ok()?;
     let mut bytes = Vec::new();
-    opened.take(LIST_BYTES).read_to_end(&mut bytes).ok()?;
+    // One byte more than may be there, which tells a longer file.
+    let most = LIST_BYTES + 1;
+    opened.take(most).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 == most {
+        return None;
+    }
     String::from_utf8(bytes).ok()
 }
