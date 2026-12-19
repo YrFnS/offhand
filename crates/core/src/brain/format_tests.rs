@@ -1,7 +1,9 @@
 //! A reply that breaks the format runs nothing, and the model is told the
 //! rule it broke.
 
-use super::fixtures::{Told, fake, handle, rules, run_in, run_with};
+use std::time::Duration;
+
+use super::fixtures::{Told, fake, handle, rules, run_in, run_with, tree, window};
 use super::task::{End, Took};
 use crate::config::{Actions, Limits, Run};
 use crate::desktop::Desktop;
@@ -144,4 +146,19 @@ fn on_the_agents_own_desktop_focus_and_type_share_a_reply_as_the_model_is_told()
     assert_eq!(posted, [sam]);
     assert_eq!(ran.codes(), [None, None, Some(ErrorCode::Refused), None]);
     assert_eq!(ran.end, End::Failed("typed once".to_owned()));
+}
+
+#[test]
+fn a_done_that_is_taken_starts_the_count_of_asking_again_anew() {
+    let mut fake = fake();
+    // Each reply takes 10 ms, and the window changes while the model
+    // writes its third: the `done` in it does not hold, and is taken.
+    fake.set_window_after(Duration::from_millis(25), window(), tree("late"));
+    let replies = ["hm", "hm", "done \"early\"", "hm", "hm", "done \"saved\""];
+    let mut model = Told::new(&replies).thinking(fake.sleeper(), Duration::from_millis(10));
+    let ran = run_with(Mode::Background, &mut fake, &mut model);
+    // Two replies were asked again before the `done` and two after it:
+    // without the new count, the second after it would end the run.
+    assert_eq!(ran.end, End::Done("saved".to_owned()));
+    assert_eq!(model.asked(), 6);
 }

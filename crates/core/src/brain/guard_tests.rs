@@ -321,7 +321,9 @@ const SOURCES: [&str; 5] = [
 #[test]
 fn the_loop_calls_nothing_that_lifts_a_stop_or_changes_a_session() {
     // What makes or changes a session, lifts a pause, answers a question,
-    // or reaches the platform around the session.
+    // or reaches the platform around the session: a read of the stop key's
+    // presses or of the person's own input there would take them from the
+    // session, which watches for both.
     let calls = [
         ".resume(",
         ".unbind(",
@@ -335,6 +337,8 @@ fn the_loop_calls_nothing_that_lifts_a_stop_or_changes_a_session() {
         ".post(",
         ".open(",
         ".capture(",
+        ".presses(",
+        ".person_input(",
     ];
     for source in SOURCES {
         for call in calls {
