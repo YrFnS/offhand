@@ -3,11 +3,11 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use offhand_core::actions::Key;
+use offhand_core::actions::{Key, WindowChange};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
     Answer, App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent,
-    PersonInput, PersonWatch, Platform, RawElement, Window, WindowHandle,
+    PersonInput, PersonWatch, Placed, Platform, RawElement, Window, WindowHandle,
 };
 
 use crate::a11y_bus::{self, Named};
@@ -20,7 +20,7 @@ use crate::person::Person;
 use crate::tree::Kept;
 use crate::watch::Watch;
 use crate::x11::Desktop;
-use crate::{act, app_list, capture, display_list, tree, window_list, xwayland};
+use crate::{act, app_list, capture, display_list, tree, window_control, window_list, xwayland};
 
 /// The most elements one read of a window takes. Core asks for the whole
 /// tree and cuts what it prints itself, so this only ends the read of an
@@ -333,5 +333,13 @@ impl Platform for LinuxPlatform {
 
     fn displays(&mut self) -> Result<Vec<Display>, Error> {
         display_list::list(&self.desktop)
+    }
+
+    /// The window as the window manager keeps it, and a change asked of
+    /// that window manager: `window_control` says how, and what is refused.
+    fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
+        self.admit(window)?;
+        let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
+        window_control::arrange(&self.desktop, id, to, self.request)
     }
 }

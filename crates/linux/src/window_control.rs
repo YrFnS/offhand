@@ -1,0 +1,237 @@
+//! One window as a whole on X11: whether it is minimized or maximized,
+//! where it is, whether it is in front, and the requests that change those.
+//!
+//! The window manager places, folds and fronts the windows it manages, so
+//! a change is asked of it, in the messages that EWMH and ICCCM define, and
+//! never forced past it. A message goes to the root window, where the
+//! window manager listens; the server takes it at once and no app is waited
+//! on. The window is then read every `LOOK` until it shows what was asked
+//! or the wait is over, and what is read then is the answer: never what was
+//! asked.
+//!
+//! Which window manager there is, and what it does, is read each time from
+//! the root window: `_NET_SUPPORTING_WM_CHECK` names a window of its own
+//! that names itself the same way while it runs, and `_NET_SUPPORTED` lists
+//! the messages it takes. A request it does not list is `unsupported`, and
+//! nothing is asked.
+//!
+//! What each request is (`window_request` lays them out), and what it
+//! leaves alone:
+//! - A move and a resize are `_NET_MOVERESIZE_WINDOW` with static gravity,
+//!   so the point is where the window's own corner goes, inside the frame,
+//!   as the list of windows gives it. Neither raises nor activates the
+//!   window. Where no window manager runs, the window is placed with
+//!   `ConfigureWindow` on itself, which the server does at once.
+//! - Minimize is ICCCM's `WM_CHANGE_STATE` to `IconicState`. A window in
+//!   front that is minimized hands the front on, as the window manager
+//!   does for the person's own.
+//! - Maximize, and the restore of a maximized window, add and remove
+//!   `_NET_WM_STATE_MAXIMIZED_VERT` and `_HORZ` (`_NET_WM_STATE`). Whether a
+//!   window manager brings a window it maximizes forward is its own; core
+//!   asks for it on the person's desktop only of a window in front.
+//! - The restore of a minimized window maps it, which ICCCM names as the
+//!   request to leave `IconicState`. A window minimized while maximized
+//!   comes back maximized, so the maximize is then removed too. A window
+//!   manager may give a window it brings back the front; what is read
+//!   back says so, and nothing here undoes it.
+//! - The front is `_NET_ACTIVE_WINDOW` from a tool acting for the person
+//!   (source 2). A window on another workspace of the person's
+//!   (`_NET_WM_DESKTOP` is not `_NET_CURRENT_DESKTOP`) is `refused` and
+//!   nothing is asked, since a window manager brings such a window forward
+//!   by switching the person to that workspace. No key is pressed here: the
+//!   key of `drive.front_tap` is core's.
+//!
+//! With no window manager, minimize, maximize, restore of a minimized or
+//! maximized window and the front are `unsupported`: nothing then keeps a
+//! window folded or full, nor says which is in front.
+//!
+//! The state is read from the window: minimized while ICCCM's `WM_STATE`
+//! holds `IconicState`, maximized while `_NET_WM_STATE` holds both
+//! maximized atoms (one of them alone is neither), in front while
+//! `_NET_ACTIVE_WINDOW` on the root names it. The rectangle is the one the
+//! list of windows gives.
+//!
+//! What ran: under Xvfb with no window manager, a move and a resize of a
+//! window of the test's own, and the refusals. With openbox: written as a
+//! test that CI runs, not run on any machine yet. No real desktop.
+
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use offhand_core::actions::WindowChange;
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::{Placed, WindowState};
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::{
+    Atom, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, Window as Id,
+};
+
+use crate::platform::gone;
+use crate::stacking;
+use crate::window_request::{
+    Atoms, Manager, Request, Sent, elsewhere, manager, request, sent, state,
+};
+use crate::x11::{Desktop, lost, there};
+
+/// How long the wait between two reads of a window that was asked to
+/// change is.
+const LOOK: Duration = Duration::from_millis(5);
+/// How much of `_NET_SUPPORTED` and `_NET_WM_STATE` is read, in atoms.
+const ATOMS_MOST: u32 = 1024;
+
+/// The 32-bit numbers of `property` of `window`. None when the window is
+/// gone; empty when it has no such property.
+fn numbers(desktop: &Desktop, window: Id, property: Atom) -> Result<Option<Vec<u32>>, Error> {
+    let read = desktop.property(window, property, ATOMS_MOST)?;
+    Ok(read.map(|read| read.value32().map(Iterator::collect).unwrap_or_default()))
+}
+
+/// The first 32-bit number of `property` of `window`, when it has one.
+fn first(desktop: &Desktop, window: Id, property: Atom) -> Result<Option<u32>, Error> {
+    let read = numbers(desktop, window, property)?;
+    Ok(read.and_then(|numbers| numbers.first().copied()))
+}
+
+/// `id` as it is right now. None when it is gone.
+fn read(desktop: &Desktop, atoms: &Atoms, id: Id) -> Result<Option<Placed>, Error> {
+    let Some(looked) = stacking::look(desktop, id)? else {
+        return Ok(None);
+    };
+    let Some(ewmh) = numbers(desktop, id, atoms._NET_WM_STATE)? else {
+        return Ok(None);
+    };
+    let wm_state = first(desktop, id, atoms.WM_STATE)?;
+    let active = first(desktop, desktop.root, atoms._NET_ACTIVE_WINDOW)?;
+    Ok(Some(Placed {
+        state: state(wm_state, &ewmh, atoms),
+        bounds: looked.inner,
+        front: active == Some(id),
+    }))
+}
+
+/// The window manager of `desktop`, as it says itself.
+fn managed(desktop: &Desktop, atoms: &Atoms) -> Result<Manager, Error> {
+    let check = atoms._NET_SUPPORTING_WM_CHECK;
+    let named = first(desktop, desktop.root, check)?.filter(|&named| named != x11rb::NONE);
+    let itself = match named {
+        Some(named) => first(desktop, named, check)?,
+        None => None,
+    };
+    let supported = numbers(desktop, desktop.root, atoms._NET_SUPPORTED)?.unwrap_or_default();
+    Ok(manager(named, itself, &supported, atoms))
+}
+
+/// What `Platform::window` answers for `id`, which the platform has
+/// admitted. `wait` is the longest the window is read for after a request.
+// shortcut: a window whose app or window manager takes none of a change,
+// or a part of it, is read for the whole of `wait` before the answer says
+// so; end the wait when the window has stopped changing once that costs.
+pub(crate) fn arrange(
+    desktop: &Desktop,
+    id: Id,
+    to: Option<WindowChange>,
+    wait: Duration,
+) -> Result<Placed, Error> {
+    let conn = desktop.conn();
+    let atoms = Atoms::new(conn).map_err(lost)?.reply().map_err(lost)?;
+    let now = |atoms: &Atoms| read(desktop, atoms, id)?.ok_or_else(|| gone(id.into()));
+    let was = now(&atoms)?;
+    let Some(to) = to else {
+        return Ok(was);
+    };
+    let manager = managed(desktop, &atoms)?;
+    let Some(request) = request(to, &was, manager)? else {
+        return Ok(was);
+    };
+    if request == Request::Front {
+        let on = first(desktop, id, atoms._NET_WM_DESKTOP)?;
+        let current = first(desktop, desktop.root, atoms._NET_CURRENT_DESKTOP)?;
+        if elsewhere(on, current) {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                "the session's window is on another workspace than the one the person is \
+                 shown, and the window manager would bring it to the front by switching the \
+                 person's workspace, which offhand does not do. Nothing was asked; the person \
+                 can bring the window to their workspace",
+            ));
+        }
+    }
+    ask(desktop, &atoms, id, request)?;
+    let deadline = Instant::now() + wait;
+    let mut twice = to == WindowChange::Restore && was.state == WindowState::Minimized;
+    loop {
+        let now = now(&atoms)?;
+        if now.shows(to) || Instant::now() >= deadline {
+            return Ok(now);
+        }
+        // Back from minimized, and maximized as it was before that.
+        if twice && now.state == WindowState::Maximized && manager.maximize {
+            twice = false;
+            ask(desktop, &atoms, id, Request::Maximized(false))?;
+        }
+        sleep(LOOK);
+    }
+}
+
+/// Hands `request` for `id` to the server, which takes it at once.
+fn ask(desktop: &Desktop, atoms: &Atoms, id: Id, request: Request) -> Result<(), Error> {
+    let conn = desktop.conn();
+    let sent = match sent(request, atoms) {
+        Sent::Message(kind, data) => {
+            let event = ClientMessageEvent::new(32, id, kind, data);
+            let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+            conn.send_event(false, desktop.root, mask, event)
+        }
+        Sent::Map => conn.map_window(id),
+        Sent::Configure { at, size } => {
+            let mut changes = ConfigureWindowAux::new();
+            if let Some(at) = at {
+                changes = configured_at(desktop, id, at, changes)?;
+            }
+            if let Some((width, height)) = size {
+                changes = changes.width(width).height(height);
+            }
+            conn.configure_window(id, &changes)
+        }
+    };
+    let taken = sent.map_err(lost)?.check();
+    taken.map_err(|error| {
+        Error::new(
+            ErrorCode::Io,
+            format!("the X server did not take the request to change the window: {error}"),
+        )
+    })?;
+    conn.flush().map_err(lost)
+}
+
+/// `changes` with the place that puts the corner of `id` at `at` on the
+/// root window. `ConfigureWindow` takes a place in the window's parent, of
+/// its border's corner, so the window is moved by as much as its own
+/// corner is to go.
+fn configured_at(
+    desktop: &Desktop,
+    id: Id,
+    (x, y): (i32, i32),
+    changes: ConfigureWindowAux,
+) -> Result<ConfigureWindowAux, Error> {
+    let conn = desktop.conn();
+    let size = there(conn.get_geometry(id).map_err(lost)?.reply())?;
+    let looked = stacking::look(desktop, id)?;
+    let (Some(size), Some(looked)) = (size, looked) else {
+        return Err(gone(id.into()));
+    };
+    let to =
+        |parent: i16, now: i32, wanted: i32| i64::from(parent) + i64::from(wanted) - i64::from(now);
+    let fits = |at: i64| i32::try_from(at).ok().filter(|_| i16::try_from(at).is_ok());
+    let (Some(new_x), Some(new_y)) = (
+        fits(to(size.x, looked.inner.x, x)),
+        fits(to(size.y, looked.inner.y, y)),
+    ) else {
+        return Err(Error::new(
+            ErrorCode::Unsupported,
+            "X11 places a window within 32,768 points of its parent's corner, and that place is \
+             further. Nothing was asked",
+        ));
+    };
+    Ok(changes.x(new_x).y(new_y))
+}
