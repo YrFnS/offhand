@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::fs;
 use std::io::Write;
 use std::rc::Rc;
+use std::time::Duration;
 
 use offhand_core::brain::{Model, ModelError, Scripted, Turn};
 use offhand_core::config::Config;
@@ -16,20 +17,24 @@ use offhand_core::platform::fake::FakePlatform;
 use super::config_tests::Temporary;
 use super::{Outcome, run_streamed};
 use crate::args::{Cli, parse};
-use crate::test_desktop::desktop;
+use crate::test_desktop::{bare, desktop, window};
 
 /// The instructions of every turn, oldest first.
 type Shown = Rc<RefCell<Vec<String>>>;
 
-/// The script's model, noting the instructions of each turn.
+/// The script's model, noting the instructions of each turn. Each reply
+/// takes a millisecond of the scripted desktop's time, so a window scripted
+/// to come later comes once the model has replied.
 struct Noted {
     model: Scripted,
     shown: Shown,
+    sleep: Box<dyn FnMut(Duration)>,
 }
 
 impl Model for Noted {
     fn reply(&mut self, turn: &Turn<'_>) -> Result<String, ModelError> {
         self.shown.borrow_mut().push(turn.instructions.to_owned());
+        (self.sleep)(Duration::from_millis(1));
         self.model.reply(turn)
     }
 }
@@ -64,9 +69,11 @@ fn run(
         panic!("the arguments of run parse: {options:?}");
     };
     let shown = Shown::default();
+    let sleep = Box::new(platform.sleeper());
     let noted = |text: &str| Noted {
         model: Scripted::from_text(text),
         shown: Rc::clone(&shown),
+        sleep,
     };
     let mut printed = Vec::new();
     let out: &mut dyn Write = &mut printed;
@@ -125,6 +132,31 @@ fn on_the_agents_own_desktop_the_window_it_takes_names_the_note() {
         assert!(told.contains("secret-mail"), "{told}");
         assert!(!told.contains("secret-notepad"), "{told}");
     }
+}
+
+#[test]
+fn on_the_agents_own_desktop_no_note_goes_before_the_run_has_a_window() {
+    // No window is there when the run starts: Mail's comes at the model's
+    // first reply, whose `open` line the run then takes it for.
+    let mut platform = FakePlatform::new();
+    platform.set_installed(&["Mail"]);
+    let mail = window(103, "mail", "Inbox");
+    platform.set_window_after(Duration::from_millis(1), mail, bare("Inbox"));
+    let options = ["--mode", "background", "--desktop", "own", "--app", "mail"];
+    let script = "open \"Mail\"\n---\ndone \"open\"\n";
+    let ran = run("late", NOTES, script, &options, &mut platform);
+    assert!(ran.outcome.done());
+    let [first, second] = ran.shown.as_slice() else {
+        panic!("two turns, not {}", ran.shown.len());
+    };
+    // `--app mail` names the app, and the run has no window of it yet.
+    assert!(first.contains("  secret-every: write dates"), "{first}");
+    assert!(!first.contains("secret-mail"), "{first}");
+    assert!(!first.contains("For the app"), "{first}");
+    assert!(
+        second.contains("For the app \"MAIL\":\n  secret-mail"),
+        "{second}"
+    );
 }
 
 #[test]
