@@ -46,7 +46,8 @@ fn not_yet(what: &str) -> Error {
         ErrorCode::Unsupported,
         format!(
             "offhand cannot {what} on Linux yet; it lists windows, apps and displays there, \
-             reads a window's elements and takes a picture of a window or a display"
+             reads a window's elements, takes a picture of a window or a display and posts mouse \
+             and key input"
         ),
     )
 }
@@ -161,8 +162,8 @@ impl Platform for LinuxPlatform {
         Err(not_yet("act on an element"))
     }
 
-    fn input(&mut self, _: &InputEvent) -> Result<(), Error> {
-        Err(not_yet("post mouse or keyboard input"))
+    fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
+        crate::input::post(&self.desktop, event)
     }
 
     fn confirm(&mut self, _: &str, _: Duration) -> Result<Answer, Error> {
