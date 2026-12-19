@@ -14,17 +14,17 @@ use crate::args::{Cli, parse};
 use crate::test_desktop::desktop;
 
 /// A file in the temporary folder, removed when the test ends.
-struct Temporary(PathBuf);
+pub(super) struct Temporary(PathBuf);
 
 impl Temporary {
-    fn new(name: &str, text: &str) -> Self {
+    pub(super) fn new(name: &str, text: &str) -> Self {
         let name = format!("offhand-run-config-{}-{name}", std::process::id());
         let file = std::env::temp_dir().join(name);
         fs::write(&file, text).expect("the temporary folder takes a file");
         Self(file)
     }
 
-    fn path(&self) -> String {
+    pub(super) fn path(&self) -> String {
         self.0.display().to_string()
     }
 }

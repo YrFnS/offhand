@@ -6,7 +6,7 @@ use crate::test_desktop::{desktop, is_clean};
 
 /// More characters than any line of the text shows, behind characters
 /// that take no room or turn the line round.
-fn hidden_and_long() -> String {
+pub(super) fn hidden_and_long() -> String {
     format!("\u{200b}\u{202e}\u{2066}{}", "x".repeat(1_000_009))
 }
 

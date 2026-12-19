@@ -17,11 +17,17 @@
 //! A dry run reads its window and judges every line of every reply as a
 //! real run would, and does nothing, so the window reads the same at each
 //! step (see `brain`).
+//!
+//! The text prints as the run goes: its first line before the first step,
+//! each step as soon as what became of it is known, and the line that
+//! says how the task ended once it has. `--json` prints the whole run as
+//! one result at its end.
 
 use std::fs;
+use std::io::{self, Write};
 use std::process::ExitCode;
 
-use offhand_core::brain::{self, End, Scripted, Step, Task};
+use offhand_core::brain::{self, End, Model, Scripted, Step, Task};
 use offhand_core::config::{Config, Run};
 use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::{Error, ErrorCode};
@@ -44,6 +50,8 @@ mod done_tests;
 mod end_tests;
 #[cfg(test)]
 mod print_tests;
+#[cfg(test)]
+mod stream_tests;
 
 /// What became of a task.
 pub struct Outcome {
@@ -60,10 +68,13 @@ pub struct Outcome {
     bounds: Run,
 }
 
-/// `offhand run`, on this computer: prints what became of the task, and
-/// ends with 0 only for a task that was done.
+/// `offhand run`, on this computer: prints what became of the task, each
+/// step as it happens unless `--json` was asked for, and ends with 0 only
+/// for a task that was done.
 pub fn command(args: &RunArgs) -> ExitCode {
-    let (result, done) = run_watched(args, |config, desktop| {
+    let mut stdout = io::stdout();
+    let out = (!args.json).then_some(&mut stdout as &mut dyn Write);
+    let (result, done) = run_watched(args, out, |config, desktop| {
         this_os::watched(config, desktop, false)
     });
     let printed = crate::report("run", args.json, result);
@@ -72,17 +83,21 @@ pub fn command(args: &RunArgs) -> ExitCode {
     if done { printed } else { ExitCode::FAILURE }
 }
 
-/// `run_on` with a platform from `make`, which also says whether the
-/// person is shown the agent's own desktop: the result as it is printed,
-/// and whether the task was done. When the person was to be shown that
-/// desktop and was not, the result says so, as `offhand act` does (see
-/// `act_own::unseen`).
+/// `run_streamed` with a platform from `make`, which also says whether
+/// the person is shown the agent's own desktop: the result as it is still
+/// to be printed, and whether the task was done. With `out`, the text up
+/// to the last step went there as the run went, and the result's text is
+/// what follows it; with none, it is the whole text. When the person was
+/// to be shown that desktop and was not, the result says so, as `offhand
+/// act` does (see `act_own::unseen`).
 pub fn run_watched(
     args: &RunArgs,
+    out: Option<&mut dyn Write>,
     make: impl FnOnce(&Config, Desktop) -> Result<(Box<dyn Platform>, Option<Shown>), Error>,
 ) -> (Result<(String, Value), Error>, bool) {
     let (mut held, mut shown) = (None, None);
-    let result = run_on(args, |config, desktop| {
+    let streamed = out.is_some();
+    let result = run_streamed(args, out, Scripted::from_text, |config, desktop| {
         let (platform, watch) = make(config, desktop)?;
         shown = watch;
         Ok(held.insert(platform).as_mut())
@@ -92,17 +107,44 @@ pub fn run_watched(
         .zip(held.as_mut())
         .map(|(shown, platform)| shown.now(platform.shown_to_person()));
     let done = result.as_ref().is_ok_and(Outcome::done);
-    let printed = |outcome: Outcome| (outcome.to_text(), outcome.to_json());
+    let printed = |outcome: Outcome| {
+        let text = if streamed {
+            outcome.end_text()
+        } else {
+            outcome.to_text()
+        };
+        (text, outcome.to_json())
+    };
     let result = result.map(|outcome| act_own::unseen(shown.as_ref(), printed(outcome)));
     (result, done)
 }
 
-/// Works on the task of `args`. `screen` is asked for the platform once
-/// the arguments, the config and the script have passed, and is told which
-/// desktop the platform is for: the one `--desktop` chose, or with none the
-/// `default_desktop` setting (see `Desktop::of_run`).
+/// `run_streamed` with the script's own model, printing nothing as it
+/// goes: the tests read the text from the outcome.
+#[cfg(test)]
 pub fn run_on<'p>(
     args: &RunArgs,
+    screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
+) -> Result<Outcome, Error> {
+    run_streamed(args, None, Scripted::from_text, screen)
+}
+
+/// Works on the task of `args`, with the model `model` makes of the
+/// script's text. `screen` is asked for the platform once the arguments,
+/// the config and the script have passed, and is told which desktop the
+/// platform is for: the one `--desktop` chose, or with none the
+/// `default_desktop` setting (see `Desktop::of_run`).
+///
+/// With `out`, the text prints there as the run goes, each part flushed:
+/// its first line once the run's window is settled and before the first
+/// step, then each step once what became of it is known and before the
+/// model is asked again. The line that says how the task ended is the
+/// caller's to print (`Outcome::end_text`). A run that cannot start prints
+/// nothing there, and a step that cannot be printed does not stop the run.
+pub fn run_streamed<'p, M: Model>(
+    args: &RunArgs,
+    mut out: Option<&mut dyn Write>,
+    model: impl FnOnce(&str) -> M,
     screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
 ) -> Result<Outcome, Error> {
     let Some(script) = &args.script else {
@@ -126,7 +168,7 @@ pub fn run_on<'p>(
             format!("reading the script {script}: {error}"),
         )
     })?;
-    let mut model = Scripted::from_text(&replies);
+    let mut model = model(&replies);
     let platform = screen(&config, desktop)?;
     let limits = config.limits.clone();
     let mut session = Session::unbound(mode, rules, limits, config.actions.clone())
@@ -147,6 +189,9 @@ pub fn run_on<'p>(
         run: &config.run,
         limits: &config.limits,
     };
+    if let Some(out) = out.as_deref_mut() {
+        show(out, &print::head(mode, desktop, aside, &args.task));
+    }
     let mut steps = Vec::new();
     let end = brain::run(
         &task,
@@ -154,7 +199,12 @@ pub fn run_on<'p>(
         platform,
         &mut model,
         &mut |platform| own_window(&args.pick, platform),
-        &mut |step| steps.push(step),
+        &mut |step| {
+            if let Some(out) = out.as_deref_mut() {
+                show(out, &print::step_text(mode, steps.len() + 1, &step));
+            }
+            steps.push(step);
+        },
     );
     Ok(Outcome {
         mode,
@@ -165,6 +215,12 @@ pub fn run_on<'p>(
         end,
         bounds: config.run,
     })
+}
+
+/// Writes `text` to `out` and flushes it, so a person watching sees it
+/// now. A write that fails is let go: the run is not stopped for it.
+fn show(out: &mut dyn Write, text: &str) {
+    _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
 }
 
 /// `invalid_args` for a run in `mode` on `desktop` whose window choice
