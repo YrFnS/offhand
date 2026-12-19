@@ -108,4 +108,6 @@ mod window_maximize_tests;
 #[cfg(test)]
 mod window_picture_tests;
 #[cfg(test)]
+mod window_rules_tests;
+#[cfg(test)]
 mod window_tests;
