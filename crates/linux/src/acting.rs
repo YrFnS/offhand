@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use offhand_core::actions::Key;
 use offhand_core::error::{Error, ErrorCode};
+use x11rb::errors::ConnectionError;
 use x11rb::protocol::xinput::ConnectionExt as _;
 use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::protocol::xtest::ConnectionExt as _;
@@ -58,25 +59,29 @@ pub fn acting(request: Duration, stop_key: Result<Key, Error>) -> Result<Acting,
 
 fn xtest(desktop: &Desktop) -> Result<(), Error> {
     let asked = desktop.conn().xtest_get_version(2, 2);
-    let none = |error| match error {
-        x11rb::errors::ConnectionError::UnsupportedExtension => Error::new(
+    let none = |error| {
+        if !matches!(error, ConnectionError::UnsupportedExtension) {
+            return lost(error);
+        }
+        Error::new(
             ErrorCode::Unsupported,
             "this X server has no XTEST extension, so offhand cannot post input to it",
-        ),
-        other => lost(other),
+        )
     };
     asked.map_err(none)?.reply().map(drop).map_err(lost)
 }
 
 fn xinput(desktop: &Desktop) -> Result<(), Error> {
     let asked = desktop.conn().xinput_xi_query_version(2, 1);
-    let none = |error| match error {
-        x11rb::errors::ConnectionError::UnsupportedExtension => Error::new(
+    let none = |error| {
+        if !matches!(error, ConnectionError::UnsupportedExtension) {
+            return lost(error);
+        }
+        Error::new(
             ErrorCode::Unsupported,
             "this X server has no XInput extension, so offhand cannot tell the person's mouse \
              and keyboard from its own input",
-        ),
-        other => lost(other),
+        )
     };
     let version = asked.map_err(none)?.reply().map_err(lost)?;
     if (version.major_version, version.minor_version) < (2, 1) {

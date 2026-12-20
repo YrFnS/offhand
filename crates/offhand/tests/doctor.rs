@@ -79,17 +79,29 @@ fn json_carries_the_same_checks_in_the_envelope() {
         .iter()
         .map(|check| check["name"].as_str().expect("a name"))
         .collect();
-    assert_eq!(
-        names,
-        [
-            "config",
-            "platform",
-            "screen reading",
-            "acting behind the front window",
-            "stop key",
-            "administrator windows",
-        ]
-    );
+    #[cfg(not(target_os = "linux"))]
+    let expected = [
+        "config",
+        "platform",
+        "screen reading",
+        "acting behind the front window",
+        "stop key",
+        "administrator windows",
+    ];
+    // Linux asks the X server what drive mode needs, and has no administrator.
+    #[cfg(target_os = "linux")]
+    let expected = [
+        "config",
+        "platform",
+        "screen reading",
+        "acting behind the front window",
+        "xwayland",
+        "drive input",
+        "the person's own input",
+        "stop key",
+        "window list",
+    ];
+    assert_eq!(names, expected);
     assert_eq!(checks[0]["status"], "problem");
     let message = checks[0]["message"].as_str().expect("a message");
     assert!(message.contains("defualt_mode"));
