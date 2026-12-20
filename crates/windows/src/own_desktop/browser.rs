@@ -80,7 +80,7 @@ const INSTANCE_CLASS: PCWSTR = w!("Chrome_MessageWindow");
 /// that embeds Chromium has a window of `INSTANCE_CLASS`, so that window
 /// alone does not show a browser. Not a setting: the agent can write the
 /// config file. Add a program only once it was seen to keep both rules.
-pub(crate) const BROWSERS: [&str; 3] = ["msedge.exe", "chrome.exe", "brave.exe"];
+pub(crate) const BROWSERS: [&str; 1] = ["msedge.exe"];
 
 /// How long a browser that was started is given to write to its profile
 /// folder before it is taken to run on another (see `Profile::used`).

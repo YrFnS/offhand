@@ -168,8 +168,7 @@ fn no_process_and_a_folder_no_browser_runs_on_show_nothing() {
 fn only_a_program_on_the_list_in_the_code_is_started_as_a_browser() {
     for program in [
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-        r"C:\Program Files\Google\Chrome\Application\CHROME.EXE",
-        "C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe",
+        "C:/Program Files (x86)/Microsoft/Edge/Application/MSEDGE.EXE",
     ] {
         assert!(is_browser(program), "{program}");
         assert_eq!(known(program), Ok(()));
@@ -178,6 +177,9 @@ fn only_a_program_on_the_list_in_the_code_is_started_as_a_browser() {
         r"C:\Users\me\AppData\Local\Programs\Chat\chat.exe",
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge_proxy.exe",
         r"C:\Windows\System32\notepad.exe",
+        // Chromium-family, and not seen to keep both rules yet.
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        "C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe",
         r"C:\tools\msedge.exe.cmd",
         r"C:\tools\not-msedge.exe",
         "",
