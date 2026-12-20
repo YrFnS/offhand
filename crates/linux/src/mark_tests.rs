@@ -1,6 +1,9 @@
 //! What a mark is named, and what is taken from one.
 
-use crate::mark::{name, process, said};
+use std::process::Command;
+
+use crate::mark::{alive, exited, name, process, said};
+use crate::platform_tests::wait_for;
 
 const AIN: u32 = 0x0100_0639;
 const BACKSPACE: u32 = 0xff08;
@@ -49,4 +52,26 @@ fn only_what_an_offhand_writes_is_taken_from_a_mark() {
     assert_eq!(said(&outside, &keys), (vec![], vec![]));
     assert_eq!(said(&[8, 255, 8, AIN], &keys).0, [8, 255]);
     assert_eq!(said(&[8, 255, 8, AIN], &(9..=254)), (vec![], vec![]));
+}
+
+#[test]
+fn a_process_that_has_exited_is_gone_before_its_parent_takes_its_exit() {
+    assert!(exited("4711 (offhand) Z 1 4711 4711 0 -1 4227084 0"));
+    assert!(exited("4711 (a) S (b c) X 1 4711"));
+    // The state is what follows the name, whatever the name holds.
+    assert!(!exited("4711 (Z) Z) S 1 4711"));
+    assert!(!exited("4711 (offhand) R 1 4711"));
+    assert!(!exited(""));
+
+    assert!(alive(std::process::id()));
+    // A child that has ended and whose exit nobody took yet.
+    let mut child = Command::new("true").spawn().expect("true starts");
+    let ended = wait_for(|| (!alive(child.id())).then_some(()));
+    let folder = format!("/proc/{}", child.id());
+    assert!(
+        std::path::Path::new(&folder).exists(),
+        "its exit is not taken"
+    );
+    child.wait().expect("true ends");
+    ended.expect("a child that has ended is gone");
 }
