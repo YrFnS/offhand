@@ -61,7 +61,8 @@ the field the last `focus` line named, and only in the same reply. Put `focus #7
 new look forgets the field.
 This desktop starts with no window. The first `open` line that runs brings the window of this \
 run, and for a web address that is a browser's with the page in it, so no address is ever \
-typed. A `wait 1000` after the `open` line, in the same reply, gives the window time to show.";
+typed. After the `open` of a web address, a `wait 1000` line in the same reply gives the page \
+time to load; an app needs none.";
 
 /// What opens the person's own notes, after offhand's rules.
 const NOTES_HEAD: &str = "\
