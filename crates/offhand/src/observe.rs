@@ -103,14 +103,14 @@ pub fn print(
 
 /// What to do next when no one window could be chosen, in the words of the
 /// entry point that shows it. Each is the end of a sentence, or empty.
-pub struct Advice {
+pub struct Advice<'a> {
     /// When no window fits.
-    pub none: &'static str,
+    pub none: &'a str,
     /// When several windows fit, after their handles.
-    pub several: &'static str,
+    pub several: &'a str,
 }
 
-pub const COMMAND_LINE: Advice = Advice {
+pub const COMMAND_LINE: Advice<'static> = Advice {
     none: "; `offhand windows` lists the open windows",
     several: "; choose one with --window",
 };

@@ -15,6 +15,9 @@ use offhand_core::session::{BatchResult, Session};
 use offhand_core::text::printable;
 
 use super::{Bound, Holder, Stopped};
+use crate::args::Pick;
+use crate::observe::{Advice, choose};
+use crate::window_form;
 
 /// The desktop a server's session works on, and on the agent's own the
 /// core session that has run lines before any window was bound.
@@ -55,6 +58,45 @@ impl Own {
     }
 }
 
+/// An MCP caller has no `offhand windows` and no `--window`: it has the
+/// argument `window`, and the handles the message lists.
+const SEVERAL: &str = "; pass one of these handles as `window`";
+
+impl Own {
+    /// How `observe` ends its error when no window among `windows`, the
+    /// ones on the session's desktop, is the one asked for. On the agent's
+    /// own desktop it says how to begin while nothing is open there, and
+    /// after that names the windows that are, each as `offhand windows`
+    /// prints one, with at most `chars` characters of a name or a title,
+    /// and an error cuts a message that is too long: they are the windows
+    /// of apps the session opened itself. On the person's desktop it adds
+    /// nothing: the titles of the person's other windows are no answer to
+    /// a call that asked for one app.
+    fn none_fits(&self, windows: &[Window], chars: usize) -> String {
+        match self.desktop {
+            Desktop::Person => String::new(),
+            Desktop::Own if windows.is_empty() => {
+                "; the agent's own desktop starts empty and has no window yet: call act with \
+                 snapshot 0 and the line `open \"App Name\"` first, with a `wait 1000` line \
+                 after it when the window is slow to come, then observe its window by `app` or \
+                 `title`"
+                    .to_owned()
+            }
+            Desktop::Own => {
+                let named: Vec<String> = windows
+                    .iter()
+                    .map(|window| window_form::text(window, chars))
+                    .collect();
+                format!(
+                    "; the windows on the agent's own desktop, each as its handle, its app and \
+                     its title: {}",
+                    named.join(", ")
+                )
+            }
+        }
+    }
+}
+
 /// What a holder answers when it has no bound window where it just made
 /// one, which does not happen.
 pub(super) fn no_window() -> Error {
@@ -91,6 +133,17 @@ impl Holder {
     /// The desktop the platform of this server is made for.
     pub const fn desktop(&self) -> Desktop {
         self.own.desktop
+    }
+
+    /// The one window among `windows` that `pick` names. None or several
+    /// is `invalid_args`, and the message says what to pass next.
+    pub(super) fn choose(&self, pick: &Pick, windows: Vec<Window>) -> Result<Window, Error> {
+        let none = (self.own).none_fits(&windows, self.limits.snapshot_text_chars);
+        let advice = Advice {
+            none: &none,
+            several: SEVERAL,
+        };
+        choose(pick, windows, &advice)
     }
 
     /// The core session that has run lines already, or a new one with no

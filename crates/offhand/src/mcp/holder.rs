@@ -18,19 +18,12 @@ use serde_json::Value;
 
 use super::{read_only, unpause};
 use crate::args::Pick;
-use crate::observe::{Advice, choose, print};
+use crate::observe::print;
 use crate::window_form;
 
 mod own;
 #[cfg(test)]
 mod own_tests;
-
-/// An MCP caller has no `offhand windows` and no `--window`: it has the
-/// argument `window`, and the handles the message lists.
-const ADVICE: Advice = Advice {
-    none: "",
-    several: "; pass one of these handles as `window`",
-};
 
 /// Why a session is stopped. `resume` lifts only the kinds its match says
 /// it may, so a new kind stops the build there.
@@ -143,7 +136,7 @@ impl Holder {
             }
             (Pick::Keyboard, None) | (Pick::Handle(_) | Pick::App(_) | Pick::Title(_), _) => pick,
         };
-        let window = choose(pick, platform.windows()?, &ADVICE)?;
+        let window = self.choose(pick, platform.windows()?)?;
         if let Some(bound) = &self.bound
             && bound.window.handle != window.handle
         {
