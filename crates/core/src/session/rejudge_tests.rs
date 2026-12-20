@@ -20,6 +20,8 @@ use crate::platform::{
 struct Moves {
     fake: FakePlatform,
     next: Option<RawElement>,
+    /// What the screen shows once a question has been answered.
+    after_answer: Option<RawElement>,
 }
 
 impl Moves {
@@ -27,6 +29,7 @@ impl Moves {
         Self {
             fake: fake(),
             next: Some(next),
+            after_answer: None,
         }
     }
 }
@@ -57,7 +60,9 @@ impl Platform for Moves {
         let named = |key: &InputKey| {
             matches!(
                 key,
-                InputKey::Key(Key::Named(NamedKey::Tab | NamedKey::Enter))
+                InputKey::Key(Key::Named(
+                    NamedKey::Tab | NamedKey::Enter | NamedKey::Space
+                ))
             )
         };
         let moves = if let InputEvent::KeyUp(key) = event {
@@ -72,7 +77,11 @@ impl Platform for Moves {
     }
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
-        self.fake.confirm(question, wait)
+        let answer = self.fake.confirm(question, wait);
+        if let Some(next) = self.after_answer.take() {
+            show(&mut self.fake, next);
+        }
+        answer
     }
 
     fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {
@@ -233,4 +242,67 @@ fn a_dry_run_does_not_say_text_after_a_mover_would_run_unasked() {
         let result = run(Mode::DryRun, &mut fake(), line);
         assert_eq!(result.stopped, None, "{line}");
     }
+}
+
+fn password_named(name: &str) -> RawElement {
+    let mut root = tree_focused_on("Password");
+    let field = root.children.iter_mut().find(|one| one.name == "Password");
+    field.unwrap().name = name.to_owned();
+    root
+}
+
+#[test]
+fn a_press_that_activates_what_the_keyboard_reached_is_judged_on_it() {
+    for line in ["key tab enter", "key tab space", "key tab shift+tab enter"] {
+        let mut screen = Moves::to(tree_focused_on("Send"));
+        let stop = run(Mode::Drive, &mut screen, line).stopped.expect(line);
+        assert_eq!(stop.error.code, ErrorCode::NeedsConfirm, "{line}");
+        assert!(stop.error.message.contains("matches the risk word `send`"));
+        assert_eq!(screen.fake.asked().len(), 1, "{line}");
+    }
+    for line in ["key tab enter", "key tab space"] {
+        let mut screen = Moves::to(tree_focused_on("Save draft"));
+        assert_eq!(go(&mut screen, line), None, "{line}");
+        assert!(screen.fake.asked().is_empty(), "{line}");
+    }
+}
+
+#[test]
+fn a_space_can_move_the_keyboard_for_the_press_after_it() {
+    let mut screen = Moves::to(tree_focused_on("Password"));
+    let stop = run(Mode::Drive, &mut screen, "key space a")
+        .stopped
+        .unwrap();
+    assert_eq!(stop.error.code, ErrorCode::NeedsConfirm);
+    assert!(stop.error.message.contains("1 of 2 presses were posted"));
+    // Characters that follow characters move nothing.
+    for line in ["key a b", "key ctrl+a ctrl+c", "key down*3", "key tab*2"] {
+        let result = run(Mode::DryRun, &mut fake(), line);
+        assert_eq!(result.stopped, None, "{line}");
+    }
+}
+
+#[test]
+fn an_answer_for_one_field_does_not_cover_another() {
+    let mut screen = Moves::to(tree_focused_on("Password"));
+    screen.fake.answer(Answer::Yes);
+    // While the question was open the keyboard went to another password field.
+    screen.after_answer = Some(password_named("PIN"));
+    let stop = run(Mode::Drive, &mut screen, "key tab a").stopped.unwrap();
+    assert_eq!(stop.error.code, ErrorCode::StaleRef);
+    assert!(stop.error.message.contains("1 of 2 presses were posted"));
+    assert_eq!(screen.fake.received().len(), 2);
+}
+
+#[test]
+fn a_disabled_field_the_keyboard_reached_takes_no_keys() {
+    let disabled = tree_with("To", |to| {
+        to.state.enabled = false;
+        to.state.focused = true;
+    });
+    let mut screen = Moves::to(disabled);
+    let stop = run(Mode::Drive, &mut screen, "key tab a").stopped.unwrap();
+    assert_eq!(stop.error.code, ErrorCode::Refused);
+    assert!(stop.error.message.contains("1 of 2 presses were posted"));
+    assert_eq!(screen.fake.received().len(), 2);
 }

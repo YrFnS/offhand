@@ -154,10 +154,23 @@ pub fn moves_keyboard(typed: char) -> bool {
     matches!(typed, '\t' | '\n' | '\r')
 }
 
-/// True when `presses[index]` makes a character and the press before it
-/// does not.
+/// True when the press acts on the focused control, as Enter and Space with
+/// nothing held do.
+fn activates(press: &KeyPress) -> bool {
+    press.combo.modifiers.is_empty()
+        && matches!(
+            press.combo.key,
+            Key::Named(NamedKey::Enter | NamedKey::Space)
+        )
+}
+
+/// True when `presses[index]` makes a character or activates the focused
+/// control, and the press before it can have moved the keyboard: any press
+/// that is not a character key, and Space, which can press a button.
 pub fn follows_a_mover(presses: &[KeyPress], index: usize) -> bool {
-    index > 0 && types_character(&presses[index]) && !types_character(&presses[index - 1])
+    let before = &presses[index.saturating_sub(1)];
+    let mover = !types_character(before) || before.combo.key == Key::Named(NamedKey::Space);
+    index > 0 && (types_character(&presses[index]) || activates(&presses[index])) && mover
 }
 
 /// True when a line has a character that comes after a press that can move
@@ -188,12 +201,7 @@ fn risky_keys(
         {
             return Some(reason);
         }
-        let activates = press.combo.modifiers.is_empty()
-            && matches!(
-                press.combo.key,
-                Key::Named(NamedKey::Enter | NamedKey::Space)
-            );
-        if activates {
+        if activates(press) {
             return focused.and_then(|element| risky_label(element, rules));
         }
         None
