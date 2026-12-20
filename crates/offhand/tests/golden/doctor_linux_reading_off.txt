@@ -1,7 +1,7 @@
 ok       config: there is no settings file, so the defaults are in use
 ok       platform: an X11 display answers at DISPLAY=:0; the lines below say what offhand can do on it
 problem  screen reading: the accessibility bus of this session answers, and accessibility is switched off in it, so an app that looks at that switch gives offhand no elements
-         Switch it on with `gsettings set org.gnome.desktop.interface toolkit-accessibility true`, then start the app again.
+         Switch it on with `busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true`, then start the app again.
 unknown  acting behind the front window: not checked, because acting behind goes through the accessibility bus and it is not answering or not switched on
          Fix the screen reading line first, then run `offhand doctor` again.
 ok       xwayland: this X server is not XWayland, so drive mode is not refused

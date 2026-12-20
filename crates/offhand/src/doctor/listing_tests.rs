@@ -371,7 +371,7 @@ fn each_state_of_the_bus_says_what_to_do() {
         let data = report(&reading(found_of_the_bus)).to_json();
         data["checks"][2]["fix"].as_str().unwrap().to_owned()
     };
-    assert!(fix(Ok(false)).contains("toolkit-accessibility true"));
+    assert!(fix(Ok(false)).contains("org.a11y.Status IsEnabled b true"));
     assert!(fix(no_session_bus("gone")).contains("inside your desktop session"));
     assert!(fix(unread(true, false, "")).contains("at-spi2-core"));
     assert!(fix(silent("late")).contains("Log out and in again"));
