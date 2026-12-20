@@ -34,6 +34,7 @@
 //! It is no sandbox. The apps run as the person, in their session, and
 //! share its clipboard and its files.
 
+use std::cell::OnceCell;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
@@ -58,6 +59,9 @@ use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
 
 use crate::platform::WindowsPlatform;
 
+pub(crate) mod browser;
+#[cfg(test)]
+mod browser_tests;
 mod view;
 #[cfg(test)]
 mod view_tests;
@@ -78,6 +82,11 @@ pub(crate) struct OwnDesktop {
     came_from: HDESK,
     /// The window that shows this desktop to the person, when one does.
     view: Option<view::View>,
+    /// The `[browser]` settings, once the platform was given them.
+    browser: Option<offhand_core::config::Browser>,
+    /// The profile folder of this desktop's browser, once one was started.
+    /// Dropped after the job was ended, which is when it may be emptied.
+    profile: OnceCell<browser::Profile>,
 }
 
 fn failed(to: &str, error: &windows::core::Error) -> Error {
@@ -141,6 +150,8 @@ impl OwnDesktop {
             job: HANDLE::default(),
             came_from: came_from.unwrap_or_default(),
             view: None,
+            browser: None,
+            profile: OnceCell::new(),
         };
         // SAFETY: the handle is the open one made above. Windows refuses
         // when this thread has a window or a hook on the desktop it is on.

@@ -85,6 +85,16 @@ impl OpenTarget {
         }
     }
 
+    /// True for an address a browser shows itself: one that names a host
+    /// in `BROWSER_SCHEMES`. An address of any other scheme a browser hands
+    /// to the app the system has for it, which is the person's own.
+    pub fn shown_by_a_browser(&self) -> bool {
+        self.plain_scheme().is_some_and(|scheme| {
+            let shown = |shows: &&str| scheme.eq_ignore_ascii_case(shows);
+            BROWSER_SCHEMES.iter().any(shown)
+        })
+    }
+
     /// The `unsupported` error for an address whose scheme is `scheme`,
     /// when that scheme names a thing on this computer, in any letter case;
     /// nothing for every other scheme. `of` asks it, and so does a platform
@@ -110,6 +120,11 @@ const LOCAL_SCHEMES: [(&str, &str); 2] = [
          on this computer: write the app's name",
     ),
 ];
+
+/// The schemes whose pages a browser shows in its own window. Not a
+/// setting: an address of another scheme leaves the browser for an app on
+/// the person's desktop, which a session on the agent's own must not open.
+const BROWSER_SCHEMES: [&str; 2] = ["http", "https"];
 
 /// True for text that can stand before the colon of an address: a letter,
 /// then letters, digits, `+`, `-` and `.`.

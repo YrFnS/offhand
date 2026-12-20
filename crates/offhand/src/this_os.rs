@@ -76,6 +76,7 @@ fn made(config: &Config, desktop: Desktop) -> Result<offhand_windows::WindowsPla
     let mut platform = maker(desktop)(request)?;
     platform.set_typing_pause(millis(config.drive.type_pause_millis));
     platform.set_page_reads(config.web.page_reads, millis(config.web.page_pause_millis));
+    platform.set_own_browser(&config.browser);
     Ok(platform)
 }
 

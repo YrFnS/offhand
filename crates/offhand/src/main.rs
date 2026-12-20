@@ -39,6 +39,8 @@ mod args_tests;
 #[cfg(test)]
 mod bench_tests;
 #[cfg(test)]
+mod config_file_tests;
+#[cfg(test)]
 mod displays_tests;
 #[cfg(test)]
 mod doctor_tests;

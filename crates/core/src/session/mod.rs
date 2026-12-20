@@ -78,6 +78,8 @@ mod midway_tests;
 #[cfg(test)]
 mod open_tests;
 #[cfg(test)]
+mod own_address_tests;
+#[cfg(test)]
 mod own_desktop_tests;
 #[cfg(test)]
 mod own_input_point_tests;

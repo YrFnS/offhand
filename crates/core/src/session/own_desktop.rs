@@ -54,21 +54,26 @@ impl Session {
     }
 }
 
-/// `unsupported` for an `open` that names no app, in a session on the
-/// agent's own desktop: a platform starts apps there and nothing else.
-/// `admit` asks this before the safety gate, so the person is not asked
-/// about a line that cannot run.
+/// `unsupported` for an `open` that names neither an app nor a web
+/// address, in a session on the agent's own desktop: a platform starts an
+/// app there, or shows an `http` or `https` address in a browser it starts
+/// there on a profile of offhand's own, and nothing else. `admit` asks this
+/// before the safety gate, so the person is not asked about a line that
+/// cannot run. An address that passes is judged by the gate like any other.
 pub(super) fn opens(desktop: Desktop, command: &Command) -> Result<(), Error> {
     let (Desktop::Own, Command::Open { what }) = (desktop, command) else {
         return Ok(());
     };
-    match OpenTarget::of(what)? {
+    let target = OpenTarget::of(what)?;
+    match &target {
         OpenTarget::App(_) => Ok(()),
+        OpenTarget::Address(_) if target.shown_by_a_browser() => Ok(()),
         OpenTarget::Address(_) | OpenTarget::Folder(_) => Err(Error::new(
             ErrorCode::Unsupported,
-            "on the agent's own desktop `open` starts an app by its name. A folder, a file or \
-             an address is shown by an app of the person's, on their desktop, so nothing was \
-             opened and nobody was asked",
+            "on the agent's own desktop `open` starts an app by its name, or shows an `http` \
+             or `https` address in a browser of its own. A folder, a file or any other address \
+             is shown by an app of the person's, on their desktop, so nothing was opened and \
+             nobody was asked",
         )),
     }
 }
