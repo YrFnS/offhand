@@ -75,11 +75,12 @@ fn open_starts_the_app_there_and_on_the_persons_desktop_needs_drive() {
     assert!(fake.opened().is_empty());
 }
 
-/// What is not an app name cannot run there, so the line stops before the
-/// gate: the person is not asked, and the platform is handed nothing.
+/// What is neither an app name nor a web address cannot run there, so the
+/// line stops before the gate: the person is not asked, and the platform
+/// is handed nothing. A web address is in `own_address_tests`.
 #[test]
 fn an_open_that_names_no_app_is_refused_there_before_anybody_is_asked() {
-    for what in ["C:/Users", "C:/Users/me/notes.txt", "https://example.com/"] {
+    for what in ["C:/Users", "C:/Users/me/notes.txt", "ftp://example.com/"] {
         let mut fake = FakePlatform::new();
         let mut session = unbound(Mode::Background, Desktop::Own)
             .with_confirmation(&crate::config::Safety::default());

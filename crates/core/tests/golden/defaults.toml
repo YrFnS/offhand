@@ -7,6 +7,12 @@ default_desktop = "person"
 [actions]
 scroll_amount = 3
 
+[browser]
+apps = ["Microsoft Edge", "Google Chrome", "Brave"]
+profile = "browser"
+keep_profile = true
+flags = []
+
 [drive]
 type_pause_millis = 5
 type_settle_millis = 200

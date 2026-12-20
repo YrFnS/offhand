@@ -19,8 +19,10 @@
 //!   one instance hands a second start to the first, whose window is on the
 //!   person's desktop and may come to the front there.
 //!
-//! A folder or an address is refused too: the app that shows it is the
-//! shell's to choose, and it would show it to the person.
+//! A folder is refused too, and an address that is not a web address: the
+//! app that shows it is the shell's to choose, and it would show it to the
+//! person. A web address goes to a browser started here (see
+//! `own_desktop::browser`).
 //!
 //! Known limits. Nothing here works around them; `PLAN.md` holds each as an
 //! open question.
@@ -60,7 +62,7 @@ use windows::Win32::UI::Shell::IShellItem2;
 use windows::core::{GUID, Interface};
 
 use crate::mapping::same_program;
-use crate::open::{self, on_shell_thread};
+use crate::open::{self, Installed, on_shell_thread};
 use crate::own_desktop::OwnDesktop;
 use crate::window_list::image_path;
 
@@ -123,6 +125,10 @@ pub(crate) fn open(
     names: usize,
     timeout: Duration,
 ) -> Result<(), Error> {
+    // A web address is for the browser this desktop has for itself.
+    if let OpenTarget::Address(address) = target {
+        return crate::own_desktop::browser::open(own, address, names, timeout);
+    }
     let name = app_name(target)?.to_owned();
     let found = on_shell_thread(timeout, move || {
         let entry = entry(&name, names)?;
@@ -146,6 +152,11 @@ pub(crate) fn open(
 /// COM, so call it inside `on_shell_thread`. It starts nothing.
 pub(crate) fn entry(name: &str, names: usize) -> Result<Entry, Error> {
     let apps = open::apps().map_err(|error| open::failed("list its apps", &error))?;
+    entry_among(&apps, name, names)
+}
+
+/// As `entry`, of the one entry among `apps` that is called `name`.
+pub(crate) fn entry_among(apps: &[Installed], name: &str, names: usize) -> Result<Entry, Error> {
     let shown: Vec<&str> = apps.iter().map(|app| app.name.as_str()).collect();
     let picked = &apps[pick(&shown, name, names)?];
     let entry: IShellItem2 =
@@ -202,7 +213,13 @@ pub(crate) fn program(name: &str, entry: Entry) -> Result<Program, Error> {
 /// the own desktop's job holds. A process Windows will not open, which is
 /// one of another user or of the system, is not looked at.
 pub(crate) fn runs_elsewhere(path: &str, ours: impl Fn(HANDLE) -> bool) -> Result<bool, Error> {
-    Ok(processes()?.into_iter().any(|process| {
+    elsewhere(path, ours).map(|processes| !processes.is_empty())
+}
+
+/// The id of every process that makes `runs_elsewhere` true.
+pub(crate) fn elsewhere(path: &str, ours: impl Fn(HANDLE) -> bool) -> Result<Vec<u32>, Error> {
+    let mut processes = processes()?;
+    processes.retain(|&process| {
         // SAFETY: the call takes no pointer; an id that names no process
         // fails.
         let opened = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) };
@@ -214,7 +231,8 @@ pub(crate) fn runs_elsewhere(path: &str, ours: impl Fn(HANDLE) -> bool) -> Resul
         // SAFETY: `handle` came from `OpenProcess` above and is closed once.
         _ = unsafe { CloseHandle(handle) };
         elsewhere
-    }))
+    });
+    Ok(processes)
 }
 
 /// The id of every process running now.
