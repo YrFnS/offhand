@@ -106,9 +106,9 @@ pub(crate) fn said(values: &[u32], keys: &RangeInclusive<u8>) -> (Vec<u8>, Vec<(
 /// atom and the numbers of each. `others` keeps the names that are no
 /// mark, which need not be asked about again.
 // shortcut: a process counts as gone when `/proc` has no folder of its
-// id. A killed one whose exit its parent has not taken, and one whose id
-// a later process has, keep their mark; add the start time of the
-// process to the mark if that is ever seen.
+// id, or one that says it has exited (`alive`). One whose id a later
+// process has keeps its mark; add the start time of the process to the
+// mark if that is ever seen.
 pub(crate) fn left(
     desktop: &Desktop,
     others: &mut HashSet<Atom>,
@@ -137,7 +137,20 @@ pub(crate) fn left(
     Ok(left)
 }
 
-/// Whether a process has the id `process` now.
-fn alive(process: u32) -> bool {
-    Path::new(&format!("/proc/{process}")).exists()
+/// Whether a process has the id `process` now and still runs. One that
+/// was killed keeps its folder in `/proc` until its parent takes its
+/// exit, and holds no key meanwhile. A folder whose `stat` cannot be read
+/// is of a process that runs.
+pub(crate) fn alive(process: u32) -> bool {
+    let folder = format!("/proc/{process}");
+    let stat = std::fs::read_to_string(format!("{folder}/stat"));
+    Path::new(&folder).exists() && !stat.is_ok_and(|stat| exited(&stat))
+}
+
+/// Whether `stat`, what `/proc` says of a process, is of one that has
+/// exited: its state, the letter after the name in brackets, is `Z` or
+/// `X`. The name may hold brackets and spaces itself.
+pub(crate) fn exited(stat: &str) -> bool {
+    let state = stat.rsplit_once(')').map(|(_, after)| after.trim_start());
+    state.is_some_and(|state| state.starts_with(['Z', 'X']))
 }
