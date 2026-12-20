@@ -1,5 +1,6 @@
+use crate::doctor::listing::Acting;
 use crate::doctor::listing::Unread;
-use crate::doctor::{Acting, ConfigFact, DisplayServer, Report};
+use crate::doctor::{ConfigFact, DisplayServer, Report};
 use crate::test_desktop::{golden, is_clean, printed};
 
 fn found(x11: Option<(&str, Result<(), &str>)>, wayland: bool) -> DisplayServer {
