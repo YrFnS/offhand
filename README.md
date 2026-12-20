@@ -35,6 +35,40 @@ It has run only on GTK 3 test windows on a virtual display. macOS has no
 platform yet: there offhand shows a dry run and reads no window.
 [`PLAN.md`](PLAN.md) says what ran and what did not.
 
+## Install
+
+A release on the [releases page](https://github.com/YrFnS/offhand/releases)
+holds one archive for Windows
+(`offhand-<version>-x86_64-pc-windows-msvc.zip`), one for Linux
+(`offhand-<version>-x86_64-unknown-linux-gnu.tar.gz`) and a `SHA256SUMS`
+file; macOS has none. Download the archive for your system and `SHA256SUMS`
+into one folder, and check the archive there before you unpack it.
+
+PowerShell prints the line of `SHA256SUMS` that names the archive, and
+nothing when the archive is not the one that was released:
+
+```powershell
+Select-String (Get-FileHash offhand-*.zip).Hash SHA256SUMS
+```
+
+`sh` prints the archive's name and `OK`:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+Unpack the archive, put `offhand` (`offhand.exe` on Windows) in a folder on
+your `PATH` and run `offhand doctor`: it says what offhand can do on this
+computer and what is missing.
+
+The other route is to build it, with [Rust](https://rustup.rs) installed:
+
+```sh
+git clone https://github.com/YrFnS/offhand
+cd offhand
+cargo install --path crates/offhand --locked
+```
+
 ## Try it
 
 ```sh
