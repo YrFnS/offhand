@@ -3,7 +3,9 @@
 mod gate;
 mod rules;
 
-pub use gate::{Decision, check, types_character};
+pub use gate::{
+    Decision, check, follows_a_mover, moves_keyboard, types_after_a_mover, types_character,
+};
 pub use rules::RiskRules;
 
 #[cfg(test)]

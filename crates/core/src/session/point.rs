@@ -44,6 +44,19 @@ pub(super) struct Frame {
     pub typing: Option<u32>,
 }
 
+impl super::Session {
+    pub(super) fn frame(&self) -> Frame {
+        Frame {
+            window: self.window,
+            picture: self.picture,
+            reshaped: self.reshaped,
+            mode: self.mode,
+            desktop: self.desktop,
+            typing: self.typing,
+        }
+    }
+}
+
 /// Where a line acts: an element as it was read just now, or a point.
 #[derive(Debug, Clone)]
 pub(super) enum Place {

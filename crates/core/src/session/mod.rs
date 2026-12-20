@@ -32,6 +32,7 @@ mod own_desktop;
 mod own_input;
 mod pause;
 mod point;
+mod rejudge;
 mod result;
 mod state;
 mod stop_key;
@@ -102,6 +103,8 @@ mod point_fixtures;
 mod point_press_tests;
 #[cfg(test)]
 mod point_tests;
+#[cfg(test)]
+mod rejudge_tests;
 #[cfg(test)]
 mod state_check_tests;
 #[cfg(test)]

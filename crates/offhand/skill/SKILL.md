@@ -208,7 +208,8 @@ An element that does not list the action answers the last six with
 - **Some lines wait for the person's yes**: a click or a key on something
   that sends, pays, deletes, closes or quits, a shortcut such as `alt+f4`,
   typing into a password field (a `key` that makes a
-  character counts) or setting one, an address `open` does not
+  character counts, and so does text that a tab or line break takes there) or
+  setting one, an address `open` does not
   open unasked, and every `confirm` line. offhand asks on a dialog at the
   machine that you can neither see nor answer. A no, or no answer in time,
   is `needs_confirm`, and the line did not run. Do not send it again, reword

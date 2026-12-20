@@ -137,11 +137,40 @@ fn risky_typing(text: &str, focused: &Element, rules: &RiskRules) -> Option<Stri
 }
 
 /// True when the key makes a character, alone or with Shift only: what
-/// `type` would put into the focused field.
+/// `type` would put into the focused field. Ctrl with Alt together is
+/// AltGr on some layouts, which types one too.
 pub fn types_character(press: &KeyPress) -> bool {
     let held = press.combo.modifiers;
-    !(held.ctrl || held.alt || held.meta)
+    !held.meta
+        && held.ctrl == held.alt
         && matches!(press.combo.key, Key::Char(_) | Key::Named(NamedKey::Space))
+}
+
+/// True when the keyboard may be somewhere else by the time `typed` is
+/// typed, so the element that has it must be judged again before it: a
+/// tab or a line break typed, or a key that makes a character after one
+/// that does not.
+pub fn moves_keyboard(typed: char) -> bool {
+    matches!(typed, '\t' | '\n' | '\r')
+}
+
+/// True when `presses[index]` makes a character and the press before it
+/// does not.
+pub fn follows_a_mover(presses: &[KeyPress], index: usize) -> bool {
+    index > 0 && types_character(&presses[index]) && !types_character(&presses[index - 1])
+}
+
+/// True when a line has a character that comes after a press that can move
+/// the keyboard, which a dry run cannot follow.
+pub fn types_after_a_mover(command: &Command) -> bool {
+    if let Command::Type { text } = command {
+        let chars: Vec<char> = text.chars().collect();
+        return chars.windows(2).any(|pair| moves_keyboard(pair[0]));
+    }
+    if let Command::Key { presses } = command {
+        return (0..presses.len()).any(|at| follows_a_mover(presses, at));
+    }
+    false
 }
 
 fn risky_keys(

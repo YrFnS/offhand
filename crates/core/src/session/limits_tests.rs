@@ -75,7 +75,7 @@ fn a_key_may_repeat_as_often_as_its_limit_and_no_more() {
     is_within("key tab*3");
     is_over("key tab*4", "limits.key_repeats");
     // Each press of the line is counted on its own.
-    is_within("key tab*3 a*3");
+    is_within("key a*3 tab*3");
     is_over("key tab a*4", "limits.key_repeats");
 }
 
