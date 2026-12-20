@@ -103,6 +103,28 @@ pub(crate) fn value_may_be_read(properties: &Properties) -> bool {
     !properties.password && properties.value_read_only.is_some()
 }
 
+/// The `FrameworkId` of the system's own window controls, rich-edit fields
+/// among them (read from the field of Character Map, class `RICHEDIT50W`).
+const SYSTEM_CONTROLS: &str = "Win32";
+
+/// A value as its content. A rich-edit field answers the Value pattern
+/// with its whole story, and every story ends in a paragraph mark, one
+/// carriage return, that no edit removes: an empty field reads `\r`. That
+/// mark is not content, so the one carriage return that ends the value of
+/// a text field or document among the system's controls is left out. Line
+/// breaks inside the value stay. A value that truly ends in a line break
+/// keeps it: a rich-edit field reads `a\r\r` then, which is `a\r`, and the
+/// `\r\n` a standard edit field ends a line with is no lone carriage
+/// return. A field of another framework holds no such mark and is kept
+/// whole.
+pub(crate) fn content(control_type: UIA_CONTROLTYPE_ID, framework: &str, value: String) -> String {
+    let text = control_type == UIA_EditControlTypeId || control_type == UIA_DocumentControlTypeId;
+    match value.strip_suffix('\r') {
+        Some(content) if text && framework == SYSTEM_CONTROLS => content.to_owned(),
+        Some(_) | None => value,
+    }
+}
+
 /// None for a leaf node, which has nothing to expand, and for an element
 /// that is partly expanded, which is neither.
 fn expanded(state: ExpandCollapseState) -> Option<bool> {
