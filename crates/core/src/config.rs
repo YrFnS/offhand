@@ -24,7 +24,9 @@ mod timing;
 mod watch;
 mod web;
 
-pub use browser::{Browser, MARK, PROFILE_FLAG, SIGNED_OUT, own_folder};
+pub use browser::{
+    Browser, MARK, PROFILE_CHARS, PROFILE_FLAG, SHOWN, SIGNED_OUT, own_folder, profile_text,
+};
 pub use drive::Drive;
 pub use harness::{Harness, HarnessName};
 pub use run::Run;

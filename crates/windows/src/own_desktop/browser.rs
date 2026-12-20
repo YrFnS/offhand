@@ -1,20 +1,28 @@
-//! `open` of a web address on the agent's own desktop: a browser started
-//! there, on a profile folder of offhand's own.
+//! The browser of the agent's own desktop: started there on a profile
+//! folder of offhand's own, for `open` of a web address and for `open` of
+//! a browser by its name.
 //!
 //! The shell is not asked: it would show the address in the person's
-//! browser, on their desktop. The browser is the first of the Start menu
-//! entries the `browser.apps` setting names that this computer has, found
-//! as `open` finds an app, and what is started is that entry's program
-//! file with a command line offhand writes whole: the profile folder, the
-//! flags that keep the profile without an account, the file's own flags,
-//! and the address, which is one `OpenTarget::of` read as an `http` or
-//! `https` address and so holds no space, no quote and no `\`.
+//! browser, on their desktop. For an address the browser is the first of
+//! the Start menu entries the `browser.apps` setting names that this
+//! computer has, found as `open` finds an app. What is started is that
+//! entry's program file with a command line offhand writes whole: the
+//! profile folder, the flags that keep the profile without an account, the
+//! file's own flags, and the address, which is one `OpenTarget::of` read as
+//! an `http` or `https` address and so holds no space, no quote and no `\`.
+//! A browser opened by its name is started the same way with no address:
+//! what its Start menu entry would pass it, and the person's own profile
+//! with it, is left out.
 //!
-//! The profile folder is never the person's. It is one offhand made (see
-//! `offhand_core::config::own_folder`), and one session has it at a time:
-//! the session holds the folder's mark file open, shared with nobody, until
-//! its desktop ends. With `browser.keep_profile` off the folder is emptied
-//! before the browser starts and after the desktop's apps have ended.
+//! Which programs. Only a program whose file is one of `BROWSERS` is
+//! started so, whatever the config file calls a browser: those are known to
+//! keep all they store in the folder they are told, and one instance for
+//! each such folder. This is a safety rule and no setting.
+//!
+//! The profile folder is never the person's (see `profile`). One session
+//! has it at a time, and one browser: the first this desktop started on it.
+//! A start that leaves nothing in the folder is not trusted to run on it,
+//! and every app of this desktop is ended.
 //!
 //! A browser that already runs outside this desktop. An app is refused
 //! here when its program already runs elsewhere, since a second start may
@@ -27,9 +35,7 @@
 //! browser is started beside one that runs elsewhere when two things are
 //! seen, and refused as any app is when either is not:
 //! - a process of that program elsewhere has a message-only window of the
-//!   class Chromium's one-instance-per-folder rule answers on. A program
-//!   that has none does not show that it keeps that rule, whatever the
-//!   config file calls it.
+//!   class Chromium's one-instance-per-folder rule answers on.
 //! - no such window on the person's desktop is named for offhand's profile
 //!   folder, which is how Chromium finds the instance to hand over to.
 //!
@@ -37,10 +43,8 @@
 //! windows of that class, and the id of the process that made it.
 //!
 //! Known limits, beside those of `own_open`:
-//! - A browser the config file names that is not Chromium-family and is
-//!   not running ignores the profile folder and starts here on the
-//!   person's own profile, as `open` of its name does today.
-//! - A flag the config file adds reaches the browser as written.
+//! - A Start menu entry that starts a browser through another program
+//!   file, as an installed web app's does, is started as any app is.
 //! - A page can ask the browser for an address of another scheme, which
 //!   the browser would hand to an app of the person's. Whether it asks in
 //!   its own window first was not run here, and nothing here refuses the
@@ -48,14 +52,10 @@
 //! - A second session at the same time is refused the folder and shows no
 //!   address until it is given one of its own.
 
-use std::fs::{self, File, OpenOptions};
-use std::io;
-use std::os::windows::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
-use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::path::Path;
+use std::time::Duration;
 
-use offhand_core::config::{Browser, MARK, PROFILE_FLAG, own_folder};
+use offhand_core::config::{Browser, PROFILE_FLAG};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::OpenTarget;
 use offhand_core::text::printable;
@@ -74,19 +74,62 @@ use crate::platform::WindowsPlatform;
 /// a second start on: one for each profile folder, named for that folder.
 const INSTANCE_CLASS: PCWSTR = w!("Chrome_MessageWindow");
 
-/// The code Windows gives for a file another process holds open unshared.
-const SHARING_VIOLATION: i32 = 32;
+/// The program files that are started on a profile folder of offhand's
+/// own: Chromium-family browsers, which keep all they store in the folder
+/// `--user-data-dir` names and one instance for each such folder. Any app
+/// that embeds Chromium has a window of `INSTANCE_CLASS`, so that window
+/// alone does not show a browser. Not a setting: the agent can write the
+/// config file. Add a program only once it was seen to keep both rules.
+pub(crate) const BROWSERS: [&str; 3] = ["msedge.exe", "chrome.exe", "brave.exe"];
 
-/// How long an emptied profile folder is given to let go of its files once
-/// the browser was ended: its processes end a moment after their job does.
-const EMPTIED: Duration = Duration::from_secs(5);
+/// How long a browser that was started is given to write to its profile
+/// folder before it is taken to run on another (see `Profile::used`).
+const USED: Duration = Duration::from_secs(10);
 
 fn unsupported(message: String) -> Error {
     Error::new(ErrorCode::Unsupported, message)
 }
 
+/// Whether the program file at `path` is one of `BROWSERS`.
+pub(crate) fn is_browser(path: &str) -> bool {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    BROWSERS
+        .iter()
+        .any(|known| file.eq_ignore_ascii_case(known))
+}
+
+/// `refused` for a program that is not one of `BROWSERS`.
+pub(crate) fn known(program: &str) -> Result<(), Error> {
+    if is_browser(program) {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::Refused,
+        format!(
+            "`{}` is not a browser offhand starts on a profile folder of its own: those are {}, \
+             which keep one instance for each profile folder. An entry of browser.apps that \
+             starts another program shows no address; nothing was started",
+            printable(program),
+            BROWSERS.join(", ")
+        ),
+    ))
+}
+
+/// The `[browser]` settings `own` was given.
+fn settings(own: &OwnDesktop) -> Result<&Browser, Error> {
+    own.browser.as_ref().ok_or_else(|| {
+        unsupported(
+            "this desktop of the agent's own was given no browser settings, so it starts no \
+             browser; nothing was opened"
+                .to_owned(),
+        )
+    })
+}
+
 /// Shows `address` in the browser of `own`, started there, or fails having
-/// started nothing. `names` and `timeout` are as for `own_open::open`.
+/// started nothing. `names` and `timeout` are as for `own_open::open`. The
+/// browser is the one this desktop has started already, or else the first
+/// `browser.apps` names.
 pub(crate) fn open(
     own: &OwnDesktop,
     address: &str,
@@ -94,29 +137,79 @@ pub(crate) fn open(
     timeout: Duration,
 ) -> Result<(), Error> {
     let address = web_address(address)?;
-    let Some(settings) = &own.browser else {
-        return Err(unsupported(
-            "this desktop of the agent's own was given no browser settings, so it shows no \
-             address; nothing was opened"
-                .to_owned(),
-        ));
+    let settings = settings(own)?;
+    let program = match own.browser_program.get() {
+        Some(started) => started.clone(),
+        None => {
+            let apps = settings.apps.clone();
+            on_shell_thread(timeout, move || {
+                let installed =
+                    open::apps().map_err(|error| open::failed("list its apps", &error))?;
+                first_program(&apps, |name| own_open::entry_among(&installed, name, names))
+            })?
+        }
     };
-    let apps = settings.apps.clone();
-    let program = on_shell_thread(timeout, move || {
-        let installed = open::apps().map_err(|error| open::failed("list its apps", &error))?;
-        first_program(&apps, |name| own_open::entry_among(&installed, name, names))
-    })?;
+    start(own, settings, &program, Some(&address), timeout)
+}
+
+/// Starts `program` on `own` and on offhand's profile folder, with
+/// `address` when there is one, or fails having left nothing running that
+/// it started.
+fn start(
+    own: &OwnDesktop,
+    settings: &Browser,
+    program: &str,
+    address: Option<&str>,
+    timeout: Duration,
+) -> Result<(), Error> {
+    known(program)?;
     let profile = own.profile(settings)?;
-    let others = own_open::elsewhere(&program, |process| own.holds(process))?;
+    if let Some(first) =
+        (own.browser_program.get()).filter(|first| !first.eq_ignore_ascii_case(program))
+    {
+        return Err(Error::new(
+            ErrorCode::Refused,
+            format!(
+                "this session's browser is `{}`, which has offhand's profile folder, and one \
+                 browser runs on a profile: `{}` was not started",
+                printable(first),
+                printable(program)
+            ),
+        ));
+    }
+    let others = own_open::elsewhere(program, |process| own.holds(process))?;
     if !others.is_empty() {
         let folder = profile.folder.clone();
         // On a thread of its own, which is on the person's desktop: a
         // message-only window is found from the desktop it is on.
         let seen = on_shell_thread(timeout, move || Ok(instances(&others, &folder)))?;
-        apart(&program, seen)?;
+        apart(program, seen)?;
     }
-    let line = arguments(&profile.folder, settings.flags(), &address);
-    own.start(&program, &line, timeout)
+    let line = arguments(&profile.folder, settings.flags(), address);
+    // One of this desktop's own runs already: it was held to the folder
+    // when it started, and this start hands over to it.
+    if !own_open::elsewhere(program, |process| !own.holds(process))?.is_empty() {
+        return own.start(program, &line, timeout);
+    }
+    let before = profile.listing();
+    own.start(program, &line, timeout)?;
+    if profile.used(&before, USED) {
+        // The browser this desktop keeps to from here on.
+        _ = own.browser_program.set(program.to_owned());
+        return Ok(());
+    }
+    own.end_apps();
+    Err(Error::new(
+        ErrorCode::Refused,
+        format!(
+            "`{}` was started on the agent's own desktop and left nothing in offhand's profile \
+             folder `{}` within {} seconds, so it may run on another profile, the person's own \
+             among them. Every app of the agent's own desktop was ended",
+            printable(program),
+            printable(&profile.folder.display().to_string()),
+            USED.as_secs()
+        ),
+    ))
 }
 
 /// `address` as the browser is given it: an `http` or `https` address, as
@@ -159,7 +252,7 @@ pub(crate) fn first_program(
 pub(crate) fn arguments<'a>(
     folder: &Path,
     flags: impl Iterator<Item = &'a str>,
-    address: &str,
+    address: Option<&str>,
 ) -> String {
     let folder = folder.display().to_string();
     // A `\` before the closing quote would take the quote for its own.
@@ -171,9 +264,11 @@ pub(crate) fn arguments<'a>(
         line.push(' ');
         line.push_str(flag);
     }
-    // After `--` a browser reads no flag, whatever an address looks like.
-    line.push_str(" -- ");
-    line.push_str(address);
+    if let Some(address) = address {
+        // After `--` a browser reads no flag, whatever an address looks like.
+        line.push_str(" -- ");
+        line.push_str(address);
+    }
     line
 }
 
@@ -188,7 +283,7 @@ pub(crate) struct Instances {
 
 /// Looks, from the desktop the calling thread is on, for the windows of
 /// `INSTANCE_CLASS`: whether one of `processes` made one, and whether one
-/// is named `folder`.
+/// is named `folder`, which is the path the browser was or would be told.
 pub(super) fn instances(processes: &[u32], folder: &Path) -> Instances {
     let (mut per_folder, mut after) = (false, HWND::default());
     // SAFETY: the class is a literal that ends in a zero and no name is
@@ -241,106 +336,12 @@ pub(crate) fn apart(program: &str, seen: Instances) -> Result<(), Error> {
     ))
 }
 
-/// The profile folder, while one session has it: the session holds its
-/// mark file open, shared with nobody.
-pub(crate) struct Profile {
-    pub(crate) folder: PathBuf,
-    keep: bool,
-    _mark: File,
-}
-
-impl Profile {
-    /// Takes `folder` for this session, making it when it is not there,
-    /// and empties it unless it is to be kept. `invalid_config` for a
-    /// folder offhand may not use, `refused` for one another session has.
-    pub(crate) fn take(folder: &Path, keep: bool) -> Result<Self, Error> {
-        let shown = printable(&folder.display().to_string());
-        if !folder.is_absolute() {
-            return Err(unsupported(format!(
-                "the browser's profile folder `{shown}` (browser.profile) is no whole path, and \
-                 offhand found no data folder of its own to take it from; nothing was started"
-            )));
-        }
-        own_folder(folder)?;
-        let failed = |to: &str, error: &io::Error| {
-            let message = format!(
-                "Windows could not {to} the browser's profile folder `{shown}` \
-                 (browser.profile): {error}; nothing was started"
-            );
-            Error::new(ErrorCode::Io, message)
-        };
-        fs::create_dir_all(folder).map_err(|error| failed("make", &error))?;
-        let mut mark = OpenOptions::new();
-        mark.write(true).create(true).truncate(false).share_mode(0);
-        let mark = mark.open(folder.join(MARK)).map_err(|error| {
-            if error.raw_os_error() != Some(SHARING_VIOLATION) {
-                return failed("mark", &error);
-            }
-            let message = format!(
-                "another session of offhand has its browser on the profile folder `{shown}` \
-                 (browser.profile), and one browser runs on a profile at a time. End that \
-                 session, or give this one another folder; nothing was started"
-            );
-            Error::new(ErrorCode::Refused, message)
-        })?;
-        if !keep {
-            empty(folder).map_err(|error| failed("empty", &error))?;
-        }
-        Ok(Self {
-            folder: folder.to_path_buf(),
-            keep,
-            _mark: mark,
-        })
-    }
-}
-
-impl Drop for Profile {
-    fn drop(&mut self) {
-        let until = Instant::now() + EMPTIED;
-        while !self.keep && empty(&self.folder).is_err() && Instant::now() < until {
-            sleep(Duration::from_millis(50));
-        }
-    }
-}
-
-/// Removes all that `folder` holds but its mark file. A link in it is
-/// removed and not followed. What cannot be removed stops nothing else
-/// from being: the first such error is given once the rest is gone.
-fn empty(folder: &Path) -> io::Result<()> {
-    let mut kept = Ok(());
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        let path = entry.path();
-        if entry.file_name() == MARK {
-            continue;
-        }
-        let removed = if entry.file_type()?.is_dir() {
-            fs::remove_dir_all(&path)
-        } else {
-            fs::remove_file(&path).or_else(|_| fs::remove_dir(&path))
-        };
-        kept = kept.and(removed);
-    }
-    kept
-}
-
-impl OwnDesktop {
-    /// The profile folder this desktop's browser runs on, taken at the
-    /// first call and held until the desktop is dropped.
-    fn profile(&self, settings: &Browser) -> Result<&Profile, Error> {
-        if let Some(taken) = self.profile.get() {
-            return Ok(taken);
-        }
-        let taken = Profile::take(&settings.profile, settings.keep_profile)?;
-        Ok(self.profile.get_or_init(|| taken))
-    }
-}
-
 impl WindowsPlatform {
     /// Gives a platform on a desktop of its own the `[browser]` settings,
     /// `settings.profile` made whole (see `Browser::settle`): `open` of a
-    /// web address starts that browser there. Without them such an `open`
-    /// is `unsupported`. A platform on the person's desktop keeps nothing.
+    /// web address, or of a browser by its name, starts that browser there
+    /// on that folder. Without them such an `open` is `unsupported`. A
+    /// platform on the person's desktop keeps nothing.
     pub fn set_own_browser(&mut self, settings: &Browser) {
         if let Some(own) = &mut self.own {
             own.browser = Some(settings.clone());

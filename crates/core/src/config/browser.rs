@@ -5,11 +5,14 @@
 //! person's: it is started with the folder named on its command line, and
 //! with `SIGNED_OUT`, which keeps it from signing that profile in to the
 //! person's account. Neither is a setting. A file can say which browser,
-//! where the folder is, whether it is kept, and add flags of its own.
+//! where the folder is, whether it is kept, and how the window is shown.
 //!
-//! A flag reaches the browser as it is written. A file that names a flag
-//! names what the browser does with it, as a file that names an app in
-//! `apps` names what is started: both are the person's to write.
+//! The agent can write the config file, so no value of it may turn a
+//! safety rule off. The flags a file may add are the few of `SHOWN`, and
+//! any other is refused: a flag can open the browser to another program,
+//! load code into it, or move it to another profile. The folder is held to
+//! one spelling, since the browser reads the text itself and Windows reads
+//! some spellings as another folder than the text says.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -45,6 +48,25 @@ pub const MARK: &str = "offhand-profile";
 /// folder: a folder that holds it is a browser's.
 const BROWSER_DATA: &str = "Local State";
 
+/// The flags a file may add, each `--name` or `--name=value`. Each only
+/// changes how the browser's window is shown: its colours, its scale, its
+/// language, its place and its size. Each name is one the installed Edge
+/// 159 holds. Not a setting: see the module's note.
+pub const SHOWN: [&str; 6] = [
+    "--force-dark-mode",
+    "--force-device-scale-factor",
+    "--lang",
+    "--start-maximized",
+    "--window-position",
+    "--window-size",
+];
+
+/// The longest whole path of a profile folder, in UTF-16 units. A browser
+/// is a program without long-path support: it sees no path past 260, and
+/// one that cannot make or see the folder it was told falls back to its
+/// own default profile, the person's. This leaves it room below the folder.
+pub const PROFILE_CHARS: usize = 200;
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Browser {
@@ -56,19 +78,19 @@ pub struct Browser {
     pub apps: Vec<String>,
     /// The folder the browser keeps its profile in. A relative path is
     /// taken from offhand's own data folder: `%LOCALAPPDATA%\offhand` on
-    /// Windows. Not empty, with no `..` in it, and never a folder that
-    /// holds files offhand did not put there or one inside a browser's own
-    /// profile folder.
+    /// Windows. Spelled as `profile_text` asks, and at a start never a
+    /// folder that was there without offhand's mark, or one inside a
+    /// browser's own profile folder (see `own_folder`).
     pub profile: PathBuf,
     /// Whether what the browser stored in `profile` stays between two
     /// sessions: the agent's own sign-ins, cookies and history. False
     /// empties the folder before a session's browser starts and after it
-    /// ends.
+    /// ends. A session that is killed empties nothing: what it stored
+    /// stays until the next session's browser starts.
     pub keep_profile: bool,
-    /// Flags the browser is started with beside offhand's own. Each is
-    /// `--name` or `--name=value`, the name in lower-case letters, digits
-    /// and `-`, with no space and no quote in it, and names no flag offhand
-    /// passes itself.
+    /// Flags the browser is started with beside offhand's own: those of
+    /// `SHOWN` and no other, each `--name` or `--name=value` with a value
+    /// of letters, digits, `,`, `.`, `-` and `_`.
     pub flags: Vec<String>,
 }
 
@@ -102,27 +124,20 @@ impl Browser {
                 "browser.apps holds a name that is empty".to_owned(),
             ));
         }
-        let parts = || self.profile.components();
-        if parts().next().is_none() || parts().any(|part| part == Component::ParentDir) {
-            return Err(invalid(
-                "browser.profile must name a folder, with no `..` in its path".to_owned(),
-            ));
-        }
+        profile_text(&self.profile)?;
         self.flags.iter().try_for_each(|flag| check_flag(flag))
     }
 
     /// Makes a relative `profile` whole, from `data`, offhand's own data
-    /// folder, and then fails when that folder is not one offhand may use
-    /// (see `own_folder`). With no data folder a relative path stays as it
-    /// is, and a platform that is handed it has no folder to use.
-    pub fn settle(&mut self, data: Option<&Path>) -> Result<(), Error> {
+    /// folder. With no data folder a relative path stays as it is, and a
+    /// platform that is handed it has no folder to use. It reads nothing
+    /// on the machine: what the folder holds is judged when a browser is
+    /// about to start (see `own_folder`), so a folder that cannot be read
+    /// fails that start and no other command.
+    pub fn settle(&mut self, data: Option<&Path>) {
         if let (true, Some(data)) = (self.profile.is_relative(), data) {
             self.profile = data.join(&self.profile);
         }
-        if self.profile.is_absolute() {
-            own_folder(&self.profile)?;
-        }
-        Ok(())
     }
 
     /// What follows the profile folder on the browser's command line:
@@ -133,29 +148,59 @@ impl Browser {
     }
 }
 
-/// Fails for a flag that is not `--name` or `--name=value`, that could end
-/// or split the command line it is written into, or that names a flag
-/// offhand passes itself: a second `--user-data-dir` would put the browser
-/// on another profile, the person's own among them.
+/// Fails for a flag whose name is not one of `SHOWN`, or whose value holds
+/// more than letters, digits, `,`, `.`, `-` and `_`: nothing that could
+/// end or split the command line it is written into.
 fn check_flag(flag: &str) -> Result<(), Error> {
-    let shown = printable(flag);
-    let name_of = |flag: &'static str| flag.split_once('=').map_or(flag, |(name, _)| name);
-    let name = flag.split_once('=').map_or(flag, |(name, _)| name);
-    let letters = name.strip_prefix("--").unwrap_or_default();
-    let in_name = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
-    let plain = |c: char| !(c.is_whitespace() || c.is_control() || c == '"');
-    if letters.is_empty() || !letters.chars().all(in_name) || !flag.chars().all(plain) {
-        return Err(invalid(format!(
-            "browser.flags holds `{shown}`, which is not a flag: write `--name` or \
-             `--name=value`, the name in lower-case letters, digits and `-`, with no space and \
-             no quote"
-        )));
+    let (name, value) = flag.split_once('=').unwrap_or((flag, ""));
+    let in_value = |c: char| c.is_ascii_alphanumeric() || matches!(c, ',' | '.' | '-' | '_');
+    if SHOWN.contains(&name) && value.chars().all(in_value) {
+        return Ok(());
     }
-    if name == PROFILE_FLAG || SIGNED_OUT.iter().any(|passed| name_of(passed) == name) {
-        return Err(invalid(format!(
-            "browser.flags holds `{shown}`, and offhand passes `{name}` itself: the profile \
-             folder is browser.profile, and the flags that keep the profile signed out are not \
-             a setting"
+    Err(invalid(format!(
+        "browser.flags holds `{}`, and the only flags a file may add are those that change how \
+         the browser's window is shown: {}, each alone or with `=` and a value of letters, \
+         digits, `,`, `.`, `-` and `_`. Any other flag could open the browser to another \
+         program or move it to another profile, so none is passed",
+        printable(flag),
+        SHOWN.join(", ")
+    )))
+}
+
+/// Fails when `profile` is not spelled as a profile folder must be. It
+/// reads nothing on the machine. The browser is given the text and reads
+/// it itself, so a spelling Windows takes for another folder than the text
+/// says is refused: a path that starts `\\?\` or `\\.\`, and a part that
+/// ends in a space or a dot, which Windows drops. So is a path longer than
+/// `PROFILE_CHARS`.
+pub fn profile_text(profile: &Path) -> Result<(), Error> {
+    let parts = || profile.components();
+    if parts().next().is_none() || parts().any(|part| part == Component::ParentDir) {
+        return Err(invalid(
+            "browser.profile must name a folder, with no `..` in its path".to_owned(),
+        ));
+    }
+    let text = profile.to_string_lossy().replace('/', "\\");
+    let refused = |why: &str| {
+        let shown = printable(&profile.display().to_string());
+        invalid(format!("browser.profile is `{shown}`, {why}"))
+    };
+    if text.starts_with(r"\\?\") || text.starts_with(r"\\.\") {
+        return Err(refused(
+            "and a path that starts `\\\\?\\` or `\\\\.\\` is read by Windows as written and by a \
+             browser otherwise. Write the plain path",
+        ));
+    }
+    if text.split('\\').any(|part| part.ends_with([' ', '.'])) {
+        return Err(refused(
+            "and a part of it ends in a space or a dot, which Windows drops: the folder that \
+             is used would be another than the one named. Write each part without them",
+        ));
+    }
+    if text.encode_utf16().count() > PROFILE_CHARS {
+        return Err(refused(&format!(
+            "which is longer than {PROFILE_CHARS} characters: a browser sees no path past 260 \
+             and needs room below its folder. Name a shorter one"
         )));
     }
     Ok(())
@@ -163,29 +208,33 @@ fn check_flag(flag: &str) -> Result<(), Error> {
 
 /// Fails when `folder`, a whole path, is not one offhand may keep a
 /// browser's profile in. It reads the folder and those above it, and
-/// changes nothing. Two folders are refused:
-/// - one that holds something and not `MARK`: offhand did not make it. A
-///   browser's own profile folder is such a folder, and so is any folder a
-///   person keeps files in, which `keep_profile = false` would empty.
+/// changes nothing. `made` says that the caller made the folder just now.
+/// Two folders are refused:
+/// - one that was there before and does not hold `MARK`, even an empty
+///   one: offhand did not make it. A browser's own profile folder is such
+///   a folder, and so is any folder of a person's, which
+///   `keep_profile = false` would empty of what they put there later. One
+///   the caller made must hold nothing but `MARK`.
 /// - one inside a browser's profile folder: a folder above it holds the
 ///   file a browser keeps at the top of its own.
 ///
-/// A folder that is not there yet, an empty one and one that holds `MARK`
-/// pass the first. A platform asks this again before it starts a browser.
-pub fn own_folder(folder: &Path) -> Result<(), Error> {
+/// A platform asks this of the folder's real path before it starts a
+/// browser. Nothing asks it when the config is loaded.
+pub fn own_folder(folder: &Path, made: bool) -> Result<(), Error> {
     let shown = printable(&folder.display().to_string());
     let refused = |why: &str| {
         invalid(format!(
-            "browser.profile is `{shown}`, {why}. Name a folder that is empty or not there yet"
+            "browser.profile is `{shown}`, {why}. Name a folder that is not there yet"
         ))
     };
     match fs::read_dir(folder) {
         Ok(entries) => {
             let names: Vec<_> = entries.flatten().map(|entry| entry.file_name()).collect();
-            if !names.is_empty() && !names.iter().any(|name| name == MARK) {
+            let marked = names.iter().any(|name| name == MARK);
+            if !marked && !(made && names.is_empty()) {
                 return Err(refused(
-                    "which holds files offhand did not put there, as a browser's own profile \
-                     folder does",
+                    "which holds no mark of offhand's: offhand did not make it, and it may be \
+                     a browser's own profile folder or a folder of the person's",
                 ));
             }
         }

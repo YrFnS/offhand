@@ -62,6 +62,9 @@ use crate::platform::WindowsPlatform;
 pub(crate) mod browser;
 #[cfg(test)]
 mod browser_tests;
+mod profile;
+#[cfg(test)]
+mod profile_tests;
 mod view;
 #[cfg(test)]
 mod view_tests;
@@ -86,7 +89,9 @@ pub(crate) struct OwnDesktop {
     browser: Option<offhand_core::config::Browser>,
     /// The profile folder of this desktop's browser, once one was started.
     /// Dropped after the job was ended, which is when it may be emptied.
-    profile: OnceCell<browser::Profile>,
+    profile: OnceCell<profile::Profile>,
+    /// The program file of the browser that runs on that folder.
+    browser_program: OnceCell<String>,
 }
 
 fn failed(to: &str, error: &windows::core::Error) -> Error {
@@ -152,6 +157,7 @@ impl OwnDesktop {
             view: None,
             browser: None,
             profile: OnceCell::new(),
+            browser_program: OnceCell::new(),
         };
         // SAFETY: the handle is the open one made above. Windows refuses
         // when this thread has a window or a hook on the desktop it is on.
@@ -243,6 +249,12 @@ impl OwnDesktop {
             _ = CloseHandle(made.hProcess);
         }
         begun
+    }
+
+    /// Ends every app of this desktop now. The desktop and its job stay.
+    pub(crate) fn end_apps(&self) {
+        // SAFETY: the job's handle was opened in `make` and is open.
+        _ = unsafe { TerminateJobObject(self.job, 1) };
     }
 
     /// Whether the open process behind `process` is one this desktop's job

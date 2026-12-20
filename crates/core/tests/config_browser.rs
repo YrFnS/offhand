@@ -4,7 +4,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use offhand_core::config::{Browser, Config, MARK, PROFILE_FLAG, SIGNED_OUT, own_folder};
+use offhand_core::config::{
+    Browser, Config, MARK, PROFILE_CHARS, PROFILE_FLAG, SHOWN, SIGNED_OUT, own_folder,
+};
 use offhand_core::error::ErrorCode;
 
 /// A new, empty folder for one test, in the system's temporary folder,
@@ -112,8 +114,99 @@ fn a_flag_that_is_not_one_flag_is_refused() {
     ] {
         let said = refused(&format!("[browser]\nflags = [\"{flag}\"]"));
         assert!(said.starts_with("browser.flags holds `"), "{flag}: {said}");
-        assert!(said.contains("which is not a flag"), "{flag}: {said}");
+        assert!(
+            said.contains("the only flags a file may add"),
+            "{flag}: {said}"
+        );
     }
+}
+
+/// The agent can write the config file, so a flag is no way around a
+/// safety rule: only the few that change how the window is shown pass.
+/// Each of these opened the browser to another program, loaded code into
+/// it, weakened it, or moved it to another profile.
+#[test]
+fn a_flag_that_does_more_than_change_how_the_window_is_shown_is_refused() {
+    for flag in [
+        "--remote-debugging-port=39333",
+        "--remote-debugging-pipe",
+        "--remote-allow-origins=*",
+        "--load-extension=C:/x/ext",
+        "--disable-extensions-except=C:/x/ext",
+        "--no-sandbox",
+        "--disable-web-security",
+        "--allow-file-access-from-files",
+        "--proxy-server=http://proxy.example:8080",
+        "--ignore-certificate-errors",
+        "--browser-subprocess-path=C:/x/other.exe",
+        "--gpu-launcher=C:/x/other.exe",
+        "--log-net-log=C:/Users/me/Documents/letter.docx",
+        "--disk-cache-dir=C:/Users/me/Documents",
+        "--profile-directory=Default",
+        "--enable-features=msImplicitSignin",
+        "--enable-automation",
+        "--headless=new",
+        "--app=https://example.com/",
+        "--User-Data-Dir=C:/x",
+        // A flag that is allowed, with a value that is not.
+        "--lang=en;x",
+        "--window-size=C:/x",
+        "--lang=en\u{a0}--no-sandbox",
+    ] {
+        let said = refused(&format!("[browser]\nflags = [\"{flag}\"]"));
+        assert!(
+            said.contains("the only flags a file may add"),
+            "{flag}: {said}"
+        );
+        // The message says which flags do pass.
+        assert!(SHOWN.iter().all(|name| said.contains(name)), "{said}");
+    }
+    let shown = "[browser]\nflags = ['--lang=en-US', '--window-size=1280,800', \
+                 '--window-position=0,0', '--force-device-scale-factor=1.5', \
+                 '--start-maximized', '--force-dark-mode']";
+    let browser = Config::from_toml(shown)
+        .expect("each only shows the window")
+        .browser;
+    assert_eq!(browser.flags.len(), SHOWN.len());
+}
+
+/// The browser reads the folder's text itself, and Windows reads these
+/// spellings as another folder than the text says: `User Data ` is
+/// `User Data`, a browser's own, whatever the folder of that literal name
+/// holds.
+#[test]
+fn a_folder_spelled_so_that_windows_reads_another_is_refused_as_text() {
+    for profile in [
+        r"C:\Users\me\AppData\Local\Microsoft\Edge\User Data ",
+        r"C:\Users\me\AppData\Local\Microsoft\Edge\User Data.",
+        r"C:\agent \profile",
+        r"C:\agent.\profile",
+        "C:/agent/profile ",
+        r"C:\agent\.\profile",
+        r"\\?\C:\agent\profile",
+        r"\\.\C:\agent\profile",
+        "//?/C:/agent/profile",
+    ] {
+        let said = refused(&format!("[browser]\nprofile = '{profile}'"));
+        assert!(
+            said.starts_with("browser.profile is `"),
+            "{profile}: {said}"
+        );
+        assert!(
+            said.contains("ends in a space or a dot") || said.contains("is read by Windows as"),
+            "{profile}: {said}"
+        );
+    }
+    // A browser sees no long path, and falls back to its own default
+    // profile when it cannot make the folder it was told.
+    let long = format!("C:/agent/{}", "a".repeat(PROFILE_CHARS));
+    let said = refused(&format!("[browser]\nprofile = '{long}'"));
+    assert!(
+        said.contains("which is longer than 200 characters"),
+        "{said}"
+    );
+    let fits = format!("C:/{}", "a".repeat(PROFILE_CHARS - 3));
+    Config::from_toml(&format!("[browser]\nprofile = '{fits}'")).expect("it fits");
 }
 
 /// The profile folder and the flags that keep the profile signed out are
@@ -121,6 +214,7 @@ fn a_flag_that_is_not_one_flag_is_refused() {
 /// browser on the person's own profile, or sign it in.
 #[test]
 fn a_flag_offhand_passes_itself_is_refused_whatever_its_value() {
+    assert!(!SHOWN.contains(&PROFILE_FLAG));
     let own = SIGNED_OUT.iter().map(|flag| (*flag).to_owned());
     let renamed = [
         format!("{PROFILE_FLAG}=C:/Users/me/AppData/Local/Microsoft/Edge/User_Data"),
@@ -133,8 +227,10 @@ fn a_flag_offhand_passes_itself_is_refused_whatever_its_value() {
     ];
     for flag in own.chain(renamed) {
         let said = refused(&format!("[browser]\nflags = ['{flag}']"));
-        assert!(said.contains("offhand passes `--"), "{flag}: {said}");
-        assert!(said.ends_with("are not a setting"), "{flag}: {said}");
+        assert!(
+            said.contains("the only flags a file may add"),
+            "{flag}: {said}"
+        );
     }
 }
 
@@ -142,9 +238,7 @@ fn a_flag_offhand_passes_itself_is_refused_whatever_its_value() {
 fn a_relative_folder_is_taken_from_offhands_own_data_folder() {
     let data = scratch("data");
     let mut browser = Browser::default();
-    browser
-        .settle(Some(&data))
-        .expect("the folder is not there");
+    browser.settle(Some(&data));
     assert_eq!(browser.profile, data.join("browser"));
     // A whole path stays where it points.
     let other = scratch("elsewhere");
@@ -153,11 +247,11 @@ fn a_relative_folder_is_taken_from_offhands_own_data_folder() {
         profile: elsewhere.clone(),
         ..Browser::default()
     };
-    whole.settle(Some(&data)).expect("the folder is not there");
+    whole.settle(Some(&data));
     assert_eq!(whole.profile, elsewhere);
     // With no data folder a relative path is left for the platform to refuse.
     let mut nowhere = Browser::default();
-    nowhere.settle(None).expect("nothing is read");
+    nowhere.settle(None);
     assert_eq!(nowhere.profile, PathBuf::from("browser"));
 }
 
@@ -172,30 +266,41 @@ fn browsers_own(name: &str) -> Scratch {
 }
 
 fn refused_folder(folder: &Path) -> String {
-    let error = own_folder(folder).expect_err("the folder is not offhand's to use");
+    let error = own_folder(folder, false).expect_err("the folder is not offhand's to use");
     assert_eq!(error.code, ErrorCode::InvalidConfig);
     assert!(error.message.starts_with("browser.profile is `"));
     error.message
 }
 
 #[test]
-fn a_folder_that_is_not_there_an_empty_one_and_one_offhand_marked_are_its_own() {
+fn a_folder_that_is_not_there_one_just_made_and_one_offhand_marked_are_its_own() {
     let folder = scratch("own");
-    assert_eq!(own_folder(&folder.join("not").join("there")), Ok(()));
-    assert_eq!(own_folder(&folder), Ok(()));
+    assert_eq!(own_folder(&folder.join("not").join("there"), false), Ok(()));
+    // The caller made it just now, and it holds nothing.
+    assert_eq!(own_folder(&folder, true), Ok(()));
     fs::write(folder.join(MARK), "").expect("a file is written");
     fs::write(folder.join("Local State"), "{}").expect("a file is written");
-    assert_eq!(own_folder(&folder), Ok(()));
+    assert_eq!(own_folder(&folder, false), Ok(()));
+}
+
+/// An empty folder that was there is somebody's: with `keep_profile` off
+/// what they put there later would be removed.
+#[test]
+fn an_empty_folder_that_was_there_before_is_not_taken() {
+    let downloads = scratch("downloads");
+    let said = refused_folder(&downloads);
+    assert!(said.contains("holds no mark of offhand's"), "{said}");
+    // One the caller made that already holds something is not its own.
+    fs::write(downloads.join("invoice.pdf"), "theirs").expect("a file is written");
+    let error = own_folder(&downloads, true).expect_err("it holds a file");
+    assert_eq!(error.code, ErrorCode::InvalidConfig);
 }
 
 #[test]
 fn a_browsers_own_profile_folder_is_refused_and_so_is_any_folder_inside_it() {
     let theirs = browsers_own("theirs");
     let said = refused_folder(&theirs);
-    assert!(
-        said.contains("holds files offhand did not put there"),
-        "{said}"
-    );
+    assert!(said.contains("holds no mark of offhand's"), "{said}");
     for inside in [
         theirs.join("Default"),
         theirs.join("Agent"),
@@ -203,7 +308,7 @@ fn a_browsers_own_profile_folder_is_refused_and_so_is_any_folder_inside_it() {
     ] {
         let said = refused_folder(&inside);
         let why = if inside.ends_with("Default") {
-            "holds files offhand did not put there"
+            "holds no mark of offhand's"
         } else {
             "is inside a browser's own profile folder"
         };
@@ -218,13 +323,14 @@ fn a_browsers_own_profile_folder_is_refused_and_so_is_any_folder_inside_it() {
         said.contains("is inside a browser's own profile folder"),
         "{said}"
     );
-    // Through `settle`, which is how a config file's folder is judged.
+    // `settle`, which a config load calls, reads no folder: a folder that
+    // cannot be read fails the start of a browser and no other command.
     let mut browser = Browser {
         profile: theirs.to_path_buf(),
         ..Browser::default()
     };
-    let error = browser.settle(None).expect_err("their folder is refused");
-    assert_eq!(error.code, ErrorCode::InvalidConfig);
+    browser.settle(None);
+    assert_eq!(browser.profile, theirs.to_path_buf());
     // Nothing of theirs was touched.
     let cookies = fs::read_to_string(theirs.join("Default").join("Cookies"));
     assert_eq!(cookies.expect("the file is there"), "theirs");
@@ -237,10 +343,7 @@ fn a_folder_that_holds_anything_else_is_refused() {
     let documents = scratch("documents");
     fs::write(documents.join("letter.txt"), "dear").expect("a file is written");
     let said = refused_folder(&documents);
-    assert!(
-        said.contains("holds files offhand did not put there"),
-        "{said}"
-    );
+    assert!(said.contains("holds no mark of offhand's"), "{said}");
     // A file is no folder.
     let said = refused_folder(&documents.join("letter.txt"));
     assert!(said.contains("cannot be read"), "{said}");

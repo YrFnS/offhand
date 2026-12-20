@@ -1,56 +1,16 @@
 //! What the browser of the agent's own desktop is started with, which
-//! address it is given, which folder it may run on, and when it is started
-//! beside one that runs elsewhere. Nothing here starts a browser.
+//! address it is given, which program is one, and when it is started beside
+//! one that runs elsewhere. Nothing here starts a browser.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use offhand_core::config::{Browser, MARK, SIGNED_OUT};
+use offhand_core::config::{Browser, SIGNED_OUT};
 use offhand_core::error::{Error, ErrorCode};
 
-use super::browser::{Instances, Profile, apart, arguments, first_program, web_address};
+use super::browser::{
+    BROWSERS, Instances, apart, arguments, first_program, is_browser, known, web_address,
+};
 use crate::own_open::Entry;
-
-/// A new, empty folder for one test, in the system's temporary folder,
-/// removed when the test ends.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = Path;
-
-    fn deref(&self) -> &Path {
-        &self.0
-    }
-}
-
-fn scratch(name: &str) -> Scratch {
-    let folder = format!("offhand-own-browser-unit-{}-{name}", std::process::id());
-    let folder = std::env::temp_dir().join(folder);
-    _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).expect("the temporary folder is made");
-    Scratch(folder)
-}
-
-fn names(folder: &Path) -> Vec<String> {
-    let entries = fs::read_dir(folder).expect("the folder is read");
-    let mut names: Vec<String> = entries
-        .map(|entry| {
-            entry
-                .expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    names
-}
 
 #[test]
 fn only_a_web_address_is_given_to_the_browser() {
@@ -88,7 +48,8 @@ fn the_command_line_is_the_folder_offhands_flags_the_files_and_then_the_address(
         ..Browser::default()
     };
     let folder = Path::new(r"C:\Users\Sam Doe\AppData\Local\offhand\browser");
-    let line = arguments(folder, settings.flags(), "https://example.com/?a=1&b=2");
+    let address = Some("https://example.com/?a=1&b=2");
+    let line = arguments(folder, settings.flags(), address);
     assert_eq!(
         line,
         "--user-data-dir=\"C:\\Users\\Sam Doe\\AppData\\Local\\offhand\\browser\" \
@@ -96,7 +57,9 @@ fn the_command_line_is_the_folder_offhands_flags_the_files_and_then_the_address(
          --disable-extensions --lang=en-US -- https://example.com/?a=1&b=2"
     );
     // The flags that keep the profile signed out are there with no setting.
-    let plain = arguments(folder, Browser::default().flags(), "https://example.com/");
+    let plain = arguments(folder, Browser::default().flags(), None);
+    // A browser opened by its name is given the same and no address.
+    assert!(plain.ends_with("--disable-extensions"), "{plain}");
     assert!(
         SIGNED_OUT.iter().all(|flag| plain.contains(flag)),
         "{plain}"
@@ -105,7 +68,7 @@ fn the_command_line_is_the_folder_offhands_flags_the_files_and_then_the_address(
     let slashed = arguments(
         Path::new("C:\\profile\\"),
         [].into_iter(),
-        "http://a.example",
+        Some("http://a.example"),
     );
     assert_eq!(
         slashed,
@@ -183,69 +146,6 @@ fn a_browser_that_runs_elsewhere_is_joined_only_when_it_keeps_its_folders_apart(
     }
 }
 
-#[test]
-fn a_folder_offhand_may_not_use_is_not_taken_and_nothing_in_it_is_removed() {
-    // A browser's own profile folder, with `keep_profile` off.
-    let theirs = scratch("theirs");
-    fs::write(theirs.join("Local State"), "{}").expect("a file is written");
-    fs::write(theirs.join("Cookies"), "theirs").expect("a file is written");
-    for folder in [theirs.to_path_buf(), theirs.join("inside")] {
-        let refused = Profile::take(&folder, false)
-            .err()
-            .expect("it is not offhand's");
-        assert_eq!(refused.code, ErrorCode::InvalidConfig, "{refused}");
-    }
-    assert_eq!(names(&theirs), ["Cookies", "Local State"]);
-    assert!(!theirs.join(MARK).exists());
-    // A path that is not whole names no folder.
-    let refused = Profile::take(Path::new("browser"), true)
-        .err()
-        .expect("no folder");
-    assert_eq!(refused.code, ErrorCode::Unsupported);
-    assert!(refused.message.contains("browser.profile"), "{refused}");
-}
-
-#[test]
-fn one_session_has_the_folder_at_a_time() {
-    let held = scratch("held");
-    let folder = held.join("profile");
-    let first = Profile::take(&folder, true).expect("the folder is made and taken");
-    assert_eq!(names(&folder), [MARK]);
-    let refused = Profile::take(&folder, true).err().expect("it is held");
-    assert_eq!(refused.code, ErrorCode::Refused);
-    assert!(
-        refused.message.contains("another session of offhand"),
-        "{refused}"
-    );
-    drop(first);
-    // A folder offhand marked is its own again for the next session.
-    fs::write(folder.join("Local State"), "{}").expect("a file is written");
-    assert!(Profile::take(&folder, true).is_ok());
-}
-
-#[test]
-fn a_kept_folder_stays_as_it_was_and_one_not_kept_is_emptied_before_and_after() {
-    let kept = scratch("kept");
-    let folder = kept.join("profile");
-    let fill = |folder: &Path| {
-        fs::write(folder.join("Local State"), "{}").expect("a file is written");
-        fs::create_dir_all(folder.join("Default").join("Cache")).expect("folders are made");
-        fs::write(folder.join("Default").join("Cookies"), "ours").expect("a file is written");
-    };
-    drop(Profile::take(&folder, true).expect("taken"));
-    fill(&folder);
-    drop(Profile::take(&folder, true).expect("taken again"));
-    assert_eq!(names(&folder), ["Default", "Local State", MARK]);
-
-    // Not kept: what an earlier session left is gone before a browser starts.
-    let fresh = Profile::take(&folder, false).expect("taken");
-    assert_eq!(names(&folder), [MARK]);
-    // And what this one stored is gone when it ends.
-    fill(&folder);
-    drop(fresh);
-    assert_eq!(names(&folder), [MARK]);
-}
-
 /// The look at the person's desktop for a browser's one-instance windows:
 /// no process is asked about, and no window is named for this folder.
 #[test]
@@ -259,4 +159,35 @@ fn no_process_and_a_folder_no_browser_runs_on_show_nothing() {
             on_ours: false
         }
     );
+}
+
+/// Any app that embeds Chromium answers on the window a browser's
+/// one-instance rule uses, and the config file is the agent's to write: a
+/// program is a browser by a list in the code and by nothing a file says.
+#[test]
+fn only_a_program_on_the_list_in_the_code_is_started_as_a_browser() {
+    for program in [
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Google\Chrome\Application\CHROME.EXE",
+        "C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe",
+    ] {
+        assert!(is_browser(program), "{program}");
+        assert_eq!(known(program), Ok(()));
+    }
+    for program in [
+        r"C:\Users\me\AppData\Local\Programs\Chat\chat.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge_proxy.exe",
+        r"C:\Windows\System32\notepad.exe",
+        r"C:\tools\msedge.exe.cmd",
+        r"C:\tools\not-msedge.exe",
+        "",
+    ] {
+        assert!(!is_browser(program), "{program}");
+        let refused = known(program).expect_err("it is started with no profile");
+        assert_eq!(refused.code, ErrorCode::Refused, "{refused}");
+        let said = &refused.message;
+        assert!(BROWSERS.iter().all(|name| said.contains(name)), "{said}");
+        assert!(said.contains("browser.apps"), "{said}");
+        assert!(said.ends_with("nothing was started"), "{said}");
+    }
 }
