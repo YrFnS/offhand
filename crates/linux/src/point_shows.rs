@@ -19,7 +19,8 @@
 //! rectangle; a window drawn by a compositing manager with transparent
 //! pixels covers them too; and the window's own shaped-out corners count as
 //! `window`'s. A window on another workspace or minimized is unmapped, so
-//! it covers nothing and is itself not on top anywhere. The stack is read
+//! it covers nothing and is itself not on top anywhere. A point off the
+//! screen shows no window, whatever rectangle holds it. The stack is read
 //! while others change it, with no server grab (a grab stalls every
 //! client): a window that came or went between two requests is a race the
 //! answer cannot rule out, and one that went is passed over.
@@ -106,8 +107,19 @@ fn top_of(desktop: &Desktop, id: Id) -> Result<Id, Error> {
     }
 }
 
+/// Whether the point is a pixel of a screen `width` by `height` pixels:
+/// a window reaches beyond the screen, a click does not.
+pub(crate) fn on_screen(width: u16, height: u16, x: i32, y: i32) -> bool {
+    (0..i32::from(width)).contains(&x) && (0..i32::from(height)).contains(&y)
+}
+
 /// Whether the window `id` is the one that shows at (`x`, `y`) now.
 pub(crate) fn shows(desktop: &Desktop, id: Id, x: i32, y: i32) -> Result<bool, Error> {
     let top = top_of(desktop, id)?;
+    let screen = desktop.conn().get_geometry(desktop.root).map_err(lost)?;
+    let screen = screen.reply().map_err(lost)?;
+    if !on_screen(screen.width, screen.height, x, y) {
+        return Ok(false);
+    }
     Ok(top_at(&stack(desktop)?, x, y) == Some(top))
 }

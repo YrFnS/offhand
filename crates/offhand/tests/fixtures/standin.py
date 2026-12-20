@@ -1,6 +1,6 @@
 """A GTK 3 stand-in app for the display tests of `offhand mcp`.
 
-usage: standin.py TITLE STATE_FILE [rows]
+usage: standin.py TITLE STATE_FILE [rows [SECRET]]
 
 One window: a text field, a check box, and the buttons "Press", "Delete"
 and "Wait". After every change it rewrites STATE_FILE with what the app
@@ -9,7 +9,8 @@ holds, so a test reads the app's own word and not offhand's.
 With a third argument, `rows`, it adds a password field "Secret" (the state
 holds its text length, `secret`, and never its text), a button "Lock" that
 only counts, and `keys`: the name of every key press that reaches the
-window, such as "ctrl+q" or "a".
+window, such as "ctrl+q" or "a". SECRET, a fourth argument, is what the
+password field starts with. The state always holds the app's `pid`.
 """
 import json
 import os
@@ -21,7 +22,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk  # noqa: E402
 
 title, path = sys.argv[1], sys.argv[2]
-state = {"press": 0, "delete": 0, "text": "", "checked": False, "size": [0, 0]}
+state = {"press": 0, "delete": 0, "text": "", "checked": False, "size": [0, 0], "pid": os.getpid()}
 
 
 def save(*_):
@@ -73,6 +74,8 @@ if len(sys.argv) > 3 and sys.argv[3] == "rows":
     state.update(secret=0, lock=0, keys=[])
     secret = named(Gtk.Entry(), "Secret")
     secret.set_visibility(False)
+    secret.set_text(sys.argv[4] if len(sys.argv) > 4 else "")
+    state["secret"] = len(secret.get_text())
     secret.connect("changed", lambda e: (state.update(secret=len(e.get_text())), save()))
     box.add(secret)
     lock = Gtk.Button(label="Lock")

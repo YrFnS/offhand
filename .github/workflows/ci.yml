@@ -73,6 +73,7 @@ jobs:
           display_tests 4 -p offhand --test linux_mcp_gate
           display_tests 4 -p offhand --test linux_rows
           display_tests 3 -p offhand --test linux_rows_cli
+          display_tests 3 -p offhand --test linux_point
           display_tests 2 -p offhand --test linux_rows_json
           display_tests 1 -p offhand --test linux_local
           display_tests 1 -p offhand --test linux_observe
