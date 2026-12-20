@@ -160,12 +160,10 @@ pub(super) fn perform(
     events.iter().enumerate().try_for_each(|(index, timed)| {
         if let Some((_, rest, said)) = before.iter().find(|(at, ..)| *at == index) {
             again(held.platform(), rest).map_err(|error| {
-                let said = format!("{} ({said} were posted)", error.message);
-                if error.code == ErrorCode::NeedsConfirm {
-                    Error::new(error.code, said)
-                } else {
-                    error
-                }
+                Error::new(
+                    error.code,
+                    format!("{} ({said} were posted)", error.message),
+                )
             })?;
             person.check(held.platform())?;
         }
