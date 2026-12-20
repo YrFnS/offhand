@@ -3,10 +3,16 @@ problem  platform: this is a Wayland session with no X11 display (DISPLAY is not
          Log in to an X11 session, which a login screen often calls Xorg. On Linux offhand needs an X11 display to list, read and act on windows.
 unknown  screen reading: not checked, because no X11 display answered
          Fix the platform line first, then run `offhand doctor` again.
-unknown  acting behind the front window: not checked, because offhand has no check for it on this operating system yet
-         Nothing to do here: this line says what is not checked, not what is wrong.
-unknown  stop key: not checked, because offhand has no check for it on this operating system yet
-         Nothing to do here: this line says what is not checked, not what is wrong.
-unknown  administrator windows: not checked, because offhand has no check for it on this operating system yet
-         Nothing to do here: this line says what is not checked, not what is wrong.
-1 problem found; 4 checks could not be made
+unknown  acting behind the front window: not checked, because acting behind goes through the accessibility bus and it is not answering or not switched on
+         Fix the screen reading line first, then run `offhand doctor` again.
+unknown  xwayland: not checked, because no X11 display answered
+         Fix the platform line first, then run `offhand doctor` again.
+unknown  drive input: not checked, because no X11 display answered
+         Fix the platform line first, then run `offhand doctor` again.
+unknown  the person's own input: not checked, because no X11 display answered
+         Fix the platform line first, then run `offhand doctor` again.
+unknown  stop key: not checked, because no X11 display answered
+         Fix the platform line first, then run `offhand doctor` again.
+unknown  window list: not checked, because no X11 display answered
+         Fix the platform line first, then run `offhand doctor` again.
+1 problem found; 7 checks could not be made

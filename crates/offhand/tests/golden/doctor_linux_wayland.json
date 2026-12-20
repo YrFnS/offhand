@@ -21,26 +21,44 @@
         "status": "unknown"
       },
       {
-        "fix": "Nothing to do here: this line says what is not checked, not what is wrong.",
-        "message": "not checked, because offhand has no check for it on this operating system yet",
+        "fix": "Fix the screen reading line first, then run `offhand doctor` again.",
+        "message": "not checked, because acting behind goes through the accessibility bus and it is not answering or not switched on",
         "name": "acting behind the front window",
         "status": "unknown"
       },
       {
-        "fix": "Nothing to do here: this line says what is not checked, not what is wrong.",
-        "message": "not checked, because offhand has no check for it on this operating system yet",
+        "fix": "Fix the platform line first, then run `offhand doctor` again.",
+        "message": "not checked, because no X11 display answered",
+        "name": "xwayland",
+        "status": "unknown"
+      },
+      {
+        "fix": "Fix the platform line first, then run `offhand doctor` again.",
+        "message": "not checked, because no X11 display answered",
+        "name": "drive input",
+        "status": "unknown"
+      },
+      {
+        "fix": "Fix the platform line first, then run `offhand doctor` again.",
+        "message": "not checked, because no X11 display answered",
+        "name": "the person's own input",
+        "status": "unknown"
+      },
+      {
+        "fix": "Fix the platform line first, then run `offhand doctor` again.",
+        "message": "not checked, because no X11 display answered",
         "name": "stop key",
         "status": "unknown"
       },
       {
-        "fix": "Nothing to do here: this line says what is not checked, not what is wrong.",
-        "message": "not checked, because offhand has no check for it on this operating system yet",
-        "name": "administrator windows",
+        "fix": "Fix the platform line first, then run `offhand doctor` again.",
+        "message": "not checked, because no X11 display answered",
+        "name": "window list",
         "status": "unknown"
       }
     ],
     "problems": 1,
-    "unknown": 4
+    "unknown": 7
   },
   "ok": true,
   "version": 1

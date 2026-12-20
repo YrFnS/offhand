@@ -1,0 +1,11 @@
+ok       config: there is no settings file, so the defaults are in use
+ok       platform: an X11 display answers at DISPLAY=:0, and on Linux this build of offhand lists windows, apps and displays, reads a window and acts on it
+ok       screen reading: the accessibility bus of this session answers, so offhand can read what windows show
+ok       acting behind the front window: offhand acts on a window that is behind others through the accessibility bus, which answers, and leaves the window where it is
+ok       xwayland: this X server is not XWayland, so drive mode is not refused
+ok       drive input: the XTEST extension answers, so drive mode can post input
+ok       the person's own input: XInput 2.1 or later answers, so offhand can tell when you use your mouse or keyboard and pause
+problem  stop key: offhand cannot watch for `esc`, the key that stops it: the keyboard has no such key
+         Set safety.stop_key in the settings file to a named key such as esc or f12, a letter from a to z or a digit that your keyboard layout has.
+ok       window list: the window manager publishes a window list, so `offhand windows` and window lines work
+1 problem found
