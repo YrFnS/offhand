@@ -1,9 +1,9 @@
 //! Runs the built binary with `act` in drive and in background mode on a
 //! real X server and a real accessibility bus. Ignored by default; run under a private virtual
-//! server with a session bus of its own, so that nothing shows on a desktop
-//! and no bus of a desktop is asked:
-//! `xvfb-run -a dbus-run-session -- cargo test -p offhand --test
-//! linux_act -- --ignored --nocapture`.
+//! server with a session bus and a runtime directory of their own (why: `crates/linux/src/platform_tests.rs`),
+//! so that nothing shows on a desktop and no bus of a desktop is asked:
+//! `env XDG_RUNTIME_DIR="$(mktemp -d)" GSETTINGS_BACKEND=memory xvfb-run -a
+//! dbus-run-session -- cargo test -p offhand --test linux_act -- --ignored --nocapture`.
 //! It needs `openbox`, `gtk3-demo`, the accessibility bus, `xprop` and
 //! `xdpyinfo` (Debian: `openbox`, `gtk-3-examples`, `at-spi2-core`, `dbus`,
 //! `x11-utils`).
