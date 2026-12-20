@@ -40,6 +40,7 @@
 //! Every other answer of a batch (`refused`, `needs_drive`, `stale_ref`
 //! and the rest) is told to the model, and the task goes on.
 
+use super::look::look;
 use super::model::{Model, ModelError, Turn};
 use super::reply::{self, Reply};
 use super::timing::{Ended, Timing};
@@ -47,7 +48,6 @@ use super::words;
 use crate::actions::Command;
 use crate::config::{Limits, Run};
 use crate::error::{Error, ErrorCode};
-use crate::perception::Filter;
 use crate::platform::{Platform, Window};
 use crate::session::{BatchResult, Session};
 
@@ -103,35 +103,6 @@ pub enum Check {
     Changed,
     /// One of the two could not read the window, so nothing holds `done`.
     Unread,
-}
-
-/// One look at the session's window.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Look {
-    /// The window, one line per element, as the model is shown it.
-    Read(String),
-    /// Why the window could not be read, as the model is shown it.
-    Failed(String),
-}
-
-impl Look {
-    /// What the model is shown of this look.
-    fn shown(&self) -> &str {
-        match self {
-            Self::Read(text) | Self::Failed(text) => text,
-        }
-    }
-
-    /// What `self`, the look after a `done`, finds of `said`, the look the
-    /// model said it of.
-    fn check(&self, said: Option<&Self>) -> Check {
-        match (said, self) {
-            (Some(Self::Read(said)), Self::Read(now)) if said == now => Check::Same,
-            (Some(Self::Read(_)), Self::Read(_)) => Check::Changed,
-            (Some(Self::Read(_)), Self::Failed(_))
-            | (Some(Self::Failed(_)) | None, Self::Read(_) | Self::Failed(_)) => Check::Unread,
-        }
-    }
 }
 
 /// Why a task ended.
@@ -322,39 +293,6 @@ pub fn run(
             }
         }
         shown = Some(screen);
-    }
-}
-
-/// The window as the model is shown it: every element the session's limits
-/// print, or why it cannot be read. A session with no window is given the
-/// one `window` names first, and `app` is set to that window's app.
-/// `number` is kept at the number of the session's current snapshot, which
-/// only a read that worked moves on.
-fn look(
-    session: &mut Session,
-    platform: &mut dyn Platform,
-    window: &mut dyn FnMut(&mut dyn Platform) -> Result<Window, Error>,
-    limits: &Limits,
-    number: &mut u64,
-    app: &mut Option<String>,
-) -> Look {
-    if !session.bound() {
-        let given = window(platform).and_then(|given| {
-            session.bind(given.handle)?;
-            Ok(given.app)
-        });
-        match given {
-            Ok(given) => *app = Some(given),
-            Err(none) => return Look::Failed(words::unread(&none)),
-        }
-    }
-    let read = session.observe(platform).and_then(|(now, snapshot)| {
-        *number = now;
-        Ok(snapshot.view(&Filter::default(), limits)?.to_text())
-    });
-    match read {
-        Ok(text) => Look::Read(text),
-        Err(error) => Look::Failed(words::unread(&error)),
     }
 }
 

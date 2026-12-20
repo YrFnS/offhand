@@ -4,7 +4,8 @@
 //! The loop is `task`. It knows no platform and no model: it is lent a
 //! session, which is the one path to the safety gate and the platform that
 //! `offhand mcp` uses too, and a `Model`, which is shown a `Turn` and
-//! answers with text. `reply` reads that text, `words` holds what the model
+//! answers with text. `look` reads the window for it through the session,
+//! `reply` reads that text, `words` holds what the model
 //! is told (offhand's rules, then the person's notes from the config
 //! file), `timing` how long each part of a step took, and `script` is the model that reads its replies from a text,
 //! for demos and tests.
@@ -15,6 +16,7 @@
 //! reply holds reaches the mode, the desktop, a setting, a limit, the
 //! window the session has, a question to the person, a stop or a pause.
 
+mod look;
 mod model;
 mod reply;
 mod script;
