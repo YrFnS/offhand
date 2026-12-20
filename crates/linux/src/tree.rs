@@ -38,6 +38,7 @@ use std::mem::take;
 use std::ops::Range;
 
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::perception::Bounds;
 use offhand_core::platform::{ElementHandle, RawElement};
 
 use crate::action_names;
@@ -306,6 +307,39 @@ fn fresh(bus: &mut Bus, kept: &Kept) -> Result<Read, Error> {
 /// no value: what `act` decides by.
 pub(crate) fn read_facts(bus: &mut Bus, kept: &Kept) -> Result<Facts, Error> {
     fresh(bus, kept).map(|one| one.facts)
+}
+
+/// The last of `chain`, a line of elements from a frame down, each the
+/// parent of the next, as the snapshot would have read it (one inside a
+/// password field stays one) and with no value, under `handle`; and the
+/// place of each element of the chain. `stale_ref` when an element is
+/// gone from its app, or answers for it with no state.
+pub(crate) fn read_chain(
+    bus: &mut Bus,
+    chain: Vec<Node>,
+    handle: ElementHandle,
+) -> Result<(RawElement, Vec<Option<Bounds>>), Error> {
+    let mut all: Vec<Read> = chain
+        .into_iter()
+        .map(|node| Read::new(node, false))
+        .collect();
+    let everyone = 0..all.len();
+    describe(bus, &mut all, everyone)?;
+    for place in 1..all.len() {
+        let (inside_password, parent_selects) = (
+            all[place - 1].facts.password(),
+            all[place - 1].facts.selection,
+        );
+        all[place].facts.inside_password = inside_password;
+        all[place].facts.parent_selects = parent_selects;
+    }
+    if all.iter().any(|one| one.gone || one.facts.states == 0) {
+        return Err(vanished());
+    }
+    let places = all.iter().map(|one| one.facts.bounds()).collect();
+    let last = all.last_mut().ok_or_else(vanished)?;
+    action_names::fill(bus, vec![(&last.node, &mut last.facts)], alone)?;
+    Ok((raw(last, handle, Vec::new()), places))
 }
 
 /// The element `kept` stands for as it is now, without its children, under
