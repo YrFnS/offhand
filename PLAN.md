@@ -316,8 +316,9 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   subscription? Answer before building the spawned-harness path.
 - Which harnesses speak ACP today?
 - Nobody has clicked yes in the Linux confirmation dialog, on X11 or on
-  XWayland: under Xvfb only XTEST and `SendEvent` can click, and the window
-  refuses both. A person runs `OFFHAND_PERSON_SECONDS=60 cargo test -p
+  XWayland: under Xvfb the tests' yes comes from XTEST naming the virtual
+  server's own stand-in mouse, and plain XTEST and `SendEvent` are refused.
+  A person runs `OFFHAND_PERSON_SECONDS=60 cargo test -p
   offhand-linux --test dialog -- --ignored --nocapture` and clicks Yes.
 - The Linux confirmation dialog cannot tell a program on the same X display
   that posts through XTEST naming a real device from that device: X gives
@@ -325,6 +326,14 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   on the screen itself, so the question was never a barrier to it; the
   barrier is for a caller that has only offhand's tools. This is the limit
   of X11 and stays unless X offers a way.
+- The mark that keeps the Linux confirmation dialog out of the window list
+  (`_OFFHAND_CONFIRM` on a window whose `_NET_WM_PID` names a process of
+  offhand's program name) can be set by another program on its own window,
+  with a process id it does not own: that window is then not listed, so no
+  handle names it and nothing reads or acts on it. Not tried: whether such a
+  window laid over the session's window changes what a drive line does.
+  Closing it means asking the X server who owns the window (the X-Resource
+  extension), which is not built.
 - Risk words ship in English only, and a label written in look-alike letters
   (full-width, Cyrillic) is not matched. Decide before a snapshot feeds the
   gate: ship word lists per language, and normalize labels (NFKC needs a
