@@ -2,16 +2,32 @@
 //! of our own, drawn with core requests of the X server, with the buttons
 //! No and Yes and a deadline.
 //!
-//! **Who may answer.** The window acts only on events of XInput 2 whose
-//! source device is not an XTEST one: a program that posts input with
-//! XTEST (as `xdotool` does, and as offhand itself does) is not the person
-//! at the machine. It selects no core button event, so an event another
-//! client sent with `SendEvent` is never an answer either, and the server
-//! refuses to send an XInput 2 event that way. A press and its release must
-//! both be inside the same button. An event that does not qualify is
-//! ignored, not counted as a no: the question stays up until its deadline.
-//! A server with no XInput 2.1 cannot tell the two apart, so no window
-//! opens and the answer is `unsupported`.
+//! **Who may answer.** The window acts only on XInput 2 button events, and
+//! on one only when, asked again at that event, its source device (a) was
+//! there when the question opened, (b) is a slave pointer attached to the
+//! master pointer the event came through, which was also there, and (c)
+//! carries no `XTEST Device` property. So a program that posts with plain
+//! XTEST, which the server gives to its XTEST pair, does not answer, and
+//! neither does one that makes a master pointer after the window is up or
+//! names a master as the device. No core button event is selected, so an
+//! event another client sent with `SendEvent` is never an answer, and the
+//! server refuses to send an XInput 2 event that way. A press and its
+//! release must be inside the same button, and a press in the first
+//! `GRACE` after the window is drawn is ignored. An event that does not
+//! qualify is ignored, not counted as a no: the question stays up until
+//! its deadline. A mouse plugged in during a question cannot answer it,
+//! which is an accepted wrong no. A server with no XInput 2.1 cannot say
+//! which device an event came through, so no window opens and the answer
+//! is `unsupported`.
+//!
+//! **The limit of X11, which stays.** A program on the same X display
+//! that posts through XTEST *naming* a real device (on Xvfb, "Xvfb
+//! mouse") makes an event the server gives that device's own, and X offers
+//! no way to tell it from the device's. Such a program answers as the
+//! person. It can also press any button on the screen itself, so the
+//! question was never a barrier to it. The barrier is for a caller that
+//! has only offhand's tools: offhand posts no such event and acts on no
+//! window of its own.
 //!
 //! **Not a window anyone reads or acts on.** The window carries `MARK`;
 //! `window_list` leaves out a window of offhand's own program that has it,
@@ -34,8 +50,7 @@ use offhand_core::error::Error;
 use offhand_core::perception::Bounds;
 use offhand_core::platform::Answer;
 use x11rb::connection::Connection;
-use x11rb::protocol::Event;
-use x11rb::protocol::xinput::{self, ConnectionExt as _, DeviceId, XIEventMask};
+use x11rb::protocol::xinput::{self, ConnectionExt as _, XIEventMask};
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask, Font, Gcontext,
     PropMode, Window, WindowClass,
@@ -43,10 +58,11 @@ use x11rb::protocol::xproto::{
 use x11rb::wrapper::ConnectionExt as _;
 
 use crate::dialog_font::Face;
-use crate::dialog_paint::{BUTTON_HEIGHT, Button, PAD, button_at, paint, px, size};
+use crate::dialog_judge::{Seen, Verdict, judge};
+use crate::dialog_paint::{BUTTON_HEIGHT, Button, PAD, paint, px, size};
 use crate::dialog_text::{units, wrap};
 use crate::x11::{Desktop, lost};
-use crate::xinput::{need_xi2, xtest_devices};
+use crate::xinput::{Devices, need_xi2};
 
 /// The property that says a window is a question of offhand's.
 pub(crate) const MARK: &str = "_OFFHAND_CONFIRM";
@@ -64,7 +80,7 @@ pub(crate) struct Shown {
     pub(crate) gc: Gcontext,
     font: Font,
     /// `WM_DELETE_WINDOW`: the window manager's message to close it.
-    delete: Atom,
+    pub(crate) delete: Atom,
 }
 
 impl Drop for Shown {
@@ -123,7 +139,7 @@ pub(crate) fn ask(question: &str, wait: Duration, request: Duration) -> Result<A
     let deadline = Instant::now() + wait;
     let own = Desktop::open(request)?;
     need_xi2(&own)?;
-    let xtest = xtest_devices(&own)?;
+    let devices = Devices::record(&own)?;
     let conn = own.conn();
     let (window, gc, font) = (
         conn.generate_id().map_err(lost)?,
@@ -179,7 +195,7 @@ pub(crate) fn ask(question: &str, wait: Duration, request: Duration) -> Result<A
     };
     draw(None);
 
-    let mut pressed = None;
+    let mut seen = Seen::default();
     loop {
         if Instant::now() >= deadline {
             return Ok(Answer::TimedOut);
@@ -191,76 +207,18 @@ pub(crate) fn ask(question: &str, wait: Duration, request: Duration) -> Result<A
             .reply()
             .map_err(lost)?;
         while let Some(event) = conn.poll_for_event().map_err(lost)? {
-            match judge(&event, &shown, &xtest, (width, height), &mut pressed) {
+            // A stream of events does not hold the question past its deadline.
+            if Instant::now() >= deadline {
+                return Ok(Answer::TimedOut);
+            }
+            match judge(&event, &shown, &devices, (width, height), &mut seen) {
                 Verdict::Answer(answer) => return Ok(answer),
-                Verdict::Redraw => draw(pressed),
+                Verdict::Redraw => draw(seen.pressed),
                 Verdict::Nothing => {}
             }
         }
         sleep(TICK.min(deadline.saturating_duration_since(Instant::now())));
     }
-}
-
-enum Verdict {
-    Answer(Answer),
-    Redraw,
-    Nothing,
-}
-
-/// What one event of the server means to the question.
-fn judge(
-    event: &Event,
-    shown: &Shown,
-    xtest: &[DeviceId],
-    (width, height): (i32, i32),
-    pressed: &mut Option<Button>,
-) -> Verdict {
-    let fp = |value: i32| value >> 16;
-    if let Event::Expose(expose) = event {
-        let ours = expose.window == shown.window && expose.count == 0;
-        return if ours {
-            Verdict::Redraw
-        } else {
-            Verdict::Nothing
-        };
-    }
-    if let Event::DestroyNotify(gone) = event {
-        return if gone.window == shown.window {
-            Verdict::Answer(Answer::No)
-        } else {
-            Verdict::Nothing
-        };
-    }
-    if let Event::ClientMessage(message) = event {
-        // The only protocol the window offers is WM_DELETE_WINDOW.
-        let closes = message.window == shown.window
-            && message.format == 32
-            && message.data.as_data32()[0] == shown.delete;
-        return if closes {
-            Verdict::Answer(Answer::No)
-        } else {
-            Verdict::Nothing
-        };
-    }
-    if let Event::XinputButtonPress(press) = event {
-        if press.event == shown.window && press.detail == 1 && !xtest.contains(&press.sourceid) {
-            *pressed = button_at(width, height, fp(press.event_x), fp(press.event_y));
-        }
-        return Verdict::Nothing;
-    }
-    if let Event::XinputButtonRelease(release) = event {
-        if release.event != shown.window || release.detail != 1 || xtest.contains(&release.sourceid)
-        {
-            return Verdict::Nothing;
-        }
-        let at = button_at(width, height, fp(release.event_x), fp(release.event_y));
-        return match (pressed.take(), at) {
-            (Some(Button::Yes), Some(Button::Yes)) => Verdict::Answer(Answer::Yes),
-            (Some(Button::No), Some(Button::No)) => Verdict::Answer(Answer::No),
-            _ => Verdict::Nothing,
-        };
-    }
-    Verdict::Nothing
 }
 
 /// Creates the window with its hints, selects the events and maps it.

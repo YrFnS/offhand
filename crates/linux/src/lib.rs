@@ -71,11 +71,16 @@ mod desktop_entry;
 mod desktop_entry_tests;
 mod dialog;
 mod dialog_font;
+mod dialog_judge;
+#[cfg(test)]
+mod dialog_live_device;
 #[cfg(test)]
 mod dialog_live_support;
 #[cfg(test)]
 mod dialog_live_tests;
 mod dialog_paint;
+#[cfg(test)]
+mod dialog_person_tests;
 mod dialog_text;
 #[cfg(test)]
 mod dialog_text_tests;

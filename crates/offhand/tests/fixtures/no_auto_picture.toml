@@ -1,3 +1,7 @@
 # No picture by itself: a window with few elements gets one only when `screenshot` asks.
 [screenshot]
 few_elements = 0
+
+# A question nobody answers ends after 400 ms.
+[safety]
+confirm_millis = 400

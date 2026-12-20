@@ -1,3 +1,7 @@
 # A picture of at most 160 pixels on its longer side, so that a pixel of it is 2 screen points.
 [screenshot]
 side_pixels = 160
+
+# A question nobody answers ends after 400 ms.
+[safety]
+confirm_millis = 400

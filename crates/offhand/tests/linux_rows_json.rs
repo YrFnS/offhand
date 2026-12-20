@@ -18,7 +18,12 @@ const NONE: [(&str, &str); 0] = [];
 fn every_json_answer_is_one_envelope_and_the_codes_the_linux_build_makes_are_stable() {
     let mut rig = Rig::new();
     let app = rig.standin_rows(A);
-    let empty = config(rig.scratch(), "empty.toml", "");
+    // A question nobody answers ends after 400 ms, not the 30 s default.
+    let empty = config(
+        rig.scratch(),
+        "empty.toml",
+        "[safety]\nconfirm_millis = 400\n",
+    );
     let one = config(rig.scratch(), "one.toml", "[limits]\nsession_lines = 1\n");
     let read = observe(A, &empty, &NONE).expect("the window reads");
     let delete = read.id("button", "Delete");

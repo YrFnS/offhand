@@ -59,7 +59,7 @@ fn a_point_is_a_pixel_of_the_picture_mapped_to_the_screen_and_nothing_else_is_ac
         "RAN: offhand displays --json: 1 display, {}",
         listed[0]["bounds"]
     );
-    for (fixture, scale) in [("empty.toml", 1), ("small_picture.toml", 2)] {
+    for (fixture, scale) in [("confirm_quick.toml", 1), ("small_picture.toml", 2)] {
         let mut server = rig.server("drive", fixture);
         let seen = server.observe(json!({"title": A, "screenshot": true}));
         let data: Value = serde_json::from_str(&seen.reply.text).expect("JSON");
@@ -244,7 +244,7 @@ fn a_click_on_a_point_over_a_harmless_button_presses_it_and_one_over_delete_asks
     }
     let mut rig = Rig::new();
     let app = rig.standin_rows(A);
-    let mut server = rig.server("drive", "empty.toml");
+    let mut server = rig.server("drive", "confirm_quick.toml");
     let seen = server.observe(json!({"title": A, "screenshot": true}));
     let data: Value = serde_json::from_str(&seen.reply.text).expect("JSON");
     let origin = (

@@ -99,11 +99,16 @@ fn the_default_is_a_dry_run_that_prints_the_plan_and_posts_nothing() {
 fn risk_words_and_shortcuts_end_needs_confirm_in_both_modes_and_nothing_is_sent() {
     let mut rig = Rig::new();
     let app = rig.standin_rows(A);
-    let empty = config(rig.scratch(), "empty.toml", "");
+    // A question nobody answers ends after 400 ms, not the 30 s default.
+    let empty = config(
+        rig.scratch(),
+        "empty.toml",
+        "[safety]\nconfirm_millis = 400\n",
+    );
     let word = config(
         rig.scratch(),
         "word.toml",
-        "[safety]\nrisk_words = [\"lock\"]\n",
+        "[safety]\nrisk_words = [\"lock\"]\nconfirm_millis = 400\n",
     );
     let read = observe(A, &empty, &NONE).expect("the window reads");
     let (delete, lock) = (read.id("button", "Delete"), read.id("button", "Lock"));
@@ -168,7 +173,12 @@ fn risk_words_and_shortcuts_end_needs_confirm_in_both_modes_and_nothing_is_sent(
 fn typing_into_a_password_field_and_opening_outside_the_schemes_need_confirmation() {
     let mut rig = Rig::new();
     let app = rig.standin_rows(A);
-    let empty = config(rig.scratch(), "empty.toml", "");
+    // A question nobody answers ends after 400 ms, not the 30 s default.
+    let empty = config(
+        rig.scratch(),
+        "empty.toml",
+        "[safety]\nconfirm_millis = 400\n",
+    );
     let read = observe(A, &empty, &NONE).expect("the window reads");
     let (secret, notes) = (read.id("field", "Secret"), read.id("field", "Notes"));
     let click = format!("click #{secret}");
