@@ -113,7 +113,7 @@ fn confirm_ends_in_needs_confirm_without_a_yes() {
     let result = run(Mode::Drive, &mut fake, r#"confirm "Archive the thread?""#);
     assert_eq!(
         result.stopped.unwrap().error.message,
-        "the person at the machine said no: Archive the thread?"
+        "The person at the machine said no. The line was stopped for: Archive the thread?. Tell the person, and do not try to reach the same end another way."
     );
 
     let result = run(Mode::DryRun, &mut fake, r#"confirm "Archive the thread?""#);

@@ -10,7 +10,7 @@
             "type": "string"
           },
           "interactive": {
-            "description": "Only elements that accept a command.",
+            "description": "Only elements that accept a command; text that is not a control is left out.",
             "type": "boolean"
           },
           "json": {

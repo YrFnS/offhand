@@ -116,7 +116,7 @@ fn a_line_the_person_did_not_approve_ends_the_run_and_is_not_tried_again() {
             panic!("the run ended with {:?}", ran.end);
         };
         assert!(
-            asked.ends_with("\"Send\" matches the risk word `send`"),
+            asked.contains("stopped for: \"Send\" matches the risk word `send`"),
             "{asked}"
         );
         // The person was asked once, the model was not asked again, and

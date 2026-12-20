@@ -290,7 +290,7 @@ fn a_key_into_a_password_field_ends_the_run_needs_confirm() {
     let End::NeedsConfirm(asked) = &ran.end else {
         panic!("{:?}", ran.end)
     };
-    assert!(asked.ends_with("types into a password field"), "{asked}");
+    assert!(asked.contains("types into a password field"), "{asked}");
     assert!(fake.received().is_empty());
 }
 

@@ -18,6 +18,8 @@ use crate::platform::{
 };
 
 const ACTING: [Mode; 2] = [Mode::Background, Mode::Drive];
+/// What every `needs_confirm` after a question tells the caller to do.
+const WHAT_TO_DO: &str = " Tell the person, and do not try to reach the same end another way.";
 const SEND: &str = "\"Send\" matches the risk word `send`";
 
 fn press(id: u64) -> Received {
@@ -129,10 +131,10 @@ fn a_yes_covers_no_other_line() {
 #[test]
 fn a_no_and_no_answer_stop_the_batch_and_reach_nothing() {
     let said = [
-        (Answer::No, "the person at the machine said no"),
+        (Answer::No, "The person at the machine said no."),
         (
             Answer::TimedOut,
-            "nobody at the machine answered within 30000 ms",
+            "Nobody at the machine answered within 30000 ms.",
         ),
     ];
     for mode in ACTING {
@@ -144,7 +146,11 @@ fn a_no_and_no_answer_stop_the_batch_and_reach_nothing() {
             assert_eq!((result.done, result.dropped), (0, 1), "{mode:?}");
             let error = result.stopped.unwrap().error;
             assert_eq!(error.code, ErrorCode::NeedsConfirm, "{mode:?}");
-            assert_eq!(error.message, format!("{how}: {SEND}"), "{mode:?}");
+            assert_eq!(
+                error.message,
+                format!("{how} The line was stopped for: {SEND}.{WHAT_TO_DO}"),
+                "{mode:?}"
+            );
             assert!(fake.received().is_empty(), "{mode:?}: {answer:?}");
             assert_eq!(fake.asked().len(), 1, "{mode:?}: {answer:?}");
         }
@@ -154,11 +160,11 @@ fn a_no_and_no_answer_stop_the_batch_and_reach_nothing() {
 #[test]
 fn a_platform_that_fails_or_cannot_ask_stops_the_batch_and_reaches_nothing() {
     let failures = [
-        (ErrorCode::Io, "the dialog broke", "io: the dialog broke"),
+        (ErrorCode::Io, "the dialog broke", "the dialog broke"),
         (
             ErrorCode::Unsupported,
             "this OS shows no dialog",
-            "unsupported: this OS shows no dialog",
+            "this OS shows no dialog",
         ),
     ];
     for mode in ACTING {
@@ -177,7 +183,10 @@ fn a_platform_that_fails_or_cannot_ask_stops_the_batch_and_reaches_nothing() {
             assert_eq!(error.code, ErrorCode::NeedsConfirm, "{mode:?}");
             assert_eq!(
                 error.message,
-                format!("the person at the machine could not be asked ({shown}): Go on?"),
+                format!(
+                    "This line needs the yes of the person at the machine, and they could not \
+                     be asked: {shown}. The line was stopped for: Go on?.{WHAT_TO_DO}"
+                ),
             );
             assert!(fake.received().is_empty(), "{mode:?}: {code:?}");
             assert!(fake.asked().is_empty(), "the question was never shown");
@@ -219,7 +228,7 @@ fn a_confirm_line_goes_on_to_the_next_line_only_on_a_yes() {
         assert_eq!((result.done, result.dropped), (0, 1), "{mode:?}");
         assert_eq!(
             result.stopped.unwrap().error.message,
-            "the person at the machine said no: Archive?"
+            "The person at the machine said no. The line was stopped for: Archive?. Tell the person, and do not try to reach the same end another way."
         );
         assert!(fake.received().is_empty(), "{mode:?}");
     }

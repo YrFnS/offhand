@@ -109,7 +109,7 @@ fn the_risk_rules_put_a_line_to_the_person() {
     let data = ran.to_json();
     assert_eq!(data["end"]["state"], "needs_confirm");
     let said = data["end"]["message"].as_str().unwrap_or_default();
-    assert!(said.ends_with("matches the risk word `hello`"), "{said}");
+    assert!(said.contains("matches the risk word `hello`"), "{said}");
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn the_safety_table_sets_how_long_a_question_waits() {
     let data = ran.to_json();
     let said = data["end"]["message"].as_str().unwrap_or_default();
     assert!(
-        said.contains("nobody at the machine answered within 1234 ms"),
+        said.contains("Nobody at the machine answered within 1234 ms."),
         "{said}"
     );
 }

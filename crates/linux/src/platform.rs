@@ -32,7 +32,7 @@ use x11rb::protocol::xproto::ConnectionExt as _;
 mod errors;
 
 pub(crate) use errors::gone;
-use errors::{not_yet, unknown};
+use errors::unknown;
 
 /// The most elements one read of a window takes. Core asks for the whole
 /// tree and cuts what it prints itself, so this only ends the read of an
@@ -307,7 +307,10 @@ impl Platform for LinuxPlatform {
     }
 
     fn confirm(&mut self, _: &str, _: Duration) -> Result<Answer, Error> {
-        Err(not_yet("ask the person at the machine a question"))
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "offhand cannot ask the person at the machine on Linux yet",
+        ))
     }
 
     fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {
