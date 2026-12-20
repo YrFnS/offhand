@@ -35,6 +35,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+mod linux_act_settle;
 
 const PATIENCE: Duration = Duration::from_secs(20);
 const DEMO: &str = "gtk3-demo";

@@ -1,0 +1,4 @@
+# A lent key stays lent for three seconds after its last press: long enough
+# for a test to tell this file's settle time from the default.
+[drive]
+type_settle_millis = 3000
