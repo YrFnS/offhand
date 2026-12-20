@@ -56,6 +56,18 @@ pub(crate) fn top_at(stack: &[Slot], x: i32, y: i32) -> Option<Id> {
     stack.iter().rev().find(holds).map(|slot| slot.id)
 }
 
+/// The rectangle of a window with its border. The server gives a window's
+/// corner as that of its border, and its size without the border.
+pub(crate) fn place_of(corner: (i16, i16), size: (u16, u16), border: u16) -> Bounds {
+    let border = u32::from(border);
+    Bounds {
+        x: corner.0.into(),
+        y: corner.1.into(),
+        width: u32::from(size.0) + 2 * border,
+        height: u32::from(size.1) + 2 * border,
+    }
+}
+
 /// The children of the root window, from the back to the front.
 fn stack(desktop: &Desktop) -> Result<Vec<Slot>, Error> {
     let conn = desktop.conn();
@@ -72,31 +84,32 @@ fn stack(desktop: &Desktop) -> Result<Vec<Slot>, Error> {
         let (Some(kind), Some(size)) = (there(kind.reply())?, there(size.reply())?) else {
             continue;
         };
-        let border = u32::from(size.border_width);
         stack.push(Slot {
             id,
             mapped: kind.map_state != MapState::UNMAPPED,
-            place: Bounds {
-                x: size.x.into(),
-                y: size.y.into(),
-                width: u32::from(size.width) + 2 * border,
-                height: u32::from(size.height) + 2 * border,
-            },
+            place: place_of(
+                (size.x, size.y),
+                (size.width, size.height),
+                size.border_width,
+            ),
         });
     }
     Ok(stack)
 }
 
 /// The child of the root window that `id` is, or is inside: the window
-/// itself with no window manager, the manager's frame with one. `stale_ref`
-/// when `id` is gone.
-fn top_of(desktop: &Desktop, id: Id) -> Result<Id, Error> {
-    let conn = desktop.conn();
+/// itself with no window manager, the manager's frame with one. `parent`
+/// says the parent of a window, None when it is gone. `stale_ref` when
+/// `id` or a window above it is gone, or the line ends at no root.
+pub(crate) fn top_from(
+    root: Id,
+    id: Id,
+    mut parent: impl FnMut(Id) -> Result<Option<Id>, Error>,
+) -> Result<Id, Error> {
     let mut at = id;
     loop {
-        let up = there(conn.query_tree(at).map_err(lost)?.reply())?;
-        let up = up.ok_or_else(|| gone(id.into()))?.parent;
-        if up == desktop.root {
+        let up = parent(at)?.ok_or_else(|| gone(id.into()))?;
+        if up == root {
             return Ok(at);
         }
         // The window is a root itself, or of another screen.
@@ -105,6 +118,14 @@ fn top_of(desktop: &Desktop, id: Id) -> Result<Id, Error> {
         }
         at = up;
     }
+}
+
+fn top_of(desktop: &Desktop, id: Id) -> Result<Id, Error> {
+    let conn = desktop.conn();
+    top_from(desktop.root, id, |at| {
+        let up = there(conn.query_tree(at).map_err(lost)?.reply())?;
+        Ok(up.map(|up| up.parent))
+    })
 }
 
 /// Whether the point is a pixel of a screen `width` by `height` pixels:

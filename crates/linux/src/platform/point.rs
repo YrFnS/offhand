@@ -56,6 +56,6 @@ impl LinuxPlatform {
         };
         // No element's handle is acted through: core never does.
         let read = |line| tree::read_chain(&mut bus.borrow_mut(), line, ElementHandle(0));
-        answer(&frame, (x, y), &mut step, read)
+        answer(&frame, (x, y), self.request, &mut step, read)
     }
 }
