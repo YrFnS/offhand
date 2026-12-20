@@ -8,7 +8,11 @@ use std::path::{Path, PathBuf};
 /// Files that may name a network API, as paths from the workspace root with
 /// `/` between folders, each with its reason beside it. offhand sends
 /// nothing anywhere: none of these opens a connection to another computer.
-const ALLOWED: [&str; 4] = [
+const ALLOWED: [&str; 5] = [
+    // Listens as a stand-in X server on a Unix socket in a temporary folder,
+    // so that `offhand doctor`'s probes can be asked a server that has no
+    // XTEST, announces XWayland or breaks, with no display.
+    "crates/linux/src/acting_tests.rs",
     // Listens as a D-Bus bus on a Unix socket in a temporary folder, and on
     // TCP for the connection no bus address may make offhand open.
     "crates/linux/src/bus_tests.rs",

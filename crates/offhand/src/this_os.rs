@@ -169,17 +169,21 @@ pub fn display_server(request: Duration, stop_key: Result<Key, Error>) -> Option
             Accessibility::NotInstalled => unread(true, false, String::new()),
             Accessibility::Silent(error) => unread(true, true, error),
         });
-        let acting = answers
-            .then(|| offhand_linux::acting(request, stop_key).ok())
-            .flatten()
-            .map(|found| Acting {
-                xwayland: found.xwayland,
-                xtest: found.xtest,
-                xinput: found.xinput,
-                stop_key: found.stop_key,
-                windows: found.windows,
-            });
+        let acting = answers.then(|| {
+            let asked = offhand_linux::acting(request, stop_key);
+            asked
+                .map_err(|absent| Error::from(absent).message)
+                .map(|found| Acting {
+                    xwayland: found.xwayland,
+                    xtest: found.xtest,
+                    xinput: found.xinput,
+                    stop_key: found.stop_key,
+                    windows: found.windows,
+                })
+        });
+        let no_bridge = std::env::var_os("NO_AT_BRIDGE").map(|v| v.to_string_lossy().into_owned());
         Some(DisplayServer {
+            no_bridge,
             x11,
             wayland,
             reading,

@@ -8,25 +8,31 @@ use std::time::Duration;
 
 use offhand_core::actions::Key;
 use offhand_core::error::{Error, ErrorCode};
-use x11rb::errors::ConnectionError;
+use x11rb::connection::RequestConnection as _;
+use x11rb::errors::{ConnectionError, ReplyError};
 use x11rb::protocol::xinput::ConnectionExt as _;
 use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::protocol::xtest::ConnectionExt as _;
 
 use crate::watch::Watch;
 use crate::x11::{Desktop, NoDisplay, lost};
-use crate::xwayland;
+
+/// The extension an XWayland server announces and no other does.
+const XWAYLAND: &str = "XWAYLAND";
 
 /// What was found of the X server of `DISPLAY` for acting. Each `Err`
-/// holds the words of the failure.
+/// holds the words of the failure. A probe that drive mode does not get
+/// to, because the server is XWayland or could not be told from it, is
+/// None.
 pub struct Acting {
     /// Whether the server is XWayland, where drive mode is refused.
-    pub xwayland: bool,
+    pub xwayland: Result<bool, String>,
     /// XTEST answers: drive mode can post input.
-    pub xtest: Result<(), String>,
-    /// XInput 2.1 or later answers. None on XWayland, where it is not asked.
+    pub xtest: Option<Result<(), String>>,
+    /// XInput 2.1 or later answers.
     pub xinput: Option<Result<(), String>>,
-    /// The watch on the stop key starts. None on XWayland.
+    /// The stop key is in the layout and the server answered a look at the
+    /// keyboard, as the watch makes it.
     pub stop_key: Option<Result<(), String>>,
     /// The window manager publishes a window list.
     pub windows: Result<(), String>,
@@ -37,63 +43,94 @@ pub struct Acting {
 /// watch is tried.
 pub fn acting(request: Duration, stop_key: Result<Key, Error>) -> Result<Acting, NoDisplay> {
     let desktop = Desktop::open(request)?;
-    let xwayland = match xwayland::refuse(&desktop) {
-        Ok(()) => false,
-        Err(error) => error.code == ErrorCode::Unsupported,
-    };
+    Ok(probe(&desktop, request, stop_key, XWAYLAND))
+}
+
+/// `acting` on `desktop`, where the server is XWayland if it announces the
+/// extension `xwayland`.
+pub(crate) fn probe(
+    desktop: &Desktop,
+    request: Duration,
+    stop_key: Result<Key, Error>,
+    xwayland: &'static str,
+) -> Acting {
     let words = |error: Error| error.message;
-    Ok(Acting {
+    let xwayland = is_xwayland(desktop, xwayland);
+    // Only on a server that is known not to be XWayland does drive mode
+    // get its checks.
+    let drive = xwayland == Ok(false);
+    Acting {
         xwayland,
-        xtest: xtest(&desktop).map_err(words),
-        xinput: (!xwayland).then(|| xinput(&desktop).map_err(words)),
-        stop_key: (!xwayland).then(|| {
-            // Dropping the watch ends its thread and its connection.
-            stop_key
-                .and_then(|key| Watch::start(key, request))
-                .map(drop)
-                .map_err(words)
-        }),
-        windows: windows(&desktop).map_err(words),
-    })
+        xtest: drive.then(|| xtest(desktop).map_err(words)),
+        xinput: drive.then(|| xinput(desktop).map_err(words)),
+        stop_key: drive.then(|| stop(desktop, stop_key, request).map_err(words)),
+        windows: windows(desktop).map_err(words),
+    }
+}
+
+/// Whether the server announces the extension `name`; the words of the
+/// failure where it could not be asked.
+fn is_xwayland(desktop: &Desktop, name: &'static str) -> Result<bool, String> {
+    let announced = desktop.conn().extension_information(name);
+    announced
+        .map(|found| found.is_some())
+        .map_err(|error| lost(error).message)
+}
+
+/// The answer to a request of the extension `name`: `unsupported` where
+/// the server has none, `io` where the connection broke or the server
+/// answered with an error.
+pub(crate) fn answered<T>(
+    sent: Result<Result<T, ReplyError>, ConnectionError>,
+    missing: &str,
+) -> Result<T, Error> {
+    match sent {
+        Err(ConnectionError::UnsupportedExtension) => {
+            Err(Error::new(ErrorCode::Unsupported, missing))
+        }
+        Err(error) => Err(lost(error)),
+        Ok(Err(error)) => Err(lost(error)),
+        Ok(Ok(reply)) => Ok(reply),
+    }
 }
 
 fn xtest(desktop: &Desktop) -> Result<(), Error> {
-    let asked = desktop.conn().xtest_get_version(2, 2);
-    let none = |error| {
-        if !matches!(error, ConnectionError::UnsupportedExtension) {
-            return lost(error);
-        }
-        Error::new(
-            ErrorCode::Unsupported,
-            "this X server has no XTEST extension, so offhand cannot post input to it",
-        )
-    };
-    asked.map_err(none)?.reply().map(drop).map_err(lost)
+    let sent = desktop
+        .conn()
+        .xtest_get_version(2, 2)
+        .map(|cookie| cookie.reply());
+    let missing = "this X server has no XTEST extension, so offhand cannot post input to it";
+    answered(sent, missing).map(drop)
 }
 
 fn xinput(desktop: &Desktop) -> Result<(), Error> {
-    let asked = desktop.conn().xinput_xi_query_version(2, 1);
-    let none = |error| {
-        if !matches!(error, ConnectionError::UnsupportedExtension) {
-            return lost(error);
-        }
-        Error::new(
-            ErrorCode::Unsupported,
-            "this X server has no XInput extension, so offhand cannot tell the person's mouse \
-             and keyboard from its own input",
-        )
-    };
-    let version = asked.map_err(none)?.reply().map_err(lost)?;
-    if (version.major_version, version.minor_version) < (2, 1) {
+    let sent = desktop
+        .conn()
+        .xinput_xi_query_version(2, 1)
+        .map(|cookie| cookie.reply());
+    let missing = "this X server has no XInput extension, so offhand cannot tell the person's \
+                   mouse and keyboard from its own input";
+    let version = answered(sent, missing)?;
+    at_least_2_1(version.major_version, version.minor_version)
+}
+
+/// Raw input events carry their device from XInput 2.1.
+pub(crate) fn at_least_2_1(major: u16, minor: u16) -> Result<(), Error> {
+    if (major, minor) < (2, 1) {
         return Err(Error::new(
             ErrorCode::Unsupported,
-            format!(
-                "this X server has XInput {}.{} and offhand needs 2.1 or later",
-                version.major_version, version.minor_version
-            ),
+            format!("this X server has XInput {major}.{minor} and offhand needs 2.1 or later"),
         ));
     }
     Ok(())
+}
+
+/// The stop key is in the layout (the watch starts) and the server answers
+/// the look at the keyboard that the watch makes. The watch ends with this.
+fn stop(desktop: &Desktop, key: Result<Key, Error>, request: Duration) -> Result<(), Error> {
+    let _watch = Watch::start(key?, request)?;
+    let asked = desktop.conn().query_keymap().map_err(lost)?;
+    asked.reply().map(drop).map_err(lost)
 }
 
 /// Whether a window manager runs and publishes the list of its windows.

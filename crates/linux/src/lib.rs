@@ -40,6 +40,8 @@ mod act_select_tests;
 #[cfg(test)]
 mod act_tests;
 mod acting;
+#[cfg(test)]
+mod acting_tests;
 mod action_names;
 mod app_list;
 #[cfg(test)]
