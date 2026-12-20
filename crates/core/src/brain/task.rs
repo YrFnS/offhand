@@ -20,10 +20,13 @@
 //! - `fail`, at once.
 //! - `run.max_steps` replies, whatever became of each.
 //! - `run.no_progress_turns` turns in a row without progress. A turn made
-//!   progress when a line of its reply ran, or when the window reads
-//!   otherwise after it than before it. In a dry run a line that passed
-//!   every check counts as run, since nothing there ever changes the
-//!   window.
+//!   progress when the window reads otherwise after it than before it, or
+//!   when a line of its reply ran and the model had not sent the same
+//!   lines before of the window as it reads. So lines that ran and changed
+//!   nothing are progress once: the model is told that the window reads
+//!   as before, and when it sends them again, not to. In a dry run a line
+//!   that passed every check counts as run, and none as sent before,
+//!   since nothing there ever changes the window.
 //! - More than `run.ask_again` replies in a row that the format does not
 //!   take. Such a reply runs nothing and the model is told why.
 //! - A line that waits for the person's yes and did not get it
@@ -48,6 +51,7 @@ use super::words;
 use crate::actions::Command;
 use crate::config::{Limits, Run};
 use crate::error::{Error, ErrorCode};
+use crate::modes::Mode;
 use crate::platform::{Platform, Window};
 use crate::session::{BatchResult, Session};
 
@@ -139,8 +143,9 @@ enum Last {
         reason: String,
         timing: Timing,
     },
-    /// Lines, and whether one of them ran.
-    Lines { ran: bool },
+    /// Lines: whether one of them ran, and whether the model had sent the
+    /// same lines before of the window as it read then.
+    Lines { ran: bool, again: bool },
 }
 
 /// Works on `task` until it ends, and says why it ended. Each reply is
@@ -173,6 +178,8 @@ pub fn run(
     // The number of the session's current snapshot.
     let mut number = 0;
     let (mut steps, mut idle, mut unusable) = (0, 0, 0);
+    // The lines of each reply since the window last read otherwise.
+    let mut tried: Vec<Vec<Command>> = Vec::new();
     loop {
         let looked = session.now();
         let screen = look(
@@ -190,6 +197,9 @@ pub fn run(
             last_look: Some(observe),
         };
         let changed = shown.as_ref() != Some(&screen);
+        if changed {
+            tried.clear();
+        }
         match last.take() {
             None => {}
             Some(Last::Claim {
@@ -210,7 +220,16 @@ pub fn run(
                 };
                 idle = if changed { 0 } else { idle + 1 };
             }
-            Some(Last::Lines { ran }) => idle = if ran || changed { 0 } else { idle + 1 },
+            Some(Last::Lines { ran, again }) => {
+                if ran && !changed {
+                    answer.push_str(words::unchanged(session.mode(), again));
+                }
+                idle = if changed || (ran && !again) {
+                    0
+                } else {
+                    idle + 1
+                };
+            }
         }
         if let Some(end) = halted(session) {
             return ended(end);
@@ -281,6 +300,13 @@ pub fn run(
                 answer = words::answered(&result, session.mode());
                 let ran = result.as_ref().is_ok_and(|result| result.done > 0);
                 let asked = unanswered(&result);
+                let again = match session.mode() {
+                    Mode::DryRun => false,
+                    Mode::Background | Mode::Drive => tried.contains(&lines),
+                };
+                if !again {
+                    tried.push(lines.clone());
+                }
                 let took = Took::Lines {
                     lines,
                     answer: result,
@@ -289,7 +315,7 @@ pub fn run(
                 if let Some(asked) = asked {
                     return inside(End::NeedsConfirm(asked));
                 }
-                last = Some(Last::Lines { ran });
+                last = Some(Last::Lines { ran, again });
             }
         }
         shown = Some(screen);

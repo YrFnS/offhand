@@ -53,7 +53,12 @@ fn a_task_is_done_in_several_steps() {
     let (answers, screens): (Vec<_>, Vec<_>) = model.shown.iter().cloned().unzip();
     assert_eq!(
         answers,
-        ["", "2 of your 2 lines ran", "1 of your 1 lines ran"]
+        [
+            "",
+            "2 of your 2 lines ran",
+            "1 of your 1 lines ran; the window below is shown as it was before these lines, so \
+             nothing they did shows in it"
+        ]
     );
     assert_eq!(
         screens[0],
@@ -184,11 +189,12 @@ fn done_is_held_against_a_fresh_look() {
 #[test]
 fn the_most_steps_end_a_task_that_goes_on() {
     let mut fake = fake();
-    let mut model = Told::new(&["wait 1"; 9]);
+    let mut model = Told::new(&["wait 1", "wait 2", "wait 3", "wait 4", "wait 5", "wait 6"]);
     let (limits, bounds) = (Limits::default(), steps(5));
     let mut session = unbound(Mode::Background, limits.clone(), &fake);
     let ran = run_in(&mut session, &mut fake, &mut model, &bounds, &limits);
-    // Five replies, each with a line that ran: progress, and still the end.
+    // Five replies, each with a new line that ran: progress, and still the
+    // end.
     assert_eq!(
         (ran.end, model.asked(), ran.steps.len()),
         (End::Steps, 5, 5)

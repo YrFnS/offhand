@@ -140,6 +140,26 @@ pub(super) fn answered(result: &Result<BatchResult, Error>, mode: Mode) -> Strin
     text
 }
 
+/// What follows `answered` when a line of the reply ran and the window is
+/// shown as it was before the reply: that it is, and with `again`, that the
+/// model sent the same lines before of the window as it is. Nothing in a
+/// dry run, whose answer says already that the window is as it was.
+pub(super) const fn unchanged(mode: Mode, again: bool) -> &'static str {
+    match (mode, again) {
+        (Mode::DryRun, _) => "",
+        (Mode::Background | Mode::Drive, false) => {
+            "; the window below is shown as it was before these lines, so nothing they did \
+             shows in it"
+        }
+        (Mode::Background | Mode::Drive, true) => {
+            "; the window below is shown as it was before these lines, and you sent these same \
+             lines before with the window as it is. They change nothing: do not send them \
+             again. Send other lines, or `done \"what was done\"` if the window shows the task \
+             done, or `fail \"why\"`"
+        }
+    }
+}
+
 /// What a model is told whose reply ran nothing, for the reason `why`.
 pub(super) fn asked_again(why: &str) -> String {
     format!(
