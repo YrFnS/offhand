@@ -152,6 +152,12 @@ pub(crate) fn open(
     start(own, settings, &program, Some(&address), timeout)
 }
 
+/// Starts the browser at `program`, one of `BROWSERS` that `open` was
+/// asked for by its name, on `own` with no address.
+pub(crate) fn open_named(own: &OwnDesktop, program: &str, timeout: Duration) -> Result<(), Error> {
+    start(own, settings(own)?, program, None, timeout)
+}
+
 /// Starts `program` on `own` and on offhand's profile folder, with
 /// `address` when there is one, or fails having left nothing running that
 /// it started.

@@ -197,3 +197,108 @@ fn open_shows_a_web_address_in_a_browser_on_the_desktop_of_its_own() {
     assert!(emptied.is_some(), "the profile folder was not emptied");
     same_front(front);
 }
+
+/// Reads the one window of `platform`'s desktop until the page is in it,
+/// for at most twenty seconds: whether it was read, and how many windows
+/// that desktop had at the last look.
+fn page_in_the_one_window(platform: &mut WindowsPlatform) -> (bool, usize) {
+    let patience = Instant::now() + Duration::from_secs(20);
+    loop {
+        let windows = platform
+            .windows()
+            .expect("the desktop's windows are listed");
+        let read = windows
+            .first()
+            .map(|window| platform.snapshot(window.handle));
+        let page = matches!(&read, Some(Ok(root)) if has(root, HEADING));
+        if (page && windows.len() == 1) || Instant::now() > patience {
+            return (page, windows.len());
+        }
+        sleep(Duration::from_millis(200));
+    }
+}
+
+/// Ends `platform` and waits for every app of its desktop to be gone.
+fn ended(mut platform: WindowsPlatform) -> bool {
+    let apps = platform.apps().expect("the desktop's apps are listed");
+    drop(platform);
+    wait_for(|| apps.iter().all(|app| !runs(app.pid)).then_some(())).is_some()
+}
+
+#[test]
+#[ignore = "makes two desktops of its own in turn, starts Edge on each on one kept profile of \
+            its own, and reads example.com"]
+fn a_browser_opened_by_its_name_runs_on_offhands_profile_and_is_given_the_address_after() {
+    let front = in_front();
+    let folder = format!("offhand-own-browser-named-{}", std::process::id());
+    let folder = std::env::temp_dir().join(folder);
+    let settings = Browser {
+        apps: vec!["Microsoft Edge".to_owned()],
+        profile: folder.join("profile"),
+        keep_profile: true,
+        flags: Vec::new(),
+    };
+    let own = || {
+        let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
+            .expect("Windows makes a desktop and UI Automation starts");
+        platform.set_own_browser(&settings);
+        platform
+    };
+
+    // By its name first: the profile is offhand's, not the one the Start
+    // menu's entry would give it.
+    let mut platform = own();
+    let started = Instant::now();
+    let named = platform.open(&OpenTarget::App("Microsoft Edge".to_owned()), 10);
+    named.expect("the browser is started by its name on the desktop of its own");
+    println!(
+        "TIMING: `open` by name returned after {} ms; the profile folder holds {:?}",
+        started.elapsed().as_millis(),
+        names(&settings.profile)
+    );
+    let data = settings.profile.join("Local State");
+    let on_ours = wait_for(|| data.exists().then_some(())).is_some();
+    let window = wait_for(|| platform.windows().ok()?.into_iter().next());
+    println!("RAN: by name, the desktop has {window:?}");
+
+    // Then an address, in the same session: the same browser takes it.
+    let opened = platform.open(&OpenTarget::Address(ADDRESS.to_owned()), 10);
+    opened.expect("the address is given to the browser of this desktop");
+    let (page, windows) = page_in_the_one_window(&mut platform);
+    println!(
+        "RAN: after the address, {} ms in, the page was read: {page}; windows there: {windows}",
+        started.elapsed().as_millis()
+    );
+    let apps = platform.apps().expect("the desktop's apps are listed");
+    let browsers: Vec<u32> = apps.iter().map(|app| app.pid).collect();
+    let theirs = on_the_persons_desktop(move || windows_of(&browsers));
+    println!("RAN: the desktop's apps are {apps:?}; windows of them among the person's: {theirs}");
+    let first_ended = ended(platform);
+
+    // The folder was kept. A second session's browser starts on a folder
+    // that holds a browser's files already, and is held to it all the same.
+    let kept = names(&settings.profile);
+    println!("RAN: kept between the sessions: {kept:?}");
+    let mut platform = own();
+    let again = platform.open(&OpenTarget::Address(ADDRESS.to_owned()), 10);
+    again.expect("a browser is started on the kept folder");
+    let (page_again, windows_again) = page_in_the_one_window(&mut platform);
+    println!("RAN: second session, the page was read: {page_again}; windows: {windows_again}");
+    let second_ended = ended(platform);
+
+    _ = fs::remove_dir_all(&folder);
+    assert!(on_ours, "the browser opened by name wrote no {data:?}");
+    assert!(window.is_some(), "the browser opened by name had no window");
+    assert!(page && page_again, "the page at {ADDRESS} was not read");
+    assert_eq!((windows, windows_again), (1, 1), "one browser window");
+    assert_eq!(
+        theirs, 0,
+        "a window of the browser is on the person's desktop"
+    );
+    assert!(kept.iter().any(|name| name == "Local State"), "{kept:?}");
+    assert!(
+        first_ended && second_ended,
+        "a browser outlived its desktop"
+    );
+    same_front(front);
+}
