@@ -1,5 +1,5 @@
 //! What loading a config file settles of the browser's profile folder:
-//! where it is, and that it is none of a browser's own.
+//! where it is and how it is spelled, without reading it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -42,23 +42,27 @@ fn file(folder: &Path, profile: &Path) -> PathBuf {
     file
 }
 
+/// Every command loads the config, so loading reads no folder: one that
+/// cannot be read, or is a browser's own, fails the start of a browser
+/// (see the Windows platform's tests) and no other command.
 #[test]
-fn a_file_that_names_a_browsers_own_profile_folder_is_refused_by_its_name() {
+fn loading_reads_no_folder_and_refuses_one_by_its_spelling_alone() {
     let folder = scratch("theirs");
     let theirs = folder.join("User Data");
     fs::create_dir_all(theirs.join("Default")).expect("folders are made");
     fs::write(theirs.join("Local State"), "{}").expect("a file is written");
-    fs::write(theirs.join("Default").join("Cookies"), "theirs").expect("a file is written");
     for profile in [theirs.clone(), theirs.join("Default"), theirs.join("Agent")] {
-        let file = file(&folder, &profile);
-        let error = load(Some(&file)).expect_err("their folder is refused");
-        assert_eq!(error.code, ErrorCode::InvalidConfig, "{error}");
-        let said = &error.message;
-        assert!(said.starts_with(&file.display().to_string()), "{said}");
-        assert!(said.contains("browser.profile is `"), "{said}");
+        let config = load(Some(&file(&folder, &profile))).expect("no folder is read");
+        assert_eq!(config.browser.profile, profile);
     }
-    let cookies = fs::read_to_string(theirs.join("Default").join("Cookies"));
-    assert_eq!(cookies.expect("the file is there"), "theirs");
+    // The spelling Windows reads as their folder is refused, by file name.
+    let spaced = PathBuf::from(format!("{} ", theirs.display()));
+    let file = file(&folder, &spaced);
+    let error = load(Some(&file)).expect_err("the spelling is refused");
+    assert_eq!(error.code, ErrorCode::InvalidConfig, "{error}");
+    let said = &error.message;
+    assert!(said.starts_with(&file.display().to_string()), "{said}");
+    assert!(said.contains("ends in a space or a dot"), "{said}");
 }
 
 #[test]

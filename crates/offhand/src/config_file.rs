@@ -10,12 +10,12 @@ use offhand_core::error::{Error, ErrorCode};
 /// Loads `explicit` when given. Otherwise loads the file in the OS config
 /// folder, or the defaults when that file does not exist. Either way the
 /// folder of the browser's profile is made whole from offhand's own data
-/// folder, and refused when it is not one offhand may use (see
-/// `Browser::settle`).
+/// folder (see `Browser::settle`). That folder is not read here: a start
+/// of the browser judges what it holds.
 pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
     let Some(path) = used(explicit) else {
         let mut config = Config::default();
-        config.browser.settle(data_folder().as_deref())?;
+        config.browser.settle(data_folder().as_deref());
         return Ok(config);
     };
     let text = fs::read_to_string(&path).map_err(|error| {
@@ -25,8 +25,7 @@ pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
         )
     })?;
     let mut config = Config::from_toml(&text).map_err(|error| error.context(path.display()))?;
-    let settled = config.browser.settle(data_folder().as_deref());
-    settled.map_err(|error| error.context(path.display()))?;
+    config.browser.settle(data_folder().as_deref());
     Ok(config)
 }
 
