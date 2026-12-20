@@ -1327,7 +1327,16 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   - The session's switch for accessibility (`IsEnabled` of
     `org.a11y.Status`) was off in every run and GTK 3 was read all the
     same. `offhand doctor` calls the switch a problem, since toolkits are
-    said to look at it; none that does was tried.
+    said to look at it; none that does was tried. Since at-spi2-core 2.62
+    the bus launcher no longer reads or follows the GSettings key
+    `toolkit-accessibility`: the switch is on while a tool listens for
+    events on the bus, or once it is set over D-Bus (read in
+    `bus/at-spi-bus-launcher.c` of 2.62.2 against 2.56.0 to 2.60.0). So a
+    2.62 desktop with no screen reader running gets this problem, and
+    doctor's fix sets the property with `busctl`: on a private bus of
+    2.62.2 `gsettings set` left the switch off and the `busctl` line
+    switched it on. Open: whether offhand switches it on itself while it
+    reads, as a screen reader does, which also writes that key.
   - The process behind a bus connection is what the bus daemon says. An
     app in a sandbox or a container may reach the bus through a proxy,
     under a process id that is not its window's: its windows would be

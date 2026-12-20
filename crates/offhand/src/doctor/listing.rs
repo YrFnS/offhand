@@ -136,8 +136,9 @@ fn screen(reading: Option<&Result<bool, Unread>>, no_bridge: Option<&str>) -> Ch
                 SCREEN,
                 "the accessibility bus of this session answers, and accessibility is switched \
                  off in it, so an app that looks at that switch gives offhand no elements",
-                "Switch it on with `gsettings set org.gnome.desktop.interface \
-                 toolkit-accessibility true`, then start the app again.",
+                // Not the GSettings key: at-spi2-core 2.62 no longer follows it.
+                "Switch it on with `busctl --user set-property org.a11y.Bus /org/a11y/bus \
+                 org.a11y.Status IsEnabled b true`, then start the app again.",
             );
         }
         Some(Err(unread)) => unread,
