@@ -354,7 +354,8 @@ fn text_from_the_screen_is_shown_as_data_on_its_own_line() {
 }
 
 /// The loop's own code, without its tests.
-const SOURCES: [&str; 5] = [
+const SOURCES: [&str; 6] = [
+    include_str!("look.rs"),
     include_str!("model.rs"),
     include_str!("reply.rs"),
     include_str!("script.rs"),
