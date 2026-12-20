@@ -20,7 +20,9 @@ use x11rb::protocol::xproto::{
 
 use crate::capture_tests::done;
 use crate::dialog_judge::GRACE;
-use crate::dialog_live_device::{Master, click, device_button, middle, mixed, mouse, on_screen};
+use crate::dialog_live_device::{
+    Master, Released, click, device_button, middle, mixed, mouse, on_screen,
+};
 use crate::dialog_live_support::{Asked, ask, dialog, ink, reach, unmanaged, xtest_click};
 use crate::dialog_paint::Rect;
 use crate::input::fake;
@@ -87,6 +89,7 @@ fn only_a_whole_click_of_button_one_inside_a_button_answers() {
     let _turn = turn();
     let own = reach();
     let device = mouse(&own);
+    let _released = Released::new(&own, device);
     for (at, want) in [(1, Answer::Yes), (0, Answer::No)] {
         let (window, asked) = up(&own, LONG);
         let [no, yes] = on_screen(&own, window);
