@@ -23,7 +23,8 @@ use crate::person::{Person, counts};
 use crate::tree::Kept;
 use crate::typing::Typing;
 use crate::watch::Watch;
-use crate::x11::Desktop;
+use crate::x11::{Desktop, lost};
+use x11rb::protocol::xproto::ConnectionExt as _;
 use crate::{
     act, app_list, capture, display_list, open, tree, window_control, window_list, xwayland,
 };
@@ -288,6 +289,14 @@ impl Platform for LinuxPlatform {
             Some(typed) => typed.post(desktop, lends, self.watch.as_ref(), pause),
             None => lends.post(desktop, event),
         })
+    }
+
+    /// Where the pointer is now, in root (screen) coordinates, read from
+    /// the server at this moment; nothing is kept.
+    fn pointer(&mut self) -> Result<(i32, i32), Error> {
+        let asked = self.desktop.conn().query_pointer(self.desktop.root);
+        let at = asked.map_err(lost)?.reply().map_err(lost)?;
+        Ok((i32::from(at.root_x), i32::from(at.root_y)))
     }
 
     /// Reads the desktop's own files and starts a program of their naming
