@@ -38,21 +38,27 @@ pub struct DisplayServer {
     /// for accessibility is on. None when the bus was not asked, which it
     /// is only where an X server answers.
     pub reading: Option<Result<bool, Unread>>,
-    /// What acting needs of the X server. None where no X server answers.
-    pub acting: Option<Acting>,
+    /// The value of `NO_AT_BRIDGE` in the environment offhand runs in. None
+    /// when it is not set.
+    pub no_bridge: Option<String>,
+    /// What acting needs of the X server. None where no X server answers;
+    /// `Err` holds the words of the failure where one answered and could not
+    /// be asked.
+    pub acting: Option<Result<Acting, String>>,
 }
 
 /// What was found of what acting needs of the X server. Each `Err` holds
-/// the words of the failure.
+/// the words of the failure. A probe that was not made, because the server
+/// is XWayland or could not be told from it, is None.
 pub struct Acting {
     /// Whether the server is XWayland.
-    pub xwayland: bool,
+    pub xwayland: Result<bool, String>,
     /// XTEST answers.
-    pub xtest: Result<(), String>,
-    /// XInput 2.1 or later answers. None where it was not asked (XWayland).
+    pub xtest: Option<Result<(), String>>,
+    /// XInput 2.1 or later answers.
     pub xinput: Option<Result<(), String>>,
-    /// The watch on the stop key starts. None where it was not tried
-    /// (XWayland).
+    /// The stop key is in the layout and the server answers a look at the
+    /// keyboard.
     pub stop_key: Option<Result<(), String>>,
     /// The window manager publishes a window list.
     pub windows: Result<(), String>,
@@ -67,20 +73,58 @@ fn no_x11(name: &'static str) -> Check {
     )
 }
 
-/// A check not made, because the server is XWayland, which the line above
-/// it already reports.
-fn on_xwayland(name: &'static str) -> Check {
+/// A check not made, because the X server could not be asked.
+fn not_asked(name: &'static str, error: &str) -> Check {
     unknown(
         name,
-        "not checked, because this X server is XWayland, where drive mode is refused",
-        "Nothing to do here: the xwayland line says why drive mode is refused.",
+        &format!("not checked, because the X server could not be asked: {error}"),
+        "Run `offhand doctor` again. If it says this again, log out and in again, which \
+         restarts the X server.",
     )
 }
 
-fn screen(reading: Option<&Result<bool, Unread>>) -> Check {
+/// A check of drive mode that is not made where the server is XWayland, or
+/// could not be told from it. The xwayland line says which, and what to do.
+fn held_back(name: &'static str, xwayland: &Result<bool, String>) -> Check {
+    let (says, fix) = match xwayland {
+        Ok(_) => (
+            "not checked, because this X server is XWayland, where drive mode is refused",
+            "Nothing to do here: the xwayland line says why drive mode is refused.",
+        ),
+        Err(_) => (
+            "not checked, because it could not be told whether this X server is XWayland",
+            "Nothing to do here: the xwayland line says what went wrong.",
+        ),
+    };
+    unknown(name, says, fix)
+}
+
+/// Whether GTK's accessibility bridge stays off for an app started with
+/// `NO_AT_BRIDGE` set to `value`: at-spi2-core reads it with C's `atoi` and
+/// switches the bridge off for a 1 (`check_envvar` in `atk-adaptor/bridge.c`),
+/// so `1`, ` 1`, `+1`, `01` and `1x` do, and `0`, `2`, `true` and `` do not.
+fn bridge_off(value: &str) -> bool {
+    let value = value.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let value = value.strip_prefix('+').unwrap_or(value);
+    let digits: String = value.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse::<u64>() == Ok(1)
+}
+
+fn screen(reading: Option<&Result<bool, Unread>>, no_bridge: Option<&str>) -> Check {
     let unread = match reading {
         None => {
             return no_x11(SCREEN);
+        }
+        Some(Ok(true)) if no_bridge.is_some_and(bridge_off) => {
+            return problem(
+                SCREEN,
+                "the accessibility bus of this session answers, and NO_AT_BRIDGE is set in the \
+                 environment offhand runs in: GTK apps started from it do not register on the \
+                 bus, so offhand reads no elements from them",
+                "Unset NO_AT_BRIDGE where your session sets it (a login script or the \
+                 compositor's environment), log in again or start the apps again, and run \
+                 `offhand doctor` again.",
+            );
         }
         Some(Ok(true)) => {
             let says = "the accessibility bus of this session answers, so offhand can read \
@@ -131,8 +175,8 @@ impl Report {
             (Some((named, Ok(()))), _) => ok(
                 PLATFORM,
                 format!(
-                    "an X11 display answers at DISPLAY={named}, and on Linux this build of \
-                     offhand lists windows, apps and displays, reads a window and acts on it"
+                    "an X11 display answers at DISPLAY={named}; the lines below say what \
+                     offhand can do on it"
                 ),
             ),
             (Some((named, Err(error))), _) => problem(
@@ -156,10 +200,13 @@ impl Report {
                  X11 display to list, read and act on windows.",
             ),
         };
-        let screen = screen(display.reading.as_ref());
+        let screen = screen(display.reading.as_ref(), display.no_bridge.as_deref());
         let behind = behind(display);
         let rest = match &display.acting {
-            Some(acting) => acting_checks(acting, stop_key),
+            Some(Ok(acting)) => acting_checks(acting, stop_key),
+            Some(Err(error)) => [XWAYLAND, DRIVE, PERSON, STOP_KEY, WINDOWS]
+                .map(|name| not_asked(name, error))
+                .into(),
             None => [XWAYLAND, DRIVE, PERSON, STOP_KEY, WINDOWS]
                 .map(no_x11)
                 .into(),
@@ -175,8 +222,8 @@ fn behind(display: &DisplayServer) -> Check {
     match display.reading {
         Some(Ok(true)) => ok(
             BEHIND,
-            "offhand acts on a window that is behind others through the accessibility bus, \
-             which answers, and leaves the window where it is",
+            "background acting goes through the accessibility bus of this session, and it \
+             answers",
         ),
         _ => unknown(
             BEHIND,
@@ -188,28 +235,37 @@ fn behind(display: &DisplayServer) -> Check {
 }
 
 fn acting_checks(acting: &Acting, key: &str) -> Vec<Check> {
-    let xwayland = if acting.xwayland {
-        problem(
+    let wayland = acting.xwayland == Ok(true);
+    let xwayland = match &acting.xwayland {
+        Ok(true) => problem(
             XWAYLAND,
-            "this X server is XWayland, so drive mode is refused: an X client sees the \
-             keyboard and the pointer only while an X11 window has them, and offhand could miss \
-             the stop key or your own input while a Wayland window has the keyboard. Reading \
-             windows and acting in the background are not affected",
+            "this X server is XWayland, so drive mode, which posts real mouse and keyboard \
+             input, is refused here: an X client sees the keyboard and the pointer only while an \
+             X11 window has them, so offhand could miss the stop key or your own input while a \
+             Wayland window has the keyboard",
             "To use drive mode, log in to a pure X11 session (a login screen often calls it \
-             Xorg). Nothing on this computer is broken.",
-        )
-    } else {
-        ok(
+             Xorg). Nothing on this computer is broken. XWayland changes nothing else: reading \
+             and background acting go through the accessibility bus, which the lines above \
+             report.",
+        ),
+        Ok(false) => ok(
             XWAYLAND,
             "this X server is not XWayland, so drive mode is not refused",
-        )
+        ),
+        Err(error) => unknown(
+            XWAYLAND,
+            &format!("it could not be told whether this X server is XWayland: {error}"),
+            "Run `offhand doctor` again. Drive mode is refused on XWayland, so its checks are \
+             not made until this one is.",
+        ),
     };
     let drive = match &acting.xtest {
-        Ok(()) => ok(
+        None => held_back(DRIVE, &acting.xwayland),
+        Some(Ok(())) => ok(
             DRIVE,
             "the XTEST extension answers, so drive mode can post input",
         ),
-        Err(error) => problem(
+        Some(Err(error)) => problem(
             DRIVE,
             format!("drive mode cannot post input: {error}"),
             "Use an X server that has the XTEST extension, which Xorg has by default. \
@@ -217,7 +273,7 @@ fn acting_checks(acting: &Acting, key: &str) -> Vec<Check> {
         ),
     };
     let person = match &acting.xinput {
-        None => on_xwayland(PERSON),
+        None => held_back(PERSON, &acting.xwayland),
         Some(Ok(())) => ok(
             PERSON,
             "XInput 2.1 or later answers, so offhand can tell when you use your mouse or \
@@ -231,10 +287,13 @@ fn acting_checks(acting: &Acting, key: &str) -> Vec<Check> {
         ),
     };
     let stop = match &acting.stop_key {
-        None => on_xwayland(STOP_KEY),
+        None => held_back(STOP_KEY, &acting.xwayland),
         Some(Ok(())) => ok(
             STOP_KEY,
-            format!("offhand can watch for `{key}`, the key that stops it"),
+            format!(
+                "`{key}`, the key that stops offhand, is on your keyboard and the X server \
+                 answers a look at it"
+            ),
         ),
         Some(Err(error)) => problem(
             STOP_KEY,
@@ -252,7 +311,7 @@ fn acting_checks(acting: &Acting, key: &str) -> Vec<Check> {
         Err(error) => problem(
             WINDOWS,
             format!("`offhand windows` and window lines are unsupported here: {error}"),
-            if acting.xwayland {
+            if wayland {
                 "A Wayland desktop gives X11 programs no list of its windows. Log in to a pure \
                  X11 session to get one."
             } else {

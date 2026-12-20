@@ -10,6 +10,7 @@ fn found(x11: Option<(&str, Result<(), &str>)>, wayland: bool) -> DisplayServer 
         x11: x11.map(owned),
         wayland,
         reading: None,
+        no_bridge: None,
         acting: None,
     }
 }
@@ -17,8 +18,8 @@ fn found(x11: Option<(&str, Result<(), &str>)>, wayland: bool) -> DisplayServer 
 /// An X server that can do everything acting needs.
 fn capable() -> Acting {
     Acting {
-        xwayland: false,
-        xtest: Ok(()),
+        xwayland: Ok(false),
+        xtest: Some(Ok(())),
         xinput: Some(Ok(())),
         stop_key: Some(Ok(())),
         windows: Ok(()),
@@ -28,7 +29,7 @@ fn capable() -> Acting {
 /// A working X server and bus, with `acting` found of the server.
 fn acting(acting: Acting) -> DisplayServer {
     DisplayServer {
-        acting: Some(acting),
+        acting: Some(Ok(acting)),
         ..reading(Ok(true))
     }
 }
@@ -37,7 +38,7 @@ fn acting(acting: Acting) -> DisplayServer {
 fn reading(found_of_the_bus: Result<bool, Unread>) -> DisplayServer {
     DisplayServer {
         reading: Some(found_of_the_bus),
-        acting: Some(capable()),
+        acting: Some(Ok(capable())),
         ..found(Some((":0", Ok(()))), true)
     }
 }
@@ -58,7 +59,7 @@ fn silent(error: &str) -> Result<bool, Unread> {
     unread(true, true, error)
 }
 
-fn cases() -> [(&'static str, DisplayServer); 14] {
+fn cases() -> [(&'static str, DisplayServer); 17] {
     let refused = "I/O error: No such file or directory (os error 2)";
     let unset = "neither DBUS_SESSION_BUS_ADDRESS nor XDG_RUNTIME_DIR is set";
     let late = "the D-Bus bus stopped answering: no answer within 3000 ms (limits.request_millis)";
@@ -83,7 +84,8 @@ fn cases() -> [(&'static str, DisplayServer); 14] {
         (
             "doctor_linux_xwayland",
             acting(Acting {
-                xwayland: true,
+                xwayland: Ok(true),
+                xtest: None,
                 xinput: None,
                 stop_key: None,
                 ..capable()
@@ -92,17 +94,41 @@ fn cases() -> [(&'static str, DisplayServer); 14] {
         (
             "doctor_linux_xwayland_no_window_list",
             acting(Acting {
-                xwayland: true,
+                xwayland: Ok(true),
+                xtest: None,
                 xinput: None,
                 stop_key: None,
                 windows: Err("this desktop publishes no window list".to_owned()),
+            }),
+        ),
+        (
+            "doctor_linux_xwayland_unknown",
+            acting(Acting {
+                xwayland: Err("the X server stopped answering: broken pipe".to_owned()),
+                xtest: None,
+                xinput: None,
+                stop_key: None,
                 ..capable()
             }),
         ),
         (
+            "doctor_linux_acting_not_asked",
+            DisplayServer {
+                acting: Some(Err("no X server took a connection at DISPLAY=:0".to_owned())),
+                ..reading(Ok(true))
+            },
+        ),
+        (
+            "doctor_linux_no_at_bridge",
+            DisplayServer {
+                no_bridge: Some("1".to_owned()),
+                ..reading(Ok(true))
+            },
+        ),
+        (
             "doctor_linux_no_xtest",
             acting(Acting {
-                xtest: Err("this X server has no XTEST extension".to_owned()),
+                xtest: Some(Err("this X server has no XTEST extension".to_owned())),
                 ..capable()
             }),
         ),
@@ -216,7 +242,8 @@ fn nothing_is_a_problem_where_everything_works_and_each_failure_is_one_problem()
 #[test]
 fn xwayland_says_that_drive_is_refused_and_that_nothing_is_broken() {
     let text = report(&acting(Acting {
-        xwayland: true,
+        xwayland: Ok(true),
+        xtest: None,
         xinput: None,
         stop_key: None,
         ..capable()
@@ -224,9 +251,19 @@ fn xwayland_says_that_drive_is_refused_and_that_nothing_is_broken() {
     .to_text();
     assert!(text.contains("drive mode is refused") && text.contains("pure X11 session"));
     assert!(text.contains("Nothing on this computer is broken"));
-    // The two watches are not tried there, and that is not a problem.
-    assert!(text.contains("unknown  stop key"));
-    assert!(text.contains("1 problem found; 2 checks could not be made"));
+    for name in ["drive input", "the person's own input", "stop key"] {
+        assert!(
+            text.contains(&format!("unknown  {name}: not checked")),
+            "{name}"
+        );
+    }
+    assert!(!text.contains("so drive mode can post input"));
+    assert!(text.contains("1 problem found; 3 checks could not be made"));
+    assert_eq!(
+        text.matches("reading and background acting go through")
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -237,7 +274,75 @@ fn on_a_wayland_desktop_the_window_list_fix_is_not_to_run_a_window_manager() {
         .unwrap();
     let text = report(&display).to_text();
     assert!(text.contains("gives X11 programs no list") && !text.contains("Run a window manager"));
-    assert!(text.contains("2 problems found; 2 checks could not be made"));
+    assert!(text.contains("2 problems found; 3 checks could not be made"));
+}
+
+#[test]
+fn a_probe_of_xwayland_that_failed_is_unknown_and_holds_back_drive() {
+    let (_, display) = cases()
+        .into_iter()
+        .find(|(name, _)| *name == "doctor_linux_xwayland_unknown")
+        .unwrap();
+    let data = report(&display).to_json();
+    let status = |name: &str| {
+        let checks = data["checks"].as_array().unwrap();
+        let check = checks.iter().find(|check| check["name"] == name).unwrap();
+        check["status"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(status("xwayland"), "unknown");
+    for name in ["drive input", "the person's own input", "stop key"] {
+        assert_eq!(status(name), "unknown", "{name}");
+    }
+    assert_eq!(data["problems"], 0);
+}
+
+#[test]
+fn an_x_server_that_answered_and_could_not_be_asked_is_not_said_to_be_absent() {
+    let (_, display) = cases()
+        .into_iter()
+        .find(|(name, _)| *name == "doctor_linux_acting_not_asked")
+        .unwrap();
+    let text = report(&display).to_text();
+    assert!(text.contains("could not be asked: no X server took a connection"));
+    assert!(!text.contains("no X11 display answered"));
+}
+
+#[test]
+fn no_at_bridge_is_a_problem_for_the_values_that_switch_gtks_bridge_off() {
+    let line = |value: Option<&str>| {
+        let display = DisplayServer {
+            no_bridge: value.map(str::to_owned),
+            ..reading(Ok(true))
+        };
+        report(&display).to_json()["checks"][2].clone()
+    };
+    for off in ["1", "01", " 1", "+1", "1x"] {
+        let check = line(Some(off));
+        assert_eq!(check["status"], "problem", "{off:?}");
+        assert!(check["message"].as_str().unwrap().contains("NO_AT_BRIDGE"));
+        assert!(
+            check["fix"]
+                .as_str()
+                .unwrap()
+                .contains("Unset NO_AT_BRIDGE")
+        );
+    }
+    for on in [
+        None,
+        Some(""),
+        Some("0"),
+        Some("2"),
+        Some("true"),
+        Some("-1"),
+        Some("11"),
+    ] {
+        assert_eq!(line(on)["status"], "ok", "{on:?}");
+    }
+    let silent = DisplayServer {
+        no_bridge: Some("1".to_owned()),
+        ..reading(unread(true, true, "late"))
+    };
+    assert!(!report(&silent).to_text().contains("NO_AT_BRIDGE"));
 }
 
 #[test]
@@ -248,13 +353,13 @@ fn without_an_x_server_the_checks_of_acting_are_not_made() {
 }
 
 #[test]
-fn the_platform_line_names_the_display_and_says_that_offhand_acts() {
+fn the_platform_line_names_the_display_and_claims_nothing_else() {
     let line = |display: &DisplayServer| {
         let text = report(display).to_text();
         text.lines().nth(1).unwrap().to_owned()
     };
     let x11 = line(&found(Some((":99", Ok(()))), false));
-    assert!(x11.contains("DISPLAY=:99") && x11.contains("acts on it") && x11.starts_with("ok"));
+    assert!(x11.contains("DISPLAY=:99") && x11.starts_with("ok") && !x11.contains("acts"));
     let wayland = line(&found(None, true));
     assert!(wayland.contains("Wayland") && wayland.contains("needs X11"));
 }

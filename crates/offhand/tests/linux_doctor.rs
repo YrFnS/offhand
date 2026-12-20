@@ -1,11 +1,23 @@
 //! Runs the built binary with `doctor` on a real X server. Ignored by
 //! default; run under a private virtual server and session bus, so that
 //! nothing shows on a desktop. A desktop's accessibility bus lives at a fixed
-//! path in `XDG_RUNTIME_DIR`, so give the run a private one as well
-//! (`XDG_RUNTIME_DIR=$(mktemp -d)`):
-//! `xvfb-run -a dbus-run-session -- cargo test -p offhand --test linux_doctor -- --ignored --nocapture`.
-//! It needs `openbox`, and stops it by the process id it started it under.
-//! `doctor` posts no input and reads no window.
+//! path in `XDG_RUNTIME_DIR`, and its switch for accessibility is kept
+//! through GSettings (at-spi2-core's bus launcher names the key
+//! `toolkit-accessibility`), which writes the person's own dconf file unless
+//! the backend is memory. So the run gets a private runtime folder and the
+//! memory backend; the whole command, from this repository:
+//!
+//! ```text
+//! R=$(mktemp -d /tmp/xdg-XXXXXX); chmod 700 "$R"
+//! env -u WAYLAND_DISPLAY GDK_BACKEND=x11 OFFHAND_REQUIRE_DISPLAY=1 \
+//!     XDG_RUNTIME_DIR="$R" GSETTINGS_BACKEND=memory \
+//!     xvfb-run -a dbus-run-session -- \
+//!     cargo test --locked -p offhand --test linux_doctor -- --ignored --nocapture
+//! ```
+//!
+//! It needs `openbox` and `xprop`, and stops openbox by the process id it
+//! started it under. `doctor` posts no input and reads no window; the test
+//! writes one property on the root window of the virtual server.
 
 #![cfg(target_os = "linux")]
 
@@ -76,6 +88,8 @@ fn doctor() -> (Option<i32>, String, Value) {
     let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/empty.toml");
     let run = |json: bool| {
         Command::new(env!("CARGO_BIN_EXE_offhand"))
+            // The person's session may set it, and then it is the report.
+            .env_remove("NO_AT_BRIDGE")
             .arg("doctor")
             .args(json.then_some("--json"))
             .arg("--config")
@@ -121,6 +135,22 @@ fn doctor_reports_the_window_manager_and_ends_with_zero_when_nothing_is_wrong() 
         assert_eq!(status(&json, name), "ok", "{name}: {text}");
     }
     assert!(text.contains("`offhand windows` and window lines are unsupported"));
+    assert!(text.contains("_NET_SUPPORTING_WM_CHECK"), "{text}");
+
+    // A window manager that names itself and publishes no list: that is
+    // another problem than none, and says so.
+    let root = |args: &[&str]| {
+        let done = Command::new("xprop").arg("-root").args(args).output();
+        assert!(done.expect("xprop runs").status.success(), "{args:?}");
+    };
+    let check = "_NET_SUPPORTING_WM_CHECK";
+    root(&["-f", check, "32c", "-set", check, "1"]);
+    let (code, text, json) = doctor();
+    root(&["-remove", check]);
+    println!("RAN: a window manager that names itself and lists nothing:\n{text}");
+    assert_eq!(code, Some(1));
+    assert_eq!(status(&json, "window list"), "problem");
+    assert!(text.contains("publishes no list of its windows (_NET_CLIENT_LIST)"));
 
     let manager = Command::new("openbox")
         .env("GDK_BACKEND", "x11")
