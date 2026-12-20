@@ -175,9 +175,9 @@ its top left. A session that sent no such picture refuses a point.
 
 ## Before the first release
 
-- [ ] `SECURITY.md` and GitHub private vulnerability reporting
+- [x] `SECURITY.md` and GitHub private vulnerability reporting. `SECURITY.md` sends reports to the repository's Security tab, and GitHub's API answered that private reporting is on (2026-12-20)
 - [ ] `NOTICE`, as soon as the first borrowed code lands
-- [ ] Release binaries per target with `SHA256SUMS`
+- [ ] Release binaries per target with `SHA256SUMS`. `.github/workflows/release.yml` is there to make them for Windows and Linux on a tag `v*`, on a draft release that a person publishes; no tag has been pushed, so there is no release yet
 - [ ] `CONTRIBUTING.md`, when the first outside pull request arrives
 
 ## v2: our own loop, a face and a voice
