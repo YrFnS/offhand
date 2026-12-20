@@ -16,7 +16,7 @@ use crate::LinuxPlatform;
 use crate::capture_tests::done;
 use crate::dialog_font::Face;
 use crate::dialog_live_support::{
-    Asked, Wm, ask, connect, dialog, focus, ink, managed, placed, sent_click, top, typing_window,
+    Asked, Wm, ask, connect, dialog, focus, ink, placed, sent_click, top, typing_window, unmanaged,
     xtest_click,
 };
 use crate::dialog_paint::{BUTTON_HEIGHT, PAD, buttons};
@@ -178,10 +178,7 @@ fn the_window_managers_close_is_a_no_and_a_deadline_is_a_deadline() {
 fn with_no_window_manager_the_window_opens_and_times_out() {
     let _turn = turn();
     let own = connect();
-    assert!(
-        !managed(&own),
-        "this test needs a display with no window manager"
-    );
+    unmanaged(&own);
     let wait = Duration::from_millis(1500);
     let asked = ask(QUESTION, wait);
     let window = wait_for(|| dialog(&own)).expect("the question window opens");
@@ -198,10 +195,7 @@ fn with_no_window_manager_the_window_opens_and_times_out() {
 fn what_the_font_lacks_is_drawn_as_an_escape_and_no_control_character_is_sent() {
     let _turn = turn();
     let own = connect();
-    assert!(
-        !managed(&own),
-        "this test needs a display with no window manager"
-    );
+    unmanaged(&own);
     // Arabic, an emoji, a right-to-left override, a control character and
     // a tab, with plain letters at both ends.
     let question = "ab \u{627}\u{1F600}\u{202E}\u{7}\tz";
