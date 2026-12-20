@@ -141,7 +141,7 @@ pub fn watched(
 pub fn display_server(request: Duration, stop_key: Result<Key, Error>) -> Option<DisplayServer> {
     #[cfg(target_os = "linux")]
     {
-        use crate::doctor::Acting;
+        use crate::doctor::listing::Acting;
         use crate::doctor::listing::Unread;
         use offhand_linux::{Accessibility, NoDisplay};
         let (x11, wayland) = match offhand_linux::display_server(request) {

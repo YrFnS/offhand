@@ -20,7 +20,7 @@ pub mod listing;
 #[cfg(test)]
 mod listing_tests;
 
-pub use listing::{Acting, DisplayServer};
+pub use listing::DisplayServer;
 
 /// What was found of the settings file.
 pub enum ConfigFact {
