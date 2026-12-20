@@ -61,3 +61,70 @@ pub(crate) fn xtest_devices(own: &Desktop) -> Result<Vec<DeviceId>, Error> {
     }
     Ok(xtest)
 }
+
+/// The input devices the server had at one moment, which of them are
+/// masters and which slaves, and what a button event must show to count as
+/// a person's.
+///
+/// X cannot say who made an event, only through which device. A device
+/// that was there when the question opened, a slave pointer attached to
+/// the master pointer the event came through, and not an XTEST one, is
+/// taken to be the person's: a mouse. What this cannot tell is a program
+/// that posts through XTEST *naming* such a device, which makes an event
+/// the server gives that device's own (see `dialog`).
+pub(crate) struct Devices {
+    /// Each device: its id, its kind and the master it is attached to.
+    known: Vec<(DeviceId, xinput::DeviceType, DeviceId)>,
+    /// The atom of the property that every XTEST device carries.
+    xtest: u32,
+}
+
+impl Devices {
+    /// The devices the server has now.
+    pub(crate) fn record(own: &Desktop) -> Result<Self, Error> {
+        let conn = own.conn();
+        let asked = conn.intern_atom(true, b"XTEST Device").map_err(lost)?;
+        let xtest = asked.reply().map_err(lost)?.atom;
+        let devices = conn.xinput_xi_query_device(xinput::Device::ALL);
+        let infos = devices.map_err(lost)?.reply().map_err(lost)?.infos;
+        let known = infos
+            .iter()
+            .map(|device| (device.deviceid, device.type_, device.attachment))
+            .collect();
+        Ok(Self { known, xtest })
+    }
+
+    /// Whether a button event that came through the master `deviceid`
+    /// from the device `source` is a person's. The server is asked again
+    /// now, for the device and its properties, and anything that does not
+    /// hold is a no.
+    pub(crate) fn person(&self, own: &Desktop, deviceid: DeviceId, source: DeviceId) -> bool {
+        use xinput::DeviceType as Kind;
+        let known = |id: DeviceId| self.known.iter().find(|one| one.0 == id).map(|one| one.1);
+        // It was there when the question opened, as a slave pointer, and
+        // its master was as well.
+        if known(source) != Some(Kind::SLAVE_POINTER)
+            || known(deviceid) != Some(Kind::MASTER_POINTER)
+        {
+            return false;
+        }
+        let conn = own.conn();
+        let now = conn
+            .xinput_xi_query_device(source)
+            .ok()
+            .and_then(|c| c.reply().ok());
+        let Some(now) = now.and_then(|reply| reply.infos.into_iter().next()) else {
+            return false;
+        };
+        // Now it is a slave pointer, attached to the master the event
+        // came through, and it is no XTEST device.
+        let listed = conn
+            .xinput_xi_list_properties(source)
+            .ok()
+            .and_then(|c| c.reply().ok());
+        now.deviceid == source
+            && now.type_ == Kind::SLAVE_POINTER
+            && now.attachment == deviceid
+            && listed.is_some_and(|listed| !listed.properties.contains(&self.xtest))
+    }
+}

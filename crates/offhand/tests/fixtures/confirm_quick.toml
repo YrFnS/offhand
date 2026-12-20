@@ -1,0 +1,4 @@
+# A question nobody answers ends after 400 ms: the display tests that expect
+# `needs_confirm` do not wait the 30 s default.
+[safety]
+confirm_millis = 400

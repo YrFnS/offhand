@@ -69,7 +69,7 @@ fn a_click_on_a_risk_word_ends_needs_confirm_and_the_button_is_not_pressed() {
     let mut rig = Rig::new();
     let app = rig.standin(A);
     for mode in ["drive", "background"] {
-        let mut server = rig.server(mode, "empty.toml");
+        let mut server = rig.server(mode, "confirm_quick.toml");
         let seen = server.observe(json!({"title": A}));
         let reply = server.act(
             seen.number,
