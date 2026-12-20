@@ -11,12 +11,13 @@ fn no_harness_is_the_default_and_the_golden_file_names_each_key() {
         name: HarnessName::None,
         model: String::new(),
         reply_millis: 120_000,
+        standby: true,
     };
     assert_eq!(config.harness, harness);
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("harness").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(3));
+    assert_eq!(named.map(toml::Table::len), Some(4));
 }
 
 #[test]
@@ -36,6 +37,15 @@ fn a_file_names_the_harness_its_model_and_how_long_a_reply_may_take() {
             Ok(name)
         );
     }
+}
+
+#[test]
+fn a_file_turns_the_program_started_ahead_off() {
+    let text = "[harness]\nstandby = false";
+    let harness = Config::from_toml(text).expect("a valid config").harness;
+    assert!(!harness.standby);
+    let error = Config::from_toml("[harness]\nstandby = 1").expect_err("no number");
+    assert_eq!(error.code, ErrorCode::InvalidConfig);
 }
 
 #[test]
