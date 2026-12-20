@@ -14,7 +14,9 @@ use x11rb::protocol::xinput::{
     self, ChangeMode, ConnectionExt as _, DeviceType, HierarchyChange, HierarchyChangeData,
     HierarchyChangeDataAddMaster, HierarchyChangeDataAttachSlave, HierarchyChangeDataRemoveMaster,
 };
-use x11rb::protocol::xproto::{ConnectionExt as _, MOTION_NOTIFY_EVENT, Window as Id};
+use x11rb::protocol::xproto::{
+    BUTTON_RELEASE_EVENT, ConnectionExt as _, MOTION_NOTIFY_EVENT, Window as Id,
+};
 use x11rb::protocol::xtest::ConnectionExt as _;
 
 use crate::capture_tests::done;
@@ -202,5 +204,52 @@ impl Drop for Master<'_> {
             .conn()
             .get_input_focus()
             .map(|cookie| cookie.reply());
+    }
+}
+
+/// Lets go of every button of the mouse and of the XTEST pointer when it is
+/// dropped, however the test ends. A test that sends a press with no
+/// release of its own (a chord, a release of another button) leaves a
+/// button down on the server's master pointer, and the tests after it
+/// would find the pointer held.
+pub(crate) struct Released<'a> {
+    own: &'a Desktop,
+    device: u8,
+}
+
+impl<'a> Released<'a> {
+    pub(crate) fn new(own: &'a Desktop, device: u8) -> Self {
+        Self { own, device }
+    }
+}
+
+impl Drop for Released<'_> {
+    fn drop(&mut self) {
+        let conn = self.own.conn();
+        let asked = conn
+            .query_pointer(self.own.root)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok());
+        if let Some(held) = asked.filter(|reply| u16::from(reply.mask) & 0x1f00 != 0) {
+            println!("A BUTTON WAS LEFT DOWN: mask {:#x}", u16::from(held.mask));
+        }
+        let at = asked.map_or((0, 0), |reply| (reply.root_x, reply.root_y));
+        let found = conn.extension_information("XInputExtension");
+        let first = found.ok().flatten().map_or(0, |found| found.first_event);
+        for button in 1..=3 {
+            // Errors are ignored: a release of a button that is not down
+            // is dropped, and one the device has not is refused.
+            _ = conn.xtest_fake_input(first + 4, button, 0, self.own.root, at.0, at.1, self.device);
+            _ = conn.xtest_fake_input(
+                BUTTON_RELEASE_EVENT,
+                button,
+                0,
+                self.own.root,
+                at.0,
+                at.1,
+                0,
+            );
+        }
+        _ = conn.get_input_focus().map(|cookie| cookie.reply());
     }
 }
