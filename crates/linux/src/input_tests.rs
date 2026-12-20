@@ -6,7 +6,7 @@
 //! pointer first.
 
 use offhand_core::actions::{Button, Direction, Key, NamedKey};
-use offhand_core::error::ErrorCode;
+use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{InputEvent, InputKey, Modifier, Platform};
 use x11rb::connection::Connection;
@@ -16,7 +16,7 @@ use x11rb::protocol::xproto::{
 };
 
 use crate::capture_tests::{done, in_front};
-use crate::input::{code_of, keycode, keysym, logical, notch, on_screen, physical};
+use crate::input::{code_of, keycode, keysym, logical, notch, notches, on_screen, physical};
 use crate::platform_tests::{PATIENCE, platform, required, turn};
 use crate::x11::Desktop;
 
@@ -75,6 +75,40 @@ fn a_swapped_pointer_is_posted_the_other_button() {
         Some(7)
     );
     assert_eq!(physical(&[1, 2, 3], notch(Direction::Up)), None);
+}
+
+#[test]
+fn a_notch_whose_release_fails_has_its_release_tried_again() {
+    use std::cell::Cell;
+    let (downs, ups) = (Cell::new(0), Cell::new(0));
+    // The first release fails, as a post can; the button is down until one
+    // gets through.
+    let release = || {
+        ups.set(ups.get() + 1);
+        if ups.get() == 1 {
+            return Err(Error::new(ErrorCode::Io, "the release failed"));
+        }
+        Ok(())
+    };
+    let press = || {
+        downs.set(downs.get() + 1);
+        Ok(())
+    };
+    let done = notches(1, press, release);
+    assert!(done.is_ok(), "a release that gets through owes nothing");
+    assert_eq!((downs.get(), ups.get()), (1, 2));
+}
+
+#[test]
+fn a_notch_whose_release_keeps_failing_says_so_after_trying_twice() {
+    let ups = std::cell::Cell::new(0);
+    let release = || {
+        ups.set(ups.get() + 1);
+        Err(Error::new(ErrorCode::Io, "the release failed"))
+    };
+    let failed = notches(3, || Ok(()), release).expect_err("the release fails");
+    assert_eq!(failed.code, ErrorCode::Io);
+    assert_eq!(ups.get(), 2, "no later notch is pressed");
 }
 
 #[test]
