@@ -97,7 +97,10 @@ fn doctor() -> (Option<i32>, String, Value) {
 fn status(report: &Value, name: &str) -> String {
     let checks = report["data"]["checks"].as_array().expect("checks");
     let check = checks.iter().find(|check| check["name"] == name);
-    check.expect(name)["status"].as_str().unwrap().to_owned()
+    check.expect(name)["status"]
+        .as_str()
+        .expect("a status")
+        .to_owned()
 }
 
 #[test]
