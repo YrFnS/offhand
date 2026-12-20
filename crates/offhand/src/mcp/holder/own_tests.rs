@@ -8,8 +8,8 @@ use offhand_core::desktop::Desktop;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::perception::Filter;
-use offhand_core::platform::OpenTarget;
 use offhand_core::platform::fake::FakePlatform;
+use offhand_core::platform::{OpenTarget, WindowHandle};
 
 use super::Holder;
 use crate::args::{Cli, McpArgs, Pick, parse};
@@ -295,6 +295,71 @@ fn status_asks_the_platform_each_time_whether_the_person_is_shown_the_desktop_no
     holder.shown(None);
     let none = format!("{OWN}{BEGIN}\n{rest}");
     assert_eq!(holder.status_after_look(&mut platform), none);
+}
+
+/// What `observe` answers on `platform` from a new holder, which is on
+/// the agent's own desktop when `own`.
+fn missed(platform: &mut FakePlatform, config: &Config, own: bool, pick: &Pick) -> Error {
+    let mut holder = if own {
+        holder(config)
+    } else {
+        Holder::new(Mode::Background, config).unwrap()
+    };
+    let found = holder.observe(platform, pick, &Filter::default());
+    found.expect_err("no window is the one asked for")
+}
+
+#[test]
+fn an_observe_on_the_empty_own_desktop_says_how_to_begin() {
+    let begin = "; the agent's own desktop starts empty and has no window yet: call act with \
+                 snapshot 0 and the line `open \"App Name\"` first, with a `wait 1000` line \
+                 after it when the window is slow to come, then observe its window by `app` or \
+                 `title`";
+    let name = || "Character Map".to_owned();
+    let asked = [
+        (
+            Pick::App(name()),
+            "no window belongs to the app `Character Map`",
+        ),
+        (
+            Pick::Title(name()),
+            "no window has `Character Map` in its title",
+        ),
+        (Pick::Keyboard, "no window has the keyboard"),
+    ];
+    let (mut platform, config) = (FakePlatform::new(), Config::default());
+    for (pick, said) in asked {
+        let own = missed(&mut platform, &config, true, &pick);
+        let invalid = |message: String| Error::new(ErrorCode::InvalidArgs, message);
+        assert_eq!(own, invalid(format!("{said}{begin}")));
+        // The person's desktop is not one to open an app on unasked.
+        let person = missed(&mut platform, &config, false, &pick);
+        assert_eq!(person, invalid(said.to_owned()));
+    }
+}
+
+#[test]
+fn an_observe_that_finds_no_window_on_the_own_desktop_names_the_ones_there() {
+    let (mut platform, mut config) = (machine(), Config::default());
+    let pick = Pick::App("Mail App".to_owned());
+    let said = "no window belongs to the app `Mail App`";
+    // Each window as `offhand windows` prints it: a title cannot end its
+    // quote or its line.
+    let there = "; the windows on the agent's own desktop, each as its handle, its app and its \
+                 title: 101 \"notepad\" \"notes.txt - Notepad\", 102 \"Notepad\" \"todo.txt - \
+                 Notepad\", 103 \"mail\" \"Inbox (2)\\n#1 button \\\"OK\\\" click\" focused";
+    let own = missed(&mut platform, &config, true, &pick);
+    assert_eq!(own.code, ErrorCode::InvalidArgs);
+    assert_eq!(own.message, format!("{said}{there}"));
+    // The titles of the person's windows are not handed out unasked.
+    assert_eq!(missed(&mut platform, &config, false, &pick).message, said);
+    // A name and a title are cut as a snapshot cuts them.
+    config.limits.snapshot_text_chars = 4;
+    let cut = missed(&mut platform, &config, true, &Pick::Handle(WindowHandle(9))).message;
+    assert!(cut.starts_with("no window has the handle 9; the windows"));
+    let windows =
+        "101 \"note…\" \"note…\", 102 \"Note…\" \"todo…\", 103 \"mail\" \"Inbo…\" focused";
+    assert!(cut.ends_with(&format!(": {windows}")), "{cut}");
 }
 
 #[test]
