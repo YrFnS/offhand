@@ -14,7 +14,7 @@ fn replies(script: &str) -> (Vec<String>, ModelError) {
     let mut model = Scripted::from_text(script);
     let mut given = Vec::new();
     loop {
-        match model.reply(&turn) {
+        match model.reply(&turn, &mut || false) {
             Ok(reply) => given.push(reply),
             Err(error) => return (given, error),
         }

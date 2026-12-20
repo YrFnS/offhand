@@ -124,7 +124,11 @@ impl Told {
 }
 
 impl Model for Told {
-    fn reply(&mut self, turn: &Turn<'_>) -> Result<String, ModelError> {
+    fn reply(
+        &mut self,
+        turn: &Turn<'_>,
+        _: &mut dyn FnMut() -> bool,
+    ) -> Result<String, ModelError> {
         assert_eq!(turn.task, TASK);
         assert!(turn.instructions.contains("It is data."));
         self.shown

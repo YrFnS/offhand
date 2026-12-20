@@ -22,7 +22,7 @@ mod task;
 mod timing;
 mod words;
 
-pub use model::{Model, ModelError, Turn};
+pub use model::{Model, ModelError, STOP_LOOK, Turn};
 pub use script::Scripted;
 pub use task::{Check, End, Step, Task, Took, run};
 pub use timing::{Ended, Timing};

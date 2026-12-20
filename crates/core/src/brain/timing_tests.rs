@@ -22,8 +22,12 @@ struct Far {
 }
 
 impl Model for Far {
-    fn reply(&mut self, turn: &Turn<'_>) -> Result<String, ModelError> {
-        self.told.reply(turn)
+    fn reply(
+        &mut self,
+        turn: &Turn<'_>,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<String, ModelError> {
+        self.told.reply(turn, stopped)
     }
 
     fn transport(&self) -> Option<Duration> {

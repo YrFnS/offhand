@@ -58,9 +58,13 @@ struct Counted {
 }
 
 impl Model for Counted {
-    fn reply(&mut self, turn: &Turn<'_>) -> Result<String, ModelError> {
+    fn reply(
+        &mut self,
+        turn: &Turn<'_>,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<String, ModelError> {
         self.log.borrow_mut().push(Event::Asked);
-        self.model.reply(turn)
+        self.model.reply(turn, stopped)
     }
 }
 
