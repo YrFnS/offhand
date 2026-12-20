@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
-use offhand_core::error::Error;
-use offhand_core::perception::Bounds;
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::perception::{Bounds, Role};
+use offhand_core::platform::{ElementHandle, RawElement};
 
 use crate::atspi::Node;
-use crate::point_element::{descend, holds};
+use crate::point_element::{answer, descend, holds};
 
 fn node(path: &str) -> Node {
     Node {
@@ -103,4 +104,63 @@ fn a_place_holds_the_point_inside_it_with_its_first_pixel_and_not_past_its_last(
     assert!(!holds(place, 39, 60));
     assert!(!holds(place, 9, 20));
     assert!(!holds(None, 10, 20));
+}
+
+const PLACE: Bounds = Bounds {
+    x: 10,
+    y: 20,
+    width: 30,
+    height: 40,
+};
+
+/// What `answer` makes of a line that goes frame, box, button, with the
+/// places `read` says for them, asked at (15, 25).
+fn asked(
+    places: Vec<Option<Bounds>>,
+    read: Result<(), Error>,
+) -> Result<Option<RawElement>, Error> {
+    let says = app(&[
+        ("frame", "box", Some("frame")),
+        ("box", "button", Some("box")),
+    ]);
+    let read = |_line: Vec<Node>| {
+        read?;
+        let button = RawElement::new(ElementHandle(0), Role::Button, "Delete");
+        Ok((button, places))
+    };
+    let step = |asked: &Node| Ok(says.get(asked).cloned());
+    answer(&node("frame"), (15, 25), step, read)
+}
+
+#[test]
+fn the_element_is_the_last_of_the_line_when_every_element_of_it_holds_the_point() {
+    let places = vec![Some(PLACE); 3];
+    let found = asked(places, Ok(())).unwrap();
+    assert_eq!(found.map(|one| one.name), Some("Delete".to_owned()));
+}
+
+#[test]
+fn an_element_whose_place_does_not_hold_the_point_makes_the_answer_none() {
+    let elsewhere = Bounds { x: 200, ..PLACE };
+    // The deepest, an ancestor, and one with no place at all.
+    assert_eq!(
+        asked(vec![Some(PLACE), Some(PLACE), Some(elsewhere)], Ok(())),
+        Ok(None)
+    );
+    assert_eq!(
+        asked(vec![Some(PLACE), Some(elsewhere), Some(PLACE)], Ok(())),
+        Ok(None)
+    );
+    assert_eq!(
+        asked(vec![Some(PLACE), Some(PLACE), None], Ok(())),
+        Ok(None)
+    );
+}
+
+#[test]
+fn an_element_gone_from_its_app_is_none_and_any_other_error_is_the_answer() {
+    let gone = Error::new(ErrorCode::StaleRef, "gone");
+    assert_eq!(asked(vec![], Err(gone)), Ok(None));
+    let lost = Error::new(ErrorCode::Io, "the bus stopped");
+    assert_eq!(asked(vec![], Err(lost.clone())), Err(lost));
 }
