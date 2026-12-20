@@ -17,7 +17,7 @@ use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask, Window as Id};
 
 use crate::dialog_judge::GRACE;
-use crate::dialog_live_device::{Master, click, middle, mouse, on_screen};
+use crate::dialog_live_device::{Master, click, device_button, middle, mixed, mouse, on_screen};
 use crate::dialog_live_support::{Asked, ask, dialog, ink, reach, unmanaged, xtest_click};
 use crate::dialog_paint::Rect;
 use crate::platform_tests::{turn, wait_for};
@@ -92,17 +92,34 @@ fn only_a_whole_click_of_button_one_inside_a_button_answers() {
         // Other buttons of the mouse; a press on one and a release on the
         // other; a press inside and a release just outside each edge, and
         // the reverse.
+        // After each click the question is still up: the question looks at
+        // the server every 10 ms, so a wait shows an answer that came.
+        let still_up = |what: &str| {
+            sleep(Duration::from_millis(80));
+            assert!(dialog(&own).is_some(), "{what} answered");
+        };
         for number in [2, 3] {
             click(&own, device, number, (here, here));
+            still_up("a click of another button");
         }
+        // A press of another button and the release of button 1, and the
+        // reverse: no whole click of button 1.
+        mixed(&own, device, (2, 1), here);
+        still_up("button 2 down, button 1 up");
+        mixed(&own, device, (1, 2), here);
+        still_up("button 1 down, button 2 up");
         click(&own, device, 1, (here, there));
+        still_up("a press here and a release on the other button");
         click(&own, device, 1, (there, here));
+        still_up("a press on the other button and a release here");
         for edge in outside {
             click(&own, device, 1, (here, edge));
+            still_up("a release just outside an edge");
             click(&own, device, 1, (edge, here));
+            still_up("a press just outside an edge");
             click(&own, device, 1, (edge, edge));
+            still_up("a click just outside an edge");
         }
-        assert!(dialog(&own).is_some(), "none of those is an answer");
         // The first and the last pixel of the button are inside it.
         let corners = (
             (mine.x, mine.y),
@@ -142,7 +159,21 @@ fn a_press_inside_the_grace_time_is_ignored() {
     );
     sleep(Duration::from_millis(100));
     assert!(dialog(&own).is_some(), "an early click is no answer");
-    sleep(GRACE + Duration::from_millis(300));
+    // A press in the grace time and the release after it is no answer either.
+    let at = |value: i32| i16::try_from(value).expect("on the screen");
+    device_button(&own, mouse(&own), true, 1, (at(yes.0), at(yes.1)));
+    assert!(
+        found.elapsed() < GRACE - Duration::from_millis(50),
+        "too slow to test"
+    );
+    sleep(GRACE.saturating_sub(found.elapsed()) + Duration::from_millis(300));
+    device_button(&own, mouse(&own), false, 1, (at(yes.0), at(yes.1)));
+    sleep(Duration::from_millis(100));
+    assert!(
+        dialog(&own).is_some(),
+        "a press in the grace time is no answer"
+    );
+    sleep(Duration::from_millis(100));
     click(&own, mouse(&own), 1, (yes, yes));
     let (got, _) = answer(asked);
     assert!(is(&got, Answer::Yes), "{got:?}");
