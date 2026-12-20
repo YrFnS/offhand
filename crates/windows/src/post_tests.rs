@@ -140,6 +140,10 @@ fn text_and_keys_go_only_to_the_sessions_window_or_a_window_inside_it() {
         let none = receiver(window(0), root, session).expect_err("there is no window");
         assert_eq!(none.code, ErrorCode::Unsupported);
         assert!(none.message.contains("Nothing was posted"), "{none}");
+        // It says what does work there.
+        for works in ["`set #N \"text\"`", "`open \"https://...\"`"] {
+            assert!(none.message.contains(works), "{none}");
+        }
     }
 }
 
