@@ -58,3 +58,27 @@ fn lines_are_cut_at_a_space_or_inside_a_word() {
     let wide = wrap(units("ab", &|_| true), &|_| 100, 8);
     assert_eq!(wide.len(), 2);
 }
+
+#[test]
+fn only_what_is_named_is_drawn_as_itself() {
+    // Marks, spaces and symbols that draw blank or over a neighbour, with a
+    // font that covers everything.
+    for ch in [
+        '\u{301}', '\u{338}', '\u{a0}', '\u{2028}', '\u{2029}', '\u{3000}', '\u{2000}', '\u{200a}',
+        '\u{3164}', '\u{2800}', '\u{115f}', '\u{fe0f}', '\u{180e}', '\u{34f}', '\u{345}',
+        '\u{1160}', '\u{ffa0}', '\u{ad}', '\u{20ac}',
+    ] {
+        let drawn = units(&format!("a{ch}b"), &|_| true);
+        let text = shown(&drawn[0]);
+        assert!(
+            text.starts_with("a\\u{") && text.ends_with("}b"),
+            "{ch:?} drawn as {text}"
+        );
+    }
+    for ch in [
+        '\u{e9}', '\u{df}', '\u{3bb}', '\u{416}', '\u{4e2d}', '\u{bf}', '!', '~', ' ', '%',
+    ] {
+        let drawn = units(&ch.to_string(), &|_| true);
+        assert_eq!(shown(&drawn[0]), ch.to_string(), "{ch:?}");
+    }
+}

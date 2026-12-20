@@ -16,7 +16,7 @@ use crate::xinput::Devices;
 /// aimed at what was under the window a moment ago, which would otherwise
 /// land on a button the window opened under the pointer. A caller of
 /// offhand can open the question at a time it picks, so no press this early
-/// is believed. The orchestrator may want it a setting.
+/// is believed.
 pub(crate) const GRACE: Duration = Duration::from_millis(500);
 
 /// What the question has seen so far.

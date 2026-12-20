@@ -9,7 +9,10 @@
 //! character that changes how text runs or shows nothing (the format
 //! characters, among them the bidirectional overrides), and the scripts
 //! written from right to left, which a font of this kind would draw in the
-//! wrong order. A backslash is escaped too, so a `\` on screen always
+//! wrong order. What is drawn as itself is named by `plain`, and the rest is
+//! escaped: a mark, a space or a symbol outside Latin-1 is shown as its
+//! escape even where the font has a glyph, because it may draw blank or on
+//! top of its neighbour. A backslash is escaped too, so a `\` on screen always
 //! begins an escape.
 
 use std::ops::RangeInclusive;
@@ -32,11 +35,26 @@ const RIGHT_TO_LEFT: [RangeInclusive<u32>; 3] = [0x0590..=0x08ff, 0xfb1d..=0xfdf
 /// The last character a core font addresses: two bytes.
 const REACH: u32 = 0xffff;
 
+/// Letters that draw as blanks.
+const BLANK_LETTERS: [char; 5] = ['\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}', '\u{345}'];
+
 /// Whether `ch` is drawn as itself, given whether the font has a glyph for
-/// it.
+/// it. The rule names what is drawn: the ASCII graphic characters and the
+/// space, the Latin-1 characters from U+00A1 to U+00FF but the soft hyphen,
+/// and beyond that only a letter or a digit (`char::is_alphanumeric`) that
+/// is not one of `BLANK_LETTERS`. Every other character is an escape: the
+/// marks that draw over their neighbour, the spaces and symbols that draw
+/// blank or as something else, the controls, the format characters and the
+/// right-to-left scripts, whatever the font has.
 fn plain(ch: char, covers: &dyn Fn(char) -> bool) -> bool {
     let code = u32::from(ch);
-    code <= REACH
+    let named = match code {
+        0x20..=0x7e => true,
+        0xa1..=0xff => code != 0xad,
+        _ => ch.is_alphanumeric() && !BLANK_LETTERS.contains(&ch),
+    };
+    named
+        && code <= REACH
         && ch != '\\'
         && !ch.is_control()
         && !FORMAT.iter().any(|range| range.contains(&code))
