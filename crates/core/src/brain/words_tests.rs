@@ -122,3 +122,19 @@ fn only_a_line_that_waited_for_a_yes_ends_the_run_and_every_other_code_goes_on()
     });
     assert_eq!(unanswered(&ran), None);
 }
+
+#[test]
+fn the_rules_say_what_open_takes_and_give_no_app_a_model_could_open_unasked() {
+    let own = instructions(Desktop::Own, &Run::default(), None);
+    let person = instructions(Desktop::Person, &Run::default(), None);
+    for rules in [&own, &person] {
+        assert!(rules.contains("open \"name\"  "), "{rules}");
+        assert!(rules.contains("open \"https://...\"  "), "{rules}");
+        assert!(rules.contains("`http` or `https`"), "{rules}");
+        // The line of a real app's name was sent as a first reply.
+        assert!(!rules.contains("Notepad"), "{rules}");
+    }
+    // Only the agent's own desktop starts with no window.
+    let brings = "The first `open` line that runs brings the window of this run";
+    assert!(own.contains(brings) && !person.contains(brings));
+}

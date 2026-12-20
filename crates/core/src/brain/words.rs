@@ -28,7 +28,8 @@ Reply with command lines, one per line, and nothing after them. These are the co
   key enter           press keys: `key ctrl+a`, `key tab*3`
   scroll #7 down 3    scroll an element: up, down, left or right
   toggle #7           also check, uncheck, expand, collapse, select
-  open \"Notepad\"      open an app by its name
+  open \"name\"         start an app by its whole name, as its Start menu or launcher has it
+  open \"https://...\"  show a web address, `http` or `https`, in a browser
   wait 500            wait, in milliseconds
   confirm \"question\"  ask the person at the machine a yes or no question
 A number such as #7 is only good for the window as it is shown in this turn.
@@ -57,7 +58,10 @@ const OWN_DESKTOP: &str = "\
 This run works on a desktop of its own, which has no keyboard: `type` and a plain `key` go to \
 the field the last `focus` line named, and only in the same reply. Put `focus #7` and \
 `type \"text\"` in one reply; a `type` or a `key` in a later reply is refused, since each \
-new look forgets the field.";
+new look forgets the field.
+This desktop starts with no window. The first `open` line that runs brings the window of this \
+run, and for a web address that is a browser's with the page in it, so no address is ever \
+typed. A `wait 1000` after the `open` line, in the same reply, gives the window time to show.";
 
 /// What opens the person's own notes, after offhand's rules.
 const NOTES_HEAD: &str = "\

@@ -55,11 +55,14 @@ pub fn list() -> Value {
             "description": "Run commands on the observed window, one per line, in order: \
                 `click #3`, `set #4 \"text\"`, `focus #4`, `scroll #5 down 3`, `type \"text\"`, \
                 `key ctrl+a`, `wait 500`, `toggle #6`, `check #6`, `uncheck #6`, `expand #7`, \
-                `collapse #7`, `select #8`, `open \"Notepad\"`. `check` and `uncheck` are for an \
+                `collapse #7`, `select #8`, `open \"name\"`. `open` takes an app's whole name, as \
+                `open \"Character Map\"`, or an `http` or `https` address, as \
+                `open \"https://example.com/\"`. `check` and `uncheck` are for an \
                 element that lists `toggle`, and `collapse` for one that lists `expand`; each \
                 leaves it as the word says. The agent's own desktop starts empty, so there the \
-                first call is act with `snapshot` 0 and a line such as `open \"Character Map\"`, \
-                and observe reads the window after it. On the agent's own desktop nothing holds the keyboard: `focus #4` names \
+                first call is act with `snapshot` 0 and an `open` line, and observe reads the \
+                window after it; an address is shown there in a browser of offhand's own, on a \
+                profile that is not the person's. On the agent's own desktop nothing holds the keyboard: `focus #4` names \
                 the text field that the `type` and `key` lines after it go to, until the next \
                 observe, and only while the watch window shows that desktop. `window move 100,80`, \
                 `window resize 900x600`, `window minimize`, `window maximize` and `window restore` \
