@@ -75,6 +75,9 @@ pub(super) enum Step<'a> {
     Approved,
 }
 
+const AFTER_A_MOVER: &str = "a character after a tab, a line break or a key that can move the \
+     keyboard goes to the element that has it by then, which a dry run cannot see";
+
 /// What a line acts on, as the platform described it just now.
 struct Seen {
     /// The element that holds keyboard focus, for `type` and `key`.
@@ -259,6 +262,12 @@ pub(super) fn admit<'a>(
     // the screen is read again, and an element that is no longer that one
     // stops the line.
     let approved = match safety::check(command, element, end, rules) {
+        // A dry run reads no keyboard focus again and posts nothing, so it
+        // cannot see where a tab or a key would take the keyboard: it does
+        // not say that text after one would run unasked.
+        Decision::Allow if asking.is_none() && safety::types_after_a_mover(command) => {
+            return Err(Error::new(ErrorCode::NeedsConfirm, AFTER_A_MOVER));
+        }
         Decision::Allow => false,
         Decision::Confirm(reason) => {
             let Some(asking) = asking else {

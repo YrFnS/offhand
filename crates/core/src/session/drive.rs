@@ -12,20 +12,23 @@ use super::point::{self, Place};
 use super::state;
 use super::stop_key::StopKey;
 use super::travel;
-use crate::actions::{Button, Modifiers};
+use crate::actions::{Button, Command, Modifiers};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::platform::{InputEvent, InputKey, Modifier, Platform, WindowHandle};
+use crate::safety;
 
 pub(super) fn perform(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
     step: &Step<'_>,
-    limits: &Limits,
-    stop_key: &mut StopKey,
-    person: &mut Pause,
+    (limits, stop_key, person): (&Limits, &mut StopKey, &mut Pause),
     sleep: &mut dyn FnMut(Duration),
+    again: &mut dyn FnMut(&mut dyn Platform, &Command) -> Result<(), Error>,
 ) -> Result<(), Error> {
+    // Where the keyboard may have moved, an event of the line, the rest of
+    // the line from there, and how much of it went before.
+    let mut before: Vec<(usize, Command, String)> = Vec::new();
     // The line's checks may have asked the person and waited for them.
     person.check(platform)?;
     // The whole line is laid out before its first event is posted, so an
@@ -107,19 +110,39 @@ pub(super) fn perform(
         ],
         // One event for each character, so a stop is seen between two. A
         // line break written as two characters is still one.
-        Step::Type { text, .. } => text
-            .replace("\r\n", "\n")
-            .chars()
-            .map(|typed| InputEvent::Text(typed.to_string()))
-            .collect(),
-        Step::Key { presses, .. } => presses
-            .iter()
-            .flat_map(|press| {
+        Step::Type { text, .. } => {
+            let chars: Vec<char> = text.replace("\r\n", "\n").chars().collect();
+            for at in (1..chars.len()).filter(|&at| safety::moves_keyboard(chars[at - 1])) {
+                let rest = Command::Type {
+                    text: chars[at..].iter().collect(),
+                };
+                before.push((at, rest, format!("{at} of {} characters", chars.len())));
+            }
+            chars
+                .iter()
+                .map(|typed| InputEvent::Text(typed.to_string()))
+                .collect()
+        }
+        Step::Key { presses, .. } => {
+            let mut events = Vec::new();
+            for (at, press) in presses.iter().enumerate() {
+                if safety::follows_a_mover(presses, at) {
+                    let rest = Command::Key {
+                        presses: presses[at..].to_vec(),
+                    };
+                    let said = format!("{at} of {} presses", presses.len());
+                    before.push((events.len(), rest, said));
+                }
                 let key = InputKey::Key(press.combo.key);
                 let tap = [InputEvent::KeyDown(key), InputEvent::KeyUp(key)];
-                holding(press.combo.modifiers, tap, usize::from(press.repeat))
-            })
-            .collect(),
+                events.extend(holding(
+                    press.combo.modifiers,
+                    tap,
+                    usize::from(press.repeat),
+                ));
+            }
+            events
+        }
     };
     // Every event goes through the guard, so nothing stays held down. The
     // stop key is looked at before each one: the person's stop ends the
@@ -134,7 +157,18 @@ pub(super) fn perform(
     let window = window.ok_or_else(super::own_desktop::no_window)?;
     let events = travel::lay_out(platform, window, person.pointer_speed(), events);
     let mut held = Held::new(platform);
-    events.iter().try_for_each(|timed| {
+    events.iter().enumerate().try_for_each(|(index, timed)| {
+        if let Some((_, rest, said)) = before.iter().find(|(at, ..)| *at == index) {
+            again(held.platform(), rest).map_err(|error| {
+                let said = format!("{} ({said} were posted)", error.message);
+                if error.code == ErrorCode::NeedsConfirm {
+                    Error::new(error.code, said)
+                } else {
+                    error
+                }
+            })?;
+            person.check(held.platform())?;
+        }
         if !timed.wait.is_zero() {
             sleep(timed.wait);
         }

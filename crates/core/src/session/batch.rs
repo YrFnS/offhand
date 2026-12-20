@@ -352,14 +352,7 @@ impl Session {
         }
         self.lines += 1;
         limits::check(command, &self.limits)?;
-        let frame = point::Frame {
-            window: self.window,
-            picture: self.picture,
-            reshaped: self.reshaped,
-            mode: self.mode,
-            desktop: self.desktop,
-            typing: self.typing,
-        };
+        let frame = self.frame();
         let step = admit(
             platform,
             frame,
@@ -385,10 +378,11 @@ impl Session {
         *began |= change::acts(command) && !already;
         self.reshaping(&step);
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
-        let (limits, person) = (&self.limits, &mut self.person);
+        let (limits, person, window) = (&self.limits, &mut self.person, self.window);
         let performed = if drives {
-            let window = self.window;
-            drive::perform(platform, window, &step, limits, stop_key, person, sleep)
+            let mut go = super::rejudge::again(frame, &self.rules, self.asking);
+            let given = (limits, stop_key, person);
+            drive::perform(platform, window, &step, given, sleep, &mut go)
         } else {
             let on = (self.window, self.desktop);
             background::perform(platform, &step, limits, on, stop_key, sleep)
