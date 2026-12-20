@@ -18,6 +18,7 @@ use x11rb::protocol::xproto::{
     ClientMessageEvent, ConnectionExt as _, EventMask, MOTION_NOTIFY_EVENT, Window as Id,
 };
 
+use crate::capture_tests::done;
 use crate::dialog_judge::GRACE;
 use crate::dialog_live_device::{Master, click, device_button, middle, mixed, mouse, on_screen};
 use crate::dialog_live_support::{Asked, ask, dialog, ink, reach, unmanaged, xtest_click};
@@ -123,6 +124,13 @@ fn only_a_whole_click_of_button_one_inside_a_button_answers() {
         device_button(&own, device, false, 1, at(here));
         device_button(&own, device, false, 2, at(here));
         still_up("button 2 down and button 1 up inside");
+        // A release inside the button with no press of its own after a
+        // press inside and a release outside: the first press is spent.
+        click(&own, device, 1, (here, outside[0]));
+        still_up("a press inside and a release outside");
+        fake(&own, MOTION_NOTIFY_EVENT, 0, at(here).0, at(here).1).expect("a move");
+        device_button(&own, device, false, 1, at(here));
+        still_up("a release inside with no press of its own");
         click(&own, device, 1, (here, there));
         still_up("a press here and a release on the other button");
         click(&own, device, 1, (there, here));
@@ -294,4 +302,26 @@ fn a_flood_of_events_does_not_hold_the_question_past_its_deadline() {
     println!(
         "RAN: a second client flooding the window; the question still ended at its deadline ({took:?} of {wait:?})"
     );
+}
+
+#[test]
+#[ignore = "starts a question window on the X display and destroys it from a second client"]
+fn a_window_destroyed_by_another_client_is_a_no() {
+    let _turn = turn();
+    let own = reach();
+    let (window, asked) = up(&own, LONG);
+    let other = reach();
+    done(other.conn().destroy_window(window));
+    other
+        .conn()
+        .get_input_focus()
+        .expect("a request")
+        .reply()
+        .expect("an answer");
+    let (got, took) = answer(asked);
+    assert!(
+        is(&got, Answer::No) && took < Duration::from_secs(10),
+        "{got:?} {took:?}"
+    );
+    println!("RAN: the question's window destroyed by a second client ended in No");
 }
