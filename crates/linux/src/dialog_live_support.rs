@@ -74,6 +74,19 @@ pub(crate) fn managed(own: &Desktop) -> bool {
     masks.contains(EventMask::SUBSTRUCTURE_REDIRECT)
 }
 
+impl Drop for Wm {
+    fn drop(&mut self) {
+        _ = self._started.0.kill();
+        _ = self._started.0.wait();
+        // A stopped window manager leaves its list of windows on the root
+        // window, and the next test would take the display for a managed
+        // one and open its window before a window manager is there (as
+        // `platform_tests::Manager` does, this takes the list away).
+        let listed = ["-root", "-remove", "_NET_CLIENT_LIST"];
+        _ = std::process::Command::new("xprop").args(listed).status();
+    }
+}
+
 impl Wm {
     pub(crate) fn start(own: &Desktop) -> Self {
         unmanaged(own);
