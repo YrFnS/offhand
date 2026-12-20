@@ -16,6 +16,8 @@
 //! Nothing here reads a value, and the element is read as the snapshot
 //! reads it, so a password field stays one.
 
+use std::time::{Duration, Instant};
+
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
 use offhand_core::platform::RawElement;
@@ -27,15 +29,25 @@ use crate::stacking::overlap;
 const DEPTH: usize = 64;
 
 /// The line of elements from `frame` down to the deepest that `step` says
-/// holds the point, the frame first; None when the line is not one of the
+/// holds the point, the frame first, within `limit` in all (an `io` error
+/// past it, the one a bus gives for an app that does not answer); None when the line is not one of the
 /// frame's own or ends at the frame. `step` asks an element which element
 /// of its own is at the point, and answers it with that element's parent.
 pub(crate) fn descend(
     frame: &Node,
+    limit: Duration,
     mut step: impl FnMut(&Node) -> Result<Option<(Node, Option<Node>)>, Error>,
 ) -> Result<Option<Vec<Node>>, Error> {
     let mut line = vec![frame.clone()];
+    let began = Instant::now();
     for _ in 0..DEPTH {
+        // One wait for the whole walk, as long as one call may take.
+        if began.elapsed() > limit {
+            return Err(Error::new(
+                ErrorCode::Io,
+                "the window's app did not name the element at the point in time",
+            ));
+        }
         let last = line.last().expect("the line holds the frame");
         let Some((child, parent)) = step(last)? else {
             return Ok((line.len() > 1).then_some(line));
@@ -70,10 +82,11 @@ pub(crate) fn holds(place: Option<Bounds>, x: i32, y: i32) -> bool {
 pub(crate) fn answer(
     frame: &Node,
     (x, y): (i32, i32),
+    limit: Duration,
     step: impl FnMut(&Node) -> Result<Option<(Node, Option<Node>)>, Error>,
     read: impl FnOnce(Vec<Node>) -> Result<(RawElement, Vec<Option<Bounds>>), Error>,
 ) -> Result<Option<RawElement>, Error> {
-    let Some(line) = descend(frame, step)? else {
+    let Some(line) = descend(frame, limit, step)? else {
         return Ok(None);
     };
     match read(line) {

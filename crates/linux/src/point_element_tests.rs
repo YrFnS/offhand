@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::{Bounds, Role};
@@ -23,7 +24,7 @@ fn app(says: &[(&str, &str, Option<&str>)]) -> HashMap<Node, (Node, Option<Node>
 }
 
 fn walk(says: &HashMap<Node, (Node, Option<Node>)>) -> Result<Option<Vec<Node>>, Error> {
-    descend(&node("frame"), |asked| Ok(says.get(asked).cloned()))
+    descend(&node("frame"), SLOW, |asked| Ok(says.get(asked).cloned()))
 }
 
 fn paths(line: Option<Vec<Node>>) -> Vec<String> {
@@ -75,7 +76,7 @@ fn a_line_that_loops_or_never_ends_is_no_answer() {
     ]);
     assert_eq!(walk(&says).unwrap(), None);
     let mut deeper = 0;
-    let endless = descend(&node("frame"), |asked| {
+    let endless = descend(&node("frame"), SLOW, |asked| {
         deeper += 1;
         let child = node(&format!("n{deeper}"));
         Ok(Some((child, Some(asked.clone()))))
@@ -86,7 +87,7 @@ fn a_line_that_loops_or_never_ends_is_no_answer() {
 #[test]
 fn an_error_of_the_bus_ends_the_walk_with_it() {
     let error = Error::new(offhand_core::error::ErrorCode::Io, "the bus stopped");
-    let walked = descend(&node("frame"), |_| Err(error.clone()));
+    let walked = descend(&node("frame"), SLOW, |_| Err(error.clone()));
     assert_eq!(walked, Err(error));
 }
 
@@ -105,6 +106,9 @@ fn a_place_holds_the_point_inside_it_with_its_first_pixel_and_not_past_its_last(
     assert!(!holds(place, 9, 20));
     assert!(!holds(None, 10, 20));
 }
+
+/// A wait no test walk reaches.
+const SLOW: Duration = Duration::from_secs(60);
 
 const PLACE: Bounds = Bounds {
     x: 10,
@@ -129,7 +133,7 @@ fn asked(
         Ok((button, places))
     };
     let step = |asked: &Node| Ok(says.get(asked).cloned());
-    answer(&node("frame"), (15, 25), step, read)
+    answer(&node("frame"), (15, 25), SLOW, step, read)
 }
 
 #[test]
@@ -163,4 +167,22 @@ fn an_element_gone_from_its_app_is_none_and_any_other_error_is_the_answer() {
     assert_eq!(asked(vec![], Err(gone)), Ok(None));
     let lost = Error::new(ErrorCode::Io, "the bus stopped");
     assert_eq!(asked(vec![], Err(lost.clone())), Err(lost));
+}
+
+#[test]
+fn a_walk_whose_calls_each_answer_inside_the_time_ends_with_io_at_the_time_in_all() {
+    // Each call takes 40 ms of a 100 ms limit: no call is late, the walk is.
+    let began = std::time::Instant::now();
+    let mut deeper = 0;
+    let walked = descend(&node("frame"), Duration::from_millis(100), |asked| {
+        std::thread::sleep(Duration::from_millis(40));
+        deeper += 1;
+        Ok(Some((node(&format!("n{deeper}")), Some(asked.clone()))))
+    });
+    assert_eq!(walked.unwrap_err().code, ErrorCode::Io);
+    assert!(
+        began.elapsed() < Duration::from_millis(400),
+        "{:?}",
+        began.elapsed()
+    );
 }
