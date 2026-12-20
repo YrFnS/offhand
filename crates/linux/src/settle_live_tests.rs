@@ -213,10 +213,13 @@ fn a_key_line_lets_go_of_the_lent_key_it_pressed_once_the_settle_time_is_over() 
     // while it is lent a `key a` line finds that key and no other.
     let _layouts = Layouts::set("ru");
     let mut platform = platform();
-    platform.set_typing_settle(SETTLE);
+    // Long enough to tell a wait of half of it from one of all of it.
+    let settle = SETTLE * 2;
+    platform.set_typing_settle(settle);
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
     let window = typed_into(&own);
     let before = Layout::read(&own).expect("the layout");
+    let layout = || Layout::read(&own).expect("the layout");
     assert!(before.key_for(0x61, 0).is_none(), "a key gives a");
     let spare = *before.spares().last().expect("a spare key");
     let down = || {
@@ -227,29 +230,49 @@ fn a_key_line_lets_go_of_the_lent_key_it_pressed_once_the_settle_time_is_over() 
             .filter(|code| down(*code))
             .collect::<Vec<u8>>()
     };
-    let a = InputKey::Key(Key::Char('a'));
+    let (a, shift) = (
+        InputKey::Key(Key::Char('a')),
+        InputKey::Modifier(Modifier::Shift),
+    );
+    let me = std::process::id();
 
+    // The settle time ends while the key line holds the lent key down.
     type_each(&mut platform, "a");
     let pressed = platform.input(&InputEvent::KeyDown(a));
     pressed.expect("the key line presses the lent key");
     assert_eq!(down(), vec![spare]);
-    let marked = mark_of(&own, std::process::id());
-    // The settle time ends while the key is down.
-    sleep(SETTLE * 3 / 2);
+    let marked = mark_of(&own, me);
+    sleep(settle * 3 / 2);
     let released = platform.input(&InputEvent::KeyUp(a));
-    assert_eq!(
-        down(),
-        Vec::<u8>::new(),
-        "the release lets go of the key: {released:?}"
-    );
+    assert_eq!(down(), Vec::<u8>::new(), "the key is let go: {released:?}");
     released.expect("the key line lets go of the key");
+    assert_ne!(layout(), before, "not given back from under the line");
     // While it was down the mark said so, for the offhand that comes
     // after one that was killed there.
     let held = vec![0, spare.into(), spare.into(), 0x61];
     assert_eq!(marked, Some(held), "in the mark while down");
-
-    // The batch ends and the next one starts: nothing is down or lent.
     end(&mut platform);
+    assert_eq!((layout(), mark_of(&own, me)), (before.clone(), None));
+
+    // The settle time starts anew where a key line presses a lent key:
+    // an event that comes later than that time after the typed press,
+    // and sooner after the line's, leaves the key lent.
+    type_each(&mut platform, "a");
+    sleep(settle * 3 / 5);
+    let pressed = platform.input(&InputEvent::KeyDown(a));
+    let released = platform.input(&InputEvent::KeyUp(a));
+    pressed
+        .and(released)
+        .expect("the key line presses the lent key");
+    sleep(settle * 3 / 5);
+    let tapped = platform.input(&InputEvent::KeyDown(shift));
+    let lent = layout();
+    let tapped = tapped.and(platform.input(&InputEvent::KeyUp(shift)));
+    tapped.expect("Shift is pressed and let go");
+    assert_ne!(lent, before, "still lent after the key line's press");
+    end(&mut platform);
+
+    // The next batch starts with nothing down and nothing lent.
     let watch = platform.person_input(PersonWatch::Start { moves: false });
     watch.expect("the batch starts").expect("a watch runs");
     assert_eq!(
@@ -257,8 +280,7 @@ fn a_key_line_lets_go_of_the_lent_key_it_pressed_once_the_settle_time_is_over() 
         Vec::<u8>::new(),
         "the next batch leaves no key down"
     );
-    assert_eq!(Layout::read(&own).expect("the layout"), before);
-    assert_eq!(mark_of(&own, std::process::id()), None);
+    assert_eq!((layout(), mark_of(&own, me)), (before, None));
     end(&mut platform);
 
     drop(platform);
