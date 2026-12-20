@@ -89,6 +89,21 @@ fn a_risk_shortcut_and_a_password_field_need_approval() {
 }
 
 #[test]
+fn a_key_that_makes_a_character_into_a_password_field_needs_approval() {
+    let in_password = tree_focused_on("Password");
+    for line in ["key a", "key shift+a", "key 1*3"] {
+        stops_everywhere(&in_password, line, ErrorCode::NeedsConfirm);
+    }
+    // A named key and a chord with Ctrl are judged as before.
+    for line in ["key enter", "key tab", "key backspace", "key ctrl+a"] {
+        let result = run(Mode::Drive, &mut fake_with(in_password.clone()), line);
+        assert_eq!(result.stopped, None, "{line}");
+    }
+    let result = run(Mode::Drive, &mut fake(), "key a");
+    assert_eq!(result.stopped, None);
+}
+
+#[test]
 fn confirm_ends_in_needs_confirm_without_a_yes() {
     // Nobody answers a fake with no answer scripted, in any mode.
     stops(r#"confirm "Archive the thread?""#, ErrorCode::NeedsConfirm);

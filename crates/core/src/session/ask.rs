@@ -7,6 +7,7 @@ use crate::config::Safety;
 use crate::error::{Error, ErrorCode};
 use crate::perception::Element;
 use crate::platform::{Answer, Platform};
+use crate::safety::types_character;
 use crate::text::{shorten, visible};
 
 /// How a session asks.
@@ -68,9 +69,16 @@ pub(super) fn question(
 /// by which the safety gate stops such a line.
 fn shown(command: &Command, element: Option<&Element>) -> String {
     let secret = element.is_some_and(|element| element.state.password);
-    let (verb, text) = match command {
-        Command::Type { text } if secret => ("type".to_owned(), text),
-        Command::Set { element, value } if secret => (format!("set #{element}"), value),
+    let (verb, count) = match command {
+        Command::Type { text } if secret => ("type".to_owned(), text.chars().count()),
+        Command::Set { element, value } if secret => {
+            (format!("set #{element}"), value.chars().count())
+        }
+        // The keys of a character are the text a `type` line would hide.
+        Command::Key { presses } if secret && presses.iter().any(types_character) => {
+            let chars = presses.iter().filter(|press| types_character(press));
+            ("key".to_owned(), chars.map(|p| usize::from(p.repeat)).sum())
+        }
         Command::Type { .. }
         | Command::Set { .. }
         | Command::Click { .. }
@@ -85,9 +93,10 @@ fn shown(command: &Command, element: Option<&Element>) -> String {
         | Command::Wait { .. }
         | Command::Confirm { .. } => return command.to_string(),
     };
-    let (count, noun) = match text.chars().count() {
-        1 => (1, "character"),
-        count => (count, "characters"),
+    let noun = if count == 1 {
+        "character"
+    } else {
+        "characters"
     };
     format!("{verb} ({count} {noun}, not shown)")
 }

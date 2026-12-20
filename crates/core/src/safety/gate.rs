@@ -136,6 +136,14 @@ fn risky_typing(text: &str, focused: &Element, rules: &RiskRules) -> Option<Stri
     })
 }
 
+/// True when the key makes a character, alone or with Shift only: what
+/// `type` would put into the focused field.
+pub fn types_character(press: &KeyPress) -> bool {
+    let held = press.combo.modifiers;
+    !(held.ctrl || held.alt || held.meta)
+        && matches!(press.combo.key, Key::Char(_) | Key::Named(NamedKey::Space))
+}
+
 fn risky_keys(
     presses: &[KeyPress],
     focused: Option<&Element>,
@@ -144,6 +152,12 @@ fn risky_keys(
     presses.iter().find_map(|press| {
         if rules.risky_key(&press.combo) {
             return Some(format!("`{}` is a risk shortcut", press.combo));
+        }
+        if let Some(reason) = focused
+            .filter(|_| types_character(press))
+            .and_then(password_field)
+        {
+            return Some(reason);
         }
         let activates = press.combo.modifiers.is_empty()
             && matches!(

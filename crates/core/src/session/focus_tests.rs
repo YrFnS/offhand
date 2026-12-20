@@ -314,6 +314,20 @@ fn the_gate_judges_a_focused_element_the_snapshot_never_listed() {
 }
 
 #[test]
+fn a_field_that_became_a_password_field_is_judged_as_one_for_a_key() {
+    let now = tree_with("To", |to| to.state.password = true);
+    for mode in MODES {
+        let (result, fake) = run_after_change(mode, now.clone(), "key a");
+        assert_eq!(
+            stop_code(&result),
+            Some(ErrorCode::NeedsConfirm),
+            "{mode:?}"
+        );
+        assert!(fake.received().is_empty(), "{mode:?}");
+    }
+}
+
+#[test]
 fn a_focused_element_disabled_since_the_snapshot_refuses_the_keys() {
     let now = tree_with("To", |to| to.state.enabled = false);
     for mode in MODES {
