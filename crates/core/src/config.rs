@@ -85,6 +85,11 @@ pub struct Limits {
     /// The most characters of a name or a value a snapshot prints. At
     /// least 1.
     pub snapshot_text_chars: usize,
+    /// The most characters of its name a snapshot prints for an element
+    /// with the role `text` and no capability: text that is there to be
+    /// read, such as a paragraph of a web page or a label. Its value, and
+    /// every other name, keeps `snapshot_text_chars`. At least 1.
+    pub snapshot_plain_text_chars: usize,
     /// The longest one `wait` line may pause, in milliseconds. At least 1.
     pub wait_millis: u32,
     /// The most times one key press may repeat, as in `tab*3`. At least 1.
@@ -138,6 +143,12 @@ impl Default for Limits {
             stdin_bytes: 4_000_000,
             snapshot_elements: 500,
             snapshot_text_chars: 80,
+            // Two real pages set this (example.com and
+            // iana.org/help/example-domains, read through Edge): the eight
+            // texts that 80 cut were 94 to 334 characters long and seven
+            // of them fit here whole, for 15% and 5% more characters in
+            // the whole snapshot.
+            snapshot_plain_text_chars: 300,
             wait_millis: 10_000,
             key_repeats: 50,
             type_chars: 10_000,
@@ -277,6 +288,10 @@ impl Config {
             (
                 "limits.snapshot_text_chars",
                 limits.snapshot_text_chars == 0,
+            ),
+            (
+                "limits.snapshot_plain_text_chars",
+                limits.snapshot_plain_text_chars == 0,
             ),
             ("limits.wait_millis", limits.wait_millis == 0),
             ("limits.key_repeats", limits.key_repeats == 0),

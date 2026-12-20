@@ -13,6 +13,7 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.limits.stdin_bytes, 4_000_000);
     assert_eq!(config.limits.snapshot_elements, 500);
     assert_eq!(config.limits.snapshot_text_chars, 80);
+    assert_eq!(config.limits.snapshot_plain_text_chars, 300);
     assert_eq!(config.limits.wait_millis, 10_000);
     assert_eq!(config.limits.key_repeats, 50);
     assert_eq!(config.limits.type_chars, 10_000);
@@ -58,7 +59,7 @@ fn the_defaults_are_the_golden_file() {
     };
     assert_eq!(named("actions"), Some(1));
     assert_eq!(named("drive"), Some(7));
-    assert_eq!(named("limits"), Some(14));
+    assert_eq!(named("limits"), Some(15));
     assert_eq!(named("safety"), Some(10));
     assert_eq!(named("web"), Some(2));
 }
@@ -91,7 +92,11 @@ fn a_typo_is_an_error_not_a_silent_default() {
 
 #[test]
 fn a_snapshot_limit_of_zero_is_refused_by_name() {
-    for key in ["snapshot_elements", "snapshot_text_chars"] {
+    for key in [
+        "snapshot_elements",
+        "snapshot_text_chars",
+        "snapshot_plain_text_chars",
+    ] {
         let error = Config::from_toml(&format!("[limits]\n{key} = 0"))
             .expect_err("a snapshot that prints nothing is no snapshot");
         assert_eq!(error.code, ErrorCode::InvalidConfig);

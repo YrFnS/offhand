@@ -112,6 +112,37 @@ fn names_and_values_are_cut_to_the_limit_in_both_forms() {
 }
 
 #[test]
+fn text_with_no_capability_is_cut_to_its_own_limit_in_both_forms() {
+    let name = "abcdefghij";
+    let mut read = RawElement::new(ElementHandle(2), Role::Text, name);
+    read.value = Some(name.to_owned());
+    let mut pressed = RawElement::new(ElementHandle(3), Role::Text, name);
+    pressed.capabilities.press = true;
+    let mut root = RawElement::new(ElementHandle(1), Role::Group, name);
+    root.children = vec![read, pressed];
+    let limits = Limits {
+        snapshot_text_chars: 4,
+        snapshot_plain_text_chars: 6,
+        ..Limits::default()
+    };
+    let snapshot = Snapshot::from_tree(root);
+    let view = snapshot
+        .view(&Filter::default(), &limits)
+        .expect("no subtree is named");
+    // Only the name of the text that accepts no command gets the longer
+    // limit: its value, a text that can be pressed and a group do not.
+    assert_eq!(
+        view.to_text(),
+        "#1 group \"abcd…\"\n #2 text \"abcdef…\"=\"abcd…\"\n #3 text \"abcd…\" click\n"
+    );
+    let json = view.to_json();
+    assert_eq!(json["elements"][0]["name"], "abcd…");
+    assert_eq!(json["elements"][1]["name"], "abcdef…");
+    assert_eq!(json["elements"][1]["value"], "abcd…");
+    assert_eq!(json["elements"][2]["name"], "abcd…");
+}
+
+#[test]
 fn no_output_holds_a_handle_or_a_password() {
     let snapshot = sample();
     assert_eq!(snapshot.handle(1), Some(ElementHandle(7_000_000)));

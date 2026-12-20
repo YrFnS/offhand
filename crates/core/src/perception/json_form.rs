@@ -14,7 +14,7 @@ impl View<'_> {
         let elements: Vec<Value> = self
             .elements
             .iter()
-            .map(|element| element_json(element, self.text_chars))
+            .map(|element| element_json(element, self.name_chars(element), self.text_chars))
             .collect();
         json!({
             "elements": elements,
@@ -26,7 +26,7 @@ impl View<'_> {
 
 /// Every struct is taken apart by field, so a new field stops the build
 /// here.
-fn element_json(element: &Element, max_chars: usize) -> Value {
+fn element_json(element: &Element, name_chars: usize, value_chars: usize) -> Value {
     let Element {
         id,
         depth,
@@ -67,8 +67,8 @@ fn element_json(element: &Element, max_chars: usize) -> Value {
         "id": id,
         "depth": depth,
         "role": role.word(),
-        "name": shorten(name, max_chars),
-        "value": value.as_deref().map(|value| shorten(value, max_chars)),
+        "name": shorten(name, name_chars),
+        "value": value.as_deref().map(|value| shorten(value, value_chars)),
         "state": {
             "enabled": enabled,
             "focused": focused,
