@@ -7,6 +7,7 @@ use offhand_core::perception::Bounds;
 use offhand_core::platform::{Window, WindowHandle};
 use x11rb::protocol::xproto::{Atom, AtomEnum, ConnectionExt, GetPropertyReply, Window as Id};
 
+use crate::dialog::MARK;
 use crate::listed::{Owner, Seen};
 use crate::process;
 use crate::x11::{Desktop, lost, there};
@@ -55,15 +56,45 @@ pub(crate) fn made(desktop: &Desktop) -> Result<Vec<(Window, Maker)>, Error> {
     };
     let active = desktop.property(desktop.root, atoms._NET_ACTIVE_WINDOW, 1)?;
     let active = active.as_ref().and_then(first_number);
+    let (question, own) = (question_mark(desktop)?, process::read(std::process::id()).1);
     let mut found = Vec::new();
     for id in clients.value32().into_iter().flatten() {
         // A window that closed while it was listed is left out.
         if let Some((mut window, maker)) = read(desktop, id)? {
+            if asks(desktop, id, question, &maker, &own)? {
+                continue;
+            }
             window.focused = active == Some(id);
             found.push((window, maker));
         }
     }
     Ok(found)
+}
+
+/// The atom of the mark of a question window (`dialog::MARK`), or None
+/// when no program has made one on this server.
+fn question_mark(desktop: &Desktop) -> Result<Option<Atom>, Error> {
+    let asked = desktop.conn().intern_atom(true, MARK.as_bytes());
+    let atom = asked.map_err(lost)?.reply().map_err(lost)?.atom;
+    Ok((atom != x11rb::NONE).then_some(atom))
+}
+
+/// Whether the window `id` is a question of offhand's own program, which
+/// no caller of offhand may list, read or act on: it carries the mark and
+/// is made by a program of the name of this one. A copy of offhand in
+/// another process is as much ours as this process is, as on Windows.
+fn asks(
+    desktop: &Desktop,
+    id: Id,
+    mark: Option<Atom>,
+    maker: &Maker,
+    own: &str,
+) -> Result<bool, Error> {
+    let Some(mark) = mark.filter(|_| !own.is_empty() && maker.name == own) else {
+        return Ok(false);
+    };
+    let marked = desktop.property(id, mark, 1)?;
+    Ok(marked.is_some_and(|read| read.type_ != x11rb::NONE))
 }
 
 /// What is seen right now of the window `id` names.

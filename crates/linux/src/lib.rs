@@ -69,6 +69,16 @@ mod capture_tests;
 mod desktop_entry;
 #[cfg(test)]
 mod desktop_entry_tests;
+mod dialog;
+mod dialog_font;
+#[cfg(test)]
+mod dialog_live_support;
+#[cfg(test)]
+mod dialog_live_tests;
+mod dialog_paint;
+mod dialog_text;
+#[cfg(test)]
+mod dialog_text_tests;
 mod display_list;
 #[cfg(test)]
 mod display_list_tests;

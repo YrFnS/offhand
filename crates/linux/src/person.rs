@@ -176,6 +176,12 @@ impl Tally {
         self.broken.is_none()
     }
 
+    /// Forgets everything seen so far: what is seen from now on is all.
+    pub(crate) fn forget(&mut self, now: Instant) {
+        self.since = now;
+        self.latest = None;
+    }
+
     /// Breaks the watch for good, because of `why`. The first reason
     /// stays.
     pub(crate) fn end(&mut self, why: String) {
@@ -272,6 +278,17 @@ impl Person {
         tally.seen()
     }
 
+    /// Forgets what the watch has seen, after a question the person
+    /// answered with their own input: it looks first, so that the answer is
+    /// among what is forgotten.
+    pub(crate) fn forget(&self) {
+        let mut tally = self.tally.lock().unwrap_or_else(PoisonError::into_inner);
+        if tally.broken.is_none() {
+            tally.note(look(&self.server));
+        }
+        tally.forget(Instant::now());
+    }
+
     /// Announces `posts`, which `input` is about to post; what it returns
     /// is for `retract`.
     pub(crate) fn posting(&self, posts: Posts) -> Posts {
@@ -299,11 +316,10 @@ fn unasked(error: ConnectionError) -> Error {
     lost(error)
 }
 
-/// Asks for the raw input events of the master devices on `own`'s root
-/// window, and returns the devices that are XTEST ones.
-fn listen(own: &Desktop) -> Result<Vec<DeviceId>, Error> {
-    let conn = own.conn();
-    let version = conn.xinput_xi_query_version(2, 1).map_err(unasked)?;
+/// Checks that the server has XInput 2.1 or later, the first version that
+/// names the device behind an input event.
+pub(crate) fn need_xi2(own: &Desktop) -> Result<(), Error> {
+    let version = own.conn().xinput_xi_query_version(2, 1).map_err(unasked)?;
     let version = version.reply().map_err(lost)?;
     if (version.major_version, version.minor_version) < (2, 1) {
         return Err(Error::new(
@@ -315,20 +331,14 @@ fn listen(own: &Desktop) -> Result<Vec<DeviceId>, Error> {
             ),
         ));
     }
-    let wanted =
-        XIEventMask::RAW_KEY_PRESS | XIEventMask::RAW_BUTTON_PRESS | XIEventMask::RAW_MOTION;
-    let mask = xinput::EventMask {
-        deviceid: xinput::Device::ALL_MASTER.into(),
-        mask: vec![wanted],
-    };
-    let selected = conn.xinput_xi_select_events(own.root, &[mask]);
-    selected.map_err(unasked)?.check().map_err(|error| {
-        Error::new(
-            ErrorCode::Io,
-            format!("the X server did not take the request for raw input events: {error}"),
-        )
-    })?;
+    Ok(())
+}
 
+/// The devices of the server that are XTEST ones: the ones every program
+/// that posts input with XTEST, offhand's own posts included, makes events
+/// through.
+pub(crate) fn xtest_devices(own: &Desktop) -> Result<Vec<DeviceId>, Error> {
+    let conn = own.conn();
     // An atom the server never made names no property on any device.
     let atom = conn.intern_atom(true, b"XTEST Device").map_err(lost)?;
     let atom = atom.reply().map_err(lost)?.atom;
@@ -345,6 +355,27 @@ fn listen(own: &Desktop) -> Result<Vec<DeviceId>, Error> {
         }
     }
     Ok(xtest)
+}
+
+/// Asks for the raw input events of the master devices on `own`'s root
+/// window, and returns the devices that are XTEST ones.
+fn listen(own: &Desktop) -> Result<Vec<DeviceId>, Error> {
+    need_xi2(own)?;
+    let conn = own.conn();
+    let wanted =
+        XIEventMask::RAW_KEY_PRESS | XIEventMask::RAW_BUTTON_PRESS | XIEventMask::RAW_MOTION;
+    let mask = xinput::EventMask {
+        deviceid: xinput::Device::ALL_MASTER.into(),
+        mask: vec![wanted],
+    };
+    let selected = conn.xinput_xi_select_events(own.root, &[mask]);
+    selected.map_err(unasked)?.check().map_err(|error| {
+        Error::new(
+            ErrorCode::Io,
+            format!("the X server did not take the request for raw input events: {error}"),
+        )
+    })?;
+    xtest_devices(own)
 }
 
 /// What the server sent since the last look: one round trip, which lets
