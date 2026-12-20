@@ -55,6 +55,13 @@ pub(crate) struct Wm {
     _started: Started,
 }
 
+/// Waits for the display to have no window manager, as it has once the
+/// one the test before started has ended.
+pub(crate) fn unmanaged(own: &Desktop) {
+    let none = wait_for(|| (!managed(own)).then_some(()));
+    none.expect("this test needs a display with no window manager");
+}
+
 pub(crate) fn managed(own: &Desktop) -> bool {
     let attributes = own
         .conn()
@@ -69,7 +76,7 @@ pub(crate) fn managed(own: &Desktop) -> bool {
 
 impl Wm {
     pub(crate) fn start(own: &Desktop) -> Self {
-        assert!(!managed(own), "a window manager already runs here");
+        unmanaged(own);
         let wm = Self {
             _started: start_with("openbox", &[]),
         };
