@@ -22,6 +22,25 @@ pub struct Turn<'a> {
     pub screen: &'a str,
 }
 
+impl Turn<'_> {
+    /// The turn without its `instructions`, as one text, for a model that
+    /// takes its rules apart from what it is asked: the task, what became
+    /// of the last reply when there was one, and the window, which stands
+    /// last so that nothing follows the text of the screen.
+    pub fn message(&self) -> String {
+        let mut text = format!("The task:\n{}\n\n", self.task);
+        if !self.answer.is_empty() {
+            text.push_str(&format!(
+                "What became of your last reply:\n{}\n\n",
+                self.answer
+            ));
+        }
+        text.push_str("The window as it reads now:\n");
+        text.push_str(self.screen);
+        text
+    }
+}
+
 /// Why a model gave no reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelError {
@@ -33,8 +52,9 @@ pub enum ModelError {
     Final(String),
 }
 
-/// A model. `Scripted` is the one this crate has; the client that asks a
-/// model over HTTP, which `PLAN.md` builds next, is the second.
+/// A model. `Scripted` is the one this crate has; the second is the
+/// binary's, which asks the person's own CLI harness and starts a program
+/// for it, so it is not in core.
 pub trait Model {
     /// The model's reply to `turn`, as text. The loop reads it with
     /// `reply`, and runs nothing of it that the command grammar does not

@@ -36,6 +36,8 @@ mod guard_tests;
 #[cfg(test)]
 mod look_tests;
 #[cfg(test)]
+mod model_tests;
+#[cfg(test)]
 mod notes_tests;
 #[cfg(test)]
 mod reply_tests;
