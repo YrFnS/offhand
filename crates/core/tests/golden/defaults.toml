@@ -16,6 +16,11 @@ pause_quiet_millis = 1000
 front_tap = false
 pointer_speed = 0
 
+[harness]
+name = "none"
+model = ""
+reply_millis = 120000
+
 [limits]
 batch_lines = 50
 stdin_bytes = 4000000

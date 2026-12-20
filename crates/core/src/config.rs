@@ -17,11 +17,13 @@ mod floor;
 mod floor_question_tests;
 #[cfg(test)]
 mod floor_tests;
+mod harness;
 mod run;
 mod timing;
 mod watch;
 
 pub use drive::Drive;
+pub use harness::{Harness, HarnessName};
 pub use run::Run;
 pub use timing::TimingLog;
 pub use watch::{Corner, Watch};
@@ -37,6 +39,7 @@ pub struct Config {
     pub default_desktop: Desktop,
     pub actions: Actions,
     pub drive: Drive,
+    pub harness: Harness,
     pub limits: Limits,
     pub run: Run,
     pub safety: Safety,
@@ -374,6 +377,7 @@ impl Config {
             ));
         }
         config.drive.check()?;
+        config.harness.check()?;
         config.run.check()?;
         config.timing.check()?;
         config.watch.check()?;
