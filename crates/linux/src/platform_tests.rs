@@ -1,8 +1,16 @@
 //! The platform on a real X server. Ignored by default; run under a
-//! private virtual server with a session bus of its own, so that nothing
-//! shows on a desktop and no bus of a desktop is asked:
-//! `xvfb-run -a dbus-run-session -- cargo test -p offhand-linux --lib --
-//! --ignored --nocapture`.
+//! private virtual server with a session bus and a runtime directory of
+//! their own, so that nothing shows on a desktop and no bus of a desktop is
+//! asked:
+//! `env XDG_RUNTIME_DIR="$(mktemp -d)" GSETTINGS_BACKEND=memory xvfb-run -a
+//! dbus-run-session -- cargo test -p offhand-linux --lib -- --ignored
+//! --nocapture`.
+//! The runtime directory matters on a desktop: the accessibility bus that
+//! the new session bus starts binds `$XDG_RUNTIME_DIR/at-spi/bus_0`, and
+//! with the desktop's own directory it takes that socket from the
+//! desktop's accessibility bus, which is then dead until it is started
+//! again. The memory backend keeps a setting a test changes out of the
+//! person's own settings file.
 //! It needs `openbox`, `gtk3-demo`, the accessibility bus and `xprop`
 //! (Debian: `openbox`, `gtk-3-examples`, `at-spi2-core`, `dbus`,
 //! `x11-utils`).

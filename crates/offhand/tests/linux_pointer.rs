@@ -3,9 +3,11 @@
 //! says where the pointer is (`Platform::pointer`), so core eases from
 //! there. Ignored by default; run under a private virtual server with a
 //! session bus and a runtime directory of their own, so that nothing shows
-//! on a desktop and no bus of a desktop is asked:
-//! `xvfb-run -a dbus-run-session -- cargo test -p offhand --test
-//! linux_pointer -- --ignored --nocapture`.
+//! on a desktop and no bus of a desktop is asked
+//! (`crates/linux/src/platform_tests.rs` says why the directory matters):
+//! `env XDG_RUNTIME_DIR="$(mktemp -d)" GSETTINGS_BACKEND=memory xvfb-run -a
+//! dbus-run-session -- cargo test -p offhand --test linux_pointer --
+//! --ignored --nocapture`.
 //! It needs `openbox`, `python3` with PyGObject and GTK 3 and the
 //! accessibility bus (Debian: `openbox`, `python3-gi`, `gir1.2-gtk-3.0`,
 //! `at-spi2-core`, `dbus`).
