@@ -33,6 +33,7 @@ batch_lines = 50
 stdin_bytes = 4000000
 snapshot_elements = 500
 snapshot_text_chars = 80
+snapshot_plain_text_chars = 300
 wait_millis = 10000
 key_repeats = 50
 type_chars = 10000

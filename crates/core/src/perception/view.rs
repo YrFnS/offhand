@@ -31,6 +31,9 @@ pub struct View<'a> {
     pub(super) total: usize,
     /// The most characters of a name or value to print.
     pub(super) text_chars: usize,
+    /// The most characters to print of a name that is there to be read
+    /// (see `name_chars`).
+    pub(super) plain_text_chars: usize,
 }
 
 impl Snapshot {
@@ -66,6 +69,7 @@ impl Snapshot {
             elements,
             total,
             text_chars: limits.snapshot_text_chars,
+            plain_text_chars: limits.snapshot_plain_text_chars,
         })
     }
 }
@@ -85,6 +89,20 @@ impl<'a> View<'a> {
     /// The elements to print, in id order.
     pub fn elements(&self) -> &[&'a Element] {
         &self.elements
+    }
+
+    /// The most characters of `element`'s name to print. An element with
+    /// the role `text` and no capability holds nothing but its name, which
+    /// is there to be read: a paragraph, a heading, a label. It gets
+    /// `limits.snapshot_plain_text_chars`; every other name is a label of
+    /// something else and keeps `limits.snapshot_text_chars`, as every
+    /// value does.
+    pub(super) fn name_chars(&self, element: &Element) -> usize {
+        if element.role == Role::Text && !element.capabilities.any() {
+            self.plain_text_chars
+        } else {
+            self.text_chars
+        }
     }
 
     /// How many elements the filter kept, printed or not.

@@ -21,7 +21,12 @@ impl View<'_> {
     pub fn to_text(&self) -> String {
         let mut text = String::new();
         for element in &self.elements {
-            line(&mut text, element, self.text_chars);
+            line(
+                &mut text,
+                element,
+                self.name_chars(element),
+                self.text_chars,
+            );
         }
         if let Some(id) = self.cut_after() {
             text.push_str(&format!(
@@ -34,18 +39,18 @@ impl View<'_> {
     }
 }
 
-fn line(text: &mut String, element: &Element, max_chars: usize) {
+fn line(text: &mut String, element: &Element, name_chars: usize, value_chars: usize) {
     for _ in 0..element.depth {
         text.push(' ');
     }
     text.push_str(&format!("#{} {}", element.id, element.role.word()));
     if !element.name.is_empty() {
         text.push(' ');
-        text.push_str(&quote(&element.name, max_chars));
+        text.push_str(&quote(&element.name, name_chars));
     }
     if let Some(value) = &element.value {
         text.push_str(if element.name.is_empty() { " =" } else { "=" });
-        text.push_str(&quote(value, max_chars));
+        text.push_str(&quote(value, value_chars));
     }
     for (holds, word) in marks(element.state, element.capabilities) {
         if holds {
