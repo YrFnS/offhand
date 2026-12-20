@@ -15,7 +15,8 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use crate::mapping::{
-    Properties, app_name, bounds, capabilities, role, same_program, state, value_may_be_read,
+    Properties, app_name, bounds, capabilities, content, role, same_program, state,
+    value_may_be_read,
 };
 
 #[test]
@@ -227,6 +228,41 @@ fn only_a_writable_value_can_be_set() {
     assert!(set_value(Some(false)));
     assert!(!set_value(Some(true)));
     assert!(!set_value(None));
+}
+
+#[test]
+fn the_paragraph_mark_that_ends_a_rich_edit_fields_value_is_not_content() {
+    let field = |value: &str| content(UIA_EditControlTypeId, "Win32", value.to_owned());
+    // As Character Map's field read, empty and after `set #4 "hello"`.
+    assert_eq!(field("\r"), "");
+    assert_eq!(field("hello\r"), "hello");
+    // Only the one mark goes: a value that ends in a line break keeps it,
+    // and the breaks inside a value stay.
+    assert_eq!(field("hello\r\r"), "hello\r");
+    assert_eq!(field("one\rtwo\r"), "one\rtwo");
+    // A standard edit field has no mark, and its line break is no lone
+    // carriage return.
+    assert_eq!(field(""), "");
+    assert_eq!(field("hello"), "hello");
+    assert_eq!(field("hello\r\n"), "hello\r\n");
+    assert_eq!(field("hello\n"), "hello\n");
+    // A document is a text field of many lines.
+    let document = content(UIA_DocumentControlTypeId, "Win32", "a\rb\r".to_owned());
+    assert_eq!(document, "a\rb");
+}
+
+#[test]
+fn a_value_that_is_no_system_text_fields_is_kept_whole() {
+    // Another framework's field ends its story with no mark, so a carriage
+    // return at its end is a line break someone made.
+    for framework in ["XAML", "WPF", "Chrome", ""] {
+        let kept = content(UIA_EditControlTypeId, framework, "hello\r".to_owned());
+        assert_eq!(kept, "hello\r", "{framework}");
+    }
+    // And what is no text field has no story.
+    for other in [UIA_ComboBoxControlTypeId, UIA_ListItemControlTypeId] {
+        assert_eq!(content(other, "Win32", "Arial\r".to_owned()), "Arial\r");
+    }
 }
 
 #[test]

@@ -322,7 +322,10 @@ fn element(
 }
 
 /// `node` without its children. `properties` are its own, after the caller
-/// has decided whether it counts as a password field.
+/// has decided whether it counts as a password field. `value` is what the
+/// Value pattern answered, and the element gets its content
+/// (`mapping::content`): a snapshot and a read of one element both come
+/// through here, so both read a value the same way.
 fn alone(
     node: &IUIAutomationElement,
     properties: &Properties,
@@ -330,6 +333,14 @@ fn alone(
     value: Option<String>,
 ) -> Result<RawElement> {
     let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
+    let value = match value {
+        Some(value) => {
+            let framework = cache::text(node, UIA_FrameworkIdPropertyId)?;
+            let framework = framework.as_deref().unwrap_or_default();
+            Some(mapping::content(control_type, framework, value))
+        }
+        None => None,
+    };
     Ok(RawElement {
         handle,
         role: mapping::role(control_type),
