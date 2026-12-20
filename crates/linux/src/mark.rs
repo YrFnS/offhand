@@ -139,8 +139,8 @@ pub(crate) fn left(
 
 /// Whether a process has the id `process` now and still runs. One that
 /// was killed keeps its folder in `/proc` until its parent takes its
-/// exit, and holds no key meanwhile. A folder whose `stat` cannot be read
-/// is of a process that runs.
+/// exit, and gives nothing back meanwhile. A folder whose `stat` cannot
+/// be read is of a process that runs.
 pub(crate) fn alive(process: u32) -> bool {
     let folder = format!("/proc/{process}");
     let stat = std::fs::read_to_string(format!("{folder}/stat"));
