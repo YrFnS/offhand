@@ -124,6 +124,8 @@ mod person_tests;
 mod pixels;
 #[cfg(test)]
 mod pixels_tests;
+#[cfg(test)]
+mod pointer_live_tests;
 mod platform;
 #[cfg(test)]
 mod platform_act_tests;
