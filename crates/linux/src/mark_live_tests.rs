@@ -295,6 +295,14 @@ fn a_mark_no_offhand_wrote_has_no_key_emptied_and_no_modifier_let_go() {
     fake(&own, KEY_RELEASE_EVENT, control, 0, 0).expect("lets go");
     assert!(still, "Ctrl stays down");
 
+    // A mark with nothing to undo is the last thing a look sends, and it
+    // is gone though that connection asks nothing after.
+    let other = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
+    forge(&[3, 300]);
+    Lends::default().recover(&other, true).expect("a look");
+    let taken = wait_for(|| mark_of(&own, id).is_none().then_some(()));
+    taken.expect("the mark is taken away with no request after it");
+
     // What remains: a key a `type` line presses is let go, as any
     // program on the display can let go of a key.
     fake(&own, KEY_PRESS_EVENT, a, 0, 0).expect("another program holds a");
