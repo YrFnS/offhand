@@ -94,17 +94,14 @@ fn a_point_is_a_pixel_of_the_picture_mapped_to_the_screen_and_nothing_else_is_ac
             "RAN: offhand mcp drive, picture {size:?} of a {width}x{height} window at {x0},{y0} (scale {scale}): move {px},{py} put the X server's pointer at {gx},{gy}"
         );
 
-        // Linux cannot say what is at a point (`Platform::element_at`), so a click on one is asked about,
-        // over a harmless button and over Delete alike, and nothing is pressed. See the test of the defect below.
-        for name in ["Press", "Delete"] {
-            let (x, y) = pixel_of(&seen.elements, name, (x0, y0), scale);
-            let reply = server.act(seen.number, &format!("click {x},{y}"));
-            assert!(
-                reply.failed && reply.text.contains("needs_confirm"),
-                "{}",
-                reply.text
-            );
-        }
+        // A click on Delete asks, and nothing is pressed (`linux_point` has the rest).
+        let (x, y) = pixel_of(&seen.elements, "Delete", (x0, y0), scale);
+        let reply = server.act(seen.number, &format!("click {x},{y}"));
+        assert!(
+            reply.failed && reply.text.contains("needs_confirm"),
+            "{}",
+            reply.text
+        );
         app.stays("no button pressed by a point", |s| {
             s["press"] == 0 && s["delete"] == 0
         });
@@ -128,7 +125,7 @@ fn a_point_is_a_pixel_of_the_picture_mapped_to_the_screen_and_nothing_else_is_ac
             "a sparse window is sent with a picture"
         );
         println!(
-            "RAN: offhand mcp drive: a click by pixel over Press and over Delete needs_confirm (no element is known at a point), a pixel outside invalid_command, the app's press count {}",
+            "RAN: offhand mcp drive: a click by pixel over Delete needs_confirm, a pixel outside invalid_command, the app's press count {}",
             app.state()["press"]
         );
     }
@@ -229,19 +226,11 @@ fn stdin_carries_typed_text_that_no_process_argument_holds() {
     );
 }
 
-/// Defect, outside the paths of this suite: Linux gives no answer to
-/// `Platform::shows_at` and `Platform::element_at` (`crates/linux/src/platform.rs`
-/// has neither, the defaults of `crates/core/src/platform/interface.rs` stand),
-/// so core cannot judge a click on a point and always asks. Until they are
-/// answered this test does nothing; with `OFFHAND_ROWS_DEFECTS=1` it states
-/// what the row claims and fails.
+/// A click on a point is judged by the element the OS says is there: one
+/// over a harmless button presses it, and one over Delete asks.
 #[test]
 #[ignore = "starts a window manager and a GTK app on the X display and speaks MCP to offhand"]
 fn a_click_on_a_point_over_a_harmless_button_presses_it_and_one_over_delete_asks() {
-    if std::env::var_os("OFFHAND_ROWS_DEFECTS").is_none() {
-        println!("NOT VERIFIED: defect, see the doc comment; set OFFHAND_ROWS_DEFECTS=1 to run");
-        return;
-    }
     let mut rig = Rig::new();
     let app = rig.standin_rows(A);
     let mut server = rig.server("drive", "confirm_quick.toml");

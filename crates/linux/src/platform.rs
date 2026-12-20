@@ -31,6 +31,9 @@ use crate::{
 use x11rb::protocol::xproto::ConnectionExt as _;
 
 mod errors;
+mod point;
+#[cfg(test)]
+mod test_support;
 
 pub(crate) use errors::gone;
 use errors::unknown;
@@ -154,24 +157,6 @@ impl LinuxPlatform {
         let (mut bus, _) = a11y_bus::open(&named, self.request)?;
         let frame = frame::find(&mut bus, process, &shown)?;
         Ok((bus, frame))
-    }
-}
-
-#[cfg(test)]
-impl LinuxPlatform {
-    /// What the X server does when it gives the id of a closed window to a
-    /// new one, which no test can make it do: from here on the window that
-    /// has `window`'s id is of another process than the one remembered, a
-    /// later one with the same process id.
-    pub(crate) fn hand_to_another(&mut self, window: WindowHandle) {
-        let owner = self.listed.get_mut(&window.0);
-        owner.expect("a window of the latest listing").started -= 1;
-    }
-
-    /// The object on the accessibility bus that `element` was given out
-    /// for, so that a test can ask the app something of its own.
-    pub(crate) fn node_of(&self, element: ElementHandle) -> Option<Node> {
-        Some(self.handles.find(element.0)?.1.node.clone())
     }
 }
 
@@ -390,6 +375,21 @@ impl Platform for LinuxPlatform {
         self.admit(window)?;
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
         window_control::arrange(&self.desktop, id, to, self.request)
+    }
+
+    /// The window the X server has on top at the point (`point_shows`).
+    fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+        self.shows(window, x, y)
+    }
+
+    /// The element of `window` at the point, from its app (`point_element`).
+    fn element_at(
+        &mut self,
+        window: WindowHandle,
+        x: i32,
+        y: i32,
+    ) -> Result<Option<RawElement>, Error> {
+        self.element_under(window, x, y)
     }
 
     /// A window manager decides what a window it brings back gets, and

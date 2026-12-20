@@ -88,6 +88,40 @@ pub(crate) fn action_name(bus: &mut Bus, node: &Node, index: i32) -> Result<Mess
     bus.method(&node.app, &node.path, ACTION, "GetName", &index)
 }
 
+/// The call that asks `node`, which offers the Component interface, for
+/// the object at the screen point (`x`, `y`) among its own children.
+pub(crate) fn at_point(bus: &mut Bus, node: &Node, x: i32, y: i32) -> Result<Message, Error> {
+    // 0: counted from the corner of the screen.
+    let body = (x, y, 0_u32);
+    let component = "org.a11y.atspi.Component";
+    bus.method(
+        &node.app,
+        &node.path,
+        component,
+        "GetAccessibleAtPoint",
+        &body,
+    )
+}
+
+/// The call that asks `node` for its parent.
+pub(crate) fn parent(bus: &mut Bus, node: &Node) -> Result<Message, Error> {
+    let property = (ACCESSIBLE, "Parent");
+    bus.method(&node.app, &node.path, PROPERTIES, "Get", &property)
+}
+
+/// The one object an answer names, whether it is the body of a call
+/// (`at_point`) or a property (`parent`). None for a refusal and for the
+/// object an app gives in place of none.
+pub(crate) fn object(answer: &Answer, property: bool) -> Option<Node> {
+    let named: Option<(String, OwnedObjectPath)> =
+        if property { held(answer) } else { read(answer) };
+    let (app, path) = named?;
+    (path.as_str() != NO_OBJECT).then(|| Node {
+        app,
+        path: path.as_str().to_owned(),
+    })
+}
+
 /// The objects an answer lists, without the ones that are not there.
 pub(crate) fn nodes(answer: &Answer) -> Vec<Node> {
     let listed: Vec<(String, OwnedObjectPath)> = read(answer).unwrap_or_default();

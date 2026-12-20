@@ -151,6 +151,12 @@ mod platform_element_tests;
 mod platform_read_tests;
 #[cfg(test)]
 mod platform_tests;
+mod point_element;
+#[cfg(test)]
+mod point_element_tests;
+mod point_shows;
+#[cfg(test)]
+mod point_shows_tests;
 #[cfg(test)]
 mod pointer_live_tests;
 mod popup;

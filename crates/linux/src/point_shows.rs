@@ -1,0 +1,113 @@
+//! Which top-level window shows at a screen point: the one the X server
+//! has on top there, which is the one a click at the point goes to.
+//!
+//! The answer is the server's own stacking and nothing offhand lists: the
+//! children of the root window, from the one at the back to the one in
+//! front (`QueryTree`). Every one of them that is mapped and whose
+//! rectangle, with its border, holds the point counts as being there, the
+//! window manager's frames, override-redirect windows (menus, tooltips,
+//! drag icons), windows with no `_NET_WM_PID`, windows offhand does not
+//! list (its own question, any window with the mark) and input-only
+//! windows among them. The front-most of those is the window that shows.
+//! `window` shows when it is that one, or is inside it: a window
+//! manager's frame around `window` is `window`, and one around another
+//! client is that client's.
+//!
+//! Three things the rectangle cannot say, each counted as covering, so the
+//! answer errs to `false`: a window cut to a shape (the Shape extension is
+//! not among the features x11rb is built with here) covers its whole
+//! rectangle; a window drawn by a compositing manager with transparent
+//! pixels covers them too; and the window's own shaped-out corners count as
+//! `window`'s. A window on another workspace or minimized is unmapped, so
+//! it covers nothing and is itself not on top anywhere. The stack is read
+//! while others change it, with no server grab (a grab stalls every
+//! client): a window that came or went between two requests is a race the
+//! answer cannot rule out, and one that went is passed over.
+
+use offhand_core::error::Error;
+use offhand_core::perception::Bounds;
+use x11rb::protocol::xproto::{ConnectionExt as _, MapState, Window as Id};
+
+use crate::platform::gone;
+use crate::stacking::overlap;
+use crate::x11::{Desktop, lost, there};
+
+/// One child of the root window as the server has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Slot {
+    pub(crate) id: Id,
+    /// Mapped: the server draws it, or would, whatever is in front.
+    pub(crate) mapped: bool,
+    /// Its rectangle with its border, on the screen.
+    pub(crate) place: Bounds,
+}
+
+/// The front-most of `stack` (from the back to the front) that is mapped
+/// and holds the point (`x`, `y`).
+pub(crate) fn top_at(stack: &[Slot], x: i32, y: i32) -> Option<Id> {
+    let point = Bounds {
+        x,
+        y,
+        width: 1,
+        height: 1,
+    };
+    let holds = |slot: &&Slot| slot.mapped && overlap(slot.place, point).is_some();
+    stack.iter().rev().find(holds).map(|slot| slot.id)
+}
+
+/// The children of the root window, from the back to the front.
+fn stack(desktop: &Desktop) -> Result<Vec<Slot>, Error> {
+    let conn = desktop.conn();
+    let tree = conn.query_tree(desktop.root).map_err(lost)?;
+    let children = tree.reply().map_err(lost)?.children;
+    let mut asked = Vec::with_capacity(children.len());
+    for &id in &children {
+        let kind = conn.get_window_attributes(id).map_err(lost)?;
+        asked.push((id, kind, conn.get_geometry(id).map_err(lost)?));
+    }
+    let mut stack = Vec::with_capacity(asked.len());
+    for (id, kind, size) in asked {
+        // One that went away meanwhile covers nothing.
+        let (Some(kind), Some(size)) = (there(kind.reply())?, there(size.reply())?) else {
+            continue;
+        };
+        let border = u32::from(size.border_width);
+        stack.push(Slot {
+            id,
+            mapped: kind.map_state != MapState::UNMAPPED,
+            place: Bounds {
+                x: size.x.into(),
+                y: size.y.into(),
+                width: u32::from(size.width) + 2 * border,
+                height: u32::from(size.height) + 2 * border,
+            },
+        });
+    }
+    Ok(stack)
+}
+
+/// The child of the root window that `id` is, or is inside: the window
+/// itself with no window manager, the manager's frame with one. `stale_ref`
+/// when `id` is gone.
+fn top_of(desktop: &Desktop, id: Id) -> Result<Id, Error> {
+    let conn = desktop.conn();
+    let mut at = id;
+    loop {
+        let up = there(conn.query_tree(at).map_err(lost)?.reply())?;
+        let up = up.ok_or_else(|| gone(id.into()))?.parent;
+        if up == desktop.root {
+            return Ok(at);
+        }
+        // The window is a root itself, or of another screen.
+        if up == x11rb::NONE {
+            return Err(gone(id.into()));
+        }
+        at = up;
+    }
+}
+
+/// Whether the window `id` is the one that shows at (`x`, `y`) now.
+pub(crate) fn shows(desktop: &Desktop, id: Id, x: i32, y: i32) -> Result<bool, Error> {
+    let top = top_of(desktop, id)?;
+    Ok(top_at(&stack(desktop)?, x, y) == Some(top))
+}
