@@ -45,7 +45,7 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes xvfb xauth openbox gtk-3-examples python3-gi gir1.2-gtk-3.0 at-spi2-core dbus x11-utils
+          sudo apt-get install --yes xvfb xauth openbox gtk-3-examples python3-gi gir1.2-gtk-3.0 libxtst6 at-spi2-core dbus x11-utils
       # With OFFHAND_REQUIRE_DISPLAY set they fail where they would print
       # NOT VERIFIED for what this server gives: the keyboard for the demo
       # window. A primary display and a scale other than 100% it does not
@@ -68,6 +68,8 @@ jobs:
           GSETTINGS_BACKEND=memory display_tests 1 -p offhand --test linux_doctor
           display_tests 4 -p offhand --test linux_act
           display_tests 1 -p offhand --test linux_lists
+          display_tests 5 -p offhand --test linux_mcp
+          display_tests 4 -p offhand --test linux_mcp_gate
           display_tests 1 -p offhand --test linux_local
           display_tests 1 -p offhand --test linux_observe
           display_tests 1 -p offhand --test linux_pointer

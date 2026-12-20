@@ -1,0 +1,4 @@
+# Small limits for the tests of what bounds a batch and a session.
+[limits]
+batch_lines = 2
+session_lines = 3
