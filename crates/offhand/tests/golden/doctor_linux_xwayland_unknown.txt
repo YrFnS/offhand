@@ -1,0 +1,14 @@
+ok       config: there is no settings file, so the defaults are in use
+ok       platform: an X11 display answers at DISPLAY=:0; the lines below say what offhand can do on it
+ok       screen reading: the accessibility bus of this session answers, so offhand can read what windows show
+ok       acting behind the front window: background acting goes through the accessibility bus of this session, and it answers
+unknown  xwayland: it could not be told whether this X server is XWayland: the X server stopped answering: broken pipe
+         Run `offhand doctor` again. Drive mode is refused on XWayland, so its checks are not made until this one is.
+unknown  drive input: not checked, because it could not be told whether this X server is XWayland
+         Nothing to do here: the xwayland line says what went wrong.
+unknown  the person's own input: not checked, because it could not be told whether this X server is XWayland
+         Nothing to do here: the xwayland line says what went wrong.
+unknown  stop key: not checked, because it could not be told whether this X server is XWayland
+         Nothing to do here: the xwayland line says what went wrong.
+ok       window list: the window manager publishes a window list, so `offhand windows` and window lines work
+no problems found; 4 checks could not be made

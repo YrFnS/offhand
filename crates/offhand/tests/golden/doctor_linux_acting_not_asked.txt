@@ -1,0 +1,15 @@
+ok       config: there is no settings file, so the defaults are in use
+ok       platform: an X11 display answers at DISPLAY=:0; the lines below say what offhand can do on it
+ok       screen reading: the accessibility bus of this session answers, so offhand can read what windows show
+ok       acting behind the front window: background acting goes through the accessibility bus of this session, and it answers
+unknown  xwayland: not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0
+         Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.
+unknown  drive input: not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0
+         Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.
+unknown  the person's own input: not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0
+         Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.
+unknown  stop key: not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0
+         Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.
+unknown  window list: not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0
+         Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.
+no problems found; 5 checks could not be made

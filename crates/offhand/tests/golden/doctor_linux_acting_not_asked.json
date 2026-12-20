@@ -1,0 +1,65 @@
+{
+  "command": "doctor",
+  "data": {
+    "checks": [
+      {
+        "fix": null,
+        "message": "there is no settings file, so the defaults are in use",
+        "name": "config",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "an X11 display answers at DISPLAY=:0; the lines below say what offhand can do on it",
+        "name": "platform",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "the accessibility bus of this session answers, so offhand can read what windows show",
+        "name": "screen reading",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "background acting goes through the accessibility bus of this session, and it answers",
+        "name": "acting behind the front window",
+        "status": "ok"
+      },
+      {
+        "fix": "Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.",
+        "message": "not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0",
+        "name": "xwayland",
+        "status": "unknown"
+      },
+      {
+        "fix": "Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.",
+        "message": "not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0",
+        "name": "drive input",
+        "status": "unknown"
+      },
+      {
+        "fix": "Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.",
+        "message": "not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0",
+        "name": "the person's own input",
+        "status": "unknown"
+      },
+      {
+        "fix": "Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.",
+        "message": "not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0",
+        "name": "stop key",
+        "status": "unknown"
+      },
+      {
+        "fix": "Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.",
+        "message": "not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0",
+        "name": "window list",
+        "status": "unknown"
+      }
+    ],
+    "problems": 0,
+    "unknown": 5
+  },
+  "ok": true,
+  "version": 1
+}

@@ -1,5 +1,5 @@
 ok       config: there is no settings file, so the defaults are in use
-ok       platform: an X11 display answers at DISPLAY=:0, and on Linux this build of offhand lists windows, apps and displays, reads a window and acts on it
+ok       platform: an X11 display answers at DISPLAY=:0; the lines below say what offhand can do on it
 problem  screen reading: offhand got no answer from the accessibility bus: the D-Bus bus stopped answering: no answer within 3000 ms (limits.request_millis)
          Log out and in again, which starts the accessibility bus anew. Where AT_SPI_BUS_ADDRESS or DBUS_SESSION_BUS_ADDRESS is set, each must name a Unix socket of this computer.
 unknown  acting behind the front window: not checked, because acting behind goes through the accessibility bus and it is not answering or not switched on
@@ -7,6 +7,6 @@ unknown  acting behind the front window: not checked, because acting behind goes
 ok       xwayland: this X server is not XWayland, so drive mode is not refused
 ok       drive input: the XTEST extension answers, so drive mode can post input
 ok       the person's own input: XInput 2.1 or later answers, so offhand can tell when you use your mouse or keyboard and pause
-ok       stop key: offhand can watch for `esc`, the key that stops it
+ok       stop key: `esc`, the key that stops offhand, is on your keyboard and the X server answers a look at it
 ok       window list: the window manager publishes a window list, so `offhand windows` and window lines work
 1 problem found; 1 check could not be made
