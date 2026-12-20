@@ -2,12 +2,14 @@
 //! (`point_shows`) and which element of a window is there
 //! (`point_element`). Both only look.
 
-use offhand_core::error::{Error, ErrorCode};
+use std::cell::RefCell;
+
+use offhand_core::error::Error;
 use offhand_core::platform::{ElementHandle, RawElement, WindowHandle};
 
 use super::{LinuxPlatform, gone};
 use crate::atspi::{self, Node};
-use crate::point_element::{descend, holds};
+use crate::point_element::{answer, holds};
 use crate::{point_shows, tree, window_list};
 
 impl LinuxPlatform {
@@ -38,29 +40,22 @@ impl LinuxPlatform {
         if !holds(Some(drawn.0.bounds), x, y) {
             return Ok(None);
         }
-        let (mut bus, frame) = self.frame_of(window)?;
+        let (bus, frame) = self.frame_of(window)?;
+        // One call at a time, never two at once: the walk and the read take turns.
+        let bus = RefCell::new(bus);
         let mut step = |node: &Node| -> Result<Option<(Node, Option<Node>)>, Error> {
-            let call = atspi::at_point(&mut bus, node, x, y)?;
-            let said = bus.answers(&[call])?;
+            let call = atspi::at_point(&mut bus.borrow_mut(), node, x, y)?;
+            let said = bus.borrow_mut().answers(&[call])?;
             let Some(child) = said.first().and_then(|said| atspi::object(said, false)) else {
                 return Ok(None);
             };
-            let call = atspi::parent(&mut bus, &child)?;
-            let said = bus.answers(&[call])?;
+            let call = atspi::parent(&mut bus.borrow_mut(), &child)?;
+            let said = bus.borrow_mut().answers(&[call])?;
             let parent = said.first().and_then(|said| atspi::object(said, true));
             Ok(Some((child, parent)))
         };
-        let Some(line) = descend(&frame, &mut step)? else {
-            return Ok(None);
-        };
         // No element's handle is acted through: core never does.
-        match tree::read_chain(&mut bus, line, ElementHandle(0)) {
-            Ok((element, places)) if places.iter().all(|place| holds(*place, x, y)) => {
-                Ok(Some(element))
-            }
-            Ok(_) => Ok(None),
-            Err(error) if error.code == ErrorCode::StaleRef => Ok(None),
-            Err(error) => Err(error),
-        }
+        let read = |line| tree::read_chain(&mut bus.borrow_mut(), line, ElementHandle(0));
+        answer(&frame, (x, y), &mut step, read)
     }
 }

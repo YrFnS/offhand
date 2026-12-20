@@ -8,191 +8,20 @@
 //! over the button.
 
 #![cfg(target_os = "linux")]
+#![cfg(target_os = "linux")]
 
 mod linux_mcp_support;
+mod linux_point_support;
 
 use std::fs;
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::process::Command;
 
-use linux_mcp_support::{Mcp, Rig, Started, listed, start, tests_dir, wait_for};
+use linux_mcp_support::{Rig, wait_for};
+use linux_point_support::*;
 use offhand_core::actions::WindowChange;
-use offhand_core::perception::{Bounds, Role};
-use offhand_core::platform::{Platform, RawElement, Window, WindowHandle};
-use offhand_linux::LinuxPlatform;
-use serde_json::{Value, json};
-
-const TITLE: &str = "Point stand-in";
-const SECRET: &str = "Tr0ub4dor-9271";
-
-/// The stand-in with a password field that starts with `SECRET`: its
-/// state file, which is its own word on what it holds.
-struct App {
-    _app: Started,
-    state: std::path::PathBuf,
-}
-
-impl App {
-    fn state(&self) -> Value {
-        let read = fs::read_to_string(&self.state).unwrap_or_default();
-        serde_json::from_str(&read).unwrap_or(Value::Null)
-    }
-
-    fn wait(&self, what: &str, holds: impl Fn(&Value) -> bool) -> Value {
-        let found = wait_for(|| Some(self.state()).filter(&holds));
-        found.unwrap_or_else(|| panic!("the app never shows {what}: {}", self.state()))
-    }
-
-    /// Asserts `holds` of the state now and a moment later.
-    fn stays(&self, what: &str, holds: impl Fn(&Value) -> bool) {
-        for _ in 0..2 {
-            assert!(holds(&self.state()), "{what}: {}", self.state());
-            std::thread::sleep(Duration::from_millis(300));
-        }
-    }
-}
-
-fn app(rig: &Rig) -> App {
-    let state = rig.scratch().join("point.json");
-    let script = tests_dir().join("fixtures/standin.py");
-    let args = [
-        script.to_str().expect("a path"),
-        TITLE,
-        state.to_str().expect("a path"),
-        "rows",
-        SECRET,
-    ];
-    let started = start("python3", &args);
-    wait_for(|| listed(TITLE)).expect("the window is listed");
-    App {
-        _app: started,
-        state,
-    }
-}
-
-/// A bare X window over a rectangle (`fixtures/cover.py`), gone when this ends.
-struct Cover(Child);
-
-impl Cover {
-    fn lay(over: Bounds, flags: &[&str]) -> Self {
-        let script = tests_dir().join("fixtures/cover.py");
-        let mut child = Command::new("python3")
-            .arg(script)
-            .args([over.x, over.y].map(|n| n.to_string()))
-            .args([over.width, over.height].map(|n| n.to_string()))
-            .args(flags)
-            .env_remove("WAYLAND_DISPLAY")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("python3 runs");
-        let out = child.stdout.take().expect("a piped stdout");
-        let said = BufReader::new(out).lines().next();
-        assert_eq!(
-            said.and_then(Result::ok).as_deref(),
-            Some("up"),
-            "{flags:?}"
-        );
-        Self(child)
-    }
-}
-
-impl Drop for Cover {
-    fn drop(&mut self) {
-        _ = self.0.kill();
-        _ = self.0.wait();
-    }
-}
-
-fn find<'a>(tree: &'a RawElement, name: &str) -> &'a RawElement {
-    search(tree, name).unwrap_or_else(|| panic!("no element {name:?}"))
-}
-
-fn search<'a>(tree: &'a RawElement, name: &str) -> Option<&'a RawElement> {
-    if tree.name == name {
-        return Some(tree);
-    }
-    tree.children.iter().find_map(|child| search(child, name))
-}
-
-fn middle(of: &RawElement) -> (i32, i32) {
-    let b = of.bounds.expect("a place");
-    (b.x + (b.width / 2) as i32, b.y + (b.height / 2) as i32)
-}
-
-/// What the platform names for the stand-in's window.
-struct Seen {
-    platform: LinuxPlatform,
-    window: Window,
-    tree: RawElement,
-}
-
-fn see() -> Seen {
-    let mut platform = LinuxPlatform::new(Duration::from_secs(20)).expect("an X server");
-    let window = wait_for(|| {
-        let all = platform.windows().ok()?;
-        all.into_iter().find(|window| window.title == TITLE)
-    });
-    let window = window.expect("the window");
-    let tree = wait_for(|| {
-        let tree = platform.snapshot(window.handle).ok()?;
-        search(&tree, "Delete").is_some().then_some(tree)
-    });
-    Seen {
-        platform,
-        window,
-        tree: tree.expect("the window's elements"),
-    }
-}
-
-/// The window manager's frame: left, right, top and bottom.
-fn frame(window: WindowHandle) -> [i32; 4] {
-    let id = window.0.to_string();
-    let out = Command::new("xprop")
-        .args(["-id", &id, "_NET_FRAME_EXTENTS"])
-        .output()
-        .expect("xprop runs");
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    let numbers: Vec<i32> = text
-        .split('=')
-        .nth(1)
-        .unwrap_or_default()
-        .split(',')
-        .filter_map(|n| n.trim().parse().ok())
-        .collect();
-    numbers
-        .try_into()
-        .unwrap_or_else(|_| panic!("frame extents: {text:?}"))
-}
-
-/// The pixel of the picture of the window at `origin` that element `name` has in its middle.
-fn pixel_of(elements: &[Value], name: &str, origin: (i64, i64)) -> (i64, i64) {
-    let found = elements.iter().find(|e| e["name"] == name);
-    let b = &found.expect("the element")["bounds"];
-    let at = |start: &str, size: &str, from: i64| {
-        b[start].as_i64().expect("a number") + b[size].as_i64().expect("a number") / 2 - from
-    };
-    (at("x", "width", origin.0), at("y", "height", origin.1))
-}
-
-fn origin(data: &Value) -> (i64, i64) {
-    let b = &data["window"]["bounds"];
-    (
-        b["x"].as_i64().expect("a number"),
-        b["y"].as_i64().expect("a number"),
-    )
-}
-
-/// Observes with a picture and clicks the pixel in the middle of `name`:
-/// whether the click failed, and what it said.
-fn click(server: &mut Mcp, name: &str) -> (bool, String) {
-    let seen = server.observe(json!({"title": TITLE, "screenshot": true}));
-    let data: Value = serde_json::from_str(&seen.reply.text).expect("JSON");
-    let (x, y) = pixel_of(&seen.elements, name, origin(&data));
-    let reply = server.act(seen.number, &format!("click {x},{y}"));
-    (reply.failed, reply.text)
-}
+use offhand_core::perception::Role;
+use offhand_core::platform::Platform;
+use serde_json::json;
 
 #[test]
 #[ignore = "starts a window manager and a GTK app on the X display and speaks MCP to offhand"]
@@ -304,26 +133,6 @@ fn a_point_is_judged_by_the_element_and_the_window_the_server_has_there_under_op
     );
 }
 
-/// The ids of the processes of this test that run `comm`.
-fn children_named(comm: &str) -> Vec<u32> {
-    let me = std::process::id();
-    let all = fs::read_dir("/proc").expect("/proc");
-    let mut found = Vec::new();
-    for entry in all.flatten() {
-        let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
-            continue;
-        };
-        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-        let after = stat.rsplit(") ").next().unwrap_or_default();
-        let parent: Option<u32> = after.split(' ').nth(1).and_then(|n| n.parse().ok());
-        let name = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-        if parent == Some(me) && name.trim() == comm {
-            found.push(pid);
-        }
-    }
-    found
-}
-
 #[test]
 #[ignore = "starts a window manager and a GTK app on the X display, then stops the window manager"]
 fn a_point_is_judged_the_same_with_no_window_manager() {
@@ -384,94 +193,4 @@ fn a_point_is_judged_the_same_with_no_window_manager() {
          at the middle of Delete say the window and Delete; the pixels just outside its \
          rectangle show nothing"
     );
-}
-
-/// A window manager that ended leaves its list of windows on the root
-/// window, and the next test would take the display for a managed one.
-struct StaleList;
-
-impl Drop for StaleList {
-    fn drop(&mut self) {
-        let remove = ["-root", "-remove", "_NET_CLIENT_LIST"];
-        _ = Command::new("xprop").args(remove).status();
-    }
-}
-
-#[test]
-#[ignore = "starts a window manager and a GTK app on the X display and speaks MCP to offhand"]
-fn a_window_over_the_button_makes_the_click_refused_whoever_made_it() {
-    let rig = Rig::new();
-    let app = app(&rig);
-    let Seen {
-        mut platform,
-        window,
-        tree,
-    } = see();
-    let handle = window.handle;
-    let mut server = rig.server("drive", "confirm_quick.toml");
-    let press = find(&tree, "Press").bounds.expect("a place");
-    let (px, py) = middle(find(&tree, "Press"));
-    let (dx, dy) = middle(find(&tree, "Notes"));
-    let server_pid = children_named_binary();
-    let stand_in = app.state()["pid"]
-        .as_u64()
-        .expect("the app's pid")
-        .to_string();
-    let server_pid = format!("pid={server_pid}");
-    let same_app = format!("pid={stand_in}");
-    let kinds: [(&str, Vec<&str>); 6] = [
-        ("another app's window", vec!["title=Over"]),
-        ("a window of the same app", vec!["title=Over", &same_app]),
-        ("an override-redirect window", vec!["override"]),
-        ("a window with no process id", vec!["title=Over", "nopid"]),
-        ("an input-only window", vec!["override", "inputonly"]),
-        (
-            "a window with the mark of offhand's question, of offhand's own program",
-            vec!["title=Over", "mark", &server_pid],
-        ),
-    ];
-    for (what, flags) in &kinds {
-        // The picture of a covered window is refused, so it is taken first.
-        let seen = server.observe(json!({"title": TITLE, "screenshot": true}));
-        let data: Value = serde_json::from_str(&seen.reply.text).expect("JSON");
-        let (x, y) = pixel_of(&seen.elements, "Press", origin(&data));
-        let cover = Cover::lay(press, flags);
-        let hidden = wait_for(|| (platform.shows_at(handle, px, py) == Ok(false)).then_some(()));
-        assert!(
-            hidden.is_some(),
-            "{what}: the window still shows at the button"
-        );
-        assert_eq!(platform.element_at(handle, px, py), Ok(None), "{what}");
-        // Where the cover is not (the field above), the window shows.
-        assert_eq!(platform.shows_at(handle, dx, dy), Ok(true), "{what}");
-        if flags.contains(&"mark") {
-            // The mark keeps offhand's own list from showing the window; the server's stack does.
-            assert!(listed("Over").is_none(), "{what} is listed");
-        }
-        let reply = server.act(seen.number, &format!("click {x},{y}"));
-        assert!(
-            reply.failed && reply.text.contains("refused"),
-            "{what}: {}",
-            reply.text
-        );
-        app.stays(&format!("{what}: nothing pressed"), |s| {
-            s["press"] == 0 && s["delete"] == 0
-        });
-        drop(cover);
-        wait_for(|| (platform.shows_at(handle, px, py) == Ok(true)).then_some(()))
-            .expect("the window shows again");
-        println!(
-            "RAN: {what} laid over Press: shows_at false, element_at None, the click refused, press count 0"
-        );
-    }
-    let (failed, said) = click(&mut server, "Press");
-    assert!(!failed, "{said}");
-    app.wait("the press with nothing over it", |s| s["press"] == 1);
-    println!("RAN: with nothing over it the click on Press pressed it");
-}
-
-/// The process of the `offhand mcp` this test started.
-fn children_named_binary() -> u32 {
-    let found = children_named("offhand");
-    *found.first().expect("the server this test started")
 }

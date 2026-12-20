@@ -16,8 +16,9 @@
 //! Nothing here reads a value, and the element is read as the snapshot
 //! reads it, so a password field stays one.
 
-use offhand_core::error::Error;
+use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
+use offhand_core::platform::RawElement;
 
 use crate::atspi::Node;
 use crate::stacking::overlap;
@@ -59,4 +60,28 @@ pub(crate) fn holds(place: Option<Bounds>, x: i32, y: i32) -> bool {
         height: 1,
     };
     place.is_some_and(|place| overlap(place, point).is_some())
+}
+
+/// The element at the point (`x`, `y`) of the window whose frame is
+/// `frame`: the last of the line `step` leads down to (`descend`), read
+/// by `read` together with the place of each element of the line. None
+/// where the line is none, where an element of it is gone from its app, or
+/// where any element of it has no place that holds the point.
+pub(crate) fn answer(
+    frame: &Node,
+    (x, y): (i32, i32),
+    step: impl FnMut(&Node) -> Result<Option<(Node, Option<Node>)>, Error>,
+    read: impl FnOnce(Vec<Node>) -> Result<(RawElement, Vec<Option<Bounds>>), Error>,
+) -> Result<Option<RawElement>, Error> {
+    let Some(line) = descend(frame, step)? else {
+        return Ok(None);
+    };
+    match read(line) {
+        Ok((element, places)) if places.iter().all(|place| holds(*place, x, y)) => {
+            Ok(Some(element))
+        }
+        Ok(_) => Ok(None),
+        Err(error) if error.code == ErrorCode::StaleRef => Ok(None),
+        Err(error) => Err(error),
+    }
 }
