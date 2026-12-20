@@ -48,6 +48,7 @@ use self::harness::Harness;
 
 mod harness;
 mod print;
+mod standby;
 mod timing_file;
 
 #[cfg(test)]
@@ -62,6 +63,8 @@ mod harness_tests;
 mod notes_tests;
 #[cfg(test)]
 mod print_tests;
+#[cfg(test)]
+mod standby_tests;
 #[cfg(test)]
 mod stream_tests;
 #[cfg(test)]

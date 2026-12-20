@@ -20,6 +20,7 @@ pointer_speed = 0
 name = "none"
 model = ""
 reply_millis = 120000
+standby = true
 
 [limits]
 batch_lines = 50

@@ -49,6 +49,11 @@ pub struct Harness {
     /// The longest one reply may take, in milliseconds, before the harness
     /// is ended and the run with it. At least 1.
     pub reply_millis: u32,
+    /// Whether the harness's program for the next reply is started ahead,
+    /// while this reply is awaited and its lines run, so that a reply does
+    /// not wait for the program to start. Off: the program is started when
+    /// its reply is asked for, and prints it as plain text.
+    pub standby: bool,
 }
 
 impl Default for Harness {
@@ -57,6 +62,7 @@ impl Default for Harness {
             name: HarnessName::None,
             model: String::new(),
             reply_millis: 120_000,
+            standby: true,
         }
     }
 }
