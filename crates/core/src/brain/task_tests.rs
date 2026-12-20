@@ -279,6 +279,21 @@ fn a_dry_run_judges_every_line_and_does_nothing() {
     assert!(fake.asked().is_empty() && model.asked() == 1);
 }
 
+#[test]
+fn a_key_into_a_password_field_ends_the_run_needs_confirm() {
+    let mut fake = FakePlatform::new();
+    let mut root = tree("");
+    root.children[2].state.password = true;
+    fake.set_window(window(), root);
+    let mut model = Told::new(&["key a", "key a"]);
+    let ran = run_with(Mode::Drive, &mut fake, &mut model);
+    let End::NeedsConfirm(asked) = &ran.end else {
+        panic!("{:?}", ran.end)
+    };
+    assert!(asked.ends_with("types into a password field"), "{asked}");
+    assert!(fake.received().is_empty());
+}
+
 /// A background session on the agent's own desktop, which starts empty.
 fn on_own_desktop(fake: &FakePlatform) -> Session {
     Session::unbound(

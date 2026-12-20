@@ -65,6 +65,13 @@ fn text_for_a_password_field_is_counted_and_not_shown() {
 }
 
 #[test]
+fn keys_for_a_password_field_are_counted_and_not_shown() {
+    let keys = |line| asked(tree_focused_on("Password"), line);
+    assert!(keys("key q").contains("Command: key (1 character, not shown)\n"));
+    assert!(keys("key 7*3 enter").contains("Command: key (3 characters, not shown)\n"));
+}
+
+#[test]
 fn text_for_a_password_field_is_nowhere_in_what_the_platform_is_asked() {
     for mode in [Mode::Background, Mode::Drive] {
         for line in [r#"type "hunter2""#, r#"set #8 "hunter2""#] {

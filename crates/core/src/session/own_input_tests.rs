@@ -168,7 +168,7 @@ fn an_element_its_parent_draws_takes_no_keys_and_the_line_says_so() {
 
 /// Each line the gate stops opens one question, and without a yes nothing
 /// is posted; with a yes the line is.
-fn asks(tree: &RawElement, lines: &str, wanted: &[Posted]) {
+pub(super) fn asks(tree: &RawElement, lines: &str, wanted: &[Posted]) {
     let mut fake = fake_with(tree.clone());
     assert_eq!(
         run(&mut fake, lines),
