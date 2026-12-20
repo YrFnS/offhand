@@ -21,8 +21,9 @@
 //!
 //! A folder is refused too, and an address that is not a web address: the
 //! app that shows it is the shell's to choose, and it would show it to the
-//! person. A web address goes to a browser started here (see
-//! `own_desktop::browser`).
+//! person. A web address goes to a browser started here, and a browser
+//! opened by its name is started as that one is, on a profile folder of
+//! offhand's own (see `own_desktop::browser`).
 //!
 //! Known limits. Nothing here works around them; `PLAN.md` holds each as an
 //! open question.
@@ -134,6 +135,11 @@ pub(crate) fn open(
         let entry = entry(&name, names)?;
         program(&name, entry)
     })?;
+    // A browser runs on a profile folder of offhand's own, never on the one
+    // its Start menu entry would give it, which is the person's.
+    if crate::own_desktop::browser::is_browser(&found.path) {
+        return crate::own_desktop::browser::open_named(own, &found.path, timeout);
+    }
     if runs_elsewhere(&found.path, |process| own.holds(process))? {
         return Err(Error::new(
             ErrorCode::Refused,
