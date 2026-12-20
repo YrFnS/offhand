@@ -45,10 +45,11 @@ pub(crate) fn post(desktop: &Desktop, event: &InputEvent) -> Result<(), Error> {
             // X has no wheel: a notch is a press and a release of one of
             // four buttons.
             let button = wired(desktop, notch(*direction))?;
-            (0..*amount).try_for_each(|_| {
-                fake(desktop, BUTTON_PRESS_EVENT, button, 0, 0)?;
-                fake(desktop, BUTTON_RELEASE_EVENT, button, 0, 0)
-            })
+            notches(
+                *amount,
+                || fake(desktop, BUTTON_PRESS_EVENT, button, 0, 0),
+                || fake(desktop, BUTTON_RELEASE_EVENT, button, 0, 0),
+            )
         }
         InputEvent::KeyDown(key) => fake(desktop, KEY_PRESS_EVENT, keycode(desktop, *key)?, 0, 0),
         InputEvent::KeyUp(key) => fake(desktop, KEY_RELEASE_EVENT, keycode(desktop, *key)?, 0, 0),
@@ -57,6 +58,21 @@ pub(crate) fn post(desktop: &Desktop, event: &InputEvent) -> Result<(), Error> {
             "typed text is laid out and typed by the platform; nothing was typed here",
         )),
     }
+}
+
+/// `amount` notches, each a `press` and a `release`. A notch's button is
+/// held like any other, so its release is owed on a failure too.
+pub(crate) fn notches(
+    amount: u32,
+    mut press: impl FnMut() -> Result<(), Error>,
+    mut release: impl FnMut() -> Result<(), Error>,
+) -> Result<(), Error> {
+    (0..amount).try_for_each(|_| {
+        press()?;
+        // The button is down: its release is owed, so a failed one is
+        // tried once more before the error is returned.
+        release().or_else(|_| release())
+    })
 }
 
 /// Posts through `post` with `posts` announced to the watch first, since
