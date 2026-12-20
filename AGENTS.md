@@ -31,6 +31,11 @@ and no hosted service. The brain is the user's own harness or API key.
 - A platform claim needs a run on that platform. `PLAN.md` records each
   feature per OS as `works` (someone ran it there), `compiles` (CI built it,
   nobody ran it) or `none`.
+- A `PLAN.md` row says what the feature is and its state per OS, with at most
+  one sentence of what ran. The account of a run (commands, counts, timings,
+  what was not run) goes in the pull request that makes the claim. The status
+  paragraph at the top of `PLAN.md` is brought up to date at a release, not by
+  each pull request.
 - Fix behaviour through accessibility roles and capabilities, so the fix holds
   for every app. A branch keyed on one app's name, window title or layout is a
   bug.
