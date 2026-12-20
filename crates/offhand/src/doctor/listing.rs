@@ -1,14 +1,19 @@
-//! The report of `offhand doctor` on an OS where offhand lists the windows,
-//! apps and displays and reads a window's elements, and does not act yet,
-//! which is Linux: the platform line says what display server was found,
-//! the screen reading line says whether the accessibility bus answers, and
-//! the checks of acting are not made. Like `Report::of`, it asks nothing of
-//! the OS.
+//! The report of `offhand doctor` on Linux: the platform line says what
+//! display server was found, the screen reading line whether the
+//! accessibility bus answers, and the lines after it what acting needs of
+//! the X server (background acting goes through the bus; drive mode needs
+//! XTEST, XInput and the stop-key watch, and refuses XWayland) and of the
+//! window manager. Like `Report::of`, it asks nothing of the OS.
 
 use super::{
-    ADMIN, BEHIND, Check, ConfigFact, PLATFORM, Report, SCREEN, STOP_KEY, config_check, ok,
-    problem, unknown,
+    BEHIND, Check, ConfigFact, PLATFORM, Report, SCREEN, STOP_KEY, config_check, ok, problem,
+    unknown,
 };
+
+const XWAYLAND: &str = "xwayland";
+const DRIVE: &str = "drive input";
+const PERSON: &str = "the person's own input";
+const WINDOWS: &str = "window list";
 
 /// An accessibility bus that gave no answer.
 pub struct Unread {
@@ -33,26 +38,49 @@ pub struct DisplayServer {
     /// for accessibility is on. None when the bus was not asked, which it
     /// is only where an X server answers.
     pub reading: Option<Result<bool, Unread>>,
+    /// What acting needs of the X server. None where no X server answers.
+    pub acting: Option<Acting>,
 }
 
-/// A check that has no probe on this operating system yet (offhand does act on
-/// an element on Linux; these three checks are only not made there).
-fn cannot_act(name: &'static str) -> Check {
+/// What was found of what acting needs of the X server. Each `Err` holds
+/// the words of the failure.
+pub struct Acting {
+    /// Whether the server is XWayland.
+    pub xwayland: bool,
+    /// XTEST answers.
+    pub xtest: Result<(), String>,
+    /// XInput 2.1 or later answers. None where it was not asked (XWayland).
+    pub xinput: Option<Result<(), String>>,
+    /// The watch on the stop key starts. None where it was not tried
+    /// (XWayland).
+    pub stop_key: Option<Result<(), String>>,
+    /// The window manager publishes a window list.
+    pub windows: Result<(), String>,
+}
+
+/// A check not made, because no X11 display answered.
+fn no_x11(name: &'static str) -> Check {
     unknown(
         name,
-        "not checked, because offhand has no check for it on this operating system yet",
-        "Nothing to do here: this line says what is not checked, not what is wrong.",
+        "not checked, because no X11 display answered",
+        "Fix the platform line first, then run `offhand doctor` again.",
+    )
+}
+
+/// A check not made, because the server is XWayland, which the line above
+/// it already reports.
+fn on_xwayland(name: &'static str) -> Check {
+    unknown(
+        name,
+        "not checked, because this X server is XWayland, where drive mode is refused",
+        "Nothing to do here: the xwayland line says why drive mode is refused.",
     )
 }
 
 fn screen(reading: Option<&Result<bool, Unread>>) -> Check {
     let unread = match reading {
         None => {
-            return unknown(
-                SCREEN,
-                "not checked, because no X11 display answered",
-                "Fix the platform line first, then run `offhand doctor` again.",
-            );
+            return no_x11(SCREEN);
         }
         Some(Ok(true)) => {
             let says = "the accessibility bus of this session answers, so offhand can read \
@@ -98,18 +126,14 @@ fn screen(reading: Option<&Result<bool, Unread>>) -> Check {
 }
 
 impl Report {
-    pub fn not_acting(config: &ConfigFact, display: &DisplayServer) -> Self {
+    pub fn of_linux(config: &ConfigFact, display: &DisplayServer, stop_key: &str) -> Self {
         let platform = match (&display.x11, display.wayland) {
-            (Some((named, Ok(()))), _) => problem(
+            (Some((named, Ok(()))), _) => ok(
                 PLATFORM,
                 format!(
                     "an X11 display answers at DISPLAY={named}, and on Linux this build of \
-                     offhand lists windows, apps and displays, reads a window and acts on its \
-                     elements, and `offhand doctor` does not yet check what acting needs there"
+                     offhand lists windows, apps and displays, reads a window and acts on it"
                 ),
-                "Use `offhand windows`, `offhand apps`, `offhand displays`, `offhand observe` and \
-                 `offhand act`, which work here. Nothing on this computer needs fixing for this \
-                 line.",
             ),
             (Some((named, Err(error))), _) => problem(
                 PLATFORM,
@@ -133,8 +157,109 @@ impl Report {
             ),
         };
         let screen = screen(display.reading.as_ref());
-        let unchecked = [BEHIND, STOP_KEY, ADMIN].map(cannot_act);
-        let checks = [config_check(config), platform, screen].into_iter();
-        Self(checks.chain(unchecked).collect())
+        let behind = behind(display);
+        let rest = match &display.acting {
+            Some(acting) => acting_checks(acting, stop_key),
+            None => [XWAYLAND, DRIVE, PERSON, STOP_KEY, WINDOWS]
+                .map(no_x11)
+                .into(),
+        };
+        let checks = [config_check(config), platform, screen, behind].into_iter();
+        Self(checks.chain(rest).collect())
     }
+}
+
+/// Background acting goes through the accessibility bus that screen
+/// reading uses, so it is ok where that answers and is on.
+fn behind(display: &DisplayServer) -> Check {
+    match display.reading {
+        Some(Ok(true)) => ok(
+            BEHIND,
+            "offhand acts on a window that is behind others through the accessibility bus, \
+             which answers, and leaves the window where it is",
+        ),
+        _ => unknown(
+            BEHIND,
+            "not checked, because acting behind goes through the accessibility bus and it is \
+             not answering or not switched on",
+            "Fix the screen reading line first, then run `offhand doctor` again.",
+        ),
+    }
+}
+
+fn acting_checks(acting: &Acting, key: &str) -> Vec<Check> {
+    let xwayland = if acting.xwayland {
+        problem(
+            XWAYLAND,
+            "this X server is XWayland, so drive mode is refused: an X client sees the \
+             keyboard and the pointer only while an X11 window has them, and offhand could miss \
+             the stop key or your own input while a Wayland window has the keyboard. Reading \
+             windows and acting in the background are not affected",
+            "To use drive mode, log in to a pure X11 session (a login screen often calls it \
+             Xorg). Nothing on this computer is broken.",
+        )
+    } else {
+        ok(
+            XWAYLAND,
+            "this X server is not XWayland, so drive mode is not refused",
+        )
+    };
+    let drive = match &acting.xtest {
+        Ok(()) => ok(
+            DRIVE,
+            "the XTEST extension answers, so drive mode can post input",
+        ),
+        Err(error) => problem(
+            DRIVE,
+            format!("drive mode cannot post input: {error}"),
+            "Use an X server that has the XTEST extension, which Xorg has by default. \
+             Background mode needs no input and still works.",
+        ),
+    };
+    let person = match &acting.xinput {
+        None => on_xwayland(PERSON),
+        Some(Ok(())) => ok(
+            PERSON,
+            "XInput 2.1 or later answers, so offhand can tell when you use your mouse or \
+             keyboard and pause",
+        ),
+        Some(Err(error)) => problem(
+            PERSON,
+            format!("offhand cannot watch your own input: {error}"),
+            "Use an X server with XInput 2.1 or later (Xorg since 2012). Without it drive mode \
+             is refused.",
+        ),
+    };
+    let stop = match &acting.stop_key {
+        None => on_xwayland(STOP_KEY),
+        Some(Ok(())) => ok(
+            STOP_KEY,
+            format!("offhand can watch for `{key}`, the key that stops it"),
+        ),
+        Some(Err(error)) => problem(
+            STOP_KEY,
+            format!("offhand cannot watch for `{key}`, the key that stops it: {error}"),
+            "Set safety.stop_key in the settings file to a named key such as esc or f12, a \
+             letter from a to z or a digit that your keyboard layout has.",
+        ),
+    };
+    let windows = match &acting.windows {
+        Ok(()) => ok(
+            WINDOWS,
+            "the window manager publishes a window list, so `offhand windows` and window lines \
+             work",
+        ),
+        Err(error) => problem(
+            WINDOWS,
+            format!("`offhand windows` and window lines are unsupported here: {error}"),
+            if acting.xwayland {
+                "A Wayland desktop gives X11 programs no list of its windows. Log in to a pure \
+                 X11 session to get one."
+            } else {
+                "Run a window manager that follows the EWMH standard (GNOME, KDE, Xfce, \
+                 openbox, i3 and most others do), then run `offhand doctor` again."
+            },
+        ),
+    };
+    vec![xwayland, drive, person, stop, windows]
 }
