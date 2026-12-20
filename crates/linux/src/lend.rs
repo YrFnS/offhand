@@ -27,6 +27,11 @@
 //! changes or goes down. The offhand that next starts a batch there, or
 //! posts its first event, undoes what a process that is gone left
 //! (`recover`).
+//!
+//! A `key` line presses whatever key gives its letter, a lent one where
+//! the layout has no other. So its release goes to the key its press went
+//! to (`post`), and a lent key is not given back while such a line holds
+//! it down, except where a batch or the platform ends.
 
 use std::cell::{Cell, OnceCell};
 use std::collections::HashSet;
@@ -34,11 +39,12 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::{InputEvent, InputKey};
 use x11rb::connection::Connection;
 use x11rb::errors::ReplyError;
 use x11rb::protocol::xproto::{Atom, ConnectionExt as _, KEY_PRESS_EVENT, KEY_RELEASE_EVENT};
 
-use crate::input::fake;
+use crate::input::{self, fake, keycode};
 use crate::keysym::{self, NO_SYMBOL, RETURN, SHIFT_L, TAB};
 use crate::mark;
 use crate::typing::{Layout, Undo, untyped};
@@ -63,6 +69,8 @@ pub(crate) struct Lends {
     others: HashSet<Atom>,
     /// Whether what a killed offhand left was looked for.
     looked: bool,
+    /// Each key a `key` line holds down, and the code its press went to.
+    held: Vec<(InputKey, u8)>,
 }
 
 impl Lends {
@@ -214,6 +222,46 @@ impl Lends {
         up.now()
     }
 
+    /// Posts an event that is not text. A `key` line's release goes to
+    /// the key its press went to, whatever the layout gives by then: a
+    /// release looked up anew finds no key, or another, once a lent key
+    /// was given back or the person changed the layout, and the key that
+    /// was pressed would stay down. A lent key such a line presses is in
+    /// the mark while it is down, and its settle time starts anew.
+    pub(crate) fn post(&mut self, desktop: &Desktop, event: &InputEvent) -> Result<(), Error> {
+        match event {
+            InputEvent::KeyDown(key) => {
+                let code = keycode(desktop, *key)?;
+                self.held.retain(|held| held.0 != *key);
+                self.held.push((*key, code));
+                if self.has_lent(code) {
+                    self.down(desktop, 1, code)?;
+                    self.pressed.set(Some(Instant::now()));
+                }
+                fake(desktop, KEY_PRESS_EVENT, code, 0, 0)
+            }
+            InputEvent::KeyUp(key) => {
+                // A release of a key no press is known of: as the layout
+                // names it now.
+                let held = self.held.iter().find(|held| held.0 == *key);
+                let Some(code) = held.map(|held| held.1) else {
+                    return input::post(desktop, event);
+                };
+                fake(desktop, KEY_RELEASE_EVENT, code, 0, 0)?;
+                self.held.retain(|held| held.0 != *key);
+                if self.down.get()[1] == code {
+                    self.down(desktop, 1, 0)?;
+                }
+                Ok(())
+            }
+            InputEvent::PointerMove { .. }
+            | InputEvent::ButtonDown(_)
+            | InputEvent::ButtonUp(_)
+            | InputEvent::Wheel { .. }
+            | InputEvent::Text(_) => input::post(desktop, event),
+        }
+    }
+
     /// Whether the key `code` is lent now.
     fn has_lent(&self, code: u8) -> bool {
         let lent = |(lent, keysym): &(u8, u32)| *lent == code && *keysym != NO_SYMBOL;
@@ -231,11 +279,13 @@ impl Lends {
     /// Gives every lent key its empty list back and takes them out of the
     /// mark, once the settle time has passed since one was last pressed:
     /// with `wait` it waits for what is left of that time, and without it
-    /// gives nothing back where some is left. The keys stay known as
-    /// pressed when they were (`next`). Nothing waits where no key is lent.
+    /// gives nothing back where some is left, or where a `key` line holds
+    /// a lent key down. The keys stay known as pressed when they were
+    /// (`next`). Nothing waits where no key is lent.
     pub(crate) fn give_back(&mut self, desktop: &Desktop, wait: bool) -> Result<(), Error> {
         let due = self.due(Instant::now());
-        if !self.any() || !(wait || due.is_zero()) {
+        let free = due.is_zero() && self.down.get()[1] == 0;
+        if !self.any() || !(wait || free) {
             return Ok(());
         }
         sleep(due);

@@ -1,9 +1,10 @@
 //! When lent keys are given back, on a real X server: not before the
 //! settle time has passed since one was last pressed, with no wait where
-//! none is lent, and never a key another program has changed since.
-//! Ignored by default; `platform_tests` says how to run them. They post
-//! real input, so they run only where `OFFHAND_REQUIRE_DISPLAY` says the
-//! display is a virtual one. They need the X server alone.
+//! none is lent, never a key another program has changed since, and not
+//! from under a `key` line that holds one down. Ignored by default;
+//! `platform_tests` says how to run them. They post real input, so they
+//! run only where `OFFHAND_REQUIRE_DISPLAY` says the display is a virtual
+//! one. They need the X server alone, and one of them `setxkbmap`.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -15,8 +16,10 @@ use x11rb::protocol::xproto::ConnectionExt as _;
 use crate::LinuxPlatform;
 use crate::capture_tests::done;
 use crate::keysym::{NO_SYMBOL, is_lent, lent};
+use crate::mark_live_tests::mark_of;
 use crate::platform_tests::{PATIENCE, platform, turn};
 use crate::typing::Layout;
+use crate::typing_group_tests::Layouts;
 use crate::typing_live_tests::{kept, recorder, settled, skipped, type_each, typed_into};
 use crate::x11::Desktop;
 
@@ -196,4 +199,70 @@ fn a_lent_key_another_program_changed_is_left_to_it_and_its_character_lent_anew(
     drop(platform);
     done(own.conn().destroy_window(window));
     println!("RAN: a lent key another program changed was left to it");
+}
+
+#[test]
+#[ignore = "needs a virtual X server; see platform_tests"]
+fn a_key_line_lets_go_of_the_lent_key_it_pressed_once_the_settle_time_is_over() {
+    if skipped("a key line that holds a lent key down") {
+        return;
+    }
+    let _turn = turn();
+    let _kept = kept();
+    // No key of the Russian layout gives `a`: a typed `a` is lent one, and
+    // while it is lent a `key a` line finds that key and no other.
+    let _layouts = Layouts::set("ru");
+    let mut platform = platform();
+    platform.set_typing_settle(SETTLE);
+    let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
+    let window = typed_into(&own);
+    let before = Layout::read(&own).expect("the layout");
+    assert!(before.key_for(0x61, 0).is_none(), "a key gives a");
+    let spare = *before.spares().last().expect("a spare key");
+    let down = || {
+        let asked = own.conn().query_keymap().expect("a request");
+        let keys = asked.reply().expect("the server answers").keys;
+        let down = |code: u8| keys[usize::from(code / 8)] & (1 << (code % 8)) != 0;
+        (u8::MIN..=u8::MAX)
+            .filter(|code| down(*code))
+            .collect::<Vec<u8>>()
+    };
+    let a = InputKey::Key(Key::Char('a'));
+
+    type_each(&mut platform, "a");
+    let pressed = platform.input(&InputEvent::KeyDown(a));
+    pressed.expect("the key line presses the lent key");
+    assert_eq!(down(), vec![spare]);
+    let marked = mark_of(&own, std::process::id());
+    // The settle time ends while the key is down.
+    sleep(SETTLE * 3 / 2);
+    let released = platform.input(&InputEvent::KeyUp(a));
+    assert_eq!(
+        down(),
+        Vec::<u8>::new(),
+        "the release lets go of the key: {released:?}"
+    );
+    released.expect("the key line lets go of the key");
+    // While it was down the mark said so, for the offhand that comes
+    // after one that was killed there.
+    let held = vec![0, spare.into(), spare.into(), 0x61];
+    assert_eq!(marked, Some(held), "in the mark while down");
+
+    // The batch ends and the next one starts: nothing is down or lent.
+    end(&mut platform);
+    let watch = platform.person_input(PersonWatch::Start { moves: false });
+    watch.expect("the batch starts").expect("a watch runs");
+    assert_eq!(
+        down(),
+        Vec::<u8>::new(),
+        "the next batch leaves no key down"
+    );
+    assert_eq!(Layout::read(&own).expect("the layout"), before);
+    assert_eq!(mark_of(&own, std::process::id()), None);
+    end(&mut platform);
+
+    drop(platform);
+    settled();
+    done(own.conn().destroy_window(window));
+    println!("RAN: a key line let go of the lent key it pressed after its settle time");
 }
