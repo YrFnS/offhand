@@ -14,12 +14,15 @@ use std::time::{Duration, Instant};
 use offhand_core::error::Error;
 use offhand_core::platform::Answer;
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask, Window as Id};
+use x11rb::protocol::xproto::{
+    ClientMessageEvent, ConnectionExt as _, EventMask, MOTION_NOTIFY_EVENT, Window as Id,
+};
 
 use crate::dialog_judge::GRACE;
 use crate::dialog_live_device::{Master, click, device_button, middle, mixed, mouse, on_screen};
 use crate::dialog_live_support::{Asked, ask, dialog, ink, reach, unmanaged, xtest_click};
 use crate::dialog_paint::Rect;
+use crate::input::fake;
 use crate::platform_tests::{turn, wait_for};
 use crate::x11::Desktop;
 
@@ -108,6 +111,18 @@ fn only_a_whole_click_of_button_one_inside_a_button_answers() {
         still_up("button 2 down, button 1 up");
         mixed(&own, device, (1, 2), here);
         still_up("button 1 down, button 2 up");
+        // Button 1 is down outside the button, button 2 goes down and button
+        // 1 comes up inside it: the press of button 2 is no press of 1.
+        let (out, at) = (outside[0], |(x, y): Point| {
+            (i16::try_from(x).expect("x"), i16::try_from(y).expect("y"))
+        });
+        fake(&own, MOTION_NOTIFY_EVENT, 0, at(out).0, at(out).1).expect("a move");
+        device_button(&own, device, true, 1, at(out));
+        fake(&own, MOTION_NOTIFY_EVENT, 0, at(here).0, at(here).1).expect("a move");
+        device_button(&own, device, true, 2, at(here));
+        device_button(&own, device, false, 1, at(here));
+        device_button(&own, device, false, 2, at(here));
+        still_up("button 2 down and button 1 up inside");
         click(&own, device, 1, (here, there));
         still_up("a press here and a release on the other button");
         click(&own, device, 1, (there, here));
