@@ -45,7 +45,7 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes xvfb xauth openbox gtk-3-examples at-spi2-core dbus x11-utils
+          sudo apt-get install --yes xvfb xauth openbox gtk-3-examples python3-gi gir1.2-gtk-3.0 at-spi2-core dbus x11-utils
       # With OFFHAND_REQUIRE_DISPLAY set they fail where they would print
       # NOT VERIFIED for what this server gives: the keyboard for the demo
       # window. A primary display and a scale other than 100% it does not
@@ -62,11 +62,12 @@ jobs:
             xvfb-run -a dbus-run-session -- cargo test --locked "${@:2}" -- --ignored --nocapture | tee "$RUNNER_TEMP/display-tests.log"
             grep "^test result: ok\. $1 passed; 0 failed" "$RUNNER_TEMP/display-tests.log"
           }
-          display_tests 52 -p offhand-linux --lib
+          display_tests 53 -p offhand-linux --lib
           display_tests 4 -p offhand --test linux_act
           display_tests 1 -p offhand --test linux_lists
           display_tests 1 -p offhand --test linux_local
           display_tests 1 -p offhand --test linux_observe
+          display_tests 1 -p offhand --test linux_pointer
           display_tests 1 -p offhand --test linux_screenshot
 
   # Known vulnerabilities, licenses and sources of every dependency (deny.toml).
