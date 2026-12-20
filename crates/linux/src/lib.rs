@@ -39,6 +39,7 @@ mod act_refuse_tests;
 mod act_select_tests;
 #[cfg(test)]
 mod act_tests;
+mod acting;
 mod action_names;
 mod app_list;
 #[cfg(test)]
@@ -183,5 +184,6 @@ mod xwayland;
 mod xwayland_tests;
 
 pub use a11y_bus::{Accessibility, accessibility};
+pub use acting::{Acting, acting};
 pub use platform::LinuxPlatform;
 pub use x11::{NoDisplay, display_server};

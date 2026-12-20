@@ -133,13 +133,15 @@ pub fn watched(
 }
 
 /// What display server this computer runs and whether its accessibility
-/// bus answers, on an OS where offhand lists and reads windows and does not
-/// act yet, which is Linux. None on any other OS. It asks the server for a
-/// connection, and the bus, where a server answers, which apps registered
-/// with it; it reads no window and waits no longer than `request` at a time.
-pub fn display_server(request: Duration) -> Option<DisplayServer> {
+/// bus answers, and what acting needs of the X server, on Linux; None on any
+/// other OS. It asks the server for a connection and for what acting needs
+/// (`stop_key` is the key whose watch it tries, and ends), and the bus,
+/// where a server answers, which apps registered with it; it posts no input,
+/// reads no window and waits no longer than `request` at a time.
+pub fn display_server(request: Duration, stop_key: Result<Key, Error>) -> Option<DisplayServer> {
     #[cfg(target_os = "linux")]
     {
+        use crate::doctor::Acting;
         use crate::doctor::listing::Unread;
         use offhand_linux::{Accessibility, NoDisplay};
         let (x11, wayland) = match offhand_linux::display_server(request) {
@@ -167,15 +169,26 @@ pub fn display_server(request: Duration) -> Option<DisplayServer> {
             Accessibility::NotInstalled => unread(true, false, String::new()),
             Accessibility::Silent(error) => unread(true, true, error),
         });
+        let acting = answers
+            .then(|| offhand_linux::acting(request, stop_key).ok())
+            .flatten()
+            .map(|found| Acting {
+                xwayland: found.xwayland,
+                xtest: found.xtest,
+                xinput: found.xinput,
+                stop_key: found.stop_key,
+                windows: found.windows,
+            });
         Some(DisplayServer {
             x11,
             wayland,
             reading,
+            acting,
         })
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = request;
+        let _ = (request, stop_key);
         None
     }
 }

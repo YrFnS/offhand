@@ -20,7 +20,7 @@ pub mod listing;
 #[cfg(test)]
 mod listing_tests;
 
-pub use listing::DisplayServer;
+pub use listing::{Acting, DisplayServer};
 
 /// What was found of the settings file.
 pub enum ConfigFact {
@@ -327,10 +327,10 @@ pub fn run(args: &DoctorArgs) -> Report {
         Err(error) => (Config::default(), ConfigFact::Bad(shown(&error.message))),
     };
     let request = Duration::from_millis(u64::from(config.limits.request_millis));
-    // Where offhand does not act yet, the report is of the display server
-    // and of the accessibility bus.
-    if let Some(display) = this_os::display_server(request) {
-        return Report::not_acting(&fact, &display);
+    // On Linux the report is of the display server, the accessibility bus
+    // and what acting needs of the X server.
+    if let Some(display) = this_os::display_server(request, config.safety.watched_key()) {
+        return Report::of_linux(&fact, &display, &config.safety.stop_key);
     }
     Report::of(&Facts {
         config: fact,
