@@ -167,8 +167,8 @@ impl Outcome {
             End::NoProgress => (
                 "no_progress",
                 format!(
-                    "stopped: {} turns in a row ran no line and left the window reading the \
-                     same (run.no_progress_turns)",
+                    "stopped: {} turns in a row left the window reading the same, and ran no \
+                     line or only lines sent before (run.no_progress_turns)",
                     bounds.no_progress_turns
                 ),
             ),

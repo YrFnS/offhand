@@ -44,9 +44,9 @@ pub struct Run {
     /// The most replies of the model one task takes, whatever became of
     /// each. At least 1, at most `MAX_STEPS_MOST`.
     pub max_steps: usize,
-    /// How many turns in a row may run no line and see the window read the
-    /// same before the task is stopped. At least 1, at most
-    /// `NO_PROGRESS_TURNS_MOST`.
+    /// How many turns in a row may see the window read the same, and run
+    /// no line or only lines sent before of that window, before the task is
+    /// stopped. At least 1, at most `NO_PROGRESS_TURNS_MOST`.
     pub no_progress_turns: usize,
     /// How many times in a row the model is asked again after a reply that
     /// holds no command line, or one the grammar does not take. 0 gives up

@@ -42,6 +42,8 @@ mod model_tests;
 #[cfg(test)]
 mod notes_tests;
 #[cfg(test)]
+mod repeat_tests;
+#[cfg(test)]
 mod reply_tests;
 #[cfg(test)]
 mod script_tests;
