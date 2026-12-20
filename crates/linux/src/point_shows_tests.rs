@@ -1,6 +1,6 @@
 use offhand_core::perception::Bounds;
 
-use crate::point_shows::{Slot, top_at};
+use crate::point_shows::{Slot, on_screen, top_at};
 
 const fn slot(id: u32, mapped: bool, x: i32, y: i32, width: u32, height: u32) -> Slot {
     Slot {
@@ -56,4 +56,14 @@ fn the_edges_of_a_window_with_its_border_are_in_it_and_the_pixel_past_is_not() {
 #[test]
 fn an_empty_stack_shows_nothing() {
     assert_eq!(top_at(&[], 0, 0), None);
+}
+
+#[test]
+fn a_point_is_on_the_screen_from_its_first_pixel_to_its_last() {
+    assert!(on_screen(640, 480, 0, 0));
+    assert!(on_screen(640, 480, 639, 479));
+    assert!(!on_screen(640, 480, 640, 0));
+    assert!(!on_screen(640, 480, 0, 480));
+    assert!(!on_screen(640, 480, -1, 10));
+    assert!(!on_screen(640, 480, 10, -1));
 }
