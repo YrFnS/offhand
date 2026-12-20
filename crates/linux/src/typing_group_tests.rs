@@ -39,10 +39,10 @@ const ISO_LAST_GROUP: u32 = 0xfe0e;
 
 /// The layouts of the display's keyboard, set back when the test ends to
 /// the one a virtual X server starts with.
-struct Layouts;
+pub(crate) struct Layouts;
 
 impl Layouts {
-    fn set(layouts: &str) -> Self {
+    pub(crate) fn set(layouts: &str) -> Self {
         let set = Command::new("setxkbmap")
             .args(["-layout", layouts])
             .status();
