@@ -10,8 +10,9 @@ and no hosted service. The brain is the user's own harness or API key.
 
 ## Scope
 
-- Build what `PLAN.md` lists, in tier order. A new idea becomes a `PLAN.md`
-  entry first and code second.
+- Build what `PLAN.md` lists: in the order its "Order of work" section gives
+  while it has one, and otherwise in tier order. A new idea becomes a
+  `PLAN.md` entry first and code second.
 - Every feature in `PLAN.md` names the reference project it came from.
 
 ## Self-contained
