@@ -45,8 +45,8 @@ use x11rb::wrapper::ConnectionExt as _;
 use crate::dialog_font::Face;
 use crate::dialog_paint::{BUTTON_HEIGHT, Button, PAD, button_at, paint, px, size};
 use crate::dialog_text::{units, wrap};
-use crate::person::{need_xi2, xtest_devices};
 use crate::x11::{Desktop, lost};
+use crate::xinput::{need_xi2, xtest_devices};
 
 /// The property that says a window is a question of offhand's.
 pub(crate) const MARK: &str = "_OFFHAND_CONFIRM";
@@ -170,8 +170,8 @@ pub(crate) fn ask(question: &str, wait: Duration, request: Duration) -> Result<A
     let rows = i32::try_from(lines.len()).unwrap_or(1);
     let height = 3 * PAD + rows * line_height + BUTTON_HEIGHT;
     let at = (
-        i32::try_from(place.x).unwrap_or(0) + (screen_w - width) / 2,
-        i32::try_from(place.y).unwrap_or(0) + (screen_h - height) / 3,
+        place.x + (screen_w - width) / 2,
+        place.y + (screen_h - height) / 3,
     );
     open_window(&shown, (at, (width, height)))?;
     let draw = |pressed: Option<Button>| {
@@ -216,41 +216,51 @@ fn judge(
     pressed: &mut Option<Button>,
 ) -> Verdict {
     let fp = |value: i32| value >> 16;
-    match event {
-        Event::Expose(expose) if expose.window == shown.window && expose.count == 0 => {
+    if let Event::Expose(expose) = event {
+        let ours = expose.window == shown.window && expose.count == 0;
+        return if ours {
             Verdict::Redraw
-        }
-        Event::DestroyNotify(gone) if gone.window == shown.window => Verdict::Answer(Answer::No),
-        Event::ClientMessage(message) if message.window == shown.window && message.format == 32 => {
-            // The only protocol the window offers is WM_DELETE_WINDOW.
-            let closes = message.data.as_data32()[0] == shown.delete;
-            if closes {
-                Verdict::Answer(Answer::No)
-            } else {
-                Verdict::Nothing
-            }
-        }
-        Event::XinputButtonPress(press) if press.event == shown.window => {
-            if press.detail != 1 || xtest.contains(&press.sourceid) {
-                return Verdict::Nothing;
-            }
-            *pressed = button_at(width, height, fp(press.event_x), fp(press.event_y));
+        } else {
             Verdict::Nothing
-        }
-        Event::XinputButtonRelease(release) if release.event == shown.window => {
-            if release.detail != 1 || xtest.contains(&release.sourceid) {
-                return Verdict::Nothing;
-            }
-            let at = button_at(width, height, fp(release.event_x), fp(release.event_y));
-            let began = pressed.take();
-            match (began, at) {
-                (Some(Button::Yes), Some(Button::Yes)) => Verdict::Answer(Answer::Yes),
-                (Some(Button::No), Some(Button::No)) => Verdict::Answer(Answer::No),
-                _ => Verdict::Nothing,
-            }
-        }
-        _ => Verdict::Nothing,
+        };
     }
+    if let Event::DestroyNotify(gone) = event {
+        return if gone.window == shown.window {
+            Verdict::Answer(Answer::No)
+        } else {
+            Verdict::Nothing
+        };
+    }
+    if let Event::ClientMessage(message) = event {
+        // The only protocol the window offers is WM_DELETE_WINDOW.
+        let closes = message.window == shown.window
+            && message.format == 32
+            && message.data.as_data32()[0] == shown.delete;
+        return if closes {
+            Verdict::Answer(Answer::No)
+        } else {
+            Verdict::Nothing
+        };
+    }
+    if let Event::XinputButtonPress(press) = event {
+        if press.event == shown.window && press.detail == 1 && !xtest.contains(&press.sourceid) {
+            *pressed = button_at(width, height, fp(press.event_x), fp(press.event_y));
+        }
+        return Verdict::Nothing;
+    }
+    if let Event::XinputButtonRelease(release) = event {
+        if release.event != shown.window || release.detail != 1 || xtest.contains(&release.sourceid)
+        {
+            return Verdict::Nothing;
+        }
+        let at = button_at(width, height, fp(release.event_x), fp(release.event_y));
+        return match (pressed.take(), at) {
+            (Some(Button::Yes), Some(Button::Yes)) => Verdict::Answer(Answer::Yes),
+            (Some(Button::No), Some(Button::No)) => Verdict::Answer(Answer::No),
+            _ => Verdict::Nothing,
+        };
+    }
+    Verdict::Nothing
 }
 
 /// Creates the window with its hints, selects the events and maps it.

@@ -310,10 +310,7 @@ impl Platform for LinuxPlatform {
     /// A window of our own that only a person's mouse answers (`dialog`).
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
         let answer = dialog::ask(question, wait, self.request);
-        // What the person did to answer is not theirs taking over.
-        if let Some(person) = &self.person {
-            person.forget();
-        }
+        self.person.iter().for_each(Person::forget);
         answer
     }
 

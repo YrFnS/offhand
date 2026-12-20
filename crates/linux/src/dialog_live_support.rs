@@ -46,7 +46,7 @@ pub(crate) fn ask(question: &str, wait: Duration) -> Asked {
 /// A connection of the test's own. A server that has just lost a client
 /// (the window manager of the test before) once reset the first connection
 /// after it, so a refused one is tried again.
-pub(crate) fn connect() -> Desktop {
+pub(crate) fn reach() -> Desktop {
     wait_for(|| Desktop::open(PATIENCE).ok()).expect("a connection of the test's own")
 }
 
