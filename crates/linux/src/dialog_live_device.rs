@@ -81,6 +81,20 @@ pub(crate) fn click(own: &Desktop, device: u8, button: u8, (from, to): (Point, P
         .expect("an answer");
 }
 
+/// A press of button `down` and a release of button `up` through `device`
+/// at one screen point.
+pub(crate) fn mixed(own: &Desktop, device: u8, (down, up): (u8, u8), (x, y): Point) {
+    let at = |value: i32| i16::try_from(value).expect("on the screen");
+    fake(own, MOTION_NOTIFY_EVENT, 0, at(x), at(y)).expect("a move");
+    device_button(own, device, true, down, (at(x), at(y)));
+    device_button(own, device, false, up, (at(x), at(y)));
+    own.conn()
+        .get_input_focus()
+        .expect("a request")
+        .reply()
+        .expect("an answer");
+}
+
 /// The buttons of `window` as screen rectangles, No then Yes.
 pub(crate) fn on_screen(own: &Desktop, window: Id) -> [Rect; 2] {
     let (x, y, width, height) = placed(own, window);
