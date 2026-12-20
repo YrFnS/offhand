@@ -191,6 +191,7 @@ mod x11_tests;
 mod xdg;
 #[cfg(test)]
 mod xdg_tests;
+mod xinput;
 mod xwayland;
 #[cfg(test)]
 mod xwayland_tests;

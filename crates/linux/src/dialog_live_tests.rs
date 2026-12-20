@@ -16,7 +16,7 @@ use crate::LinuxPlatform;
 use crate::capture_tests::done;
 use crate::dialog_font::Face;
 use crate::dialog_live_support::{
-    Asked, Wm, ask, connect, dialog, focus, ink, placed, sent_click, top, typing_window, unmanaged,
+    Asked, Wm, ask, dialog, focus, ink, placed, reach, sent_click, top, typing_window, unmanaged,
     xtest_click,
 };
 use crate::dialog_paint::{BUTTON_HEIGHT, PAD, buttons};
@@ -44,7 +44,7 @@ fn timed_out(done: Asked, wait: Duration) {
 #[ignore = "starts a window manager and a question window on the X display"]
 fn the_question_is_drawn_above_a_window_that_keeps_the_keyboard() {
     let _turn = turn();
-    let own = connect();
+    let own = reach();
     let _wm = Wm::start(&own);
     let second = typing_window(&own);
     let wait = Duration::from_millis(2500);
@@ -123,7 +123,7 @@ fn the_question_is_drawn_above_a_window_that_keeps_the_keyboard() {
 #[ignore = "starts a window manager and a question window on the X display, and posts XTEST input"]
 fn a_click_of_xtest_or_sendevent_is_no_answer_yes_or_no() {
     let _turn = turn();
-    let own = connect();
+    let own = reach();
     let _wm = Wm::start(&own);
     let wait = Duration::from_millis(2500);
     let asked = ask(QUESTION, wait);
@@ -146,7 +146,7 @@ fn a_click_of_xtest_or_sendevent_is_no_answer_yes_or_no() {
 #[ignore = "starts a window manager and a question window on the X display"]
 fn the_window_managers_close_is_a_no_and_a_deadline_is_a_deadline() {
     let _turn = turn();
-    let own = connect();
+    let own = reach();
     let _wm = Wm::start(&own);
     let wait = Duration::from_secs(20);
     let asked = ask(QUESTION, wait);
@@ -177,7 +177,7 @@ fn the_window_managers_close_is_a_no_and_a_deadline_is_a_deadline() {
 #[ignore = "starts a question window on the X display with no window manager"]
 fn with_no_window_manager_the_window_opens_and_times_out() {
     let _turn = turn();
-    let own = connect();
+    let own = reach();
     unmanaged(&own);
     let wait = Duration::from_millis(1500);
     let asked = ask(QUESTION, wait);
@@ -194,7 +194,7 @@ fn with_no_window_manager_the_window_opens_and_times_out() {
 #[ignore = "starts a question window on the X display with no window manager"]
 fn what_the_font_lacks_is_drawn_as_an_escape_and_no_control_character_is_sent() {
     let _turn = turn();
-    let own = connect();
+    let own = reach();
     unmanaged(&own);
     // Arabic, an emoji, a right-to-left override, a control character and
     // a tab, with plain letters at both ends.
