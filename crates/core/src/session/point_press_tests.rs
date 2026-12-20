@@ -17,6 +17,8 @@ use crate::perception::{Bounds, Role};
 use crate::platform::fake::FakePlatform;
 use crate::platform::{Answer, ElementHandle, RawElement};
 
+/// What every `needs_confirm` after a question tells the caller to do.
+const WHAT_TO_DO: &str = " Tell the person, and do not try to reach the same end another way.";
 const SEND: &str = "\"Send\" matches the risk word `send`";
 const SAVE: &str = "\"Save draft\" matches no risk word";
 
@@ -33,7 +35,9 @@ fn stops(fake: impl Fn() -> FakePlatform, line: &str, code: ErrorCode, message: 
         let stopped = result.stopped.map(|stop| stop.error);
         // A dry run gives the gate's reason as it is.
         let message = if code == ErrorCode::NeedsConfirm && mode != Mode::DryRun {
-            format!("nobody at the machine answered within 30000 ms: {message}")
+            format!(
+                "Nobody at the machine answered within 30000 ms. The line was stopped for: {message}.{WHAT_TO_DO}"
+            )
         } else {
             message.to_owned()
         };
@@ -263,7 +267,9 @@ fn shown_of(mut fake: FakePlatform, line: &str) -> String {
     };
     let (_, shown) = question.split_once("\n\n").expect("offhand's words first");
     let (_, reason) = shown.split_once("\nReason: ").expect("a reason");
-    let unanswered = format!("nobody at the machine answered within 30000 ms: {reason}");
+    let unanswered = format!(
+        "Nobody at the machine answered within 30000 ms. The line was stopped for: {reason}.{WHAT_TO_DO}"
+    );
     let stopped = result.stopped.map(|stop| stop.error);
     assert_eq!(
         stopped,

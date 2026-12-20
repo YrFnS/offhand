@@ -198,13 +198,14 @@ fn a_line_the_person_does_not_approve_ends_the_run_with_what_was_asked() {
         (&[press(7)][..], 1)
     );
     let text = ran.to_text();
-    let stopped = "  ran 1 line\n  line 2 stopped the batch: needs_confirm: nobody at the \
-                   machine answered within 30000 ms: \"Send\" matches the risk word `send`\n  \
+    let stopped = "  ran 1 line\n  line 2 stopped the batch: needs_confirm: Nobody at the \
+                   machine answered within 30000 ms. The line was stopped for: \"Send\" matches \
+                   the risk word `send`. Tell the person, and do not try to reach the same end another way.\n  \
                    dropped 1 line\n";
     assert!(text.contains(stopped), "{text}");
     let end = "stopped: a line waits for a yes from the person at the machine and did not get \
-               it, and a run does not ask twice: nobody at the machine answered within 30000 \
-               ms: \"Send\" matches the risk word `send`\n";
+               it, and a run does not ask twice: Nobody at the machine answered within 30000 \
+               ms. The line was stopped for: \"Send\" matches the risk word `send`. Tell the person, and do not try to reach the same end another way.\n";
     assert!(text.ends_with(end), "{text}");
     let data = ran.to_json();
     assert_eq!(data["end"]["state"], "needs_confirm");

@@ -187,7 +187,7 @@ fn a_line_the_gate_stops_reaches_the_caller_and_not_the_platform() {
     let calls = [observe_mail(), act(1, "click #2\nclick #7")];
     let out = calls_on(Ok(&mut platform), BACKGROUND, &config, &calls);
     // Nobody at the fake machine answers the question.
-    let stopped = "ran 0 lines\nline 1 stopped the batch: needs_confirm: nobody at the machine answered within 250 ms: \"Send\" matches the risk word `send`\ndropped 1 line";
+    let stopped = "ran 0 lines\nline 1 stopped the batch: needs_confirm: Nobody at the machine answered within 250 ms. The line was stopped for: \"Send\" matches the risk word `send`. Tell the person, and do not try to reach the same end another way.\ndropped 1 line";
     assert_eq!(out[1], failed(stopped));
     assert!(platform.received().is_empty());
     let [(question, wait)] = platform.asked() else {

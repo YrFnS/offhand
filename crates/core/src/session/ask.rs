@@ -116,19 +116,23 @@ pub(super) fn approval(
     let answer = platform.confirm(&question, asking.wait);
     let outcome = match answer {
         Ok(Answer::Yes) => return Ok(()),
-        Ok(Answer::No) => "the person at the machine said no".to_owned(),
+        Ok(Answer::No) => "The person at the machine said no.".to_owned(),
         Ok(Answer::TimedOut) => format!(
-            "nobody at the machine answered within {} ms",
+            "Nobody at the machine answered within {} ms.",
             asking.wait.as_millis()
         ),
         Err(error) => format!(
-            "the person at the machine could not be asked ({}: {})",
-            error.code.as_str(),
+            "This line needs the yes of the person at the machine, and they could not be \
+             asked: {}.",
             error.message
         ),
     };
     Err(Error::new(
         ErrorCode::NeedsConfirm,
-        format!("{outcome}: {reason}"),
+        format!("{outcome} The line was stopped for: {reason}. {WHAT_TO_DO}"),
     ))
 }
+
+/// What a caller does after a `needs_confirm` that a person was to answer;
+/// the same words for every cause and every OS.
+const WHAT_TO_DO: &str = "Tell the person, and do not try to reach the same end another way.";

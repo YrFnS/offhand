@@ -39,7 +39,8 @@ element is no longer what the snapshot listed, is answered `stale_ref`:
 observe again and take the numbers from the new snapshot.
 
 A long snapshot is cut, and its last line says so. Ask for less: only the
-elements that accept a command (`interactive`), one element and what is
+elements that accept a command (`interactive`, which leaves out text that is
+not a control), one element and what is
 inside it (`within`), or the elements with a text or a role (`text`,
 `role`). An element keeps its number under every filter.
 
