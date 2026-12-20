@@ -24,10 +24,10 @@ use crate::tree::Kept;
 use crate::typing::Typing;
 use crate::watch::Watch;
 use crate::x11::{Desktop, lost};
-use x11rb::protocol::xproto::ConnectionExt as _;
 use crate::{
     act, app_list, capture, display_list, open, tree, window_control, window_list, xwayland,
 };
+use x11rb::protocol::xproto::ConnectionExt as _;
 
 mod errors;
 
