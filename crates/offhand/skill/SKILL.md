@@ -88,7 +88,8 @@ The CLI sends no picture, so a batch that names a point runs only through
 the server.
 
 `offhand run "task" --script <file>` is no route for you: it is offhand's own
-loop, and its only model so far is a file of replies written by hand.
+loop, and its model is that file of replies written by hand, or without the
+file the CLI harness the person named in the config file.
 
 ## Modes
 

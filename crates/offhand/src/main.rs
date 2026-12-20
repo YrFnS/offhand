@@ -191,8 +191,11 @@ Options for act:
 Options for run:
   --script <file>                    Take the model's replies from this file, one for each
                                      turn, with a line `---` between two: command lines, or
-                                     the one line `done \"...\"` or `fail \"...\"`. The only
-                                     model so far: without it run says that none is set up
+                                     the one line `done \"...\"` or `fail \"...\"`. Without
+                                     it the model is the CLI harness the [harness] table of
+                                     the config names (name, model, reply_millis): the task
+                                     and the window's text go to that program on this
+                                     computer. With neither, run says that no model is set up
   --mode, --desktop                  As for act. A dry run, the default, reads the window and
                                      judges every line of every reply, and does nothing
   --window, --app, --title           The window the task is about: background and drive need

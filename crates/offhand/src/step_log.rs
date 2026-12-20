@@ -7,7 +7,7 @@
 //! process id, so the records of runs that share the file stay apart:
 //!
 //! - `start`: the `format` (1), the `mode`, the `desktop`, and the `model`,
-//!   which is `script` so far.
+//!   which is `script` or the name of the person's harness (`claude`).
 //! - `step`: its number from 1; what became of the reply as `took`
 //!   (`nothing`, `lines`, `done`, `fail`); the name of each command it
 //!   sent, as `commands`; how many of them `ran`; the stable code of the
@@ -27,6 +27,7 @@ use std::time::Duration;
 
 use offhand_core::actions::Command;
 use offhand_core::brain::{Check, End, Ended, ModelError, Step, Timing, Took};
+use offhand_core::config::HarnessName;
 use offhand_core::desktop::Desktop;
 use offhand_core::error::ErrorCode;
 use offhand_core::modes::Mode;
@@ -41,8 +42,12 @@ mod read_tests;
 /// The format the records are written in. A record of another is refused.
 pub const FORMAT: u64 = 1;
 
-/// The model a run has: only the script so far.
+/// The model of a run that reads its replies from a script.
 pub const MODEL: &str = "script";
+
+/// Every model a run can have: the script, or the person's harness by the
+/// name the config file gives it.
+pub const MODELS: [&str; 2] = [MODEL, HarnessName::Claude.word()];
 
 /// The name of `command`, as its line starts with it: no target, no text.
 pub const fn command_name(command: &Command) -> &'static str {

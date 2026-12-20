@@ -64,8 +64,10 @@ impl TimingFile {
         }))
     }
 
-    pub fn start(&mut self, mode: Mode, desktop: Desktop) {
-        let record = step_log::start(&self.run, mode, desktop);
+    /// `model` is the run's model, one of `step_log::MODELS`.
+    pub fn start(&mut self, mode: Mode, desktop: Desktop, model: &'static str) {
+        let mut record = step_log::start(&self.run, mode, desktop);
+        record["model"] = model.into();
         self.write(&record);
     }
 
