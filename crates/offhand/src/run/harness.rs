@@ -22,7 +22,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use offhand_core::brain::{Model, ModelError, Turn};
+use offhand_core::brain::{Model, ModelError, STOP_LOOK, Turn};
 use offhand_core::config::{self, HarnessName};
 
 /// The most bytes one reply may hold: far more than the lines of a batch
@@ -67,13 +67,17 @@ impl Harness {
 }
 
 impl Model for Harness {
-    fn reply(&mut self, turn: &Turn<'_>) -> Result<String, ModelError> {
+    fn reply(
+        &mut self,
+        turn: &Turn<'_>,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<String, ModelError> {
         let program = self.program.as_ref();
         let program = program.map_err(|why| ModelError::Final(why.clone()))?;
         // shortcut: one process per turn, a long-lived stream-json session
         // when the timing log shows the start-up cost matters
         let command = claude(program, &self.model, turn.instructions);
-        ask(command, &turn.message(), self.wait)
+        ask(command, &turn.message(), self.wait, stopped)
     }
 }
 
@@ -145,8 +149,15 @@ pub(super) fn claude(program: &Path, model: &str, rules: &str) -> Command {
 ///
 /// A program that has not ended `wait` after it was started, or that
 /// prints more than `REPLY_BYTES_MOST`, is ended by the handle it was
-/// started with, and waited for, before this returns.
-pub(super) fn ask(mut command: Command, said: &str, wait: Duration) -> Result<String, ModelError> {
+/// started with, and waited for, before this returns. So is one that is
+/// still awaited when `stopped`, which is asked every `STOP_LOOK`, says
+/// that the person has stopped the session.
+pub(super) fn ask(
+    mut command: Command,
+    said: &str,
+    wait: Duration,
+    stopped: &mut dyn FnMut() -> bool,
+) -> Result<String, ModelError> {
     let piped = command.stdin(Stdio::piped()).stdout(Stdio::piped());
     let started = piped.stderr(Stdio::null()).spawn();
     let mut child = started
@@ -182,8 +193,21 @@ pub(super) fn ask(mut command: Command, said: &str, wait: Duration) -> Result<St
             "the harness gave no reply in {wait} ms (harness.reply_millis), and was ended"
         ))
     };
-    let Ok(bytes) = printed.recv_timeout(late.saturating_duration_since(Instant::now())) else {
-        return Err(too_slow(&mut child));
+    let halted = |child: &mut Child| {
+        end(child);
+        let said = "the person stopped the session while the harness was asked, and it was ended";
+        ModelError::Final(said.to_owned())
+    };
+    let bytes = loop {
+        let left = late.saturating_duration_since(Instant::now());
+        match printed.recv_timeout(left.min(STOP_LOOK)) {
+            Ok(bytes) => break bytes,
+            Err(_) if stopped() => return Err(halted(&mut child)),
+            Err(mpsc::RecvTimeoutError::Timeout) if !left.is_zero() => {}
+            Err(mpsc::RecvTimeoutError::Timeout | mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(too_slow(&mut child));
+            }
+        }
     };
     if bytes.len() > REPLY_BYTES_MOST {
         end(&mut child);
@@ -195,6 +219,7 @@ pub(super) fn ask(mut command: Command, said: &str, wait: Duration) -> Result<St
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
+            Ok(None) if stopped() => return Err(halted(&mut child)),
             Ok(None) if Instant::now() < late => thread::sleep(PAUSE),
             Ok(None) | Err(_) => return Err(too_slow(&mut child)),
         }

@@ -52,6 +52,11 @@ pub enum ModelError {
     Final(String),
 }
 
+/// The longest a model that waits for its reply goes between two looks at
+/// `stopped` (see `Model::reply`): the pace of the session's own watch on
+/// the stop key through a `wait` line.
+pub const STOP_LOOK: Duration = Duration::from_millis(50);
+
 /// A model. `Scripted` is the one this crate has; the second is the
 /// binary's, which asks the person's own CLI harness and starts a program
 /// for it, so it is not in core.
@@ -59,7 +64,18 @@ pub trait Model {
     /// The model's reply to `turn`, as text. The loop reads it with
     /// `reply`, and runs nothing of it that the command grammar does not
     /// take.
-    fn reply(&mut self, turn: &Turn<'_>) -> Result<String, ModelError>;
+    ///
+    /// `stopped` looks at the session's stop key and says whether the
+    /// person at the machine has stopped the session. A model that waits
+    /// for its reply asks it every `STOP_LOOK` at the least, and at a yes
+    /// ends what it started and returns. The loop then ends the run as
+    /// stopped and reads nothing of what this returned. A model that
+    /// answers at once need not ask: the session looks before each line.
+    fn reply(
+        &mut self,
+        turn: &Turn<'_>,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<String, ModelError>;
 
     /// How much of the last `reply` was spent on the way to the model and
     /// back, for the step timing log. None for a model in this process,

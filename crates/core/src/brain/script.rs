@@ -49,7 +49,7 @@ impl Scripted {
 }
 
 impl Model for Scripted {
-    fn reply(&mut self, _: &Turn<'_>) -> Result<String, ModelError> {
+    fn reply(&mut self, _: &Turn<'_>, _: &mut dyn FnMut() -> bool) -> Result<String, ModelError> {
         self.replies.pop_front().ok_or_else(|| {
             let held = match self.held {
                 1 => "1 reply".to_owned(),

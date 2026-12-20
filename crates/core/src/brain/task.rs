@@ -32,7 +32,9 @@
 //!   asked, and the run ends where a real one would ask.
 //! - The person's stop, and in drive mode a pause by their own mouse or
 //!   keyboard, which ends the run as it ends a batch. The loop lifts
-//!   neither.
+//!   neither. A model that waits for its reply is lent a look at the stop
+//!   key (see `Model::reply`), and a reply that comes after a stop is not
+//!   read.
 //! - A model that gives no reply.
 //!
 //! Every other answer of a batch (`refused`, `needs_drive`, `stale_ref`
@@ -257,9 +259,16 @@ pub fn run(
             screen: screen.shown(),
         };
         let asking = session.now();
-        let said = model.reply(&turn);
+        let said = model.reply(&turn, &mut || {
+            _ = session.may_act(platform);
+            session.stopped()
+        });
         let replied = session.now().saturating_sub(asking);
         let timing = Timing::replied(observe, replied, model.transport());
+        // Stopped while the model was asked: what it answered is not read.
+        if session.stopped() {
+            return ended(End::Stopped);
+        }
         let said = match said {
             Ok(said) => said,
             Err(error) => return ended(End::Model(error)),

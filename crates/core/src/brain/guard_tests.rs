@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use super::fixtures::{Told, fake, handle, run_in, run_with, tree, unbound, window};
+use super::model::{Model, ModelError, STOP_LOOK, Turn};
 use super::task::{End, Took};
 use crate::config::{Drive, Limits, Run};
 use crate::error::ErrorCode;
@@ -213,6 +214,49 @@ fn the_persons_stop_ends_the_run_mid_task_and_nothing_lifts_it() {
     assert_eq!((ran.end, model.asked()), (End::Stopped, 0));
     assert_eq!(fake.received(), [press(2)]);
     assert!(session.stopped());
+}
+
+/// A model whose reply does not come: it looks at the stop every
+/// `STOP_LOOK` of the fake desktop's time, and at a yes it answers with a
+/// line all the same.
+struct Waiting {
+    sleep: Box<dyn FnMut(Duration)>,
+    looks: usize,
+}
+
+impl Model for Waiting {
+    fn reply(
+        &mut self,
+        _: &Turn<'_>,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<String, ModelError> {
+        loop {
+            (self.sleep)(STOP_LOOK);
+            self.looks += 1;
+            if stopped() {
+                return Ok("click #2".to_owned());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_stop_while_the_model_is_asked_ends_the_run_and_its_reply_is_not_read() {
+    let mut fake = fake();
+    // The first read of the window starts the watch. The model's first look
+    // at the stop sees no press, and its second sees two.
+    fake.press(&[]);
+    fake.press(&moments([0, 300]));
+    let mut model = Waiting {
+        sleep: Box::new(fake.sleeper()),
+        looks: 0,
+    };
+    let ran = run_with(Mode::Background, &mut fake, &mut model);
+
+    assert_eq!(ran.end, End::Stopped);
+    assert_eq!((model.looks, fake.slept()), (2, STOP_LOOK * 2));
+    // The line it answered with after the stop did not run, and is no step.
+    assert!(ran.steps.is_empty() && nothing_happened(&fake));
 }
 
 #[test]

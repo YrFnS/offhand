@@ -12,14 +12,14 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use offhand_core::brain::{ModelError, Turn};
+use offhand_core::brain::{Model, ModelError, Turn};
 use offhand_core::config::{self, Config, HarnessName};
 use offhand_core::platform::Platform;
 use serde_json::Value;
 
 use super::config_tests::{Temporary, run_with};
 use super::harness::{Harness, REPLY_BYTES_MOST, ask, claude, find};
-use super::run_asked;
+use super::{run_asked, run_streamed};
 use crate::args::{Cli, parse};
 use crate::step_log;
 use crate::test_desktop::desktop;
@@ -130,7 +130,7 @@ fn what_is_said_reaches_standard_input_whole_and_what_is_printed_is_the_reply() 
         "The window:\n#1 field \"Name\"=\"žluťoučký\"\n{}",
         "#2\n".repeat(60_000)
     ) + "end";
-    let reply = ask(stand_in("echo"), &said, PATIENCE).expect("a reply");
+    let reply = ask(stand_in("echo"), &said, PATIENCE, &mut || false).expect("a reply");
     assert!(
         reply.ends_with(&format!("heard: {said}")),
         "{}",
@@ -140,12 +140,12 @@ fn what_is_said_reaches_standard_input_whole_and_what_is_printed_is_the_reply() 
 
 #[test]
 fn a_harness_that_ends_badly_or_prints_nothing_gives_no_reply() {
-    let bad = ask(stand_in("exit"), "anything", PATIENCE).expect_err("exit code 3");
+    let bad = ask(stand_in("exit"), "anything", PATIENCE, &mut || false).expect_err("exit code 3");
     assert!(
         matches!(&bad, ModelError::Final(why) if why.contains("with exit code 3")),
         "{bad:?}"
     );
-    let none = ask(silent(), "anything", PATIENCE).expect_err("nothing printed");
+    let none = ask(silent(), "anything", PATIENCE, &mut || false).expect_err("nothing printed");
     let nothing = "the harness ended well and printed no reply".to_owned();
     assert_eq!(none, ModelError::Transient(nothing));
 }
@@ -157,7 +157,8 @@ fn a_harness_that_gives_no_reply_in_time_is_ended_and_gone() {
     let mut command = stand_in("wait");
     command.env(BEAT, &beat);
     let started = Instant::now();
-    let late = ask(command, "anything", Duration::from_secs(2)).expect_err("no reply");
+    let late =
+        ask(command, "anything", Duration::from_secs(2), &mut || false).expect_err("no reply");
     assert!(
         matches!(&late, ModelError::Transient(why) if why.contains("no reply in 2000 ms")),
         "{late:?}"
@@ -171,10 +172,75 @@ fn a_harness_that_gives_no_reply_in_time_is_ended_and_gone() {
     assert_eq!(beats(), before);
 }
 
+/// A harness that never answers: the stand-in, asked as `Harness` asks its
+/// program, with ten times `PATIENCE` to reply in. It looks at the stop
+/// only once the stand-in runs, so the test knows that there was a program
+/// to end.
+struct Silent(PathBuf);
+
+impl Silent {
+    /// How much the stand-in has written to its file.
+    fn beats(&self) -> usize {
+        fs::read(&self.0).map_or(0, |beats| beats.len())
+    }
+}
+
+impl Model for Silent {
+    fn reply(
+        &mut self,
+        turn: &Turn<'_>,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<String, ModelError> {
+        let mut command = stand_in("wait");
+        command.env(BEAT, &self.0);
+        let mut stopped = || self.beats() > 0 && stopped();
+        ask(command, &turn.message(), PATIENCE * 10, &mut stopped)
+    }
+}
+
+#[test]
+fn the_stop_key_ends_a_run_that_waits_for_a_reply_and_the_harness_is_gone() {
+    let folder = Folder::new("stop");
+    let config = Temporary::new("harness-stop.toml", "");
+    let script = folder.file("script");
+    let line = ["run", "tidy up", "--mode", "background", "--app", "mail"];
+    let files = ["--config".to_owned(), config.path(), "--script".to_owned()];
+    let line = line.map(str::to_owned).into_iter().chain(files);
+    let line = line.chain([script.display().to_string()]);
+    let Ok(Cli::Run(args)) = parse(line) else {
+        panic!("the arguments of run parse");
+    };
+    // The first read of the window starts the watch on the stop key. The
+    // model's first look at it sees no press, and its second sees two.
+    let mut platform = desktop();
+    let start = Instant::now();
+    platform.press(&[]);
+    platform.press(&[start, start + Duration::from_millis(300)]);
+    let silent = Silent(folder.0.join("beat"));
+    let beats = Silent(silent.0.clone());
+    let ran = run_streamed(
+        &args,
+        None,
+        |_: &str| silent,
+        |_: &Config, _| Ok(&mut platform as &mut dyn Platform),
+    );
+    let data = ran.expect("the run starts").to_json();
+
+    assert_eq!(data["end"]["state"], "stopped");
+    assert_eq!(data["steps"].as_array().map(Vec::len), Some(0));
+    // Well before the reply was given up on.
+    assert!(start.elapsed() < PATIENCE);
+    // The stand-in ran, and it writes no more.
+    let before = beats.beats();
+    thread::sleep(Duration::from_millis(300));
+    assert!(before > 0, "the stand-in never ran");
+    assert_eq!(beats.beats(), before);
+}
+
 #[test]
 fn a_reply_over_the_most_bytes_ends_the_harness() {
     let started = Instant::now();
-    let much = ask(stand_in("much"), "anything", PATIENCE).expect_err("too much");
+    let much = ask(stand_in("much"), "anything", PATIENCE, &mut || false).expect_err("too much");
     assert!(
         matches!(&much, ModelError::Final(why) if why.contains("more than the 1048576 bytes")),
         "{much:?}"
@@ -187,7 +253,7 @@ fn a_reply_over_the_most_bytes_ends_the_harness() {
 fn a_program_that_is_not_there_does_not_start() {
     let folder = Folder::new("gone");
     let gone = Command::new(folder.0.join("no-such-harness"));
-    let error = ask(gone, "anything", PATIENCE).expect_err("nothing to start");
+    let error = ask(gone, "anything", PATIENCE, &mut || false).expect_err("nothing to start");
     assert!(
         matches!(&error, ModelError::Final(why) if why.starts_with("the harness did not start: ")),
         "{error:?}"

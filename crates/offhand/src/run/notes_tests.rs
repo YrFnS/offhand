@@ -32,10 +32,14 @@ struct Noted {
 }
 
 impl Model for Noted {
-    fn reply(&mut self, turn: &Turn<'_>) -> Result<String, ModelError> {
+    fn reply(
+        &mut self,
+        turn: &Turn<'_>,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<String, ModelError> {
         self.shown.borrow_mut().push(turn.instructions.to_owned());
         (self.sleep)(Duration::from_millis(1));
-        self.model.reply(turn)
+        self.model.reply(turn, stopped)
     }
 }
 
