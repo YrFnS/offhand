@@ -10,7 +10,7 @@
       },
       {
         "fix": null,
-        "message": "an X11 display answers at DISPLAY=:0, and on Linux this build of offhand lists windows, apps and displays, reads a window and acts on it",
+        "message": "an X11 display answers at DISPLAY=:0; the lines below say what offhand can do on it",
         "name": "platform",
         "status": "ok"
       },
@@ -22,21 +22,21 @@
       },
       {
         "fix": null,
-        "message": "offhand acts on a window that is behind others through the accessibility bus, which answers, and leaves the window where it is",
+        "message": "background acting goes through the accessibility bus of this session, and it answers",
         "name": "acting behind the front window",
         "status": "ok"
       },
       {
-        "fix": "To use drive mode, log in to a pure X11 session (a login screen often calls it Xorg). Nothing on this computer is broken.",
-        "message": "this X server is XWayland, so drive mode is refused: an X client sees the keyboard and the pointer only while an X11 window has them, and offhand could miss the stop key or your own input while a Wayland window has the keyboard. Reading windows and acting in the background are not affected",
+        "fix": "To use drive mode, log in to a pure X11 session (a login screen often calls it Xorg). Nothing on this computer is broken. XWayland changes nothing else: reading and background acting go through the accessibility bus, which the lines above report.",
+        "message": "this X server is XWayland, so drive mode, which posts real mouse and keyboard input, is refused here: an X client sees the keyboard and the pointer only while an X11 window has them, so offhand could miss the stop key or your own input while a Wayland window has the keyboard",
         "name": "xwayland",
         "status": "problem"
       },
       {
-        "fix": null,
-        "message": "the XTEST extension answers, so drive mode can post input",
+        "fix": "Nothing to do here: the xwayland line says why drive mode is refused.",
+        "message": "not checked, because this X server is XWayland, where drive mode is refused",
         "name": "drive input",
-        "status": "ok"
+        "status": "unknown"
       },
       {
         "fix": "Nothing to do here: the xwayland line says why drive mode is refused.",
@@ -58,7 +58,7 @@
       }
     ],
     "problems": 1,
-    "unknown": 2
+    "unknown": 3
   },
   "ok": true,
   "version": 1

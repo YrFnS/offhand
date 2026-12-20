@@ -10,7 +10,7 @@
       },
       {
         "fix": null,
-        "message": "an X11 display answers at DISPLAY=:0, and on Linux this build of offhand lists windows, apps and displays, reads a window and acts on it",
+        "message": "an X11 display answers at DISPLAY=:0; the lines below say what offhand can do on it",
         "name": "platform",
         "status": "ok"
       },
@@ -46,7 +46,7 @@
       },
       {
         "fix": null,
-        "message": "offhand can watch for `esc`, the key that stops it",
+        "message": "`esc`, the key that stops offhand, is on your keyboard and the X server answers a look at it",
         "name": "stop key",
         "status": "ok"
       },

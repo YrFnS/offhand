@@ -1,0 +1,65 @@
+{
+  "command": "doctor",
+  "data": {
+    "checks": [
+      {
+        "fix": null,
+        "message": "there is no settings file, so the defaults are in use",
+        "name": "config",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "an X11 display answers at DISPLAY=:0; the lines below say what offhand can do on it",
+        "name": "platform",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "the accessibility bus of this session answers, so offhand can read what windows show",
+        "name": "screen reading",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "background acting goes through the accessibility bus of this session, and it answers",
+        "name": "acting behind the front window",
+        "status": "ok"
+      },
+      {
+        "fix": "Run `offhand doctor` again. Drive mode is refused on XWayland, so its checks are not made until this one is.",
+        "message": "it could not be told whether this X server is XWayland: the X server stopped answering: broken pipe",
+        "name": "xwayland",
+        "status": "unknown"
+      },
+      {
+        "fix": "Nothing to do here: the xwayland line says what went wrong.",
+        "message": "not checked, because it could not be told whether this X server is XWayland",
+        "name": "drive input",
+        "status": "unknown"
+      },
+      {
+        "fix": "Nothing to do here: the xwayland line says what went wrong.",
+        "message": "not checked, because it could not be told whether this X server is XWayland",
+        "name": "the person's own input",
+        "status": "unknown"
+      },
+      {
+        "fix": "Nothing to do here: the xwayland line says what went wrong.",
+        "message": "not checked, because it could not be told whether this X server is XWayland",
+        "name": "stop key",
+        "status": "unknown"
+      },
+      {
+        "fix": null,
+        "message": "the window manager publishes a window list, so `offhand windows` and window lines work",
+        "name": "window list",
+        "status": "ok"
+      }
+    ],
+    "problems": 0,
+    "unknown": 4
+  },
+  "ok": true,
+  "version": 1
+}
