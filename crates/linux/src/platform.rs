@@ -14,6 +14,7 @@ use offhand_core::platform::{
 use crate::a11y_bus::{self, Named};
 use crate::atspi::Node;
 use crate::bus::Bus;
+use crate::dialog;
 use crate::frame::{self, Shown};
 use crate::handles::Handles;
 use crate::input::announced;
@@ -306,11 +307,14 @@ impl Platform for LinuxPlatform {
         open::open(target, names, self.request)
     }
 
-    fn confirm(&mut self, _: &str, _: Duration) -> Result<Answer, Error> {
-        Err(Error::new(
-            ErrorCode::Unsupported,
-            "offhand cannot ask the person at the machine on Linux yet",
-        ))
+    /// A window of our own that only a person's mouse answers (`dialog`).
+    fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
+        let answer = dialog::ask(question, wait, self.request);
+        // What the person did to answer is not theirs taking over.
+        if let Some(person) = &self.person {
+            person.forget();
+        }
+        answer
     }
 
     fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {
