@@ -1,9 +1,11 @@
 //! `offhand run`: one task, worked on by offhand's own loop, which is
-//! core's `brain`, with a model in this process.
+//! core's `brain`.
 //!
-//! The model is a script so far: `--script` names a file of replies, one
-//! for each turn, and without it the command says that no model is set up
-//! yet. The loop runs the lines of each reply through a core session made
+//! The model is a script when `--script` names a file of replies, one for
+//! each turn. Without it, it is the person's own CLI harness when the
+//! config file names one (see `harness`), and with neither the command
+//! says that no model is set up yet. The loop runs the lines of each reply
+//! through a core session made
 //! as `offhand act` and `offhand mcp` make theirs, in the mode and on the
 //! desktop the command line chose. Nothing a reply holds chooses either.
 //!
@@ -23,9 +25,11 @@
 //! says how the task ended once it has. `--json` prints the whole run as
 //! one result at its end.
 
-use std::fs;
+use std::ffi::OsStr;
 use std::io::{self, Write};
+use std::path::Path;
 use std::process::ExitCode;
+use std::{env, fs};
 
 use offhand_core::brain::{self, End, Model, Scripted, Step, Task};
 use offhand_core::config::{Config, Run};
@@ -38,8 +42,11 @@ use serde_json::Value;
 
 use crate::args::{Pick, RunArgs};
 use crate::observe::{COMMAND_LINE, choose};
-use crate::{act_own, config_file, this_os};
+use crate::{act_own, config_file, step_log, this_os};
 
+use self::harness::Harness;
+
+mod harness;
 mod print;
 mod timing_file;
 
@@ -50,6 +57,8 @@ mod done_tests;
 #[cfg(test)]
 mod end_tests;
 #[cfg(test)]
+mod harness_tests;
+#[cfg(test)]
 mod notes_tests;
 #[cfg(test)]
 mod print_tests;
@@ -57,6 +66,14 @@ mod print_tests;
 mod stream_tests;
 #[cfg(test)]
 mod timing_tests;
+
+/// Where the replies of a run come from.
+enum Asked<'a> {
+    /// The file of replies the command line names.
+    Script(&'a Path),
+    /// The person's harness, which the config file names.
+    Harness(Harness),
+}
 
 /// What became of a task.
 pub struct Outcome {
@@ -148,32 +165,61 @@ pub fn run_on<'p>(
 /// nothing there, and a step that cannot be printed does not stop the run.
 pub fn run_streamed<'p, M: Model>(
     args: &RunArgs,
-    mut out: Option<&mut dyn Write>,
+    out: Option<&mut dyn Write>,
     model: impl FnOnce(&str) -> M,
     screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
 ) -> Result<Outcome, Error> {
-    let Some(script) = &args.script else {
-        return Err(Error::new(
-            ErrorCode::Unsupported,
-            "no model is set up yet: this build of offhand asks no model of its own. Pass \
-             --script <file> to run the task with replies written by hand, one for each turn \
-             and a line `---` between two",
-        ));
-    };
+    let path = env::var_os("PATH");
+    run_asked(args, out, model, path.as_deref(), screen)
+}
+
+/// `run_streamed`, with the harness of the config file looked for in the
+/// folders of `path`, the value of `PATH`. The script the command line
+/// names is the model of a run that names one; with none, the harness
+/// `harness.name` names; and with neither the run asks nobody and says so.
+fn run_asked<'p, M: Model>(
+    args: &RunArgs,
+    mut out: Option<&mut dyn Write>,
+    model: impl FnOnce(&str) -> M,
+    path: Option<&OsStr>,
+    screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
+) -> Result<Outcome, Error> {
     let config = config_file::load(args.config.as_deref())?;
+    let asked = match &args.script {
+        Some(script) => Asked::Script(script),
+        None => Asked::Harness(Harness::new(&config.harness, path).ok_or_else(|| {
+            Error::new(
+                ErrorCode::Unsupported,
+                "no model is set up yet: this build of offhand asks no model of its own. Pass \
+                 --script <file> to run the task with replies written by hand, one for each \
+                 turn and a line `---` between two",
+            )
+        })?),
+    };
     let rules = config.risk_rules()?;
     let mode = args.mode.unwrap_or(config.default_mode);
     let desktop = Desktop::of_run(args.desktop, config.default_desktop, mode)?;
     let aside = Desktop::set_aside(args.desktop, config.default_desktop, mode);
     named(&args.pick, mode, desktop)?;
-    let replies = fs::read_to_string(script).map_err(|error| {
-        let script = script.display();
-        Error::new(
-            ErrorCode::Io,
-            format!("reading the script {script}: {error}"),
-        )
-    })?;
-    let mut model = model(&replies);
+    let (mut scripted, mut harness);
+    // The model, and its word in the timing log.
+    let (model, by): (&mut dyn Model, _) = match asked {
+        Asked::Script(script) => {
+            let replies = fs::read_to_string(script).map_err(|error| {
+                let script = script.display();
+                Error::new(
+                    ErrorCode::Io,
+                    format!("reading the script {script}: {error}"),
+                )
+            })?;
+            scripted = model(&replies);
+            (&mut scripted, step_log::MODEL)
+        }
+        Asked::Harness(found) => {
+            harness = found;
+            (&mut harness, config.harness.name.word())
+        }
+    };
     let used = config_file::used(args.config.as_deref());
     let mut log = timing_file::TimingFile::open(&config.timing, used.as_deref())?;
     let platform = screen(&config, desktop)?;
@@ -203,13 +249,13 @@ pub fn run_streamed<'p, M: Model>(
     }
     let mut steps = Vec::new();
     if let Some(log) = &mut log {
-        log.start(mode, desktop);
+        log.start(mode, desktop, by);
     }
     let ended = brain::run(
         &task,
         &mut session,
         platform,
-        &mut model,
+        model,
         &mut |platform| own_window(&args.pick, platform),
         &mut |step| {
             if let Some(out) = out.as_deref_mut() {

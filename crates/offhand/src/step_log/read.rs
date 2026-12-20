@@ -11,7 +11,7 @@ use offhand_core::error::ErrorCode;
 use offhand_core::modes::Mode;
 use serde_json::{Map, Value};
 
-use super::{FORMAT, MODEL};
+use super::{FORMAT, MODELS};
 
 /// The longest `run` mark a record may hold.
 const RUN_CHARS: usize = 40;
@@ -160,7 +160,7 @@ pub fn parse(line: &str) -> Result<Record, String> {
             Kind::Start(Start {
                 mode: fields.parsed("mode")?,
                 desktop: fields.parsed("desktop")?,
-                model: fields.word("model", &[MODEL])?,
+                model: fields.word("model", &MODELS)?,
             })
         }
         "step" => Kind::Step(step(&mut fields)?),

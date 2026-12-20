@@ -1,0 +1,227 @@
+//! The person's own CLI harness as the model of `offhand run`: each reply
+//! is one run of the harness's program, which is given offhand's rules as
+//! its system prompt and the turn on its standard input, and prints its
+//! reply.
+//!
+//! The program is started with no shell, by the whole path it has in a
+//! folder of `PATH`, and with none of the harness's own tools, MCP servers
+//! or settings files, so all it does is answer with text. What it prints
+//! is a model's reply like any other: the loop reads it, and every line of
+//! it goes through the session and the gate. The task and the text of the
+//! screen go to it on standard input and never as an argument, which other
+//! programs on the machine can read; the rules and the person's notes from
+//! the config file are an argument. What it writes to standard error is
+//! thrown away unread, and nothing of either is logged.
+
+use std::env;
+use std::ffi::OsStr;
+use std::io::{Read as _, Write as _};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use offhand_core::brain::{Model, ModelError, Turn};
+use offhand_core::config::{self, HarnessName};
+
+/// The most bytes one reply may hold: far more than the lines of a batch
+/// take, and little enough to hold in memory. A program that prints more
+/// is ended.
+pub(super) const REPLY_BYTES_MOST: usize = 1 << 20;
+
+/// How long `ask` waits between two looks at a program that has printed
+/// its reply and not ended yet.
+const PAUSE: Duration = Duration::from_millis(5);
+
+/// What tells Claude Code that it has no MCP server.
+const NO_SERVERS: &str = r#"{"mcpServers":{}}"#;
+
+/// A harness that is asked for each reply of a run.
+#[derive(Debug)]
+pub struct Harness {
+    /// The harness's program, or why there is none to start.
+    program: Result<PathBuf, String>,
+    /// The model it is asked for. Empty: its own choice.
+    model: String,
+    /// The longest one reply may take.
+    wait: Duration,
+}
+
+impl Harness {
+    /// The model that asks the harness `settings` names, whose program is
+    /// looked for in the folders of `path`, the value of `PATH`. None when
+    /// they name no harness. A harness that is not installed is one all
+    /// the same: its first reply says what is missing.
+    pub fn new(settings: &config::Harness, path: Option<&OsStr>) -> Option<Self> {
+        let program = match settings.name {
+            HarnessName::None => return None,
+            HarnessName::Claude => find("claude", path),
+        };
+        Some(Self {
+            program,
+            model: settings.model.clone(),
+            wait: Duration::from_millis(settings.reply_millis.into()),
+        })
+    }
+}
+
+impl Model for Harness {
+    fn reply(&mut self, turn: &Turn<'_>) -> Result<String, ModelError> {
+        let program = self.program.as_ref();
+        let program = program.map_err(|why| ModelError::Final(why.clone()))?;
+        // shortcut: one process per turn, a long-lived stream-json session
+        // when the timing log shows the start-up cost matters
+        let command = claude(program, &self.model, turn.instructions);
+        ask(command, &turn.message(), self.wait)
+    }
+}
+
+/// The whole path of the program `name`, in the first folder of `path`
+/// that holds it. A folder that is not written whole is passed over, since
+/// which folder it names depends on where offhand was started.
+///
+/// On Windows the program is `name.exe` and nothing else: a `.cmd` or
+/// `.bat` file of that name is a script the system starts through its
+/// shell, which reads the arguments again by rules of its own, so the
+/// rules offhand sends could not be passed to it safely.
+pub(super) fn find(name: &str, path: Option<&OsStr>) -> Result<PathBuf, String> {
+    let folders: Vec<PathBuf> = path
+        .map(|path| env::split_paths(path).collect())
+        .unwrap_or_default();
+    let held = |file: &str| {
+        let whole = folders.iter().filter(|folder| folder.is_absolute());
+        whole
+            .map(|folder| folder.join(file))
+            .find(|at| at.is_file())
+    };
+    let file = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    };
+    if let Some(program) = held(&file) {
+        return Ok(program);
+    }
+    let script = cfg!(windows)
+        && [".cmd", ".bat"]
+            .iter()
+            .any(|end| held(&format!("{name}{end}")).is_some());
+    Err(if script {
+        format!(
+            "the harness `{name}` (harness.name) is on PATH as a .cmd or .bat script only, and \
+             offhand starts no script: arguments cannot be passed to one safely. Install the \
+             harness as a program, `{file}`"
+        )
+    } else {
+        format!(
+            "the harness `{name}` (harness.name) is not installed: no folder of PATH holds \
+             `{file}`"
+        )
+    })
+}
+
+/// Claude Code, asked for one reply to what its standard input holds, with
+/// `rules` as its whole system prompt. The options are those of its
+/// version 2.1.353: it prints the reply as text and keeps no session, and
+/// it has none of its tools, no MCP server and no settings file of the
+/// person's or of a project, so no hook of theirs runs either.
+pub(super) fn claude(program: &Path, model: &str, rules: &str) -> Command {
+    let mut command = Command::new(program);
+    command.args(["-p", "--output-format", "text"]);
+    command.args(["--no-session-persistence", "--tools", ""]);
+    command.args(["--strict-mcp-config", "--mcp-config", NO_SERVERS]);
+    command.args(["--setting-sources", ""]);
+    if !model.is_empty() {
+        command.args(["--model", model]);
+    }
+    command.args(["--system-prompt", rules]);
+    command
+}
+
+/// One reply of the program `command` starts: `said` goes to its standard
+/// input, which is then closed, and what it has printed when it ends is
+/// the reply, without the blank at either end.
+///
+/// A program that has not ended `wait` after it was started, or that
+/// prints more than `REPLY_BYTES_MOST`, is ended by the handle it was
+/// started with, and waited for, before this returns.
+pub(super) fn ask(mut command: Command, said: &str, wait: Duration) -> Result<String, ModelError> {
+    let piped = command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let started = piped.stderr(Stdio::null()).spawn();
+    let mut child = started
+        .map_err(|error| ModelError::Final(format!("the harness did not start: {error}")))?;
+    let late = Instant::now() + wait;
+    let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
+    // Written and read beside each other and beside the wait: a program
+    // that reads nothing, or prints before it has read everything, holds
+    // up neither.
+    let said = said.to_owned();
+    thread::spawn(move || {
+        if let Some(mut stdin) = stdin {
+            // A program that ended early reads no more, and its exit code
+            // says so.
+            _ = stdin.write_all(said.as_bytes());
+        }
+    });
+    let (send, printed) = mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(stdout) = stdout {
+            // One byte more than a reply may hold, so that one too long is
+            // known for it.
+            let most = REPLY_BYTES_MOST as u64 + 1;
+            _ = stdout.take(most).read_to_end(&mut bytes);
+        }
+        _ = send.send(bytes);
+    });
+    let too_slow = |child: &mut Child| {
+        end(child);
+        let wait = wait.as_millis();
+        ModelError::Transient(format!(
+            "the harness gave no reply in {wait} ms (harness.reply_millis), and was ended"
+        ))
+    };
+    let Ok(bytes) = printed.recv_timeout(late.saturating_duration_since(Instant::now())) else {
+        return Err(too_slow(&mut child));
+    };
+    if bytes.len() > REPLY_BYTES_MOST {
+        end(&mut child);
+        return Err(ModelError::Final(format!(
+            "the harness printed more than the {REPLY_BYTES_MOST} bytes a reply may hold, and \
+             was ended"
+        )));
+    }
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < late => thread::sleep(PAUSE),
+            Ok(None) | Err(_) => return Err(too_slow(&mut child)),
+        }
+    };
+    if !status.success() {
+        let how = status.code().map_or_else(
+            || "without an exit code".to_owned(),
+            |code| format!("with exit code {code}"),
+        );
+        return Err(ModelError::Final(format!(
+            "the harness ended {how}, and what it printed was not taken for a reply. offhand \
+             reads none of what it says of its errors: run the harness by hand to see them"
+        )));
+    }
+    let reply = String::from_utf8_lossy(&bytes);
+    let reply = reply.trim();
+    if reply.is_empty() {
+        return Err(ModelError::Transient(
+            "the harness ended well and printed no reply".to_owned(),
+        ));
+    }
+    Ok(reply.to_owned())
+}
+
+/// Ends the program this process started, by its handle, and waits until
+/// it is gone.
+fn end(child: &mut Child) {
+    _ = child.kill();
+    _ = child.wait();
+}
