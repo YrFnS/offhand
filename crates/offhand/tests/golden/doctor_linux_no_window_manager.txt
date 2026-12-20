@@ -1,0 +1,11 @@
+ok       config: there is no settings file, so the defaults are in use
+ok       platform: an X11 display answers at DISPLAY=:0, and on Linux this build of offhand lists windows, apps and displays, reads a window and acts on it
+ok       screen reading: the accessibility bus of this session answers, so offhand can read what windows show
+ok       acting behind the front window: offhand acts on a window that is behind others through the accessibility bus, which answers, and leaves the window where it is
+ok       xwayland: this X server is not XWayland, so drive mode is not refused
+ok       drive input: the XTEST extension answers, so drive mode can post input
+ok       the person's own input: XInput 2.1 or later answers, so offhand can tell when you use your mouse or keyboard and pause
+ok       stop key: offhand can watch for `esc`, the key that stops it
+problem  window list: `offhand windows` and window lines are unsupported here: no window manager runs on this X server
+         Run a window manager that follows the EWMH standard (GNOME, KDE, Xfce, openbox, i3 and most others do), then run `offhand doctor` again.
+1 problem found

@@ -1,0 +1,14 @@
+ok       config: there is no settings file, so the defaults are in use
+ok       platform: an X11 display answers at DISPLAY=:0, and on Linux this build of offhand lists windows, apps and displays, reads a window and acts on it
+ok       screen reading: the accessibility bus of this session answers, so offhand can read what windows show
+ok       acting behind the front window: offhand acts on a window that is behind others through the accessibility bus, which answers, and leaves the window where it is
+problem  xwayland: this X server is XWayland, so drive mode is refused: an X client sees the keyboard and the pointer only while an X11 window has them, and offhand could miss the stop key or your own input while a Wayland window has the keyboard. Reading windows and acting in the background are not affected
+         To use drive mode, log in to a pure X11 session (a login screen often calls it Xorg). Nothing on this computer is broken.
+ok       drive input: the XTEST extension answers, so drive mode can post input
+unknown  the person's own input: not checked, because this X server is XWayland, where drive mode is refused
+         Nothing to do here: the xwayland line says why drive mode is refused.
+unknown  stop key: not checked, because this X server is XWayland, where drive mode is refused
+         Nothing to do here: the xwayland line says why drive mode is refused.
+problem  window list: `offhand windows` and window lines are unsupported here: this desktop publishes no window list
+         A Wayland desktop gives X11 programs no list of its windows. Log in to a pure X11 session to get one.
+2 problems found; 2 checks could not be made

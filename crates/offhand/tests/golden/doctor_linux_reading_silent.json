@@ -9,10 +9,10 @@
         "status": "ok"
       },
       {
-        "fix": "Use `offhand windows`, `offhand apps`, `offhand displays`, `offhand observe` and `offhand act`, which work here. Nothing on this computer needs fixing for this line.",
-        "message": "an X11 display answers at DISPLAY=:0, and on Linux this build of offhand lists windows, apps and displays, reads a window and acts on its elements, and `offhand doctor` does not yet check what acting needs there",
+        "fix": null,
+        "message": "an X11 display answers at DISPLAY=:0, and on Linux this build of offhand lists windows, apps and displays, reads a window and acts on it",
         "name": "platform",
-        "status": "problem"
+        "status": "ok"
       },
       {
         "fix": "Log out and in again, which starts the accessibility bus anew. Where AT_SPI_BUS_ADDRESS or DBUS_SESSION_BUS_ADDRESS is set, each must name a Unix socket of this computer.",
@@ -21,26 +21,44 @@
         "status": "problem"
       },
       {
-        "fix": "Nothing to do here: this line says what is not checked, not what is wrong.",
-        "message": "not checked, because offhand has no check for it on this operating system yet",
+        "fix": "Fix the screen reading line first, then run `offhand doctor` again.",
+        "message": "not checked, because acting behind goes through the accessibility bus and it is not answering or not switched on",
         "name": "acting behind the front window",
         "status": "unknown"
       },
       {
-        "fix": "Nothing to do here: this line says what is not checked, not what is wrong.",
-        "message": "not checked, because offhand has no check for it on this operating system yet",
-        "name": "stop key",
-        "status": "unknown"
+        "fix": null,
+        "message": "this X server is not XWayland, so drive mode is not refused",
+        "name": "xwayland",
+        "status": "ok"
       },
       {
-        "fix": "Nothing to do here: this line says what is not checked, not what is wrong.",
-        "message": "not checked, because offhand has no check for it on this operating system yet",
-        "name": "administrator windows",
-        "status": "unknown"
+        "fix": null,
+        "message": "the XTEST extension answers, so drive mode can post input",
+        "name": "drive input",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "XInput 2.1 or later answers, so offhand can tell when you use your mouse or keyboard and pause",
+        "name": "the person's own input",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "offhand can watch for `esc`, the key that stops it",
+        "name": "stop key",
+        "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "the window manager publishes a window list, so `offhand windows` and window lines work",
+        "name": "window list",
+        "status": "ok"
       }
     ],
-    "problems": 2,
-    "unknown": 3
+    "problems": 1,
+    "unknown": 1
   },
   "ok": true,
   "version": 1
