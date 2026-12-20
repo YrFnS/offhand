@@ -18,7 +18,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+mod cli;
 mod client;
+#[allow(unused_imports)] // each test binary uses part of it
+pub use cli::{Run, act, config, exec, observe, run};
 pub use client::Mcp;
 
 pub const PATIENCE: Duration = Duration::from_secs(20);
@@ -201,12 +204,21 @@ impl Rig {
     /// Opens a stand-in window called `title`, and returns once the CLI
     /// reads all its elements.
     pub fn standin(&mut self, title: &str) -> Standin {
+        self.standin_with(title, &[])
+    }
+
+    /// The stand-in with `rows` as its third argument: a password field, a
+    /// button "Lock" and the names of the keys it receives.
+    pub fn standin_rows(&mut self, title: &str) -> Standin {
+        self.standin_with(title, &["rows"])
+    }
+
+    fn standin_with(&mut self, title: &str, more: &[&str]) -> Standin {
         let state = self.dir.join(format!("{title}.json").replace(' ', "-"));
         let script = tests_dir().join("fixtures/standin.py");
-        let app = start(
-            "python3",
-            &[script.to_str().expect("a path"), title, state_str(&state)],
-        );
+        let mut args = vec![script.to_str().expect("a path"), title, state_str(&state)];
+        args.extend_from_slice(more);
+        let app = start("python3", &args);
         let ready = wait_for(|| {
             let read = offhand(&["observe", "--title", title])?;
             read.contains("\"Delete\"").then_some(())
@@ -219,10 +231,29 @@ impl Rig {
         }
     }
 
+    /// A folder of this rig's own, for files a test writes.
+    pub fn scratch(&self) -> &Path {
+        &self.dir
+    }
+
     /// Starts `offhand mcp --mode <mode>` with the settings file `config`
     /// of the fixtures.
     pub fn server(&self, mode: &str, config: &str) -> Mcp {
         Mcp::start(mode, &tests_dir().join("fixtures").join(config))
+    }
+
+    /// Where the X server holds the pointer, by `fixtures/xpointer.py`.
+    pub fn pointer(&self) -> (i64, i64) {
+        let script = tests_dir().join("fixtures/xpointer.py");
+        let out = Command::new("python3")
+            .arg(script)
+            .output()
+            .expect("python3 runs");
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let mut numbers = text
+            .split_whitespace()
+            .map(|n| n.parse().expect("a number"));
+        (numbers.next().expect("x"), numbers.next().expect("y"))
     }
 
     /// A second X client: a key tapped, held `hold` milliseconds, or the

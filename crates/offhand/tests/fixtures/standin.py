@@ -1,10 +1,15 @@
 """A GTK 3 stand-in app for the display tests of `offhand mcp`.
 
-usage: standin.py TITLE STATE_FILE
+usage: standin.py TITLE STATE_FILE [rows]
 
 One window: a text field, a check box, and the buttons "Press", "Delete"
 and "Wait". After every change it rewrites STATE_FILE with what the app
 holds, so a test reads the app's own word and not offhand's.
+
+With a third argument, `rows`, it adds a password field "Secret" (the state
+holds its text length, `secret`, and never its text), a button "Lock" that
+only counts, and `keys`: the name of every key press that reaches the
+window, such as "ctrl+q" or "a".
 """
 import json
 import os
@@ -61,6 +66,28 @@ def sized(_widget, allocation):
     state["size"] = [allocation.width, allocation.height]
     save()
 
+
+if len(sys.argv) > 3 and sys.argv[3] == "rows":
+    from gi.repository import Gdk  # noqa: E402
+
+    state.update(secret=0, lock=0, keys=[])
+    secret = named(Gtk.Entry(), "Secret")
+    secret.set_visibility(False)
+    secret.connect("changed", lambda e: (state.update(secret=len(e.get_text())), save()))
+    box.add(secret)
+    lock = Gtk.Button(label="Lock")
+    lock.connect("clicked", count("lock"))
+    box.add(lock)
+
+    def keyed(_window, event):
+        name = Gdk.keyval_name(event.keyval) or "?"
+        if event.state & Gdk.ModifierType.CONTROL_MASK:
+            name = "ctrl+" + name
+        state["keys"].append(name)
+        save()
+        return False
+
+    window.connect("key-press-event", keyed)
 
 window.connect("size-allocate", sized)
 window.connect("destroy", Gtk.main_quit)
