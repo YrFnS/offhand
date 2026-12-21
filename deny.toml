@@ -11,24 +11,36 @@ allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
 confidence-threshold = 0.8
 
 [bans]
-# offhand sends nothing anywhere (AGENTS.md, Safety: "No telemetry"), so a
-# crate that would bring a network client, telemetry, crash reports or an
-# update check fails the check, however deep in the tree it arrives. A crate
-# that opens sockets through std alone is caught only when named here. The
-# same rule for our own code: crates/core/tests/network_rules.rs.
+# offhand sends nothing anywhere but to the model endpoint a person names
+# (AGENTS.md, Safety: "No telemetry"), so a crate that would bring a network
+# client, telemetry, crash reports or an update check fails the check,
+# however deep in the tree it arrives. A crate that opens sockets through
+# std alone is caught only when named here. The same rule for our own code:
+# crates/core/tests/network_rules.rs.
+#
+# One way out is open, for `offhand run` with `[harness] name =
+# "openai-compatible"` (PLAN.md, Decisions: HTTP client): the binary crate
+# `offhand`, and no other crate, may depend on `ureq`. The four entries with
+# `wrappers` are that way and nothing wider: each names the only crates that
+# may depend on it directly, so the same crate under anything else, or a
+# second client, still fails. core and the platform crates stay as they
+# were. Every other entry holds everywhere, `ureq`'s own tree included.
 deny = [
     # HTTP clients.
     { crate = "reqwest", reason = "HTTP client; offhand sends nothing over a network" },
-    { crate = "ureq", reason = "HTTP client; offhand sends nothing over a network" },
+    { crate = "ureq", wrappers = ["offhand"], reason = "HTTP client; only the binary's `run::own_key` asks an endpoint the person named, and nothing else of offhand sends over a network" },
     { crate = "minreq", reason = "HTTP client on std sockets; offhand sends nothing over a network" },
     { crate = "isahc", reason = "HTTP client on libcurl; offhand sends nothing over a network" },
     { crate = "curl-sys", reason = "libcurl itself, under `curl` and isahc; offhand sends nothing over a network" },
     { crate = "hyper", reason = "HTTP client and server, under reqwest, tonic and axum" },
-    { crate = "http", reason = "HTTP request and response types: hyper, reqwest and isahc need it, so it catches an HTTP stack not named here" },
-    # TLS stacks: only a network connection needs one.
-    { crate = "rustls", reason = "TLS stack; only a network connection needs one" },
-    { crate = "native-tls", reason = "TLS through the OS; only a network connection needs one" },
-    { crate = "openssl-sys", reason = "OpenSSL itself, under `openssl`; only a network connection needs it" },
+    { crate = "http", wrappers = ["ureq-proto"], reason = "HTTP request and response types: hyper, reqwest and isahc need it, so it catches an HTTP stack not named here; the protocol crate of `ureq` is the one that may" },
+    # TLS stacks: only a network connection needs one. `ureq` reaches an
+    # `https` endpoint through the system's own, `native-tls`: SChannel on
+    # Windows, Secure Transport on macOS, OpenSSL on Linux. rustls stays
+    # out: its crates carry licenses the list above does not allow.
+    { crate = "rustls", reason = "TLS stack; only a network connection needs one, and offhand's is native-tls" },
+    { crate = "native-tls", wrappers = ["ureq"], reason = "TLS through the OS; only a network connection needs one, and `ureq` is the one that may" },
+    { crate = "openssl-sys", wrappers = ["native-tls", "openssl"], reason = "OpenSSL itself, under `openssl`; only a network connection needs it, and native-tls on Linux is the one that may" },
     # Sockets, the event loops that drive them, and DNS.
     { crate = "socket2", reason = "socket setup; tokio's `net` feature, curl and tonic need it" },
     { crate = "async-io", reason = "event loop of async-std and smol, there to drive sockets" },
