@@ -44,6 +44,22 @@ pub trait Platform {
     /// It ends the life of the handles from that window's earlier snapshot.
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error>;
 
+    /// The windows `window` owns right now, as the OS reports ownership,
+    /// front first: a menu it has open, a dialog its app opened from it,
+    /// and what those own in turn. Never a window of another app, one of
+    /// the same app that `window` does not own, or one of offhand's. It
+    /// only looks. Each handle is good for `snapshot`, `element`, `act`,
+    /// `post`, `shows_at` and `window` as a listed window's is, while
+    /// `window` still owns that very window, and `stale_ref` after. Until
+    /// it is asked again, `snapshot` leaves what these windows hold out of
+    /// the tree of `window`.
+    ///
+    /// The body here is that of a platform that names none.
+    fn owned(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        let _ = window;
+        Ok(Vec::new())
+    }
+
     /// The element that holds keyboard focus right now, without its
     /// children, when it is inside `window`. None when focus is in another
     /// window or nowhere. Core judges this element and never acts through

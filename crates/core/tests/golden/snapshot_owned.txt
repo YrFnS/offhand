@@ -1,0 +1,14 @@
+menu in front of the window:
+#1 menu "Help"
+ #2 menuitem "Contents"
+ #3 menuitem "About"
+dialog in front of the window:
+#4 window "About"
+ #5 text "Version 1"
+ #6 button "OK" click
+another window in front of the window:
+#7 text "Opens the help"
+the window behind it:
+#8 window "App"
+ #9 menuitem "Help" expand
+ #10 button "Go" click
