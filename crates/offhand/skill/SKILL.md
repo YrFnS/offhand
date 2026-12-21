@@ -146,9 +146,13 @@ plain keys and plain clicks to the window: `focus #4`, `type "Sam"`,
   that is `type`, and a `key` that is a letter, a digit or punctuation. Any
   other target is `refused`. A key with a name, such as `enter`, `tab` or an
   arrow, goes to any target.
-- In a browser, keys go to an element of the page. The address bar and the
-  browser's other controls are `unsupported`: `open "https://..."` goes to
-  an address.
+- In a browser, keys go to an element of a web page that the window shows.
+  The address bar, the browser's other controls, its own pages, its developer
+  tools and a file it shows are `unsupported`: `open "https://..."` goes to
+  an address. An element of a tab in the background is `refused`: observe
+  again.
+- Text after a tab or a line break in a `type` line is judged again before
+  it is typed, and may then be asked about or `refused`.
 - A plain `click` on an element that lists no `click` is posted at its
   middle, and `click 640,400` at that pixel of the latest picture.
 - Posted lines (`type`, `key`, a posted click) run only while the watch
