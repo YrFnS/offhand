@@ -113,9 +113,8 @@ fn each_turn_lists_the_lines_sent_so_far_with_the_element_each_named() {
         format!(
             "The task:\ntick the box\n\nThe lines of your earlier replies in this task, oldest \
              first. A line that names an element is shown with that element as the window read \
-             then; its number may name another element now.\n{SAVE}\nWhat became of your last \
-             reply:\n1 of your 1 lines ran\n\nThe window as it reads now:\n#1 window \
-             \"Options\"\n"
+             then.\n{SAVE}\nWhat became of your last reply:\n1 of your 1 lines ran\n\nThe window \
+             as it reads now:\n#1 window \"Options\"\n"
         )
     );
 }
