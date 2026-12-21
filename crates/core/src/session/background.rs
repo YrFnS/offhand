@@ -111,13 +111,18 @@ pub(super) fn perform(
         Step::Move { .. } => Err(needs_drive("`move` moves the pointer")),
         Step::Drag { .. } => Err(needs_drive("`drag` moves the pointer")),
         // `on` is the typing target of the agent's own desktop.
+        // It may be in a window the session's window owns.
         Step::Type { text, on: Some(to) } => {
+            let window = posting.window(*to, window);
             own_post::text(platform, window, *to, text, stop_key, posting)
         }
         Step::Key {
             presses,
             on: Some(to),
-        } => own_post::keys(platform, window, *to, presses, stop_key, posting.rules),
+        } => {
+            let window = posting.window(*to, window);
+            own_post::keys(platform, window, *to, presses, stop_key, posting.rules)
+        }
         Step::Type { on: None, .. } => Err(keyboard(desktop, "`type`")),
         Step::Key { on: None, .. } => Err(keyboard(desktop, "`key`")),
     }

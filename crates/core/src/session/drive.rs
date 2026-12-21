@@ -228,5 +228,6 @@ pub(super) fn middle(spot: &Spot) -> Result<Aim, Error> {
         id: spot.element.id,
         x: half(bounds.x, bounds.width)?,
         y: half(bounds.y, bounds.height)?,
+        owned: spot.window,
     })
 }

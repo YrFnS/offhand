@@ -14,6 +14,33 @@ pub(super) struct Aim {
     pub id: u32,
     pub x: i32,
     pub y: i32,
+    /// The window the element is in, when the session's window owns it.
+    pub owned: Option<WindowHandle>,
+}
+
+/// `refused` unless `of`, a window the session's window owns, holds the
+/// point of `aim` and is what shows there: the pointer goes to an element
+/// of a menu or a dialog only where a click lands on that very window. A
+/// platform that cannot say which window shows leaves its rectangle to
+/// decide alone. `stale_ref` once the window is no longer owned.
+fn held(platform: &mut dyn Platform, of: WindowHandle, aim: &Aim) -> Result<(), Error> {
+    let bounds = platform.window(of, None)?.bounds;
+    let shows = match platform.shows_at(of, aim.x, aim.y) {
+        Ok(shows) => shows,
+        Err(cannot_say) if cannot_say.code == ErrorCode::Unsupported => true,
+        Err(error) => return Err(error),
+    };
+    if bounds.holds(aim.x, aim.y) && shows {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::Refused,
+        format!(
+            "#{} is not where its menu or dialog shows: it lies outside it, or another window \
+             is on top there",
+            aim.id
+        ),
+    ))
 }
 
 /// What a line is refused with when the session's window is not in front:
@@ -50,7 +77,10 @@ fn behind(platform: &mut dyn Platform, window: WindowHandle) -> Error {
 
 /// Reads `window` as it is right now: `stale_ref` when it is no longer
 /// listed, `refused` when it is not the window in front or when one of
-/// `aims` lies outside it. `Ok` is its rectangle as listed.
+/// `aims` lies outside it. `Ok` is its rectangle as listed. An aim at an
+/// element of a window it owns is held to that window instead (`held`):
+/// the session's window still has to be the one in front, which a
+/// platform says of it while a window it owns has the keyboard.
 ///
 /// A window's left and top edges are inside it; its right and bottom
 /// edges, at `x + width` and `y + height`, are not. So a window with no
@@ -78,8 +108,14 @@ pub(super) fn check(
         (start..start + i64::from(size)).contains(&i64::from(at))
     };
     let bounds = now.bounds;
+    for aim in aims {
+        if let Some(of) = aim.owned {
+            held(platform, of, aim)?;
+        }
+    }
     let inside = |aim: &&Aim| {
-        within(bounds.x, bounds.width, aim.x) && within(bounds.y, bounds.height, aim.y)
+        aim.owned.is_some()
+            || within(bounds.x, bounds.width, aim.x) && within(bounds.y, bounds.height, aim.y)
     };
     match aims.iter().find(|aim| !inside(aim)) {
         Some(aim) => Err(Error::new(

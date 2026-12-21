@@ -145,9 +145,9 @@ impl Session {
         self
     }
 
-    /// Reads the window's tree into a new current snapshot and returns it
-    /// with its number; the first is 1. Refs to an older snapshot are
-    /// stale from here on, and after a failure no snapshot is current.
+    /// Reads the window's tree, and those of the windows it owns, into a
+    /// new current snapshot and returns it with its number; the first is 1.
+    /// Refs to an older one are stale from here on, and a failure leaves none.
     ///
     /// `refused`, with nothing read, once the person at the machine has
     /// stopped the session.
@@ -162,9 +162,9 @@ impl Session {
         // The platform ends the old handles' life with this call.
         (self.snapshot, self.picture, self.typing) = (None, None, None);
         self.reshaped = false;
-        let tree = platform.snapshot(self.window.ok_or_else(own_desktop::no_window)?)?;
+        let read = Snapshot::read(platform, self.window.ok_or_else(own_desktop::no_window)?)?;
         self.number += 1;
-        let snapshot: &Snapshot = self.snapshot.insert(Snapshot::from_tree(tree));
+        let snapshot: &Snapshot = self.snapshot.insert(read);
         Ok((self.number, snapshot))
     }
 
@@ -386,7 +386,11 @@ impl Session {
             drive::perform(platform, window, &step, given, sleep, &mut go)
         } else {
             let (on, again) = ((self.window, self.desktop), &mut go);
-            let posting = super::own_post::Posting { rules, again };
+            let posting = super::own_post::Posting {
+                rules,
+                again,
+                snapshot,
+            };
             background::perform(platform, &step, limits, on, stop_key, sleep, posting)
         };
         performed?;

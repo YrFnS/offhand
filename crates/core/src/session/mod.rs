@@ -101,6 +101,8 @@ mod own_page_tests;
 #[cfg(test)]
 mod own_press_tests;
 #[cfg(test)]
+mod owned_tests;
+#[cfg(test)]
 mod pause_grace_tests;
 #[cfg(test)]
 mod pause_tests;

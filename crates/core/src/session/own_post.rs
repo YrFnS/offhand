@@ -13,6 +13,7 @@ use super::stop_key::StopKey;
 use crate::actions::{Command, KeyPress};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
+use crate::perception::Snapshot;
 use crate::platform::{ElementHandle, Platform, Posted, WindowHandle};
 use crate::safety::{self, RiskRules};
 
@@ -30,6 +31,21 @@ pub(super) const NOT_PLAIN: &str = "only a plain left click is posted to a windo
 pub(super) struct Posting<'a> {
     pub rules: &'a RiskRules,
     pub again: &'a mut dyn FnMut(&mut dyn Platform, &Command) -> Result<(), Error>,
+    /// The session's snapshot, which says what window an element is in.
+    pub snapshot: Option<&'a Snapshot>,
+}
+
+impl Posting<'_> {
+    /// The window the keys of the element `to` are posted to: the window
+    /// the session's window owns that holds it, or `window`, the session's.
+    pub(super) fn window(
+        &self,
+        to: ElementHandle,
+        window: Option<WindowHandle>,
+    ) -> Option<WindowHandle> {
+        let owned = self.snapshot.and_then(|snapshot| snapshot.owned_of(to));
+        owned.or(window)
+    }
 }
 
 /// `refused` while the person is not shown the agent's own desktop: posted
@@ -98,7 +114,10 @@ fn after(sent: usize, all: usize, things: &str, error: Error) -> Error {
 }
 
 /// Posts a click at `on`: the pixel, or the middle of the element. `plain`
-/// says that it is a single left click with no modifier.
+/// says that it is a single left click with no modifier. It goes to
+/// `window`, the session's, or for an element of a window that one owns
+/// to that window: a platform posts a click only where the window it is
+/// handed shows. A pixel is always one of the session's own window.
 pub(super) fn click(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
@@ -108,11 +127,11 @@ pub(super) fn click(
     if !plain {
         return Err(needs_drive(Desktop::Own, NOT_PLAIN));
     }
-    let (x, y) = match on {
-        Place::Point(at) => (at.x, at.y),
+    let (x, y, window) = match on {
+        Place::Point(at) => (at.x, at.y, window),
         Place::Element(spot) => {
             let aim = drive::middle(spot)?;
-            (aim.x, aim.y)
+            (aim.x, aim.y, spot.window.or(window))
         }
     };
     let window = window.ok_or_else(no_window)?;

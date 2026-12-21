@@ -48,7 +48,8 @@ pub fn run(
     platform: &mut dyn Platform,
 ) -> Result<Observed, Error> {
     let window = choose(&args.pick, platform.windows()?, &COMMAND_LINE)?;
-    let snapshot = Snapshot::from_tree(platform.snapshot(window.handle)?);
+    // As a session reads it, with the windows it owns: `act` checks the mark.
+    let snapshot = Snapshot::read(platform, window.handle)?;
     let (text, mut data) = print(&window, &snapshot, &args.filter, &config.limits)?;
     let mark = snapshot.mark(window.handle);
     let mut text = format!("snapshot {mark}\n{text}");
