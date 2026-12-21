@@ -8,14 +8,15 @@
 //! of its own process and of another, and 4 of 4 arrived, though the
 //! documentation says otherwise. So the checks of the handle are the whole
 //! protection: `post` refuses anywhere but on the agent's own desktop, the
-//! platform admits only a window which that desktop listed, and every
+//! platform admits only a window which that desktop listed, or one which
+//! such a window owns at that moment (`platform::owned`), and every
 //! message goes to that window or to one inside it, by its root (`held`),
 //! or the call is `refused` and nothing is posted.
 //!
 //! - A click is `WM_LBUTTONDOWN` and `WM_LBUTTONUP` to the innermost
 //!   window at the point, in that window's client coordinates. A point on
-//!   a window's frame (a title bar, a border) is `unsupported`: the frame
-//!   takes other messages, which were not tried.
+//!   a window's frame (a title bar, a border) is `unsupported`, but on an
+//!   item of a classic menu bar, whose menu it opens (see `click`).
 //! - Text is one `WM_CHAR` for each UTF-16 unit, so a character outside
 //!   the first 65536 is two. A line break is the Enter key.
 //! - A key is `WM_KEYDOWN` and `WM_KEYUP` with the key's code. The app's
@@ -59,16 +60,19 @@ use offhand_core::platform::{ElementHandle, Posted};
 use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_NOT_ENOUGH_QUOTA, HWND, LPARAM, POINT, RECT, WPARAM,
 };
-use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GetAncestor, GetClientRect, IsWindowVisible, PostMessageW, WM_CHAR, WM_KEYDOWN,
-    WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WindowFromPoint,
+    GA_ROOT, GetAncestor, IsWindowVisible, PostMessageW, WM_CHAR, WM_KEYDOWN, WM_KEYUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP,
 };
 
 use crate::tree::TreeReader;
 
+mod click;
+pub(crate) use click::is_menu;
+#[cfg(test)]
+mod click_tests;
 mod drawn;
 pub(crate) use drawn::page_of;
 #[cfg(test)]
@@ -112,7 +116,7 @@ pub(crate) fn post(reader: &TreeReader, window: HWND, what: &Posted) -> Result<(
     // post nothing.
     let (to, messages, hold) = match what {
         Posted::Click { x, y } => {
-            let (to, messages) = click(window, *x, *y)?;
+            let (to, messages) = click::click(window, *x, *y)?;
             (to, messages, None)
         }
         Posted::Text { to, text } => {
@@ -278,35 +282,6 @@ pub(crate) fn shows(top: HWND, window: HWND, (x, y): (i32, i32)) -> Result<(), E
 /// client area as `place` lays it out: the button goes down, held, then up.
 pub(crate) const fn clicked(place: isize) -> [Message; 2] {
     [(WM_LBUTTONDOWN, LEFT_DOWN, place), (WM_LBUTTONUP, 0, place)]
-}
-
-/// The window that takes a click at the screen point (`x`, `y`), which
-/// must be `window` or inside it, and the click's two messages.
-fn click(window: HWND, x: i32, y: i32) -> Result<(HWND, Vec<Message>), Error> {
-    // SAFETY: the first call takes the point by value and returns null
-    // where no window is; a handle that names no window makes the second
-    // return null.
-    let (at, top) = unsafe {
-        let at = WindowFromPoint(POINT { x, y });
-        (at, GetAncestor(at, GA_ROOT))
-    };
-    shows(top, window, (x, y))?;
-    let (mut point, mut client) = (POINT { x, y }, RECT::default());
-    // SAFETY: each pointer is to a local the call fills, and `at` is the
-    // window Windows just named.
-    let read = unsafe {
-        ScreenToClient(at, &raw mut point).as_bool() && GetClientRect(at, &raw mut client).is_ok()
-    };
-    match place(point, client).filter(|_| read) {
-        Some(place) => Ok((at, clicked(place).to_vec())),
-        None => Err(error(
-            ErrorCode::Unsupported,
-            format!(
-                "the point ({x}, {y}) is on the frame of its window (a title bar, a border), \
-                 which takes no posted click. No click was posted"
-            ),
-        )),
-    }
 }
 
 /// The `lParam` of a mouse message at `point` of a window whose client
