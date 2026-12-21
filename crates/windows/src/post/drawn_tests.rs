@@ -6,7 +6,74 @@ use std::time::Duration;
 
 use offhand_core::error::{Error, ErrorCode};
 
-use super::drawn::{drawn_there, shown, waited};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Accessibility::{
+    UIA_CONTROLTYPE_ID, UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_GroupControlTypeId,
+    UIA_PaneControlTypeId, UIA_ToolBarControlTypeId, UIA_WindowControlTypeId,
+};
+
+use super::drawn::{Step, drawn_by, drawn_there, shown, waited};
+
+/// An element on the way up that is no window, and one that is `window`.
+fn drawn(kind: UIA_CONTROLTYPE_ID) -> Result<Step, Error> {
+    Ok((kind, HWND::default()))
+}
+
+fn window(kind: UIA_CONTROLTYPE_ID, number: usize) -> Result<Step, Error> {
+    Ok((kind, HWND(number as *mut std::ffi::c_void)))
+}
+
+#[test]
+fn an_element_is_of_a_page_when_a_document_is_between_it_and_its_window() {
+    let (edit, group, document) = (
+        UIA_EditControlTypeId,
+        UIA_GroupControlTypeId,
+        UIA_DocumentControlTypeId,
+    );
+    let pane = || window(UIA_PaneControlTypeId, 7);
+    let top = || window(UIA_WindowControlTypeId, 9);
+    // A field of a page, of a frame inside a page, and the page itself.
+    let field = [drawn(edit), drawn(group), drawn(document), pane(), top()];
+    assert_eq!(drawn_by(field.into_iter()), Ok((pane().unwrap().1, true)));
+    let framed = [
+        drawn(edit),
+        drawn(document),
+        drawn(group),
+        drawn(document),
+        pane(),
+    ];
+    assert_eq!(drawn_by(framed.into_iter()), Ok((pane().unwrap().1, true)));
+    let page = [drawn(document), pane()];
+    assert_eq!(drawn_by(page.into_iter()), Ok((pane().unwrap().1, true)));
+    // The address bar: the browser draws it, and no document is above it.
+    let bar = [
+        drawn(edit),
+        drawn(group),
+        drawn(UIA_ToolBarControlTypeId),
+        top(),
+    ];
+    assert_eq!(drawn_by(bar.into_iter()), Ok((top().unwrap().1, false)));
+    // A document above the window that draws the element is not its page.
+    let outside = [drawn(edit), top(), drawn(document), pane()];
+    assert_eq!(drawn_by(outside.into_iter()), Ok((top().unwrap().1, false)));
+}
+
+#[test]
+fn an_element_with_no_window_above_it_is_gone_and_a_failed_read_is_its_own_error() {
+    let nowhere = [
+        drawn(UIA_EditControlTypeId),
+        drawn(UIA_DocumentControlTypeId),
+    ];
+    let gone = drawn_by(nowhere.into_iter()).expect_err("no window draws it");
+    assert_eq!(gone.code, ErrorCode::StaleRef);
+    let failed = || Error::new(ErrorCode::Io, "the app did not answer");
+    let broken = [
+        drawn(UIA_EditControlTypeId),
+        Err(failed()),
+        window(UIA_PaneControlTypeId, 7),
+    ];
+    assert_eq!(drawn_by(broken.into_iter()), Err(failed()));
+}
 
 #[test]
 fn keys_are_posted_for_what_a_parent_draws_only_where_a_run_showed_where_they_go() {

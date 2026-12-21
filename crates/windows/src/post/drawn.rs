@@ -45,13 +45,11 @@
 //!   of its own, the text was in the field asked and the bar held none of
 //!   it.
 //!
-//! Not solved: in 8 of 120 starts of the browser, the page was given every
-//! character of the first text with Ctrl held (its `keypress` events said
-//! so), and put only the letters outside ASCII in the field. The line
-//! reported no error. A posted message carries no modifier, so the
-//! browser's own thread took Ctrl to be down; the person was at their
-//! keyboard in those runs. Whether that lasts for the session, and whether
-//! a named key then arrives as Ctrl with that key, was not run.
+//! Only an element of a page gets its keys this way: a document, or an
+//! element with one above it before the window that draws it (`drawn_by`).
+//! The address bar took text and Enter in the runs above, which is a way
+//! to an address that the gate of `open` never judged, so the controls a
+//! browser draws itself stay `unsupported`.
 //!
 //! Not run: any framework but Chromium's, so another one's elements stay
 //! `unsupported` (`SHOWN`); a frame that another process draws.
@@ -65,7 +63,8 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomationElement, IUIAutomationLegacyIAccessiblePattern,
-    SELFLAG_TAKEFOCUS, UIA_LegacyIAccessiblePatternId,
+    SELFLAG_TAKEFOCUS, UIA_CONTROLTYPE_ID, UIA_DocumentControlTypeId,
+    UIA_LegacyIAccessiblePatternId,
 };
 use windows::core::BOOL;
 
@@ -110,14 +109,37 @@ pub(crate) fn drawn_there(in_session: bool, on_desktop: bool) -> Result<(), Erro
     ))
 }
 
-/// The window that draws `element`: the window that is the nearest element
-/// above it which is one. `stale_ref` when no element above it is a
-/// window, which is an element that is in no window any more.
+/// One element on the way up from the one a key is for, that one first:
+/// its control type, and the window it is when it is one.
+pub(crate) type Step = (UIA_CONTROLTYPE_ID, HWND);
+
+/// The window that draws an element, and whether the element is of a page:
+/// the window is the nearest element above it which is one, and a page's
+/// element is a document or has one above it before that window. The
+/// controls a browser draws itself, its address bar among them, have none,
+/// and an address typed there would go round the gate that judges `open`.
+/// `stale_ref` when no element above is a window, which is an element that
+/// is in no window any more.
+pub(crate) fn drawn_by(
+    way_up: impl Iterator<Item = Result<Step, Error>>,
+) -> Result<(HWND, bool), Error> {
+    let mut in_page = false;
+    for step in way_up {
+        let (kind, window) = step?;
+        if !window.is_invalid() {
+            return Ok((window, in_page));
+        }
+        in_page |= kind == UIA_DocumentControlTypeId;
+    }
+    Err(Error::new(ErrorCode::StaleRef, crate::act::GONE))
+}
+
+/// `drawn_by` for `element`, which is no window itself.
 ///
-/// One request to the element's app for each element on the way up. It
+/// Two requests to the element's app for each element on the way up. It
 /// walks with a UI Automation client of its own, which costs 0.05 ms to
 /// make: the reader's own is the reader's alone.
-pub(crate) fn host(element: &IUIAutomationElement) -> Result<HWND, Error> {
+pub(crate) fn host(element: &IUIAutomationElement) -> Result<(HWND, bool), Error> {
     let walking = "say which window draws the element";
     // SAFETY: the class id is a valid GUID, and COM is initialised on this
     // thread for as long as the platform lives, which holds `element`.
@@ -126,21 +148,24 @@ pub(crate) fn host(element: &IUIAutomationElement) -> Result<HWND, Error> {
             .map_err(|failed| uia(failed, walking))?;
     // SAFETY: `automation` is a live COM object, which is all the call needs.
     let walker = unsafe { automation.RawViewWalker() }.map_err(|failed| uia(failed, walking))?;
-    let mut node = element.clone();
-    loop {
-        // SAFETY: both are live COM objects, which is all the call needs.
-        let parent = crate::cache::found(unsafe { walker.GetParentElement(&node) });
-        let Some(parent) = parent.map_err(|failed| uia(failed, walking))? else {
-            return Err(Error::new(ErrorCode::StaleRef, crate::act::GONE));
+    let mut next = Some(element.clone());
+    drawn_by(std::iter::from_fn(|| {
+        let at = next.take()?;
+        // SAFETY: `at` and `walker` are live COM objects, which is all
+        // each of the three calls needs.
+        let read = || unsafe {
+            let step = (at.CurrentControlType()?, at.CurrentNativeWindowHandle()?);
+            Ok((step, crate::cache::found(walker.GetParentElement(&at))?))
         };
-        // SAFETY: `parent` is a live COM object, which is all the call needs.
-        let window =
-            unsafe { parent.CurrentNativeWindowHandle() }.map_err(|failed| uia(failed, walking))?;
-        if !window.is_invalid() {
-            return Ok(window);
-        }
-        node = parent;
-    }
+        let read: windows::core::Result<_> = read();
+        Some(
+            read.map_err(|failed| uia(failed, walking))
+                .map(|(step, above)| {
+                    next = above;
+                    step
+                }),
+        )
+    }))
 }
 
 /// Asks `element`, which its parent window draws, to take the keyboard
