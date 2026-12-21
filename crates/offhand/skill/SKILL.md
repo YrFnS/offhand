@@ -89,7 +89,8 @@ the server.
 
 `offhand run "task" --script <file>` is no route for you: it is offhand's own
 loop, and its model is that file of replies written by hand, or without the
-file the CLI harness the person named in the config file.
+file the CLI harness or the model endpoint the person named in the config
+file.
 
 ## Modes
 
