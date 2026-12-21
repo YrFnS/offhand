@@ -104,6 +104,27 @@ pub(super) fn page(
     ))
 }
 
+/// `owned`, a window the session's window owns, unless a page draws its
+/// element `to`: then `refused`. Keys reached an element of a page in
+/// runs where the session's own window showed the page; no run posted
+/// keys for a page that a menu, a bubble or a dialog of the window shows,
+/// so those stay refused, as they were before such windows were read.
+pub(super) fn no_page(
+    platform: &mut dyn Platform,
+    owned: WindowHandle,
+    to: ElementHandle,
+) -> Result<WindowHandle, Error> {
+    if platform.page(owned, to)?.is_none() {
+        return Ok(owned);
+    }
+    Err(Error::new(
+        ErrorCode::Refused,
+        "on the agent's own desktop `type` and `key` go to an element of a page only in the \
+         session's own window, and this element's page is shown by a window that one owns: a \
+         menu, a bubble or a dialog. Nothing was posted and nobody was asked",
+    ))
+}
+
 /// `error`, for a line that stopped part way, with how much of it was
 /// posted before: `sent` of its `all` `things`.
 fn after(sent: usize, all: usize, things: &str, error: Error) -> Error {

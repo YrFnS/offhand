@@ -140,7 +140,10 @@ pub(super) fn keys_to(
                 None if matches!(command, Command::Type { .. }) => takes(&target.element, verb)?,
                 None => {}
             }
-            let window = target.window.unwrap_or(window);
+            let window = match target.window {
+                Some(owned) => own_post::no_page(platform, owned, target.handle)?,
+                None => window,
+            };
             own_post::page(platform, window, target.handle, rules)?;
             Ok(Some((target.element, Some(target.handle))))
         }

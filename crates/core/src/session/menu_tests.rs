@@ -306,3 +306,31 @@ fn drive_mode_sends_no_key_and_no_pointer_behind_an_open_menu() {
         assert!(fake.received().is_empty(), "{lines}");
     }
 }
+
+#[test]
+fn a_page_that_an_owned_window_shows_gets_no_posted_keys() {
+    // A dialog of the window with a field that a web page draws.
+    let dialog = WindowHandle(9);
+    let mut field = node(41, Role::TextField, "Search", (710, 510, 200, 30));
+    (field.capabilities.focus, field.capabilities.set_value) = (true, true);
+    let mut root = node(40, Role::Window, "Sign in", (700, 500, 300, 200));
+    root.children = vec![field];
+    let shown = Window {
+        handle: dialog,
+        bounds: root.bounds.unwrap(),
+        focused: false,
+        ..window()
+    };
+    let mut fake = fake_with(behind());
+    fake.set_owned(WINDOW, shown, root);
+    fake.draw_in_a_page(handle(41), true);
+    for lines in ["focus #2\ntype \"hi\"", "focus #2\nkey enter"] {
+        assert_eq!(run(&mut fake, lines), Some(ErrorCode::Refused), "{lines}");
+        assert!(untouched(&fake) && fake.asked().is_empty(), "{lines}");
+    }
+    // The same field in the session's own window takes them.
+    let mut fake = fake_with(behind());
+    fake.draw_in_a_page(handle(4), true);
+    assert_eq!(run(&mut fake, "focus #4\ntype \"hi\""), None);
+    assert_eq!(fake.posted().len(), 1);
+}
