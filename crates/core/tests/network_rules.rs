@@ -48,6 +48,15 @@ const CLIENT_FILE: &str = "crates/offhand/src/run/own_key.rs";
 /// binary depend on it.
 const CLIENT: &str = "ureq";
 
+/// Every line of `CLIENT_FILE` whose code makes a name visible to another
+/// file: the model and how it is made, neither with the client in what it
+/// takes or gives. A re-export of the client (`pub(super) use`), or an item
+/// that hands it out, is one more such line. What a rule on the text cannot
+/// hold: a trait the file implements for its type has methods with no
+/// `pub`, and one of them could hand the client out to a file that never
+/// names it. Review holds that, and `deny.toml` holds the crates.
+const CLIENT_FILE_VISIBLE: [&str; 2] = ["pub struct OwnKey {", "pub fn new("];
+
 /// Names that open or address a network connection: std's, and the Windows
 /// API folders `Networking` (sockets, HTTP) and `Pipes`. `net` is the module
 /// itself, so `use std::{fs, net}` and another crate's `net` module count too.
@@ -271,6 +280,9 @@ fn no_rust_file_names_a_network_api() {
         );
         if shown == CLIENT_FILE {
             client_named = !lines_naming(&text, |word| word == CLIENT).is_empty();
+            let visible = lines_naming(&text, |word| word == "pub");
+            let visible: Vec<&str> = visible.iter().map(|at| lines[at - 1].trim()).collect();
+            assert_eq!(visible, CLIENT_FILE_VISIBLE, "{CLIENT_FILE} hands out more");
         } else {
             numbers.extend(lines_naming(&text, |word| word == CLIENT));
         }
@@ -304,6 +316,8 @@ let agent: ureq::Agent = config.into(); // ureq
 let said = "ureq"; let request = required + ureq_like;
 "#;
     assert_eq!(client(only_mentioned), [0_usize; 0]);
+    let handed_out = "pub(super) use ureq as web;\npub(crate) fn web() {}\n// pub\n";
+    assert_eq!(lines_naming(handed_out, |word| word == "pub"), [1, 2]);
     // The file that may name it is no file that may name a socket.
     assert!(!ALLOWED.contains(&CLIENT_FILE));
     assert!(is_network_name("TcpStream") && !is_network_name(CLIENT));
