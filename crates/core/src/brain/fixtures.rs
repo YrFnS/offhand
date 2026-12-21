@@ -94,6 +94,8 @@ pub(super) struct Told {
     pub shown: Vec<(String, String)>,
     /// The `instructions` of every turn, oldest first.
     pub instructions: Vec<String>,
+    /// The `earlier` of every turn, oldest first.
+    pub earlier: Vec<String>,
     think: Option<Box<dyn FnMut()>>,
 }
 
@@ -107,6 +109,7 @@ impl Told {
                 .collect(),
             shown: Vec::new(),
             instructions: Vec::new(),
+            earlier: Vec::new(),
             think: None,
         }
     }
@@ -134,6 +137,7 @@ impl Model for Told {
         self.shown
             .push((turn.answer.to_owned(), turn.screen.to_owned()));
         self.instructions.push(turn.instructions.to_owned());
+        self.earlier.push(turn.earlier.to_owned());
         if let Some(think) = &mut self.think {
             think();
         }

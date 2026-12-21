@@ -5,7 +5,8 @@
 //! session, which is the one path to the safety gate and the platform that
 //! `offhand mcp` uses too, and a `Model`, which is shown a `Turn` and
 //! answers with text. `look` reads the window for it through the session,
-//! `reply` reads that text, `words` holds what the model
+//! `reply` reads that text, `past` lists the lines of the model's earlier
+//! replies for each turn, `words` holds what the model
 //! is told (offhand's rules, then the person's notes from the config
 //! file), `timing` how long each part of a step took, and `script` is the model that reads its replies from a text,
 //! for demos and tests.
@@ -18,6 +19,7 @@
 
 mod look;
 mod model;
+mod past;
 mod reply;
 mod script;
 mod task;
@@ -41,6 +43,8 @@ mod look_tests;
 mod model_tests;
 #[cfg(test)]
 mod notes_tests;
+#[cfg(test)]
+mod past_tests;
 #[cfg(test)]
 mod repeat_tests;
 #[cfg(test)]

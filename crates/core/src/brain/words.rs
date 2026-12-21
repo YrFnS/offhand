@@ -15,8 +15,8 @@ use crate::text::{printable, visible};
 /// The rules of the loop, shown with every turn on either desktop.
 const INSTRUCTIONS: &str = "\
 You work one window of a desktop app for a person, through offhand. Each turn you are shown \
-the task, what became of your last reply, and the window as it reads now: one line per \
-element, such as
+the task, the lines of your earlier replies, what became of your last reply, and the window as \
+it reads now: one line per element, such as
   #7 field \"User\"=\"sam\" focused set focus
 which is element 7, its role, its name, its value, its state, and the commands it takes.
 

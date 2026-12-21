@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 /// What the loop shows the model for one reply: all of it, each time. The
-/// loop keeps no history for the model beyond `answer`.
+/// loop keeps no history for the model beyond `earlier` and `answer`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Turn<'a> {
     /// The rules of the loop: how a reply is written, and that text from
@@ -14,6 +14,11 @@ pub struct Turn<'a> {
     pub instructions: &'a str,
     /// The task, in the person's words.
     pub task: &'a str,
+    /// The lines of the model's last replies in this task that went to the
+    /// session, oldest first: whether each ran, and the element it named
+    /// as the window read then, which is text from the screen (see `past`).
+    /// Empty until a reply's lines went there.
+    pub earlier: &'a str,
     /// What became of the model's last reply: what its lines answered, or
     /// why none of them ran. Empty on the first turn.
     pub answer: &'a str,
@@ -22,13 +27,22 @@ pub struct Turn<'a> {
     pub screen: &'a str,
 }
 
+/// What stands above `Turn::earlier` in the text of a turn.
+const EARLIER: &str = "\
+The lines of your earlier replies in this task, oldest first. A line that names an element is \
+shown with that element as the window read then; its number may name another element now.";
+
 impl Turn<'_> {
     /// The turn without its `instructions`, as one text, for a model that
-    /// takes its rules apart from what it is asked: the task, what became
-    /// of the last reply when there was one, and the window, which stands
-    /// last so that nothing follows the text of the screen.
+    /// takes its rules apart from what it is asked: the task, the lines of
+    /// its earlier replies when there are any, what became of the last
+    /// reply when there was one, and the window, which stands last so that
+    /// nothing follows the text of the screen.
     pub fn message(&self) -> String {
         let mut text = format!("The task:\n{}\n\n", self.task);
+        if !self.earlier.is_empty() {
+            text.push_str(&format!("{EARLIER}\n{}\n", self.earlier));
+        }
         if !self.answer.is_empty() {
             text.push_str(&format!(
                 "What became of your last reply:\n{}\n\n",
