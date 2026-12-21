@@ -1,11 +1,23 @@
 //! The errors of a failed request to a window's app.
 
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::ElementHandle;
 use windows::Win32::Foundation::{E_ACCESSDENIED, HWND};
 use windows::Win32::UI::Accessibility::UIA_E_TIMEOUT;
 use windows::core::HRESULT;
 
 use super::WindowsPlatform;
+
+/// The error for a handle that no window's latest snapshot gave out.
+pub(super) fn unknown(element: ElementHandle) -> Error {
+    Error::new(
+        ErrorCode::StaleRef,
+        format!(
+            "no element has the handle {}; take a new snapshot of its window",
+            element.0
+        ),
+    )
+}
 
 impl WindowsPlatform {
     /// The error for a failed read of a window: it closed meanwhile, or
