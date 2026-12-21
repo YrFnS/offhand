@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use super::admit::Step;
-use super::own_post;
+use super::own_post::{self, Posting};
 use super::point::Place;
 use super::stop_key::StopKey;
 use super::{state, window};
@@ -16,7 +16,6 @@ use crate::config::Limits;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::platform::{ElementAction, Platform, WindowHandle};
-use crate::safety::RiskRules;
 
 pub(super) fn perform(
     platform: &mut dyn Platform,
@@ -25,7 +24,7 @@ pub(super) fn perform(
     (window, desktop): (Option<WindowHandle>, Desktop),
     stop_key: &mut StopKey,
     sleep: &mut dyn FnMut(Duration),
-    rules: &RiskRules,
+    posting: Posting<'_>,
 ) -> Result<(), Error> {
     let needs_drive = |why: &str| needs_drive(desktop, why);
     match step {
@@ -113,12 +112,12 @@ pub(super) fn perform(
         Step::Drag { .. } => Err(needs_drive("`drag` moves the pointer")),
         // `on` is the typing target of the agent's own desktop.
         Step::Type { text, on: Some(to) } => {
-            own_post::text(platform, window, *to, text, stop_key, rules)
+            own_post::text(platform, window, *to, text, stop_key, posting)
         }
         Step::Key {
             presses,
             on: Some(to),
-        } => own_post::keys(platform, window, *to, presses, stop_key, rules),
+        } => own_post::keys(platform, window, *to, presses, stop_key, posting.rules),
         Step::Type { on: None, .. } => Err(keyboard(desktop, "`type`")),
         Step::Key { on: None, .. } => Err(keyboard(desktop, "`key`")),
     }

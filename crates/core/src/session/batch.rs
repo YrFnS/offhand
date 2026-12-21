@@ -379,13 +379,15 @@ impl Session {
         self.reshaping(&step);
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let (limits, person, window) = (&self.limits, &mut self.person, self.window);
+        let (snapshot, rules) = (self.snapshot.as_ref(), &self.rules);
+        let mut go = super::rejudge::again(frame, snapshot, rules, self.asking);
         let performed = if drives {
-            let mut go = super::rejudge::again(frame, &self.rules, self.asking);
             let given = (limits, stop_key, person);
             drive::perform(platform, window, &step, given, sleep, &mut go)
         } else {
-            let on = (self.window, self.desktop);
-            background::perform(platform, &step, limits, on, stop_key, sleep, &self.rules)
+            let (on, again) = ((self.window, self.desktop), &mut go);
+            let posting = super::own_post::Posting { rules, again };
+            background::perform(platform, &step, limits, on, stop_key, sleep, posting)
         };
         performed?;
         self.typing = own_input::target_after(self.desktop, command, self.typing);
