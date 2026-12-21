@@ -211,7 +211,7 @@ impl Started {
     pub(super) fn ask(
         mut self,
         said: &str,
-        closes: fn(&[u8]) -> bool,
+        mut closes: impl FnMut(&[u8]) -> bool + Send + 'static,
         wait: Duration,
         stopped: &mut dyn FnMut() -> bool,
     ) -> Result<String, ModelError> {

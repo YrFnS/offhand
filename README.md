@@ -29,13 +29,16 @@ hand (`--script`), or your own Claude Code or Codex CLI once the config file
 names it (`[harness] name = "claude"` or `"codex"`): offhand then starts
 `claude` or `codex` for each reply, held to answering with text, and sends it
 the task and the window's text. Codex is held to text by the options of its
-version 0.179.0, and on any version offhand ends the run at the first thing
-Codex says it does that is not its model's message: a tool of a later version
-may have started by then. With 0.179.0 that ends most runs, since its model
-calls a tool it is still shown, which does nothing, in about half its
-replies. Codex also sends its model the `AGENTS.md` of your Codex folder, and
-the `SKILL.md` of a skill of your own when the task or the window's text
-holds `$` and the skill's name: it has no option that leaves these two out.
+version 0.179.0. Its model is still shown two tools, `exec` and `wait`, and
+calls them at times: offhand passes such a call over only when Codex itself
+has said, before the turn, that the two are off and fail closed, which rests
+on Codex's statement and not on a result offhand can see. Anything else that
+Codex says it does and that is not its model's message ends the run, on any
+version: a tool of a later version may have started by then. Codex also sends
+its model the `AGENTS.md` of your Codex folder, and the `SKILL.md` of some of
+your own skills (which ones was not determined) when the task or the
+window's text holds `$` and the skill's name: it has no option that leaves
+these two out.
 offhand passes its environment on, so your `CODEX_HOME` and `CODEX_API_KEY`
 choose the Codex folder and the account. With neither a script nor a harness
 named, it asks nobody. On Linux

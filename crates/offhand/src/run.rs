@@ -48,6 +48,7 @@ use self::harness::Harness;
 
 mod claude;
 mod codex;
+mod codex_events;
 mod harness;
 mod print;
 mod standby;
@@ -55,6 +56,8 @@ mod timing_file;
 
 #[cfg(test)]
 mod claude_tests;
+#[cfg(test)]
+mod codex_inert_tests;
 #[cfg(test)]
 mod codex_stream_tests;
 #[cfg(test)]

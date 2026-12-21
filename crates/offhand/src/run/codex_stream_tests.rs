@@ -12,14 +12,15 @@ use std::time::{Duration, Instant};
 use offhand_core::brain::ModelError;
 use serde_json::json;
 
-use super::codex::{Event, event, reply_in, reply_of};
+use super::codex::reply_in;
+use super::codex_events::{Event, Events, reply_of};
 use super::codex_tests::TURN;
 use super::harness::REPLY_BYTES_MOST;
 use super::harness_tests::{Folder, PATIENCE, silent};
 
 /// What the shell does in the place of Codex, on Windows and elsewhere:
 /// it prints the file `stream.txt` of its folder and ends.
-const PRINTS: [&str; 2] = ["type stream.txt", "cat stream.txt"];
+pub(super) const PRINTS: [&str; 2] = ["type stream.txt", "cat stream.txt"];
 
 /// It prints the file and then writes to the file `beat` until it is
 /// ended, and once before, so that a test knows it ran.
@@ -38,19 +39,26 @@ const HEARS: [&str; 2] = [
 /// It prints the file and ends with the exit code 3.
 const FAILS: [&str; 2] = ["type stream.txt & exit 3", "cat stream.txt; exit 3"];
 
-/// The lines Codex 0.179.0 prints before the model's first item.
-const OPENS: [&str; 3] = [
+/// The lines Codex 0.179.0 prints before the model's first item: the
+/// second is its statement that `exec` and `wait` run nothing.
+pub(super) const OPENS: [&str; 3] = [
     r#"{"type":"thread.started","thread_id":"01a29a3c-d14b-7613-aaed-0fe4af3a8a38"}"#,
-    r#"{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Code Mode is unavailable because code-mode host is disabled.","severity":"warning"}}"#,
+    r#"{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.","severity":"warning"}}"#,
     r#"{"type":"turn.started"}"#,
 ];
 
 /// The line it closes a turn with.
-const CLOSES: &str = r#"{"type":"turn.completed","usage":{"input_tokens":2358,"output_tokens":5}}"#;
+pub(super) const CLOSES: &str =
+    r#"{"type":"turn.completed","usage":{"input_tokens":2358,"output_tokens":5}}"#;
 
 /// The line `kind` of an item of the type `of` with `text`.
-fn item(kind: &str, of: &str, text: &str) -> String {
+pub(super) fn item(kind: &str, of: &str, text: &str) -> String {
     json!({ "type": kind, "item": { "id": "item_1", "type": of, "text": text } }).to_string()
+}
+
+/// What a first line of a stream is, with nothing said before it.
+fn event(line: &[u8]) -> Event {
+    Events::default().event(line)
 }
 
 /// The shell doing `does` in `folder`, whose file `stream.txt` holds
@@ -74,7 +82,7 @@ fn shell(folder: &Folder, lines: &[&str], does: [&str; 2]) -> Command {
 
 /// The reply read of the shell doing `does` with `lines` (see `shell`),
 /// which has `wait` for it and is stopped when `stopped` says so.
-fn reply(
+pub(super) fn reply(
     folder: &Folder,
     lines: &[&str],
     does: [&str; 2],
