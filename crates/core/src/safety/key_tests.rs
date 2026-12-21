@@ -1,4 +1,5 @@
-//! A key that makes a character is judged like `type` in a password field.
+//! A key that makes a character is judged like `type` in a password field,
+//! and which pages take posted keys.
 
 use super::{Decision, RiskRules, check};
 use crate::actions::parse_line;
@@ -56,4 +57,43 @@ fn a_key_that_makes_a_character_into_a_password_field_needs_approval() {
 
 fn asks(line: &str, element: &Element) -> bool {
     matches!(decide(line, element), Decision::Confirm(_))
+}
+
+#[test]
+fn a_page_takes_posted_keys_only_at_an_address_open_goes_to_unasked() {
+    let rules: RiskRules = Config::default().risk_rules().unwrap();
+    for address in [
+        "https://example.com/a?b=1#c",
+        "http://127.0.0.1:8765/a.html",
+        "HTTPS://Example.com",
+    ] {
+        assert!(rules.page_takes_keys(address), "{address}");
+    }
+    for address in [
+        // The browser's developer tools and its own pages.
+        "devtools://devtools/bundled/devtools_app.html?remoteBase=https://example.com/",
+        "edge://settings/",
+        "chrome://newtab/",
+        "chrome-extension://abcdefgh/page.html",
+        "view-source:https://example.com/",
+        "file:///C:/Windows/",
+        "about:blank",
+        "javascript:alert(1)",
+        "data:text/html,<p>",
+        "blob:https://example.com/1",
+        // No address at all: a document that gives none, or its name.
+        "",
+        "DevTools",
+        // What `open` would start as an app unasked is no page's address.
+        "notepad",
+        "https:example.com",
+    ] {
+        assert!(!rules.page_takes_keys(address), "{address}");
+    }
+    // The setting is the one of `open`: with no scheme allowed, no page.
+    let none = RiskRules::new(&[], &[], &[]).unwrap();
+    assert!(!none.page_takes_keys("https://example.com/"));
+    // A file's address names no host, so no setting lets its page in.
+    let file = RiskRules::new(&[], &[], &["file".to_owned()]).unwrap();
+    assert!(!file.page_takes_keys("file:///C:/Windows/"));
 }

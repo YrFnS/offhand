@@ -30,6 +30,7 @@ mod held;
 mod limits;
 mod own_desktop;
 mod own_input;
+mod own_post;
 mod pause;
 mod point;
 mod rejudge;
@@ -79,6 +80,8 @@ mod midway_tests;
 mod open_tests;
 #[cfg(test)]
 mod own_address_tests;
+#[cfg(test)]
+mod own_break_tests;
 #[cfg(test)]
 mod own_desktop_tests;
 #[cfg(test)]

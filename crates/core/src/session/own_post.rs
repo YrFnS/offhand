@@ -1,0 +1,177 @@
+//! Each post of a `type`, a `key` or a click line on the agent's own
+//! desktop, and what comes before every one of them. `own_input` has the
+//! rules, and its numbers are the ones named here.
+
+use std::iter;
+
+use super::background::needs_drive;
+use super::drive;
+use super::own_desktop::no_window;
+use super::own_input::plain;
+use super::point::Place;
+use super::stop_key::StopKey;
+use crate::actions::KeyPress;
+use crate::desktop::Desktop;
+use crate::error::{Error, ErrorCode};
+use crate::platform::{ElementHandle, Platform, Posted, WindowHandle};
+use crate::safety::RiskRules;
+
+/// How many characters of a `type` line go to the platform in one call.
+// shortcut: a constant; make it a setting when an app needs another size.
+const CHUNK: usize = 100;
+
+/// Why a click that is not a plain left one is not posted.
+pub(super) const NOT_PLAIN: &str = "only a plain left click is posted to a window: no other \
+                                    button, no double click and no modifier key";
+
+/// `refused` while the person is not shown the agent's own desktop: posted
+/// input runs there only while the watch window is there to be seen, and
+/// no setting lets it run unseen. Asked of the platform each time, at the
+/// moment before a post: a window that was there a moment ago is no answer.
+pub(super) fn shown(platform: &mut dyn Platform) -> Result<(), Error> {
+    if platform.shown_to_person() {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::Refused,
+        "on the agent's own desktop `type`, `key` and a posted click run only while the watch \
+         window shows that desktop to the person, and it is not there now. The setting \
+         `watch.show` turns it on, and it stays off for a run started with `--no-watch`",
+    ))
+}
+
+/// `unsupported` for the element `to` of `window` when a page draws it
+/// (`Platform::page`) whose address `open` would not go to without
+/// approval (`RiskRules::page_takes_keys`): a browser's own pages, its
+/// developer tools, whose console runs what is typed as script in the page
+/// beside it, a file, and a page that gives no address. Asked before the
+/// gate and again before every post, since a page can go elsewhere between
+/// two. An element that no page draws is the platform's to judge.
+pub(super) fn page(
+    platform: &mut dyn Platform,
+    window: WindowHandle,
+    to: ElementHandle,
+    rules: &RiskRules,
+) -> Result<(), Error> {
+    let Some(address) = platform.page(window, to)? else {
+        return Ok(());
+    };
+    if rules.page_takes_keys(&address) {
+        return Ok(());
+    }
+    // The start of the address only: the rest can be long, or a secret.
+    let in_scheme = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
+    let named = address.split_once(':').map(|(scheme, _)| scheme);
+    let at = match named.filter(|scheme| !scheme.is_empty() && scheme.chars().all(in_scheme)) {
+        Some(scheme) => format!("its address starts `{scheme}:`"),
+        None => "it gives no address".to_owned(),
+    };
+    Err(Error::new(
+        ErrorCode::Unsupported,
+        format!(
+            "on the agent's own desktop `type` and `key` go to an element of a page only when \
+             the page's address is one `open` goes to without approval (the setting \
+             `safety.open_schemes`), and of this element's page {at}: a browser's own pages, \
+             its developer tools and a file it shows get no posted keys. Nothing was posted. \
+             `open \"https://...\"` goes to a web address"
+        ),
+    ))
+}
+
+/// `error`, for a line that stopped part way, with how much of it was
+/// posted before: `sent` of its `all` `things`.
+fn after(sent: usize, all: usize, things: &str, error: Error) -> Error {
+    if sent == 0 {
+        return error;
+    }
+    let message = &error.message;
+    let told = format!("the first {sent} of the {all} {things} were posted, and then: {message}");
+    Error::new(error.code, told)
+}
+
+/// Posts a click at `on`: the pixel, or the middle of the element. `plain`
+/// says that it is a single left click with no modifier.
+pub(super) fn click(
+    platform: &mut dyn Platform,
+    window: Option<WindowHandle>,
+    on: &Place,
+    plain: bool,
+) -> Result<(), Error> {
+    if !plain {
+        return Err(needs_drive(Desktop::Own, NOT_PLAIN));
+    }
+    let (x, y) = match on {
+        Place::Point(at) => (at.x, at.y),
+        Place::Element(spot) => {
+            let aim = drive::middle(spot)?;
+            (aim.x, aim.y)
+        }
+    };
+    let window = window.ok_or_else(no_window)?;
+    shown(platform)?;
+    platform.post(window, &Posted::Click { x, y })
+}
+
+/// Posts `text` to the typing target `to`, `CHUNK` characters to a call,
+/// with a look at the stop key before each call after the first: a stop
+/// ends the line there, and what was posted stays posted. So does a watch
+/// window that is gone before a call (`shown`), and a page that went to an
+/// address that gets no keys (`page`). A line break written as two
+/// characters is one, as in drive mode.
+pub(super) fn text(
+    platform: &mut dyn Platform,
+    window: Option<WindowHandle>,
+    to: ElementHandle,
+    text: &str,
+    stop_key: &mut StopKey,
+    rules: &RiskRules,
+) -> Result<(), Error> {
+    let window = window.ok_or_else(no_window)?;
+    let characters: Vec<char> = text.replace("\r\n", "\n").chars().collect();
+    let mut sent = 0;
+    for part in characters.chunks(CHUNK) {
+        if sent > 0 {
+            stop_key.check(platform)?;
+        }
+        let mut post = || {
+            shown(platform)?;
+            page(platform, window, to, rules)?;
+            let text = part.iter().collect();
+            platform.post(window, &Posted::Text { to, text })
+        };
+        post().map_err(|error| after(sent, characters.len(), "characters", error))?;
+        sent += part.len();
+    }
+    Ok(())
+}
+
+/// Posts each of `presses` to the typing target `to`, as often as it
+/// repeats, with a look at the stop key before each key after the first,
+/// as between the parts of a text, and at the watch window and the page's
+/// address before every key. Nothing is posted when one of them holds a
+/// modifier.
+pub(super) fn keys(
+    platform: &mut dyn Platform,
+    window: Option<WindowHandle>,
+    to: ElementHandle,
+    presses: &[KeyPress],
+    stop_key: &mut StopKey,
+    rules: &RiskRules,
+) -> Result<(), Error> {
+    plain(presses)?;
+    let window = window.ok_or_else(no_window)?;
+    let all = presses.iter().map(|press| usize::from(press.repeat)).sum();
+    let keys = presses
+        .iter()
+        .flat_map(|press| iter::repeat_n(press.combo.key, usize::from(press.repeat)));
+    for (index, key) in keys.enumerate() {
+        if index > 0 {
+            stop_key.check(platform)?;
+        }
+        let posted = shown(platform)
+            .and_then(|()| page(platform, window, to, rules))
+            .and_then(|()| platform.post(window, &Posted::Key { to, key }));
+        posted.map_err(|error| after(index, all, "keys", error))?;
+    }
+    Ok(())
+}

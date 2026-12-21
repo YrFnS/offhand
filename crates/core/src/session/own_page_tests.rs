@@ -4,7 +4,7 @@
 //! comes before that ask as it comes before a post.
 
 use super::fixtures::{MODES, batch, fake_with, handle, stop_code, tree, tree_with};
-use super::own_input_tests::{key, observed, posted, run, text, untouched};
+use super::own_input_tests::{key, observed, posted, run, send_takes_keys, text, untouched};
 use super::stop_key_tests::{is_stopped_at, moments, quiet};
 use crate::actions::{Key, NamedKey};
 use crate::desktop::Desktop;
@@ -17,7 +17,7 @@ use crate::platform::{Answer, ElementHandle, Posted, RawElement};
 /// `tree` as a web page draws it: "Send" (#3), "To" (#4) and "Password"
 /// (#8) have no window of their own, and each takes the keyboard of the
 /// page when it is asked to, or none does (`holds`).
-fn page(tree: RawElement, holds: bool) -> FakePlatform {
+pub(super) fn page(tree: RawElement, holds: bool) -> FakePlatform {
     let mut fake = fake_with(tree);
     for id in [3, 4, 8] {
         fake.draw_in_a_page(handle(id), holds);
@@ -25,17 +25,8 @@ fn page(tree: RawElement, holds: bool) -> FakePlatform {
     fake
 }
 
-/// The fixture screen with "Send", #3, named with a risk word, as a control
-/// that takes focus and has no press action.
-fn send_takes_keys() -> RawElement {
-    tree_with("Send", |send| {
-        send.capabilities.focus = true;
-        send.capabilities.press = false;
-    })
-}
-
 /// The element `id`, asked for the keyboard of its page `times` times.
-fn asked(id: u64, times: usize) -> Vec<ElementHandle> {
+pub(super) fn asked(id: u64, times: usize) -> Vec<ElementHandle> {
     vec![handle(id); times]
 }
 

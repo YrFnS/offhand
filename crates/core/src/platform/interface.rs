@@ -278,7 +278,9 @@ pub trait Platform {
     /// that window before each call and reads that it has it. `refused`
     /// when the element does not read so, and `unsupported` where nothing
     /// shows where such a key goes, as is a character or a key the OS has
-    /// no message for; in each case nothing of the call was posted.
+    /// no message for; in each case nothing of the call was posted. Core
+    /// asks `page` first, and posts for an element of a page only when its
+    /// address is one `open` goes to unasked.
     ///
     /// It returns when the OS has queued the messages. The app has not
     /// said that it took them, and no OS call asks it: only a later read
@@ -291,6 +293,27 @@ pub trait Platform {
             ErrorCode::Unsupported,
             "this platform cannot post input to one window",
         ))
+    }
+
+    /// The address of the page that draws `element` of `window`, as the
+    /// app shows it, when `post` would send the element's keys through
+    /// `window` and not to a window that is the element: an element of a
+    /// document a browser shows. Empty for such a page that gives no
+    /// address. None for every other element. It only reads.
+    ///
+    /// A browser shows more than web pages as documents: its settings, its
+    /// developer tools, a file. Keys posted to those can change the
+    /// browser or run script in the page beside them, so core posts none
+    /// for a page whose address `open` would not go to unasked.
+    ///
+    /// The body here is that of a platform that posts no messages.
+    fn page(
+        &mut self,
+        window: WindowHandle,
+        element: ElementHandle,
+    ) -> Result<Option<String>, Error> {
+        let _ = (window, element);
+        Ok(None)
     }
 
     /// `window` as it is right now: minimized, maximized or neither, its

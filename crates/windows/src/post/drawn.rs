@@ -65,6 +65,14 @@
 //! to an address that the gate of `open` never judged, so the controls a
 //! browser draws itself stay `unsupported`.
 //!
+//! A document is not always a web page. The browser's developer tools,
+//! docked in its window after F12 and a click on the browser's own "Open
+//! DevTools", are a document whose address starts `devtools:`, and text
+//! and Enter posted for their console's field ran as script in the page
+//! beside them. So core is told the address of an element's page
+//! (`Page::address`, the value of its topmost document), and posts keys
+//! only for one that `open` would go to unasked.
+//!
 //! A modifier the browser takes as held is `plain`'s to stop.
 //!
 //! Not run: any framework but Chromium's, so another one's elements stay
@@ -74,18 +82,20 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::ElementAction;
+use offhand_core::platform::{ElementAction, ElementHandle};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomationElement, IUIAutomationLegacyIAccessiblePattern,
-    SELFLAG_TAKEFOCUS, TreeScope_Descendants, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId,
-    UIA_DocumentControlTypeId, UIA_LegacyIAccessiblePatternId,
+    IUIAutomationValuePattern, SELFLAG_TAKEFOCUS, TreeScope_Descendants, UIA_CONTROLTYPE_ID,
+    UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_LegacyIAccessiblePatternId,
+    UIA_ValuePatternId,
 };
 use windows::core::BOOL;
 
 use super::uia;
+use crate::tree::TreeReader;
 
 /// The `FrameworkId` of the elements all of the above ran on: Chromium's,
 /// which Chrome, Edge and the apps built on it share. A framework is added
@@ -231,6 +241,23 @@ pub(crate) fn page(element: &IUIAutomationElement) -> Result<Option<Page>, Error
 }
 
 impl Page {
+    /// The page's address: the value of its topmost document, which
+    /// Chromium gives as the address shown. Empty for a document that
+    /// gives none.
+    pub(crate) fn address(&self) -> Result<String, Error> {
+        // SAFETY: `top` is a live COM object. The call itself asks the
+        // pattern for the interface named and fails when it has none.
+        let value: windows::core::Result<IUIAutomationValuePattern> =
+            unsafe { self.top.GetCurrentPatternAs(UIA_ValuePatternId) };
+        let Ok(value) = value else {
+            return Ok(String::new());
+        };
+        // SAFETY: `value` is a live COM object, which is all the call needs.
+        unsafe { value.CurrentValue() }
+            .map(|address| String::from_utf16_lossy(&address))
+            .map_err(|failed| uia(failed, "read the address of the element's page"))
+    }
+
     /// Whether `window` lists the page's topmost document now: one search
     /// of the window's tree for its documents.
     pub(crate) fn listed(&self, window: HWND) -> Result<bool, Error> {
@@ -255,6 +282,21 @@ impl Page {
         }
         Ok(false)
     }
+}
+
+/// What `Platform::page` answers: the address of the page of the
+/// element `to` of `window`'s latest snapshot, when its keys would go
+/// through `window` (`post::own_window`), and None for any other element.
+pub(crate) fn page_of(
+    reader: &TreeReader,
+    window: HWND,
+    to: ElementHandle,
+) -> Result<Option<String>, Error> {
+    let (element, own) = super::named(reader, window, to)?;
+    if !own.is_invalid() {
+        return Ok(None);
+    }
+    page(element)?.map(|page| page.address()).transpose()
 }
 
 /// Asks `element`, which its parent window draws, to take the keyboard

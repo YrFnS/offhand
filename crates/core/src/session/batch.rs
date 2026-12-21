@@ -385,7 +385,7 @@ impl Session {
             drive::perform(platform, window, &step, given, sleep, &mut go)
         } else {
             let on = (self.window, self.desktop);
-            background::perform(platform, &step, limits, on, stop_key, sleep)
+            background::perform(platform, &step, limits, on, stop_key, sleep, &self.rules)
         };
         performed?;
         self.typing = own_input::target_after(self.desktop, command, self.typing);
