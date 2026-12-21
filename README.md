@@ -7,11 +7,15 @@ macOS. Your own agent (Claude Code, Codex, Gemini CLI, OpenCode or anything
 else that speaks MCP) reads the screen through the accessibility tree and acts
 through offhand. No bundled model, no account, no hosted service.
 
-**Status: pre-alpha.** On Windows offhand reads a window through the
-accessibility tree, saves screenshots and acts on one window, from the command
-line or as an MCP server: in background mode behind the window you are using,
-or in drive mode with the real mouse and keyboard. Most of it has run on test
-windows only. In drive mode, clicks, typing and keys have been seen to run
+**Status: pre-alpha; v0.1.0 is the first release.** On Windows offhand reads
+a window through the accessibility tree, saves screenshots and acts on one
+window, from the command line or as an MCP server: in background mode behind
+the window you are using, in drive mode with the real mouse and keyboard, or
+in background mode on a desktop of the agent's own, which your screen is never
+switched to and a small window shows you. There the agent opens its own apps,
+and a web address in Edge on a profile folder of offhand's own. Most of it has
+run on test windows only: Character Map, a test form and a few web pages. In
+drive mode, clicks, typing and keys have been seen to run
 through the server, and a move and a click from the command line. Six more
 commands toggle, check, uncheck, expand, collapse and select an element: the
 actions under them have been seen to work on test windows, and the commands
@@ -25,13 +29,15 @@ hand (`--script`), or your own Claude Code CLI once the config file names it
 (`[harness] name = "claude"`): offhand then starts `claude` for each reply and
 sends it the task and the window's text. With neither it asks nobody. On Linux
 (X11) offhand lists the windows, apps and displays, reads a window through
-the accessibility bus and saves a screenshot of a display or a window, and
-cannot act on a window there yet. A window that another one covers gives a
+the accessibility bus, saves a screenshot of a display or a window, and acts
+on a window in background and drive mode; under XWayland drive mode is
+refused. A window that another one covers gives a
 screenshot only where the X server keeps a picture of it, as it does under a
 compositing manager; elsewhere offhand says that it cannot. The screenshot of
 a window whose app has not drawn, as when it hangs, can hold pixels of a
 window that was in front of it: offhand cannot tell them from the app's own.
-It has run only on GTK 3 test windows on a virtual display. macOS has no
+It has run on GTK 3 test windows on a virtual display; on a real desktop only
+`offhand doctor` and offhand's own question window have. macOS has no
 platform yet: there offhand shows a dry run and reads no window.
 [`PLAN.md`](PLAN.md) says what ran and what did not.
 
