@@ -188,7 +188,9 @@ in double quotes, with `\n`, `\t`, `\"` and `\\` inside it.
 - `focus #4` gives the element keyboard focus.
 - `open "Notepad"` opens an app by its whole name, and
   `open "https://example.com"` an address. A text with a slash in it is a
-  folder. It opens no file.
+  folder. It opens no file. On Windows it also takes the file name of the
+  program of an app the Start menu lists, as `open "charmap"` for Character
+  Map, and starts no program the Start menu does not list.
 - `wait 500` waits that many milliseconds.
 - `confirm "Send the email to Sam?"` asks the person at the machine, and the
   batch goes on only after a yes.

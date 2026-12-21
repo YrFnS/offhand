@@ -57,7 +57,9 @@ pub fn list() -> Value {
                 `key ctrl+a`, `wait 500`, `toggle #6`, `check #6`, `uncheck #6`, `expand #7`, \
                 `collapse #7`, `select #8`, `open \"name\"`. `open` takes an app's whole name, as \
                 `open \"Character Map\"`, or an `http` or `https` address, as \
-                `open \"https://example.com/\"`. `check` and `uncheck` are for an \
+                `open \"https://example.com/\"`. On Windows it also takes the file name of the \
+                program of an app the Start menu lists, as `open \"charmap\"` for Character \
+                Map, and starts no program the Start menu does not list. `check` and `uncheck` are for an \
                 element that lists `toggle`, and `collapse` for one that lists `expand`; each \
                 leaves it as the word says. The agent's own desktop starts empty, so there the \
                 first call is act with `snapshot` 0 and an `open` line, and observe reads the \
