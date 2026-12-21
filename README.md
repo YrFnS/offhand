@@ -40,8 +40,16 @@ your own skills (which ones was not determined) when the task or the
 window's text holds `$` and the skill's name: it has no option that leaves
 these two out.
 offhand passes its environment on, so your `CODEX_HOME` and `CODEX_API_KEY`
-choose the Codex folder and the account. With neither a script nor a harness
-named, it asks nobody. On Linux
+choose the Codex folder and the account.
+The model can also be an HTTP endpoint that answers as OpenAI's
+chat-completions API does, a hosted service or a model server on your own
+computer, once the config file names it (`[harness] name =
+"openai-compatible"`, with `base_url`, `model`, and `key_env`, the name of
+the environment variable that holds your key, which is never written in
+the config file): offhand then sends the task and the window's text to that
+host and no other. This is built and tested against a stand-in on the same
+computer only: no real endpoint has answered it yet. With no script, no
+harness and no endpoint named, it asks nobody. On Linux
 (X11) offhand lists the windows, apps and displays, reads a window through
 the accessibility bus, saves a screenshot of a display or a window, and acts
 on a window in background and drive mode; under XWayland drive mode is
@@ -89,6 +97,10 @@ cd offhand
 cargo install --path crates/offhand --locked
 ```
 
+On Linux the build also needs a C compiler, `perl` and `make`: it builds
+OpenSSL into the binary, for the connection to a model endpoint you name,
+so that the binary needs no OpenSSL installed.
+
 ## Try it
 
 ```sh
@@ -128,15 +140,25 @@ there.
 
 ## Privacy
 
-offhand opens no network connection: no telemetry, no crash reports, no
-update check. What it reads from the screen goes to the program that ran it,
+offhand opens no network connection but the one you set up: no telemetry, no
+crash reports, no update check. That one is `offhand run` with `[harness]
+name = "openai-compatible"` in the config file, off unless you write it
+there: the task and the window's text then go to the endpoint at
+`base_url`, over `https`, or `http` when the host is this computer itself.
+They go to that host alone: offhand follows no redirect and takes no proxy
+from the environment, and your key goes in the `Authorization` header of
+that request and into no file, log or message. The config file decides
+where the text goes, so an agent that can edit it can change that, and
+offhand does not ask you first.
+Otherwise what it reads from the screen goes to the program that ran it,
 and the only file it writes is the picture you name with
 `offhand screenshot --out` or `offhand observe --screenshot`: no log, no
 cache, no history. The network half is
 checked on every push: [`deny.toml`](deny.toml) bans network, telemetry and
-crash-report crates, and
+crash-report crates, but for one HTTP client under the binary alone, and
 [`network_rules.rs`](crates/core/tests/network_rules.rs) fails when offhand's
-own code names a network API outside the files it lists. Those open or
+own code names a network API outside the files it lists. One of them names
+that client, for the endpoint above. The others open or
 listen on a socket of the same computer: on Linux offhand reaches the X
 server, the session bus and the accessibility bus through their Unix
 sockets, never over the network, and refuses a `DISPLAY` that names a host
