@@ -54,8 +54,10 @@ jobs:
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "NAME=offhand-$version-$TARGET" >> "$GITHUB_ENV"
-      # No system package is needed on Linux: the ones ci.yml installs are
-      # for its display tests, after its build.
+      # On Linux the build compiles OpenSSL into the binary (`ureq`'s
+      # `vendored`), which needs a C compiler, perl and make: the runner
+      # image has them, so no package is installed here. The ones ci.yml
+      # installs are for its display tests, after its build.
       - run: cargo build --release --locked -p offhand --target "$TARGET"
       # One archive, one folder in it: the binary, LICENSE and README.md.
       - run: |
