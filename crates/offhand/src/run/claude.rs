@@ -3,6 +3,11 @@
 
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
+
+use offhand_core::brain::ModelError;
+
+use super::harness::ask;
 
 /// What tells Claude Code that it has no MCP server.
 const NO_SERVERS: &str = r#"{"mcpServers":{}}"#;
@@ -14,6 +19,19 @@ const NO_SERVERS: &str = r#"{"mcpServers":{}}"#;
 /// runs either.
 pub(super) fn command(program: &Path, model: &str, rules: &str) -> Command {
     command_as(program, &["--output-format", "text"], model, rules)
+}
+
+/// Claude Code's one reply to `said`: all that a program `command` starts
+/// has printed when it ends (see `Started::ask`).
+pub(super) fn reply(
+    program: &Path,
+    model: &str,
+    rules: &str,
+    said: &str,
+    wait: Duration,
+    stopped: &mut dyn FnMut() -> bool,
+) -> Result<String, ModelError> {
+    ask(command(program, model, rules), said, wait, stopped)
 }
 
 /// `claude`, reading and printing as the options `format` say.

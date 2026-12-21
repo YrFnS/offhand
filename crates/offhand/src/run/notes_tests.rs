@@ -45,16 +45,16 @@ impl Model for Noted {
 
 /// What a run printed as it went, what it ended as, and the instructions
 /// its model was shown each turn.
-struct Ran {
+pub(super) struct Ran {
     printed: String,
     outcome: Outcome,
-    shown: Vec<String>,
+    pub(super) shown: Vec<String>,
 }
 
 /// Runs the task with the config `config`, the replies of `script` and
 /// `options` on `platform`, printing as it goes. `name` keeps the files of
 /// two tests apart.
-fn run(
+pub(super) fn run(
     name: &str,
     config: &str,
     script: &str,
