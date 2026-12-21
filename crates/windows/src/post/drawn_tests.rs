@@ -1,0 +1,89 @@
+//! Keys for an element its parent window draws: for which frameworks they
+//! are posted at all, and that nothing is posted until the element reads
+//! as the one with the keyboard. Nothing here asks an app anything.
+
+use std::time::Duration;
+
+use offhand_core::error::{Error, ErrorCode};
+
+use super::drawn::{drawn_there, shown, waited};
+
+#[test]
+fn keys_are_posted_for_what_a_parent_draws_only_where_a_run_showed_where_they_go() {
+    assert!(shown("Chrome"));
+    // WPF, the system's controls, Firefox's engine, and no framework named.
+    for framework in ["WPF", "Win32", "XAML", "WinForm", "Gecko", "chrome", ""] {
+        assert!(!shown(framework), "{framework}");
+    }
+}
+
+#[test]
+fn an_element_that_another_window_on_the_desktop_draws_gets_no_key() {
+    // The session's window draws it, shown or not.
+    assert_eq!(drawn_there(true, true), Ok(()));
+    assert_eq!(drawn_there(true, false), Ok(()));
+    // A window that does not show draws nothing: a page's window put away.
+    assert_eq!(drawn_there(false, false), Ok(()));
+    let refused = drawn_there(false, true).expect_err("a menu's window is not the session's");
+    assert_eq!(refused.code, ErrorCode::Refused);
+    assert!(refused.message.contains("Nothing was posted"), "{refused}");
+    assert!(refused.message.contains("`click #N`"), "{refused}");
+}
+
+#[test]
+fn an_element_that_reads_as_having_the_keyboard_is_waited_for_no_longer() {
+    let mut reads = 0;
+    let at_once = waited(
+        || {
+            reads += 1;
+            Ok(true)
+        },
+        Duration::from_secs(60),
+    );
+    assert_eq!((at_once, reads), (Ok(()), 1));
+
+    // It reads so only at the third look: the ask is answered a little late.
+    let mut reads = 0;
+    let late = waited(
+        || {
+            reads += 1;
+            Ok(reads == 3)
+        },
+        Duration::from_secs(60),
+    );
+    assert_eq!((late, reads), (Ok(()), 3));
+}
+
+#[test]
+fn an_element_that_never_reads_as_having_the_keyboard_is_refused() {
+    for wait in [Duration::ZERO, Duration::from_millis(20)] {
+        let mut reads = 0;
+        let never = waited(
+            || {
+                reads += 1;
+                Ok(false)
+            },
+            wait,
+        );
+        let refused = never.expect_err("it never took the keyboard");
+        assert_eq!(refused.code, ErrorCode::Refused);
+        assert!(refused.message.contains("Nothing was posted"), "{refused}");
+        assert!(refused.message.contains("`set #N \"text\"`"), "{refused}");
+        // It was read once at least, however short the wait.
+        assert!(reads >= 1, "{wait:?}");
+    }
+}
+
+#[test]
+fn a_read_that_fails_ends_the_wait_with_its_own_error() {
+    let gone = || Error::new(ErrorCode::StaleRef, "the element no longer exists");
+    let mut reads = 0;
+    let failed = waited(
+        || {
+            reads += 1;
+            if reads == 2 { Err(gone()) } else { Ok(false) }
+        },
+        Duration::from_secs(60),
+    );
+    assert_eq!((failed, reads), (Err(gone()), 2));
+}

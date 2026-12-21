@@ -25,8 +25,10 @@
 //! - Text and keys go to the window that is the element itself
 //!   (UI Automation's native window handle). An element with none is
 //!   drawn by a parent window, as the controls of WPF and of a web page
-//!   are; whether a key posted to that parent reaches the element was not
-//!   run, so it is `unsupported` and not a guess.
+//!   are. Where a run showed that a key posted to that parent reaches the
+//!   element once it has the keyboard inside it, the element is asked to
+//!   take it before every call and the keys go to the session's window
+//!   (see `drawn`); anywhere else it is `unsupported` and not a guess.
 //!
 //! Every message of one call is laid out before the first is posted, so
 //! a call that cannot be laid out whole posts nothing. Posting returns
@@ -56,11 +58,15 @@ use windows::Win32::Foundation::{
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GetAncestor, GetClientRect, PostMessageW, WM_CHAR, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WindowFromPoint,
+    GA_ROOT, GetAncestor, GetClientRect, IsWindowVisible, PostMessageW, WM_CHAR, WM_KEYDOWN,
+    WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WindowFromPoint,
 };
 
 use crate::tree::TreeReader;
+
+mod drawn;
+#[cfg(test)]
+mod drawn_tests;
 
 /// How long a post waits for room in a full message queue.
 // shortcut: a constant, since no run filled a queue; make it a setting
@@ -95,8 +101,16 @@ pub(crate) fn only_there(on_own: bool) -> Result<(), Error> {
 pub(crate) fn post(reader: &TreeReader, window: HWND, what: &Posted) -> Result<(), Error> {
     let (to, messages) = match what {
         Posted::Click { x, y } => click(window, *x, *y)?,
-        Posted::Text { to, text } => (own_window(reader, window, *to)?, typed(text)?),
-        Posted::Key { to, key } => (own_window(reader, window, *to)?, pressed(*key)?.to_vec()),
+        // Laid out first: `own_window` asks an element its window draws to
+        // take the keyboard, which a call that posts nothing has no need of.
+        Posted::Text { to, text } => {
+            let messages = typed(text)?;
+            (own_window(reader, window, *to)?, messages)
+        }
+        Posted::Key { to, key } => {
+            let messages = pressed(*key)?.to_vec();
+            (own_window(reader, window, *to)?, messages)
+        }
     };
     send(&messages, |(message, w, l)| {
         // SAFETY: the call takes its arguments by value; a handle that
@@ -149,19 +163,44 @@ pub(crate) fn receiver(own: HWND, root: HWND, window: HWND) -> Result<HWND, Erro
     Ok(own)
 }
 
-/// The window that is the element `to` of `window`'s latest snapshot.
+/// What a call to an element's app that failed answers: what the element
+/// is why of (`act::Failed`), or `io` with `what` as what could not be done.
+fn uia(failed: windows::core::Error, what: &str) -> Error {
+    match crate::act::Failed::from(failed) {
+        crate::act::Failed::Element(code, why) => error(code, why),
+        crate::act::Failed::Os(failed) => error(
+            ErrorCode::Io,
+            format!("UI Automation could not {what}: {failed}"),
+        ),
+    }
+}
+
+/// The window that takes the keys of the element `to` of `window`'s latest
+/// snapshot: the window that is the element, or `window` itself for an
+/// element it draws, once that element has the keyboard inside it
+/// (`drawn`).
 fn own_window(reader: &TreeReader, window: HWND, to: ElementHandle) -> Result<HWND, Error> {
     let element = of_window(reader.live(to), window)?;
     // SAFETY: `element` is a live COM object, which is all the call needs.
-    let own = unsafe { element.CurrentNativeWindowHandle() }.map_err(|failed| {
-        match crate::act::Failed::from(failed) {
-            crate::act::Failed::Element(code, why) => error(code, why),
-            crate::act::Failed::Os(failed) => error(
-                ErrorCode::Io,
-                format!("UI Automation could not say which window the element is: {failed}"),
-            ),
+    let own = unsafe { element.CurrentNativeWindowHandle() }
+        .map_err(|failed| uia(failed, "say which window the element is"))?;
+    if own.is_invalid() {
+        // SAFETY: `element` is a live COM object, which is all the call needs.
+        let framework = unsafe { element.CurrentFrameworkId() }
+            .map_err(|failed| uia(failed, "say what draws the element"))?;
+        if drawn::shown(&String::from_utf16_lossy(&framework)) {
+            // Judged before anything is asked of the element. The keys go
+            // to the session's window, as in every run.
+            let host = drawn::host(element)?;
+            // SAFETY: a handle that names no window makes the call return null.
+            let root = unsafe { GetAncestor(host, GA_ROOT) };
+            // SAFETY: the call takes the handle by value, whatever it names.
+            let on_desktop = unsafe { IsWindowVisible(root) }.as_bool();
+            drawn::drawn_there(held(root, window), on_desktop)?;
+            drawn::hold(element, reader.auto_set_focus_off())?;
+            return Ok(window);
         }
-    })?;
+    }
     // SAFETY: a handle that names no window makes the call return null.
     let root = unsafe { GetAncestor(own, GA_ROOT) };
     receiver(own, root, window)

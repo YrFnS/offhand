@@ -271,10 +271,14 @@ pub trait Platform {
     ///
     /// A click goes to the innermost window of `window` at its point, and
     /// is `refused` where another top-level window shows there. Text and
-    /// a key go to the window that is the element `to` itself; an element
-    /// that is drawn by its parent and has no window of its own is
-    /// `unsupported`, as is a character or a key the OS has no message for,
-    /// and then nothing of the call was posted.
+    /// a key go to the window that is the element `to` itself. An element
+    /// that is drawn by its parent has no window of its own: its keys go
+    /// to `window` only where the platform can show that they reach it,
+    /// which is where it asks the element to take the keyboard inside
+    /// that window before each call and reads that it has it. `refused`
+    /// when the element does not read so, and `unsupported` where nothing
+    /// shows where such a key goes, as is a character or a key the OS has
+    /// no message for; in each case nothing of the call was posted.
     ///
     /// It returns when the OS has queued the messages. The app has not
     /// said that it took them, and no OS call asks it: only a later read
