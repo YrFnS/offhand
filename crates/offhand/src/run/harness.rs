@@ -2,7 +2,9 @@
 //! is one run of the harness's program, which is given offhand's rules as
 //! its system prompt and the turn on its standard input, and prints its
 //! reply. With `harness.standby` on, the program for the next reply is
-//! started ahead of its turn (see `standby`).
+//! started ahead of its turn, for a harness that can wait for one (see
+//! `standby`). Each harness has a module that says what its program is
+//! started with (`claude`, `codex`), and a line in `Harness::new`.
 //!
 //! The program is started with no shell, by the whole path it has in a
 //! folder of `PATH`, and with none of the harness's own tools, MCP servers
@@ -27,6 +29,7 @@ use offhand_core::brain::{Model, ModelError, STOP_LOOK, Turn};
 use offhand_core::config::{self, HarnessName};
 
 use super::standby::{self, Standby};
+use super::{claude, codex};
 
 /// The most bytes one reply may hold: far more than the lines of a batch
 /// take, and little enough to hold in memory. A program that prints more
@@ -37,8 +40,9 @@ pub(super) const REPLY_BYTES_MOST: usize = 1 << 20;
 /// its reply and not ended yet.
 const PAUSE: Duration = Duration::from_millis(5);
 
-/// What tells Claude Code that it has no MCP server.
-const NO_SERVERS: &str = r#"{"mcpServers":{}}"#;
+/// What starts a harness's program: the program at a path, asked for a
+/// model, with the rules.
+pub(super) type Start = fn(&Path, &str, &str) -> Command;
 
 /// A harness that is asked for each reply of a run.
 #[derive(Debug)]
@@ -49,9 +53,12 @@ pub struct Harness {
     model: String,
     /// The longest one reply may take.
     wait: Duration,
-    /// The program started ahead of its turn. None with `harness.standby`
-    /// off: each program is then started when its reply is asked for.
-    standby: Option<Standby>,
+    /// What starts the program that prints one reply as text.
+    start: Start,
+    /// The program started ahead of its turn, and what starts one. None
+    /// with `harness.standby` off, and for a harness that cannot wait for
+    /// its turn: each program is then started when its reply is asked for.
+    standby: Option<(Standby, Start)>,
 }
 
 impl Harness {
@@ -60,16 +67,34 @@ impl Harness {
     /// they name no harness. A harness that is not installed is one all
     /// the same: its first reply says what is missing.
     pub fn new(settings: &config::Harness, path: Option<&OsStr>) -> Option<Self> {
-        let program = match settings.name {
+        // Each harness: the name of its program, what starts it for one
+        // reply, and what starts it ahead of its turn if it can wait.
+        let (name, start, ahead): (_, Start, Option<Start>) = match settings.name {
             HarnessName::None => return None,
-            HarnessName::Claude => find("claude", path),
+            HarnessName::Claude => ("claude", claude::command, Some(standby::claude)),
+            HarnessName::Codex => ("codex", codex::command, None),
         };
+        let ahead = ahead.filter(|_| settings.standby);
         Some(Self {
-            program,
+            program: find(name, path),
             model: settings.model.clone(),
             wait: Duration::from_millis(settings.reply_millis.into()),
-            standby: settings.standby.then(Standby::default),
+            start,
+            standby: ahead.map(|ahead| (Standby::default(), ahead)),
         })
+    }
+
+    /// A harness whose program `start` starts for each reply, as `new`
+    /// makes one that starts none ahead.
+    #[cfg(test)]
+    pub(super) fn started_by(start: Start, program: &Path, model: &str, wait: Duration) -> Self {
+        Self {
+            program: Ok(program.to_owned()),
+            model: model.to_owned(),
+            wait,
+            start,
+            standby: None,
+        }
     }
 }
 
@@ -83,9 +108,14 @@ impl Model for Harness {
         let program = program.map_err(|why| ModelError::Final(why.clone()))?;
         let (model, rules, said) = (self.model.as_str(), turn.instructions, turn.message());
         match &mut self.standby {
-            None => ask(claude(program, model, rules), &said, self.wait, stopped),
-            Some(standby) => {
-                let start = || standby::claude(program, model, rules);
+            None => ask(
+                (self.start)(program, model, rules),
+                &said,
+                self.wait,
+                stopped,
+            ),
+            Some((standby, ahead)) => {
+                let start = || ahead(program, model, rules);
                 standby.reply(&start, rules, &said, self.wait, stopped)
             }
         }
@@ -134,29 +164,6 @@ pub(super) fn find(name: &str, path: Option<&OsStr>) -> Result<PathBuf, String> 
              `{file}`"
         )
     })
-}
-
-/// Claude Code, asked for one reply to what its standard input holds, with
-/// `rules` as its whole system prompt. The options are those of its
-/// version 2.1.353: it prints the reply as text and keeps no session, and
-/// it has none of its tools, no MCP server and no settings file of the
-/// person's or of a project, so no hook of theirs runs either.
-pub(super) fn claude(program: &Path, model: &str, rules: &str) -> Command {
-    claude_as(program, &["--output-format", "text"], model, rules)
-}
-
-/// `claude`, reading and printing as the options `format` say.
-pub(super) fn claude_as(program: &Path, format: &[&str], model: &str, rules: &str) -> Command {
-    let mut command = Command::new(program);
-    command.arg("-p").args(format);
-    command.args(["--no-session-persistence", "--tools", ""]);
-    command.args(["--strict-mcp-config", "--mcp-config", NO_SERVERS]);
-    command.args(["--setting-sources", ""]);
-    if !model.is_empty() {
-        command.args(["--model", model]);
-    }
-    command.args(["--system-prompt", rules]);
-    command
 }
 
 /// One reply of the program `command` starts now (see `Started::ask`).

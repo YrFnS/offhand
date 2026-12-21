@@ -46,11 +46,17 @@ use crate::{act_own, config_file, step_log, this_os};
 
 use self::harness::Harness;
 
+mod claude;
+mod codex;
 mod harness;
 mod print;
 mod standby;
 mod timing_file;
 
+#[cfg(test)]
+mod claude_tests;
+#[cfg(test)]
+mod codex_tests;
 #[cfg(test)]
 mod config_tests;
 #[cfg(test)]

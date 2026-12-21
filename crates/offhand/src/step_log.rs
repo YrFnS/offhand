@@ -7,7 +7,8 @@
 //! process id, so the records of runs that share the file stay apart:
 //!
 //! - `start`: the `format` (1), the `mode`, the `desktop`, and the `model`,
-//!   which is `script` or the name of the person's harness (`claude`).
+//!   which is `script` or the name of the person's harness (`claude`,
+//!   `codex`).
 //! - `step`: its number from 1; what became of the reply as `took`
 //!   (`nothing`, `lines`, `done`, `fail`); the name of each command it
 //!   sent, as `commands`; how many of them `ran`; the stable code of the
@@ -47,7 +48,7 @@ pub const MODEL: &str = "script";
 
 /// Every model a run can have: the script, or the person's harness by the
 /// name the config file gives it.
-pub const MODELS: [&str; 2] = [MODEL, HarnessName::Claude.word()];
+pub const MODELS: [&str; 3] = [MODEL, HarnessName::Claude.word(), HarnessName::Codex.word()];
 
 /// The name of `command`, as its line starts with it: no target, no text.
 pub const fn command_name(command: &Command) -> &'static str {
