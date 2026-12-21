@@ -1,4 +1,4 @@
-use super::open::{OpenTarget, pick};
+use super::open::{OpenTarget, pick, pick_told};
 use crate::error::ErrorCode;
 
 fn kind(what: &str) -> OpenTarget {
@@ -218,4 +218,25 @@ fn an_error_that_may_list_no_name_says_only_how_many_there_are() {
     );
     // The name that picks one app still picks it.
     assert_eq!(pick(&APPS, "paint", 0), Ok(0));
+}
+
+#[test]
+fn a_platform_that_takes_more_than_a_name_says_so_in_the_same_answer() {
+    let plain = pick(&APPS, "winver", 10).unwrap_err();
+    assert_eq!(
+        plain.message,
+        "no app is called `winver`, so nothing was opened; `open` takes an app's whole name. \
+         That text is in no app's name"
+    );
+    let told = pick_told(&APPS, "pain", 10, "a name, or a file name").unwrap_err();
+    assert_eq!(told.code, plain.code);
+    assert_eq!(
+        told.message,
+        "no app is called `pain`, so nothing was opened; `open` takes a name, or a file name. \
+         That text is in the name of 1 app: \"Paint\""
+    );
+    // It picks as `pick` does, and says of a shared name what `pick` says.
+    assert_eq!(pick_told(&APPS, " nOTEPAD ", 10, "x"), Ok(1));
+    let shared = |takes| pick_told(&APPS, "Excel", 10, takes).unwrap_err();
+    assert_eq!(shared("x"), pick(&APPS, "Excel", 10).unwrap_err());
 }

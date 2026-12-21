@@ -85,6 +85,15 @@ impl OpenTarget {
         }
     }
 
+    /// True for an app's name that holds none of the characters a file's
+    /// name, a path or text a shell expands is written with: the one kind
+    /// of name the gate lets open unasked. The gate asks this, and so does
+    /// a platform that reaches an app another way than by its name, so
+    /// that it reaches unasked no app whose own name is asked about.
+    pub fn plain_name(&self) -> bool {
+        matches!(self, Self::App(name) if !name.contains(['.', '~', '%', '$', ':']))
+    }
+
     /// True for an address a browser shows itself: one that names a host
     /// in `BROWSER_SCHEMES`. An address of any other scheme a browser hands
     /// to the app the system has for it, which is the person's own.
@@ -309,6 +318,18 @@ fn is_v6(text: &str) -> bool {
 /// than one is, and lists `listed` of those names at most, each in quotes:
 /// the setting `limits.open_names`. With 0 it lists none.
 pub fn pick<S: AsRef<str>>(names: &[S], wanted: &str, listed: usize) -> Result<usize, Error> {
+    pick_told(names, wanted, listed, "an app's whole name")
+}
+
+/// As `pick`, for a platform on which `open` takes more than an app's
+/// whole name: `takes` is what the message for a name no app is called
+/// says `open` takes, in place of `an app's whole name`.
+pub fn pick_told<S: AsRef<str>>(
+    names: &[S],
+    wanted: &str,
+    listed: usize,
+    takes: &str,
+) -> Result<usize, Error> {
     let fold = |name: &str| name.trim().to_lowercase();
     let sought = fold(wanted);
     let places = |fits: &dyn Fn(&str) -> bool| -> Vec<usize> {
@@ -345,8 +366,8 @@ pub fn pick<S: AsRef<str>>(names: &[S], wanted: &str, listed: usize) -> Result<u
             many => format!("the names of {many} apps"),
         };
         format!(
-            "no app is called `{wanted}`, so nothing was opened; `open` takes an app's whole \
-             name. That text is in {whose}{}",
+            "no app is called `{wanted}`, so nothing was opened; `open` takes {takes}. That \
+             text is in {whose}{}",
             list(&holding)
         )
     } else {
