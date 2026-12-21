@@ -30,7 +30,7 @@ fn a_file_names_the_harness_its_model_and_how_long_a_reply_may_take() {
         ("haiku", 5000)
     );
     // Each name is written as its word.
-    for name in [HarnessName::None, HarnessName::Claude] {
+    for name in [HarnessName::None, HarnessName::Claude, HarnessName::Codex] {
         let text = format!("[harness]\nname = \"{}\"", name.word());
         assert_eq!(
             Config::from_toml(&text).map(|config| config.harness.name),
@@ -84,7 +84,10 @@ fn a_value_out_of_bounds_is_refused_by_name() {
 fn a_typo_in_the_table_is_an_error() {
     for text in [
         "[harness]\nnam = \"claude\"",
-        "[harness]\nname = \"codex\"",
+        // A harness offhand does not know, and a known one written
+        // another way.
+        "[harness]\nname = \"gemini\"",
+        "[harness]\nname = \"Codex\"",
         "[harness]\nname = \"\"",
     ] {
         let error = Config::from_toml(text).expect_err(text);

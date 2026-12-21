@@ -25,9 +25,13 @@ nothing, `observe` and `status`; it has run in tests only.
 `offhand run "task"` is the first slice of offhand's own loop: it reads a
 window, asks a model and runs the command lines it answers with, until the
 task is done or a limit stops it. Its model is a file of replies written by
-hand (`--script`), or your own Claude Code CLI once the config file names it
-(`[harness] name = "claude"`): offhand then starts `claude` for each reply and
-sends it the task and the window's text. With neither it asks nobody. On Linux
+hand (`--script`), or your own Claude Code or Codex CLI once the config file
+names it (`[harness] name = "claude"` or `"codex"`): offhand then starts
+`claude` or `codex` for each reply, held to answering with text, and sends it
+the task and the window's text. Codex also sends its model the `AGENTS.md` of
+your Codex folder, and the `SKILL.md` of a skill of yours when the task or the
+window's text holds `$` and the skill's name: it has no option that leaves
+them out. With neither a script nor a harness named, it asks nobody. On Linux
 (X11) offhand lists the windows, apps and displays, reads a window through
 the accessibility bus, saves a screenshot of a display or a window, and acts
 on a window in background and drive mode; under XWayland drive mode is

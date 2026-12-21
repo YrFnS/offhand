@@ -18,7 +18,7 @@ use offhand_core::platform::Platform;
 use serde_json::Value;
 
 use super::config_tests::{Temporary, run_with};
-use super::harness::{Harness, REPLY_BYTES_MOST, ask, claude, find};
+use super::harness::{Harness, REPLY_BYTES_MOST, ask, find};
 use super::{run_asked, run_streamed};
 use crate::args::{Cli, parse};
 use crate::step_log;
@@ -28,19 +28,19 @@ use crate::test_desktop::desktop;
 const DOES: &str = "OFFHAND_TEST_HARNESS_DOES";
 
 /// The variable that names the file a waiting stand-in writes to.
-const BEAT: &str = "OFFHAND_TEST_HARNESS_BEAT";
+pub(super) const BEAT: &str = "OFFHAND_TEST_HARNESS_BEAT";
 
 const THIS: &str = "run::harness_tests::a_stand_in_for_the_harness";
 
 /// Long enough for a program that answers at once on a busy machine.
-const PATIENCE: Duration = Duration::from_secs(60);
+pub(super) const PATIENCE: Duration = Duration::from_secs(60);
 
 /// A folder in the temporary folder, removed with all it holds when the
 /// test ends.
-struct Folder(PathBuf);
+pub(super) struct Folder(pub(super) PathBuf);
 
 impl Folder {
-    fn new(test: &str) -> Self {
+    pub(super) fn new(test: &str) -> Self {
         let name = format!("offhand-run-harness-{}-{test}", std::process::id());
         let folder = std::env::temp_dir().join(name);
         _ = fs::remove_dir_all(&folder);
@@ -49,7 +49,7 @@ impl Folder {
     }
 
     /// An empty file of this folder.
-    fn file(&self, name: &str) -> PathBuf {
+    pub(super) fn file(&self, name: &str) -> PathBuf {
         let file = self.0.join(name);
         fs::write(&file, "").expect("the folder takes a file");
         file
@@ -63,7 +63,7 @@ impl Drop for Folder {
 }
 
 /// This test program, started again to do `does` in place of a harness.
-fn stand_in(does: &str) -> Command {
+pub(super) fn stand_in(does: &str) -> Command {
     let mut command = Command::new(std::env::current_exe().expect("this program"));
     command
         .args([THIS, "--exact", "--nocapture"])
@@ -72,7 +72,7 @@ fn stand_in(does: &str) -> Command {
 }
 
 /// A program that ends well and prints nothing.
-fn silent() -> Command {
+pub(super) fn silent() -> Command {
     if cfg!(windows) {
         let mut command = Command::new("cmd.exe");
         command.args(["/d", "/c", "exit", "0"]);
@@ -295,56 +295,6 @@ fn the_program_is_found_by_its_whole_path_in_the_first_folder_that_holds_it() {
             find("Cargo.toml", Some(here.as_os_str())),
             Ok(here.join("Cargo.toml"))
         );
-    }
-}
-
-#[test]
-fn claude_is_given_the_rules_as_an_argument_and_nothing_else_of_the_turn() {
-    let turn = Turn {
-        instructions: "RULES",
-        task: "TASK-WORDS",
-        earlier: "",
-        answer: "ANSWER-WORDS",
-        screen: "#1 field \"Name\"=\"SCREEN-WORDS\"\n",
-    };
-    let command = claude(Path::new("/bin/claude"), "haiku", turn.instructions);
-    let args = |command: &Command| -> Vec<String> {
-        let args = command.get_args().map(OsStr::to_string_lossy);
-        args.map(|arg| arg.into_owned()).collect()
-    };
-    let fixed = [
-        "-p",
-        "--output-format",
-        "text",
-        "--no-session-persistence",
-        "--tools",
-        "",
-        "--strict-mcp-config",
-        "--mcp-config",
-        "{\"mcpServers\":{}}",
-        "--setting-sources",
-        "",
-    ];
-    let named = [
-        &fixed[..],
-        &["--model", "haiku", "--system-prompt", "RULES"],
-    ]
-    .concat();
-    assert_eq!(args(&command), named);
-    assert_eq!(command.get_program(), "/bin/claude");
-    // With no model named, the harness is asked for none.
-    let own = claude(Path::new("/bin/claude"), "", turn.instructions);
-    assert_eq!(
-        args(&own),
-        [&fixed[..], &["--system-prompt", "RULES"]].concat()
-    );
-
-    // The task, the last answer and the screen are in what `ask` writes
-    // to standard input, and in no argument.
-    let said = turn.message();
-    for words in ["TASK-WORDS", "ANSWER-WORDS", "SCREEN-WORDS"] {
-        assert!(said.contains(words), "{words}");
-        assert!(args(&command).iter().all(|arg| !arg.contains(words)));
     }
 }
 

@@ -23,6 +23,8 @@ pub enum HarnessName {
     None,
     /// Claude Code, whose program is `claude`.
     Claude,
+    /// OpenAI's Codex CLI, whose program is `codex`.
+    Codex,
 }
 
 impl HarnessName {
@@ -31,6 +33,7 @@ impl HarnessName {
         match self {
             Self::None => "none",
             Self::Claude => "claude",
+            Self::Codex => "codex",
         }
     }
 }
@@ -40,7 +43,7 @@ impl HarnessName {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Harness {
-    /// The harness that is asked: `none`, or `claude`.
+    /// The harness that is asked: `none`, `claude` or `codex`.
     pub name: HarnessName,
     /// The model the harness is asked for, as the harness names it. Empty:
     /// the harness's own choice. It holds no space, does not start with
@@ -52,7 +55,8 @@ pub struct Harness {
     /// Whether the harness's program for the next reply is started ahead,
     /// while this reply is awaited and its lines run, so that a reply does
     /// not wait for the program to start. Off: the program is started when
-    /// its reply is asked for, and prints it as plain text.
+    /// its reply is asked for, and prints it as plain text. `codex` is
+    /// always started so: its program cannot wait for a turn.
     pub standby: bool,
 }
 

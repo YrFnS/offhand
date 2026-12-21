@@ -1,4 +1,5 @@
-//! The harness's program, started ahead of its turn (`harness.standby`).
+//! The harness's program, started ahead of its turn (`harness.standby`),
+//! for Claude Code, the one harness whose program can wait for a turn.
 //!
 //! Claude Code takes about as long to start and to end as its model takes
 //! to answer a turn: of a reply that took 2 s, its version 2.1.353 spent a
@@ -28,7 +29,8 @@ use std::time::Duration;
 use offhand_core::brain::ModelError;
 use serde_json::{Value, json};
 
-use super::harness::{Started, claude_as};
+use super::claude::command_as;
+use super::harness::Started;
 
 /// What tells Claude Code 2.1.353 to read its turn as a line of JSON and
 /// to print lines of JSON, which it prints only with `--verbose`.
@@ -40,10 +42,10 @@ const FORMAT: [&str; 5] = [
     "--verbose",
 ];
 
-/// Claude Code as `harness::claude` starts it, but for the format: it
+/// Claude Code as `claude::command` starts it, but for the format: it
 /// waits for one turn on its standard input for as long as that is open.
 pub(super) fn claude(program: &Path, model: &str, rules: &str) -> Command {
-    claude_as(program, &FORMAT, model, rules)
+    command_as(program, &FORMAT, model, rules)
 }
 
 /// The programs of a run that starts each ahead of its turn.
