@@ -66,6 +66,10 @@ fn a_page_takes_posted_keys_only_at_an_address_open_goes_to_unasked() {
         "https://example.com/a?b=1#c",
         "http://127.0.0.1:8765/a.html",
         "HTTPS://Example.com",
+        // What follows the host is the page's own and is not judged.
+        "https://example.com/s?q=a|b",
+        "https://example.com/?f={x}&p=100%",
+        "https://example.com/a^b#\"c\"",
     ] {
         assert!(rules.page_takes_keys(address), "{address}");
     }
@@ -87,6 +91,10 @@ fn a_page_takes_posted_keys_only_at_an_address_open_goes_to_unasked() {
         // What `open` would start as an app unasked is no page's address.
         "notepad",
         "https:example.com",
+        // A host is judged whole, and what `open` refuses in one is refused.
+        "https://user:pw@example.com/",
+        "https://",
+        "javascript:location='https://example.com/'",
     ] {
         assert!(!rules.page_takes_keys(address), "{address}");
     }
