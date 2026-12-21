@@ -29,9 +29,16 @@ use crate::text::printable;
 /// person logged on to Windows and syncs their extensions into it; the
 /// canary test of the Windows platform judges them on every newer Edge. A
 /// browser that knows none of them ignores them.
+///
+/// `CalculateNativeWinOcclusion` is off as well, in the one
+/// `--disable-features` a browser reads (it takes the last of two). With
+/// it on, a Chromium browser takes its window to be covered while the
+/// person's display is off, and its window then lists no page at all:
+/// Edge 159 on the agent's own desktop listed 50 lines and no document
+/// with the display off, and the page's 503 with the feature off.
 pub const SIGNED_OUT: [&str; 4] = [
     "--no-first-run",
-    "--disable-features=msImplicitSignin",
+    "--disable-features=msImplicitSignin,CalculateNativeWinOcclusion",
     "--disable-sync",
     "--disable-extensions",
 ];
