@@ -17,6 +17,16 @@ miniz_oxide = "0.9.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 toml = "1.2.3"
+# The HTTP client of `offhand run` for an endpoint the person names, and
+# the one network client in the tree: `deny.toml` takes it under the binary
+# alone, and `crates/core/tests/network_rules.rs` in one file of it. None of
+# its default features: no rustls, whose crates carry licences `deny.toml`
+# does not list, and no gzip. TLS is the system's own through `native-tls`
+# (SChannel on Windows, Secure Transport on macOS) with the system's roots,
+# and on Linux OpenSSL, which `vendored` builds into the binary so that it
+# runs where no OpenSSL is installed: that build needs a C compiler, perl
+# and make.
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default", "vendored"] }
 # The X11 protocol in Rust, with no C library under it. `randr` is the
 # extension that lists the displays. `composite` is the one that says
 # whether the server keeps a window's own picture, and names it; it brings

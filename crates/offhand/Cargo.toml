@@ -10,6 +10,8 @@ repository.workspace = true
 [dependencies]
 offhand-core.workspace = true
 serde_json.workspace = true
+# Only `src/run/own_key.rs` uses it.
+ureq.workspace = true
 
 # The platform crate for the OS being built. Only `src/this_os.rs` uses it.
 [target.'cfg(windows)'.dependencies]

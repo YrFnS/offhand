@@ -245,7 +245,7 @@ fn no_rust_file_names_a_network_api() {
     let mut paths = Vec::new();
     rust_files(&root.join("crates"), &mut paths);
     assert!(!paths.is_empty(), "no Rust files under crates");
-    let mut found = Vec::new();
+    let (mut found, mut client_named) = (Vec::new(), false);
     for path in paths {
         let shown = path
             .strip_prefix(&root)
@@ -269,7 +269,9 @@ fn no_rust_file_names_a_network_api() {
             numbers.pop().is_some_and(|last| last > lines.len()),
             "{shown} was not read to its end"
         );
-        if shown != CLIENT_FILE {
+        if shown == CLIENT_FILE {
+            client_named = !lines_naming(&text, |word| word == CLIENT).is_empty();
+        } else {
             numbers.extend(lines_naming(&text, |word| word == CLIENT));
         }
         for number in numbers {
@@ -285,6 +287,9 @@ fn no_rust_file_names_a_network_api() {
          crates/core/tests/network_rules.rs with its reason, in the commit that adds it. \
          A name that only looks like one (a variable called `net`) gets another name."
     );
+    // An exception for a file that is gone, or that asks nothing, is none
+    // to keep.
+    assert!(client_named, "{CLIENT_FILE} does not name `{CLIENT}`");
 }
 
 #[test]
