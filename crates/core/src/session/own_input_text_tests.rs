@@ -49,9 +49,10 @@ const CHARACTERS: [(&str, &str); 8] = [
 
 #[test]
 fn a_character_is_refused_at_every_target_that_is_no_text_field() {
+    // A combo box is a text entry too when `set` can write it: see below.
     let others = Role::ALL
         .into_iter()
-        .filter(|role| *role != Role::TextField);
+        .filter(|role| !matches!(role, Role::TextField | Role::ComboBox));
     for role in others {
         // Whether it offers `set` or not: a role that is no field's decides.
         for writable in [false, true] {
@@ -70,14 +71,14 @@ fn a_character_is_refused_at_every_target_that_is_no_text_field() {
 }
 
 #[test]
-fn a_field_that_cannot_be_written_takes_no_character_either() {
-    for (line, _) in CHARACTERS {
-        let (fake, said) = refused_at(Role::TextField, false, line);
-        assert!(
-            said.contains("#3 is a field that cannot be written"),
-            "{said}"
-        );
-        assert!(fake.asked().is_empty() && untouched(&fake), "{line}");
+fn a_field_or_a_combo_box_that_cannot_be_written_takes_no_character_either() {
+    for role in [Role::TextField, Role::ComboBox] {
+        for (line, _) in CHARACTERS {
+            let (fake, said) = refused_at(role, false, line);
+            let names = format!("#3 is a {} that cannot be written", role.word());
+            assert!(said.contains(&names), "{said}");
+            assert!(fake.asked().is_empty() && untouched(&fake), "{line}");
+        }
     }
 }
 
