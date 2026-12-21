@@ -27,10 +27,12 @@ pub struct Turn<'a> {
     pub screen: &'a str,
 }
 
-/// What stands above `Turn::earlier` in the text of a turn.
+/// What stands above `Turn::earlier` in the text of a turn. It says no
+/// more of an element's number: with the words that a number may name
+/// another element by now, a model put fewer lines in one reply.
 const EARLIER: &str = "\
 The lines of your earlier replies in this task, oldest first. A line that names an element is \
-shown with that element as the window read then; its number may name another element now.";
+shown with that element as the window read then.";
 
 impl Turn<'_> {
     /// The turn without its `instructions`, as one text, for a model that
