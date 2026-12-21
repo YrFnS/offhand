@@ -145,11 +145,15 @@ impl WindowsPlatform {
     /// desktop has it. On the agent's own desktop the items of a menu
     /// offer no press: the press of UI Automation answers success there
     /// and does nothing, so a `click` on one is left to be posted to the
-    /// menu (`post::click`). Said of every read, a snapshot's and the one
-    /// before a line acts.
+    /// menu (`post::click`). On either desktop the root of a menu's window
+    /// offers the collapse that closes it (`menu`). Said of every read, a
+    /// snapshot's and the one before a line acts.
     pub(super) fn as_there(&self, window: HWND, mut read: RawElement) -> RawElement {
-        if self.own.is_some() && crate::post::is_menu(window) {
-            without_press(&mut read);
+        if crate::post::is_menu(window) {
+            if self.own.is_some() {
+                without_press(&mut read);
+            }
+            super::menu::closable(&mut read);
         }
         read
     }
