@@ -1,14 +1,15 @@
 //! Enforces "No telemetry" in `AGENTS.md`: offhand's own code, tests
-//! included, names no network API. `deny.toml` holds the same rule for the
-//! crates offhand depends on.
+//! included, names no network API, but for the one file that asks the
+//! model endpoint a person named (`CLIENT_FILE`). `deny.toml` holds the
+//! same rule for the crates offhand depends on.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Files that may name a network API, as paths from the workspace root with
-/// `/` between folders, each with its reason beside it. offhand sends
-/// nothing anywhere: none of these opens a connection to another computer.
-const ALLOWED: [&str; 6] = [
+/// Files that may name a network API of std's, as paths from the workspace
+/// root with `/` between folders, each with its reason beside it. None of
+/// these opens a connection to another computer.
+const ALLOWED: [&str; 7] = [
     // Listens as a stand-in X server on a Unix socket in a temporary folder,
     // so that `offhand doctor`'s probes can be asked a server that has no
     // XTEST, announces XWayland or breaks, with no display.
@@ -23,6 +24,10 @@ const ALLOWED: [&str; 6] = [
     // Listens, on TCP for the connection offhand must never open, and as
     // an X server's Unix socket in a temporary folder.
     "crates/linux/src/local_tests.rs",
+    // A test's stand-in for a model endpoint: listens on TCP on this
+    // computer's own address for the requests of `CLIENT_FILE`, so that no
+    // test asks a real endpoint. It opens no connection.
+    "crates/offhand/src/run/own_key_server.rs",
     // Listens on TCP for the connection the binary must never open.
     "crates/offhand/tests/linux_local.rs",
     // Windows, a test run by hand: listens on TCP on this computer's own
@@ -30,6 +35,18 @@ const ALLOWED: [&str; 6] = [
     // to a page only at a web address, which a page from a file has not.
     "crates/windows/tests/own_page_site/mod.rs",
 ];
+
+/// The one file that opens a connection to another computer: `offhand run`
+/// asks the HTTP endpoint the person named in the config file, and sends
+/// it the window's text (`PLAN.md`, Brain: own key). It alone may name
+/// `CLIENT`, and it is held to every other name below, std's included: it
+/// opens no socket of its own.
+const CLIENT_FILE: &str = "crates/offhand/src/run/own_key.rs";
+
+/// The HTTP client, as code names its crate. No other file names it, the
+/// files in `ALLOWED` included, and `deny.toml` lets no crate but the
+/// binary depend on it.
+const CLIENT: &str = "ureq";
 
 /// Names that open or address a network connection: std's, and the Windows
 /// API folders `Networking` (sockets, HTTP) and `Pipes`. `net` is the module
@@ -252,18 +269,39 @@ fn no_rust_file_names_a_network_api() {
             numbers.pop().is_some_and(|last| last > lines.len()),
             "{shown} was not read to its end"
         );
+        if shown != CLIENT_FILE {
+            numbers.extend(lines_naming(&text, |word| word == CLIENT));
+        }
         for number in numbers {
             found.push(format!("{shown}:{number}: {}", lines[number - 1].trim()));
         }
     }
     assert!(
         found.is_empty(),
-        "offhand sends nothing anywhere (AGENTS.md, Safety: \"No telemetry\"; README.md, \
-         Privacy), so its own code names no network API. These lines do: {found:#?}\n\
+        "offhand sends nothing anywhere but to the model endpoint a person named (AGENTS.md, \
+         Safety: \"No telemetry\"; README.md, Privacy), so its own code names no network API \
+         outside {CLIENT_FILE}. These lines do: {found:#?}\n\
          A network path the plan calls for is listed in ALLOWED in \
          crates/core/tests/network_rules.rs with its reason, in the commit that adds it. \
          A name that only looks like one (a variable called `net`) gets another name."
     );
+}
+
+#[test]
+fn the_http_client_is_a_name_of_its_one_file() {
+    let named = r#"use ureq::Agent;
+let answer = ureq::get(address).call()?;
+let agent: ureq::Agent = config.into(); // ureq
+"#;
+    let client = |text: &str| lines_naming(text, |word| word == CLIENT);
+    assert_eq!(client(named), [1, 2, 3]);
+    let only_mentioned = r#"// The client is ureq.
+let said = "ureq"; let request = required + ureq_like;
+"#;
+    assert_eq!(client(only_mentioned), [0_usize; 0]);
+    // The file that may name it is no file that may name a socket.
+    assert!(!ALLOWED.contains(&CLIENT_FILE));
+    assert!(is_network_name("TcpStream") && !is_network_name(CLIENT));
 }
 
 #[test]
