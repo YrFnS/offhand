@@ -14,7 +14,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::post::{
-    Message, clicked, of_window, only_there, place, pressed, receiver, send, shows, typed,
+    Message, clicked, guarded, of_window, only_there, place, pressed, queued, receiver, send,
+    shows, typed,
 };
 
 const ENTER: usize = 0x0D;
@@ -188,4 +189,61 @@ fn a_click_is_refused_where_another_window_shows_or_none() {
             "{refused}"
         );
     }
+}
+
+#[test]
+fn before_a_message_is_queued_the_modifiers_are_looked_at_and_then_the_element_asked() {
+    let ran = std::cell::RefCell::new(Vec::new());
+    let step = |name: &'static str, answer: Result<(), offhand_core::error::Error>| {
+        let ran = &ran;
+        move || {
+            ran.borrow_mut().push(name);
+            answer
+        }
+    };
+    let no = || offhand_core::error::Error::new(ErrorCode::Refused, "no");
+    let all = guarded(
+        step("plain", Ok(())),
+        step("hold", Ok(())),
+        step("send", Ok(())),
+    );
+    assert_eq!((all, ran.take()), (Ok(()), vec!["plain", "hold", "send"]));
+    // A modifier held: the element is not asked, and nothing is queued.
+    let held = guarded(
+        step("plain", Err(no())),
+        step("hold", Ok(())),
+        step("send", Ok(())),
+    );
+    assert_eq!((held, ran.take()), (Err(no()), vec!["plain"]));
+    let lost = guarded(
+        step("plain", Ok(())),
+        step("hold", Err(no())),
+        step("send", Ok(())),
+    );
+    assert_eq!((lost, ran.take()), (Err(no()), vec!["plain", "hold"]));
+}
+
+/// The one place that posts a message, for a click as for a text and a
+/// key, asks the look first: a handle that names no window has no thread
+/// to share with, so the look refuses, where the post alone would have
+/// answered `stale_ref`.
+#[test]
+fn the_one_place_that_posts_looks_at_the_modifiers_first() {
+    let nowhere = HWND(3 as *mut c_void);
+    let mut asked = false;
+    let hold = || {
+        asked = true;
+        Ok(())
+    };
+    // A message that does nothing, should it ever be queued.
+    let refused = queued(nowhere, &[(0, 0, 0)], hold).expect_err("no window is there");
+    assert_eq!(refused.code, ErrorCode::Refused, "{refused}");
+    assert!(refused.message.contains("share the input"), "{refused}");
+    assert!(!asked, "the element was asked after the look refused");
+    let source = include_str!("post.rs");
+    assert_eq!(
+        source.matches("PostMessageW(").count(),
+        1,
+        "one place posts"
+    );
 }

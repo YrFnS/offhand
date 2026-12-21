@@ -58,6 +58,7 @@ use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_NOT_ENOUGH_QUOTA, HWND, LPARAM, POINT, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW};
 use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GetAncestor, GetClientRect, IsWindowVisible, PostMessageW, WM_CHAR, WM_KEYDOWN,
@@ -104,29 +105,58 @@ pub(crate) fn only_there(on_own: bool) -> Result<(), Error> {
 /// Posts `what` to `window`, which the caller has checked is the listed
 /// one and on the agent's own desktop, or to a window inside it.
 pub(crate) fn post(reader: &TreeReader, window: HWND, what: &Posted) -> Result<(), Error> {
-    let (to, messages) = match what {
+    // Laid out first: nothing is asked of an app for a call that would
+    // post nothing.
+    let (to, messages, hold) = match what {
         Posted::Click { x, y } => {
             let (to, messages) = click(window, *x, *y)?;
-            // A click with Ctrl or Shift held is another click.
-            plain::plain(to)?;
-            (to, messages)
+            (to, messages, None)
         }
-        // Laid out first: `own_window` asks an element its window draws to
-        // take the keyboard, which a call that posts nothing has no need of.
         Posted::Text { to, text } => {
             let messages = typed(text)?;
-            (own_window(reader, window, *to)?, messages)
+            let (to, hold) = own_window(reader, window, *to)?;
+            (to, messages, hold)
         }
         Posted::Key { to, key } => {
             let messages = pressed(*key)?.to_vec();
-            (own_window(reader, window, *to)?, messages)
+            let (to, hold) = own_window(reader, window, *to)?;
+            (to, messages, hold)
         }
     };
-    send(&messages, |(message, w, l)| {
+    let auto_set_focus_off = reader.auto_set_focus_off();
+    queued(to, &messages, || {
+        hold.map_or(Ok(()), |element| drawn::hold(element, auto_set_focus_off))
+    })
+}
+
+/// Queues `messages` for the window `to`: the one place a message is
+/// posted, for a click as for a text and a key, behind `guarded`.
+pub(crate) fn queued(
+    to: HWND,
+    messages: &[Message],
+    hold: impl FnOnce() -> Result<(), Error>,
+) -> Result<(), Error> {
+    let post = |(message, w, l)| {
         // SAFETY: the call takes its arguments by value; a handle that
         // names no window makes it fail.
         unsafe { PostMessageW(Some(to), message, WPARAM(w), LPARAM(l)) }
-    })
+    };
+    guarded(|| plain::plain(to), hold, || send(messages, post))
+}
+
+/// What every post goes through, in this order: `plain` shows that the app
+/// takes no modifier as held (a click with Ctrl or Shift held is another
+/// click), `hold` has the element of a page take the keyboard of its page,
+/// last, so that its read is the newest thing known when `send` queues the
+/// messages. The first that fails ends the call, and nothing is queued.
+pub(crate) fn guarded(
+    plain: impl FnOnce() -> Result<(), Error>,
+    hold: impl FnOnce() -> Result<(), Error>,
+    send: impl FnOnce() -> Result<(), Error>,
+) -> Result<(), Error> {
+    plain()?;
+    hold()?;
+    send()
 }
 
 /// What `live` holds when it is an element of `window`: `live` is the
@@ -186,42 +216,44 @@ fn uia(failed: windows::core::Error, what: &str) -> Error {
     }
 }
 
-/// The window that takes the keys of the element `to` of `window`'s latest
-/// snapshot: the window that is the element, or `window` itself for an
-/// element of a page that it draws, once that element has the keyboard
-/// inside it (`drawn`). Either way its thread holds no modifier (`plain`).
-fn own_window(reader: &TreeReader, window: HWND, to: ElementHandle) -> Result<HWND, Error> {
+/// The element `to` of `window`'s latest snapshot, and the window it is.
+fn named(
+    reader: &TreeReader,
+    window: HWND,
+    to: ElementHandle,
+) -> Result<(&IUIAutomationElement, HWND), Error> {
     let element = of_window(reader.live(to), window)?;
     // SAFETY: `element` is a live COM object, which is all the call needs.
     let own = unsafe { element.CurrentNativeWindowHandle() }
         .map_err(|failed| uia(failed, "say which window the element is"))?;
-    if own.is_invalid() {
-        // SAFETY: `element` is a live COM object, which is all the call needs.
-        let framework = unsafe { element.CurrentFrameworkId() }
-            .map_err(|failed| uia(failed, "say what draws the element"))?;
-        if drawn::shown(&String::from_utf16_lossy(&framework)) {
-            // Judged before anything is asked of the element. The keys go
-            // to the session's window, as in every run.
-            let (host, in_page) = drawn::host(element)?;
-            if in_page {
-                // SAFETY: a handle that names no window makes the call return null.
-                let root = unsafe { GetAncestor(host, GA_ROOT) };
-                // SAFETY: the call takes the handle by value, whatever it names.
-                let on_desktop = unsafe { IsWindowVisible(root) }.as_bool();
-                drawn::drawn_there(held(root, window), on_desktop)?;
-                // Before the ask, so that the read of the keyboard inside
-                // the window is the last thing before the post.
-                plain::plain(window)?;
-                drawn::hold(element, reader.auto_set_focus_off())?;
-                return Ok(window);
-            }
-        }
+    Ok((element, own))
+}
+
+/// The window that takes the keys of the element `to` of `window`'s latest
+/// snapshot: the window that is the element, or `window` itself for an
+/// element of a page that it shows (`drawn`), with that element, which is
+/// then to take the keyboard of its page before anything is posted.
+fn own_window(
+    reader: &TreeReader,
+    window: HWND,
+    to: ElementHandle,
+) -> Result<(HWND, Option<&IUIAutomationElement>), Error> {
+    let (element, own) = named(reader, window, to)?;
+    if own.is_invalid()
+        && let Some(page) = drawn::page(element)?
+    {
+        // Judged before anything is asked of the element. The keys go to
+        // the session's window, as in every run.
+        // SAFETY: a handle that names no window makes the call return null.
+        let root = unsafe { GetAncestor(page.host, GA_ROOT) };
+        // SAFETY: the call takes the handle by value, whatever it names.
+        let on_desktop = unsafe { IsWindowVisible(root) }.as_bool();
+        drawn::drawn_there(held(root, window), on_desktop, || page.listed(window))?;
+        return Ok((window, Some(element)));
     }
     // SAFETY: a handle that names no window makes the call return null.
     let root = unsafe { GetAncestor(own, GA_ROOT) };
-    let own = receiver(own, root, window)?;
-    plain::plain(own)?;
-    Ok(own)
+    Ok((receiver(own, root, window)?, None))
 }
 
 /// `refused` unless `top`, the top-level window that shows at the screen

@@ -34,7 +34,10 @@ fn an_element_is_of_a_page_when_a_document_is_between_it_and_its_window() {
     let top = || window(UIA_WindowControlTypeId, 9);
     // A field of a page, of a frame inside a page, and the page itself.
     let field = [drawn(edit), drawn(group), drawn(document), pane(), top()];
-    assert_eq!(drawn_by(field.into_iter()), Ok((pane().unwrap().1, true)));
+    assert_eq!(
+        drawn_by(field.into_iter()),
+        Ok((pane().unwrap().1, Some(2)))
+    );
     let framed = [
         drawn(edit),
         drawn(document),
@@ -42,9 +45,13 @@ fn an_element_is_of_a_page_when_a_document_is_between_it_and_its_window() {
         drawn(document),
         pane(),
     ];
-    assert_eq!(drawn_by(framed.into_iter()), Ok((pane().unwrap().1, true)));
+    // The topmost document is the page: its address is the one shown.
+    assert_eq!(
+        drawn_by(framed.into_iter()),
+        Ok((pane().unwrap().1, Some(3)))
+    );
     let page = [drawn(document), pane()];
-    assert_eq!(drawn_by(page.into_iter()), Ok((pane().unwrap().1, true)));
+    assert_eq!(drawn_by(page.into_iter()), Ok((pane().unwrap().1, Some(0))));
     // The address bar: the browser draws it, and no document is above it.
     let bar = [
         drawn(edit),
@@ -52,10 +59,10 @@ fn an_element_is_of_a_page_when_a_document_is_between_it_and_its_window() {
         drawn(UIA_ToolBarControlTypeId),
         top(),
     ];
-    assert_eq!(drawn_by(bar.into_iter()), Ok((top().unwrap().1, false)));
+    assert_eq!(drawn_by(bar.into_iter()), Ok((top().unwrap().1, None)));
     // A document above the window that draws the element is not its page.
     let outside = [drawn(edit), top(), drawn(document), pane()];
-    assert_eq!(drawn_by(outside.into_iter()), Ok((top().unwrap().1, false)));
+    assert_eq!(drawn_by(outside.into_iter()), Ok((top().unwrap().1, None)));
 }
 
 #[test]
@@ -86,15 +93,30 @@ fn keys_are_posted_for_what_a_parent_draws_only_where_a_run_showed_where_they_go
 
 #[test]
 fn an_element_that_another_window_on_the_desktop_draws_gets_no_key() {
+    let unasked = || -> Result<bool, Error> { panic!("the window's tree was searched") };
     // The session's window draws it, shown or not.
-    assert_eq!(drawn_there(true, true), Ok(()));
-    assert_eq!(drawn_there(true, false), Ok(()));
-    // A window that does not show draws nothing: a page's window put away.
-    assert_eq!(drawn_there(false, false), Ok(()));
-    let refused = drawn_there(false, true).expect_err("a menu's window is not the session's");
+    assert_eq!(drawn_there(true, true, unasked), Ok(()));
+    assert_eq!(drawn_there(true, false, unasked), Ok(()));
+    let refused = drawn_there(false, true, unasked);
+    let refused = refused.expect_err("a menu's window is not the session's");
     assert_eq!(refused.code, ErrorCode::Refused);
     assert!(refused.message.contains("Nothing was posted"), "{refused}");
     assert!(refused.message.contains("`click #N`"), "{refused}");
+}
+
+#[test]
+fn a_page_whose_window_is_put_away_gets_keys_only_while_the_sessions_window_lists_it() {
+    // The page the window shows, put away after it went to another address.
+    assert_eq!(drawn_there(false, false, || Ok(true)), Ok(()));
+    // A tab in the background: its keys would go to the tab in front.
+    let refused = drawn_there(false, false, || Ok(false));
+    let refused = refused.expect_err("the window does not show this page");
+    assert_eq!(refused.code, ErrorCode::Refused);
+    assert!(refused.message.contains("Nothing was posted"), "{refused}");
+    assert!(refused.message.contains("Observe again"), "{refused}");
+    // A search that failed is its own error, and lets nothing through.
+    let failed = || Error::new(ErrorCode::Io, "the app did not answer");
+    assert_eq!(drawn_there(false, false, || Err(failed())), Err(failed()));
 }
 
 #[test]

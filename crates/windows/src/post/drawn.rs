@@ -35,8 +35,10 @@
 //! - The person's window in front and the window with their keyboard, read
 //!   every 5 ms, were the same throughout those three runs.
 //! - With the browser's own menu open, the browser's window listed the
-//!   menu's items, which another top-level window draws: a key for one of
-//!   them was `refused` (`drawn_there`), and nothing was asked of it.
+//!   menu's items, which another top-level window draws. No document is
+//!   above such an item, so it is `unsupported` as the address bar is; an
+//!   element of a page that such a window draws is `refused`
+//!   (`drawn_there`). Nothing is asked of either.
 //! - After a page went to another address, the window of the page
 //!   (`Chrome_RenderWidgetHostHWND`) was at times under a window of the
 //!   browser that does not show, and stayed there after the ask. The page
@@ -44,6 +46,18 @@
 //!   it there, each just after the address bar had the keyboard and text
 //!   of its own, the text was in the field asked and the bar held none of
 //!   it.
+//! - The window of a tab in the background is in that same place, and no
+//!   state of either window tells the two apart. The tree does: the
+//!   browser's window listed the document of the page it showed in 6 of 6
+//!   posts after a page change, 4 of them with that page's window put
+//!   away, and did not list the document of a tab in the background. So
+//!   the keys of a page whose window is put away are posted only while
+//!   the session's window lists that page's document (`Page::listed`, 14
+//!   to 30 ms). With the developer tools docked the window lists two
+//!   documents, theirs first, so every document it lists is compared.
+//! - A field of a tab in the background, named by a `focus` line before a
+//!   link opened another tab in front of it, was `refused` without that
+//!   check as well: asked, it did not read as focused in 500 ms. One run.
 //!
 //! Only an element of a page gets its keys this way: a document, or an
 //! element with one above it before the window that draws it (`drawn_by`).
@@ -63,10 +77,11 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::ElementAction;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomationElement, IUIAutomationLegacyIAccessiblePattern,
-    SELFLAG_TAKEFOCUS, UIA_CONTROLTYPE_ID, UIA_DocumentControlTypeId,
-    UIA_LegacyIAccessiblePatternId,
+    SELFLAG_TAKEFOCUS, TreeScope_Descendants, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId,
+    UIA_DocumentControlTypeId, UIA_LegacyIAccessiblePatternId,
 };
 use windows::core::BOOL;
 
@@ -88,26 +103,44 @@ pub(crate) fn shown(framework: &str) -> bool {
     SHOWN.contains(&framework)
 }
 
-/// `refused` when a window that is neither the session's nor inside it
-/// (`in_session`) draws the element and shows on the desktop
-/// (`on_desktop`): a menu or a bubble of the same app, whose elements the
-/// session's window lists all the same. Such an element would read as
-/// focused in its own window while a key posted to the session's went to
-/// another element.
+/// Whether the session's window shows the page of an element whose page's
+/// window is the session's or inside it (`in_session`), or is under a
+/// top-level window that shows on the desktop or not (`on_desktop`).
+/// `listed` says whether the session's window lists the page's document
+/// now, and is asked only for a page whose window is put away.
 ///
-/// A window that does not show draws nothing. Chromium at times moves the
-/// window of a page under one after the page went to another address, and
-/// the page still takes the keys of the browser's window: see the module's
-/// note.
-pub(crate) fn drawn_there(in_session: bool, on_desktop: bool) -> Result<(), Error> {
-    if in_session || !on_desktop {
+/// `refused` for a page that another window on the desktop draws, as a
+/// bubble of the same app does: its element would read as focused in its
+/// own window while a key posted to the session's went to another. And
+/// `refused` for a page whose window is put away and which the session's
+/// window does not list, as a tab in the background is: the keys would go
+/// to the tab in front. Chromium also puts the window of the page it shows
+/// away at times, after the page went to another address; that page is
+/// listed, and takes the keys of the browser's window (the module's note).
+pub(crate) fn drawn_there(
+    in_session: bool,
+    on_desktop: bool,
+    listed: impl FnOnce() -> Result<bool, Error>,
+) -> Result<(), Error> {
+    if in_session {
+        return Ok(());
+    }
+    if on_desktop {
+        return Err(Error::new(
+            ErrorCode::Refused,
+            "another window of the app draws this element, as it draws a menu or a bubble, and \
+             not the session's window, so a key posted to the session's window would not reach \
+             it. Nothing was posted. `click #N` presses an element that lists `click`",
+        ));
+    }
+    if listed()? {
         return Ok(());
     }
     Err(Error::new(
         ErrorCode::Refused,
-        "another window of the app draws this element, as it draws a menu or a bubble, and not \
-         the session's window, so a key posted to the session's window would not reach it. \
-         Nothing was posted. `click #N` presses an element that lists `click`",
+        "this element is of a page that the session's window does not show now, as a tab in \
+         the background is, so a key posted to the window would go to the page in front. \
+         Nothing was posted. Observe again",
     ))
 }
 
@@ -115,33 +148,53 @@ pub(crate) fn drawn_there(in_session: bool, on_desktop: bool) -> Result<(), Erro
 /// its control type, and the window it is when it is one.
 pub(crate) type Step = (UIA_CONTROLTYPE_ID, HWND);
 
-/// The window that draws an element, and whether the element is of a page:
-/// the window is the nearest element above it which is one, and a page's
-/// element is a document or has one above it before that window. The
-/// controls a browser draws itself, its address bar among them, have none,
-/// and an address typed there would go round the gate that judges `open`.
-/// `stale_ref` when no element above is a window, which is an element that
-/// is in no window any more.
+/// The window that draws an element, and where on the way up its page is:
+/// the window is the nearest element above it which is one, and the page
+/// is the topmost document before that window, counted from the element
+/// at 0, which may be that document. None for an element of no page: the
+/// controls a browser draws itself, its address bar among them, have no
+/// document above them, and an address typed there would go round the
+/// gate that judges `open`. `stale_ref` when no element above is a window,
+/// which is an element that is in no window any more.
 pub(crate) fn drawn_by(
     way_up: impl Iterator<Item = Result<Step, Error>>,
-) -> Result<(HWND, bool), Error> {
-    let mut in_page = false;
-    for step in way_up {
+) -> Result<(HWND, Option<usize>), Error> {
+    let mut page = None;
+    for (at, step) in way_up.enumerate() {
         let (kind, window) = step?;
         if !window.is_invalid() {
-            return Ok((window, in_page));
+            return Ok((window, page));
         }
-        in_page |= kind == UIA_DocumentControlTypeId;
+        if kind == UIA_DocumentControlTypeId {
+            page = Some(at);
+        }
     }
     Err(Error::new(ErrorCode::StaleRef, crate::act::GONE))
 }
 
-/// `drawn_by` for `element`, which is no window itself.
+/// The page of an element that has no window of its own.
+pub(crate) struct Page {
+    /// The window that draws it: the nearest element above it that is one.
+    pub host: HWND,
+    /// Its topmost document.
+    top: IUIAutomationElement,
+    automation: IUIAutomation,
+}
+
+/// The page of `element`, which is no window itself, when its keys can be
+/// posted through the window that draws it: its framework is one of
+/// `SHOWN`, and it is of a page (`drawn_by`). None for any other element.
 ///
-/// Two requests to the element's app for each element on the way up. It
+/// Three requests to the element's app for each element on the way up. It
 /// walks with a UI Automation client of its own, which costs 0.05 ms to
 /// make: the reader's own is the reader's alone.
-pub(crate) fn host(element: &IUIAutomationElement) -> Result<(HWND, bool), Error> {
+pub(crate) fn page(element: &IUIAutomationElement) -> Result<Option<Page>, Error> {
+    // SAFETY: `element` is a live COM object, which is all the call needs.
+    let framework = unsafe { element.CurrentFrameworkId() }
+        .map_err(|failed| uia(failed, "say what draws the element"))?;
+    if !shown(&String::from_utf16_lossy(&framework)) {
+        return Ok(None);
+    }
     let walking = "say which window draws the element";
     // SAFETY: the class id is a valid GUID, and COM is initialised on this
     // thread for as long as the platform lives, which holds `element`.
@@ -150,8 +203,8 @@ pub(crate) fn host(element: &IUIAutomationElement) -> Result<(HWND, bool), Error
             .map_err(|failed| uia(failed, walking))?;
     // SAFETY: `automation` is a live COM object, which is all the call needs.
     let walker = unsafe { automation.RawViewWalker() }.map_err(|failed| uia(failed, walking))?;
-    let mut next = Some(element.clone());
-    drawn_by(std::iter::from_fn(|| {
+    let (mut next, mut walked) = (Some(element.clone()), Vec::new());
+    let way_up = std::iter::from_fn(|| {
         let at = next.take()?;
         // SAFETY: `at` and `walker` are live COM objects, which is all
         // each of the three calls needs.
@@ -160,6 +213,7 @@ pub(crate) fn host(element: &IUIAutomationElement) -> Result<(HWND, bool), Error
             Ok((step, crate::cache::found(walker.GetParentElement(&at))?))
         };
         let read: windows::core::Result<_> = read();
+        walked.push(at);
         Some(
             read.map_err(|failed| uia(failed, walking))
                 .map(|(step, above)| {
@@ -167,7 +221,40 @@ pub(crate) fn host(element: &IUIAutomationElement) -> Result<(HWND, bool), Error
                     step
                 }),
         )
+    });
+    let (host, top) = drawn_by(way_up)?;
+    Ok(top.map(|top| Page {
+        host,
+        top: walked.swap_remove(top),
+        automation,
     }))
+}
+
+impl Page {
+    /// Whether `window` lists the page's topmost document now: one search
+    /// of the window's tree for its documents.
+    pub(crate) fn listed(&self, window: HWND) -> Result<bool, Error> {
+        let listing = "say which page the window shows";
+        let automation = &self.automation;
+        // SAFETY: `automation` and what it returns are live COM objects,
+        // and the handle and the variant go by value and by reference to
+        // a local.
+        let documents = || unsafe {
+            let window = automation.ElementFromHandle(window)?;
+            let kind = VARIANT::from(UIA_DocumentControlTypeId.0);
+            let are = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &kind)?;
+            crate::cache::elements(window.FindAll(TreeScope_Descendants, &are))
+        };
+        let documents = documents().map_err(|failed| uia(failed, listing))?;
+        for document in &documents {
+            // SAFETY: both are live COM objects, which is all the call needs.
+            let same = unsafe { automation.CompareElements(document, &self.top) };
+            if same.map_err(|failed| uia(failed, listing))?.as_bool() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
 /// Asks `element`, which its parent window draws, to take the keyboard
@@ -176,12 +263,12 @@ pub(crate) fn host(element: &IUIAutomationElement) -> Result<(HWND, bool), Error
 /// Automation would ask for the person's keyboard first
 /// (`auto_set_focus_off` is the reader's, see `act::alone`).
 pub(crate) fn hold(element: &IUIAutomationElement, auto_set_focus_off: bool) -> Result<(), Error> {
-    if let Err(crate::act::Failed::Element(code, why)) =
-        crate::act::alone(&ElementAction::Select, auto_set_focus_off)
-    {
-        return Err(Error::new(code, why));
-    }
     let asking = "ask the element to take the keyboard of its window";
+    match crate::act::alone(&ElementAction::Select, auto_set_focus_off) {
+        Ok(()) => {}
+        Err(crate::act::Failed::Element(code, why)) => return Err(Error::new(code, why)),
+        Err(crate::act::Failed::Os(failed)) => return Err(uia(failed, asking)),
+    }
     // SAFETY: `element` is a live COM object. The call itself asks the
     // pattern for the interface named and fails when it has none.
     let legacy: IUIAutomationLegacyIAccessiblePattern =
