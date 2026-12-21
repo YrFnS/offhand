@@ -7,6 +7,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::time::{Duration, Instant};
 
+use offhand_core::brain::{ModelError, Scripted};
 use offhand_core::config::Config;
 use offhand_core::platform::fake::{FakePlatform, Received};
 use offhand_core::platform::{ElementAction, ElementHandle, Platform};
@@ -14,7 +15,7 @@ use serde_json::Value;
 
 use super::config_tests::Temporary;
 use super::own_key_server::{Answer, Server, body};
-use super::own_key_tests::{KEY, KEY_ENV};
+use super::own_key_tests::{KEY, KEY_ENV, answered};
 use super::{Outcome, run_keyed};
 use crate::args::{Cli, parse};
 use crate::test_desktop::desktop;
@@ -62,7 +63,7 @@ fn run(name: &str, server: &Server, platform: &mut FakePlatform) -> Ran {
     let Ok(Cli::Run(args)) = parse(line) else {
         panic!("the arguments of run parse");
     };
-    let scripted = |_: &str| -> offhand_core::brain::Scripted { panic!("no script is read") };
+    let scripted = |_: &str| -> Scripted { panic!("no script is read") };
     let key = |name: &str| (name == KEY_ENV).then(|| OsString::from(KEY));
     let mut streamed = Vec::new();
     let outcome = run_keyed(
@@ -133,9 +134,10 @@ fn a_run_asks_the_endpoint_for_each_reply_and_ends_done() {
 #[test]
 fn the_key_is_in_no_output_of_a_run_that_passes_or_fails() {
     // A run that is done, and one that an endpoint ends by saying the key
-    // back in its error.
+    // back in its error, as JSON may write it: `+` as its escape.
     let done = Server::new(vec![Answer::completion("done \"nothing to do\"")]);
-    let echo = format!(r#"{{"error":{{"message":"Incorrect API key provided: {KEY}"}}}}"#);
+    let escaped = KEY.replace('+', "\\u002B");
+    let echo = format!(r#"{{"error":{{"message":"Incorrect API key provided: {escaped}"}}}}"#);
     let refused = Server::new(vec![Answer::with("401 Unauthorized", &[], echo.as_bytes())]);
     let broken = Server::new(vec![Answer::with("500 Broken", &[], echo.as_bytes())]);
     for (name, server, state) in [
@@ -152,12 +154,45 @@ fn the_key_is_in_no_output_of_a_run_that_passes_or_fails() {
         assert!(outputs.contains("open Ana's message"), "{outputs}");
         assert!(!outputs.contains(KEY), "{outputs}");
         assert!(!outputs.contains("sk-made-up"), "{outputs}");
+        assert!(!outputs.contains("Incorrect API key"), "{outputs}");
         // A run the endpoint ended says its status, in each output.
         let status = ["the endpoint answered 401", "the endpoint answered 500"];
         let said = status
             .iter()
             .any(|status| outputs.matches(status).count() >= 3);
         assert_eq!(said, state == "model", "{outputs}");
+    }
+}
+
+#[test]
+fn an_error_shows_nothing_the_endpoint_wrote_while_a_key_is_sent() {
+    // The key said back as it is, as JSON may write it (`\/`, `\u002B`), as
+    // an address writes it, and with its middle cut out.
+    let masked = format!("{}****{}", &KEY[..12], &KEY[KEY.len() - 4..]);
+    let echoes = [
+        KEY.to_owned(),
+        KEY.replace('/', "\\/"),
+        KEY.replace('+', "\\u002B"),
+        KEY.replace('/', "%2F").replace('+', "%2B"),
+        masked,
+    ];
+    for echo in &echoes {
+        let body = format!(r#"{{"error":{{"message":"Incorrect API key provided: {echo}"}}}}"#);
+        // An answer that is no HTTP, which the client has words of its own
+        // for.
+        let odd = format!("HTTP/1.1 401 Incorrect {echo}\r\nIncorrect {echo}\r\n\r\n");
+        for answer in [
+            Answer::with("401 Unauthorized", &[], body.as_bytes()),
+            Answer::with("500 Broken", &[], body.as_bytes()),
+            Answer::with("200 OK", &[], body.as_bytes()),
+            Answer::Says(odd.into_bytes()),
+        ] {
+            let error = answered(answer).expect_err("no reply");
+            let (ModelError::Final(why) | ModelError::Transient(why)) = &error;
+            assert!(!why.contains("Incorrect"), "{why}");
+            assert!(!why.contains(echo.as_str()), "{why}");
+            assert!(!why.contains(&KEY[..12]), "{why}");
+        }
     }
 }
 

@@ -22,9 +22,13 @@
 //!
 //! The key is read from the environment variable `harness.key_env` names
 //! and is sent in the `Authorization` header of that request alone. It is
-//! in no argument, no file, no log and no error: an error says the status
-//! of an answer and the start of its text, and nothing of a text that
-//! holds the key. With no variable named, no such header is sent.
+//! in no argument, no file and no log, and offhand writes it into no
+//! output. An endpoint may say a key back in its answer, in a form no
+//! search of the answer is sure to find, so while a key is sent an error
+//! shows nothing the endpoint wrote: the status of its answer, and of a
+//! connection that broke only words that are the client's own. With no
+//! variable named, no such header is sent, and an error shows the start of
+//! the answer.
 
 use std::ffi::OsString;
 use std::sync::Arc;
@@ -43,6 +47,11 @@ use super::harness::REPLY_BYTES_MOST;
 
 /// The most characters an error shows of what the endpoint answered.
 const SHOWN_CHARS_MOST: usize = 200;
+
+/// What an error says in place of what the endpoint wrote, when the
+/// request held the key.
+const NOT_SHOWN: &str = ". The rest is not shown while a key is sent (harness.key_env), since an \
+                         answer may say the key back";
 
 /// What the endpoint is told asks it.
 const USER_AGENT: &str = concat!("offhand/", env!("CARGO_PKG_VERSION"));
@@ -187,7 +196,7 @@ impl Model for OwnKey {
             }
         };
         given_up.store(true, Ordering::Relaxed);
-        judge(answer?, self.wait, key.as_deref())
+        judge(answer?, self.wait, key.is_some())
     }
 }
 
@@ -201,17 +210,32 @@ fn too_slow(wait: Duration) -> ModelError {
 
 /// The reply in `answer`, or why it holds none: an error that asking again
 /// may mend is `Transient`, and one that a setting or the endpoint must
-/// mend is `Final`. `key` is the key that was sent, which no error shows.
+/// mend is `Final`. With `keyed`, the request held the key, and the error
+/// shows nothing the endpoint wrote.
 fn judge(
     answer: Result<Answer, ureq::Error>,
     wait: Duration,
-    key: Option<&str>,
+    keyed: bool,
 ) -> Result<String, ModelError> {
     let (status, body) = match answer {
         Ok(answer) => answer,
         Err(ureq::Error::Timeout(_)) => return Err(too_slow(wait)),
         Err(error) => {
-            let why = shown(error.to_string().as_bytes(), key, ": ");
+            let why = if !keyed {
+                shown(error.to_string().as_bytes(), false, ": ")
+            } else if let ureq::Error::Io(error) = &error {
+                // The standard library's name of the kind, not the text.
+                format!(": {}", error.kind())
+            } else if let ureq::Error::HostNotFound | ureq::Error::ConnectionFailed = error {
+                // The client's own words for a host it did not find or reach.
+                format!(": {error}")
+            } else if let ureq::Error::NativeTls(_) = error {
+                // The words of the TLS library may name what a certificate holds.
+                ": no secure connection (TLS) was set up".to_owned()
+            } else {
+                // Any other error may quote what the client was answered.
+                NOT_SHOWN.to_owned()
+            };
             return Err(ModelError::Transient(format!(
                 "the endpoint (harness.base_url) was not reached, or its answer broke off{why}"
             )));
@@ -232,7 +256,7 @@ fn judge(
             )));
         }
     };
-    let starts = shown(&body, key, ". Its answer starts: ");
+    let starts = shown(&body, keyed, ". Its answer starts: ");
     match status {
         200..=299 => {}
         300..=399 => {
@@ -260,8 +284,8 @@ fn judge(
         .and_then(|read| read.pointer("/choices/0/message"))
     else {
         return Err(ModelError::Final(format!(
-            "the endpoint answered {status} with what is no chat completion: is \
-             harness.base_url the address of its API?{starts}"
+            "the endpoint answered {status} with what is no chat completion (is \
+             harness.base_url the address of its API?){starts}"
         )));
     };
     let reply = message["content"].as_str().unwrap_or_default().trim();
@@ -275,16 +299,15 @@ fn judge(
 
 /// `intro` and the first `SHOWN_CHARS_MOST` characters of `text`, each
 /// that could end or reorder a line as its escape. Nothing for no text,
-/// and no character of a text that holds `key`, written as it is or with
-/// `\` before some of its characters, as JSON may write it.
-fn shown(text: &[u8], key: Option<&str>, intro: &str) -> String {
+/// and with `keyed` no character of it: the endpoint wrote `text`, and may
+/// have written the key into it in any form.
+fn shown(text: &[u8], keyed: bool, intro: &str) -> String {
     let text = String::from_utf8_lossy(text);
     let text = text.trim();
-    let bare = |text: &str| text.replace('\\', "");
     if text.is_empty() {
         String::new()
-    } else if key.is_some_and(|key| bare(text).contains(&bare(key))) {
-        ". Its answer is not shown here, since it holds the key".to_owned()
+    } else if keyed {
+        NOT_SHOWN.to_owned()
     } else {
         let cut: String = text.chars().take(SHOWN_CHARS_MOST).collect();
         format!("{intro}{}", printable(&cut))
