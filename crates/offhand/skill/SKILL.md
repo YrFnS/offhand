@@ -38,6 +38,11 @@ Numbers belong to one snapshot. A number from an older snapshot, or one whose
 element is no longer what the snapshot listed, is answered `stale_ref`:
 observe again and take the numbers from the new snapshot.
 
+A menu the window has open, or a dialog its app opened from it, is read with
+the window: its elements come first, under a line such as
+`menu in front of the window:`, and the window's own follow under
+`the window behind it:`. Name them by number like any other.
+
 A long snapshot is cut, and its last line says so. Ask for less: only the
 elements that accept a command (`interactive`, which leaves out text that is
 not a control), one element and what is
@@ -155,7 +160,9 @@ plain keys and plain clicks to the window: `focus #4`, `type "Sam"`,
 - Text after a tab or a line break in a `type` line is judged again before
   it is typed, and may then be asked about or `refused`.
 - A plain `click` on an element that lists no `click` is posted at its
-  middle, and `click 640,400` at that pixel of the latest picture.
+  middle, and `click 640,400` at that pixel of the latest picture. That is
+  how an item of a classic menu bar opens its menu there, and how an item of
+  the open menu is chosen: `expand` opens no such menu.
 - Posted lines (`type`, `key`, a posted click) run only while the watch
   window shows that desktop to the person. With the window turned off or
   lost they are `refused`. Do not turn it on yourself and do not look for a
