@@ -20,7 +20,7 @@ confidence-threshold = 0.8
 #
 # One way out is open, for `offhand run` with `[harness] name =
 # "openai-compatible"` (PLAN.md, Decisions: HTTP client): the binary crate
-# `offhand`, and no other crate, may depend on `ureq`. The four entries with
+# `offhand`, and no other crate, may depend on `ureq`. The entries with
 # `wrappers` are that way and nothing wider: each names the only crates that
 # may depend on it directly, so the same crate under anything else, or a
 # second client, still fails. core and the platform crates stay as they
@@ -40,7 +40,10 @@ deny = [
     # out: its crates carry licenses the list above does not allow.
     { crate = "rustls", reason = "TLS stack; only a network connection needs one, and offhand's is native-tls" },
     { crate = "native-tls", wrappers = ["ureq"], reason = "TLS through the OS; only a network connection needs one, and `ureq` is the one that may" },
+    { crate = "openssl", wrappers = ["native-tls"], reason = "OpenSSL's TLS for Rust; only a network connection needs it, and native-tls on Linux is the one that may" },
     { crate = "openssl-sys", wrappers = ["native-tls", "openssl"], reason = "OpenSSL itself, under `openssl`; only a network connection needs it, and native-tls on Linux is the one that may" },
+    { crate = "schannel", wrappers = ["native-tls"], reason = "Windows's TLS; only a network connection needs it, and native-tls is the one that may" },
+    { crate = "security-framework", wrappers = ["native-tls"], reason = "macOS's TLS (Secure Transport) and keychain; only a network connection needs it here, and native-tls is the one that may" },
     # Sockets, the event loops that drive them, and DNS.
     { crate = "socket2", reason = "socket setup; tokio's `net` feature, curl and tonic need it" },
     { crate = "async-io", reason = "event loop of async-std and smol, there to drive sockets" },
