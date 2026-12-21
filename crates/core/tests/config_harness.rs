@@ -32,19 +32,19 @@ fn endpoint(base_url: &str, key_env: &str) -> String {
 
 #[test]
 fn a_file_names_an_endpoint_its_model_and_the_variable_of_its_key() {
-    let text = endpoint("https://api.example.com/v1", "EXAMPLE_API_KEY");
+    let text = endpoint("https://api.example.com/v1", "OFFHAND_EXAMPLE_KEY");
     let harness = Config::from_toml(&text).expect("a valid config").harness;
     assert_eq!(harness.name, HarnessName::OpenaiCompatible);
     assert_eq!(harness.name.word(), "openai-compatible");
     assert_eq!(harness.base_url, "https://api.example.com/v1");
-    assert_eq!(harness.key_env, "EXAMPLE_API_KEY");
+    assert_eq!(harness.key_env, "OFFHAND_EXAMPLE_KEY");
     // `https` to any host, with a port, an address or no path; `http` to
     // this computer itself, and no key for a server that needs none.
     for (base_url, key_env) in [
         ("https://api.example.com", ""),
-        ("https://api.example.com:8443/v1/", "_KEY2"),
-        ("https://192.0.2.7/openai/v1", "K"),
-        ("https://[2001:db8::7]:8443/v1", "K"),
+        ("https://api.example.com:8443/v1/", "OFFHAND__key2"),
+        ("https://192.0.2.7/openai/v1", "OFFHAND_K"),
+        ("https://[2001:db8::7]:8443/v1", "OFFHAND_K"),
         ("http://127.0.0.1:11434/v1", ""),
         ("http://localhost:1234/v1", ""),
         ("http://LOCALHOST/v1", ""),
@@ -151,15 +151,26 @@ fn the_windows_text_goes_to_https_or_to_this_computer_and_to_one_host() {
 
 #[test]
 fn the_file_names_the_variable_of_a_key_and_never_holds_the_key() {
-    let message = "harness.key_env must be the name of an environment variable, never the key \
-                   itself: letters, digits and `_`, no digit first, at most 100 characters";
-    let long = "K".repeat(101);
+    let message = "harness.key_env must be the name of an environment variable made for offhand, \
+                   never the key itself and no variable of another program: `OFFHAND_`, then \
+                   letters, digits and `_`, at most 100 characters";
+    let long = format!("OFFHAND_{}", "K".repeat(93));
     for key_env in [
+        // A key written where the name belongs, one of them shaped as a
+        // name is.
         "sk-made-up-0123",
-        "1KEY",
-        "MY KEY",
-        "KEY=value",
-        "$KEY",
+        "sk_made_up_0123456789abcXYZ",
+        // A variable of another program, whose value the file would send
+        // to the host it names.
+        "GITHUB_TOKEN",
+        "AWS_SECRET_ACCESS_KEY",
+        "PATH",
+        "offhand_key",
+        "MY_OFFHAND_KEY",
+        "OFFHAND_",
+        "OFFHAND_MY KEY",
+        "OFFHAND_KEY=value",
+        "$OFFHAND_KEY",
         &long,
     ] {
         let text = endpoint("https://example.com/v1", key_env);
@@ -168,8 +179,11 @@ fn the_file_names_the_variable_of_a_key_and_never_holds_the_key() {
         // The error says what is wrong and not what the file held, which
         // may be a key written there by mistake.
         assert_eq!(error.message, message, "{key_env}");
+        let rule = key_env == "OFFHAND_";
+        assert!(rule || !format!("{error:?}").contains(key_env), "{error:?}");
     }
-    let most = endpoint("https://example.com/v1", &"K".repeat(100));
+    let most = format!("OFFHAND_{}", "K".repeat(92));
+    let most = endpoint("https://example.com/v1", &most);
     assert!(Config::from_toml(&most).is_ok());
 }
 
