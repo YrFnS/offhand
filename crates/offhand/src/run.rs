@@ -223,7 +223,9 @@ fn run_keyed<'p, M: Model>(
     screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
 ) -> Result<Outcome, Error> {
     let config = config_file::load(args.config.as_deref())?;
-    let asked = match (&args.script, OwnKey::new(&config.harness, key)) {
+    // The key's variable is read only when the endpoint is the one asked.
+    let endpoint = || OwnKey::new(&config.harness, key);
+    let asked = match (&args.script, args.script.is_none().then(endpoint).flatten()) {
         (Some(script), _) => Asked::Script(script),
         (None, Some(endpoint)) => Asked::OwnKey(endpoint),
         (None, None) => Asked::Harness(Harness::new(&config.harness, path).ok_or_else(|| {

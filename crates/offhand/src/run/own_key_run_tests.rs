@@ -197,6 +197,39 @@ fn an_error_shows_nothing_the_endpoint_wrote_while_a_key_is_sent() {
 }
 
 #[test]
+fn a_run_with_a_script_reads_no_key_and_asks_no_endpoint() {
+    let server = Server::new(Vec::new());
+    let config = format!(
+        "[harness]\nname = \"openai-compatible\"\nmodel = \"some-model\"\n\
+         base_url = \"{}\"\nkey_env = \"{KEY_ENV}\"\n",
+        server.base()
+    );
+    let config = Temporary::new("own-key-script.toml", &config);
+    let script = Temporary::new("own-key-script.txt", "fail \"no\"\n");
+    let line = ["run", "open Ana's message", "--config"].map(str::to_owned);
+    let line = line.into_iter().chain([config.path()]);
+    let line = line.chain(["--script".to_owned(), script.path()]);
+    let Ok(Cli::Run(args)) = parse(line) else {
+        panic!("the arguments of run parse");
+    };
+    let key = |name: &str| -> Option<OsString> { panic!("{name} was read") };
+    let mut platform = desktop();
+    let ran = run_keyed(
+        &args,
+        None,
+        Scripted::from_text,
+        None,
+        &key,
+        |_: &Config, _| Ok(&mut platform as &mut dyn Platform),
+    );
+    assert_eq!(
+        ran.expect("the run starts").to_json()["end"]["state"],
+        "failed"
+    );
+    assert!(server.requests().is_empty());
+}
+
+#[test]
 fn the_stop_key_ends_a_run_while_the_endpoint_holds_its_answer() {
     let server = Server::new(vec![Answer::Holds]);
     // The first read of the window starts the watch on the stop key. The
