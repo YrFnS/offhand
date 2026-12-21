@@ -37,13 +37,27 @@ enum Kind {
 }
 
 impl Kind {
-    fn of(root: Role) -> Self {
-        if root == Role::Menu {
-            Self::Menu
-        } else if matches!(root, Role::Window | Role::Dialog) {
-            Self::Dialog
-        } else {
-            Self::Other
+    const fn of(root: Role) -> Self {
+        match root {
+            Role::Menu => Self::Menu,
+            Role::Window | Role::Dialog => Self::Dialog,
+            Role::Button
+            | Role::Link
+            | Role::TextField
+            | Role::CheckBox
+            | Role::RadioButton
+            | Role::ComboBox
+            | Role::List
+            | Role::ListItem
+            | Role::MenuItem
+            | Role::Tab
+            | Role::TreeItem
+            | Role::Slider
+            | Role::Group
+            | Role::Text
+            | Role::Image
+            | Role::Document
+            | Role::Other => Self::Other,
         }
     }
 
