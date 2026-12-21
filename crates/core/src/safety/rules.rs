@@ -95,7 +95,7 @@ impl RiskRules {
             OpenTarget::Folder(_) => false,
             // A colon in a name was asked about before one reading served
             // the gate and the platform, and still is.
-            OpenTarget::App(name) => !name.contains(['.', '~', '%', '$', ':']),
+            OpenTarget::App(_) => target.plain_name(),
         }
     }
 

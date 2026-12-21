@@ -15,6 +15,8 @@ mod open;
 #[cfg(test)]
 pub(crate) mod open_address_tests;
 #[cfg(test)]
+mod open_program_tests;
+#[cfg(test)]
 mod open_tests;
 mod person;
 mod post;
@@ -27,7 +29,7 @@ pub use capture::{CaptureTarget, Captured};
 pub use input::{InputEvent, InputKey, Modifier};
 pub use interface::Platform;
 pub use listing::{App, Display};
-pub use open::{OpenTarget, pick};
+pub use open::{OpenTarget, pick, pick_told};
 pub use person::{PersonInput, PersonWatch};
 pub use post::Posted;
 pub use tree::{ElementHandle, RawElement};
