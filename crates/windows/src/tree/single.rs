@@ -6,13 +6,14 @@ use offhand_core::platform::{ElementHandle, RawElement};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_Full, IUIAutomationCacheRequest, IUIAutomationElement, TreeScope_Element,
-    UIA_IsPasswordPropertyId, UIA_NativeWindowHandlePropertyId, UIA_ValueValuePropertyId,
+    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_IsPasswordPropertyId,
+    UIA_NativeWindowHandlePropertyId,
 };
 use windows::core::Result;
 
+use super::held::{self, Held};
 use super::{TreeReader, alone, properties, request};
 use crate::cache;
-use crate::mapping;
 
 /// The handle of the element `focused` or `at` returns. The counter that
 /// numbers a snapshot's elements starts above it, so it names no element
@@ -21,8 +22,8 @@ const UNKEPT: ElementHandle = ElementHandle(0);
 
 impl TreeReader {
     /// The element behind `handle` as it is now, in two requests to its
-    /// app, or one when it has no value to read. None when no window's
-    /// latest snapshot gave that handle out.
+    /// app, or one when it can hold nothing to read (`held::asked`). None
+    /// when no window's latest snapshot gave that handle out.
     ///
     /// An element the snapshot treated as a password field stays one,
     /// whatever its app says now.
@@ -129,8 +130,8 @@ impl TreeReader {
         }
     }
 
-    /// `node`, whose cache holds `TREE_PROPERTIES`, with its value when it
-    /// may be read.
+    /// `node`, whose cache holds `TREE_PROPERTIES`, with what it holds
+    /// when that may be read.
     fn single(
         &self,
         node: &IUIAutomationElement,
@@ -139,28 +140,22 @@ impl TreeReader {
     ) -> Result<RawElement> {
         let mut properties = properties(node)?;
         properties.password |= inside_password;
-        let value = if mapping::value_may_be_read(&properties) {
-            self.value(node)?
+        let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
+        let held = if held::asked(control_type, &properties) {
+            self.held(node)?
         } else {
             None
         };
-        alone(node, &properties, handle, value)
+        alone(node, &properties, handle, held)
     }
 
-    /// The value of `node`, from a request the OS answers only when the
+    /// What `node` holds, from a request the OS answers only when the
     /// element is not a password field at that moment, as in a snapshot.
-    fn value(&self, node: &IUIAutomationElement) -> Result<Option<String>> {
+    fn held(&self, node: &IUIAutomationElement) -> Result<Option<Held>> {
         // SAFETY: all three are live COM objects, which is all the call needs.
-        let valued = unsafe {
-            node.FindFirstBuildCache(
-                TreeScope_Element,
-                &self.has_readable_value,
-                &self.value_request,
-            )
+        let holding = unsafe {
+            node.FindFirstBuildCache(TreeScope_Element, &self.may_hold, &self.held_request)
         };
-        match cache::found(valued)? {
-            Some(valued) => cache::text(&valued, UIA_ValueValuePropertyId),
-            None => Ok(None),
-        }
+        cache::found(holding)?.as_ref().map(held::read).transpose()
     }
 }

@@ -1,0 +1,163 @@
+//! Tests for `held`, over what UI Automation reported of System
+//! Information and of Character Map on Windows 11.
+
+use windows::Win32::UI::Accessibility::{
+    UIA_ButtonControlTypeId, UIA_DataItemControlTypeId, UIA_EditControlTypeId,
+    UIA_ListItemControlTypeId, UIA_TitleBarControlTypeId, UIA_TreeItemControlTypeId,
+};
+
+use super::held::{Held, asked, content};
+use crate::mapping::Properties;
+
+/// An element without the Value pattern, as a row of a list view is.
+fn plain() -> Properties {
+    Properties {
+        enabled: true,
+        keyboard_focusable: true,
+        selected: Some(false),
+        ..Properties::default()
+    }
+}
+
+/// An element with the Value pattern.
+fn valued(read_only: bool) -> Properties {
+    Properties {
+        value_read_only: Some(read_only),
+        ..plain()
+    }
+}
+
+/// What the query answers for an element without the Value pattern: its
+/// description.
+fn described(description: &str) -> Held {
+    Held {
+        value: None,
+        described: Some(description.to_owned()),
+    }
+}
+
+#[test]
+fn a_row_of_a_report_list_holds_its_other_columns() {
+    // The row "System Type" of System Information's list, whose columns
+    // are "Item" and "Value".
+    let row = content(
+        UIA_ListItemControlTypeId,
+        "Win32",
+        &plain(),
+        described("Value: x64-based PC"),
+    );
+    assert_eq!(row.as_deref(), Some("Value: x64-based PC"));
+    // A grid's row is a row too.
+    let grid_row = content(
+        UIA_DataItemControlTypeId,
+        "",
+        &plain(),
+        described("Size: 4 KB, Type: Text"),
+    );
+    assert_eq!(grid_row.as_deref(), Some("Size: 4 KB, Type: Text"));
+}
+
+#[test]
+fn a_row_with_one_column_holds_nothing() {
+    // An item of a plain list is described by nothing: it gets no value,
+    // not an empty one.
+    let item = content(UIA_ListItemControlTypeId, "Win32", &plain(), described(""));
+    assert_eq!(item, None);
+    let nothing_read = Held::default();
+    assert_eq!(
+        content(UIA_ListItemControlTypeId, "Win32", &plain(), nothing_read),
+        None
+    );
+    // And a value answered for an element without the Value pattern is
+    // not its value.
+    let stray = Held {
+        value: Some(String::new()),
+        described: Some(String::new()),
+    };
+    assert_eq!(
+        content(UIA_ListItemControlTypeId, "Win32", &plain(), stray),
+        None
+    );
+}
+
+#[test]
+fn a_description_of_what_is_no_row_is_not_its_value() {
+    // The Close button of a title bar: help, not content.
+    let help = described("Closes the window");
+    assert_eq!(
+        content(UIA_ButtonControlTypeId, "Win32", &plain(), help),
+        None
+    );
+    // A title bar has the Value pattern and a description: its value is
+    // the pattern's.
+    let title_bar = Held {
+        value: Some("System Information".to_owned()),
+        described: Some("Displays the name of the window".to_owned()),
+    };
+    let title = content(UIA_TitleBarControlTypeId, "Win32", &valued(true), title_bar);
+    assert_eq!(title.as_deref(), Some("System Information"));
+}
+
+#[test]
+fn the_value_pattern_comes_first_and_keeps_its_content_rule() {
+    // A row that has the pattern holds what the pattern answers, empty or
+    // not, as before.
+    let row = Held {
+        value: Some("Arial".to_owned()),
+        described: Some("Size: 4 KB".to_owned()),
+    };
+    let held = content(UIA_ListItemControlTypeId, "Win32", &valued(true), row);
+    assert_eq!(held.as_deref(), Some("Arial"));
+    let empty = Held {
+        value: Some(String::new()),
+        described: Some("Size: 4 KB".to_owned()),
+    };
+    let held = content(UIA_ListItemControlTypeId, "Win32", &valued(true), empty);
+    assert_eq!(held.as_deref(), Some(""));
+    // A tree item of System Information: the pattern answers its level.
+    let level = Held {
+        value: Some("2".to_owned()),
+        described: Some(String::new()),
+    };
+    let item = content(UIA_TreeItemControlTypeId, "Win32", &valued(false), level);
+    assert_eq!(item.as_deref(), Some("2"));
+    // Character Map's rich-edit field still loses its paragraph mark.
+    let field = Held {
+        value: Some("hello\r".to_owned()),
+        described: None,
+    };
+    let text = content(UIA_EditControlTypeId, "Win32", &valued(false), field);
+    assert_eq!(text.as_deref(), Some("hello"));
+}
+
+#[test]
+fn nothing_is_held_inside_a_password_field() {
+    for properties in [plain(), valued(false)] {
+        let inside = Properties {
+            password: true,
+            ..properties
+        };
+        for control_type in [UIA_ListItemControlTypeId, UIA_EditControlTypeId] {
+            let held = Held {
+                value: Some("secret".to_owned()),
+                described: Some("Value: secret".to_owned()),
+            };
+            assert!(!asked(control_type, &inside), "{control_type:?}");
+            assert_eq!(
+                content(control_type, "Win32", &inside, held),
+                None,
+                "{control_type:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_an_element_that_may_hold_something_costs_a_request() {
+    assert!(asked(UIA_ListItemControlTypeId, &plain()));
+    assert!(asked(UIA_DataItemControlTypeId, &plain()));
+    assert!(asked(UIA_EditControlTypeId, &valued(false)));
+    assert!(asked(UIA_ButtonControlTypeId, &valued(true)));
+    assert!(!asked(UIA_ButtonControlTypeId, &plain()));
+    assert!(!asked(UIA_TreeItemControlTypeId, &plain()));
+}
