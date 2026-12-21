@@ -6,8 +6,10 @@
 //! the_help_menu_and_the_about_dialog_of_system_information_are_read_and_acted_on`.
 //!
 //! The test makes a desktop, opens System Information on it and nowhere
-//! else, opens its Help menu, chooses the item that tells about the app,
-//! reads the dialog and presses its OK. Nothing here posts real input, and
+//! else, opens its Help menu, holds that no key, text or click reaches
+//! what is behind the open menu, closes the menu, opens it again, chooses
+//! the item that tells about the app, reads the dialog and presses its OK.
+//! Nothing here posts real input, and
 //! nothing comes onto the person's screen but the watch window, in a
 //! corner, without which nothing is posted: a thread on the person's
 //! desktop reads their window in front and the window that has their
@@ -82,6 +84,16 @@ impl Desk {
         let millis = started.elapsed().as_secs_f64() * 1000.0;
         println!("TIMING: click on {role:?} {name:?}: {millis:.1} ms");
         same_front(self.front);
+    }
+
+    /// Runs `lines` against the snapshot last read, and gives the code the
+    /// batch stopped with.
+    fn run(&mut self, lines: &str) -> Option<ErrorCode> {
+        let batch = parse_batch(lines, 10).expect("the lines parse");
+        let ran = self.session.run(&mut self.platform, self.number, &batch);
+        let stopped = ran.expect("the batch runs").stopped;
+        same_front(self.front);
+        stopped.map(|stop| stop.error.code)
     }
 
     /// Observes until `is` holds of the snapshot's text, and says how long
@@ -167,7 +179,44 @@ fn the_help_menu_and_the_about_dialog_of_system_information_are_read_and_acted_o
     let abouts = |element: &&Element| element.name == about.name;
     assert_eq!(desk.elements.iter().filter(abouts).count(), 1);
 
-    // Choosing the item opens the dialog, and the menu is gone.
+    // The open menu would take a key, a text and a click meant for what
+    // is behind it, so none is posted: it stays as it is, and no dialog
+    // opens.
+    let field = desk.element(Role::TextField, "Find what").id;
+    let open = desk.head(4);
+    for sent in ["key down", "key enter", "type \"a\""] {
+        let lines = format!("focus #{field}\n{sent}");
+        assert_eq!(desk.run(&lines), Some(ErrorCode::Refused), "{sent}");
+    }
+    let click = format!("click #{field}");
+    assert_eq!(desk.run(&click), Some(ErrorCode::Refused));
+    desk.observe();
+    assert_eq!(desk.head(4), open, "the menu is as it was");
+    assert_eq!(desk.owned(), menu, "and it is the one window owned");
+    let field = desk.element(Role::TextField, "Find what").clone();
+    assert_eq!(field.value.as_deref(), Some(""));
+    println!("RAN: with the menu open, three key lines and a click were refused");
+
+    // `collapse` on the menu's own line closes it, and nothing was chosen.
+    let root = desk.element(Role::Menu, "").clone();
+    assert_eq!(root.id, 1, "the menu's root is its first line");
+    assert_eq!(root.state.expanded, Some(true));
+    assert_eq!(desk.run("collapse #1"), None);
+    desk.until("the menu is closed", |text| text.starts_with("#1 window"));
+    assert_eq!(desk.owned(), []);
+    // With it closed the same text is posted and reaches the field.
+    let field = desk.element(Role::TextField, "Find what").id;
+    assert_eq!(desk.run(&format!("focus #{field}\ntype \"a\"")), None);
+    desk.until("the field has the text", |_| true);
+    let field = desk.element(Role::TextField, "Find what").clone();
+    assert_eq!(field.value.as_deref(), Some("a"));
+    println!("RAN: collapse closed the menu, and the field then took a character");
+
+    // Opened again, choosing the item opens the dialog, and the menu is gone.
+    desk.click(Role::MenuItem, "Help");
+    desk.until("the Help menu is open again", |text| text.starts_with(MENU));
+    let menu = desk.owned();
+    assert_eq!(menu.len(), 1, "the menu is the one window owned");
     desk.click(Role::MenuItem, "About");
     desk.until("the About dialog is open", |text| text.starts_with(DIALOG));
     let dialog = desk.owned();
@@ -219,7 +268,8 @@ fn the_help_menu_and_the_about_dialog_of_system_information_are_read_and_acted_o
     let looks = watched.same_throughout();
     same_front(front);
     println!(
-        "RAN: Help menu opened, About chosen, the dialog read and closed with OK; the person's \
-         front window and keyboard focus were the same in {looks} looks"
+        "RAN: Help menu opened, nothing posted behind it, closed with collapse, opened again, \
+         About chosen, the dialog read and closed with OK; the person's front window and \
+         keyboard focus were the same in {looks} looks"
     );
 }
