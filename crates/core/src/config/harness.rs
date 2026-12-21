@@ -1,9 +1,11 @@
-//! The `[harness]` settings: the person's own CLI harness as the model of
-//! `offhand run`.
+//! The `[harness]` settings: what `offhand run` asks for its replies, the
+//! person's own CLI harness or an HTTP endpoint they name.
 //!
-//! No harness is the default. The window's text goes to the harness the
-//! person names here and to no other, and with none named `offhand run`
-//! asks nobody.
+//! None is the default. The window's text goes to the harness or the
+//! endpoint the person names here and to no other, and with none named
+//! `offhand run` asks nobody. No endpoint and no model is a default. The
+//! key of an endpoint is never a value of this file, which agents read and
+//! errors print: the file names the environment variable that holds it.
 
 use serde::Deserialize;
 
@@ -13,18 +15,31 @@ use crate::error::{Error, ErrorCode};
 /// short enough for an error to print whole.
 const MODEL_CHARS_MOST: usize = 200;
 
-/// A CLI harness `offhand run` can ask for its replies.
+/// The most characters `base_url` may hold.
+const URL_CHARS_MOST: usize = 500;
+
+/// The most characters `key_env` may hold.
+const KEY_ENV_CHARS_MOST: usize = 100;
+
+/// The hosts that are this computer itself, the only ones `base_url` may
+/// name with `http`: a model server that runs here.
+const LOOPBACK: [&str; 3] = ["127.0.0.1", "[::1]", "localhost"];
+
+/// What `offhand run` can ask for its replies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HarnessName {
-    /// No harness: `offhand run` has only the script its command line
-    /// names.
+    /// Nothing: `offhand run` has only the script its command line names.
     #[default]
     None,
     /// Claude Code, whose program is `claude`.
     Claude,
     /// OpenAI's Codex CLI, whose program is `codex`.
     Codex,
+    /// No program: the chat-completions route of the HTTP endpoint
+    /// `base_url` names, which many model services and local model servers
+    /// answer as OpenAI's API does.
+    OpenaiCompatible,
 }
 
 impl HarnessName {
@@ -34,29 +49,43 @@ impl HarnessName {
             Self::None => "none",
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::OpenaiCompatible => "openai-compatible",
         }
     }
 }
 
-/// Which harness `offhand run` asks when its command line names no script,
-/// and how.
+/// What `offhand run` asks when its command line names no script, and how.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Harness {
-    /// The harness that is asked: `none`, `claude` or `codex`.
+    /// What is asked: `none`, `claude`, `codex` or `openai-compatible`.
     pub name: HarnessName,
-    /// The model the harness is asked for, as the harness names it. Empty:
-    /// the harness's own choice. It holds no space, does not start with
-    /// `-`, and is at most `MODEL_CHARS_MOST` characters.
+    /// The model that is asked for, as the harness or the endpoint names
+    /// it. Empty: the harness's own choice; an endpoint has none, so
+    /// `openai-compatible` needs a name. It holds no space, does not start
+    /// with `-`, and is at most `MODEL_CHARS_MOST` characters.
     pub model: String,
+    /// Where `openai-compatible` sends each turn: `/chat/completions` is
+    /// put after it, as in `https://api.example.com/v1`. `https`, or `http`
+    /// to this computer itself (`127.0.0.1`, `[::1]`, `localhost`); a host,
+    /// and maybe a port and a path; no user, password, query or fragment.
+    /// At most `URL_CHARS_MOST` characters. Empty: none, and
+    /// `openai-compatible` needs one.
+    pub base_url: String,
+    /// The name of the environment variable that holds the key of that
+    /// endpoint, which goes to it and nowhere else. Empty: no key is sent,
+    /// as a model server on this computer needs none. Letters, digits and
+    /// `_`, no digit first, at most `KEY_ENV_CHARS_MOST` characters.
+    pub key_env: String,
     /// The longest one reply may take, in milliseconds, before the harness
-    /// is ended and the run with it. At least 1.
+    /// is ended, or the request given up, and the run with it. At least 1.
     pub reply_millis: u32,
     /// Whether the harness's program for the next reply is started ahead,
     /// while this reply is awaited and its lines run, so that a reply does
     /// not wait for the program to start. Off: the program is started when
     /// its reply is asked for, and prints it as plain text. `codex` is
-    /// always started so: its program cannot wait for a turn.
+    /// always started so: its program cannot wait for a turn. An endpoint
+    /// has no program.
     pub standby: bool,
 }
 
@@ -65,6 +94,8 @@ impl Default for Harness {
         Self {
             name: HarnessName::None,
             model: String::new(),
+            base_url: String::new(),
+            key_env: String::new(),
             reply_millis: 120_000,
             standby: true,
         }
@@ -90,6 +121,113 @@ impl Harness {
         if self.model.chars().count() > MODEL_CHARS_MOST {
             return invalid("harness.model must be at most 200 characters");
         }
-        Ok(())
+        if let Err(why) = base_url(&self.base_url) {
+            return invalid(&format!("harness.base_url {why}"));
+        }
+        let name = self.key_env.as_bytes();
+        if name.len() > KEY_ENV_CHARS_MOST
+            || name.first().is_some_and(u8::is_ascii_digit)
+            || !name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+        {
+            return invalid(
+                "harness.key_env must be the name of an environment variable, never the key \
+                 itself: letters, digits and `_`, no digit first, at most 100 characters",
+            );
+        }
+        match self.name {
+            HarnessName::None | HarnessName::Claude | HarnessName::Codex => Ok(()),
+            HarnessName::OpenaiCompatible if self.base_url.is_empty() => invalid(
+                "harness.base_url must name the endpoint when harness.name is \
+                 `openai-compatible`, as in `https://api.example.com/v1`: offhand has no \
+                 endpoint of its own",
+            ),
+            HarnessName::OpenaiCompatible if self.model.is_empty() => invalid(
+                "harness.model must name the model when harness.name is `openai-compatible`: \
+                 offhand has no model of its own",
+            ),
+            HarnessName::OpenaiCompatible => Ok(()),
+        }
     }
+}
+
+/// Why `url` cannot be `harness.base_url`, in words that follow the name
+/// of the setting. Empty is none, which is no fault of its own.
+///
+/// The window's text goes where this says, so it is read strictly and by
+/// its characters alone: the host is letters, digits, `.` and `-`, or an
+/// address between `[` and `]`, and what an HTTP client might read another
+/// way than this does (a user before `@`, a `\`, an escape in the host) is
+/// refused.
+fn base_url(url: &str) -> Result<(), &'static str> {
+    if url.is_empty() {
+        return Ok(());
+    }
+    if url.len() > URL_CHARS_MOST {
+        return Err("must be at most 500 characters");
+    }
+    let (secure, rest) = match (url.strip_prefix("https://"), url.strip_prefix("http://")) {
+        (Some(rest), _) => (true, rest),
+        (None, Some(rest)) => (false, rest),
+        (None, None) => {
+            return Err(
+                "must start with `https://`, or with `http://` for a model server on this \
+                 computer",
+            );
+        }
+    };
+    if url.contains('@') {
+        return Err(
+            "must hold no `@`: no user and no password goes in it, and the key is in the \
+             variable harness.key_env names",
+        );
+    }
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    if !path
+        .chars()
+        .all(|c| c.is_ascii_graphic() && !matches!(c, '?' | '#' | '\\'))
+    {
+        return Err(
+            "must hold no query, no fragment, no `\\` and no space: visible ASCII characters only",
+        );
+    }
+    // An address in brackets has colons of its own; the port follows it.
+    let (host, port) = match authority.rfind(']') {
+        Some(end) => authority.split_at(end + 1),
+        None => authority.split_at(authority.find(':').unwrap_or(authority.len())),
+    };
+    let name = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'));
+    let inner = host.strip_prefix('[').and_then(|at| at.strip_suffix(']'));
+    let address = inner.is_some_and(|inner| {
+        !inner.is_empty()
+            && inner
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.'))
+    });
+    if !name && !address {
+        return Err(
+            "must name a host: letters, digits, `.` and `-`, or an address between `[` and `]`",
+        );
+    }
+    let numbered = match port.strip_prefix(':') {
+        None => port.is_empty(),
+        // `parse` alone would take a `+` before the digits.
+        Some(digits) => {
+            digits.bytes().all(|c| c.is_ascii_digit())
+                && digits.parse::<u16>().is_ok_and(|port| port > 0)
+        }
+    };
+    if !numbered {
+        return Err("must give its port as a number from 1 to 65535");
+    }
+    if !secure && !LOOPBACK.iter().any(|own| host.eq_ignore_ascii_case(own)) {
+        return Err(
+            "must start with `https://`: `http://` is taken only to this computer itself \
+             (`127.0.0.1`, `[::1]`, `localhost`), since every computer on the way reads what it \
+             carries",
+        );
+    }
+    Ok(())
 }
