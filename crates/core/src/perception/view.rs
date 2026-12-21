@@ -2,6 +2,7 @@
 //! size cap.
 
 use super::element::Element;
+use super::owned::Layer;
 use super::role::Role;
 use super::snapshot::Snapshot;
 use crate::config::Limits;
@@ -34,6 +35,8 @@ pub struct View<'a> {
     /// The most characters to print of a name that is there to be read
     /// (see `name_chars`).
     pub(super) plain_text_chars: usize,
+    /// The windows the snapshot's window owned (see `owned`).
+    pub(super) layers: &'a [Layer],
 }
 
 impl Snapshot {
@@ -70,6 +73,7 @@ impl Snapshot {
             total,
             text_chars: limits.snapshot_text_chars,
             plain_text_chars: limits.snapshot_plain_text_chars,
+            layers: &self.layers,
         })
     }
 }

@@ -9,7 +9,8 @@
 //! commands the element accepts through accessibility: `click`, `set`,
 //! `scroll`, `focus`, `toggle` (and with it `check` and `uncheck`), `expand`
 //! (and with it `collapse`), `select`. An empty name is left out. A caller pays for every
-//! character, so nothing else is printed.
+//! character, so nothing else is printed, but one line before each part of
+//! a snapshot that holds what windows its window owns (see `owned`).
 
 use super::element::{Capabilities, Element, State};
 use super::view::View;
@@ -19,8 +20,12 @@ impl View<'_> {
     /// One line per element, then one line saying where the cap cut the
     /// list, when it did.
     pub fn to_text(&self) -> String {
-        let mut text = String::new();
+        let (mut text, mut part) = (String::new(), None);
         for element in &self.elements {
+            if let Some(heading) = self.heading(element.id, &mut part) {
+                text.push_str(heading);
+                text.push('\n');
+            }
             line(
                 &mut text,
                 element,

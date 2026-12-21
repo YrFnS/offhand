@@ -10,17 +10,23 @@ use crate::text::shorten;
 impl View<'_> {
     /// `elements`, then `total` (how many the filter kept) and `cut_after`
     /// (the last id printed when the cap dropped the rest, otherwise null).
+    /// A snapshot that holds what windows its window owns has `owned` too
+    /// (see `owned`); any other has no such key.
     pub fn to_json(&self) -> Value {
         let elements: Vec<Value> = self
             .elements
             .iter()
             .map(|element| element_json(element, self.name_chars(element), self.text_chars))
             .collect();
-        json!({
+        let mut form = json!({
             "elements": elements,
             "total": self.total,
             "cut_after": self.cut_after(),
-        })
+        });
+        if let Some(owned) = self.owned_json() {
+            form["owned"] = owned;
+        }
+        form
     }
 }
 

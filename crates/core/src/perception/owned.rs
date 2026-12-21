@@ -1,0 +1,170 @@
+//! The windows a window owns, read into its snapshot: a menu it has open,
+//! a dialog its app opened from it.
+//!
+//! A platform says which they are (`Platform::owned`), front first, and
+//! each is read as a window is. Their elements come first in the snapshot
+//! and are numbered in one sequence with the window's own, so the size cap
+//! cuts the window's elements before theirs: what is in front of a window
+//! is what a caller acts on next. Each part is printed under one line that
+//! says what it is, by the role of its root: a menu, a dialog, or with any
+//! other root a window. A window that owns none prints no such line: its
+//! snapshot is what it was before a platform answered.
+//!
+//! A snapshot remembers which owned window holds each of those elements,
+//! and the window that owned it. The session asks the platform again
+//! before it acts on one (`session::fresh`), and posts for it to that
+//! window and no other (`session::own_post`).
+
+use serde_json::{Value, json};
+
+use super::role::Role;
+use super::snapshot::Snapshot;
+use super::view::View;
+use crate::error::{Error, ErrorCode};
+use crate::platform::{ElementHandle, Platform, RawElement, WindowHandle};
+
+/// What is printed before the window's own elements, when something was
+/// printed in front of them.
+const WINDOW: &str = "the window behind it:";
+
+/// What a window the snapshot's window owns is told as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Menu,
+    Dialog,
+    /// Its root is neither: a tooltip, a list a field dropped down.
+    Other,
+}
+
+impl Kind {
+    fn of(root: Role) -> Self {
+        if root == Role::Menu {
+            Self::Menu
+        } else if matches!(root, Role::Window | Role::Dialog) {
+            Self::Dialog
+        } else {
+            Self::Other
+        }
+    }
+
+    /// Its word in the JSON form.
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Menu => "menu",
+            Self::Dialog => "dialog",
+            Self::Other => "window",
+        }
+    }
+
+    /// The line printed before its elements.
+    const fn heading(self) -> &'static str {
+        match self {
+            Self::Menu => "menu in front of the window:",
+            Self::Dialog => "dialog in front of the window:",
+            Self::Other => "another window in front of the window:",
+        }
+    }
+}
+
+/// One window the snapshot's window owns, and where its elements are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Layer {
+    window: WindowHandle,
+    /// The window that owned it when it was read: the snapshot's own.
+    owner: WindowHandle,
+    kind: Kind,
+    /// The ids of its first and of its last element.
+    first: u32,
+    last: u32,
+}
+
+impl Snapshot {
+    /// The snapshot of `window` with the windows it owns right now: each
+    /// one `Platform::owned` names is read, then `window` itself. One that
+    /// is gone by the time it is read, as a menu can be, is left out.
+    pub fn read(platform: &mut dyn Platform, window: WindowHandle) -> Result<Self, Error> {
+        let mut owned = Vec::new();
+        for handle in platform.owned(window)? {
+            match platform.snapshot(handle) {
+                Ok(tree) => owned.push((handle, tree)),
+                Err(gone) if gone.code == ErrorCode::StaleRef => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(Self::with_owned(window, owned, platform.snapshot(window)?))
+    }
+
+    /// Numbers the tree of each of `owned`, the windows `window` owns, in
+    /// their order, and then `root`, the tree of `window` itself, on from
+    /// there. With none owned it is `from_tree(root)`.
+    pub fn with_owned(
+        window: WindowHandle,
+        owned: Vec<(WindowHandle, RawElement)>,
+        root: RawElement,
+    ) -> Self {
+        let mut snapshot = Self {
+            elements: Vec::new(),
+            handles: Vec::new(),
+            layers: Vec::new(),
+        };
+        for (handle, tree) in owned {
+            let kind = Kind::of(tree.role);
+            let before = snapshot.elements.len();
+            snapshot.number(tree);
+            let id = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
+            snapshot.layers.push(Layer {
+                window: handle,
+                owner: window,
+                kind,
+                first: id(before + 1),
+                last: id(snapshot.elements.len()),
+            });
+        }
+        snapshot.number(root);
+        snapshot
+    }
+
+    fn layer(&self, id: u32) -> Option<&Layer> {
+        let holds = |layer: &&Layer| (layer.first..=layer.last).contains(&id);
+        self.layers.iter().find(holds)
+    }
+
+    /// The window that holds `#id` when it is one the snapshot's window
+    /// owned, with that owner. None for an element of the window itself.
+    pub fn owned(&self, id: u32) -> Option<(WindowHandle, WindowHandle)> {
+        self.layer(id).map(|layer| (layer.window, layer.owner))
+    }
+
+    /// As `owned`, for the element behind `handle`.
+    pub fn owned_of(&self, handle: ElementHandle) -> Option<WindowHandle> {
+        let place = self.handles.iter().position(|held| *held == handle)?;
+        let id = u32::try_from(place + 1).ok()?;
+        self.owned(id).map(|(window, _)| window)
+    }
+}
+
+impl View<'_> {
+    /// The line that goes before `#id`, when the element printed before it
+    /// was of another part of the snapshot, which `part` keeps: a window
+    /// the snapshot's window owns, or that window itself. None in a
+    /// snapshot of a window that owned nothing.
+    pub(super) fn heading(&self, id: u32, part: &mut Option<usize>) -> Option<&'static str> {
+        let layers = self.layers;
+        let holds = |layer: &Layer| (layer.first..=layer.last).contains(&id);
+        let now = layers.iter().position(holds).unwrap_or(layers.len());
+        if layers.is_empty() || *part == Some(now) {
+            return None;
+        }
+        *part = Some(now);
+        Some(layers.get(now).map_or(WINDOW, |layer| layer.kind.heading()))
+    }
+
+    /// The owned windows of the snapshot for its JSON form: for each, what
+    /// it is told as and the ids of its first and last element. None for a
+    /// window that owned nothing, whose JSON form has no such key.
+    pub(super) fn owned_json(&self) -> Option<Value> {
+        let one = |layer: &Layer| json!({ "kind": layer.kind.word(), "first": layer.first, "last": layer.last });
+        let all: Vec<Value> = self.layers.iter().map(one).collect();
+        (!all.is_empty()).then_some(Value::Array(all))
+    }
+}

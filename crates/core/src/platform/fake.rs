@@ -22,6 +22,7 @@ use crate::error::{Error, ErrorCode};
 use crate::perception::Bounds;
 
 mod machine;
+mod owned;
 mod placing;
 mod point;
 mod post;
@@ -53,6 +54,7 @@ pub enum Received {
 #[derive(Debug, Default)]
 pub struct FakePlatform {
     scripted: Vec<(Window, RawElement)>,
+    owned: Vec<(WindowHandle, WindowHandle)>, // see `owned`
     received: Vec<Received>,
     /// What `post` was handed, and what it takes none of (see `posted`).
     posts: post::Posts,
@@ -225,7 +227,11 @@ fn without_children(node: &RawElement) -> RawElement {
 impl Platform for FakePlatform {
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.injected_failure()?;
-        Ok(self.scripted.iter().map(|(w, _)| w.clone()).collect())
+        Ok(self.listed_windows())
+    }
+
+    fn owned(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        Ok(self.owned_by(window))
     }
 
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
