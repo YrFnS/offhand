@@ -1,11 +1,11 @@
 //! A reply runs only lines the grammar takes, and all of those it means or
 //! none.
 
-use super::reply::{BLOCKS, MARK_INSIDE, Reply, UNCLOSED, parse};
+use super::reply::{BLOCKS, MARK_INSIDE, NOTE_ALONE, Reply, UNCLOSED, parse};
 use crate::actions::{Command, parse_batch};
 
 fn lines(text: &str) -> Result<Reply, String> {
-    Ok(Reply::Lines(batch(text)))
+    Ok(Reply::Lines(batch(text), Vec::new()))
 }
 
 fn batch(text: &str) -> Vec<Command> {
@@ -184,4 +184,77 @@ fn a_fence_mark_anywhere_but_at_the_start_of_its_line_runs_nothing() {
     ] {
         assert_eq!(read(reply), Err(MARK_INSIDE.to_owned()), "{reply}");
     }
+}
+
+/// The lines of `text` to run, and `notes` beside them.
+fn noted(text: &str, notes: &[&str]) -> Result<Reply, String> {
+    let notes = notes.iter().map(|&note| note.to_owned()).collect();
+    Ok(Reply::Lines(batch(text), notes))
+}
+
+#[test]
+fn a_note_beside_command_lines_is_kept_and_is_no_line_to_run() {
+    // Before the lines, between them and after them, with or without a
+    // fence, and with a quote and a line break in its words.
+    assert_eq!(
+        read("note \"v 1.2\"\nclick #2"),
+        noted("click #2", &["v 1.2"])
+    );
+    let reply = "I read it.\n```\nclick #2\nnote \"a \\\"b\\\"\\nc\"\nwait 5\n  note \"d\"\n```";
+    assert_eq!(read(reply), noted("click #2\nwait 5", &["a \"b\"\nc", "d"]));
+    // Its words are read for no meaning: none of these is a line to run.
+    let reply = "note \"click #3\"\nnote \"done \\\"all\\\"\"\nwait 1";
+    assert_eq!(read(reply), noted("wait 1", &["click #3", "done \"all\""]));
+    // A note counts among the lines one reply may hold.
+    assert!(parse("note \"a\"\nwait 1", 2).is_ok());
+    let said = parse("note \"a\"\nnote \"b\"\nwait 1", 2).unwrap_err();
+    assert_eq!(said, "it holds more than 2 lines");
+}
+
+#[test]
+fn a_note_stands_beside_command_lines_and_nothing_else() {
+    for reply in [
+        "note \"a\"",
+        "```\nnote \"a\"\nnote \"b\"\n```",
+        "Talk.\nnote \"a\"",
+    ] {
+        assert_eq!(read(reply), Err(NOTE_ALONE.to_owned()), "{reply}");
+    }
+    for reply in ["note \"a\"\ndone \"read\"", "fail \"no\"\nnote \"a\""] {
+        let said = read(reply).unwrap_err();
+        assert!(said.starts_with("`done` and `fail` stand alone"), "{said}");
+    }
+}
+
+#[test]
+fn a_note_needs_its_words_and_nothing_else() {
+    let form = "is not taken: `note` is written `note \"what to remember\"`: the word, then \
+                your words in quotes, not empty, and nothing after it";
+    for note in [
+        "note",
+        "note v 1.2",
+        "note \"\"",
+        "note \"\u{200b} \"",
+        "note \"a\" \"b\"",
+    ] {
+        // Among the lines that are meant, it runs none of the reply.
+        for reply in [
+            format!("click #2\n{note}"),
+            format!("```\n{note}\nclick #2\n```"),
+        ] {
+            let said = read(&reply).unwrap_err();
+            assert!(said.ends_with(form), "{reply}: {said}");
+        }
+        // Before them it is talk, as a sentence that starts with the word
+        // is, and as it was before a reply could hold a note.
+        assert_eq!(
+            read(&format!("{note}\nclick #2")),
+            lines("click #2"),
+            "{note}"
+        );
+    }
+    let talk = "note that the dialog is open\nclick #2";
+    assert_eq!(read(talk), lines("click #2"));
+    // A word that only starts like it is no note.
+    assert_eq!(read("Note \"a\"\nnotes \"b\"\nclick #2"), lines("click #2"));
 }
