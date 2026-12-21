@@ -12,8 +12,13 @@
 //!    is an element of one snapshot, as every ref is: the next `observe`
 //!    forgets it, and a batch that types after it names it again. With no
 //!    target the line is `refused` and says so. A platform posts keys to
-//!    the window that is the element itself, and answers `unsupported` for
-//!    an element drawn by its parent, which has none. `type`, and a `key`
+//!    the window that is the element itself. An element drawn by its
+//!    parent has none: where a platform can show that a key posted to the
+//!    session's window reaches the element, as for a web page, it asks
+//!    the element to take the keyboard of its page before every post, and
+//!    answers `refused` with nothing posted when the element does not
+//!    then read as the one that has it; anywhere else it answers
+//!    `unsupported`. `type`, and a `key`
 //!    that makes a character (a letter, a digit, punctuation), go only to
 //!    a text field that can be written: by its role and by the `set` it
 //!    offers, both. Any other target is `refused` before anybody is asked

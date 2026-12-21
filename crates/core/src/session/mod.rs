@@ -94,6 +94,8 @@ mod own_input_text_tests;
 #[cfg(test)]
 mod own_key_tests;
 #[cfg(test)]
+mod own_page_tests;
+#[cfg(test)]
 mod own_press_tests;
 #[cfg(test)]
 mod pause_grace_tests;
