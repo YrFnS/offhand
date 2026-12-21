@@ -46,7 +46,8 @@ chat-completions API does, a hosted service or a model server on your own
 computer, once the config file names it (`[harness] name =
 "openai-compatible"`, with `base_url`, `model`, and `key_env`, the name of
 the environment variable that holds your key, which is never written in
-the config file): offhand then sends the task and the window's text to that
+the config file; the name must begin with `OFFHAND_`, as in
+`OFFHAND_MODEL_KEY`): offhand then sends the task and the window's text to that
 host and no other. This is built and tested against a stand-in on the same
 computer only: no real endpoint has answered it yet. With no script, no
 harness and no endpoint named, it asks nobody. On Linux
@@ -146,10 +147,22 @@ name = "openai-compatible"` in the config file, off unless you write it
 there: the task and the window's text then go to the endpoint at
 `base_url`, over `https`, or `http` when the host is this computer itself.
 They go to that host alone: offhand follows no redirect and takes no proxy
-from the environment, and your key goes in the `Authorization` header of
-that request and into no file, log or message. The config file decides
-where the text goes, so an agent that can edit it can change that, and
-offhand does not ask you first.
+from the environment. Your key is read from the environment variable
+`key_env` names and goes in the `Authorization` header of that request;
+offhand writes it into no file and no log, and prints it nowhere itself.
+The variable's name must begin with `OFFHAND_`, so the config file can
+point at a key you made for offhand and at no other secret your
+environment holds. An endpoint may say a key back in its answer, so while
+a key is sent an error shows the status of the answer and none of its
+text. The reply itself, the lines the endpoint gives as the model, is
+shown and run as any model's reply is. The config file decides which host
+the text and that key go to, so an agent that can edit it can change that,
+and offhand does not ask you first. What this does not stop: on Linux the
+certificates it trusts follow `SSL_CERT_FILE` and `SSL_CERT_DIR` of
+offhand's own environment (read in the source of the TLS crate, not run);
+`http://localhost` goes wherever the system resolves that name; and a stop
+does not cancel a request that is already being sent, it only never reads
+the answer.
 Otherwise what it reads from the screen goes to the program that ran it,
 and the only file it writes is the picture you name with
 `offhand screenshot --out` or `offhand observe --screenshot`: no log, no
@@ -158,7 +171,9 @@ checked on every push: [`deny.toml`](deny.toml) bans network, telemetry and
 crash-report crates, but for one HTTP client under the binary alone, and
 [`network_rules.rs`](crates/core/tests/network_rules.rs) fails when offhand's
 own code names a network API outside the files it lists. One of them names
-that client, for the endpoint above. The others open or
+that client, for the endpoint above, and the test holds it to the two names
+it shows other files; it reads text, so it is a guard and no proof. The
+others open or
 listen on a socket of the same computer: on Linux offhand reaches the X
 server, the session bus and the accessibility bus through their Unix
 sockets, never over the network, and refuses a `DISPLAY` that names a host
