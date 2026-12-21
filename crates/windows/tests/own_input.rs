@@ -366,9 +366,10 @@ fn long_texts_arrive_whole() {
 fn a_modifier_held_in_the_apps_key_state_reaches_no_posted_key() {
     let mut desk = desk(Limits::default());
     for (name, keys) in MODIFIERS {
-        let before = desk.text();
+        let (before, chosen) = (desk.text(), desk.chosen().to_owned());
         let held = plant(desk.window.handle, keys);
-        for line in ["type \"ab é\"", "key backspace"] {
+        // A click with Ctrl or Shift held is another click to an app.
+        for line in ["type \"ab é\"", "key backspace", "click {grid}"] {
             let stop = desk.run(&format!("focus {{field}}\n{line}")).stopped;
             let error = stop.unwrap_or_else(|| panic!("{name}: {line} ran")).error;
             assert_eq!(error.code, ErrorCode::Refused, "{name}: {error}");
@@ -376,6 +377,7 @@ fn a_modifier_held_in_the_apps_key_state_reaches_no_posted_key() {
             sleep(Duration::from_millis(300));
             desk.observe();
             assert_eq!(desk.text(), before, "{name}: {line}");
+            assert_eq!(desk.chosen(), chosen, "{name}: {line}");
         }
         drop(held);
         // With Ctrl held, Backspace would have put a character in the field.
@@ -384,6 +386,8 @@ fn a_modifier_held_in_the_apps_key_state_reaches_no_posted_key() {
         let wanted = format!("{before}ab ");
         desk.until(name, |desk| desk.text() == wanted);
     }
-    println!("RAN: with Ctrl, Alt or Shift held there no key was posted; after it each came alone");
+    println!(
+        "RAN: with Ctrl, Alt or Shift held no key and no click was posted; after it each came"
+    );
     desk.end();
 }
