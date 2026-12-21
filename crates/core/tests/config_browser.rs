@@ -82,6 +82,21 @@ fn a_file_names_the_browser_its_folder_and_flags_of_its_own() {
 }
 
 #[test]
+fn the_browser_is_told_once_which_features_are_off_and_occlusion_is_one() {
+    let text = "[browser]\nflags = ['--lang=en-US', '--start-maximized']";
+    let browser = Config::from_toml(text).expect("a valid config").browser;
+    // A browser reads the last `--disable-features` only, so one carries all.
+    let off: Vec<&str> = browser
+        .flags()
+        .filter_map(|flag| flag.strip_prefix("--disable-features="))
+        .collect();
+    assert_eq!(off, ["msImplicitSignin,CalculateNativeWinOcclusion"]);
+    // And a file cannot add a second one.
+    let second = "[browser]\nflags = ['--disable-features=Translate']";
+    assert!(Config::from_toml(second).is_err());
+}
+
+#[test]
 fn a_name_or_a_folder_that_names_nothing_is_refused_by_name() {
     let said = refused("[browser]\napps = ['Microsoft Edge', ' ']");
     assert_eq!(said, "browser.apps holds a name that is empty");
