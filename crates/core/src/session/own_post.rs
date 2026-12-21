@@ -6,6 +6,7 @@ use std::iter;
 
 use super::background::needs_drive;
 use super::drive;
+use super::fresh;
 use super::menu;
 use super::own_desktop::no_window;
 use super::own_input::plain;
@@ -133,6 +134,11 @@ pub(super) fn click(
         Place::Point(at) => (at.x, at.y, window),
         Place::Element(spot) => {
             let aim = drive::middle(spot)?;
+            // An item of a menu, or a control of a dialog: read once more,
+            // so the click goes where that very element is right now.
+            if spot.window.is_some() {
+                fresh::there(platform, spot)?;
+            }
             (aim.x, aim.y, spot.window.or(window))
         }
     };
