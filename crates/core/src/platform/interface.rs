@@ -7,6 +7,7 @@ use super::answer::Answer;
 use super::capture::{CaptureTarget, Captured};
 use super::input::InputEvent;
 use super::listing::{App, Display};
+use super::menu::Menu;
 use super::open::OpenTarget;
 use super::person::{PersonInput, PersonWatch};
 use super::post::Posted;
@@ -58,6 +59,17 @@ pub trait Platform {
     fn owned(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
         let _ = window;
         Ok(Vec::new())
+    }
+
+    /// What an open menu does right now to what `window` is sent, a listed
+    /// window or one `owned` named: see `Menu`. It only looks. Core asks
+    /// before each key and click it sends. On `Menu::Itself`, `collapse`
+    /// on the window's root closes the menu and chooses nothing.
+    ///
+    /// The body here is that of a platform that knows of no menu.
+    fn menu(&mut self, window: WindowHandle) -> Result<Menu, Error> {
+        let _ = window;
+        Ok(Menu::Closed)
     }
 
     /// The element that holds keyboard focus right now, without its

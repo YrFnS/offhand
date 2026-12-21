@@ -257,6 +257,7 @@ pub(super) fn admit<'a>(
     super::own_desktop::opens(frame.desktop, command)?;
     super::window::offered(frame.desktop, command)?;
     own_input::seen_by_person(platform, frame.desktop, command, element)?;
+    super::menu::admits(platform, frame, snapshot, command, element)?;
 
     // 3. The safety gate, then the person at the machine when it asks for
     // them. A yes covers this line, this once, and what they were shown:

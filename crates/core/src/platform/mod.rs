@@ -11,6 +11,7 @@ mod fake_person;
 mod input;
 mod interface;
 mod listing;
+mod menu;
 mod open;
 #[cfg(test)]
 pub(crate) mod open_address_tests;
@@ -29,6 +30,7 @@ pub use capture::{CaptureTarget, Captured};
 pub use input::{InputEvent, InputKey, Modifier};
 pub use interface::Platform;
 pub use listing::{App, Display};
+pub use menu::Menu;
 pub use open::{OpenTarget, pick, pick_told};
 pub use person::{PersonInput, PersonWatch};
 pub use post::Posted;

@@ -2,10 +2,29 @@
 //! shows there, which element of a window is there, and where the
 //! pointer is.
 
-use super::{FakePlatform, Received, without_children};
+use super::{FakePlatform, Received};
 use crate::error::{Error, ErrorCode};
 use crate::perception::Bounds;
 use crate::platform::{InputEvent, RawElement, Window, WindowHandle};
+
+/// The first element at or below `node`, in tree order, that `wanted` says
+/// yes to.
+pub(super) fn find<'a>(
+    node: &'a RawElement,
+    wanted: &dyn Fn(&RawElement) -> bool,
+) -> Option<&'a RawElement> {
+    if wanted(node) {
+        return Some(node);
+    }
+    node.children.iter().find_map(|child| find(child, wanted))
+}
+
+pub(super) fn without_children(node: &RawElement) -> RawElement {
+    RawElement {
+        children: Vec::new(),
+        ..node.clone()
+    }
+}
 
 impl FakePlatform {
     /// Makes this a desktop that can say which window shows at a point, as
