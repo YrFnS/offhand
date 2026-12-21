@@ -21,6 +21,10 @@ use crate::watch::Watch;
 use crate::window_list;
 
 mod errors;
+use errors::unknown;
+mod owned;
+#[cfg(test)]
+mod owned_tests;
 
 /// Windows, read and acted on through UI Automation. It belongs to the
 /// thread that made it.
@@ -30,7 +34,8 @@ mod errors;
 /// made each window `windows` listed, and a handle is good only while that
 /// process still has the window (`admit`): a handle that no listing gave
 /// out, or whose window is gone, names nothing, whatever window has the
-/// number now.
+/// number now. A window that a listed one owns has a handle too, good
+/// while it is owned (`owned`).
 ///
 /// An element handle is a number from a counter that only grows, so no two
 /// elements ever share one. `reader` keeps the live element behind every
@@ -42,6 +47,7 @@ pub struct WindowsPlatform {
     next_handle: u64,
     timeout: Duration,
     listed: Listed,
+    given: owned::Given,
     /// The watch on the one key `presses` was last asked about.
     pub(crate) watch: Option<Watch>,
     /// The watch for the person's own mouse and keyboard, while core has
@@ -90,6 +96,7 @@ impl WindowsPlatform {
             next_handle: 1,
             timeout,
             listed: Listed::default(),
+            given: owned::Given::default(),
             watch: None,
             person: None,
             typing_pause: Duration::from_millis(Drive::default().type_pause_millis.into()),
@@ -136,7 +143,7 @@ impl WindowsPlatform {
     /// offhand's own window, in this process or another, is refused: the
     /// only one offhand makes is the question to the person at the machine,
     /// and a caller that could read it or act on it could answer it.
-    fn admit(&self, window: HWND) -> Result<(), Error> {
+    fn listed_still(&self, window: HWND) -> Result<(), Error> {
         let maker = window_list::maker(window);
         if maker.ours() {
             return Err(Error::new(
@@ -192,17 +199,6 @@ fn now(handle: u64) -> Seen {
     window_list::maker(hwnd(WindowHandle(handle))).seen()
 }
 
-/// The error for a handle that no window's latest snapshot gave out.
-fn unknown(element: ElementHandle) -> Error {
-    Error::new(
-        ErrorCode::StaleRef,
-        format!(
-            "no element has the handle {}; take a new snapshot of its window",
-            element.0
-        ),
-    )
-}
-
 impl Platform for WindowsPlatform {
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         let listed = window_list::list(self.listed_desktop()).map_err(|error| {
@@ -223,11 +219,11 @@ impl Platform for WindowsPlatform {
     }
 
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
-        let window = hwnd(window);
-        self.admit(window)?;
-        self.reader
-            .read(window, &mut self.next_handle)
-            .map_err(|error| self.snapshot_error(window, &error))
+        self.read_tree(hwnd(window))
+    }
+
+    fn owned(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        self.owned_by(hwnd(window))
     }
 
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
@@ -247,7 +243,8 @@ impl Platform for WindowsPlatform {
             .reader
             .element(element)
             .ok_or_else(|| unknown(element))?;
-        read.map_err(|error| self.read_error(&error))
+        let read = read.map_err(|error| self.read_error(&error))?;
+        Ok(self.as_there(window, read))
     }
 
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {

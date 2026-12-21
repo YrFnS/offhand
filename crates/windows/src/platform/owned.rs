@@ -1,0 +1,171 @@
+//! The windows a listed window owns: a menu it has open, a dialog its app
+//! opened from it.
+//!
+//! The rule: a window is owned by a listed window when it is a top-level
+//! window that shows, made by the process that made the listed one, and
+//! its owners, as Windows reports each (`GW_OWNER`), lead to the listed
+//! window. Nothing else decides: no class, no title, no program.
+//!
+//! What it takes in and leaves out was read on the agent's own desktop:
+//!
+//! - System Information: the menu its Help item opens and its About dialog
+//!   are owned by its window, and both are of its process. Left out are
+//!   two windows of the same process that no window owns (an input
+//!   indicator and its overlay, on another thread), and the tooltip and
+//!   the input method windows it owns, which do not show.
+//! - Character Map: nothing while it rests. The list its font box drops
+//!   down is a window no window owns, so it stays what it was, a part of
+//!   the window's own tree.
+//!
+//! Windows gives the handle of a closed window to a new one, so a handle
+//! `owned` gave out is good only while all of the rule still holds for
+//! the window that has it, asked again at every call (`owned_still`).
+//! offhand's own windows are of another process, so none is ever owned.
+//!
+//! UI Automation hands an owned window's elements out below its owner's
+//! as well. A window `owned` named is read on its own, so its elements
+//! are left out of its owner's tree from then on (`TreeReader::read`).
+
+use std::collections::HashMap;
+
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::{RawElement, WindowHandle};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GW_OWNER, GetAncestor, GetWindow};
+
+use super::{WindowsPlatform, hwnd, number};
+use crate::listed::Seen;
+use crate::window_list;
+
+/// How many owners up from a window its owner is looked for. A dialog of
+/// a dialog of a window is two.
+const OWNERS: usize = 8;
+
+/// Each window `owned` gave a handle out for, with the listed window that
+/// owned it then, both by handle.
+#[derive(Default)]
+pub(super) struct Given(HashMap<u64, u64>);
+
+/// True when the owners of `window` lead to `owner`: `above` names the
+/// owner of a window, or a null handle for a window that has none.
+pub(crate) fn leads(window: HWND, owner: HWND, above: impl Fn(HWND) -> HWND) -> bool {
+    let mut at = window;
+    for _ in 0..OWNERS {
+        at = above(at);
+        if at.is_invalid() {
+            return false;
+        }
+        if at == owner {
+            return true;
+        }
+    }
+    false
+}
+
+/// True when both are a window whose process Windows names, and it is one
+/// process: the same id, started at the same moment.
+pub(crate) fn same_maker(one: Seen, other: Seen) -> bool {
+    matches!((one, other), (Seen::Owned(one), Seen::Owned(other)) if one == other)
+}
+
+/// The owner of `window`, or a null handle.
+pub(crate) fn above(window: HWND) -> HWND {
+    // SAFETY: a handle that names no window makes the call fail.
+    unsafe { GetWindow(window, GW_OWNER) }.unwrap_or_default()
+}
+
+/// The rule of this module, asked of Windows right now. The process is
+/// opened last, and only for a window the rest holds for.
+pub(crate) fn owns(owner: HWND, window: HWND) -> bool {
+    // SAFETY: a handle that names no window makes the call return null.
+    let top_level = unsafe { GetAncestor(window, GA_ROOT) } == window;
+    window != owner
+        && top_level
+        && window_list::shown(window)
+        && leads(window, owner, above)
+        && same_maker(
+            window_list::maker(window).seen(),
+            window_list::maker(owner).seen(),
+        )
+}
+
+/// `node` and everything below it, as elements that offer no press.
+fn without_press(node: &mut RawElement) {
+    node.capabilities.press = false;
+    node.children.iter_mut().for_each(without_press);
+}
+
+impl WindowsPlatform {
+    /// Fails unless `window` is still the window that was listed under
+    /// its handle, or one that a listed window still owns. Every call that
+    /// reads a window or acts on one asks this first.
+    pub(super) fn admit(&self, window: HWND) -> Result<(), Error> {
+        match self.listed_still(window) {
+            Err(gone) if gone.code == ErrorCode::StaleRef && self.owned_still(window) => Ok(()),
+            answer => answer,
+        }
+    }
+
+    /// What `Platform::owned` answers: the windows the listed window
+    /// `window` owns right now, front first, which is the order Windows
+    /// lists them in. Their handles are good from here on, and those it
+    /// gave out for `window` before are not, unless they are named again.
+    pub(super) fn owned_by(&mut self, window: HWND) -> Result<Vec<WindowHandle>, Error> {
+        self.listed_still(window)?;
+        let all = window_list::top_level(self.listed_desktop()).map_err(|error| {
+            let said = error.message();
+            Error::new(
+                ErrorCode::Io,
+                format!("Windows could not list the open windows: {said}"),
+            )
+        })?;
+        let owned: Vec<u64> = all
+            .into_iter()
+            .filter(|&other| owns(window, other))
+            .map(number)
+            .collect();
+        let owner = number(window);
+        self.given.0.retain(|_, of| *of != owner);
+        self.given
+            .0
+            .extend(owned.iter().map(|&owned| (owned, owner)));
+        Ok(owned.into_iter().map(WindowHandle).collect())
+    }
+
+    /// True when `owned` gave the handle of `window` out and the window
+    /// that has it now is still owned by the listed window that owned it
+    /// then, which is itself still the one that was listed.
+    pub(super) fn owned_still(&self, window: HWND) -> bool {
+        let owner = self.given.0.get(&number(window));
+        let owner = owner.map(|owner| hwnd(WindowHandle(*owner)));
+        owner.is_some_and(|owner| self.listed_still(owner).is_ok() && owns(owner, window))
+    }
+
+    /// `read`, an element of `window` and what was read below it, as this
+    /// desktop has it. On the agent's own desktop the items of a menu
+    /// offer no press: the press of UI Automation answers success there
+    /// and does nothing, so a `click` on one is left to be posted to the
+    /// menu (`post::click`). Said of every read, a snapshot's and the one
+    /// before a line acts.
+    pub(super) fn as_there(&self, window: HWND, mut read: RawElement) -> RawElement {
+        if self.own.is_some() && crate::post::is_menu(window) {
+            without_press(&mut read);
+        }
+        read
+    }
+
+    /// What `Platform::snapshot` answers: the tree of `window` without
+    /// what the windows `owned` named hold, each of which is read by its
+    /// own handle.
+    pub(super) fn read_tree(&mut self, window: HWND) -> Result<RawElement, Error> {
+        self.admit(window)?;
+        let given = self.given.0.keys();
+        let skip: Vec<HWND> = given
+            .map(|owned| hwnd(WindowHandle(*owned)))
+            .filter(|owned| *owned != window)
+            .collect();
+        let tree = self.reader.read(window, &mut self.next_handle, &skip);
+        let tree = tree.map_err(|error| self.snapshot_error(window, &error))?;
+        Ok(self.as_there(window, tree))
+    }
+}

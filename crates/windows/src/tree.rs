@@ -19,8 +19,9 @@ use windows::Win32::UI::Accessibility::{
     UIA_IsInvokePatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
     UIA_IsPasswordPropertyId, UIA_IsScrollPatternAvailablePropertyId,
     UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
-    UIA_IsValuePatternAvailablePropertyId, UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
-    UIA_RuntimeIdPropertyId, UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollPatternId,
+    UIA_IsValuePatternAvailablePropertyId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
+    UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId,
+    UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollPatternId,
     UIA_ScrollVerticallyScrollablePropertyId, UIA_SelectionItemIsSelectedPropertyId,
     UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId,
     UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
@@ -46,9 +47,11 @@ use held::{Held, Holdings};
 pub(crate) use page::PageReads;
 
 /// What the tree request fetches for every element. What an element holds
-/// is absent on purpose: see `TreeReader::read`. `page` reads the framework id.
-const TREE_PROPERTIES: [UIA_PROPERTY_ID; 21] = [
+/// is absent on purpose: see `TreeReader::read`. `page` reads the framework
+/// id, and `left_out` the window an element is.
+const TREE_PROPERTIES: [UIA_PROPERTY_ID; 22] = [
     UIA_RuntimeIdPropertyId,
+    UIA_NativeWindowHandlePropertyId,
     UIA_ControlTypePropertyId,
     UIA_FrameworkIdPropertyId,
     UIA_NamePropertyId,
@@ -179,7 +182,16 @@ impl TreeReader {
     /// OS answers only for elements that are not password fields, so a
     /// password's value is never asked for. The two answers are joined by
     /// runtime id.
-    pub(crate) fn read(&mut self, hwnd: HWND, next_handle: &mut u64) -> Result<RawElement> {
+    ///
+    /// Each of `skip` is a window that `hwnd` owns and that is read on its
+    /// own (`platform::owned`): UI Automation hands an owned window's
+    /// elements out below its owner's too, and here they are left out.
+    pub(crate) fn read(
+        &mut self,
+        hwnd: HWND,
+        next_handle: &mut u64,
+        skip: &[HWND],
+    ) -> Result<RawElement> {
         self.handles
             .forget(|window| window == hwnd || !window_list::exists(window));
         // SAFETY: `automation` is a live COM object; a handle that names no
@@ -198,7 +210,7 @@ impl TreeReader {
         }
         let first = *next_handle;
         let mut live = Vec::new();
-        let root = element(&tree, &mut holdings, first, &mut live, false)?;
+        let root = element(&tree, &mut holdings, (first, skip), &mut live, false)?;
         *next_handle += live.len() as u64;
         self.handles.keep(hwnd, first, live);
         Ok(root)
@@ -268,14 +280,26 @@ fn request(
     Ok(request)
 }
 
+/// True when `node` is one of the windows `skip` names. An element that is
+/// no window, or will not say, is none of them.
+fn left_out(node: &IUIAutomationElement, skip: &[HWND]) -> bool {
+    // Nothing is asked while no window is to be left out.
+    let window = || cache::number(node, UIA_NativeWindowHandlePropertyId);
+    // A window handle fits in 32 bits, which is how the OS reports it.
+    let is = |window: i32| skip.iter().any(|skip| skip.0 as usize as i32 == window);
+    !skip.is_empty() && window().is_ok_and(|window| window != 0 && is(window))
+}
+
 /// `node` and everything below it, parents numbered before children: an
 /// element's handle is `first` plus its place in `live`, where it is kept.
-/// `inside_password` is true below a password field: whatever sits inside
-/// one is treated as a password field too, so no part of it keeps a value.
+/// A child that is one of the windows `skip` names is left out with all
+/// below it. `inside_password` is true below a password field: whatever
+/// sits inside one is treated as a password field too, so no part of it
+/// keeps a value.
 fn element(
     node: &IUIAutomationElement,
     holdings: &mut Holdings,
-    first: u64,
+    (first, skip): (u64, &[HWND]),
     live: &mut Vec<Kept>,
     inside_password: bool,
 ) -> Result<RawElement> {
@@ -291,7 +315,8 @@ fn element(
     let held = cache::runtime_id(node)?.and_then(|id| holdings.remove(&id));
     let children = cache::children(node)?
         .iter()
-        .map(|child| element(child, holdings, first, live, properties.password))
+        .filter(|child| !left_out(child, skip))
+        .map(|child| element(child, holdings, (first, skip), live, properties.password))
         .collect::<Result<_>>()?;
     Ok(RawElement {
         children,
