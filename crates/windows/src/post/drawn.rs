@@ -51,6 +51,8 @@
 //! to an address that the gate of `open` never judged, so the controls a
 //! browser draws itself stay `unsupported`.
 //!
+//! A modifier the browser takes as held is `plain`'s to stop.
+//!
 //! Not run: any framework but Chromium's, so another one's elements stay
 //! `unsupported` (`SHOWN`); a frame that another process draws.
 
