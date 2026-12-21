@@ -24,6 +24,7 @@
 mod own_desk;
 mod own_input_guards;
 mod own_input_person;
+mod own_planted;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
@@ -41,6 +42,7 @@ use offhand_core::session::{BatchResult, Session};
 use offhand_windows::WindowsPlatform;
 use own_desk::{all, desktops, find, in_front, runs, same_front, wait_for};
 use own_input_person::{Watched, watch};
+use own_planted::{MODIFIERS, plant};
 
 /// The text field of Character Map, and the grid of its characters, which
 /// offers no accessibility action and has no element for a character.
@@ -356,5 +358,32 @@ fn long_texts_arrive_whole() {
              read back exactly at {whole:.0?}, {rate:.0} characters a second"
         );
     }
+    desk.end();
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Character Map on it"]
+fn a_modifier_held_in_the_apps_key_state_reaches_no_posted_key() {
+    let mut desk = desk(Limits::default());
+    for (name, keys) in MODIFIERS {
+        let before = desk.text();
+        let held = plant(desk.window.handle, keys);
+        for line in ["type \"ab é\"", "key backspace"] {
+            let stop = desk.run(&format!("focus {{field}}\n{line}")).stopped;
+            let error = stop.unwrap_or_else(|| panic!("{name}: {line} ran")).error;
+            assert_eq!(error.code, ErrorCode::Refused, "{name}: {error}");
+            assert!(error.message.contains("modifier key"), "{name}: {error}");
+            sleep(Duration::from_millis(300));
+            desk.observe();
+            assert_eq!(desk.text(), before, "{name}: {line}");
+        }
+        drop(held);
+        // With Ctrl held, Backspace would have put a character in the field.
+        let typed = desk.run("focus {field}\ntype \"ab é\"\nfocus {field}\nkey backspace");
+        assert_eq!(typed.stopped, None, "{name}");
+        let wanted = format!("{before}ab ");
+        desk.until(name, |desk| desk.text() == wanted);
+    }
+    println!("RAN: with Ctrl, Alt or Shift held there no key was posted; after it each came alone");
     desk.end();
 }

@@ -21,7 +21,8 @@
 //! - A key is `WM_KEYDOWN` and `WM_KEYUP` with the key's code. The app's
 //!   own message loop turns the first into the character, if the key has
 //!   one. No message changes the keyboard state an app reads a modifier
-//!   from, so no key is posted with one.
+//!   from, so no key is posted with one, and none is posted while that
+//!   state holds one (see `plain`).
 //! - Text and keys go to the window that is the element itself
 //!   (UI Automation's native window handle). An element with none is
 //!   drawn by a parent window, as the controls of WPF and of a web page
@@ -68,6 +69,9 @@ use crate::tree::TreeReader;
 mod drawn;
 #[cfg(test)]
 mod drawn_tests;
+mod plain;
+#[cfg(test)]
+mod plain_tests;
 
 /// How long a post waits for room in a full message queue.
 // shortcut: a constant, since no run filled a queue; make it a setting
@@ -101,7 +105,12 @@ pub(crate) fn only_there(on_own: bool) -> Result<(), Error> {
 /// one and on the agent's own desktop, or to a window inside it.
 pub(crate) fn post(reader: &TreeReader, window: HWND, what: &Posted) -> Result<(), Error> {
     let (to, messages) = match what {
-        Posted::Click { x, y } => click(window, *x, *y)?,
+        Posted::Click { x, y } => {
+            let (to, messages) = click(window, *x, *y)?;
+            // A click with Ctrl or Shift held is another click.
+            plain::plain(to)?;
+            (to, messages)
+        }
         // Laid out first: `own_window` asks an element its window draws to
         // take the keyboard, which a call that posts nothing has no need of.
         Posted::Text { to, text } => {
@@ -180,7 +189,7 @@ fn uia(failed: windows::core::Error, what: &str) -> Error {
 /// The window that takes the keys of the element `to` of `window`'s latest
 /// snapshot: the window that is the element, or `window` itself for an
 /// element of a page that it draws, once that element has the keyboard
-/// inside it (`drawn`).
+/// inside it (`drawn`). Either way its thread holds no modifier (`plain`).
 fn own_window(reader: &TreeReader, window: HWND, to: ElementHandle) -> Result<HWND, Error> {
     let element = of_window(reader.live(to), window)?;
     // SAFETY: `element` is a live COM object, which is all the call needs.
@@ -200,6 +209,9 @@ fn own_window(reader: &TreeReader, window: HWND, to: ElementHandle) -> Result<HW
                 // SAFETY: the call takes the handle by value, whatever it names.
                 let on_desktop = unsafe { IsWindowVisible(root) }.as_bool();
                 drawn::drawn_there(held(root, window), on_desktop)?;
+                // Before the ask, so that the read of the keyboard inside
+                // the window is the last thing before the post.
+                plain::plain(window)?;
                 drawn::hold(element, reader.auto_set_focus_off())?;
                 return Ok(window);
             }
@@ -207,7 +219,9 @@ fn own_window(reader: &TreeReader, window: HWND, to: ElementHandle) -> Result<HW
     }
     // SAFETY: a handle that names no window makes the call return null.
     let root = unsafe { GetAncestor(own, GA_ROOT) };
-    receiver(own, root, window)
+    let own = receiver(own, root, window)?;
+    plain::plain(own)?;
+    Ok(own)
 }
 
 /// `refused` unless `top`, the top-level window that shows at the screen

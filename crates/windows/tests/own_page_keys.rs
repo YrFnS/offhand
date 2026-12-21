@@ -4,25 +4,24 @@
 //! `cargo test -p offhand-windows --test own_page_keys -- --ignored --nocapture`.
 //!
 //! It makes a desktop, starts Edge on it and nowhere else, on a profile of
-//! its own in a temporary folder, showing a page it wrote into that
-//! folder, and runs lines there. The page notes every key it is given and
-//! how many characters its password field holds, so the test reads what a
-//! key did without reading a password. Edge is started as in `own_browser`,
-//! in a job of the test's own: `open` takes no `file:` address.
+//! its own in a temporary folder, showing a page it wrote there, and runs
+//! lines. The page notes every key it is given, with the modifiers the
+//! browser took as held, and how many characters its password field holds.
+//! Edge is started as in `own_browser`: `open` takes no `file:` address.
 //!
 //! Nothing here posts real input, and nothing comes onto the person's
-//! screen but the watch window, in a corner, and at the end offhand's
-//! question about the password field, which is in front for two seconds
-//! and which nobody needs to answer. Until that question, a thread on the
-//! person's desktop reads their window in front and the window that has
-//! their keyboard every few milliseconds, and both must stay what they
-//! were, so a person who changes windows while the test runs fails it.
-//! The element names are the English ones.
+//! screen but the watch window and, at the end, offhand's question about
+//! the password field, in front for two seconds, which nobody needs to
+//! answer. Until then a thread on the person's desktop reads their window
+//! in front and the window with their keyboard every few milliseconds:
+//! a person who changes windows while the test runs fails it. The element
+//! names are the English ones.
 
 #![cfg(windows)]
 
 mod own_browser_edge;
 mod own_desk;
+mod own_planted;
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -33,12 +32,13 @@ use offhand_core::desktop::Desktop;
 use offhand_core::error::ErrorCode;
 use offhand_core::modes::Mode;
 use offhand_core::perception::{Element, Role};
-use offhand_core::platform::{Platform, Window};
+use offhand_core::platform::{Platform, Window, WindowHandle};
 use offhand_core::safety::RiskRules;
 use offhand_core::session::{BatchResult, Session};
 use offhand_windows::WindowsPlatform;
 use own_browser_edge::{Job, edge, outlived, watch};
 use own_desk::{all, desktops, find, in_front, runs, same_front, wait_for};
+use own_planted::{MODIFIERS, plant};
 
 const PAGE: &str = r##"<!doctype html>
 <html lang="en">
@@ -55,8 +55,15 @@ const PAGE: &str = r##"<!doctype html>
   <script>
     const of = (name) => document.querySelector("[aria-label=" + name + "]");
     const keys = document.getElementById("keys");
+    // A modifier the browser takes to be held is noted before the key.
+    const held = (e) => (e.ctrlKey ? "ctrl+" : "") + (e.altKey ? "alt+" : "")
+      + (e.shiftKey ? "shift+" : "") + (e.metaKey ? "meta+" : "");
     document.addEventListener("keydown", (e) => {
-      keys.textContent += " " + e.key + "@" + (e.target.getAttribute("aria-label") || e.target.tagName);
+      keys.textContent += " " + held(e) + e.key + "@" + (e.target.getAttribute("aria-label") || e.target.tagName);
+    });
+    // A character is noted only when it came with a modifier.
+    document.addEventListener("keypress", (e) => {
+      if (held(e)) keys.textContent += " ~" + held(e) + e.key;
     });
     document.querySelector("button").addEventListener("click", () => {
       keys.textContent += " [pressed]";
@@ -93,6 +100,7 @@ struct Desk {
     front: (usize, u32),
     /// The desktop's name, and the process of the Edge started on it.
     made: (String, u32),
+    window: WindowHandle,
 }
 
 impl Desk {
@@ -219,6 +227,7 @@ fn desk(job: &Job, folder: &std::path::Path) -> Desk {
         elements: Vec::new(),
         front,
         made: (name, pid),
+        window: window.handle,
     };
     desk.observe();
     desk
@@ -251,25 +260,24 @@ fn typed_and_keyed(desk: &mut Desk) {
     desk.does(&lines, "250 characters", |desk| desk.value(FIELD) == long);
     println!("RAN: 250 characters were read back whole and in order");
 
-    // The address bar takes the keyboard of the browser's window, and the
-    // field still reads as the focused one of its page. Asked again, the
-    // field gets its text and the bar none of it.
-    desk.does(
-        "focus {Address and search bar}\ntype \"zz\"",
-        "the bar",
-        |desk| desk.value(BAR).contains("zz"),
-    );
+    // The address bar is the browser's own: an address typed there would
+    // go round the gate that judges `open`, so it takes no text and no key.
     let bar = desk.value(BAR);
+    for line in ["type \"zz\"", "key enter"] {
+        let line = format!("focus {{Address and search bar}}\n{line}");
+        let said = desk.refuses(&line, ErrorCode::Unsupported);
+        assert!(said.contains("`open \"https://...\"`"), "{said}");
+        assert_eq!(desk.value(BAR), bar, "{line}");
+        assert_eq!(desk.value(FIELD), long, "{line}");
+    }
+    // A click gives the bar the keyboard; asked again, the field has it.
+    assert_eq!(desk.run("click {Address and search bar}").stopped, None);
     let after = format!("{long}q");
     desk.does("focus {Field}\ntype \"q\"", "after the bar", |desk| {
         desk.value(FIELD) == after
     });
-    assert_eq!(
-        desk.value(BAR),
-        bar,
-        "the bar took a key meant for the page"
-    );
-    println!("RAN: after the address bar had the keyboard, the field took its text again");
+    assert_eq!(desk.value(BAR), bar, "the bar took the field's key");
+    println!("RAN: the address bar took no text and no key; clicked, it took none of the field's");
 
     desk.does("focus {Inner}\ntype \"in\"", "a field of a frame", |desk| {
         desk.value(INNER) == "in"
@@ -308,6 +316,31 @@ fn refused_with_nothing_posted(desk: &mut Desk) {
     );
 }
 
+/// A modifier the browser takes as held: the page was given Ctrl with
+/// every key posted then (`post/plain.rs`), so nothing is posted while it
+/// reads as held, and the keys that follow its release come alone.
+fn a_modifier_held_reaches_no_key(desk: &mut Desk) {
+    assert_eq!(desk.run("set {Field} \"\"").stopped, None);
+    for (name, keys) in MODIFIERS {
+        desk.observe();
+        let (field, noted) = (desk.value(FIELD), desk.line("keys:").to_owned());
+        let held = plant(desk.window, keys);
+        for line in ["type \"ab é\"", "key enter", "key backspace"] {
+            let said = desk.refuses(&format!("focus {{Field}}\n{line}"), ErrorCode::Refused);
+            assert!(said.contains("modifier key"), "{name}: {said}");
+            assert_eq!(desk.value(FIELD), field, "{name}: {line}");
+            assert_eq!(desk.line("keys:"), noted, "{name}: {line}");
+        }
+        drop(held);
+        let wanted = format!("{field}ab ");
+        let lines = "focus {Field}\ntype \"ab é\"\nfocus {Field}\nkey enter backspace";
+        desk.does(lines, name, |desk| desk.value(FIELD) == wanted);
+        let since = &desk.line("keys:")[noted.len()..];
+        assert_eq!(since, " Enter@Field Backspace@Field", "{name}");
+    }
+    println!("RAN: with Ctrl, Alt or Shift held there no key was posted; after it each came alone");
+}
+
 /// The password field: the person is asked, and without their yes the
 /// page's own count of its characters stays 0 and no other field changes.
 fn a_password_field_is_asked_about(desk: &mut Desk) {
@@ -340,6 +373,7 @@ fn text_and_keys_reach_the_element_of_a_page_that_a_focus_line_named() {
     let mut desk = desk(&job, &folder);
     typed_and_keyed(&mut desk);
     refused_with_nothing_posted(&mut desk);
+    a_modifier_held_reaches_no_key(&mut desk);
     // The question is in front while it is open, so the watch ends first.
     let seen = watched.end();
     a_password_field_is_asked_about(&mut desk);
