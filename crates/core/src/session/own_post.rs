@@ -10,11 +10,11 @@ use super::own_desktop::no_window;
 use super::own_input::plain;
 use super::point::Place;
 use super::stop_key::StopKey;
-use crate::actions::KeyPress;
+use crate::actions::{Command, KeyPress};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::platform::{ElementHandle, Platform, Posted, WindowHandle};
-use crate::safety::RiskRules;
+use crate::safety::{self, RiskRules};
 
 /// How many characters of a `type` line go to the platform in one call.
 // shortcut: a constant; make it a setting when an app needs another size.
@@ -23,6 +23,14 @@ const CHUNK: usize = 100;
 /// Why a click that is not a plain left one is not posted.
 pub(super) const NOT_PLAIN: &str = "only a plain left click is posted to a window: no other \
                                     button, no double click and no modifier key";
+
+/// What a `type` or a `key` line is posted under: the rules that say which
+/// pages get keys, and the call that judges the rest of a line as a line
+/// of its own (`rejudge::again`).
+pub(super) struct Posting<'a> {
+    pub rules: &'a RiskRules,
+    pub again: &'a mut dyn FnMut(&mut dyn Platform, &Command) -> Result<(), Error>,
+}
 
 /// `refused` while the person is not shown the agent's own desktop: posted
 /// input runs there only while the watch window is there to be seen, and
@@ -112,30 +120,51 @@ pub(super) fn click(
     platform.post(window, &Posted::Click { x, y })
 }
 
-/// Posts `text` to the typing target `to`, `CHUNK` characters to a call,
-/// with a look at the stop key before each call after the first: a stop
-/// ends the line there, and what was posted stays posted. So does a watch
-/// window that is gone before a call (`shown`), and a page that went to an
-/// address that gets no keys (`page`). A line break written as two
-/// characters is one, as in drive mode.
+/// The parts a text is posted in, each with a new ask of the platform:
+/// one ends after a tab or a line break, which can move the keyboard, and
+/// holds `CHUNK` characters at most.
+fn parts(mut rest: &[char]) -> Vec<&[char]> {
+    let mut parts = Vec::new();
+    while !rest.is_empty() {
+        let moves = |typed: &char| safety::moves_keyboard(*typed);
+        let end = rest.iter().position(moves).map_or(rest.len(), |at| at + 1);
+        let (part, after) = rest.split_at(end.min(CHUNK));
+        parts.push(part);
+        rest = after;
+    }
+    parts
+}
+
+/// Posts `text` to the typing target `to` in `parts`, with a look at the
+/// stop key before each part after the first: a stop ends the line there,
+/// and what was posted stays posted. So does a watch window that is gone
+/// before a part (`shown`), and a page that went to an address that gets
+/// no keys (`page`). What follows a tab or a line break is judged again
+/// first, as a `type` line of its own (`posting.again`): the target is
+/// read once more, and the platform asks that element for the keyboard. A
+/// line break written as two characters is one, as in drive mode.
 pub(super) fn text(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
     to: ElementHandle,
     text: &str,
     stop_key: &mut StopKey,
-    rules: &RiskRules,
+    posting: Posting<'_>,
 ) -> Result<(), Error> {
     let window = window.ok_or_else(no_window)?;
     let characters: Vec<char> = text.replace("\r\n", "\n").chars().collect();
     let mut sent = 0;
-    for part in characters.chunks(CHUNK) {
+    for part in parts(&characters) {
         if sent > 0 {
             stop_key.check(platform)?;
         }
         let mut post = || {
+            if sent > 0 && safety::moves_keyboard(characters[sent - 1]) {
+                let text = characters[sent..].iter().collect();
+                (posting.again)(platform, &Command::Type { text })?;
+            }
             shown(platform)?;
-            page(platform, window, to, rules)?;
+            page(platform, window, to, posting.rules)?;
             let text = part.iter().collect();
             platform.post(window, &Posted::Text { to, text })
         };

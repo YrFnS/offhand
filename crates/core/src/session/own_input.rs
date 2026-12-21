@@ -33,6 +33,10 @@
 //!    with a risk word, and a risk shortcut. A click is judged on the
 //!    element it names or the one at its point, as in drive mode. `admit`
 //!    does all of it before a `Step` exists, so nothing is posted first.
+//!    What a `type` line holds after a tab or a line break is judged
+//!    again before it is posted, as in drive mode (`rejudge`): the target
+//!    is read once more, and it is the element the platform then asks to
+//!    take the keyboard.
 //! 3. The click. `click #N` presses through the accessibility action when
 //!    the element has one. When it has none, the click is posted at the
 //!    element's middle; `click X,Y` is posted at the pixel, which `point`
@@ -60,6 +64,7 @@
 //!    the watch window off, and posted input goes with it; none lets posted
 //!    input run unseen. An accessibility action is not posted input.
 //! 8. Speed. A text goes to the platform `CHUNK` characters to a call,
+//!    and a call ends after a tab or a line break (`own_post`),
 //!    with a look at the stop key between two calls, and no pause: the
 //!    platform reads the target again for each call, which a busy app
 //!    answers late, and no run showed that more is needed. A line that

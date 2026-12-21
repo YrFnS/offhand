@@ -108,7 +108,9 @@ fn a_line_break_written_as_two_characters_is_posted_as_one() {
     let lines = "focus #4\ntype \"a\\r\\nb\\rc\\n\"";
     assert_eq!(run(&mut fake, lines), None);
     // A carriage return alone stays one: the platform presses Enter for it.
-    assert_eq!(posted(&fake), [text(4, "a\nb\rc\n")]);
+    // Each line break ends a part: the keyboard may have moved with it.
+    let wanted = [text(4, "a\n"), text(4, "b\r"), text(4, "c\n")];
+    assert_eq!(posted(&fake), wanted);
 }
 
 #[test]

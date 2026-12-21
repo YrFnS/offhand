@@ -1,10 +1,12 @@
-//! Keys on the agent's own desktop for a page whose address is not one
-//! `open` goes to unasked.
+//! Posted text on the agent's own desktop after a tab or a line break,
+//! which can move the keyboard, and keys for a page whose address is not
+//! one `open` goes to unasked.
 
 use std::time::{Duration, Instant};
 
-use super::fixtures::{batch, fake_with, handle, tree};
-use super::own_input_tests::{key, observed, posted, run, text, untouched};
+use super::fixtures::{batch, fake, fake_with, handle, show, tree, tree_with};
+use super::own_input_tests::{asks, key, observed, posted, run, text, untouched};
+use super::own_page_tests::{asked, page};
 use crate::actions::{Key, NamedKey};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
@@ -86,6 +88,74 @@ fn turned(
     (turns.fake, ran.stopped.map(|stop| stop.error))
 }
 
+const BROKEN: &str = "focus #4\ntype \"ab\\ncd\"";
+
+#[test]
+fn text_after_a_line_break_or_a_tab_is_a_part_with_an_ask_of_its_own() {
+    let mut on_page = page(tree(), true);
+    assert_eq!(run(&mut on_page, BROKEN), None);
+    assert_eq!(posted(&on_page), [text(4, "ab\n"), text(4, "cd")]);
+    assert_eq!(on_page.asked_to_hold(), asked(4, 2));
+    // So it is for an element that is a window, and after a tab.
+    let mut native = fake();
+    assert_eq!(run(&mut native, "focus #4\ntype \"a\\tb\\n\\nc\""), None);
+    let wanted = [text(4, "a\t"), text(4, "b\n"), text(4, "\n"), text(4, "c")];
+    assert_eq!(posted(&native), wanted);
+}
+
+#[test]
+fn an_element_that_lost_the_keyboard_with_the_line_break_gets_none_of_the_rest() {
+    // Enter moved the keyboard on, and the page does not give it back.
+    let mut fake = fake_with(tree());
+    fake.draw_in_a_page_at(handle(4), 1, "https://example.com/form");
+    let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut fake);
+    let ran = session.run(&mut fake, number, &batch(BROKEN)).unwrap();
+    let stop = ran.stopped.expect("the second part was refused").error;
+    assert_eq!(stop.code, ErrorCode::Refused);
+    let told = "the first 3 of the 5 characters were posted, and then: ";
+    assert!(stop.message.starts_with(told), "{stop}");
+    assert_eq!(posted(&fake), [text(4, "ab\n")]);
+    assert_eq!(fake.asked_to_hold(), asked(4, 2));
+}
+
+/// The line break turned the field into one for a password.
+fn secret(fake: &mut FakePlatform) {
+    show(fake, tree_with("To", |to| to.state.password = true));
+}
+
+/// The line break put another element where the field was.
+fn gone(fake: &mut FakePlatform) {
+    show(fake, tree_with("To", |to| to.name = "Cc".to_owned()));
+}
+
+#[test]
+fn what_follows_a_line_break_is_judged_again_on_the_target_as_it_then_is() {
+    let (fake, stop) = turned(page(tree(), true), secret, BROKEN);
+    let stop = stop.expect("nobody said yes");
+    assert_eq!(stop.code, ErrorCode::NeedsConfirm, "{stop}");
+    let told = "the first 3 of the 5 characters";
+    assert!(stop.message.contains(told), "{stop}");
+    assert_eq!(fake.asked().len(), 1);
+    assert_eq!(posted(&fake), [text(4, "ab\n")]);
+    // With a yes the rest is posted, to the element that was judged.
+    let mut said_yes = page(tree(), true);
+    said_yes.answer(Answer::Yes);
+    let (fake, stop) = turned(said_yes, secret, BROKEN);
+    assert_eq!(stop, None);
+    assert_eq!(posted(&fake), [text(4, "ab\n"), text(4, "cd")]);
+    assert_eq!(fake.asked_to_hold(), asked(4, 2));
+
+    // A target that is gone by then gets nothing more.
+    let (fake, stop) = turned(page(tree(), true), gone, BROKEN);
+    assert_eq!(stop.map(|stop| stop.code), Some(ErrorCode::StaleRef));
+    assert_eq!(posted(&fake), [text(4, "ab\n")]);
+
+    // One question for the whole line where the rest holds nothing risky.
+    let field = tree_with("To", |to| to.name = "Send to".to_owned());
+    let parts = [text(4, "a\n"), text(4, "b")];
+    asks(&field, "focus #4\ntype \"a\\nb\"", &parts);
+}
+
 /// The fixture screen as the page at `address` draws it.
 fn page_at(address: &str) -> FakePlatform {
     let mut fake = fake_with(tree());
@@ -154,6 +224,7 @@ fn a_page_that_went_to_another_address_gets_no_more_of_a_line() {
             text(4, &long[..100]),
             "the first 100 of the 150",
         ),
+        (BROKEN.to_owned(), text(4, "ab\n"), "the first 3 of the 5"),
         (
             "focus #4\nkey tab*3".to_owned(),
             tab,

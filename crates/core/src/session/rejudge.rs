@@ -1,44 +1,52 @@
-//! Part way through a drive `type` or `key` line.
+//! Part way through a `type` or `key` line.
 
-use super::admit;
 use super::ask::{self, Asking};
+use super::own_input;
 use super::point::Frame;
 use crate::actions::Command;
 use crate::error::{Error, ErrorCode};
-use crate::perception::Element;
+use crate::perception::{Element, Snapshot};
 use crate::platform::Platform;
 use crate::safety::{self, Decision, RiskRules};
 
-/// The call drive mode makes before a character that follows something
-/// that can move the keyboard.
+/// The call a line makes before a character that follows something that
+/// can move the keyboard: drive mode for `type` and `key`, and a session
+/// on the agent's own desktop for the text of a `type` line.
 pub(super) fn again<'a>(
     frame: Frame,
+    snapshot: Option<&'a Snapshot>,
     rules: &'a RiskRules,
     asking: Asking,
 ) -> impl FnMut(&mut dyn Platform, &Command) -> Result<(), Error> + 'a {
-    move |platform, rest| rejudge(platform, frame, rules, asking, rest)
+    move |platform, rest| rejudge(platform, (frame, snapshot), rules, asking, rest)
 }
 
-/// Drive mode, part way through a `type` or `key` line, before a character
-/// that follows something that can move the keyboard: the element that has
-/// it now is judged as a fresh line `rest`, the rest of the line, would be,
-/// and the person is asked when the gate says so.
+/// Part way through a `type` or `key` line, before a character that
+/// follows something that can move the keyboard: the element the keys go
+/// to now is judged as a fresh line `rest`, the rest of the line, would
+/// be, and the person is asked when the gate says so. That element is the
+/// one that has the keyboard, and on the agent's own desktop the typing
+/// target, read again (`own_input::keys_to`).
 fn rejudge(
     platform: &mut dyn Platform,
-    frame: Frame,
+    (frame, snapshot): (Frame, Option<&Snapshot>),
     rules: &RiskRules,
     asking: Asking,
     rest: &Command,
 ) -> Result<(), Error> {
-    let verb = if matches!(rest, Command::Type { .. }) {
-        "`type`"
-    } else {
-        "`key`"
+    let read = |platform: &mut dyn Platform| {
+        own_input::keys_to(platform, frame, snapshot, rest, rules)
+            .map(|read| read.map(|(element, _)| element))
     };
-    let mut element = admit::focused(platform, frame, verb)?;
+    // A line that is no `type` and no `key` has nothing to judge here.
+    let Some(mut element) = read(platform)? else {
+        return Ok(());
+    };
     if let Decision::Confirm(reason) = safety::check(rest, Some(&element), None, rules) {
         ask::approval(platform, asking, rest, (Some(&element), None), &reason)?;
-        let now = admit::focused(platform, frame, verb)?;
+        let Some(now) = read(platform)? else {
+            return Ok(());
+        };
         let facts = |one: &Element| (one.role, one.name.clone(), one.state.password, one.bounds);
         if facts(&now) != facts(&element) {
             return Err(Error::new(
