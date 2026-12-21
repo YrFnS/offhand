@@ -70,6 +70,9 @@
 //!    answers late, and no run showed that more is needed. A line that
 //!    fails part way says how many characters were posted. The Windows
 //!    crate's `post` says what a run showed.
+//! 9. Not behind an open menu, which would take the keys and the click in
+//!    the place of the element the gate judged (`menu`): asked before the
+//!    gate and again before every post, as the watch window is.
 
 use super::admit;
 use super::background::{needs_drive, plain_click};
@@ -260,19 +263,12 @@ pub(super) fn plain(presses: &[KeyPress]) -> Result<(), Error> {
     })
 }
 
-/// `refused` for a line that would be posted on `desktop`, the agent's own,
-/// while the person is not shown it: `type`, `key`, a click at a point, and
-/// a click on `element` when it offers no press action. `admit` asks this
-/// before the safety gate, so the person is not asked about a line that
-/// cannot run. Nothing is asked of the platform for any other line, or on
-/// the person's desktop.
-pub(super) fn seen_by_person(
-    platform: &mut dyn Platform,
-    desktop: Desktop,
-    command: &Command,
-    element: Option<&Element>,
-) -> Result<(), Error> {
-    let posted = match (desktop, command) {
+/// True for a line that background mode posts on `desktop`, the agent's
+/// own: `type`, `key`, a click at a point, and a click on `element` when
+/// it offers no press action. False for any other line, and on the
+/// person's desktop, where background mode posts nothing.
+pub(super) fn posted(desktop: Desktop, command: &Command, element: Option<&Element>) -> bool {
+    match (desktop, command) {
         (Desktop::Person, _) => false,
         (Desktop::Own, Command::Type { .. } | Command::Key { .. }) => true,
         (Desktop::Own, Command::Click { target, .. }) => match target {
@@ -292,8 +288,20 @@ pub(super) fn seen_by_person(
             | Command::Wait { .. }
             | Command::Confirm { .. },
         ) => false,
-    };
-    if posted {
+    }
+}
+
+/// `refused` for a line that would be posted (`posted`) while the person
+/// is not shown the agent's own desktop. `admit` asks this before the
+/// safety gate, so the person is not asked about a line that cannot run.
+/// Nothing is asked of the platform for any other line.
+pub(super) fn seen_by_person(
+    platform: &mut dyn Platform,
+    desktop: Desktop,
+    command: &Command,
+    element: Option<&Element>,
+) -> Result<(), Error> {
+    if posted(desktop, command, element) {
         own_post::shown(platform)
     } else {
         Ok(())

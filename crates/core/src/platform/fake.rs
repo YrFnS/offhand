@@ -12,6 +12,7 @@ pub use super::fake_person::FakePerson;
 use super::input::{InputEvent, InputKey};
 use super::interface::Platform;
 use super::listing::{App, Display};
+use super::menu::Menu;
 use super::open::{OpenTarget, pick};
 use super::person::{PersonInput, PersonWatch};
 use super::post::Posted;
@@ -29,6 +30,7 @@ mod post;
 mod sleep;
 
 pub use placing::FrontRule;
+use point::{find, without_children};
 
 /// One act the fake was asked to perform.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +57,7 @@ pub enum Received {
 pub struct FakePlatform {
     scripted: Vec<(Window, RawElement)>,
     owned: Vec<(WindowHandle, WindowHandle)>, // see `owned`
+    menus: owned::Menus,
     received: Vec<Received>,
     /// What `post` was handed, and what it takes none of (see `posted`).
     posts: post::Posts,
@@ -208,22 +211,6 @@ impl FakePlatform {
     }
 }
 
-/// The first element at or below `node`, in tree order, that `wanted` says
-/// yes to.
-fn find<'a>(node: &'a RawElement, wanted: &dyn Fn(&RawElement) -> bool) -> Option<&'a RawElement> {
-    if wanted(node) {
-        return Some(node);
-    }
-    node.children.iter().find_map(|child| find(child, wanted))
-}
-
-fn without_children(node: &RawElement) -> RawElement {
-    RawElement {
-        children: Vec::new(),
-        ..node.clone()
-    }
-}
-
 impl Platform for FakePlatform {
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.injected_failure()?;
@@ -232,6 +219,10 @@ impl Platform for FakePlatform {
 
     fn owned(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
         Ok(self.owned_by(window))
+    }
+
+    fn menu(&mut self, window: WindowHandle) -> Result<Menu, Error> {
+        Ok(self.menu_now(window))
     }
 
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {

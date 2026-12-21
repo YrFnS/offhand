@@ -6,6 +6,7 @@ use std::iter;
 
 use super::background::needs_drive;
 use super::drive;
+use super::menu;
 use super::own_desktop::no_window;
 use super::own_input::plain;
 use super::point::Place;
@@ -117,7 +118,8 @@ fn after(sent: usize, all: usize, things: &str, error: Error) -> Error {
 /// says that it is a single left click with no modifier. It goes to
 /// `window`, the session's, or for an element of a window that one owns
 /// to that window: a platform posts a click only where the window it is
-/// handed shows. A pixel is always one of the session's own window.
+/// handed shows. A pixel is always one of the session's own window. None
+/// is posted for an element behind an open menu (`menu`).
 pub(super) fn click(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
@@ -136,6 +138,7 @@ pub(super) fn click(
     };
     let window = window.ok_or_else(no_window)?;
     shown(platform)?;
+    menu::clear(platform, window, false)?;
     platform.post(window, &Posted::Click { x, y })
 }
 
@@ -186,6 +189,7 @@ pub(super) fn text(
                 stop_key.check(platform)?;
             }
             shown(platform)?;
+            menu::clear(platform, window, true)?;
             page(platform, window, to, posting.rules)?;
             let text = part.iter().collect();
             platform.post(window, &Posted::Text { to, text })
@@ -220,6 +224,7 @@ pub(super) fn keys(
             stop_key.check(platform)?;
         }
         let posted = shown(platform)
+            .and_then(|()| menu::clear(platform, window, true))
             .and_then(|()| page(platform, window, to, rules))
             .and_then(|()| platform.post(window, &Posted::Key { to, key }));
         posted.map_err(|error| after(index, all, "keys", error))?;

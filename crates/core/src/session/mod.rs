@@ -10,6 +10,8 @@
 //! A point a line names is a pixel of the picture last sent of that
 //! window, which `point` maps into the window as it is, in every mode.
 //! A `window` line acts on that window as a whole (see `window`).
+//! While a menu is open, `menu` refuses the keys and the clicks it would
+//! take in the place of the element a line names.
 //! Drive mode looks at the stop key again before each event it posts, and
 //! `pause` looks there for the person's own mouse and keyboard, which
 //! pause the session. With `drive.pointer_speed` set, `travel` lays a
@@ -28,6 +30,7 @@ mod fresh;
 mod front;
 mod held;
 mod limits;
+mod menu;
 mod own_desktop;
 mod own_input;
 mod own_post;
@@ -74,6 +77,8 @@ mod front_tests;
 mod held_tests;
 #[cfg(test)]
 mod limits_tests;
+#[cfg(test)]
+mod menu_tests;
 #[cfg(test)]
 mod midway_tests;
 #[cfg(test)]

@@ -7,6 +7,7 @@ use super::admit::Step;
 use super::fresh::Spot;
 use super::front::{self, Aim};
 use super::held::Held;
+use super::menu;
 use super::pause::Pause;
 use super::point::{self, Place};
 use super::state;
@@ -155,6 +156,7 @@ pub(super) fn perform(
     // A pointer move travels in steps when the setting says so, each one
     // an event that waits its turn and is looked at as any is.
     let window = window.ok_or_else(super::own_desktop::no_window)?;
+    let keys = matches!(step, Step::Type { .. } | Step::Key { .. });
     let events = travel::lay_out(platform, window, person.pointer_speed(), events);
     let mut held = Held::new(platform);
     events.iter().enumerate().try_for_each(|(index, timed)| {
@@ -174,6 +176,8 @@ pub(super) fn perform(
         // And so does their own mouse or keyboard.
         person.check(held.platform())?;
         let bounds = front::check(held.platform(), window, &aims)?;
+        let (in_windows, sent) = (aims.iter().map(|aim| aim.owned), (!points.is_empty(), keys));
+        menu::drive(held.platform(), window, in_windows, sent)?;
         // shortcut: a line that names a point lists the windows twice for
         // each event, above and here; hand `front` the points if that costs.
         point::check(held.platform(), window, &points)?;
