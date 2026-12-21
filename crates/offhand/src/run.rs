@@ -2,12 +2,12 @@
 //! core's `brain`.
 //!
 //! The model is a script when `--script` names a file of replies, one for
-//! each turn. Without it, it is the person's own CLI harness when the
-//! config file names one (see `harness`), and with neither the command
-//! says that no model is set up yet. The loop runs the lines of each reply
-//! through a core session made
-//! as `offhand act` and `offhand mcp` make theirs, in the mode and on the
-//! desktop the command line chose. Nothing a reply holds chooses either.
+//! each turn. Without it, it is what the config file names: the person's
+//! own CLI harness (see `harness`) or an HTTP endpoint (see `own_key`).
+//! With neither the command says that no model is set up yet. The loop
+//! runs the lines of each reply through a core session made as `offhand
+//! act` and `offhand mcp` make theirs, in the mode and on the desktop the
+//! command line chose. Nothing a reply holds chooses either.
 //!
 //! On the person's desktop the task is about the window the command line
 //! names, which is there before the first step, and a real mode needs it
@@ -25,7 +25,7 @@
 //! says how the task ended once it has. `--json` prints the whole run as
 //! one result at its end.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
@@ -45,11 +45,13 @@ use crate::observe::{COMMAND_LINE, choose};
 use crate::{act_own, config_file, step_log, this_os};
 
 use self::harness::Harness;
+use self::own_key::OwnKey;
 
 mod claude;
 mod codex;
 mod codex_events;
 mod harness;
+mod own_key;
 mod print;
 mod standby;
 mod timing_file;
@@ -73,6 +75,12 @@ mod harness_tests;
 #[cfg(test)]
 mod notes_tests;
 #[cfg(test)]
+mod own_key_run_tests;
+#[cfg(test)]
+mod own_key_server;
+#[cfg(test)]
+mod own_key_tests;
+#[cfg(test)]
 mod print_tests;
 #[cfg(test)]
 mod standby_tests;
@@ -87,6 +95,8 @@ enum Asked<'a> {
     Script(&'a Path),
     /// The person's harness, which the config file names.
     Harness(Harness),
+    /// The endpoint the config file names.
+    OwnKey(OwnKey),
 }
 
 /// What became of a task.
@@ -187,21 +197,36 @@ pub fn run_streamed<'p, M: Model>(
     run_asked(args, out, model, path.as_deref(), screen)
 }
 
-/// `run_streamed`, with the harness of the config file looked for in the
-/// folders of `path`, the value of `PATH`. The script the command line
-/// names is the model of a run that names one; with none, the harness
-/// `harness.name` names; and with neither the run asks nobody and says so.
+/// `run_keyed`, with the key of an endpoint read from the environment.
 fn run_asked<'p, M: Model>(
     args: &RunArgs,
-    mut out: Option<&mut dyn Write>,
+    out: Option<&mut dyn Write>,
     model: impl FnOnce(&str) -> M,
     path: Option<&OsStr>,
     screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
 ) -> Result<Outcome, Error> {
+    run_keyed(args, out, model, path, &|name| env::var_os(name), screen)
+}
+
+/// `run_streamed`, with the harness of the config file looked for in the
+/// folders of `path`, the value of `PATH`, and the key of its endpoint
+/// taken from `key`, which gives the value of an environment variable.
+/// The script the command line names is the model of a run that names
+/// one; with none, the endpoint or the harness `harness.name` names; and
+/// with neither the run asks nobody and says so.
+fn run_keyed<'p, M: Model>(
+    args: &RunArgs,
+    mut out: Option<&mut dyn Write>,
+    model: impl FnOnce(&str) -> M,
+    path: Option<&OsStr>,
+    key: &dyn Fn(&str) -> Option<OsString>,
+    screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
+) -> Result<Outcome, Error> {
     let config = config_file::load(args.config.as_deref())?;
-    let asked = match &args.script {
-        Some(script) => Asked::Script(script),
-        None => Asked::Harness(Harness::new(&config.harness, path).ok_or_else(|| {
+    let asked = match (&args.script, OwnKey::new(&config.harness, key)) {
+        (Some(script), _) => Asked::Script(script),
+        (None, Some(endpoint)) => Asked::OwnKey(endpoint),
+        (None, None) => Asked::Harness(Harness::new(&config.harness, path).ok_or_else(|| {
             Error::new(
                 ErrorCode::Unsupported,
                 "no model is set up yet: this build of offhand asks no model of its own. Pass \
@@ -215,7 +240,7 @@ fn run_asked<'p, M: Model>(
     let desktop = Desktop::of_run(args.desktop, config.default_desktop, mode)?;
     let aside = Desktop::set_aside(args.desktop, config.default_desktop, mode);
     named(&args.pick, mode, desktop)?;
-    let (mut scripted, mut harness);
+    let (mut scripted, mut harness, mut endpoint);
     // The model, and its word in the timing log.
     let (model, by): (&mut dyn Model, _) = match asked {
         Asked::Script(script) => {
@@ -232,6 +257,10 @@ fn run_asked<'p, M: Model>(
         Asked::Harness(found) => {
             harness = found;
             (&mut harness, config.harness.name.word())
+        }
+        Asked::OwnKey(found) => {
+            endpoint = found;
+            (&mut endpoint, config.harness.name.word())
         }
     };
     let used = config_file::used(args.config.as_deref());

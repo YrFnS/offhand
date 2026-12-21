@@ -7,8 +7,9 @@
 //! process id, so the records of runs that share the file stay apart:
 //!
 //! - `start`: the `format` (1), the `mode`, the `desktop`, and the `model`,
-//!   which is `script` or the name of the person's harness (`claude`,
-//!   `codex`).
+//!   which is `script`, the name of the person's harness (`claude`,
+//!   `codex`), or `openai-compatible` for an endpoint they named: the word
+//!   alone, nothing of its address.
 //! - `step`: its number from 1; what became of the reply as `took`
 //!   (`nothing`, `lines`, `done`, `fail`); the name of each command it
 //!   sent, as `commands`; how many of them `ran`; the stable code of the
@@ -46,9 +47,14 @@ pub const FORMAT: u64 = 1;
 /// The model of a run that reads its replies from a script.
 pub const MODEL: &str = "script";
 
-/// Every model a run can have: the script, or the person's harness by the
-/// name the config file gives it.
-pub const MODELS: [&str; 3] = [MODEL, HarnessName::Claude.word(), HarnessName::Codex.word()];
+/// Every model a run can have: the script, or what the config file names
+/// by the name it gives it, the person's harness or an endpoint.
+pub const MODELS: [&str; 4] = [
+    MODEL,
+    HarnessName::Claude.word(),
+    HarnessName::Codex.word(),
+    HarnessName::OpenaiCompatible.word(),
+];
 
 /// The name of `command`, as its line starts with it: no target, no text.
 pub const fn command_name(command: &Command) -> &'static str {
