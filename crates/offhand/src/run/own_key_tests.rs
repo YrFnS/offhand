@@ -33,6 +33,10 @@ const TURN: Turn<'static> = Turn {
     screen: "#1 button \"THE-SCREEN\"",
 };
 
+/// What an error ends with when the endpoint wrote more than is shown.
+const NOT_SHOWN: &str = ". The rest is not shown while a key is sent (harness.key_env), since an \
+                         answer may say the key back";
+
 /// The settings that name the stand-in at `base`, with the key's variable.
 fn settings(base: &str) -> config::Harness {
     config::Harness {
@@ -57,10 +61,23 @@ fn ask(settings: &config::Harness) -> Result<String, ModelError> {
     model.reply(&TURN, &mut || false)
 }
 
-/// What a stand-in that answers with `answer` makes of one reply.
-fn answered(answer: Answer) -> Result<String, ModelError> {
+/// What a stand-in that answers with `answer` makes of one reply that is
+/// asked with the key.
+pub(super) fn answered(answer: Answer) -> Result<String, ModelError> {
     let server = Server::new(vec![answer]);
     ask(&settings(&server.base()))
+}
+
+/// The same, asked with no key: the settings name no variable.
+pub(super) fn answered_unkeyed(answer: Answer) -> Result<String, ModelError> {
+    let server = Server::new(vec![answer]);
+    let unnamed = config::Harness {
+        key_env: String::new(),
+        ..settings(&server.base())
+    };
+    let none = |name: &str| -> Option<OsString> { panic!("{name} was read") };
+    let mut model = OwnKey::new(&unnamed, &none).expect("an endpoint");
+    model.reply(&TURN, &mut || false)
 }
 
 #[test]
@@ -176,42 +193,45 @@ fn a_key_that_is_missing_or_is_no_key_sends_nothing_and_is_not_shown() {
 }
 
 #[test]
-fn an_error_status_ends_the_reply_with_the_status_and_the_start_of_the_answer() {
+fn an_error_status_ends_the_reply_with_the_status() {
     let busy = r#"{"error":{"message":"The server is overloaded"}}"#;
-    let transient = |status: &str| match answered(Answer::with(status, &[], busy.as_bytes())) {
-        Err(ModelError::Transient(why)) => why,
-        other => panic!("{status}: {other:?}"),
-    };
-    let fixed = |status: &str| match answered(Answer::with(status, &[], busy.as_bytes())) {
-        Err(ModelError::Final(why)) => why,
-        other => panic!("{status}: {other:?}"),
-    };
+    let with = |status: &str| answered(Answer::with(status, &[], busy.as_bytes()));
+    let said = |status: &str| format!("the endpoint answered {}{NOT_SHOWN}", &status[..3]);
     // Asking again may work when the service was busy or broke.
-    let why = transient("500 Internal Server Error");
-    let said = format!("the endpoint answered 500. Its answer starts: {busy}");
-    assert_eq!(why, said);
-    for status in ["408 Request Timeout", "429 Too Many Requests", "503 Busy"] {
-        assert!(transient(status).starts_with("the endpoint answered "));
+    let busy_ones = [
+        "500 Internal Server Error",
+        "408 Late",
+        "429 Too Many",
+        "503 Busy",
+    ];
+    for status in busy_ones {
+        assert_eq!(with(status), Err(ModelError::Transient(said(status))));
     }
     // It will not when the key, the model's name or the request is wrong.
-    assert!(
-        fixed("401 Unauthorized").starts_with("the endpoint answered 401. Its answer starts: ")
-    );
-    for status in ["400 Bad Request", "403 Forbidden", "404 Not Found"] {
-        assert!(fixed(status).starts_with("the endpoint answered "));
+    for status in [
+        "401 Unauthorized",
+        "400 Bad",
+        "403 Forbidden",
+        "404 Not Found",
+    ] {
+        assert_eq!(with(status), Err(ModelError::Final(said(status))));
     }
-    // An answer with no body has no start.
+    // An answer with no body has nothing that is not shown.
     let bare = answered(Answer::with("401 Unauthorized", &[], b""));
     let said = "the endpoint answered 401".to_owned();
     assert_eq!(bare, Err(ModelError::Final(said)));
 }
 
 #[test]
-fn an_error_shows_a_bounded_start_of_the_answer_and_none_of_one_that_holds_the_key() {
+fn an_answer_to_a_request_with_no_key_shows_a_bounded_start() {
+    let busy = r#"{"error":{"message":"The server is overloaded"}}"#;
+    let broken = answered_unkeyed(Answer::with("500 Broken", &[], busy.as_bytes()));
+    let said = format!("the endpoint answered 500. Its answer starts: {busy}");
+    assert_eq!(broken, Err(ModelError::Transient(said)));
     // Long, and with what could rewrite a terminal's line.
     let long = format!("\u{1b}[2Jgone\r\n{}", "x".repeat(5000));
-    let Err(ModelError::Final(why)) = answered(Answer::with("400 Bad", &[], long.as_bytes()))
-    else {
+    let long = answered_unkeyed(Answer::with("400 Bad", &[], long.as_bytes()));
+    let Err(ModelError::Final(why)) = long else {
         panic!("a final error");
     };
     assert!(
@@ -220,23 +240,6 @@ fn an_error_shows_a_bounded_start_of_the_answer_and_none_of_one_that_holds_the_k
     );
     assert!(!why.chars().any(char::is_control), "{why:?}");
     assert!(why.chars().count() < 300, "{}", why.chars().count());
-
-    // An endpoint that says the key back, as it is or as JSON may write
-    // it, with `\` before a `/`.
-    let escaped = KEY.replace('/', "\\/");
-    for echo in [KEY, escaped.as_str()] {
-        let body = format!(r#"{{"error":{{"message":"Incorrect API key provided: {echo}"}}}}"#);
-        for status in ["401 Unauthorized", "500 Broken", "200 OK"] {
-            let error = answered(Answer::with(status, &[], body.as_bytes())).expect_err(status);
-            let (ModelError::Final(why) | ModelError::Transient(why)) = &error;
-            assert!(!why.contains(KEY) && !why.contains(echo), "{why}");
-            assert!(!why.contains("Incorrect API key"), "{why}");
-            assert!(
-                why.contains("is not shown here, since it holds the key"),
-                "{why}"
-            );
-        }
-    }
 }
 
 #[test]
@@ -251,12 +254,13 @@ fn an_answer_that_is_no_reply_ends_the_reply() {
                 the rest was not read";
     assert_eq!(fixed(&much), said);
     // Not JSON, and JSON that is no chat completion.
-    let page = fixed(b"<html><body>Welcome</body></html>");
-    assert!(page.starts_with("the endpoint answered 200 with what is no chat completion: "));
-    assert!(
-        page.ends_with(". Its answer starts: <html><body>Welcome</body></html>"),
-        "{page}"
-    );
+    let no_completion = "the endpoint answered 200 with what is no chat completion (is \
+                         harness.base_url the address of its API?)";
+    let page = b"<html><body>Welcome</body></html>";
+    assert_eq!(fixed(page), format!("{no_completion}{NOT_SHOWN}"));
+    let unkeyed = answered_unkeyed(Answer::with("200 OK", &[], page));
+    let said = format!("{no_completion}. Its answer starts: <html><body>Welcome</body></html>");
+    assert_eq!(unkeyed, Err(ModelError::Final(said)));
     for body in [
         &b"{\"choices\":"[..],
         b"{}",
@@ -264,7 +268,7 @@ fn an_answer_that_is_no_reply_ends_the_reply() {
         b"[1,2]",
         b"",
     ] {
-        assert!(fixed(body).contains("what is no chat completion"));
+        assert!(fixed(body).starts_with(no_completion));
     }
     // A completion with no text.
     for content in [json!(""), json!(" \n"), Value::Null, json!(["part"])] {
@@ -319,11 +323,10 @@ fn an_endpoint_that_never_answers_or_is_not_there_ends_the_reply() {
     let Err(ModelError::Transient(why)) = ask(&nowhere) else {
         panic!("a transient error");
     };
-    assert!(
-        why.starts_with("the endpoint (harness.base_url) was not reached"),
-        "{why}"
-    );
-    assert!(!why.contains(KEY), "{why}");
+    // With a key, the kind of the error in the standard library's words.
+    let said = "the endpoint (harness.base_url) was not reached, or its answer broke off: \
+                connection refused";
+    assert_eq!(why, said);
 }
 
 #[test]
