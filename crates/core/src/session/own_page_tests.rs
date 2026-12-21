@@ -6,12 +6,13 @@
 use super::fixtures::{MODES, batch, fake_with, handle, stop_code, tree, tree_with};
 use super::own_input_tests::{key, observed, posted, run, text, untouched};
 use super::stop_key_tests::{is_stopped_at, moments, quiet};
-use crate::actions::NamedKey;
+use crate::actions::{Key, NamedKey};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
+use crate::perception::Role;
 use crate::platform::fake::FakePlatform;
-use crate::platform::{Answer, ElementHandle, RawElement};
+use crate::platform::{Answer, ElementHandle, Posted, RawElement};
 
 /// `tree` as a web page draws it: "Send" (#3), "To" (#4) and "Password"
 /// (#8) have no window of their own, and each takes the keyboard of the
@@ -132,6 +133,32 @@ fn a_character_goes_only_to_a_text_field_of_a_page_that_set_can_write() {
         fake.answer(Answer::Yes);
         assert_eq!(run(&mut fake, lines), Some(ErrorCode::Refused), "{lines}");
         assert!(fake.asked().is_empty(), "{lines}: the person was asked");
+        assert!(fake.asked_to_hold().is_empty(), "{lines}");
+        assert!(untouched(&fake), "{lines}");
+    }
+}
+
+#[test]
+fn a_combo_box_of_a_page_takes_characters_only_when_set_can_write_it() {
+    // The search box of a page is often one: it has a value to write.
+    let writable = tree_with("To", |to| to.role = Role::ComboBox);
+    let mut fake = page(writable, true);
+    assert_eq!(run(&mut fake, "focus #4\ntype \"ab\"\nkey c"), None);
+    let letter = Posted::Key {
+        to: handle(4),
+        key: Key::Char('c'),
+    };
+    assert_eq!(posted(&fake), [text(4, "ab"), letter]);
+    assert_eq!(fake.asked_to_hold(), asked(4, 2));
+    // One that only opens a list has none, and a letter would choose from it.
+    let closed = tree_with("To", |to| {
+        to.role = Role::ComboBox;
+        to.capabilities.set_value = false;
+    });
+    for lines in ["focus #4\ntype \"s\"", "focus #4\nkey s"] {
+        let mut fake = page(closed.clone(), true);
+        fake.answer(Answer::Yes);
+        assert_eq!(run(&mut fake, lines), Some(ErrorCode::Refused), "{lines}");
         assert!(fake.asked_to_hold().is_empty(), "{lines}");
         assert!(untouched(&fake), "{lines}");
     }

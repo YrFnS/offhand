@@ -142,9 +142,10 @@ pub(super) fn keys_to(
     }
 }
 
-/// `refused` unless `target` takes text: it is a text field (its role) that
-/// can be written (it offers `set`). `what` is the `type` line, or the key
-/// of a `key` line that makes a character.
+/// `refused` unless `target` takes text: it is a text field or a combo box
+/// (its role) that can be written (it offers `set`), as the search box of a
+/// page often is. `what` is the `type` line, or the key of a `key` line
+/// that makes a character.
 ///
 /// A window gives a character that its target does not take to its other
 /// controls, as the access key of one of them: a letter posted to a button
@@ -153,14 +154,13 @@ pub(super) fn keys_to(
 /// character, and goes to any target.
 fn takes(target: &Element, what: &str) -> Result<(), Error> {
     let lacks = match (target.role, target.capabilities.set_value) {
-        (Role::TextField, true) => return Ok(()),
-        (Role::TextField, false) => " that cannot be written",
+        (Role::TextField | Role::ComboBox, true) => return Ok(()),
+        (Role::TextField | Role::ComboBox, false) => " that cannot be written",
         (
             Role::Button
             | Role::Link
             | Role::CheckBox
             | Role::RadioButton
-            | Role::ComboBox
             | Role::List
             | Role::ListItem
             | Role::Menu
@@ -181,10 +181,10 @@ fn takes(target: &Element, what: &str) -> Result<(), Error> {
     Err(Error::new(
         ErrorCode::Refused,
         format!(
-            "on the agent's own desktop {what} goes only to a text field that can be written, \
-             and #{} is a {}{lacks}: a character sent to another control can press a control of \
-             its window. Name the field with `focus #N` first. Nothing was posted and nobody was \
-             asked",
+            "on the agent's own desktop {what} goes only to a text field or a combo box that \
+             can be written, and #{} is a {}{lacks}: a character sent to another control can \
+             press a control of its window. Name the field with `focus #N` first. Nothing was \
+             posted and nobody was asked",
             target.id,
             target.role.word()
         ),
