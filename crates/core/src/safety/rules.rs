@@ -104,9 +104,14 @@ impl RiskRules {
     /// would read as an app's name or a folder. Posted keys go to an
     /// element of such a page only: a browser's own pages, its developer
     /// tools and a file it shows are documents too, and none of them has
-    /// such an address.
+    /// such an address. Only the scheme and the host are judged: the path
+    /// and the query of a page hold characters `open` takes from nobody.
     pub fn page_takes_keys(&self, address: &str) -> bool {
-        matches!(OpenTarget::of(address), Ok(OpenTarget::Address(_))) && self.opens_freely(address)
+        let origin = address.split_once("://").map_or(address, |(scheme, rest)| {
+            let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+            &address[..scheme.len() + "://".len() + host.len()]
+        });
+        matches!(OpenTarget::of(origin), Ok(OpenTarget::Address(_))) && self.opens_freely(origin)
     }
 }
 
