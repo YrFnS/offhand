@@ -5,7 +5,8 @@
 //! the desktop the shell is on, the person's. So the app is the Start menu
 //! entry `pick` chooses, as on the person's desktop, and what is started is
 //! the program file that entry names, with the arguments the entry holds
-//! and none from the caller.
+//! and none from the caller. The entry may also be named by the file name
+//! of its program (`program`): it is the same entry, started the same way.
 //!
 //! Three things are refused before anything is started, each read from the
 //! entry or from the list of processes and never found out by a start:
@@ -50,6 +51,8 @@
 //!   searches for the call's name. A link name written with an escape
 //!   would pass it.
 
+use std::cell::OnceCell;
+use std::path::Path;
 use std::time::Duration;
 
 use offhand_core::error::{Error, ErrorCode};
@@ -84,7 +87,7 @@ const PACKAGE: PROPERTYKEY = PROPERTYKEY {
 };
 
 /// What a Start menu entry says of itself, as far as `open` reads it.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Entry {
     pub(crate) target: Option<String>,
     pub(crate) arguments: Option<String>,
@@ -132,8 +135,9 @@ pub(crate) fn open(
     }
     let name = app_name(target)?.to_owned();
     let found = on_shell_thread(timeout, move || {
-        let entry = entry(&name, names)?;
-        program(&name, entry)
+        let apps = open::apps().map_err(|error| open::failed("list its apps", &error))?;
+        let (called, entry) = chosen(&apps, &name, names)?;
+        program(&called, entry)
     })?;
     // A browser runs on a profile folder of offhand's own, never on the one
     // its Start menu entry would give it, which is the person's.
@@ -154,17 +158,50 @@ pub(crate) fn open(
     own.start(&found.path, &found.arguments, timeout)
 }
 
-/// What the one Start menu entry called `name` says of itself. It needs
+/// What the one entry among `apps` that `name` opens says of itself, and
+/// what to call it: the entry of that Start menu name, called as the caller
+/// wrote it, or the one whose program has that file name, called by its own
+/// name (see `program::choose`). An entry found by its program is read
+/// once, so the program that starts is the one it was found by. It needs
 /// COM, so call it inside `on_shell_thread`. It starts nothing.
-pub(crate) fn entry(name: &str, names: usize) -> Result<Entry, Error> {
-    let apps = open::apps().map_err(|error| open::failed("list its apps", &error))?;
-    entry_among(&apps, name, names)
+pub(crate) fn chosen(
+    apps: &[Installed],
+    name: &str,
+    names: usize,
+) -> Result<(String, Entry), Error> {
+    let shown: Vec<&str> = apps.iter().map(|app| app.name.as_str()).collect();
+    let read_all = OnceCell::new();
+    let file = |place: usize| {
+        let every = || apps.iter().map(|app| read(app).ok()).collect();
+        let all: &Vec<Option<Entry>> = read_all.get_or_init(every);
+        all[place].as_ref().and_then(file_name)
+    };
+    let place = crate::program::choose(&shown, name, names, file)?;
+    let found = read_all.into_inner().and_then(|mut all| all[place].take());
+    match found {
+        Some(entry) => Ok((apps[place].name.clone(), entry)),
+        None => Ok((name.to_owned(), read(&apps[place])?)),
+    }
 }
 
-/// As `entry`, of the one entry among `apps` that is called `name`.
+/// The file name, in lower case, of the program `entry` starts, when
+/// `program` takes it for a classic app's; nothing for any other entry.
+pub(crate) fn file_name(entry: &Entry) -> Option<String> {
+    let started = program("", entry.clone()).ok()?;
+    let file = Path::new(&started.path).file_name()?;
+    Some(file.to_string_lossy().to_lowercase())
+}
+
+/// What the one Start menu entry among `apps` that is called `name` says
+/// of itself. It needs COM, so call it inside `on_shell_thread`. It starts
+/// nothing.
 pub(crate) fn entry_among(apps: &[Installed], name: &str, names: usize) -> Result<Entry, Error> {
     let shown: Vec<&str> = apps.iter().map(|app| app.name.as_str()).collect();
-    let picked = &apps[pick(&shown, name, names)?];
+    read(&apps[pick(&shown, name, names)?])
+}
+
+/// What the Start menu entry `picked` says of itself.
+pub(crate) fn read(picked: &Installed) -> Result<Entry, Error> {
     let entry: IShellItem2 =
         (picked.entry.cast()).map_err(|error| open::failed("say which app that is", &error))?;
     let read = |key: PROPERTYKEY| {

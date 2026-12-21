@@ -69,6 +69,9 @@ mod platform_tests;
 mod post;
 #[cfg(test)]
 mod post_tests;
+mod program;
+#[cfg(test)]
+mod program_tests;
 mod tree;
 mod watch;
 #[cfg(test)]

@@ -12,7 +12,8 @@
 //! Application User Model ID of an installed app" reads "any application
 //! currently listed in the Start menu" from that folder. The entry whose
 //! name was picked is the entry that is opened: the shell is given that
-//! entry's own id list, and no text made from any of its names.
+//! entry's own id list, and no text made from any of its names. An entry may
+//! also be named by the file name of its program (`program`).
 //!
 //! `ShellExecuteExW` is called as its documentation asks: on a thread whose
 //! COM is `COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE`, and with
@@ -27,7 +28,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::{OpenTarget, pick};
+use offhand_core::platform::OpenTarget;
 use offhand_core::text::printable;
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree,
@@ -43,6 +44,7 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, w};
 
 use crate::capture::within;
+use crate::{own_open, program};
 
 /// What the shell is to be given: found, and not opened yet.
 #[derive(Debug, PartialEq, Eq)]
@@ -177,7 +179,13 @@ pub(crate) fn resolve(target: &OpenTarget, names: usize) -> Result<Launch, Error
         OpenTarget::App(name) => {
             let apps = apps().map_err(|error| failed("list its apps", &error))?;
             let shown: Vec<&str> = apps.iter().map(|app| app.name.as_str()).collect();
-            let picked = &apps[pick(&shown, name, names)?];
+            // The entry found by its program's file name is opened as the
+            // one found by its name is: by its own id list, just below.
+            let file = |place: usize| {
+                let entry = own_open::read(&apps[place]).ok()?;
+                own_open::file_name(&entry)
+            };
+            let picked = &apps[program::choose(&shown, name, names, file)?];
             let entry = IdList::of(&picked.entry);
             entry
                 .map(Launch::App)
