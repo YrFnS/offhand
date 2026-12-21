@@ -75,13 +75,14 @@ pub struct Harness {
 impl Harness {
     /// The model that asks the harness `settings` names, whose program is
     /// looked for in the folders of `path`, the value of `PATH`. None when
-    /// they name no harness. A harness that is not installed is one all
+    /// they name no harness: nothing, or an endpoint, which has no program
+    /// (see `own_key`). A harness that is not installed is one all
     /// the same: its first reply says what is missing.
     pub fn new(settings: &config::Harness, path: Option<&OsStr>) -> Option<Self> {
         // Each harness: the name of its program, what asks it for one
         // reply, and what starts it ahead of its turn if it can wait.
         let (name, reply, ahead): (_, Reply, Option<Start>) = match settings.name {
-            HarnessName::None => return None,
+            HarnessName::None | HarnessName::OpenaiCompatible => return None,
             HarnessName::Claude => ("claude", claude::reply, Some(standby::claude)),
             HarnessName::Codex => ("codex", codex::reply, None),
         };

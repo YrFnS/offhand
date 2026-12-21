@@ -10,6 +10,8 @@ fn no_harness_is_the_default_and_the_golden_file_names_each_key() {
     let harness = Harness {
         name: HarnessName::None,
         model: String::new(),
+        base_url: String::new(),
+        key_env: String::new(),
         reply_millis: 120_000,
         standby: true,
     };
@@ -17,7 +19,158 @@ fn no_harness_is_the_default_and_the_golden_file_names_each_key() {
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("harness").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(4));
+    assert_eq!(named.map(toml::Table::len), Some(6));
+}
+
+/// A config that asks an endpoint, with `base_url` and `key_env` as given.
+fn endpoint(base_url: &str, key_env: &str) -> String {
+    format!(
+        "[harness]\nname = \"openai-compatible\"\nmodel = \"some-model\"\n\
+         base_url = '{base_url}'\nkey_env = '{key_env}'"
+    )
+}
+
+#[test]
+fn a_file_names_an_endpoint_its_model_and_the_variable_of_its_key() {
+    let text = endpoint("https://api.example.com/v1", "EXAMPLE_API_KEY");
+    let harness = Config::from_toml(&text).expect("a valid config").harness;
+    assert_eq!(harness.name, HarnessName::OpenaiCompatible);
+    assert_eq!(harness.name.word(), "openai-compatible");
+    assert_eq!(harness.base_url, "https://api.example.com/v1");
+    assert_eq!(harness.key_env, "EXAMPLE_API_KEY");
+    // `https` to any host, with a port, an address or no path; `http` to
+    // this computer itself, and no key for a server that needs none.
+    for (base_url, key_env) in [
+        ("https://api.example.com", ""),
+        ("https://api.example.com:8443/v1/", "_KEY2"),
+        ("https://192.0.2.7/openai/v1", "K"),
+        ("https://[2001:db8::7]:8443/v1", "K"),
+        ("http://127.0.0.1:11434/v1", ""),
+        ("http://localhost:1234/v1", ""),
+        ("http://LOCALHOST/v1", ""),
+        ("http://[::1]:8000/v1", ""),
+    ] {
+        let text = endpoint(base_url, key_env);
+        assert!(Config::from_toml(&text).is_ok(), "{base_url} {key_env}");
+    }
+    // An endpoint that is named and not asked is still held to the rules.
+    let unused = "[harness]\nbase_url = 'http://example.com/v1'";
+    assert!(Config::from_toml(unused).is_err());
+}
+
+#[test]
+fn an_endpoint_needs_its_address_and_its_model_named() {
+    let no_address = "[harness]\nname = \"openai-compatible\"\nmodel = \"some-model\"";
+    let no_model = "[harness]\nname = \"openai-compatible\"\nbase_url = 'https://example.com/v1'";
+    for (text, message) in [
+        (
+            no_address,
+            "harness.base_url must name the endpoint when harness.name is `openai-compatible`, \
+             as in `https://api.example.com/v1`: offhand has no endpoint of its own",
+        ),
+        (
+            no_model,
+            "harness.model must name the model when harness.name is `openai-compatible`: \
+             offhand has no model of its own",
+        ),
+    ] {
+        let error = Config::from_toml(text).expect_err(text);
+        assert_eq!(error.code, ErrorCode::InvalidConfig, "{text}");
+        assert_eq!(error.message, message, "{text}");
+    }
+}
+
+#[test]
+fn the_windows_text_goes_to_https_or_to_this_computer_and_to_one_host() {
+    let only_here = "harness.base_url must start with `https://`: `http://` is taken only to this \
+                     computer itself (`127.0.0.1`, `[::1]`, `localhost`), since every computer \
+                     on the way reads what it carries";
+    let scheme = "harness.base_url must start with `https://`, or with `http://` for a model \
+                  server on this computer";
+    let no_user = "harness.base_url must hold no `@`: no user and no password goes in it, and \
+                   the key is in the variable harness.key_env names";
+    let plain = "harness.base_url must hold no query, no fragment, no `\\` and no space: visible \
+                 ASCII characters only";
+    let host = "harness.base_url must name a host: letters, digits, `.` and `-`, or an address \
+                between `[` and `]`";
+    let port = "harness.base_url must give its port as a number from 1 to 65535";
+    let long = format!("https://example.com/{}", "a".repeat(481));
+    for (base_url, message) in [
+        // `http` to another computer, and to names that only look like
+        // this one.
+        ("http://example.com/v1", only_here),
+        ("http://192.168.1.20:11434/v1", only_here),
+        ("http://127.0.0.2/v1", only_here),
+        ("http://localhost.example.com/v1", only_here),
+        ("http://127.0.0.1.example.com/v1", only_here),
+        ("http://[::2]/v1", only_here),
+        ("ftp://example.com/v1", scheme),
+        ("HTTPS://example.com/v1", scheme),
+        ("example.com/v1", scheme),
+        ("//example.com/v1", scheme),
+        // A user, a password, and what would make a client read another
+        // host than the one this reads.
+        ("https://user@example.com/v1", no_user),
+        ("https://user:secret@example.com/v1", no_user),
+        ("http://127.0.0.1@example.com/v1", no_user),
+        ("https://example.com/v1@example.org", no_user),
+        ("https://example.com\\@example.org/v1", no_user),
+        ("https://example.com/v1?key=secret", plain),
+        ("https://example.com/v1#part", plain),
+        ("https://example.com/a b", plain),
+        ("https://example.com/a\\b", plain),
+        ("https://example.com/caf\u{e9}", plain),
+        ("https://", host),
+        ("https:///v1", host),
+        ("https://example.com?x/v1", host),
+        ("https://example.com#x/v1", host),
+        ("https://exa mple.com/v1", host),
+        ("https://example.com\\evil/v1", host),
+        ("https://ex%61mple.com/v1", host),
+        ("https://[::1/v1", host),
+        ("https://[]/v1", host),
+        ("https://example.com:/v1", port),
+        ("https://example.com:0/v1", port),
+        ("https://example.com:65536/v1", port),
+        ("https://example.com:+80/v1", port),
+        ("https://example.com:80:80/v1", port),
+        ("https://[::1]x/v1", port),
+        (
+            long.as_str(),
+            "harness.base_url must be at most 500 characters",
+        ),
+    ] {
+        let text = endpoint(base_url, "");
+        let error = Config::from_toml(&text).expect_err(base_url);
+        assert_eq!(error.code, ErrorCode::InvalidConfig, "{base_url}");
+        assert_eq!(error.message, message, "{base_url}");
+    }
+    let most = format!("https://example.com/{}", "a".repeat(480));
+    assert!(Config::from_toml(&endpoint(&most, "")).is_ok());
+}
+
+#[test]
+fn the_file_names_the_variable_of_a_key_and_never_holds_the_key() {
+    let message = "harness.key_env must be the name of an environment variable, never the key \
+                   itself: letters, digits and `_`, no digit first, at most 100 characters";
+    let long = "K".repeat(101);
+    for key_env in [
+        "sk-made-up-0123",
+        "1KEY",
+        "MY KEY",
+        "KEY=value",
+        "$KEY",
+        &long,
+    ] {
+        let text = endpoint("https://example.com/v1", key_env);
+        let error = Config::from_toml(&text).expect_err(key_env);
+        assert_eq!(error.code, ErrorCode::InvalidConfig, "{key_env}");
+        // The error says what is wrong and not what the file held, which
+        // may be a key written there by mistake.
+        assert_eq!(error.message, message, "{key_env}");
+    }
+    let most = endpoint("https://example.com/v1", &"K".repeat(100));
+    assert!(Config::from_toml(&most).is_ok());
 }
 
 #[test]
