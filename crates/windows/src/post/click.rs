@@ -152,8 +152,11 @@ fn key_of(label: &str) -> Option<char> {
 /// The key that opens item `at` of a menu bar whose items have `labels`,
 /// as one UTF-16 unit. None for an item with no text, and when another
 /// item of the bar has the same key: the key would then not open this one.
+/// None for a space and for `-` too: with those two the system command
+/// names the window's own menu and that of a child window, and no item of
+/// the bar.
 pub(crate) fn key(labels: &[String], at: usize) -> Option<u16> {
-    let wanted = key_of(labels.get(at)?)?;
+    let wanted = key_of(labels.get(at)?).filter(|key| !matches!(key, ' ' | '-'))?;
     let same = labels.iter().filter(|label| key_of(label) == Some(wanted));
     let mut units = [0; 2];
     match wanted.encode_utf16(&mut units) {

@@ -52,6 +52,18 @@ fn an_item_with_no_key_of_its_own_is_not_opened() {
 }
 
 #[test]
+fn a_space_and_a_dash_open_no_item_of_the_bar() {
+    // With a space the system command opens the window's own menu (move,
+    // size, close), and with `-` that of a child window: other menus than
+    // the item the gate judged.
+    let odd = bar(&["& Space", "&-Dash", " Leading", "-", "&Help"]);
+    for item in 0..4 {
+        assert_eq!(key(&odd, item), None, "{item}");
+    }
+    assert_eq!(key(&odd, 4), Some(u16::from(b'h')));
+}
+
+#[test]
 fn the_menu_opens_with_one_system_command_and_no_key() {
     let (message, command, letter) = opens(u16::from(b'h'));
     assert_eq!(message, WM_SYSCOMMAND);
