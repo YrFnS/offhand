@@ -3,10 +3,11 @@
 //! judged by that item, and `collapse` on the menu closes it.
 
 use super::fixtures::{WINDOW, batch, fake_with, handle, stop_code, tree_with, window};
+use super::fresh;
 use super::own_input_tests::{observed, untouched};
 use crate::actions::Button;
 use crate::desktop::Desktop;
-use crate::error::ErrorCode;
+use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Bounds, Role};
 use crate::platform::fake::{FakePlatform, Received};
@@ -197,6 +198,52 @@ fn a_click_on_an_item_of_the_menu_is_judged_by_its_name_and_posted_to_the_menu()
     fake.answer(Answer::Yes);
     assert_eq!(run(&mut fake, "click #3"), None);
     assert_eq!(fake.posted(), [(MENU, Posted::Click { x: 400, y: 87 })]);
+}
+
+/// How many of the calls a fake can fail the line `click #2` makes before
+/// its click is posted, the post among them.
+fn calls_to_post(screen: impl Fn() -> FakePlatform) -> usize {
+    let posts = |calls: usize| {
+        let mut fake = screen();
+        let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut fake);
+        fake.fail_after(calls, Error::new(ErrorCode::Io, "scripted"));
+        let _ = session.run(&mut fake, number, &batch("click #2"));
+        !fake.posted().is_empty()
+    };
+    (0..20)
+        .find(|calls| posts(*calls))
+        .expect("the click is posted")
+}
+
+#[test]
+fn an_item_is_read_once_more_before_its_click_and_must_be_where_it_was() {
+    // A click on an element of the window itself, and one on an item of a
+    // menu: the second reads its element one more time before the post.
+    let plain = || {
+        fake_with(tree_with("Save draft", |save| {
+            save.capabilities.press = false
+        }))
+    };
+    assert_eq!(calls_to_post(with_menu), calls_to_post(plain) + 1);
+
+    // That read holds the item to what the line's checks read of it.
+    let mut fake = with_menu();
+    let (mut session, _) = observed(Mode::Background, Desktop::Own, &mut fake);
+    session.observe(&mut fake).unwrap();
+    let spot = fresh::named(&mut fake, session.snapshot.as_ref(), 2).unwrap();
+    assert_eq!(fresh::there(&mut fake, &spot), Ok(()));
+    let mut moved = menu();
+    moved.children.swap(0, 1);
+    (moved.children[0].bounds, moved.children[1].bounds) =
+        (moved.children[1].bounds, moved.children[0].bounds);
+    fake.set_menu(WINDOW, menu_window(), moved);
+    let gone = fresh::there(&mut fake, &spot).unwrap_err();
+    assert_eq!(gone.code, ErrorCode::StaleRef);
+    let mut renamed = menu();
+    renamed.children[0].name = "Delete all".to_owned();
+    fake.set_menu(WINDOW, menu_window(), renamed);
+    let gone = fresh::there(&mut fake, &spot).unwrap_err();
+    assert_eq!(gone.code, ErrorCode::StaleRef);
 }
 
 #[test]

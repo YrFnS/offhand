@@ -67,6 +67,17 @@ pub(super) fn still(seen: &Element, now: &RawElement) -> Result<(), Error> {
     Err(stale(seen.id, "is no longer what the snapshot listed"))
 }
 
+/// `stale_ref` unless the element of `spot` reads right now as the line's
+/// checks read it a moment ago: the same role and name, at the same place.
+pub(super) fn there(platform: &mut dyn Platform, spot: &Spot) -> Result<(), Error> {
+    let now = platform.element(spot.handle)?;
+    still(&spot.element, &now)?;
+    if now.bounds == spot.element.bounds {
+        return Ok(());
+    }
+    Err(stale(spot.element.id, "is no longer where it was"))
+}
+
 fn stale(id: u32, what: &str) -> Error {
     Error::new(ErrorCode::StaleRef, format!("#{id} {what}; observe again"))
 }
