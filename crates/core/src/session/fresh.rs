@@ -13,10 +13,15 @@ use crate::platform::{ElementHandle, Platform, RawElement, WindowHandle};
 pub(super) struct Spot {
     pub element: Element,
     pub handle: ElementHandle,
+    /// The window that holds it, when that is one the session's window
+    /// owns, as a menu or a dialog of it. None for the session's own.
+    pub window: Option<WindowHandle>,
 }
 
 /// Reads `#id` again. The snapshot says which element the id names; it
 /// must still be there, with the role and the name the snapshot listed.
+/// One of a window the session's window owned is asked about first: the
+/// platform must name that window as owned by it still.
 pub(super) fn named(
     platform: &mut dyn Platform,
     snapshot: Option<&Snapshot>,
@@ -29,6 +34,15 @@ pub(super) fn named(
             format!("the snapshot has no element #{id}"),
         )
     })?;
+    let owned = snapshot.and_then(|snapshot| snapshot.owned(id));
+    if let Some((window, owner)) = owned
+        && !platform.owned(owner)?.contains(&window)
+    {
+        return Err(stale(
+            id,
+            "was in a menu or a dialog that the session's window no longer has",
+        ));
+    }
     let now = platform.element(handle).map_err(|error| {
         if error.code == ErrorCode::StaleRef {
             stale(id, "is gone")
@@ -40,6 +54,7 @@ pub(super) fn named(
     Ok(Spot {
         element: element(id, seen.depth, now),
         handle,
+        window: owned.map(|(window, _)| window),
     })
 }
 
