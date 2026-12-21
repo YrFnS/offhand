@@ -1,16 +1,14 @@
 //! Reads one window's element tree through UI Automation, in three requests
 //! however many elements the window has, and keeps the live element behind
-//! each handle it gives out. `single` reads one element on its own. A
-//! browser's window whose page is not in the tree yet is read again, one
-//! more request each time (see `page`).
+//! each handle it gives out. `single` reads one element on its own, and
+//! `held` says what an element holds. A browser's window whose page is not
+//! in the tree yet is read again, one more request each time (see `page`).
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use offhand_core::platform::{ElementHandle, RawElement};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode, AutomationElementMode_Full, AutomationElementMode_None, CUIAutomation8,
     ExpandCollapseState, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition,
@@ -25,7 +23,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_RuntimeIdPropertyId, UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollPatternId,
     UIA_ScrollVerticallyScrollablePropertyId, UIA_SelectionItemIsSelectedPropertyId,
     UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId,
-    UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId, UIA_ValueValuePropertyId,
+    UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
 };
 use windows::core::Result;
 
@@ -34,15 +32,21 @@ use crate::handles::Handles;
 use crate::mapping::{self, Properties};
 use crate::window_list;
 
+mod held;
+#[cfg(test)]
+mod held_tests;
 mod page;
 #[cfg(test)]
 mod page_tests;
 mod single;
+#[cfg(test)]
+mod single_tests;
 
+use held::{Held, Holdings};
 pub(crate) use page::PageReads;
 
-/// What the tree request fetches for every element. An element's value is
-/// absent on purpose: see `TreeReader::read`. `page` reads the framework id.
+/// What the tree request fetches for every element. What an element holds
+/// is absent on purpose: see `TreeReader::read`. `page` reads the framework id.
 const TREE_PROPERTIES: [UIA_PROPERTY_ID; 21] = [
     UIA_RuntimeIdPropertyId,
     UIA_ControlTypePropertyId,
@@ -67,8 +71,6 @@ const TREE_PROPERTIES: [UIA_PROPERTY_ID; 21] = [
     UIA_ScrollVerticallyScrollablePropertyId,
 ];
 
-const VALUE_PROPERTIES: [UIA_PROPERTY_ID; 2] = [UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId];
-
 /// The patterns an action goes through. Fetching a pattern reads none of
 /// its properties, so the Value pattern here asks for no value.
 const ACTION_PATTERNS: [UIA_PATTERN_ID; 6] = [
@@ -79,9 +81,6 @@ const ACTION_PATTERNS: [UIA_PATTERN_ID; 6] = [
     UIA_ValuePatternId,
     UIA_ScrollPatternId,
 ];
-
-/// Values of the elements that have one, by runtime id.
-type Values = HashMap<Vec<i32>, String>;
 
 /// What is kept behind a handle.
 struct Kept {
@@ -98,12 +97,13 @@ pub(crate) struct TreeReader {
     auto_set_focus_off: bool,
     /// Fetches a whole subtree of the control view with `TREE_PROPERTIES`.
     tree_request: IUIAutomationCacheRequest,
-    /// Fetches `VALUE_PROPERTIES` of one element.
-    value_request: IUIAutomationCacheRequest,
+    /// Fetches `held::PROPERTIES` of one element.
+    held_request: IUIAutomationCacheRequest,
     /// Fetches `TREE_PROPERTIES` and `ACTION_PATTERNS` of one element.
     element_request: IUIAutomationCacheRequest,
-    /// Matches an element that has a value and is not a password field.
-    has_readable_value: IUIAutomationCondition,
+    /// Matches an element that may hold something and is not a password
+    /// field (`held::condition`).
+    may_hold: IUIAutomationCondition,
     /// The elements of each window's latest snapshot.
     handles: Handles<HWND, Kept>,
     /// How a window is read while its web page is missing.
@@ -142,12 +142,6 @@ impl TreeReader {
         // SAFETY: `tree_request` is a live COM object, which is all the call needs.
         unsafe { tree_request.SetTreeScope(TreeScope_Subtree) }?;
 
-        let not_password = condition(&automation, UIA_IsPasswordPropertyId, false)?;
-        let has_value = condition(&automation, UIA_IsValuePatternAvailablePropertyId, true)?;
-        // SAFETY: all three are live COM objects, which is all the call needs.
-        let has_readable_value =
-            unsafe { automation.CreateAndCondition(&not_password, &has_value) }?;
-
         let element_request = request(&automation, &TREE_PROPERTIES, AutomationElementMode_Full)?;
         for pattern in ACTION_PATTERNS {
             // SAFETY: `element_request` is a live COM object, which is all the call needs.
@@ -155,12 +149,12 @@ impl TreeReader {
         }
 
         Ok(Self {
-            value_request: request(&automation, &VALUE_PROPERTIES, AutomationElementMode_None)?,
+            held_request: request(&automation, &held::PROPERTIES, AutomationElementMode_None)?,
+            may_hold: held::condition(&automation)?,
             automation,
             auto_set_focus_off,
             tree_request,
             element_request,
-            has_readable_value,
             handles: Handles::new(),
             page_reads: PageReads::from(&offhand_core::config::Web::default()),
         })
@@ -181,9 +175,10 @@ impl TreeReader {
     /// `next_handle`. The handles of the window's earlier snapshot end here,
     /// whether or not this one succeeds, and so do those of closed windows.
     ///
-    /// The values come from a second query that the OS answers only for
-    /// elements that are not password fields, so a password's value is
-    /// never asked for. The two answers are joined by runtime id.
+    /// What the elements hold (`held`) comes from a second query that the
+    /// OS answers only for elements that are not password fields, so a
+    /// password's value is never asked for. The two answers are joined by
+    /// runtime id.
     pub(crate) fn read(&mut self, hwnd: HWND, next_handle: &mut u64) -> Result<RawElement> {
         self.handles
             .forget(|window| window == hwnd || !window_list::exists(window));
@@ -192,23 +187,18 @@ impl TreeReader {
         let window = unsafe { self.automation.ElementFromHandle(hwnd) }?;
         let tree = self.tree(&window)?;
         // SAFETY: all three are live COM objects, which is all the call needs.
-        let valued = unsafe {
-            window.FindAllBuildCache(
-                TreeScope_Subtree,
-                &self.has_readable_value,
-                &self.value_request,
-            )
+        let holding = unsafe {
+            window.FindAllBuildCache(TreeScope_Subtree, &self.may_hold, &self.held_request)
         };
-        let mut values = Values::new();
-        for element in cache::elements(valued)? {
-            let value = cache::text(&element, UIA_ValueValuePropertyId)?;
-            if let (Some(id), Some(value)) = (cache::runtime_id(&element)?, value) {
-                values.insert(id, value);
+        let mut holdings = Holdings::new();
+        for element in cache::elements(holding)? {
+            if let Some(id) = cache::runtime_id(&element)? {
+                holdings.insert(id, held::read(&element)?);
             }
         }
         let first = *next_handle;
         let mut live = Vec::new();
-        let root = element(&tree, &mut values, first, &mut live, false)?;
+        let root = element(&tree, &mut holdings, first, &mut live, false)?;
         *next_handle += live.len() as u64;
         self.handles.keep(hwnd, first, live);
         Ok(root)
@@ -278,22 +268,13 @@ fn request(
     Ok(request)
 }
 
-fn condition(
-    automation: &IUIAutomation2,
-    property: UIA_PROPERTY_ID,
-    wanted: bool,
-) -> Result<IUIAutomationCondition> {
-    // SAFETY: `automation` is a live COM object and the variant outlives the call.
-    unsafe { automation.CreatePropertyCondition(property, &VARIANT::from(wanted)) }
-}
-
 /// `node` and everything below it, parents numbered before children: an
 /// element's handle is `first` plus its place in `live`, where it is kept.
 /// `inside_password` is true below a password field: whatever sits inside
 /// one is treated as a password field too, so no part of it keeps a value.
 fn element(
     node: &IUIAutomationElement,
-    values: &mut Values,
+    holdings: &mut Holdings,
     first: u64,
     live: &mut Vec<Kept>,
     inside_password: bool,
@@ -305,39 +286,36 @@ fn element(
         element: node.clone(),
         password: properties.password,
     });
-    // The condition in `read` already left password fields out of `values`.
-    let value = if mapping::value_may_be_read(&properties) {
-        cache::runtime_id(node)?.and_then(|id| values.remove(&id))
-    } else {
-        None
-    };
+    // The condition in `read` already left password fields out of
+    // `holdings`; `alone` leaves out what is inside one.
+    let held = cache::runtime_id(node)?.and_then(|id| holdings.remove(&id));
     let children = cache::children(node)?
         .iter()
-        .map(|child| element(child, values, first, live, properties.password))
+        .map(|child| element(child, holdings, first, live, properties.password))
         .collect::<Result<_>>()?;
     Ok(RawElement {
         children,
-        ..alone(node, &properties, handle, value)?
+        ..alone(node, &properties, handle, held)?
     })
 }
 
 /// `node` without its children. `properties` are its own, after the caller
-/// has decided whether it counts as a password field. `value` is what the
-/// Value pattern answered, and the element gets its content
-/// (`mapping::content`): a snapshot and a read of one element both come
+/// has decided whether it counts as a password field. `held` is what the
+/// query for it answered, and the element gets its value from that
+/// (`held::content`): a snapshot and a read of one element both come
 /// through here, so both read a value the same way.
 fn alone(
     node: &IUIAutomationElement,
     properties: &Properties,
     handle: ElementHandle,
-    value: Option<String>,
+    held: Option<Held>,
 ) -> Result<RawElement> {
     let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
-    let value = match value {
-        Some(value) => {
+    let value = match held {
+        Some(held) => {
             let framework = cache::text(node, UIA_FrameworkIdPropertyId)?;
             let framework = framework.as_deref().unwrap_or_default();
-            Some(mapping::content(control_type, framework, value))
+            held::content(control_type, framework, properties, held)
         }
         None => None,
     };
