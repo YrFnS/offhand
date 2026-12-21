@@ -41,7 +41,9 @@ observe again and take the numbers from the new snapshot.
 A menu the window has open, or a dialog its app opened from it, is read with
 the window: its elements come first, under a line such as
 `menu in front of the window:`, and the window's own follow under
-`the window behind it:`. Name them by number like any other.
+`the window behind it:`. Name them by number like any other. While a menu
+is open, `type`, `key` and a click on anything but its items are `refused`:
+the menu would take them. `collapse` on its first line closes it.
 
 A long snapshot is cut, and its last line says so. Ask for less: only the
 elements that accept a command (`interactive`, which leaves out text that is
@@ -147,7 +149,7 @@ plain keys and plain clicks to the window: `focus #4`, `type "Sam"`,
 
 - `focus #4` hands the keyboard to nothing: it names the element that the
   `type` and `key` lines after it go to, until the next `observe`. With none
-  named they are `refused`, and the message says so.
+  named they are `refused`, and the message says so; with a menu open too.
 - A character goes only to a text field or a combo box that lists `set`:
   that is `type`, and a `key` that is a letter, a digit or punctuation. Any
   other target is `refused`. A key with a name, such as `enter`, `tab` or an
