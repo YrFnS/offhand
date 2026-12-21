@@ -5,6 +5,7 @@ fn a_turn_as_one_text_holds_the_task_the_answer_and_the_window_last() {
     let mut turn = Turn {
         instructions: "the rules",
         task: "tick the box",
+        earlier: "",
         answer: "",
         screen: "#1 window \"Options\"\n#2 checkbox \"Wrap\" toggle\n",
     };

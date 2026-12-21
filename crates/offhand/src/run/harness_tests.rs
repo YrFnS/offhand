@@ -303,6 +303,7 @@ fn claude_is_given_the_rules_as_an_argument_and_nothing_else_of_the_turn() {
     let turn = Turn {
         instructions: "RULES",
         task: "TASK-WORDS",
+        earlier: "",
         answer: "ANSWER-WORDS",
         screen: "#1 field \"Name\"=\"SCREEN-WORDS\"\n",
     };

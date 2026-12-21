@@ -8,6 +8,7 @@ fn replies(script: &str) -> (Vec<String>, ModelError) {
     let turn = Turn {
         instructions: "",
         task: "",
+        earlier: "",
         answer: "",
         screen: "",
     };

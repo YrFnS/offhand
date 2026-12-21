@@ -2,9 +2,10 @@
 //! reply through the session, and look again, until the task ends.
 //!
 //! A step is one reply of the model. Before each, the loop reads the
-//! session's window, and the model is shown the task, what became of its
-//! last reply, and that reading. The lines of a reply run as one batch of
-//! the session, in the session's mode, so each passes the safety gate.
+//! session's window, and the model is shown the task, the lines of its
+//! last replies (see `past`), what became of its last reply, and that
+//! reading. The lines of a reply run as one batch of the session, in the
+//! session's mode, so each passes the safety gate.
 //!
 //! What ends a task:
 //!
@@ -45,6 +46,7 @@
 
 use super::look::look;
 use super::model::{Model, ModelError, Turn};
+use super::past::{self, Past};
 use super::reply::{self, Reply};
 use super::timing::{Ended, Timing};
 use super::words;
@@ -143,9 +145,14 @@ enum Last {
         reason: String,
         timing: Timing,
     },
-    /// Lines: whether one of them ran, and whether the model had sent the
-    /// same lines before of the window as it read then.
-    Lines { ran: bool, again: bool },
+    /// Lines: whether one of them ran, whether the model had sent the same
+    /// lines before of the window as it read then, and the lines as `past`
+    /// lists them.
+    Lines {
+        ran: bool,
+        again: bool,
+        sent: String,
+    },
 }
 
 /// Works on `task` until it ends, and says why it ended. Each reply is
@@ -180,6 +187,7 @@ pub fn run(
     let (mut steps, mut idle, mut unusable) = (0, 0, 0);
     // The lines of each reply since the window last read otherwise.
     let mut tried: Vec<Vec<Command>> = Vec::new();
+    let mut past = Past::default();
     loop {
         let looked = session.now();
         let screen = look(
@@ -220,7 +228,8 @@ pub fn run(
                 };
                 idle = if changed { 0 } else { idle + 1 };
             }
-            Some(Last::Lines { ran, again }) => {
+            Some(Last::Lines { ran, again, sent }) => {
+                past.add(steps, changed, &sent);
                 if ran && !changed {
                     answer.push_str(words::unchanged(session.mode(), again));
                 }
@@ -242,9 +251,11 @@ pub fn run(
         }
         steps += 1;
         let instructions = words::instructions(session.desktop(), task.run, app.as_deref());
+        let earlier = past.shown();
         let turn = Turn {
             instructions: &instructions,
             task: task.words,
+            earlier: &earlier,
             answer: &answer,
             screen: screen.shown(),
         };
@@ -298,7 +309,9 @@ pub fn run(
                 let ran_for = session.now().saturating_sub(sent);
                 let timing = timing.ran(ran_for, session.responded());
                 answer = words::answered(&result, session.mode());
-                let ran = result.as_ref().is_ok_and(|result| result.done > 0);
+                let done = result.as_ref().map_or(0, |result| result.done);
+                let sent = past::lines(&lines, done, session.mode(), &screen);
+                let ran = done > 0;
                 let asked = unanswered(&result);
                 let again = match session.mode() {
                     Mode::DryRun => false,
@@ -315,7 +328,7 @@ pub fn run(
                 if let Some(asked) = asked {
                     return inside(End::NeedsConfirm(asked));
                 }
-                last = Some(Last::Lines { ran, again });
+                last = Some(Last::Lines { ran, again, sent });
             }
         }
         shown = Some(screen);
