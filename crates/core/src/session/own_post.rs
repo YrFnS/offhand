@@ -162,6 +162,9 @@ pub(super) fn text(
             if sent > 0 && safety::moves_keyboard(characters[sent - 1]) {
                 let text = characters[sent..].iter().collect();
                 (posting.again)(platform, &Command::Type { text })?;
+                // The question may have stayed open for seconds, and the
+                // person may have stopped the session meanwhile.
+                stop_key.check(platform)?;
             }
             shown(platform)?;
             page(platform, window, to, posting.rules)?;

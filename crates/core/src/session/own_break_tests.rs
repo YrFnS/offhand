@@ -17,10 +17,12 @@ use crate::platform::{
     WindowHandle,
 };
 
-/// A fake that `then` changes once, after the first post it takes.
+/// A fake that `then` changes once, after the first post it takes, and
+/// whose person presses the stop key while a question is open (`stops`).
 struct Turns {
     fake: FakePlatform,
     then: Option<fn(&mut FakePlatform)>,
+    stops: bool,
 }
 
 impl Platform for Turns {
@@ -49,6 +51,10 @@ impl Platform for Turns {
     }
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
+        if self.stops {
+            let now = Instant::now();
+            self.fake.press(&[now, now + Duration::from_millis(300)]);
+        }
         self.fake.confirm(question, wait)
     }
 
@@ -83,9 +89,26 @@ fn turned(
 ) -> (FakePlatform, Option<Error>) {
     let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut fake);
     let then = Some(then);
-    let mut turns = Turns { fake, then };
+    let stops = false;
+    let mut turns = Turns { fake, then, stops };
     let ran = session.run(&mut turns, number, &batch(lines)).unwrap();
     (turns.fake, ran.stopped.map(|stop| stop.error))
+}
+
+#[test]
+fn a_stop_while_the_rest_is_asked_about_lets_none_of_it_out() {
+    // The person says yes to the rest and has pressed the stop key twice
+    // while the question was open: the stop wins.
+    let mut fake = page(tree(), true);
+    fake.answer(Answer::Yes);
+    let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut fake);
+    let (then, stops) = (Some(secret as fn(&mut FakePlatform)), true);
+    let mut turns = Turns { fake, then, stops };
+    let ran = session.run(&mut turns, number, &batch(BROKEN)).unwrap();
+    let stop = ran.stopped.expect("the person stopped the session").error;
+    assert_eq!(stop.code, ErrorCode::Refused, "{stop}");
+    assert_eq!(turns.fake.asked().len(), 1);
+    assert_eq!(posted(&turns.fake), [text(4, "ab\n")]);
 }
 
 const BROKEN: &str = "focus #4\ntype \"ab\\ncd\"";
