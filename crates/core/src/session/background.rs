@@ -7,14 +7,16 @@
 use std::time::Duration;
 
 use super::admit::Step;
+use super::own_post;
 use super::point::Place;
 use super::stop_key::StopKey;
-use super::{own_input, state, window};
+use super::{state, window};
 use crate::actions::{Button, Modifiers};
 use crate::config::Limits;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::platform::{ElementAction, Platform, WindowHandle};
+use crate::safety::RiskRules;
 
 pub(super) fn perform(
     platform: &mut dyn Platform,
@@ -23,6 +25,7 @@ pub(super) fn perform(
     (window, desktop): (Option<WindowHandle>, Desktop),
     stop_key: &mut StopKey,
     sleep: &mut dyn FnMut(Duration),
+    rules: &RiskRules,
 ) -> Result<(), Error> {
     let needs_drive = |why: &str| needs_drive(desktop, why);
     match step {
@@ -71,7 +74,7 @@ pub(super) fn perform(
                 }
                 // There the click the element offers no action for is
                 // posted to its window, and so is one on a point.
-                (Desktop::Own, on) => own_input::click(platform, window, on, plain),
+                (Desktop::Own, on) => own_post::click(platform, window, on, plain),
                 (Desktop::Person, Place::Point(_)) => {
                     Err(needs_drive("only the pointer reaches a point"))
                 }
@@ -109,11 +112,13 @@ pub(super) fn perform(
         Step::Move { .. } => Err(needs_drive("`move` moves the pointer")),
         Step::Drag { .. } => Err(needs_drive("`drag` moves the pointer")),
         // `on` is the typing target of the agent's own desktop.
-        Step::Type { text, on: Some(to) } => own_input::text(platform, window, *to, text, stop_key),
+        Step::Type { text, on: Some(to) } => {
+            own_post::text(platform, window, *to, text, stop_key, rules)
+        }
         Step::Key {
             presses,
             on: Some(to),
-        } => own_input::keys(platform, window, *to, presses, stop_key),
+        } => own_post::keys(platform, window, *to, presses, stop_key, rules),
         Step::Type { on: None, .. } => Err(keyboard(desktop, "`type`")),
         Step::Key { on: None, .. } => Err(keyboard(desktop, "`key`")),
     }

@@ -379,6 +379,10 @@ impl Platform for FakePlatform {
         self.posts.take(window, what)
     }
 
+    fn page(&mut self, _: WindowHandle, of: ElementHandle) -> Result<Option<String>, Error> {
+        Ok(self.posts.page(of))
+    }
+
     fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
         self.injected_failure()?;
         self.place(window, to)

@@ -156,8 +156,9 @@ fn see(
     frame: Frame,
     snapshot: Option<&Snapshot>,
     command: &Command,
+    rules: &RiskRules,
 ) -> Result<Seen, Error> {
-    let (focused, typing) = own_input::keys_to(platform, frame, snapshot, command)?.unzip();
+    let (focused, typing) = own_input::keys_to(platform, frame, snapshot, command, rules)?.unzip();
     let named = named_elements(command)
         .into_iter()
         .map(|id| fresh::named(platform, snapshot, id))
@@ -236,7 +237,7 @@ pub(super) fn admit<'a>(
     // judge those answers. A line the agent's own desktop never performs
     // stops before that.
     own_input::performs(frame.desktop, command)?;
-    let mut seen = see(platform, frame, snapshot, command)?;
+    let mut seen = see(platform, frame, snapshot, command, rules)?;
 
     // 2. A change of state the element does not offer is `unsupported`
     // here, before the gate: nobody is asked about a line that cannot run.
@@ -274,7 +275,7 @@ pub(super) fn admit<'a>(
                 return Err(Error::new(ErrorCode::NeedsConfirm, reason));
             };
             ask::approval(platform, asking, command, (element, end), &reason)?;
-            let now = see(platform, frame, snapshot, command)?;
+            let now = see(platform, frame, snapshot, command, rules)?;
             if approved_for(&now, command) != approved_for(&seen, command) {
                 return Err(Error::new(
                     ErrorCode::StaleRef,

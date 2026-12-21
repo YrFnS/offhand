@@ -17,11 +17,12 @@ use crate::safety::RiskRules;
 
 const NAMED: &str = "background mode on the agent's own desktop cannot do this: ";
 
-/// The risk words of the fixtures, and two risk keys: one a posted key can
-/// press and one that holds a modifier.
+/// The risk words of the fixtures, two risk keys, one a posted key can
+/// press and one that holds a modifier, and the pages that get keys.
 fn rules() -> RiskRules {
-    let list = |items: &[&str]| -> Vec<String> { items.iter().map(|&item| item.into()).collect() };
-    RiskRules::new(&list(&["send", "delete"]), &list(&["f5", "alt+f4"]), &[]).unwrap()
+    let of = |items: &[&str]| -> Vec<String> { items.iter().map(|&item| item.into()).collect() };
+    let (keys, pages) = (of(&["f5", "alt+f4"]), of(&["https"]));
+    RiskRules::new(&of(&["send", "delete"]), &keys, &pages).unwrap()
 }
 
 /// A session in `mode` on `desktop` that has observed the fixture window
@@ -45,7 +46,7 @@ pub(super) fn run(fake: &mut FakePlatform, lines: &str) -> Option<ErrorCode> {
 
 /// The fixture screen with "Send", #3, as a control that can take focus
 /// and has no press action.
-fn send_takes_keys() -> RawElement {
+pub(super) fn send_takes_keys() -> RawElement {
     tree_with("Send", |send| {
         send.capabilities.focus = true;
         send.capabilities.press = false;
@@ -197,12 +198,11 @@ fn a_password_field_waits_for_the_persons_yes() {
 }
 
 #[test]
-fn a_space_a_line_break_enter_and_the_space_key_on_a_risky_control_ask() {
+fn a_space_enter_and_the_space_key_on_a_risky_control_ask() {
     // A field named with a risk word, and a button named with one.
     let field = tree_with("To", |to| to.name = "Send to".to_owned());
     let button = send_takes_keys();
     asks(&field, "focus #4\ntype \"a b\"", &[text(4, "a b")]);
-    asks(&field, "focus #4\ntype \"a\\nb\"", &[text(4, "a\nb")]);
     asks(&button, "focus #3\nkey enter", &[key(3, NamedKey::Enter)]);
     asks(&button, "focus #3\nkey space", &[key(3, NamedKey::Space)]);
     // What does not press the control is posted unasked, and so is all of

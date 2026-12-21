@@ -9,9 +9,9 @@ use crate::platform::{ElementHandle, Posted, WindowHandle};
 pub(super) struct Posts {
     taken: Vec<(WindowHandle, Posted)>,
     drawn_by_parent: Vec<ElementHandle>,
-    /// The elements a page draws, each with whether it takes the keyboard
-    /// of its page when it is asked to.
-    in_a_page: Vec<(ElementHandle, bool)>,
+    /// The elements a page draws, each with how many times it takes the
+    /// keyboard of its page when it is asked to, and its page's address.
+    in_a_page: Vec<(ElementHandle, usize, String)>,
     /// Each element that was asked to take the keyboard of its page.
     asked_to_hold: Vec<ElementHandle>,
     room: Option<usize>,
@@ -30,10 +30,13 @@ impl Posts {
                 "the element has no window of its own to post keys to",
             ));
         }
-        let in_a_page = |to| self.in_a_page.iter().find(|(element, _)| *element == to);
-        if let Some(&(element, holds)) = to.and_then(in_a_page) {
+        if let Some(element) = to.filter(|to| self.page(*to).is_some()) {
             self.asked_to_hold.push(element);
-            if !holds {
+            let asked = |asked: &&ElementHandle| **asked == element;
+            let asked = self.asked_to_hold.iter().filter(asked).count();
+            let holds =
+                |(of, holds, _): &(ElementHandle, usize, String)| *of == element && asked <= *holds;
+            if !self.in_a_page.iter().any(holds) {
                 return Err(Error::new(
                     ErrorCode::Refused,
                     "the element did not take the keyboard of its page",
@@ -45,6 +48,13 @@ impl Posts {
         }
         self.taken.push((window, what.clone()));
         Ok(())
+    }
+
+    /// What `Platform::page` answers.
+    pub(super) fn page(&self, of: ElementHandle) -> Option<String> {
+        let drawn = |(element, ..): &&(ElementHandle, usize, String)| *element == of;
+        let found = self.in_a_page.iter().find(drawn);
+        found.map(|(.., address)| address.clone())
     }
 }
 
@@ -69,7 +79,18 @@ impl FakePlatform {
     /// as the one that has it; when not, `post` is `refused` and takes
     /// nothing.
     pub fn draw_in_a_page(&mut self, element: ElementHandle, holds: bool) {
-        self.posts.in_a_page.push((element, holds));
+        let asks = if holds { usize::MAX } else { 0 };
+        self.draw_in_a_page_at(element, asks, "https://example.com/form");
+    }
+
+    /// As `draw_in_a_page`, for an element of the page at `address`, as
+    /// `Platform::page` then says, which takes the keyboard of its page
+    /// the first `asks` times it is asked and never after. What was
+    /// scripted for the element before is forgotten.
+    pub fn draw_in_a_page_at(&mut self, element: ElementHandle, asks: usize, address: &str) {
+        self.posts.in_a_page.retain(|(of, ..)| *of != element);
+        let page = (element, asks, address.to_owned());
+        self.posts.in_a_page.push(page);
     }
 
     /// Each element `post` asked to take the keyboard of its page, oldest

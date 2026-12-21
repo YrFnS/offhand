@@ -18,11 +18,14 @@
 //!    the element to take the keyboard of its page before every post, and
 //!    answers `refused` with nothing posted when the element does not
 //!    then read as the one that has it; anywhere else it answers
-//!    `unsupported`. `type`, and a `key`
+//!    `unsupported`. A page gets keys only when its address is one `open`
+//!    goes to unasked (`own_post::page`): a browser shows its settings,
+//!    its developer tools and a file as documents too. `type`, and a `key`
 //!    that makes a character (a letter, a digit, punctuation), go only to
-//!    a text field that can be written: by its role and by the `set` it
-//!    offers, both. Any other target is `refused` before anybody is asked
-//!    (see `takes`). A key with a name goes to any target.
+//!    a text field or a combo box that can be written: by its role and by
+//!    the `set` it offers, both. Any other target is `refused` before
+//!    anybody is asked (see `takes`). A key with a name goes to any
+//!    target.
 //! 2. What the gate judges. The typing target stands where the focused
 //!    element stands on the person's desktop: it is read again when the
 //!    line runs, and the same gate judges it, so a password field waits
@@ -63,28 +66,18 @@
 //!    fails part way says how many characters were posted. The Windows
 //!    crate's `post` says what a run showed.
 
-use std::iter;
-
 use super::admit;
 use super::background::{needs_drive, plain_click};
-use super::drive;
 use super::fresh;
 use super::own_desktop::no_window;
-use super::point::{Frame, Place};
-use super::stop_key::StopKey;
+use super::own_post::{self, NOT_PLAIN};
+use super::point::Frame;
 use crate::actions::{Command, Key, KeyPress, Target};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::perception::{Element, Role, Snapshot};
-use crate::platform::{ElementHandle, Platform, Posted, WindowHandle};
-
-/// How many characters of a `type` line go to the platform in one call.
-// shortcut: a constant; make it a setting when an app needs another size.
-const CHUNK: usize = 100;
-
-/// Why a click that is not a plain left one is not posted.
-const NOT_PLAIN: &str = "only a plain left click is posted to a window: no other button, no \
-                         double click and no modifier key";
+use crate::platform::{ElementHandle, Platform};
+use crate::safety::RiskRules;
 
 /// The element a `type` or `key` line acts on, which the safety gate
 /// judges: the one that holds keyboard focus, or on the agent's own desktop
@@ -92,13 +85,15 @@ const NOT_PLAIN: &str = "only a plain left click is posted to a window: no other
 /// to. None for any other line.
 ///
 /// There, a line with no target is `refused`, and so is one that sends a
-/// character to a target that is no text field (`takes`): nobody is asked
-/// about a line that cannot run.
+/// character to a target that takes none (`takes`), and one for an element
+/// of a page that gets no keys by `rules` is `unsupported`
+/// (`own_post::page`): nobody is asked about a line that cannot run.
 pub(super) fn keys_to(
     platform: &mut dyn Platform,
     frame: Frame,
     snapshot: Option<&Snapshot>,
     command: &Command,
+    rules: &RiskRules,
 ) -> Result<Option<(Element, Option<ElementHandle>)>, Error> {
     let (presses, verb): (&[KeyPress], _) = match command {
         Command::Type { .. } => (&[], "`type`"),
@@ -118,7 +113,7 @@ pub(super) fn keys_to(
     match frame.desktop {
         Desktop::Person => Ok(Some((admit::focused(platform, frame, verb)?, None))),
         Desktop::Own => {
-            frame.window.ok_or_else(no_window)?;
+            let window = frame.window.ok_or_else(no_window)?;
             let id = frame.typing.ok_or_else(|| {
                 Error::new(
                     ErrorCode::Refused,
@@ -137,6 +132,7 @@ pub(super) fn keys_to(
                 None if matches!(command, Command::Type { .. }) => takes(&target.element, verb)?,
                 None => {}
             }
+            own_post::page(platform, window, target.handle, rules)?;
             Ok(Some((target.element, Some(target.handle))))
         }
     }
@@ -145,7 +141,9 @@ pub(super) fn keys_to(
 /// `refused` unless `target` takes text: it is a text field or a combo box
 /// (its role) that can be written (it offers `set`), as the search box of a
 /// page often is. `what` is the `type` line, or the key of a `key` line
-/// that makes a character.
+/// that makes a character. A list of a page that only opens (`<select>`)
+/// is such a combo box in Chromium: a letter chose the option that starts
+/// with it, which is what `set` does there.
 ///
 /// A window gives a character that its target does not take to its other
 /// controls, as the access key of one of them: a letter posted to a button
@@ -243,7 +241,7 @@ pub(super) const fn target_after(
 
 /// `needs_drive` when one of `presses` holds a modifier: a posted key
 /// changes no keyboard state, which is where an app reads a modifier from.
-fn plain(presses: &[KeyPress]) -> Result<(), Error> {
+pub(super) fn plain(presses: &[KeyPress]) -> Result<(), Error> {
     let held = presses
         .iter()
         .find(|press| !press.combo.modifiers.is_empty());
@@ -254,22 +252,6 @@ fn plain(presses: &[KeyPress]) -> Result<(), Error> {
             &format!("`{combo}` holds a modifier key down, and a key posted to a window cannot"),
         ))
     })
-}
-
-/// `refused` while the person is not shown the agent's own desktop: posted
-/// input runs there only while the watch window is there to be seen, and
-/// no setting lets it run unseen. Asked of the platform each time, at the
-/// moment before a post: a window that was there a moment ago is no answer.
-fn shown(platform: &mut dyn Platform) -> Result<(), Error> {
-    if platform.shown_to_person() {
-        return Ok(());
-    }
-    Err(Error::new(
-        ErrorCode::Refused,
-        "on the agent's own desktop `type`, `key` and a posted click run only while the watch \
-         window shows that desktop to the person, and it is not there now. The setting \
-         `watch.show` turns it on, and it stays off for a run started with `--no-watch`",
-    ))
 }
 
 /// `refused` for a line that would be posted on `desktop`, the agent's own,
@@ -305,92 +287,9 @@ pub(super) fn seen_by_person(
             | Command::Confirm { .. },
         ) => false,
     };
-    if posted { shown(platform) } else { Ok(()) }
-}
-
-/// `error`, for a line that stopped part way, with how much of it was
-/// posted before: `sent` of its `all` `things`.
-fn after(sent: usize, all: usize, things: &str, error: Error) -> Error {
-    if sent == 0 {
-        return error;
+    if posted {
+        own_post::shown(platform)
+    } else {
+        Ok(())
     }
-    let message = &error.message;
-    let told = format!("the first {sent} of the {all} {things} were posted, and then: {message}");
-    Error::new(error.code, told)
-}
-
-/// Posts a click at `on`: the pixel, or the middle of the element. `plain`
-/// says that it is a single left click with no modifier.
-pub(super) fn click(
-    platform: &mut dyn Platform,
-    window: Option<WindowHandle>,
-    on: &Place,
-    plain: bool,
-) -> Result<(), Error> {
-    if !plain {
-        return Err(needs_drive(Desktop::Own, NOT_PLAIN));
-    }
-    let (x, y) = match on {
-        Place::Point(at) => (at.x, at.y),
-        Place::Element(spot) => {
-            let aim = drive::middle(spot)?;
-            (aim.x, aim.y)
-        }
-    };
-    let window = window.ok_or_else(no_window)?;
-    shown(platform)?;
-    platform.post(window, &Posted::Click { x, y })
-}
-
-/// Posts `text` to the typing target `to`, `CHUNK` characters to a call,
-/// with a look at the stop key before each call after the first: a stop
-/// ends the line there, and what was posted stays posted. So does a watch
-/// window that is gone before a call (`shown`). A line break written as
-/// two characters is one, as in drive mode.
-pub(super) fn text(
-    platform: &mut dyn Platform,
-    window: Option<WindowHandle>,
-    to: ElementHandle,
-    text: &str,
-    stop_key: &mut StopKey,
-) -> Result<(), Error> {
-    let window = window.ok_or_else(no_window)?;
-    let characters: Vec<char> = text.replace("\r\n", "\n").chars().collect();
-    for (index, chunk) in characters.chunks(CHUNK).enumerate() {
-        if index > 0 {
-            stop_key.check(platform)?;
-        }
-        let text = chunk.iter().collect();
-        let posted =
-            shown(platform).and_then(|()| platform.post(window, &Posted::Text { to, text }));
-        posted.map_err(|error| after(index * CHUNK, characters.len(), "characters", error))?;
-    }
-    Ok(())
-}
-
-/// Posts each of `presses` to the typing target `to`, as often as it
-/// repeats, with a look at the stop key before each key after the first,
-/// as between the parts of a text, and at the watch window before every
-/// key. Nothing is posted when one of them holds a modifier.
-pub(super) fn keys(
-    platform: &mut dyn Platform,
-    window: Option<WindowHandle>,
-    to: ElementHandle,
-    presses: &[KeyPress],
-    stop_key: &mut StopKey,
-) -> Result<(), Error> {
-    plain(presses)?;
-    let window = window.ok_or_else(no_window)?;
-    let all = presses.iter().map(|press| usize::from(press.repeat)).sum();
-    let keys = presses
-        .iter()
-        .flat_map(|press| iter::repeat_n(press.combo.key, usize::from(press.repeat)));
-    for (index, key) in keys.enumerate() {
-        if index > 0 {
-            stop_key.check(platform)?;
-        }
-        let posted = shown(platform).and_then(|()| platform.post(window, &Posted::Key { to, key }));
-        posted.map_err(|error| after(index, all, "keys", error))?;
-    }
-    Ok(())
 }

@@ -206,12 +206,10 @@ fn unknown(element: ElementHandle) -> Error {
 impl Platform for WindowsPlatform {
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         let listed = window_list::list(self.listed_desktop()).map_err(|error| {
+            let said = error.message();
             Error::new(
                 ErrorCode::Io,
-                format!(
-                    "Windows could not list the open windows: {}",
-                    error.message()
-                ),
+                format!("Windows could not list the open windows: {said}"),
             )
         })?;
         let owners = listed.iter().filter_map(|(window, seen)| match seen {
@@ -384,6 +382,10 @@ impl Platform for WindowsPlatform {
         crate::post::only_there(self.own.is_some())?;
         self.admit(hwnd(window))?;
         crate::post::post(&self.reader, hwnd(window), what)
+    }
+
+    fn page(&mut self, window: WindowHandle, of: ElementHandle) -> Result<Option<String>, Error> {
+        crate::post::page_of(&self.reader, hwnd(window), of)
     }
 
     fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {

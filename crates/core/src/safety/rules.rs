@@ -98,6 +98,16 @@ impl RiskRules {
             OpenTarget::App(name) => !name.contains(['.', '~', '%', '$', ':']),
         }
     }
+
+    /// True when `address`, which a page says is its own, is one `open`
+    /// may go to without approval: an address, and not text that `open`
+    /// would read as an app's name or a folder. Posted keys go to an
+    /// element of such a page only: a browser's own pages, its developer
+    /// tools and a file it shows are documents too, and none of them has
+    /// such an address.
+    pub fn page_takes_keys(&self, address: &str) -> bool {
+        matches!(OpenTarget::of(address), Ok(OpenTarget::Address(_))) && self.opens_freely(address)
+    }
 }
 
 /// Lower-case words joined by single spaces. Punctuation is dropped, and so

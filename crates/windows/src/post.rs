@@ -30,7 +30,9 @@
 //!   to that parent reaches the element once it has the keyboard inside
 //!   it, the element is asked to take it before every call and the keys
 //!   go to the session's window (see `drawn`); anywhere else, a browser's
-//!   own controls among them, it is `unsupported` and not a guess.
+//!   own controls among them, it is `unsupported` and not a guess. Core
+//!   posts for an element of a page only at an address `open` goes to
+//!   unasked, which `page_of` reads for it.
 //!
 //! Every message of one call is laid out before the first is posted, so
 //! a call that cannot be laid out whole posts nothing. Posting returns
@@ -68,6 +70,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::tree::TreeReader;
 
 mod drawn;
+pub(crate) use drawn::page_of;
 #[cfg(test)]
 mod drawn_tests;
 mod plain;
