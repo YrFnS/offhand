@@ -4,7 +4,8 @@
 //! reply. With `harness.standby` on, the program for the next reply is
 //! started ahead of its turn, for a harness that can wait for one (see
 //! `standby`). Each harness has a module that says what its program is
-//! started with (`claude`, `codex`), and a line in `Harness::new`.
+//! started with and how its reply is read (`claude`, `codex`), and a line
+//! in `Harness::new`.
 //!
 //! The program is started with no shell, by the whole path it has in a
 //! folder of `PATH`, and with none of the harness's own tools, MCP servers
@@ -40,9 +41,19 @@ pub(super) const REPLY_BYTES_MOST: usize = 1 << 20;
 /// its reply and not ended yet.
 const PAUSE: Duration = Duration::from_millis(5);
 
+/// The code of the error Windows gives for a program whose command line
+/// is too long to start it with (`ERROR_FILENAME_EXCED_RANGE`).
+const LINE_TOO_LONG: i32 = 206;
+
 /// What starts a harness's program: the program at a path, asked for a
 /// model, with the rules.
 pub(super) type Start = fn(&Path, &str, &str) -> Command;
+
+/// What asks a harness for one reply: the program at a path, a model and
+/// the rules as `Start` takes them, then the turn, the longest the reply
+/// may take, and what says that the person has stopped the session.
+pub(super) type Reply =
+    fn(&Path, &str, &str, &str, Duration, &mut dyn FnMut() -> bool) -> Result<String, ModelError>;
 
 /// A harness that is asked for each reply of a run.
 #[derive(Debug)]
@@ -53,8 +64,8 @@ pub struct Harness {
     model: String,
     /// The longest one reply may take.
     wait: Duration,
-    /// What starts the program that prints one reply as text.
-    start: Start,
+    /// What starts a program for one reply and reads it.
+    reply: Reply,
     /// The program started ahead of its turn, and what starts one. None
     /// with `harness.standby` off, and for a harness that cannot wait for
     /// its turn: each program is then started when its reply is asked for.
@@ -67,34 +78,21 @@ impl Harness {
     /// they name no harness. A harness that is not installed is one all
     /// the same: its first reply says what is missing.
     pub fn new(settings: &config::Harness, path: Option<&OsStr>) -> Option<Self> {
-        // Each harness: the name of its program, what starts it for one
+        // Each harness: the name of its program, what asks it for one
         // reply, and what starts it ahead of its turn if it can wait.
-        let (name, start, ahead): (_, Start, Option<Start>) = match settings.name {
+        let (name, reply, ahead): (_, Reply, Option<Start>) = match settings.name {
             HarnessName::None => return None,
-            HarnessName::Claude => ("claude", claude::command, Some(standby::claude)),
-            HarnessName::Codex => ("codex", codex::command, None),
+            HarnessName::Claude => ("claude", claude::reply, Some(standby::claude)),
+            HarnessName::Codex => ("codex", codex::reply, None),
         };
         let ahead = ahead.filter(|_| settings.standby);
         Some(Self {
             program: find(name, path),
             model: settings.model.clone(),
             wait: Duration::from_millis(settings.reply_millis.into()),
-            start,
+            reply,
             standby: ahead.map(|ahead| (Standby::default(), ahead)),
         })
-    }
-
-    /// A harness whose program `start` starts for each reply, as `new`
-    /// makes one that starts none ahead.
-    #[cfg(test)]
-    pub(super) fn started_by(start: Start, program: &Path, model: &str, wait: Duration) -> Self {
-        Self {
-            program: Ok(program.to_owned()),
-            model: model.to_owned(),
-            wait,
-            start,
-            standby: None,
-        }
     }
 }
 
@@ -108,12 +106,7 @@ impl Model for Harness {
         let program = program.map_err(|why| ModelError::Final(why.clone()))?;
         let (model, rules, said) = (self.model.as_str(), turn.instructions, turn.message());
         match &mut self.standby {
-            None => ask(
-                (self.start)(program, model, rules),
-                &said,
-                self.wait,
-                stopped,
-            ),
+            None => (self.reply)(program, model, rules, &said, self.wait, stopped),
             Some((standby, ahead)) => {
                 let start = || ahead(program, model, rules);
                 standby.reply(&start, rules, &said, self.wait, stopped)
@@ -188,9 +181,19 @@ impl Started {
     pub(super) fn new(mut command: Command) -> Result<Self, ModelError> {
         let piped = command.stdin(Stdio::piped()).stdout(Stdio::piped());
         let started = piped.stderr(Stdio::null()).spawn();
-        started
-            .map(Self)
-            .map_err(|error| ModelError::Final(format!("the harness did not start: {error}")))
+        started.map(Self).map_err(|error| {
+            // What Windows answers to a command line longer than it takes.
+            let long = cfg!(windows) && error.raw_os_error() == Some(LINE_TOO_LONG);
+            ModelError::Final(if long {
+                "the harness did not start: the line it is started with is longer than the \
+                 32,767 characters Windows gives a program. The line holds offhand's rules and \
+                 the notes of the config file (run.instructions, run.app_notes): shorten the \
+                 notes"
+                    .to_owned()
+            } else {
+                format!("the harness did not start: {error}")
+            })
+        })
     }
 
     /// The program's one reply: `said` goes to its standard input, which

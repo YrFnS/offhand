@@ -1,55 +1,34 @@
 //! Codex as the harness: how its program is found, what it is started
-//! with, and what each way it can fail comes to. The program these tests
-//! start is the stand-in of `harness_tests`, so no test asks a real Codex.
+//! with, and that the longest rules a config file allows start it. No test
+//! asks a real Codex (`codex_stream_tests` has what is read of one).
 
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::thread;
-use std::time::{Duration, Instant};
 
-use offhand_core::brain::{Model, ModelError, Turn};
+use offhand_core::brain::{ModelError, Turn};
 use offhand_core::config::{self, Config, HarnessName};
 use offhand_core::platform::Platform;
 use serde_json::Value;
 
-use super::codex::{command, quoted};
+use super::codex::{command, quoted, reply};
 use super::config_tests::Temporary;
-use super::harness::{Harness, find};
-use super::harness_tests::{BEAT, Folder, PATIENCE, silent, stand_in};
+use super::harness::{Harness, Started, find};
+use super::harness_tests::{Folder, PATIENCE};
+use super::notes_tests;
 use super::run_asked;
 use crate::args::{Cli, parse};
 use crate::step_log;
 use crate::test_desktop::desktop;
 
-const TURN: Turn<'static> = Turn {
+pub(super) const TURN: Turn<'static> = Turn {
     instructions: "RULES",
     task: "TASK-WORDS",
     earlier: "",
     answer: "ANSWER-WORDS",
     screen: "#1 field \"Name\"=\"SCREEN-WORDS\"\n",
 };
-
-/// The stand-in as a harness's program: it does what `does`, which comes
-/// in the place of the model's name, says, and one that waits writes to
-/// the file `beat`, which comes in the place of the program's path.
-fn stood_in(beat: &Path, does: &str, _: &str) -> Command {
-    let mut command = stand_in(does);
-    command.env(BEAT, beat);
-    command
-}
-
-/// A program that ends well and prints nothing, as a harness's program.
-fn quiet(_: &Path, _: &str, _: &str) -> Command {
-    silent()
-}
-
-/// The reply of a harness that starts no program ahead, as one for Codex
-/// does, whose program is the stand-in doing `does`.
-fn reply(does: &str, beat: &Path, wait: Duration) -> Result<String, ModelError> {
-    Harness::started_by(stood_in, beat, does, wait).reply(&TURN, &mut || false)
-}
 
 #[test]
 fn codex_is_given_the_rules_as_an_argument_and_nothing_else_of_the_turn() {
@@ -59,6 +38,7 @@ fn codex_is_given_the_rules_as_an_argument_and_nothing_else_of_the_turn() {
     };
     let fixed = [
         "exec",
+        "--json",
         "--ignore-user-config",
         "--ignore-rules",
         "--ephemeral",
@@ -108,6 +88,10 @@ fn codex_is_given_the_rules_as_an_argument_and_nothing_else_of_the_turn() {
         "-c",
         "skills.include_instructions=false",
         "-c",
+        "skills.bundled.enabled=false",
+        "-c",
+        "project_root_markers=[]",
+        "-c",
         "tools.experimental_request_user_input.enabled=false",
         "-c",
         "include_environment_context=false",
@@ -117,17 +101,21 @@ fn codex_is_given_the_rules_as_an_argument_and_nothing_else_of_the_turn() {
         "history.persistence=\"none\"",
     ];
     let rules = ["-c", "instructions=\"RULES\""];
-    let asked = command(Path::new("/bin/codex"), "gpt-6-luna", TURN.instructions);
+    let (program, folder) = (Path::new("/bin/codex"), Path::new("/tmp/made/for-it"));
+    let asked = command(program, "gpt-6-luna", TURN.instructions, folder);
     let named = [&fixed[..], &["--model", "gpt-6-luna"], &rules].concat();
     assert_eq!(args(&asked), named);
     assert_eq!(asked.get_program(), "/bin/codex");
-    // It starts in a folder of offhand's own, which is there and is not
-    // the folder offhand was started in.
-    let own = std::env::temp_dir().join("offhand-codex");
-    assert_eq!(asked.get_current_dir(), Some(own.as_path()));
-    assert!(own.is_dir());
+    // It starts in the folder made for it, and Git is told to look for a
+    // repository no higher: the one variable it is given beside offhand's.
+    assert_eq!(asked.get_current_dir(), Some(folder));
+    let ceiling = (
+        OsStr::new("GIT_CEILING_DIRECTORIES"),
+        Some(OsStr::new("/tmp/made")),
+    );
+    assert_eq!(asked.get_envs().collect::<Vec<_>>(), [ceiling]);
     // With no model named, the harness is asked for none.
-    let unnamed = command(Path::new("/bin/codex"), "", TURN.instructions);
+    let unnamed = command(program, "", TURN.instructions, folder);
     assert_eq!(args(&unnamed), [&fixed[..], &rules].concat());
 
     // The task, the last answer and the screen are in what the harness
@@ -149,7 +137,7 @@ fn the_rules_are_one_string_of_toml_whatever_they_hold() {
     assert_eq!(quoted(rules), written);
     // Rules that read as a setting of their own stay inside the string.
     let more = "x\"\nsandbox_mode=\"danger-full-access";
-    let asked = command(Path::new("codex"), "", more);
+    let asked = command(Path::new("codex"), "", more, Path::new("made"));
     let last = asked.get_args().last().map(OsStr::to_string_lossy);
     assert_eq!(
         last.as_deref(),
@@ -181,72 +169,71 @@ fn codex_is_found_as_a_program_and_a_script_of_its_name_is_not_started() {
 }
 
 #[test]
-fn the_turn_reaches_standard_input_whole_and_what_is_printed_is_the_reply() {
-    let reply = reply("echo", Path::new("unused"), PATIENCE).expect("a reply");
-    // A reply is read without the blank at its end.
-    let heard = format!("heard: {}", TURN.message().trim_end());
-    assert!(reply.ends_with(&heard), "{reply}");
-}
-
-#[test]
-fn a_program_that_fails_gives_no_reply() {
-    let folder = Folder::new("codex-fails");
-    let bad = reply("exit", Path::new("unused"), PATIENCE).expect_err("exit code 3");
-    assert!(
-        matches!(&bad, ModelError::Final(why) if why.contains("with exit code 3")),
-        "{bad:?}"
-    );
-    let much = reply("much", Path::new("unused"), PATIENCE).expect_err("too much");
-    assert!(
-        matches!(&much, ModelError::Final(why) if why.contains("more than the 1048576 bytes")),
-        "{much:?}"
-    );
-    let mut none = Harness::started_by(quiet, Path::new("unused"), "", PATIENCE);
-    let nothing = "the harness ended well and printed no reply".to_owned();
-    assert_eq!(
-        none.reply(&TURN, &mut || false),
-        Err(ModelError::Transient(nothing))
-    );
-    // Codex's own command line, for a program that is not there.
+fn a_program_of_codex_that_is_not_there_gives_no_reply_and_leaves_no_folder() {
+    let folder = Folder::new("codex-gone");
     let gone = folder.0.join("codex.exe");
-    let mut gone = Harness::started_by(command, &gone, "", PATIENCE);
-    let error = gone.reply(&TURN, &mut || false).expect_err("no program");
+    let error = reply(&gone, "", "RULES", "anything", PATIENCE, &mut || false);
+    let error = error.expect_err("no program");
     assert!(
         matches!(&error, ModelError::Final(why) if why.starts_with("the harness did not start: ")),
         "{error:?}"
     );
+    // The folder made for it went with it.
+    let own = format!("offhand-codex-{}-", std::process::id());
+    let left = fs::read_dir(std::env::temp_dir()).expect("the temporary folder is read");
+    let left = left.filter_map(|entry| entry.ok()?.file_name().into_string().ok());
+    assert_eq!(left.filter(|name| name.starts_with(&own)).count(), 0);
+}
+
+/// The rules a run on the agent's own desktop shows its model when the
+/// config file holds the longest notes it may, each character a quote,
+/// which takes the most room in an argument: four characters on Windows.
+fn longest_rules(test: &str) -> String {
+    let quotes = |most: usize| "\"".repeat(most);
+    let config = format!(
+        "[run]\ninstructions = '{}'\n\n[run.app_notes]\nmail = '{}'\n",
+        quotes(4000),
+        quotes(2000)
+    );
+    let mut platform = desktop();
+    platform.set_installed(&["Mail"]);
+    let options = ["--mode", "background", "--desktop", "own", "--app", "mail"];
+    let script = "I open it.\nclick #7\n---\ndone \"opened\"\n";
+    let ran = notes_tests::run(test, &config, script, &options, &mut platform);
+    let rules = ran.shown.into_iter().max_by_key(String::len);
+    let rules = rules.expect("the run had a turn");
+    assert!(rules.matches('"').count() >= 6000, "{}", rules.len());
+    // The key of the app's note may hold 200 characters, and `mail` is 4.
+    rules + &quotes(196)
 }
 
 #[test]
-fn a_program_that_gives_no_reply_in_time_or_is_stopped_is_ended_and_gone() {
-    let folder = Folder::new("codex-waits");
-    for stop in [false, true] {
-        let beat = folder.0.join(if stop { "stopped" } else { "late" });
-        let beats = || fs::read(&beat).map_or(0, |beats| beats.len());
-        let started = Instant::now();
-        let error = if stop {
-            // The person's stop is seen once the program runs.
-            let mut asked = Harness::started_by(stood_in, &beat, "wait", PATIENCE * 10);
-            asked.reply(&TURN, &mut || beats() > 0)
-        } else {
-            reply("wait", &beat, Duration::from_secs(2))
-        };
-        let wanted = if stop {
-            let said =
-                "the person stopped the session while the harness was asked, and it was ended";
-            ModelError::Final(said.to_owned())
-        } else {
-            let said = "the harness gave no reply in 2000 ms (harness.reply_millis), and was ended";
-            ModelError::Transient(said.to_owned())
-        };
-        assert_eq!(error, Err(wanted));
-        assert!(started.elapsed() < PATIENCE);
-        // It ran, and it writes no more.
-        let before = beats();
-        thread::sleep(Duration::from_millis(300));
-        assert!(before > 0, "the stand-in never ran");
-        assert_eq!(beats(), before);
-    }
+fn the_longest_rules_and_notes_a_config_may_hold_start_codex() {
+    let folder = Folder::new("codex-longest");
+    let rules = longest_rules("codex-longest");
+    // This test program in the place of Codex: what starts it is Codex's
+    // whole command line, with the longest name a model may have. The
+    // rules are padded for a program whose path is as long as Windows
+    // lets a path be without asking, 260 characters.
+    let program = std::env::current_exe().expect("this program");
+    let room = 260_usize.saturating_sub(program.as_os_str().len());
+    let rules = rules + &"x".repeat(room);
+    let asked = command(&program, &"m".repeat(200), &rules, &folder.0);
+    Started::new(asked).expect("a command line that long starts a program");
+}
+
+#[cfg(windows)]
+#[test]
+fn rules_too_long_for_a_command_line_say_so() {
+    let folder = Folder::new("codex-too-long");
+    let program = std::env::current_exe().expect("this program");
+    let rules = longest_rules("codex-too-long") + &"\"".repeat(1000);
+    let error = Started::new(command(&program, "", &rules, &folder.0)).expect_err("too long");
+    assert!(
+        matches!(&error, ModelError::Final(why) if why.contains("longer than the 32,767 characters")
+            && why.contains("run.app_notes")),
+        "{error:?}"
+    );
 }
 
 #[test]

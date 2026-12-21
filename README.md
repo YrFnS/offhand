@@ -28,10 +28,17 @@ task is done or a limit stops it. Its model is a file of replies written by
 hand (`--script`), or your own Claude Code or Codex CLI once the config file
 names it (`[harness] name = "claude"` or `"codex"`): offhand then starts
 `claude` or `codex` for each reply, held to answering with text, and sends it
-the task and the window's text. Codex also sends its model the `AGENTS.md` of
-your Codex folder, and the `SKILL.md` of a skill of yours when the task or the
-window's text holds `$` and the skill's name: it has no option that leaves
-them out. With neither a script nor a harness named, it asks nobody. On Linux
+the task and the window's text. Codex is held to text by the options of its
+version 0.179.0, and on any version offhand ends the run at the first thing
+Codex says it does that is not its model's message: a tool of a later version
+may have started by then. With 0.179.0 that ends most runs, since its model
+calls a tool it is still shown, which does nothing, in about half its
+replies. Codex also sends its model the `AGENTS.md` of your Codex folder, and
+the `SKILL.md` of a skill of your own when the task or the window's text
+holds `$` and the skill's name: it has no option that leaves these two out.
+offhand passes its environment on, so your `CODEX_HOME` and `CODEX_API_KEY`
+choose the Codex folder and the account. With neither a script nor a harness
+named, it asks nobody. On Linux
 (X11) offhand lists the windows, apps and displays, reads a window through
 the accessibility bus, saves a screenshot of a display or a window, and acts
 on a window in background and drive mode; under XWayland drive mode is

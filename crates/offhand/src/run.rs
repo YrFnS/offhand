@@ -56,6 +56,8 @@ mod timing_file;
 #[cfg(test)]
 mod claude_tests;
 #[cfg(test)]
+mod codex_stream_tests;
+#[cfg(test)]
 mod codex_tests;
 #[cfg(test)]
 mod config_tests;
