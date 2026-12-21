@@ -15,8 +15,8 @@ use crate::text::{printable, visible};
 /// The rules of the loop, shown with every turn on either desktop.
 const INSTRUCTIONS: &str = "\
 You work one window of a desktop app for a person, through offhand. Each turn you are shown \
-the task, the lines of your earlier replies, what became of your last reply, and the window as \
-it reads now: one line per element, such as
+the task, the lines and the notes of your earlier replies, what became of your last reply, and \
+the window as it reads now: one line per element, such as
   #7 field \"User\"=\"sam\" focused set focus
 which is element 7, its role, its name, its value, its state, and the commands it takes.
 
@@ -33,6 +33,15 @@ Reply with command lines, one per line, and nothing after them. These are the co
   wait 500            wait, in milliseconds
   confirm \"question\"  ask the person at the machine a yes or no question
 A number such as #7 is only good for the window as it is shown in this turn.
+
+You keep nothing from one turn to the next but what a turn shows you: what you read in the \
+window now is gone once the window no longer shows it. To keep a text you will need later, put \
+a line
+  note \"what you read\"
+beside the command lines of your reply. It runs nothing, and later turns show you its words: \
+your last 10 notes, each cut to 200 characters. Write it in the reply whose lines change or \
+close what shows the text, since the turn after is too late. A note is kept only beside \
+command lines, not alone and not with `done` or `fail`.
 
 You may put the lines in one code fence: a line that starts with ``` before them and one \
 after. Then only the lines inside it are your reply. More than one fenced block, a fence that \

@@ -17,7 +17,9 @@ pub struct Turn<'a> {
     /// The lines of the model's last replies in this task that went to the
     /// session, oldest first: whether each ran, and the element it named
     /// as the window read then, which is text from the screen (see `past`).
-    /// Empty until a reply's lines went there.
+    /// After them, under words of their own, what the model wrote in the
+    /// `note` lines of those replies (see `noted`). Empty until a reply's
+    /// lines went there.
     pub earlier: &'a str,
     /// What became of the model's last reply: what its lines answered, or
     /// why none of them ran. Empty on the first turn.

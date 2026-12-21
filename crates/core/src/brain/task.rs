@@ -3,9 +3,12 @@
 //!
 //! A step is one reply of the model. Before each, the loop reads the
 //! session's window, and the model is shown the task, the lines of its
-//! last replies (see `past`), what became of its last reply, and that
-//! reading. The lines of a reply run as one batch of the session, in the
-//! session's mode, so each passes the safety gate.
+//! last replies (see `past`), what it wrote down in their `note` lines
+//! (see `noted`), what became of its last reply, and that reading. The
+//! lines of a reply run as one batch of the session, in the session's
+//! mode, so each passes the safety gate. A note goes to no session, and
+//! nothing below reads one: the same lines beside another note are the
+//! same lines.
 //!
 //! What ends a task:
 //!
@@ -46,6 +49,7 @@
 
 use super::look::look;
 use super::model::{Model, ModelError, Turn};
+use super::noted::Noted;
 use super::past::{self, Past};
 use super::reply::{self, Reply};
 use super::timing::{Ended, Timing};
@@ -187,7 +191,7 @@ pub fn run(
     let (mut steps, mut idle, mut unusable) = (0, 0, 0);
     // The lines of each reply since the window last read otherwise.
     let mut tried: Vec<Vec<Command>> = Vec::new();
-    let mut past = Past::default();
+    let (mut past, mut noted) = (Past::default(), Noted::default());
     loop {
         let looked = session.now();
         let screen = look(
@@ -251,7 +255,7 @@ pub fn run(
         }
         steps += 1;
         let instructions = words::instructions(session.desktop(), task.run, app.as_deref());
-        let earlier = past.shown();
+        let earlier = past.shown() + &noted.shown();
         let turn = Turn {
             instructions: &instructions,
             task: task.words,
@@ -302,8 +306,9 @@ pub fn run(
                     timing,
                 });
             }
-            Ok(Reply::Lines(lines)) => {
+            Ok(Reply::Lines(lines, notes)) => {
                 unusable = 0;
+                noted.add(steps, &notes);
                 let sent = session.now();
                 let result = session.run(platform, number, &lines);
                 let ran_for = session.now().saturating_sub(sent);

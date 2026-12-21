@@ -2,7 +2,9 @@
 //! each of them is a line the command grammar takes.
 //!
 //! A reply is command lines, one per line, or one line that ends the
-//! task: `done "what was done"` or `fail "why it cannot be done"`.
+//! task: `done "what was done"` or `fail "why it cannot be done"`. Beside
+//! command lines it may hold `note "what to remember"` lines: text the
+//! model writes for its own later turns (see `noted`), which is never run.
 //!
 //! Which lines are meant is decided by the reply's shape alone:
 //!
@@ -19,14 +21,17 @@
 //! Every line that is meant must be one the grammar takes, or the reply
 //! runs nothing: a model that wrote one line wrong may have meant the
 //! others to follow it. `done` and `fail` stand alone, so that `done` is
-//! said of a window the model was shown after its last lines ran. Each
-//! takes its reason in quotes, and a reason that shows nothing is not
-//! taken: a line that opens with either word and is written otherwise
-//! runs nothing, and the model is told the form.
+//! said of a window the model was shown after its last lines ran. A `note`
+//! stands beside a command line at the least: a reply of notes alone runs
+//! nothing and keeps none, as any reply that holds no command line. Each
+//! of the three takes its words in quotes, and words that show nothing are
+//! not taken: a line that opens with `done` or `fail` and is written
+//! otherwise runs nothing, and the model is told the form. So does such a
+//! `note` line among the lines that are meant; before them it is talk.
 //!
 //! Talk is never run and never read for a meaning. Nothing here knows a
-//! word but `done` and `fail`: a line runs when `parse_line` takes it, and
-//! for no other reason.
+//! word but `done`, `fail` and `note`: a line runs when `parse_line` takes
+//! it, and for no other reason, and the words of a note are read for none.
 
 use crate::actions::{Command, Token, lex, parse_line};
 use crate::text::{is_invisible, is_unprintable, printable, shorten};
@@ -37,8 +42,9 @@ const ECHO_CHARS: usize = 80;
 /// What a reply asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Reply {
-    /// Lines to run, in order: one at least.
-    Lines(Vec<Command>),
+    /// Lines to run, in order: one at least. Then what the `note` lines
+    /// beside them hold, in order, which is text for the model alone.
+    Lines(Vec<Command>, Vec<String>),
     /// The model says the task is done, and what was done.
     Done(String),
     /// The model says the task cannot be done, and why.
@@ -50,17 +56,21 @@ enum Line {
     Command(Command),
     /// `done` or `fail`.
     End(Reply),
+    /// `note`, and its words.
+    Note(String),
 }
 
-/// The word that ends a task, which a line opens with.
+/// A word of the loop's own, which a line opens with: one of the two that
+/// end a task, or `note`.
 #[derive(Debug, Clone, Copy)]
-enum EndWord {
+enum OwnWord {
     Done,
     Fail,
+    Note,
 }
 
-impl EndWord {
-    /// The word `text` opens with, when it is `done` or `fail`.
+impl OwnWord {
+    /// The word `text` opens with, when it is one of the three.
     fn of(text: &str) -> Option<Self> {
         let word = text
             .trim_start()
@@ -69,7 +79,18 @@ impl EndWord {
         match word {
             Some("done") => Some(Self::Done),
             Some("fail") => Some(Self::Fail),
+            Some("note") => Some(Self::Note),
             _ => None,
+        }
+    }
+
+    /// Whether the word ends a task. A line that opens with such a word is
+    /// always meant; one that opens with `note` only when it is written in
+    /// its form, so a sentence that starts with the word stays talk.
+    const fn ends(self) -> bool {
+        match self {
+            Self::Done | Self::Fail => true,
+            Self::Note => false,
         }
     }
 
@@ -84,21 +105,27 @@ impl EndWord {
                 "`fail` is written `fail \"why\"`: the word, then why in quotes, not empty, \
                  and nothing after it"
             }
+            Self::Note => {
+                "`note` is written `note \"what to remember\"`: the word, then your words in \
+                 quotes, not empty, and nothing after it"
+            }
         }
     }
 
-    fn reply(self, reason: String) -> Reply {
+    /// The line of this word with `words` in its quotes.
+    fn line(self, words: String) -> Line {
         match self {
-            Self::Done => Reply::Done(reason),
-            Self::Fail => Reply::Fail(reason),
+            Self::Done => Line::End(Reply::Done(words)),
+            Self::Fail => Line::End(Reply::Fail(words)),
+            Self::Note => Line::Note(words),
         }
     }
 }
 
-/// True for a reason that shows nothing: empty, or only spaces and
-/// characters that take no room.
-fn blank(reason: &str) -> bool {
-    reason
+/// True for words that show nothing: empty, or only spaces and characters
+/// that take no room.
+fn blank(words: &str) -> bool {
+    words
         .chars()
         .all(|c| c.is_whitespace() || is_invisible(c) || is_unprintable(c))
 }
@@ -106,12 +133,12 @@ fn blank(reason: &str) -> bool {
 /// One line that is meant, or why it is not taken, in words for the model.
 fn line(text: &str) -> Result<Line, String> {
     let echo = || shorten(&printable(text.trim()), ECHO_CHARS);
-    if let Some(word) = EndWord::of(text) {
+    if let Some(word) = OwnWord::of(text) {
         if let Ok(tokens) = lex(text)
-            && let [Token::Word(_), Token::Quoted(reason)] = tokens.as_slice()
-            && !blank(reason)
+            && let [Token::Word(_), Token::Quoted(words)] = tokens.as_slice()
+            && !blank(words)
         {
-            return Ok(Line::End(word.reply(reason.clone())));
+            return Ok(word.line(words.clone()));
         }
         return Err(format!("`{}` is not taken: {}", echo(), word.form()));
     }
@@ -129,6 +156,10 @@ pub(super) const MARK_INSIDE: &str = "it holds ``` somewhere other than at the s
 
 /// Why a reply with a fence that is not closed runs nothing.
 pub(super) const UNCLOSED: &str = "it opens a code fence and never closes it";
+
+/// Why a reply of `note` lines alone runs nothing and keeps none.
+pub(super) const NOTE_ALONE: &str = "it holds a `note` and no command line: a note is kept only \
+     beside the command lines of its reply, so this one was not kept";
 
 /// Why a reply with more than one fenced block runs nothing.
 pub(super) const BLOCKS: &str =
@@ -169,7 +200,7 @@ pub(super) fn parse(reply: &str, most: usize) -> Result<Reply, String> {
         let counts = if fenced {
             inside
         } else {
-            !meant.is_empty() || line(text).is_ok() || EndWord::of(text).is_some()
+            !meant.is_empty() || line(text).is_ok() || OwnWord::of(text).is_some_and(OwnWord::ends)
         };
         if counts && !text.trim().is_empty() {
             meant.push(text);
@@ -181,12 +212,13 @@ pub(super) fn parse(reply: &str, most: usize) -> Result<Reply, String> {
     if meant.len() > most {
         return Err(format!("it holds more than {most} lines"));
     }
-    let mut commands = Vec::new();
+    let (mut commands, mut notes) = (Vec::new(), Vec::new());
     let mut end = None;
     for text in &meant {
         match line(text)? {
             Line::Command(command) => commands.push(command),
             Line::End(reply) => end = Some(reply),
+            Line::Note(words) => notes.push(words),
         }
     }
     match (end, meant.len()) {
@@ -196,6 +228,7 @@ pub(super) fn parse(reply: &str, most: usize) -> Result<Reply, String> {
              when the window shows what they did"
                 .to_owned(),
         ),
-        (None, _) => Ok(Reply::Lines(commands)),
+        (None, _) if commands.is_empty() => Err(NOTE_ALONE.to_owned()),
+        (None, _) => Ok(Reply::Lines(commands, notes)),
     }
 }

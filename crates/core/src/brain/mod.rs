@@ -6,7 +6,8 @@
 //! `offhand mcp` uses too, and a `Model`, which is shown a `Turn` and
 //! answers with text. `look` reads the window for it through the session,
 //! `reply` reads that text, `past` lists the lines of the model's earlier
-//! replies for each turn, `words` holds what the model
+//! replies for each turn and `noted` what it wrote down in them for
+//! itself, `words` holds what the model
 //! is told (offhand's rules, then the person's notes from the config
 //! file), `timing` how long each part of a step took, and `script` is the model that reads its replies from a text,
 //! for demos and tests.
@@ -19,6 +20,7 @@
 
 mod look;
 mod model;
+mod noted;
 mod past;
 mod reply;
 mod script;
@@ -41,6 +43,10 @@ mod guard_tests;
 mod look_tests;
 #[cfg(test)]
 mod model_tests;
+#[cfg(test)]
+mod noted_guard_tests;
+#[cfg(test)]
+mod noted_tests;
 #[cfg(test)]
 mod notes_tests;
 #[cfg(test)]

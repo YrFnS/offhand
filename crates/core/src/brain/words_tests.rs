@@ -1,6 +1,7 @@
 //! What the model is told: every text from the screen or the model on one
 //! line, and every count as the batch gave it.
 
+use super::noted::{NOTE_CHARS, NOTES_MOST};
 use super::task::unanswered;
 use super::words::{answered, changed_since, instructions, unread_since};
 use crate::config::Run;
@@ -137,4 +138,14 @@ fn the_rules_say_what_open_takes_and_give_no_app_a_model_could_open_unasked() {
     // Only the agent's own desktop starts with no window.
     let brings = "The first `open` line that runs brings the window of this run";
     assert!(own.contains(brings) && !person.contains(brings));
+}
+
+#[test]
+fn the_rules_say_how_a_note_is_written_and_how_much_of_it_is_kept() {
+    let kept = format!("your last {NOTES_MOST} notes, each cut to {NOTE_CHARS} characters");
+    for desktop in [Desktop::Person, Desktop::Own] {
+        let rules = instructions(desktop, &Run::default(), None);
+        assert!(rules.contains("\n  note \"what you read\"\n"), "{rules}");
+        assert!(rules.contains(&kept), "{rules}");
+    }
 }
