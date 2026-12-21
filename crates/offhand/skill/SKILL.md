@@ -142,10 +142,13 @@ plain keys and plain clicks to the window: `focus #4`, `type "Sam"`,
 - `focus #4` hands the keyboard to nothing: it names the element that the
   `type` and `key` lines after it go to, until the next `observe`. With none
   named they are `refused`, and the message says so.
-- A character goes only to a text field that lists `set`: that is `type`,
-  and a `key` that is a letter, a digit or punctuation. Any other target is
-  `refused`. A key with a name, such as `enter`, `tab` or an arrow, goes to
-  any target.
+- A character goes only to a text field or a combo box that lists `set`:
+  that is `type`, and a `key` that is a letter, a digit or punctuation. Any
+  other target is `refused`. A key with a name, such as `enter`, `tab` or an
+  arrow, goes to any target.
+- In a browser, keys go to an element of the page. The address bar and the
+  browser's other controls are `unsupported`: `open "https://..."` goes to
+  an address.
 - A plain `click` on an element that lists no `click` is posted at its
   middle, and `click 640,400` at that pixel of the latest picture.
 - Posted lines (`type`, `key`, a posted click) run only while the watch
