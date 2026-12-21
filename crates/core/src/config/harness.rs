@@ -20,6 +20,11 @@ const URL_CHARS_MOST: usize = 500;
 
 /// The most characters `key_env` may hold.
 const KEY_ENV_CHARS_MOST: usize = 100;
+/// What the name in `key_env` begins with. The agent that offhand serves
+/// can edit the config file, and the value of the variable goes to the
+/// host the file names: with this, the file can name a variable the person
+/// made for offhand, and none that holds the key of another program.
+const KEY_ENV_START: &str = "OFFHAND_";
 
 /// The hosts that are this computer itself, the only ones `base_url` may
 /// name with `http`: a model server that runs here.
@@ -74,8 +79,8 @@ pub struct Harness {
     pub base_url: String,
     /// The name of the environment variable that holds the key of that
     /// endpoint, which goes to it and nowhere else. Empty: no key is sent,
-    /// as a model server on this computer needs none. Letters, digits and
-    /// `_`, no digit first, at most `KEY_ENV_CHARS_MOST` characters.
+    /// as a model server on this computer needs none. `KEY_ENV_START`, then
+    /// letters, digits and `_`, at most `KEY_ENV_CHARS_MOST` characters.
     pub key_env: String,
     /// The longest one reply may take, in milliseconds, before the harness
     /// is ended, or the request given up, and the run with it. At least 1.
@@ -124,14 +129,16 @@ impl Harness {
         if let Err(why) = base_url(&self.base_url) {
             return invalid(&format!("harness.base_url {why}"));
         }
-        let name = self.key_env.as_bytes();
-        if name.len() > KEY_ENV_CHARS_MOST
-            || name.first().is_some_and(u8::is_ascii_digit)
-            || !name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
-        {
+        // The error does not say what the file held: it may be a key.
+        let rest = self.key_env.strip_prefix(KEY_ENV_START).unwrap_or_default();
+        let named = !rest.is_empty()
+            && self.key_env.len() <= KEY_ENV_CHARS_MOST
+            && rest.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_');
+        if !self.key_env.is_empty() && !named {
             return invalid(
-                "harness.key_env must be the name of an environment variable, never the key \
-                 itself: letters, digits and `_`, no digit first, at most 100 characters",
+                "harness.key_env must be the name of an environment variable made for offhand, \
+                 never the key itself and no variable of another program: `OFFHAND_`, then \
+                 letters, digits and `_`, at most 100 characters",
             );
         }
         match self.name {
