@@ -23,10 +23,24 @@
 //! gives it the keyboard's state, and then shared with once more to read
 //! what it took. A modifier that reads as held then is one the person
 //! holds, and the look is repeated until it is up, for `RELEASE_WAIT` at
-//! most. Nothing is set: what a share sets does not outlive it.
+//! most. No key is set to anything but what it read as: what a share
+//! sets does not outlive it.
 //!
 //! Both threads are on the agent's own desktop, as Windows requires of a
 //! share. No thread of the person's desktop is touched, and no key is sent.
+//!
+//! A thread that set Ctrl down in its own key state, with no share, is the
+//! nearest thing to a modifier stuck down that a test can make: the first
+//! look read Ctrl as held and the second did not (`plain_tests`, by hand).
+//! The thread itself went on reading Ctrl as held all the same, in 2 of 2
+//! runs: `GetKeyState` answers from what the thread read last, until a key
+//! state is set somewhere. So each look writes the state it read back as
+//! it read it, which changes no key, and after that the thread read Ctrl
+//! as up in 4 of 4.
+//!
+//! A look that Windows refuses (the share, the read, or the end of the
+//! share) is `refused` and says which: nothing was shown, so nothing is
+//! posted (`looked`).
 //!
 //! Not run: a person holding a modifier, which no test may do for them.
 //! That the keyboard's state replaces the thread's is read from the lock
@@ -40,8 +54,8 @@ use offhand_core::error::{Error, ErrorCode};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardState, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
-    VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
+    GetKeyboardState, SetKeyboardState, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT,
+    VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 
@@ -112,26 +126,69 @@ pub(crate) fn plain(to: HWND) -> Result<(), Error> {
 
 /// Shares the input of `thread` with `me`, the calling thread, reads the
 /// key state they then have in common, and lets go.
-fn look(me: u32, thread: u32) -> Result<bool, Error> {
-    let unread = || {
-        Error::new(
-            ErrorCode::Refused,
-            "offhand could not read which keys the app this goes to takes as held, so nothing \
-             shows that a posted key would arrive without a modifier. Nothing was posted",
-        )
-    };
+pub(crate) fn look(me: u32, thread: u32) -> Result<bool, Error> {
     // SAFETY: the call takes its arguments by value, and fails for a thread
     // that is gone, has no queue, or is on another desktop.
-    if !unsafe { AttachThreadInput(me, thread, true) }.as_bool() {
-        return Err(unread());
+    let shared = unsafe { AttachThreadInput(me, thread, true) }.ok();
+    if let Err(failed) = shared {
+        return looked(Err(failed), Ok([0; 256]), Ok(()));
     }
     let mut keys = [0u8; 256];
-    // SAFETY: `keys` is the 256 bytes the call writes.
-    let read = unsafe { GetKeyboardState(&mut keys) };
-    // SAFETY: as for the call above. Let go whatever was read.
-    let let_go = unsafe { AttachThreadInput(me, thread, false) }.as_bool();
-    if read.is_err() || !let_go {
-        return Err(unread());
-    }
+    // Written back as read, which changes no key: it is what makes the
+    // app's thread read its keys afresh (the module's note).
+    // SAFETY: `keys` is the 256 bytes the first call writes and the second
+    // reads.
+    let read = unsafe { GetKeyboardState(&mut keys).and_then(|()| SetKeyboardState(&keys)) };
+    let read = read.map(|()| keys);
+    // SAFETY: as for the first call. Let go whatever was read.
+    let let_go = unsafe { AttachThreadInput(me, thread, false) }.ok();
+    looked(Ok(()), read, let_go)
+}
+
+/// What a look answers: whether the key state `read` while the two threads
+/// shared their input holds a modifier. `refused` when the share was not
+/// made (`shared`), when the state was not read, and when Windows did not
+/// end the share (`let_go`).
+///
+/// A share that did not end leaves offhand's thread with the app's key
+/// state and the app without the keyboard's, so nothing was shown: the
+/// post is refused and says so. Nothing else is done about it. The look of
+/// the next post shares and reads as this one did, and its letting go is
+/// one more try.
+pub(crate) fn looked(
+    shared: windows::core::Result<()>,
+    read: windows::core::Result<[u8; 256]>,
+    let_go: windows::core::Result<()>,
+) -> Result<bool, Error> {
+    let refused = |what: &str, failed: windows::core::Error| {
+        Error::new(
+            ErrorCode::Refused,
+            format!(
+                "offhand could not {what}, so nothing shows that a posted key would arrive \
+                 without a modifier. Nothing was posted. Windows said: {failed}"
+            ),
+        )
+    };
+    shared.map_err(|failed| {
+        refused(
+            "share the input of the app this goes to, which is how it reads the keys the app \
+             takes as held",
+            failed,
+        )
+    })?;
+    let_go.map_err(|failed| {
+        refused(
+            "end its share of the input of the app this goes to, so the app has not been given \
+             the keyboard's own state",
+            failed,
+        )
+    })?;
+    let keys = read.map_err(|failed| {
+        refused(
+            "read which keys the app this goes to takes as held, and have the app read them \
+             afresh",
+            failed,
+        )
+    })?;
     Ok(held(&keys))
 }
