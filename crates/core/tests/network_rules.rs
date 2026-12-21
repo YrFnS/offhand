@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 /// Files that may name a network API, as paths from the workspace root with
 /// `/` between folders, each with its reason beside it. offhand sends
 /// nothing anywhere: none of these opens a connection to another computer.
-const ALLOWED: [&str; 5] = [
+const ALLOWED: [&str; 6] = [
     // Listens as a stand-in X server on a Unix socket in a temporary folder,
     // so that `offhand doctor`'s probes can be asked a server that has no
     // XTEST, announces XWayland or breaks, with no display.
@@ -25,6 +25,10 @@ const ALLOWED: [&str; 5] = [
     "crates/linux/src/local_tests.rs",
     // Listens on TCP for the connection the binary must never open.
     "crates/offhand/tests/linux_local.rs",
+    // Windows, a test run by hand: listens on TCP on this computer's own
+    // address and serves two pages to the browser the test starts. Keys go
+    // to a page only at a web address, which a page from a file has not.
+    "crates/windows/tests/own_page_site/mod.rs",
 ];
 
 /// Names that open or address a network connection: std's, and the Windows

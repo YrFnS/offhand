@@ -9,8 +9,6 @@
 //! that made it, no more.
 
 use std::ffi::c_void;
-use std::fs;
-use std::io::ErrorKind;
 use std::marker::PhantomData;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -130,32 +128,24 @@ fn start(job: &Job, desktop: &str, program: &Path, arguments: &str) -> Result<u3
 }
 
 /// Edge on the desktop called `desktop`, inside `job`, on a profile of its
-/// own in `folder`, which is made anew, showing `page` from a file there by
-/// its `file:` address. Gives the id of the process started. The flags are
-/// those of `foreground::apps::edge`, which the canary judges: without the
-/// last three, Edge signs a new profile in to the Microsoft account of the
-/// person logged on to Windows.
-pub fn edge(job: &Job, desktop: &str, folder: &Path, page: &str) -> Result<u32, String> {
+/// own in `folder`, showing the page at `address`. Gives the id of the
+/// process started. The flags are the ones offhand starts its own browser
+/// with (`Browser::flags`): without them Edge signs a new profile in to the
+/// Microsoft account of the person logged on to Windows, and lists no page
+/// while the person's display is off.
+pub fn edge(job: &Job, desktop: &str, folder: &Path, address: &str) -> Result<u32, String> {
     let program = ["ProgramFiles(x86)", "ProgramFiles"]
         .iter()
         .filter_map(std::env::var_os)
         .map(|programs| PathBuf::from(programs).join("Microsoft/Edge/Application/msedge.exe"))
         .find(|program| program.exists())
         .ok_or("Edge is not installed")?;
-    match fs::remove_dir_all(folder) {
-        Ok(()) => {}
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(error) => return Err(format!("an earlier run's folder is still there: {error}")),
-    }
-    let file = folder.join("page.html");
-    let written = fs::create_dir(folder).and_then(|()| fs::write(&file, page));
-    written.map_err(|error| format!("the temporary folder could not be written: {error}"))?;
-    let address = file.display().to_string().replace('\\', "/");
+    let browser = offhand_core::config::Browser::default();
+    let flags: Vec<&str> = browser.flags().collect();
     let arguments = format!(
-        "--user-data-dir=\"{}\" --no-first-run --disable-features=msImplicitSignin \
-         --disable-sync --disable-extensions \"file:///{}\"",
+        "--user-data-dir=\"{}\" {} \"{address}\"",
         folder.join("profile").display(),
-        address.replace(' ', "%20")
+        flags.join(" ")
     );
     start(job, desktop, &program, &arguments)
 }
