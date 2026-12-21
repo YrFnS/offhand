@@ -162,6 +162,21 @@ fn colours(picture: &Captured, part: Bounds) -> usize {
     seen.len()
 }
 
+/// Writes `page` to a file in `folder`, which is made anew, and gives the
+/// file's `file:` address.
+fn written(folder: &Path, page: &str) -> Result<String, String> {
+    match std::fs::remove_dir_all(folder) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("an earlier run's folder is still there: {error}")),
+    }
+    let file = folder.join("page.html");
+    let written = std::fs::create_dir(folder).and_then(|()| std::fs::write(&file, page));
+    written.map_err(|error| format!("the temporary folder could not be written: {error}"))?;
+    let address = file.display().to_string().replace('\\', "/");
+    Ok(format!("file:///{}", address.replace(' ', "%20")))
+}
+
 fn run(spike: &mut Spike, job: &Job, folder: &Path) {
     let started = Instant::now();
     // When each step began, to set beside what the watch saw and when.
@@ -172,7 +187,8 @@ fn run(spike: &mut Spike, job: &Job, folder: &Path) {
     let name = name.expect("it has a desktop").to_owned();
     assert!(desktops().contains(&name), "{name}: {:?}", desktops());
     at("Edge is started");
-    let pid = edge(job, &name, folder, PAGE).expect("Edge starts on the desktop of its own");
+    let page = written(folder, PAGE).expect("the page is written");
+    let pid = edge(job, &name, folder, &page).expect("Edge starts on the desktop of its own");
     spike.edge_started = true;
     let is_it = |window: &Window| window.app.eq_ignore_ascii_case("msedge");
     // Twice the ten seconds of `wait_for`: a browser's first start on a

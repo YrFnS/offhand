@@ -4,10 +4,11 @@
 //! `cargo test -p offhand-windows --test own_page_keys -- --ignored --nocapture`.
 //!
 //! It makes a desktop, starts Edge on it and nowhere else, on a profile of
-//! its own in a temporary folder, showing a page it wrote there, and runs
-//! lines. The page notes every key it is given, with the modifiers the
-//! browser took as held, and how many characters its password field holds.
-//! Edge is started as in `own_browser`: `open` takes no `file:` address.
+//! its own in a temporary folder and with the flags offhand starts its own
+//! browser with, showing a page that the test serves to this computer
+//! alone (`own_page_site`), and runs lines. The page notes every key it is
+//! given, with the modifiers the browser took as held, and how many
+//! characters its password field holds.
 //!
 //! Nothing here posts real input, and nothing comes onto the person's
 //! screen but the watch window and, at the end, offhand's question about
@@ -21,6 +22,8 @@
 
 mod own_browser_edge;
 mod own_desk;
+mod own_page_site;
+mod own_page_tabs;
 mod own_planted;
 
 use std::thread::sleep;
@@ -40,45 +43,6 @@ use own_browser_edge::{Job, edge, outlived, watch};
 use own_desk::{all, desktops, find, in_front, runs, same_front, wait_for};
 use own_planted::{MODIFIERS, plant};
 
-const PAGE: &str = r##"<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><title>offhand page keys</title></head>
-<body>
-  <p><input type="text" aria-label="Field"></p>
-  <p><input type="text" aria-label="Second"></p>
-  <p><input type="password" aria-label="Secret"></p>
-  <p><input type="text" aria-label="Jumper"></p>
-  <p><button>Press me</button></p>
-  <p><iframe title="Frame" srcdoc="<input type='text' aria-label='Inner'>"></iframe></p>
-  <p id="keys">keys:</p>
-  <p id="count">secret holds 0 characters</p>
-  <script>
-    const of = (name) => document.querySelector("[aria-label=" + name + "]");
-    const keys = document.getElementById("keys");
-    // A modifier the browser takes to be held is noted before the key.
-    const held = (e) => (e.ctrlKey ? "ctrl+" : "") + (e.altKey ? "alt+" : "")
-      + (e.shiftKey ? "shift+" : "") + (e.metaKey ? "meta+" : "");
-    document.addEventListener("keydown", (e) => {
-      keys.textContent += " " + held(e) + e.key + "@" + (e.target.getAttribute("aria-label") || e.target.tagName);
-    });
-    // A character is noted only when it came with a modifier.
-    document.addEventListener("keypress", (e) => {
-      if (held(e)) keys.textContent += " ~" + held(e) + e.key;
-    });
-    document.querySelector("button").addEventListener("click", () => {
-      keys.textContent += " [pressed]";
-    });
-    of("Secret").addEventListener("input", () => {
-      document.getElementById("count").textContent =
-        "secret holds " + of("Secret").value.length + " characters";
-    });
-    // Hands the keyboard on the moment it gets it.
-    of("Jumper").addEventListener("focus", () => of("Second").focus());
-  </script>
-</body>
-</html>
-"##;
-
 const BAR: (Role, &str) = (Role::TextField, "Address and search bar");
 const FIELD: (Role, &str) = (Role::TextField, "Field");
 const SECOND: (Role, &str) = (Role::TextField, "Second");
@@ -91,7 +55,7 @@ const BUTTON: (Role, &str) = (Role::Button, "Press me");
 const QUESTION: u32 = 2_000;
 
 /// A background session on a desktop of offhand's own, bound to the window
-/// of an Edge that shows `PAGE`, and the snapshot it last read.
+/// of an Edge that shows the page, and the snapshot it last read.
 struct Desk {
     platform: WindowsPlatform,
     session: Session,
@@ -184,7 +148,8 @@ fn desk(job: &Job, folder: &std::path::Path) -> Desk {
     let shown = platform.show_own_desktop(&Watch::default());
     shown.expect("the watch window is made");
     let name = platform.own_desktop().expect("it has a desktop").to_owned();
-    let pid = edge(job, &name, folder, PAGE).expect("Edge starts on the desktop of its own");
+    let page = own_page_site::serve();
+    let pid = edge(job, &name, folder, &page).expect("Edge starts on the desktop of its own");
     let is_it = |window: &Window| window.app.eq_ignore_ascii_case("msedge");
     // Twice the ten seconds of `wait_for`: a first start on a new profile
     // is slow.
@@ -206,7 +171,8 @@ fn desk(job: &Job, folder: &std::path::Path) -> Desk {
     let field = find(&read.expect("the page is read"), FIELD.0, FIELD.1);
     assert!(field.capabilities.focus, "the field can take focus");
     assert!(field.capabilities.set_value, "the field can be written");
-    let rules = RiskRules::new(&[], &[], &[]).expect("no rules are valid rules");
+    // Keys go to a page at an address `open` goes to unasked: the test's.
+    let rules = RiskRules::new(&[], &[], &["http".to_owned()]).expect("the rules are valid");
     // The question closes soon, and a key the person is unlikely to press
     // twice is the one that would stop the session.
     let safety = Safety {
@@ -374,6 +340,9 @@ fn text_and_keys_reach_the_element_of_a_page_that_a_focus_line_named() {
     typed_and_keyed(&mut desk);
     refused_with_nothing_posted(&mut desk);
     a_modifier_held_reaches_no_key(&mut desk);
+    own_page_tabs::a_letter_chooses_from_a_list_of_the_page(&mut desk);
+    own_page_tabs::a_tab_in_the_background_gets_no_key(&mut desk);
+    own_page_tabs::the_developer_tools_get_no_key(&mut desk);
     // The question is in front while it is open, so the watch ends first.
     let seen = watched.end();
     a_password_field_is_asked_about(&mut desk);
