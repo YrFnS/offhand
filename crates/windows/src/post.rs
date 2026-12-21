@@ -25,10 +25,11 @@
 //! - Text and keys go to the window that is the element itself
 //!   (UI Automation's native window handle). An element with none is
 //!   drawn by a parent window, as the controls of WPF and of a web page
-//!   are. Where a run showed that a key posted to that parent reaches the
-//!   element once it has the keyboard inside it, the element is asked to
-//!   take it before every call and the keys go to the session's window
-//!   (see `drawn`); anywhere else it is `unsupported` and not a guess.
+//!   are. For an element of a page, where a run showed that a key posted
+//!   to that parent reaches the element once it has the keyboard inside
+//!   it, the element is asked to take it before every call and the keys
+//!   go to the session's window (see `drawn`); anywhere else, a browser's
+//!   own controls among them, it is `unsupported` and not a guess.
 //!
 //! Every message of one call is laid out before the first is posted, so
 //! a call that cannot be laid out whole posts nothing. Posting returns
@@ -148,9 +149,10 @@ pub(crate) fn receiver(own: HWND, root: HWND, window: HWND) -> Result<HWND, Erro
         return Err(error(
             ErrorCode::Unsupported,
             "the element has no window of its own to post keys to: a parent window draws it, as \
-             in a WPF app or a web page, and nothing shows that a key posted to that window \
-             reaches the element. Nothing was posted. What works instead: `set #N \"text\"` \
-             fills a field that lists `set`, and `open \"https://...\"` goes to a web address",
+             in a WPF app or the bar of a browser, and nothing shows that a key posted to that \
+             window reaches the element. Nothing was posted. What works instead: `set #N \
+             \"text\"` fills a field that lists `set`, and `open \"https://...\"` goes to a web \
+             address",
         ));
     }
     if !held(root, window) {
@@ -177,8 +179,8 @@ fn uia(failed: windows::core::Error, what: &str) -> Error {
 
 /// The window that takes the keys of the element `to` of `window`'s latest
 /// snapshot: the window that is the element, or `window` itself for an
-/// element it draws, once that element has the keyboard inside it
-/// (`drawn`).
+/// element of a page that it draws, once that element has the keyboard
+/// inside it (`drawn`).
 fn own_window(reader: &TreeReader, window: HWND, to: ElementHandle) -> Result<HWND, Error> {
     let element = of_window(reader.live(to), window)?;
     // SAFETY: `element` is a live COM object, which is all the call needs.
@@ -191,14 +193,16 @@ fn own_window(reader: &TreeReader, window: HWND, to: ElementHandle) -> Result<HW
         if drawn::shown(&String::from_utf16_lossy(&framework)) {
             // Judged before anything is asked of the element. The keys go
             // to the session's window, as in every run.
-            let host = drawn::host(element)?;
-            // SAFETY: a handle that names no window makes the call return null.
-            let root = unsafe { GetAncestor(host, GA_ROOT) };
-            // SAFETY: the call takes the handle by value, whatever it names.
-            let on_desktop = unsafe { IsWindowVisible(root) }.as_bool();
-            drawn::drawn_there(held(root, window), on_desktop)?;
-            drawn::hold(element, reader.auto_set_focus_off())?;
-            return Ok(window);
+            let (host, in_page) = drawn::host(element)?;
+            if in_page {
+                // SAFETY: a handle that names no window makes the call return null.
+                let root = unsafe { GetAncestor(host, GA_ROOT) };
+                // SAFETY: the call takes the handle by value, whatever it names.
+                let on_desktop = unsafe { IsWindowVisible(root) }.as_bool();
+                drawn::drawn_there(held(root, window), on_desktop)?;
+                drawn::hold(element, reader.auto_set_focus_off())?;
+                return Ok(window);
+            }
         }
     }
     // SAFETY: a handle that names no window makes the call return null.
