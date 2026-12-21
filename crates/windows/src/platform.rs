@@ -7,8 +7,8 @@ use offhand_core::actions::{Key, WindowChange};
 use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
-    Answer, ElementAction, ElementHandle, InputEvent, PersonInput, PersonWatch, Placed, Platform,
-    Posted, RawElement, Window, WindowHandle,
+    Answer, ElementAction, ElementHandle, InputEvent, Menu, PersonInput, PersonWatch, Placed,
+    Platform, Posted, RawElement, Window, WindowHandle,
 };
 use windows::Win32::Foundation::HWND;
 
@@ -22,6 +22,9 @@ use crate::window_list;
 
 mod errors;
 use errors::unknown;
+mod menu;
+#[cfg(test)]
+mod menu_tests;
 mod owned;
 #[cfg(test)]
 mod owned_tests;
@@ -226,6 +229,10 @@ impl Platform for WindowsPlatform {
         self.owned_by(hwnd(window))
     }
 
+    fn menu(&mut self, window: WindowHandle) -> Result<Menu, Error> {
+        self.menu_of(hwnd(window))
+    }
+
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
         self.admit(hwnd(window))?;
         let focused = self.reader.focused(hwnd(window));
@@ -248,20 +255,7 @@ impl Platform for WindowsPlatform {
     }
 
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
-        let Some((window, live)) = self.reader.live(element) else {
-            return Err(unknown(element));
-        };
-        self.admit(window)?;
-        let setting_off = self.reader.auto_set_focus_off();
-        let front = self.own.is_none().then_some(window);
-        self.reader
-            .refresh(live)
-            .map_err(crate::act::Failed::from)
-            .and_then(|fresh| crate::act::perform(&fresh, front, action, setting_off))
-            .map_err(|failed| match failed {
-                crate::act::Failed::Element(code, why) => Error::new(code, why),
-                crate::act::Failed::Os(error) => self.io_error(&error, "act on the element"),
-            })
+        self.act_on(element, action)
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {

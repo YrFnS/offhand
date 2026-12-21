@@ -1,0 +1,149 @@
+//! What an open menu does to a window, and how one is closed.
+//!
+//! A classic menu runs a loop of its own in the thread that opened it,
+//! and that loop takes the keys and the mouse messages of the thread
+//! whichever window they were posted to. What ran, on the agent's own
+//! desktop, on System Information with its Help menu open:
+//!
+//! - A Down key posted to the app's window, to the text field that is a
+//!   child of it, and to the menu's own window moved the menu's highlight
+//!   each time; a character posted to the field left the field empty. A
+//!   click posted to the tree that is a child of the window closed the
+//!   menu, and a menu reads the point of a mouse message as a point of
+//!   the screen, so a point of a child can be one of the menu's items.
+//! - Windows says that a thread is in such a loop (`GetGUIThreadInfo`):
+//!   the flag was set while the menu was open, and still set after one
+//!   Escape had closed the menu's window and left the menu bar waiting for
+//!   a key, with no window to show for it. So the flag is asked, and not
+//!   whether a menu's window is there.
+//! - Through UI Automation, with the menu open: a field was set, a box
+//!   was toggled and a button was pressed, each in under 130 ms, and the
+//!   menu stayed open. Collapsing the item of the menu bar answered
+//!   "invalid operation".
+//! - `WM_CANCELMODE` posted to the window that owns the menu closed it and
+//!   ended the loop, with nothing chosen; posted to the menu's own window
+//!   it did nothing, and with no menu open it did nothing either.
+//!
+//! So the root of a menu's window reads as expanded and offers a collapse,
+//! which is that one message to its owner.
+
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::perception::Role;
+use offhand_core::platform::{ElementAction, ElementHandle, Menu, Platform, RawElement};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GUI_INMENUMODE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE, GUITHREADINFO, GetGUIThreadInfo,
+    GetWindowThreadProcessId, PostMessageW, WM_CANCELMODE,
+};
+
+use super::errors::unknown;
+use super::owned::above;
+use super::{WindowsPlatform, number};
+use crate::post::is_menu;
+
+/// The flags Windows sets for a thread that is in a menu's loop.
+const IN_A_MENU: u32 = GUI_INMENUMODE.0 | GUI_POPUPMENUMODE.0 | GUI_SYSTEMMENUMODE.0;
+
+/// What `Platform::menu` answers of a window that is or is not a menu's
+/// own (`itself`), whose thread's flags are `flags`.
+pub(crate) const fn told(itself: bool, flags: u32) -> Menu {
+    if itself {
+        Menu::Itself
+    } else if flags & IN_A_MENU != 0 {
+        Menu::Over
+    } else {
+        Menu::Closed
+    }
+}
+
+/// The flags of the thread that made `window`, as Windows has them right
+/// now. None when Windows names no such thread or will not say.
+pub(crate) fn flags(window: HWND) -> Option<u32> {
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the first call takes the handle by value and answers 0 for
+    // one that names no window; the pointer is to `info`, which says its
+    // own size and which the second call fills.
+    let read = unsafe {
+        let thread = GetWindowThreadProcessId(window, None);
+        thread != 0 && GetGUIThreadInfo(thread, &raw mut info).is_ok()
+    };
+    read.then_some(info.flags.0)
+}
+
+/// `read`, an element of the menu's window and what is below it, as a
+/// menu that can be closed: its root reads as expanded and offers a
+/// collapse (`WindowsPlatform::act_on`).
+pub(super) fn closable(read: &mut RawElement) {
+    if read.role == Role::Menu {
+        (read.capabilities.expand, read.state.expanded) = (true, Some(true));
+    }
+}
+
+impl WindowsPlatform {
+    /// What `Platform::menu` answers. A thread Windows will not speak of
+    /// is `io`: nothing then shows where a key or a click would go.
+    pub(super) fn menu_of(&self, window: HWND) -> Result<Menu, Error> {
+        self.admit(window)?;
+        let flags = flags(window).ok_or_else(|| {
+            Error::new(
+                ErrorCode::Io,
+                format!(
+                    "Windows will not say whether a menu is open in the app of the window {}, so \
+                     nothing shows where a key or a click would go",
+                    number(window)
+                ),
+            )
+        })?;
+        Ok(told(is_menu(window), flags))
+    }
+
+    /// What `Platform::act` does. A collapse of the root of a menu's
+    /// window closes the menu: one `WM_CANCELMODE` to the window that owns
+    /// it, which chooses nothing. Every other action is UI Automation's.
+    pub(super) fn act_on(
+        &mut self,
+        element: ElementHandle,
+        action: &ElementAction,
+    ) -> Result<(), Error> {
+        let Some((window, _)) = self.reader.live(element) else {
+            return Err(unknown(element));
+        };
+        self.admit(window)?;
+        if matches!(action, ElementAction::Collapse)
+            && is_menu(window)
+            && self.element(element)?.role == Role::Menu
+        {
+            return close(window);
+        }
+        let Some((_, live)) = self.reader.live(element) else {
+            return Err(unknown(element));
+        };
+        let setting_off = self.reader.auto_set_focus_off();
+        let front = self.own.is_none().then_some(window);
+        self.reader
+            .refresh(live)
+            .map_err(crate::act::Failed::from)
+            .and_then(|fresh| crate::act::perform(&fresh, front, action, setting_off))
+            .map_err(|failed| match failed {
+                crate::act::Failed::Element(code, why) => Error::new(code, why),
+                crate::act::Failed::Os(error) => self.io_error(&error, "act on the element"),
+            })
+    }
+}
+
+/// Ends the menu whose window is `menu`, with nothing chosen.
+fn close(menu: HWND) -> Result<(), Error> {
+    let owner = above(menu);
+    // SAFETY: the call takes its arguments by value; a handle that names
+    // no window makes it fail.
+    let posted = unsafe { PostMessageW(Some(owner), WM_CANCELMODE, WPARAM(0), LPARAM(0)) };
+    posted.map_err(|failed| {
+        Error::new(
+            ErrorCode::Io,
+            format!("Windows did not take the message that closes the menu: {failed}"),
+        )
+    })
+}
