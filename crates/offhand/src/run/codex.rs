@@ -9,30 +9,30 @@
 //! other: Codex updates itself, and a tool a later version adds is on. So
 //! what it prints is read as it prints it (`--json`, one event a line), and
 //! the first event of an item that is not the model's message, its
-//! reasoning or a warning ends the program and the run (see `event`). That
-//! is seen once Codex says so: a tool of a later version may have started,
-//! or have run, by then, and no reply is taken from that program.
+//! reasoning or a warning ends the program and the run (`codex_events`).
+//! That is seen once Codex says so: a tool of a later version may have
+//! started, or have run, by then, and no reply is taken from that program.
 //!
 //! As of 0.179.0 the model is still shown two tools, `exec` and `wait`,
 //! which run JavaScript that calls the others (`apply_patch`, three that
 //! list and read the resources of MCP servers, and `clock__curr_time`):
 //! with the feature `code_mode_host` off Codex answers a call of either
-//! with an error and runs nothing, and a model that calls one ends the run
-//! as above, which the model of 0.179.0 does in about half its replies.
-//! The events do not say whether a call of `exec` ran: with the feature on
-//! they read the same, but for a warning before the turn that is then not
-//! printed. Seen with a stand-in for the model service and not with the
-//! real model, which called no tool it was not shown: called past those
-//! two, a patch is refused by the read-only sandbox, the three tools for
-//! MCP resources find no server, and every other tool is refused as
-//! unsupported.
+//! with an error and runs nothing, and says so before the turn. Its model
+//! calls `exec` all the same, in about half its replies, and such a call
+//! is the one tool that does not end the run, for as long as Codex makes
+//! that statement (`codex_events` says what that rests on). Seen with a
+//! stand-in for the model service and not with the real model, which
+//! called no tool it was not shown: called past those two, a patch is
+//! refused by the read-only sandbox, the three tools for MCP resources
+//! find no server, and every other tool is refused as unsupported.
 //!
 //! Two texts of the person's still reach the model, since no option leaves
 //! them out: the `AGENTS.md` of their Codex folder, with every turn, and
-//! the `SKILL.md` of a skill of their own (in the `skills` folder of their
-//! Codex folder, or in `.agents/skills` of their home) when a turn holds
-//! `$` and that skill's name. The skills Codex brings itself are left out
-//! by a setting. Neither text can give the model a tool.
+//! the `SKILL.md` of some skills of their own (in the `skills` folder of
+//! their Codex folder, or in `.agents/skills` of their home; which of them
+//! was not determined) when a turn holds `$` and that skill's name. The
+//! skills Codex brings itself are left out by a setting. Neither text can
+//! give the model a tool.
 //!
 //! Codex reads its whole turn before it does anything else, so a program
 //! started ahead of its turn answers no sooner, and `harness.standby` is
@@ -44,9 +44,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fs, process};
 
 use offhand_core::brain::ModelError;
-use offhand_core::text::{shorten, visible};
 use serde_json::Value;
 
+use super::codex_events::{Event, Events, reply_of};
 use super::harness::Started;
 
 /// How it runs: for one turn and without a question (`exec`), printing
@@ -115,18 +115,20 @@ const SET: [&str; 10] = [
     r#"history.persistence="none""#,
 ];
 
-/// The types of item Codex may say it has started, changed or finished:
-/// the model's message, its reasoning, and a warning or error of Codex's
-/// own. An item of any other type is a tool at work: 0.179.0 names
-/// `command_execution`, `file_change`, `mcp_tool_call`, `tool_call`,
-/// `collab_tool_call`, `web_search`, `todo_list`, `hook_prompt` and
-/// `sub_agent_activity`, and a type a later version adds is none of these
-/// three either.
-const ITEMS: [&str; 3] = ["agent_message", "reasoning", "error"];
+/// What the rules end with for Codex, whose model is shown two tools it
+/// cannot use. It is there for speed and nothing rests on it: a call that
+/// is refused costs a reply one to four seconds. With these words the
+/// model of 0.179.0 called `exec` in one of ten replies to one turn, and
+/// without them in two of six; over seven runs of three tasks it still
+/// called one in 9 of 21 replies.
+const NO_TOOLS: &str = "You have no tools here. The tools named `exec` and `wait` answer every \
+                        call with an error and run nothing: never call them. Your whole answer \
+                        is the text of your reply.";
 
 /// Codex, asked for one reply to what its standard input holds, with
-/// `rules` in the place of its own instructions, started in `folder`: it
-/// prints what it does as lines of JSON and keeps no session, and what it
+/// `rules` and `NO_TOOLS` in the place of its own instructions, started in
+/// `folder`: it prints what it does as lines of JSON and keeps no session,
+/// and what it
 /// has of tools does nothing (see the module). Git, which Codex asks what
 /// repository the folder is in, is told to look no higher than the folder:
 /// of a repository Codex sends its service the path, the addresses it is
@@ -147,7 +149,8 @@ pub(super) fn command(program: &Path, model: &str, rules: &str, folder: &Path) -
     if !model.is_empty() {
         command.args(["--model", model]);
     }
-    command.args(["-c", &format!("instructions={}", quoted(rules))]);
+    let rules = format!("{rules}\n\n{NO_TOOLS}");
+    command.args(["-c", &format!("instructions={}", quoted(&rules))]);
     command
 }
 
@@ -226,107 +229,8 @@ pub(super) fn reply_in(
 ) -> Result<String, ModelError> {
     // Let go last, when the program it held has ended.
     let folder = Folder::new(at)?;
-    let ends = |line: &[u8]| !matches!(event(line), Event::Message(_) | Event::Other);
+    let mut read = Events::default();
+    let ends = move |line: &[u8]| !matches!(read.event(line), Event::Message(_) | Event::Other);
     let printed = Started::new(start(&folder.0))?.ask(said, ends, wait, stopped)?;
     reply_of(&printed)
-}
-
-/// What one line Codex printed is to the reply.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum Event {
-    /// Nothing: the turn started, a warning, the model's reasoning, or
-    /// what it said before its answer.
-    Other,
-    /// A message of the model's answer, whole.
-    Message(String),
-    /// The turn is over, and so is the reply.
-    Closed,
-    /// No reply can be taken from what was printed, and why. The program
-    /// is read no further.
-    Wrong(String),
-}
-
-/// What `line` of the lines Codex 0.179.0 prints with `--json` is. Each is
-/// an event: `thread.started`, `turn.started`, `error` (Codex is trying
-/// again), `turn.completed`, `turn.failed`, and `item.started`,
-/// `item.updated` and `item.completed`, which hold an item and its type.
-/// A message of the model's comes whole in the event that completes it,
-/// and one it calls `commentary` is talk before its answer.
-///
-/// Nothing is guessed: a line that is not such an event, an event this
-/// does not know and an item whose type is not one of `ITEMS` are each
-/// wrong, so a tool that a later version of Codex has ends the run at the
-/// first line that says it is used.
-pub(super) fn event(line: &[u8]) -> Event {
-    let Ok(Value::Object(event)) = serde_json::from_slice::<Value>(line) else {
-        let why = "the harness printed a line that is not an event of `codex exec --json`, and \
-                   it was ended: offhand reads no reply from what it cannot read whole";
-        return Event::Wrong(why.to_owned());
-    };
-    let named = |text: &str| shorten(&visible(text), 40);
-    let kind = event
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    match kind {
-        "thread.started" | "turn.started" | "error" => Event::Other,
-        "turn.completed" => Event::Closed,
-        "turn.failed" => Event::Wrong(
-            "the harness answered with an error, and what it printed was not taken for a reply. \
-             offhand reads none of what it says of its errors: run the harness by hand to see \
-             them"
-                .to_owned(),
-        ),
-        "item.started" | "item.updated" | "item.completed" => {
-            let item = event.get("item").unwrap_or(&Value::Null);
-            let of = item["type"].as_str().unwrap_or_default();
-            if !ITEMS.contains(&of) {
-                return Event::Wrong(format!(
-                    "this version of Codex tried to use a tool, which offhand does not allow: \
-                     it started an item of the type `{}`, and was ended. offhand takes a \
-                     message, the model's reasoning and nothing else from it",
-                    named(of)
-                ));
-            }
-            let answer = of == "agent_message" && kind == "item.completed";
-            match item["text"].as_str() {
-                Some(text) if answer && item["phase"] != "commentary" => {
-                    Event::Message(text.to_owned())
-                }
-                _ => Event::Other,
-            }
-        }
-        other => Event::Wrong(format!(
-            "the harness printed an event offhand does not know from Codex, `{}`, and was \
-             ended: a version of Codex that says something new may do something new",
-            named(other)
-        )),
-    }
-}
-
-/// The reply in what Codex printed: the messages of the model's answer up
-/// to the line that closes the turn, each on lines of its own, without the
-/// blank at either end. None when the turn was never closed.
-pub(super) fn reply_of(printed: &str) -> Result<String, ModelError> {
-    let mut reply = Vec::new();
-    let mut closed = false;
-    for line in printed.lines() {
-        match event(line.as_bytes()) {
-            Event::Other => {}
-            Event::Message(text) => reply.push(text),
-            Event::Wrong(why) => return Err(ModelError::Final(why)),
-            Event::Closed => {
-                closed = true;
-                break;
-            }
-        }
-    }
-    let reply = reply.join("\n");
-    let reply = reply.trim();
-    if !closed || reply.is_empty() {
-        return Err(ModelError::Transient(
-            "the harness ended well and printed no reply".to_owned(),
-        ));
-    }
-    Ok(reply.to_owned())
 }
