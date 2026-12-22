@@ -102,10 +102,7 @@ pub(crate) fn shown(asks: Option<bool>, show: impl FnOnce() -> Result<(), Error>
         if !asks {
             return Shown::Off;
         }
-        match show() {
-            Ok(()) => Shown::Yes,
-            Err(error) => Shown::Failed(error.message),
-        }
+        Shown::made(show())
     })
 }
 
@@ -131,6 +128,26 @@ pub fn watched(
         let _ = no_watch;
         Ok((platform(config, desktop)?, None))
     }
+}
+
+/// As `watched`, for a server: the watch window is not made here and comes
+/// with the session's first `open` (`Platform::show_to_person`). A harness
+/// starts its servers with each of its sessions, and one that is never used
+/// has nothing to show.
+pub fn watched_from_first_open(
+    config: &Config,
+    desktop: Desktop,
+    no_watch: bool,
+) -> Result<(Box<dyn Platform>, Option<Shown>), Error> {
+    #[cfg(windows)]
+    {
+        let platform = made(config, desktop)?;
+        let shown = asks(config, desktop, no_watch)
+            .map(|asks| if asks { Shown::AtFirstOpen } else { Shown::Off });
+        Ok((Box::new(platform), shown))
+    }
+    #[cfg(not(windows))]
+    watched(config, desktop, no_watch)
 }
 
 /// What display server this computer runs and whether its accessibility

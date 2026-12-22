@@ -220,8 +220,8 @@ Options for mcp:
                                      by `app` or `title`. What background mode cannot do
                                      there is needs_drive, and drive mode does not go there
   --no-watch                         Do not show the agent's own desktop to the person, as
-                                     for act. The watch window lasts as long as the server,
-                                     and status says whether the person is shown the desktop
+                                     for act. The watch window comes with the first open and
+                                     lasts as long as the server: status says if it is there
   --read-only                        Serve observe and status only, the tools that change
                                      nothing; the session is a dry run. Refused with
                                      --mode background and --mode drive
@@ -375,7 +375,7 @@ fn act(args: &ActArgs, desktop: Option<Desktop>, no_watch: bool) -> ExitCode {
 }
 
 /// `offhand mcp`, on the desktop `--desktop` named, if it named one, with
-/// the watch window as for `act`, for as long as the server lasts.
+/// the watch window as for `act`, from its first `open` until it ends.
 fn serve(args: &McpArgs, desktop: Option<Desktop>, no_watch: bool) -> ExitCode {
     match mcp::run(args, desktop, no_watch) {
         Ok(()) => ExitCode::SUCCESS,

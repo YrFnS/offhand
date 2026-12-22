@@ -8,6 +8,7 @@
 //! answers that no snapshot is current.
 
 use offhand_core::actions::Command;
+use offhand_core::config::{Config, Watch};
 use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{Platform, Window};
@@ -31,9 +32,18 @@ pub(super) struct Own {
     /// Whether the person is shown the agent's own desktop, once the
     /// server has made its platform there.
     shown: Option<Shown>,
+    /// How the watch window is made, once the first `open` asks for it.
+    watch: Watch,
 }
 
 impl Own {
+    pub(super) fn new(config: &Config) -> Self {
+        Self {
+            watch: config.watch.clone(),
+            ..Self::default()
+        }
+    }
+
     /// What the mode line of `status` says after the mode: the desktop,
     /// and how to begin on the agent's own while no window is `bound`.
     pub(super) fn said(&self, bound: bool) -> String {
@@ -118,6 +128,20 @@ impl Holder {
     /// the platform made for it answered, for `status` to say.
     pub fn shown(&mut self, shown: Option<Shown>) {
         self.own.shown = shown;
+    }
+
+    /// Has `platform` show the person the agent's own desktop when they
+    /// are to be shown it from the first `open` on and `batch` holds that
+    /// one, or lines for a window that came there without one.
+    /// A watch window that cannot be made stops no line: `status` says why
+    /// there is none, and posted input is refused without one.
+    pub(super) fn show_to_person(&mut self, platform: &mut dyn Platform, batch: &[Command]) {
+        let opens = |command: &Command| matches!(command, Command::Open { .. });
+        let used = self.bound.is_some() || batch.iter().any(opens);
+        if used && self.own.shown == Some(Shown::AtFirstOpen) {
+            let made = platform.show_to_person(&self.own.watch);
+            self.own.shown = Some(Shown::made(made));
+        }
     }
 
     /// Asks `platform` whether the person is shown the agent's own desktop

@@ -88,6 +88,11 @@ fn what_is_said_of_the_watch_window_is_one_sentence_each() {
         "the person is not shown this desktop: the watch window is turned off, by watch.show in \
          the config or by --no-watch"
     );
+    assert_eq!(
+        Shown::AtFirstOpen.said(),
+        "nothing was opened here yet: the person is shown this desktop, in a watch window on \
+         theirs, from the first `open` on"
+    );
     let failed = Shown::Failed("Windows could not make the watch window: no".to_owned());
     assert_eq!(
         failed.said(),
@@ -112,6 +117,8 @@ fn what_is_shown_now_is_the_platforms_answer_now_and_not_what_was_true_at_the_st
     let failed = || Shown::Failed("no".to_owned());
     for answer in [true, false] {
         assert_eq!(Shown::Off.now(answer), Shown::Off);
+        // Nor is one that is still to come.
+        assert_eq!(Shown::AtFirstOpen.now(answer), Shown::AtFirstOpen);
         assert_eq!(failed().now(answer), failed());
     }
 }
@@ -153,6 +160,11 @@ impl Platform for Bare {
 #[test]
 fn a_platform_shows_the_person_nothing_unless_it_says_so() {
     assert!(!Bare.shown_to_person(), "the trait's own answer is no");
+    let asked = Bare.show_to_person(&Watch::default());
+    assert_eq!(
+        asked.map_err(|error| error.code),
+        Err(ErrorCode::Unsupported)
+    );
     let mut fake = FakePlatform::new();
     assert!(!fake.shown_to_person(), "nobody scripted a watch window");
     fake.set_shown(true);

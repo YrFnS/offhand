@@ -23,6 +23,8 @@ use crate::window_form;
 
 mod own;
 #[cfg(test)]
+mod own_shown_tests;
+#[cfg(test)]
 mod own_tests;
 
 /// Why a session is stopped. `resume` lifts only the kinds its match says
@@ -83,7 +85,7 @@ impl Holder {
             stopped: None,
             owed: false,
             read_only: false,
-            own: own::Own::default(),
+            own: own::Own::new(config),
         })
     }
 
@@ -239,6 +241,8 @@ impl Holder {
                 "no commands were given",
             ));
         }
+        // Before any line runs: nothing is done there unseen.
+        self.show_to_person(platform, &batch);
         // Before a window is bound, only a session on the agent's own
         // desktop has lines to run: the ones that open its app.
         let Some(bound) = &mut self.bound else {

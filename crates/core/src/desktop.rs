@@ -100,6 +100,9 @@ impl Desktop {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shown {
     Yes,
+    /// The person is to be shown it from the session's first `open` on: a
+    /// server that has opened nothing yet has nothing to show them.
+    AtFirstOpen,
     /// The setting `watch.show` or the run itself turned the watch window
     /// off.
     Off,
@@ -112,10 +115,21 @@ pub enum Shown {
 }
 
 impl Shown {
+    /// What became of a watch window a platform was asked to make.
+    pub fn made(result: Result<(), Error>) -> Self {
+        match result {
+            Ok(()) => Self::Yes,
+            Err(error) => Self::Failed(error.message),
+        }
+    }
+
     /// One sentence for `status` and for a run's result.
     pub fn said(&self) -> String {
         match self {
             Self::Yes => "the person is shown this desktop in a watch window on theirs".to_owned(),
+            Self::AtFirstOpen => "nothing was opened here yet: the person is shown this desktop, \
+                                 in a watch window on theirs, from the first `open` on"
+                .to_owned(),
             Self::Off => "the person is not shown this desktop: the watch window is turned off, \
                           by watch.show in the config or by --no-watch"
                 .to_owned(),
@@ -129,14 +143,14 @@ impl Shown {
     /// What is true now of a desktop this was said of, given the platform's
     /// answer to `Platform::shown_to_person` at this moment. A watch window
     /// that was there is lost when the answer is no, and found again when
-    /// it is yes. One that was turned off or never made stays so, whatever
-    /// the answer.
+    /// it is yes. One that was turned off, never made or not made yet stays
+    /// so, whatever the answer.
     #[must_use]
     pub fn now(self, shown: bool) -> Self {
         match (self, shown) {
             (Self::Yes | Self::Lost, true) => Self::Yes,
             (Self::Yes | Self::Lost, false) => Self::Lost,
-            (kept @ (Self::Off | Self::Failed(_)), true | false) => kept,
+            (kept @ (Self::AtFirstOpen | Self::Off | Self::Failed(_)), true | false) => kept,
         }
     }
 }

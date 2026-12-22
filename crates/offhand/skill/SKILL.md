@@ -129,9 +129,9 @@ the next CLI run, or a server restarted with it.
 
 `--desktop own` puts a background session on a desktop of its own, which the
 person's screen is never switched to. It starts empty, and the apps on it
-end with the session. The person is shown it in a small watch window on
-their desktop, unless they turned that off; `status` says when they are not
-shown it. It is no sandbox: the apps run in the person's own session and
+end with the session. Your first `open` shows it to the person, in a watch
+window on their desktop, unless they turned that off; `status` says if it
+is not. It is no sandbox: the apps run in the person's own session and
 share its clipboard.
 
 It needs a server started as `offhand mcp --mode background --desktop own`:
