@@ -18,10 +18,10 @@ use windows::Win32::UI::Accessibility::{
     UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
     UIA_IsInvokePatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
     UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_IsScrollPatternAvailablePropertyId,
-    UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
-    UIA_IsValuePatternAvailablePropertyId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
-    UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId,
-    UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollPatternId,
+    UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTextPatternAvailablePropertyId,
+    UIA_IsTogglePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId,
+    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
+    UIA_RuntimeIdPropertyId, UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollPatternId,
     UIA_ScrollVerticallyScrollablePropertyId, UIA_SelectionItemIsSelectedPropertyId,
     UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId,
     UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
@@ -53,7 +53,7 @@ pub(crate) use page::PageReads;
 /// is absent on purpose: see `TreeReader::read`. `page` reads the framework
 /// id, `left_out` the window an element is, and `look` whether it is off
 /// screen.
-const TREE_PROPERTIES: [UIA_PROPERTY_ID; 23] = [
+const TREE_PROPERTIES: [UIA_PROPERTY_ID; 24] = [
     UIA_RuntimeIdPropertyId,
     UIA_NativeWindowHandlePropertyId,
     UIA_ControlTypePropertyId,
@@ -74,6 +74,7 @@ const TREE_PROPERTIES: [UIA_PROPERTY_ID; 23] = [
     UIA_SelectionItemIsSelectedPropertyId,
     UIA_IsValuePatternAvailablePropertyId,
     UIA_ValueIsReadOnlyPropertyId,
+    UIA_IsTextPatternAvailablePropertyId,
     UIA_IsScrollPatternAvailablePropertyId,
     UIA_ScrollHorizontallyScrollablePropertyId,
     UIA_ScrollVerticallyScrollablePropertyId,
@@ -360,6 +361,9 @@ fn alone(
 pub(crate) fn properties(node: &IUIAutomationElement) -> Result<Properties> {
     let flag = |property| cache::flag(node, property);
     let number = |property| cache::number(node, property);
+    let value_read_only = flag(UIA_IsValuePatternAvailablePropertyId)?
+        .then(|| flag(UIA_ValueIsReadOnlyPropertyId))
+        .transpose()?;
     Ok(Properties {
         enabled: flag(UIA_IsEnabledPropertyId)?,
         has_keyboard_focus: flag(UIA_HasKeyboardFocusPropertyId)?,
@@ -377,9 +381,13 @@ pub(crate) fn properties(node: &IUIAutomationElement) -> Result<Properties> {
         selected: flag(UIA_IsSelectionItemPatternAvailablePropertyId)?
             .then(|| flag(UIA_SelectionItemIsSelectedPropertyId))
             .transpose()?,
-        value_read_only: flag(UIA_IsValuePatternAvailablePropertyId)?
-            .then(|| flag(UIA_ValueIsReadOnlyPropertyId))
-            .transpose()?,
+        value_read_only,
+        setting: mapping::setting(
+            UIA_CONTROLTYPE_ID(number(UIA_ControlTypePropertyId)?),
+            &cache::text(node, UIA_FrameworkIdPropertyId)?.unwrap_or_default(),
+            value_read_only,
+            flag(UIA_IsTextPatternAvailablePropertyId)?,
+        ),
         scrollable: flag(UIA_IsScrollPatternAvailablePropertyId)?
             && (flag(UIA_ScrollHorizontallyScrollablePropertyId)?
                 || flag(UIA_ScrollVerticallyScrollablePropertyId)?),

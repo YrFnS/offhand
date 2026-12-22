@@ -33,7 +33,8 @@ pub fn check(
         Command::Click { target, .. } => press(*target, element, rules),
         Command::Drag { from, to } => drag((*from, element), (*to, end), rules),
         Command::Type { text } => element.and_then(|element| risky_typing(text, element, rules)),
-        Command::Set { .. } => element.and_then(password_field),
+        Command::Set { value, .. } => element
+            .and_then(|element| password_field(element).or_else(|| chosen(value, element, rules))),
         // What these do to the element, a press on it does as well.
         Command::State { element: id, .. } => press(Target::Element(*id), element, rules),
         Command::Key { presses } => risky_keys(presses, element, rules),
@@ -84,7 +85,7 @@ fn drag(
     if starts.is_none() && ends.is_none() {
         return None;
     }
-    let harmless = |element: &Element| format!("{} matches no risk word", label(element));
+    let harmless = |element: &Element| format!("{} matches no risk word", label(&element.name));
     let starts = starts.or_else(|| start.1.map(harmless));
     let ends = ends.or_else(|| end.1.map(harmless));
     let ends = ends.map(|ends| format!("where the drag ends, {ends}"));
@@ -92,16 +93,16 @@ fn drag(
     Some(both.join("; "))
 }
 
-/// An element's name as a reason repeats it: in quotes, each character as
+/// A name as a reason repeats it: in quotes, each character as
 /// the question to the person writes it, an escape for one that could
 /// rewrite the line or hide in it, and `LABEL_CHARS` characters of that at
 /// most, with a mark where it was cut and never inside an escape. So a
 /// reason is no longer, in the question too, for a name written to make it
 /// long and push the risk word out of view.
-fn label(element: &Element) -> String {
+fn label(name: &str) -> String {
     let mut shown = String::from('"');
     let mut left = LABEL_CHARS;
-    for c in element.name.chars() {
+    for c in name.chars() {
         let piece = visible(c.encode_utf8(&mut [0; 4]));
         let Some(rest) = left.checked_sub(piece.chars().count()) else {
             shown.push('…');
@@ -115,8 +116,23 @@ fn label(element: &Element) -> String {
 }
 
 fn risky_label(element: &Element, rules: &RiskRules) -> Option<String> {
-    let risky = rules.risky_word(&element.name);
-    risky.map(|word| format!("{} matches the risk word `{word}`", label(element)))
+    risky_name(&element.name, rules)
+}
+
+fn risky_name(name: &str, rules: &RiskRules) -> Option<String> {
+    let risky = rules.risky_word(name);
+    risky.map(|word| format!("{} matches the risk word `{word}`", label(name)))
+}
+
+/// On a closed list `set` presses the list open and chooses the option
+/// called `value`. A press on either is judged by its name, so this is by
+/// both. Text put into a field, a search box for one, is not: it presses
+/// nothing.
+fn chosen(value: &str, element: &Element, rules: &RiskRules) -> Option<String> {
+    let chooses = element.capabilities.chosen;
+    chooses
+        .then(|| risky_label(element, rules).or_else(|| risky_name(value, rules)))
+        .flatten()
 }
 
 fn password_field(element: &Element) -> Option<String> {

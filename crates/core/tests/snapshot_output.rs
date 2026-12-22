@@ -39,6 +39,7 @@ fn a_disabled_element_lists_no_command() {
         press: true,
         focus: true,
         set_value: true,
+        chosen: true,
         scroll: true,
         toggle: true,
         expand: true,

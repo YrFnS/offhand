@@ -325,6 +325,7 @@ impl Facts {
             press: self.press_action().is_some() || toggle || select,
             focus: self.takes_focus(),
             set_value: self.writes_text() || self.writes_number(),
+            chosen: false,
             // AT-SPI has no interface that scrolls an element's content.
             scroll: false,
             toggle,

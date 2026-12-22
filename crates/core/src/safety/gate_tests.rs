@@ -382,3 +382,18 @@ fn a_bad_risk_key_is_a_config_error() {
     let error = RiskRules::new(&[], &["ctrl+nope".to_owned()], &[]).unwrap_err();
     assert_eq!(error.code, crate::error::ErrorCode::InvalidConfig);
 }
+
+#[test]
+fn a_list_set_opens_and_the_option_it_chooses_are_judged_as_clicks_are() {
+    let set = |value: &str, on: &Element| decide(&format!("set #1 \"{value}\""), Some(on));
+    // A search box is a combo box as well, and takes any text.
+    let mut list = element("What to do", false);
+    list.role = Role::ComboBox;
+    assert_eq!(set("Delete all", &list), Decision::Allow);
+    list.capabilities.chosen = true;
+    let risky = "\"Delete all\" matches the risk word `delete`".to_owned();
+    assert_eq!(set("Delete all", &list), Decision::Confirm(risky));
+    assert_eq!(set("Keep all", &list), Decision::Allow);
+    list.name = "Delete".to_owned();
+    assert!(matches!(set("Keep all", &list), Decision::Confirm(_)));
+}

@@ -47,7 +47,7 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::{BSTR, Interface};
 
 use crate::cache;
-use crate::mapping::{self, Properties};
+use crate::mapping::{self, Properties, Setting};
 use crate::tree;
 use crate::until_modal;
 use crate::window_list;
@@ -64,7 +64,7 @@ pub(crate) enum Failed {
     Os(windows::core::Error),
 }
 
-const fn unsupported(why: &'static str) -> Failed {
+pub(crate) const fn unsupported(why: &'static str) -> Failed {
     Failed::Element(ErrorCode::Unsupported, why)
 }
 
@@ -278,8 +278,8 @@ pub(crate) fn perform(
             // SAFETY: `element` is a live COM object, which is all the call needs.
             unsafe { element.SetFocus() }?;
         }
-        ElementAction::SetValue(text) => match properties.value_read_only {
-            Some(false) => {
+        ElementAction::SetValue(text) => match (properties.setting, properties.value_read_only) {
+            (Setting::Text | Setting::Slider, _) => {
                 let value: IUIAutomationValuePattern = pattern(element, UIA_ValuePatternId)?;
                 let text = text.clone();
                 until_modal::run(window, value, move |value| {
@@ -288,8 +288,11 @@ pub(crate) fn perform(
                     unsafe { value.SetValue(&BSTR::from(text)) }
                 })?;
             }
-            Some(true) => return Err(unsupported("the element's value is read-only")),
-            None => return Err(unsupported("the element holds no value that can be set")),
+            (_, Some(true)) => return Err(unsupported("the element's value is read-only")),
+            // An option is chosen by `WindowsPlatform::choose`.
+            (Setting::Nothing | Setting::Option, _) => {
+                return Err(unsupported("the element holds no value that can be set"));
+            }
         },
         ElementAction::Scroll { direction, amount } => {
             let flag = |property| cache::flag(element, property);

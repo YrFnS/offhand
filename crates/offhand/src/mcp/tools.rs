@@ -61,7 +61,8 @@ pub fn list() -> Value {
                 program of an app the Start menu lists, as `open \"charmap\"` for Character \
                 Map, and starts no program the Start menu does not list. `check` and `uncheck` are for an \
                 element that lists `toggle`, and `collapse` for one that lists `expand`; each \
-                leaves it as the word says. The answer ends with the window as the lines left \
+                leaves it as the word says. `set` on a combobox that is no text field chooses \
+                the option of that name, with no `expand` before it. The answer ends with the window as the lines left \
                 it, once it has stopped changing, under the snapshot number the next `act` \
                 takes: go on from there with no `observe` and no `wait`. Of a long window it \
                 holds only what is new since the snapshot before. When it still shows the page \

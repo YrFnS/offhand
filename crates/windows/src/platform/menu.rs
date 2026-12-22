@@ -36,9 +36,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, PostMessageW, WM_CANCELMODE,
 };
 
+use super::choose;
 use super::errors::unknown;
 use super::owned::above;
 use super::{WindowsPlatform, number};
+use crate::mapping::Setting;
 use crate::post::is_menu;
 
 /// The flags Windows sets for a thread that is in a menu's loop.
@@ -121,11 +123,13 @@ impl WindowsPlatform {
         let Some((_, live)) = self.reader.live(element) else {
             return Err(unknown(element));
         };
-        let setting_off = self.reader.auto_set_focus_off();
-        let own = self.own.is_some();
         // Nothing was asked of the element while this is not answered.
         let fresh = (self.reader.refresh(live)).map_err(|error| self.read_error(&error))?;
-        let acted = crate::act::perform(&fresh, window, own, action, setting_off);
+        let acted = match (action, choose::setting(&fresh)) {
+            (ElementAction::SetValue(name), Setting::Option) => self.choose(window, &fresh, name),
+            (ElementAction::SetValue(value), Setting::Slider) => self.slide(window, &fresh, value),
+            _ => self.perform(&fresh, window, action),
+        };
         acted.map_err(|failed| match failed {
             crate::act::Failed::Element(code, why) => Error::new(code, why),
             crate::act::Failed::Os(error) => self.act_error(&error),

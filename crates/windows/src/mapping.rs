@@ -36,8 +36,60 @@ pub(crate) struct Properties {
     pub selected: Option<bool>,
     /// Value pattern: whether the value is read-only.
     pub value_read_only: Option<bool>,
+    pub setting: Setting,
     /// The Scroll pattern is available and can scroll along an axis.
     pub scrollable: bool,
+}
+
+/// What setting the value of an element does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Setting {
+    /// Nothing: it holds no value, or none that its app lets be set.
+    #[default]
+    Nothing,
+    /// The app takes the text as the value.
+    Text,
+    /// The element is a slider of a web page. One the browser made takes
+    /// the value; one the page made of other elements does not, and the
+    /// call succeeds all the same (`platform::choose`).
+    Slider,
+    /// The element is a closed list, and the option of that name is chosen
+    /// (`platform::choose`).
+    Option,
+}
+
+/// The `FrameworkId` of what a Chromium-family browser draws.
+const CHROMIUM: &str = "Chrome";
+
+/// What setting the value of an element does. `read_only` is what its Value
+/// pattern says, None without one, and `text` whether it offers the Text
+/// pattern.
+///
+/// Chromium says of nearly every control of a page that its value can be
+/// written, answers a call that sets it with success, and does nothing.
+/// Edge 159 took a value for what offers the Text pattern (a text field, a
+/// number, a combo box that can be typed in, the address bar) and for a
+/// slider of its own, and for none of these: a radio button, a check box, a
+/// switch, a list, a colour, a date, a time and the parts of the last two.
+/// Nor did it for a closed list, a `select` of the page, whose options can
+/// be chosen.
+pub(crate) fn setting(
+    control_type: UIA_CONTROLTYPE_ID,
+    framework: &str,
+    read_only: Option<bool>,
+    text: bool,
+) -> Setting {
+    if read_only != Some(false) {
+        Setting::Nothing
+    } else if framework != CHROMIUM || text {
+        Setting::Text
+    } else if control_type == UIA_SliderControlTypeId {
+        Setting::Slider
+    } else if control_type == UIA_ComboBoxControlTypeId {
+        Setting::Option
+    } else {
+        Setting::Nothing
+    }
 }
 
 /// The control types core has a role for.
@@ -141,7 +193,8 @@ pub(crate) fn capabilities(properties: &Properties) -> Capabilities {
     Capabilities {
         press: properties.invoke || properties.toggle.is_some() || properties.selected.is_some(),
         focus: properties.keyboard_focusable,
-        set_value: properties.value_read_only == Some(false),
+        set_value: properties.setting != Setting::Nothing,
+        chosen: properties.setting == Setting::Option,
         scroll: properties.scrollable,
         toggle: properties.toggle.is_some(),
         // A leaf node has the pattern and nothing to expand.

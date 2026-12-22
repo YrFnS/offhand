@@ -60,12 +60,15 @@ impl Bounds {
 
 /// The accessibility actions an element supports: one flag per
 /// `platform::ElementAction`, but for `expand`, which stands for `Expand`
-/// and `Collapse` both.
+/// and `Collapse` both, and `chosen`, which tells more of `set_value`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Capabilities {
     pub press: bool,
     pub focus: bool,
     pub set_value: bool,
+    /// The value set is the name of an option, which is then chosen, as a
+    /// click on it does: the element is a closed list and takes no text.
+    pub chosen: bool,
     pub scroll: bool,
     pub toggle: bool,
     pub expand: bool,
