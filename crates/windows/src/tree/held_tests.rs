@@ -1,6 +1,7 @@
 //! Tests for `held`, over what UI Automation reported of System
 //! Information and of Character Map on Windows 11.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use windows::Win32::Foundation::HWND;
@@ -47,10 +48,17 @@ fn described(description: &str) -> Held {
 }
 
 /// A window that is a text field with "made-up" in it, and never shown.
-struct Field(HWND);
+pub(super) struct Field(pub HWND);
+
+/// Held by a test for as long as it has a reader: Windows refuses to start
+/// UI Automation on two threads of a process at the same moment.
+pub(super) fn one_reader() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 impl Field {
-    fn new(style: i32) -> Self {
+    pub fn new(style: i32) -> Self {
         let style = WINDOW_STYLE(style as u32) | WS_POPUP;
         // SAFETY: the strings are literals that end in a zero, and every
         // other argument is a value or none.
@@ -83,6 +91,7 @@ impl Drop for Field {
 
 #[test]
 fn a_window_that_is_a_password_field_is_not_asked_what_it_holds() {
+    let _one = one_reader();
     let _apartment = ComApartment::new().expect("COM starts");
     let reader = TreeReader::new(Duration::from_secs(3)).expect("UI Automation starts");
     let held = |style| {

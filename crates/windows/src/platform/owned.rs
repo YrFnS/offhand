@@ -33,7 +33,7 @@ use offhand_core::platform::{RawElement, WindowHandle};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GW_OWNER, GetAncestor, GetWindow};
 
-use super::{WindowsPlatform, hwnd, number};
+use super::{WindowsPlatform, hwnd, number, unlisted};
 use crate::listed::Seen;
 use crate::window_list;
 
@@ -112,13 +112,8 @@ impl WindowsPlatform {
     /// gave out for `window` before are not, unless they are named again.
     pub(super) fn owned_by(&mut self, window: HWND) -> Result<Vec<WindowHandle>, Error> {
         self.listed_still(window)?;
-        let all = window_list::top_level(self.listed_desktop()).map_err(|error| {
-            let said = error.message();
-            Error::new(
-                ErrorCode::Io,
-                format!("Windows could not list the open windows: {said}"),
-            )
-        })?;
+        let all = window_list::top_level(self.listed_desktop());
+        let all = all.map_err(|error| unlisted(&error))?;
         let owned: Vec<u64> = all
             .into_iter()
             .filter(|&other| owns(window, other))
@@ -163,16 +158,30 @@ impl WindowsPlatform {
     /// own handle.
     pub(super) fn read_tree(&mut self, window: HWND) -> Result<RawElement, Error> {
         self.admit(window)?;
-        let given = self.given.0.keys();
-        let skip: Vec<HWND> = given
-            .map(|owned| hwnd(WindowHandle(*owned)))
-            .filter(|owned| *owned != window)
-            .collect();
+        let skip = self.others(window);
         // What a browser's window owns is a bubble or a menu, with no page
         // to wait for, and the read of its owner has asked for the page.
         let page = !self.given.0.contains_key(&number(window));
         let tree = (self.reader).read(window, &mut self.next_handle, &skip, page);
         let tree = tree.map_err(|error| self.snapshot_error(window, &error))?;
         Ok(self.as_there(window, tree))
+    }
+
+    /// What `Platform::moved` answers, of the same part of `window`.
+    pub(super) fn shown_moved(&mut self, window: HWND) -> Result<Option<bool>, Error> {
+        self.admit(window)?;
+        let skip = self.others(window);
+        let moved = self.reader.moved(window, &skip);
+        moved.map_err(|error| self.snapshot_error(window, &error))
+    }
+
+    /// The windows `owned` named, each of which is read by its own handle,
+    /// but for `window`.
+    fn others(&self, window: HWND) -> Vec<HWND> {
+        let given = self.given.0.keys();
+        given
+            .map(|owned| hwnd(WindowHandle(*owned)))
+            .filter(|owned| *owned != window)
+            .collect()
     }
 }

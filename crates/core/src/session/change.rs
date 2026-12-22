@@ -8,11 +8,14 @@
 
 use std::time::Duration;
 
+use super::admit::named_elements;
+use super::batch::Session;
 use super::fresh;
 use super::stop_key::StopKey;
 use crate::actions::Command;
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
+use crate::modes::Mode;
 use crate::perception::Snapshot;
 use crate::platform::Platform;
 
@@ -57,13 +60,55 @@ pub(super) const fn acts(command: &Command) -> bool {
     }
 }
 
+impl Session {
+    /// What the window shows once the lines have run: `acted` when one of
+    /// them may have changed it, and `already` when one found its element
+    /// already as it asks and none got as far as acting. That one gives the
+    /// window no reason to change, so the batch does not look for a change
+    /// on its account.
+    pub(super) fn screen_after(
+        &mut self,
+        platform: &mut dyn Platform,
+        acted: bool,
+        already: bool,
+    ) -> Screen {
+        match (self.mode, &self.snapshot) {
+            (Mode::DryRun, Some(_) | None) => Screen::NotLooked,
+            (Mode::Background | Mode::Drive, Some(snapshot))
+                if acted && !self.stop_key.stopped() =>
+            {
+                let (limits, stop_key, pause) = (&self.limits, &mut self.stop_key, &mut self.pause);
+                let look = || after_batch(platform, snapshot, limits, stop_key, &mut **pause);
+                self.clock.response(look)
+            }
+            (Mode::Background | Mode::Drive, Some(_) | None) if already && !acted => {
+                Screen::Already
+            }
+            (Mode::Background | Mode::Drive, Some(_) | None) => Screen::NotLooked,
+        }
+    }
+
+    /// Whether `differs` looks at every element `batch` names, and at
+    /// `typing`, which its keys went to unnamed. One of a long window that
+    /// a filter found may not be printed: what a line did to it, or that it
+    /// is gone, is then no part of what was seen.
+    pub(super) fn printed_all(&self, batch: &[Command], typing: Option<u32>) -> bool {
+        self.snapshot.as_ref().is_some_and(|snapshot| {
+            let printed = snapshot.printed(self.limits.snapshot_elements);
+            let is_printed = |id| printed.iter().any(|element| element.id == id);
+            let named = batch.iter().flat_map(named_elements);
+            named.chain(typing).all(is_printed)
+        })
+    }
+}
+
 /// Looks at the window of `snapshot` up to `limits.change_looks` times,
 /// until it differs from `snapshot`. Between two looks it sleeps
 /// `limits.change_pause_millis` as a `wait` line does, so the person's
 /// stop ends the waiting; with no pause it still looks at the stop key
 /// before each look after the first. It acts on nothing and leaves
 /// `snapshot` and the handles behind its refs as they were.
-pub(super) fn after_batch(
+fn after_batch(
     platform: &mut dyn Platform,
     snapshot: &Snapshot,
     limits: &Limits,

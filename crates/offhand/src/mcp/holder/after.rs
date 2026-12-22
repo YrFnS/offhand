@@ -70,11 +70,15 @@ impl Holder {
             return Err(super::own::no_window());
         };
         let was = bound.number;
-        let settled = bound.session.settle(platform)?;
+        let settled = bound.session.settle_on_screen(platform)?;
         bound.number = settled.number;
         if settled.same {
-            let holds = format!("snapshot {was} still holds: the window reads as before");
-            return Ok(Some(holds));
+            let what = if settled.on_screen_only {
+                "what is on screen, password fields aside, reads as before; observe reads the rest"
+            } else {
+                "the window reads as before"
+            };
+            return Ok(Some(format!("snapshot {was} still holds: {what}")));
         }
         bound.sparse = settled
             .snapshot

@@ -10,14 +10,14 @@ use offhand_core::platform::{ElementHandle, RawElement};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
-    AutomationElementMode, AutomationElementMode_Full, AutomationElementMode_None, CUIAutomation8,
-    ExpandCollapseState, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition,
-    IUIAutomationElement, ToggleState, TreeScope_Subtree, UIA_BoundingRectanglePropertyId,
-    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
+    AutomationElementMode_Full, AutomationElementMode_None, CUIAutomation8, ExpandCollapseState,
+    IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
+    ToggleState, TreeScope_Subtree, UIA_BoundingRectanglePropertyId, UIA_CONTROLTYPE_ID,
+    UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
     UIA_ExpandCollapsePatternId, UIA_FrameworkIdPropertyId, UIA_HasKeyboardFocusPropertyId,
     UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
     UIA_IsInvokePatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
-    UIA_IsPasswordPropertyId, UIA_IsScrollPatternAvailablePropertyId,
+    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_IsScrollPatternAvailablePropertyId,
     UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
     UIA_IsValuePatternAvailablePropertyId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
     UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId,
@@ -28,7 +28,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::Result;
 
-use crate::cache;
+use crate::cache::{self, request};
 use crate::handles::Handles;
 use crate::mapping::{self, Properties};
 use crate::window_list;
@@ -36,6 +36,9 @@ use crate::window_list;
 mod held;
 #[cfg(test)]
 mod held_tests;
+mod look;
+#[cfg(test)]
+mod look_tests;
 mod page;
 #[cfg(test)]
 mod page_tests;
@@ -48,14 +51,16 @@ pub(crate) use page::PageReads;
 
 /// What the tree request fetches for every element. What an element holds
 /// is absent on purpose: see `TreeReader::read`. `page` reads the framework
-/// id, and `left_out` the window an element is.
-const TREE_PROPERTIES: [UIA_PROPERTY_ID; 22] = [
+/// id, `left_out` the window an element is, and `look` whether it is off
+/// screen.
+const TREE_PROPERTIES: [UIA_PROPERTY_ID; 23] = [
     UIA_RuntimeIdPropertyId,
     UIA_NativeWindowHandlePropertyId,
     UIA_ControlTypePropertyId,
     UIA_FrameworkIdPropertyId,
     UIA_NamePropertyId,
     UIA_BoundingRectanglePropertyId,
+    UIA_IsOffscreenPropertyId,
     UIA_IsEnabledPropertyId,
     UIA_HasKeyboardFocusPropertyId,
     UIA_IsKeyboardFocusablePropertyId,
@@ -110,8 +115,12 @@ pub(crate) struct TreeReader {
     /// Matches an element that may hold something and is not a password
     /// field (`held::condition`).
     may_hold: IUIAutomationCondition,
+    /// Fetches what is on screen of a window (`look::request`).
+    shown_request: IUIAutomationCacheRequest,
     /// The elements of each window's latest snapshot.
     handles: Handles<HWND, Kept>,
+    /// What each of those windows showed when it was last looked at.
+    shown: Vec<(HWND, Vec<look::Shown>)>,
     /// How a window is read while its web page is missing.
     page_reads: PageReads,
 }
@@ -167,11 +176,13 @@ impl TreeReader {
             held_request: request(&automation, &held::PROPERTIES, AutomationElementMode_None)?,
             holdings_request,
             may_hold,
+            shown_request: look::request(&automation, &control_view)?,
             automation,
             auto_set_focus_off,
             tree_request,
             element_request,
             handles: Handles::new(),
+            shown: Vec::new(),
             page_reads: PageReads::from(&offhand_core::config::Web::default()),
         })
     }
@@ -207,13 +218,16 @@ impl TreeReader {
         skip: &[HWND],
         page: bool,
     ) -> Result<RawElement> {
-        self.handles
-            .forget(|window| window == hwnd || !window_list::exists(window));
+        let ends = |window| window == hwnd || !window_list::exists(window);
+        self.handles.forget(ends);
+        self.shown.retain(|(window, _)| !ends(*window));
         // SAFETY: `automation` is a live COM object; a handle that names no
         // window makes the call fail, not misbehave.
         let window = unsafe { self.automation.ElementFromHandle(hwnd) }?;
         let tree = self.tree(&window, page)?;
         let mut holdings = held::of_window(&window, &tree, &self.holdings_request)?;
+        let shown = look::of_tree(&tree, &holdings, skip)?;
+        self.shown.extend(shown.map(|shown| (hwnd, shown)));
         let first = *next_handle;
         let mut live = Vec::new();
         let root = element(&tree, &mut holdings, (first, skip), &mut live, false)?;
@@ -265,25 +279,6 @@ impl TreeReader {
         // SAFETY: both are live COM objects, which is all the call needs.
         unsafe { element.BuildUpdatedCache(&self.element_request) }
     }
-}
-
-/// A cache request for `properties`. `mode` says whether each element it
-/// returns keeps its link to the live one, which acting needs and reading
-/// does not.
-fn request(
-    automation: &IUIAutomation2,
-    properties: &[UIA_PROPERTY_ID],
-    mode: AutomationElementMode,
-) -> Result<IUIAutomationCacheRequest> {
-    // SAFETY: `automation` is a live COM object, which is all the call needs.
-    let request = unsafe { automation.CreateCacheRequest() }?;
-    // SAFETY: `request` is a live COM object, which is all the call needs.
-    unsafe { request.SetAutomationElementMode(mode) }?;
-    for &property in properties {
-        // SAFETY: `request` is a live COM object, which is all the call needs.
-        unsafe { request.AddProperty(property) }?;
-    }
-    Ok(request)
 }
 
 /// True when `node` is one of the windows `skip` names. An element that is

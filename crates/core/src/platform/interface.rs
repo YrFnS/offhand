@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::action::ElementAction;
 use super::answer::Answer;
+use super::cannot;
 use super::capture::{CaptureTarget, Captured};
 use super::input::InputEvent;
 use super::listing::{App, Display};
@@ -15,13 +16,7 @@ use super::tree::{ElementHandle, RawElement};
 use super::window::{Placed, Window, WindowHandle};
 use crate::actions::{Key, WindowChange};
 use crate::config::Watch;
-use crate::error::{Error, ErrorCode};
-
-/// `unsupported`, for a platform that cannot do `what`.
-fn cannot<T>(what: &str) -> Result<T, Error> {
-    let message = format!("this platform cannot {what}");
-    Err(Error::new(ErrorCode::Unsupported, message))
-}
+use crate::error::Error;
 
 /// One operating system, as core sees it: it reports facts and performs
 /// acts, and decides nothing. Core checks the safety gate and the mode
@@ -51,6 +46,15 @@ pub trait Platform {
     /// The element tree of one window, with the window itself as the root.
     /// It ends the life of the handles from that window's earlier snapshot.
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error>;
+
+    /// Whether what `window` shows on screen reads otherwise than when it
+    /// was last read, by `snapshot` or by this call. It ends the life of no
+    /// handle. None when nothing of it is on screen, and where a platform
+    /// cannot tell for less than a `snapshot` costs, as the body here.
+    fn moved(&mut self, window: WindowHandle) -> Result<Option<bool>, Error> {
+        let _ = window;
+        Ok(None)
+    }
 
     /// The windows `window` owns right now, as the OS reports ownership,
     /// front first: a menu it has open, a dialog its app opened from it,
@@ -152,16 +156,12 @@ pub trait Platform {
     /// each process, in the order `windows` first lists a window of each.
     /// It only looks, and gives out no window handle: the handles of an
     /// earlier listing name what they named before.
-    ///
-    /// The body here is that of a platform that lists no apps.
     fn apps(&mut self) -> Result<Vec<App>, Error> {
         cannot("list the running apps")
     }
 
     /// Every display of the desktop, in the order of their numbers, which
     /// count from 1 and are the numbers `capture` takes.
-    ///
-    /// The body here is that of a platform that lists no displays.
     fn displays(&mut self) -> Result<Vec<Display>, Error> {
         cannot("list the displays")
     }

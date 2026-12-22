@@ -123,6 +123,8 @@ mod point_tests;
 #[cfg(test)]
 mod rejudge_tests;
 #[cfg(test)]
+mod settle_long_tests;
+#[cfg(test)]
 mod settle_tests;
 #[cfg(test)]
 mod state_check_tests;

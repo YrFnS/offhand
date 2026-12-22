@@ -176,6 +176,8 @@ fn the_persons_stop_ends_the_rest_and_a_dry_run_watches_no_key() {
         let settled = session.settle(&mut fake).map(|settled| settled.number);
         assert_eq!(settled.map_err(|error| error.code).err(), code, "{mode:?}");
         assert_eq!(session.stopped(), code.is_some());
+        // The window as it was read has no number then, and is not kept.
+        assert_eq!(session.snapshot.is_none(), code.is_some());
         assert_eq!(fake.watched().is_empty(), code.is_none());
     }
 }
