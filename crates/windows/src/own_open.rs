@@ -53,15 +53,18 @@
 
 use std::cell::OnceCell;
 use std::path::Path;
-use std::time::Duration;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{OpenTarget, pick};
 use offhand_core::text::printable;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, PROPERTYKEY};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, PROPERTYKEY, STILL_ACTIVE};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::ProcessStatus::EnumProcesses;
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{
+    GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows::Win32::UI::Shell::IShellItem2;
 use windows::core::{GUID, Interface};
 
@@ -69,6 +72,9 @@ use crate::mapping::same_program;
 use crate::open::{self, Installed, on_shell_thread};
 use crate::own_desktop::OwnDesktop;
 use crate::window_list::image_path;
+
+/// How long `wait_for_ended` waits between two looks.
+const LOOK: Duration = Duration::from_millis(20);
 
 /// `System.Link.TargetParsingPath`: the file a Start menu entry starts.
 const TARGET: PROPERTYKEY = PROPERTYKEY {
@@ -262,13 +268,30 @@ pub(crate) fn program(name: &str, entry: Entry) -> Result<Program, Error> {
 /// Whether a process that runs the program file at `path`, or one of the
 /// same file name in another folder, is running now and is not `ours`: one
 /// the own desktop's job holds. A process Windows will not open, which is
-/// one of another user or of the system, is not looked at.
+/// one of another user or of the system, is not looked at. Nor is one that
+/// has `ended`: it takes over no start.
 pub(crate) fn runs_elsewhere(path: &str, ours: impl Fn(HANDLE) -> bool) -> Result<bool, Error> {
     elsewhere(path, ours).map(|processes| !processes.is_empty())
 }
 
 /// The id of every process that makes `runs_elsewhere` true.
 pub(crate) fn elsewhere(path: &str, ours: impl Fn(HANDLE) -> bool) -> Result<Vec<u32>, Error> {
+    of_program(path, |process| !ended(process) && !ours(process))
+}
+
+/// Waits until no process of the program at `path` is one that has `ended`,
+/// for `most` at the longest: until it is gone it keeps its files locked.
+pub(crate) fn wait_for_ended(path: &str, most: Duration) -> Result<(), Error> {
+    let started = Instant::now();
+    while !of_program(path, ended)?.is_empty() && started.elapsed() < most {
+        sleep(LOOK);
+    }
+    Ok(())
+}
+
+/// The id of every process that `wanted` is true of and that runs the
+/// program file at `path`, or one of the same file name.
+fn of_program(path: &str, wanted: impl Fn(HANDLE) -> bool) -> Result<Vec<u32>, Error> {
     let mut processes = processes()?;
     processes.retain(|&process| {
         // SAFETY: the call takes no pointer; an id that names no process
@@ -278,15 +301,25 @@ pub(crate) fn elsewhere(path: &str, ours: impl Fn(HANDLE) -> bool) -> Result<Vec
             return false;
         };
         let same = image_path(handle).is_some_and(|theirs| same_program(path, &theirs));
-        let elsewhere = same && !ours(handle);
+        let kept = same && wanted(handle);
         // SAFETY: `handle` came from `OpenProcess` above and is closed once.
         _ = unsafe { CloseHandle(handle) };
-        elsewhere
+        kept
     });
     Ok(processes)
 }
 
-/// The id of every process running now.
+/// Whether the process has its exit code, which it gets when its end begins.
+/// Windows lists it until that end is done: Edge's processes, ended with the
+/// job of a session that was killed, stayed listed for up to 3 s.
+pub(crate) fn ended(process: HANDLE) -> bool {
+    let mut code = 0_u32;
+    // SAFETY: the handle is open, and the pointer is to `code`.
+    let asked = unsafe { GetExitCodeProcess(process, &raw mut code) };
+    asked.is_ok() && code != STILL_ACTIVE.0 as u32
+}
+
+/// The id of every process Windows lists now.
 fn processes() -> Result<Vec<u32>, Error> {
     let mut ids = vec![0_u32; 1024];
     loop {

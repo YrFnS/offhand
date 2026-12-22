@@ -1,14 +1,18 @@
 //! Which Start menu entry `open` starts on the agent's own desktop, and
 //! which program counts as running elsewhere. Nothing here starts an app.
 
-use std::time::Duration;
+use std::os::windows::io::AsRawHandle;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use offhand_core::error::ErrorCode;
 use offhand_core::platform::OpenTarget;
+use windows::Win32::Foundation::HANDLE;
 
 use crate::open::{Launch, apps, on_shell_thread};
 use crate::own_open::{
-    Entry, Program, app_name, chosen, entry_among, file_name, program, runs_elsewhere,
+    Entry, Program, app_name, chosen, ended, entry_among, file_name, program, runs_elsewhere,
+    wait_for_ended,
 };
 use crate::program::choose;
 
@@ -123,6 +127,34 @@ fn a_program_runs_elsewhere_when_a_process_that_is_not_ours_runs_it() {
     assert_eq!(runs_elsewhere(&this, |_| true), Ok(false));
     let nowhere = r"C:\nowhere\offhand-no-such-program.exe";
     assert_eq!(runs_elsewhere(nowhere, |_| false), Ok(false));
+}
+
+/// What `runs_elsewhere` leaves out: a process Windows still knows and
+/// that has its exit code, whatever the code is.
+#[test]
+fn a_process_with_an_exit_code_has_ended() {
+    let mut child = Command::new("cmd.exe")
+        .args(["/d", "/c", "set /p wait="])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("Windows has a command shell");
+    let process = HANDLE(child.as_raw_handle());
+    let running = !ended(process);
+    // Its handle stays open, so Windows keeps what it knows of it.
+    child.kill().expect("it is this test's own");
+    child.wait().expect("it ends");
+    assert!(running, "it waits for a line");
+    assert!(ended(process));
+}
+
+/// This test program is running and not ending, so nothing is waited for.
+#[test]
+fn a_program_that_runs_is_not_waited_for() {
+    let this = std::env::current_exe().expect("the test program has a path");
+    let started = Instant::now();
+    wait_for_ended(&this.to_string_lossy(), Duration::from_secs(30)).expect("Windows lists them");
+    assert!(started.elapsed() < Duration::from_secs(20));
 }
 
 #[test]
