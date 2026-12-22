@@ -199,7 +199,11 @@ fn request(
         return modern::request(method, params, holder, platform);
     }
     match method {
-        "initialize" => initialize(&params, initialized),
+        "initialize" => {
+            let result = initialize(&params, initialized)?;
+            introduce(params.get("clientInfo"), holder);
+            Ok(result)
+        }
         "ping" => Ok(json!({})),
         // Only 2026-07-28 has it, and there the version is required.
         "server/discover" => Err(refuse(
@@ -245,6 +249,14 @@ fn initialize(params: &Map<String, Value>, initialized: &mut bool) -> Result<Val
         "capabilities": { "tools": {} },
         "serverInfo": server_info(),
     }))
+}
+
+/// Tells the list of agents what the client calls itself, as both kinds of
+/// revision state it: `info` is its name and version. The list shortens it.
+pub fn introduce(info: Option<&Value>, holder: &Holder) {
+    if let Some(name) = info.and_then(|info| info["name"].as_str()) {
+        holder.client(name);
+    }
 }
 
 /// This server's name and version, as both kinds of revision state them.

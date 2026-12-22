@@ -239,12 +239,11 @@ An element that does not list the action answers the last six with
   is `needs_confirm`, and the line did not run. Do not send it again, reword
   it, or reach the same end by another line. Tell the person what you wanted
   to do and wait for them.
-- **The stop key** is the person's: Esc twice, unless they set another. A
-  stopped session answers `refused` to `observe` and `act`, `status` says it
-  was stopped by the person at the machine, and no tool lifts it: only the
-  person restarting the server continues. Say that you were stopped, and
-  stop. The tools `stop` and `resume` are your own stop, and `resume` lifts
-  no other.
+- **The stop key** is the person's: Esc twice, unless they set another. They
+  can stop you from outside too. A stopped session answers `refused` to
+  `observe` and `act`, and no tool lifts it: only the person restarting the
+  server continues. Say that you were stopped, and stop. The tools `stop`
+  and `resume` are your own stop, and `resume` lifts no other.
 - **A pause**: in drive mode the person's own mouse or keyboard ends the
   batch, and `act` is `refused` until `unpause`. Call `unpause` only when
   the person has said you may go on, or has left the mouse and the keyboard
@@ -278,10 +277,10 @@ the code of a command that failed as a whole only with `--json`.
 - `permission_missing`: the system blocks offhand's input. Tell the person
   what the message says.
 - `refused`: the line may not run as things are now: the element is
-  disabled, the window is not in front, the keys have no target or one that
-  takes no text, the watch window is not shown, or the session is stopped,
-  paused or has used up its lines. The message says which. Never go around a
-  stop, a pause or a watch window that is off.
+  disabled, the window is not in front, another agent works it (use another),
+  the keys have no target or one that takes no text, the watch window is not
+  shown, or the session is stopped, paused or out of lines. The message says
+  which. Never go around a stop, a pause or a watch window that is off.
 - `stale_ref`: the number, the snapshot, the mark, the picture or the window
   is no longer current. Observe again, with `screenshot` for a point, and
   use what that returns.

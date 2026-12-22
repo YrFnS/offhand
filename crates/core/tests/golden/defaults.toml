@@ -7,6 +7,9 @@ default_desktop = "person"
 [actions]
 scroll_amount = 3
 
+[agents]
+folder = "agents"
+
 [browser]
 apps = ["Microsoft Edge", "Google Chrome", "Brave"]
 profile = "browser"

@@ -52,6 +52,8 @@ pub fn exec(
     }
     command
         .env_remove("WAYLAND_DISPLAY")
+        // The list of agents is in the home folder: not in the person's.
+        .env("HOME", env!("CARGO_TARGET_TMPDIR"))
         .envs(env.iter().copied());
     command.stdin(if stdin.is_some() {
         Stdio::piped()

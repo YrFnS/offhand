@@ -125,6 +125,27 @@ no screen was read, so labels and password fields were not checked
   yours.
 - **drive**: takes the real mouse and keyboard.
 
+## Several agents at once
+
+Each agent runs an offhand of its own, `offhand mcp`, `offhand run` or
+`offhand act`, and those that can act know of each other:
+
+- A window belongs to the first agent that acts on it, until its session
+  ends. Another agent's lines on it are refused, and it is told who works it.
+  You can use the window all the same.
+- `offhand agents` lists who is at work, on which window.
+- `offhand stop 2` stops the agent with that number and `offhand stop --all`
+  every one, for good, as the stop key does: nothing the agent does lifts it.
+
+In drive mode agents share the one mouse and keyboard, and nothing makes them
+take turns. To work side by side on Windows, give each a desktop of its own in
+background mode.
+
+The list is a few small files in `.offhand/agents` in your home folder, or
+the folder `folder` names under `[agents]` in the config file. Agents that do
+not share that folder do not know of each other, and one that cannot use it
+works all the same: its tool `status` then says that nobody else sees it.
+
 ## Teach your agent
 
 `offhand skill` prints the skill file that ships in the binary: the loop, the
@@ -163,10 +184,14 @@ offhand's own environment (read in the source of the TLS crate, not run);
 `http://localhost` goes wherever the system resolves that name; and a stop
 does not cancel a request that is already being sent, it only never reads
 the answer.
-Otherwise what it reads from the screen goes to the program that ran it,
-and the only file it writes is the picture you name with
-`offhand screenshot --out` or `offhand observe --screenshot`: no log, no
-cache, no history. The network half is
+Otherwise what it reads from the screen goes to the program that ran it.
+The files it writes are the picture you name with
+`offhand screenshot --out` or `offhand observe --screenshot`, and, while an
+agent is at work, its entry in the list of agents: the client's name, the
+mode, and the app and title of its window, but no task, no text it types and
+no command. The entry goes when the agent ends, or after a crash when the list
+is next read. No log, no cache, no history.
+The network half is
 checked on every push: [`deny.toml`](deny.toml) bans network, telemetry and
 crash-report crates, but for one HTTP client under the binary alone, and
 [`network_rules.rs`](crates/core/tests/network_rules.rs) fails when offhand's

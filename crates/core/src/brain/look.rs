@@ -55,7 +55,7 @@ pub(super) fn look(
 ) -> Look {
     if !session.bound() {
         let given = window(platform).and_then(|given| {
-            session.bind(given.handle)?;
+            session.bind_to(&given)?;
             Ok(given.app)
         });
         match given {

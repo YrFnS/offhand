@@ -27,8 +27,8 @@ pub fn list() -> Value {
             "description": "Read one window as a numbered list of its elements, one per line: \
                 `#id role \"name\"=\"value\"`, its state, then the commands it accepts. Choose the \
                 window with one of `window`, `app` or `title`; with none it is the window that \
-                has the keyboard. The first window chosen is this server's window for good, and \
-                later calls need no choice. Returns the snapshot number `act` takes. When the \
+                has the keyboard. The first window chosen is this server's window for good, unless \
+                `act` says another agent works it, and later calls need no choice. Returns the snapshot number `act` takes. When the \
                 window exposes few elements, or with `screenshot`, a picture of that window \
                 follows as a PNG image, after one line that gives its size, the place on screen \
                 it shows and the scale between the two; when no picture can be taken, that line \
@@ -160,6 +160,7 @@ pub fn call(
             .map_err(Failed::from),
         _ => return None,
     };
+    holder.tell();
     let (text, failed) = match outcome {
         Ok(text) => (text, false),
         Err(Failed(text)) => (text, true),

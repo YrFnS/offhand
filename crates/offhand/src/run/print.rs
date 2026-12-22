@@ -190,7 +190,7 @@ impl Outcome {
             ),
             End::Stopped => (
                 "stopped",
-                "stopped by the person at the machine, with the stop key".to_owned(),
+                "stopped by the person, with the stop key or `offhand stop`".to_owned(),
             ),
             End::Paused => (
                 "paused",

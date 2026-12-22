@@ -78,6 +78,8 @@ fn fixture(name: &str) -> PathBuf {
 fn command(config: &str, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_offhand"));
     command.args(args).arg("--config").arg(fixture(config));
+    // The list of agents is in the home folder: not in the person's.
+    command.env("HOME", env!("CARGO_TARGET_TMPDIR"));
     command
 }
 

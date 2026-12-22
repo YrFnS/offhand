@@ -1,0 +1,181 @@
+//! What `offhand help` prints.
+
+pub const HELP: &str = "\
+offhand: let an AI agent use your computer while you keep using it
+
+Usage:
+  offhand agents [options]          List the agents at work on this computer
+  offhand stop [options] <number>   Stop one of them, by its number in that list, for good.
+                                    `stop --all` stops every one
+  offhand apps [options]            List the running apps that have a window
+  offhand displays [options]        List the displays
+  offhand windows [options]         List the open windows: handle, app, title
+  offhand observe [options]         Print the elements of one window
+  offhand screenshot [options]      Save a picture of one window or one display as a PNG
+                                    file, and print where its pixels are on screen
+  offhand act [options] [LINE]...   Run command lines, one command per LINE
+  offhand run [options] TASK        Work on TASK in one window with offhand's own loop:
+                                    look, ask a model, run the lines it answers with
+  offhand replay [options] FILE     Print how long each step of each run in FILE took, a
+                                    log run writes while timing.log is on. It reads FILE
+                                    alone and acts on nothing; --json is its one option
+  offhand mcp [options]             Serve observe, act, status, stop, resume and unpause
+                                    to an agent as MCP tools, on standard input and output
+  offhand bench [options]           Time how long one window takes to list, read and
+                                    capture, and print the size of its snapshot
+  offhand doctor [options]          Check that offhand can work on this computer, and
+                                    say what to do about each thing that is wrong
+  offhand skill                     Print the skill file that teaches an agent to use
+                                    offhand, as Markdown. It takes no option
+  offhand help                      Show this text
+  offhand version                   Show the version
+
+Options for every command:
+  --config <path>                    Use this config file
+  --json                             Print one JSON object instead of text (not for mcp)
+
+Options for observe:
+  --window <handle>                  Read the window with this handle
+  --app <name>                       Read the window of this app: its whole name, any case
+  --title <text>                     Read the window whose title contains this text, any case
+                                     Give at most one of the three. With none, observe
+                                     reads the window that has the keyboard
+                                     The first line it prints is `snapshot` and a mark
+                                     of what it read, which act --snapshot takes
+  --interactive                      Print only the elements that accept a command
+  --within <#id>                     Print only this element and what is inside it
+  --text <text>                      Print only the elements whose name or value contains this text
+  --role <word>                      Print only the elements with this role, such as button or field
+  --screenshot <file.png>            Also write a picture of the window to this file, in place
+                                     of any file of that name, and print `image`, `screen`
+                                     and `scale` under the elements, as screenshot does. When
+                                     no picture is written, the last line starts `no picture`
+                                     (`no_picture` in JSON) and the command ends with 1
+
+Options for screenshot:
+  --out <file.png>                   Write the picture to this file, in place of any file
+                                     of that name. Always needed
+  --window, --app, --title           Choose the window as for observe. With none of them and
+                                     no --display, the window that has the keyboard
+  --display <number>                 Capture a whole display in place of a window: 1 is the
+                                     main display, the others follow from left to right
+                                     A picture whose longer side has more pixels than
+                                     screenshot.side_pixels in the config (1568 unless set)
+                                     is scaled down. Under the window or display it prints
+                                     `image`, the picture's size in pixels; `screen`, the
+                                     place it shows, in screen points; and `scale`, the
+                                     points one pixel covers, across and down. The pixel x,y
+                                     of the picture starts at the screen point
+                                     screen x + x * scale, screen y + y * scale
+
+Options for bench:
+  --window, --app, --title           Choose the window as for observe. With none of them,
+                                     the window that has the keyboard
+  --runs <count>                     Measure each step this many times (default: 5)
+                                     It prints the fastest, the median and the slowest time
+                                     of each step, in milliseconds: `windows` lists the open
+                                     windows, `snapshot` reads the window's elements, `text`
+                                     builds the text observe prints, `element` reads one
+                                     element again as is done just before an action, and
+                                     `capture` takes the window's picture and keeps none.
+                                     It acts on nothing and writes no file
+
+Options for act:
+  --mode <dry-run|background|drive>  How to act (default: from the config, else dry-run)
+                                     `window move X,Y`, `window resize WxH`, `window minimize`,
+                                     `window maximize` and `window restore` run in drive, and
+                                     in background on the agent's own desktop; `window front`
+                                     runs in drive only
+  --stdin                            Read command lines from standard input
+  --window, --app, --title           Choose the window as for observe. background and drive
+                                     need one of them; a dry run reads no window
+  --snapshot <mark>                  The mark observe printed for that window. background and
+                                     drive need it: #ids are the ones that observe printed,
+                                     and when the window's elements have changed since, no
+                                     line runs and the answer is stale_ref: observe again
+                                     A point, as in `move 640,400`, is a pixel of the picture
+                                     the MCP server's observe returned. This command sends no
+                                     picture, so background and drive refuse a point here
+                                     The command ends with 1 when a line stopped the batch
+  --desktop <person|own>             Where background mode works (default: default_desktop
+                                     in the config, else person): on the person's desktop, or
+                                     on the agent's own, which their screen never shows. The
+                                     agent's own is made for this run, empty, and ends with
+                                     it, and so do the apps on it. So the first lines `open`
+                                     an app, --app or --title names its window for the lines
+                                     after them, and --window and --snapshot are refused.
+                                     Nothing holds the keyboard there: `focus #N` names the
+                                     text field that the `type` and `key` lines after it go
+                                     to, and only while the watch window shows that desktop.
+                                     Refused with --mode drive; a dry run takes no notice
+  --no-watch                         Do not show the agent's own desktop to the person. A run
+                                     there shows it for as long as it lasts, in a small watch
+                                     window in a corner of their main display. That window
+                                     is never the active one, lets every click through to
+                                     what is under it, and is in no picture and no list of
+                                     windows offhand gives. The [watch] table of the config
+                                     sets it: show, corner, side_pixels, refresh_millis, on_top
+
+Options for run:
+  --script <file>                    Take the model's replies from this file, one for each
+                                     turn, with a line `---` between two: command lines, or
+                                     the one line `done \"...\"` or `fail \"...\"`. Without
+                                     it the model is what the [harness] table of the config
+                                     names (name, model, base_url, key_env, reply_millis,
+                                     standby): a CLI harness, a program on this computer, or
+                                     with the name `openai-compatible` the HTTP endpoint at
+                                     base_url, whose key is in the variable key_env names,
+                                     one that begins with OFFHAND_. The task and the window's
+                                     text go to it. With neither, run says no model is set up
+  --mode, --desktop                  As for act. A dry run, the default, reads the window and
+                                     judges every line of every reply, and does nothing
+  --window, --app, --title           The window the task is about: background and drive need
+                                     one on the person's desktop. On the agent's own, an
+                                     `open` line of the model's brings it. The [run] table of
+                                     the config bounds a task; 0 is for a task that was done
+                                     With timing.log on, each step's times are appended to
+                                     timing.file: no text of the screen, model or lines
+
+Options for mcp:
+  --mode <dry-run|background|drive>  How the server's one session acts, for its whole life
+                                     (default: from the config, else dry-run). The first
+                                     window its observe tool chooses is its window for good
+  --desktop <person|own>             Where a background session works, as for act. The agent's
+                                     own desktop lasts as long as the server: act opens an
+                                     app there with snapshot 0 and answers with its window.
+                                     What background mode cannot do
+                                     there is needs_drive, and drive mode does not go there
+  --no-watch                         Do not show the agent's own desktop to the person, as
+                                     for act. The watch window comes with the first open and
+                                     lasts as long as the server: status says if it is there
+  --read-only                        Serve observe and status only, the tools that change
+                                     nothing; the session is a dry run. Refused with
+                                     --mode background and --mode drive
+  --print-config                     Print the entry that starts this server, for Claude
+                                     Code, Codex, Cursor and OpenCode, ready to paste into
+                                     the harness's config file, and start no server. A
+                                     --mode, --desktop, --no-watch, --config or --read-only
+                                     given with it goes into the entry
+
+agents prints one line for each session in background or drive mode, of mcp, run and act:
+its number; the client's name; ready, working, paused or stopped; its mode and desktop;
+the id of its process; and its window. In JSON `started` is in seconds since 1970, UTC.
+A window one agent works is refused to every other until that session ends. stop has the
+force of the stop key: the session runs no further line, and nothing its agent does lifts
+that. The list is in the folder agents.folder names, and all who share it see each other.
+
+apps prints one line for each running app that has a window: its name in quotes, which
+is the name --app takes; `pid`, the id of its process; and `windows`, how many windows it
+has. Two processes of one program are two lines. displays prints one line for each
+display: the number --display takes; the place of its top left corner and its size, in
+screen points; `scale`, how large things are drawn on it; and `primary` for the main one.
+Both read the screen, on Windows only in this build.
+
+In this build, windows, observe, screenshot, bench, mcp, run and act in background or drive
+mode read the screen, on Windows only. A dry run of act reads no screen anywhere: it
+shows what would happen and does nothing.
+
+doctor changes nothing on the computer and reads no window. It prints one line
+per check, each ok, problem or unknown, with what to do under each one that is
+not ok, and ends with 1 when a check is a problem.
+";

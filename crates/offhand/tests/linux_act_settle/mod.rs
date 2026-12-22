@@ -40,6 +40,8 @@ fn a_batch_that_ends_on_a_lent_key_waits_the_settle_time_of_the_settings_file() 
             .args(["act", "--mode", "drive", "--window", &read.handle])
             .args(["--snapshot", &read.mark, "type \"é\"", "--config"])
             .arg(fixtures.join("slow_settle.toml"))
+            // The list of agents is in the home folder: not in the person's.
+            .env("HOME", env!("CARGO_TARGET_TMPDIR"))
             .output()
             .expect("the offhand binary runs");
         ran.status.success().then(|| began.elapsed())

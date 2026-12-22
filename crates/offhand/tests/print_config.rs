@@ -109,10 +109,15 @@ fn bad_arguments_exit_with_two_and_print_nothing() {
 }
 
 #[test]
-fn help_names_the_option() {
-    let output = Command::new(env!("CARGO_BIN_EXE_offhand"))
-        .arg("help")
-        .output()
-        .expect("the offhand binary runs");
-    assert!(String::from_utf8_lossy(&output.stdout).contains("--print-config"));
+fn help_names_mcp_and_its_options() {
+    for args in [&["help"][..], &["mcp", "--help"][..]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_offhand"))
+            .args(args)
+            .output()
+            .expect("the offhand binary runs");
+        let shown = String::from_utf8_lossy(&output.stdout);
+        for wanted in ["offhand mcp", "Options for mcp:", "--print-config"] {
+            assert!(shown.contains(wanted), "{args:?}: {wanted}");
+        }
+    }
 }

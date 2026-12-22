@@ -78,6 +78,8 @@ fn offhand(config: &str, args: &[&str]) -> (bool, Value) {
         .args(args)
         .arg("--config")
         .arg(fixture(config))
+        // The list of agents is in the home folder: not in the person's.
+        .env("HOME", env!("CARGO_TARGET_TMPDIR"))
         .output()
         .expect("the offhand binary runs");
     let printed = String::from_utf8_lossy(&output.stdout);

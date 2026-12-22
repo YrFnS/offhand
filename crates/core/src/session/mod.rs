@@ -19,6 +19,9 @@
 //! After a batch that acted, `change` looks at the window again and tells
 //! the caller whether it changed, and `settle` reads it anew once it has
 //! come to rest, for a caller that shows its model the window next.
+//!
+//! A session of an agent in the shared list claims its window before the
+//! first line that acts on it, and tells the list what it does (`shared`).
 
 mod admit;
 mod ask;
@@ -40,6 +43,7 @@ mod point;
 mod rejudge;
 mod result;
 mod settle;
+mod shared;
 mod state;
 mod stop_key;
 mod travel;
@@ -126,6 +130,8 @@ mod rejudge_tests;
 mod settle_long_tests;
 #[cfg(test)]
 mod settle_tests;
+#[cfg(test)]
+mod shared_tests;
 #[cfg(test)]
 mod state_check_tests;
 #[cfg(test)]

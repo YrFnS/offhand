@@ -1,0 +1,103 @@
+//! A session as one agent of several on the computer (see `agents`): what
+//! it tells the list, and the claim on its window.
+
+use super::batch::Session;
+use super::change;
+use crate::actions::Command;
+use crate::agents::{Seat, State};
+use crate::error::Error;
+use crate::modes::Mode;
+use crate::platform::Platform;
+
+/// Whether `command` acts on the session's window. `open` starts or shows
+/// something else.
+const fn on_the_window(command: &Command) -> bool {
+    change::acts(command) && !matches!(command, Command::Open { .. })
+}
+
+impl Session {
+    /// Gives the session its place in the list of agents: from here on its
+    /// window is its own while it works it, and `offhand stop` stops it.
+    /// None for a session that is not in the list, which works all the same.
+    #[must_use]
+    pub fn with_seat(mut self, seat: Option<Seat>) -> Self {
+        self.stop_key.seat = seat;
+        self
+    }
+
+    /// Whether the last batch ran no line because another agent works the
+    /// window, or because that could not be told.
+    pub const fn kept_off(&self) -> bool {
+        self.kept_off
+    }
+
+    /// Lifts a pause, and nothing else: `refused` when the session is not
+    /// paused, when the person has stopped it, which nothing lifts, and
+    /// when they used their mouse or keyboard while this listened, for
+    /// `drive.pause_quiet_millis`. It posts nothing and reads no screen.
+    pub fn resume(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
+        let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
+        let lifted = self.person.resume(platform, stop_key, sleep);
+        self.rests();
+        lifted
+    }
+
+    /// A look at the stop key, in the modes that act: `refused` once the
+    /// person has stopped the session, and while the key cannot be watched.
+    /// It reads no screen. `run` looks by itself; this is for a caller that
+    /// wants to know between two calls. Nothing is held down between two
+    /// lines (see `held`), so a stop seen here leaves nothing held.
+    pub fn may_act(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
+        match self.mode {
+            Mode::DryRun => Ok(()),
+            Mode::Background | Mode::Drive => {
+                let may = self.stop_key.check(platform);
+                if self.stopped() {
+                    self.rests();
+                }
+                may
+            }
+        }
+    }
+
+    /// What comes before the first line of `batch`: the list is told that a
+    /// batch runs, and a batch with a line that acts on the window claims
+    /// it. The order counts (see `agents::claim`): the look for a stop
+    /// before the first line comes after the list was told.
+    pub(super) fn begins(
+        &mut self,
+        platform: &mut dyn Platform,
+        batch: &[Command],
+    ) -> Result<(), Error> {
+        self.kept_off = false;
+        let seat = match self.mode {
+            Mode::DryRun => return Ok(()),
+            Mode::Background | Mode::Drive => self.stop_key.seat.as_ref(),
+        };
+        let Some(seat) = seat else { return Ok(()) };
+        seat.working()?;
+        match self.window {
+            // The look before the first line refuses a stopped session.
+            Some(window) if batch.iter().any(on_the_window) && !seat.stop_asked() => {
+                let claimed = seat.claim(window, &mut |of| platform.owned(of));
+                self.kept_off = claimed.is_err();
+                claimed
+            }
+            Some(_) | None => Ok(()),
+        }
+    }
+
+    /// Tells the list what the session does while no line of it runs.
+    pub(super) fn rests(&self) {
+        let Some(seat) = &self.stop_key.seat else {
+            return;
+        };
+        seat.rests(if self.stopped() {
+            State::Stopped
+        } else if self.paused() {
+            State::Paused
+        } else {
+            State::Ready
+        });
+    }
+}

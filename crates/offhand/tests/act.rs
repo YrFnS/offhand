@@ -19,6 +19,9 @@ fn offhand(args: &[&str]) -> Output {
         // so the test for a computer without one names none.
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
+        // The list of agents is in the home folder: not in the person's.
+        .env("HOME", env!("CARGO_TARGET_TMPDIR"))
+        .env("USERPROFILE", env!("CARGO_TARGET_TMPDIR"))
         .output()
         .expect("the offhand binary runs")
 }

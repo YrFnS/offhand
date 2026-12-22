@@ -20,8 +20,9 @@ use crate::args::Pick;
 use crate::observe::{Advice, choose_opened};
 use crate::window_form;
 
-/// The desktop a server's session works on, and on the agent's own the
-/// core session that has run lines before any window was bound.
+/// The desktop a server's session works on, and the core session while it
+/// has no window: one that has run lines on the agent's own desktop before
+/// it was given any, or that let go of the one it had.
 #[derive(Default)]
 pub(super) struct Own {
     pub(super) desktop: Desktop,
@@ -191,33 +192,37 @@ impl Holder {
         Session::unbound(self.mode, rules, limits, self.actions.clone())
             .with_confirmation(&self.safety)
             .with_person(&self.drive)
+            .with_seat(self.place.seat().cloned())
             .on_desktop(self.own.desktop)
     }
 
     /// The session, given `window` for good.
     pub(super) fn bind(&mut self, window: &Window) -> Result<Bound, Error> {
+        let new = self.own.opening.is_none();
         let mut session = self.session()?;
-        session.bind(window.handle)?;
+        session.bind_to(window)?;
         Ok(Bound {
             window: window.clone(),
             session,
             number: 0,
             sparse: false,
             on_trial: false,
+            new,
         })
     }
 
-    /// Undoes a binding whose first read failed, so the next `observe`
-    /// chooses anew. A session that ran lines before keeps what it counted
-    /// and what it saw of the person; any other is dropped, as it always
+    /// Undoes a binding whose first read failed, or one to a window that
+    /// is not to be worked, so the next `observe` chooses anew. A session
+    /// that was there before keeps what it counted and what it saw of the
+    /// person; on the person's desktop a new one is dropped, as it always
     /// was.
     pub(super) fn unbind(&mut self) {
         let Some(mut bound) = self.bound.take() else {
             return;
         };
         match self.own.desktop {
-            Desktop::Person => {}
-            Desktop::Own => {
+            Desktop::Person if bound.new && !bound.on_trial => {}
+            Desktop::Person | Desktop::Own => {
                 bound.session.unbind();
                 self.own.opening = Some(bound.session);
             }
