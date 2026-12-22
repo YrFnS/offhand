@@ -149,11 +149,17 @@ pub fn passed(text: &str) -> (String, bool) {
     (text.to_owned(), false)
 }
 
+/// How `act` ends its answer when the window reads as snapshot `number`.
+pub fn holds(number: u64) -> String {
+    format!("\nsnapshot {number} still holds: the window reads as before")
+}
+
 /// A result of `act` that passed with exactly this text and then, having
 /// acted, looked at a screen that does not change: the fake's, as often as
-/// the default config allows.
+/// the default config allows. Snapshot 1 is the current one.
 pub fn acted(text: &str) -> (String, bool) {
-    passed(&format!("{text}\nno screen change seen in 3 looks"))
+    let looked = "no screen change seen in 3 looks";
+    passed(&format!("{text}\n{looked}{}", holds(1)))
 }
 
 /// The text of the failure that `arguments` end `tool` in, on the mail

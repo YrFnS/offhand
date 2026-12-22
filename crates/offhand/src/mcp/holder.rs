@@ -21,6 +21,9 @@ use crate::args::Pick;
 use crate::observe::print;
 use crate::window_form;
 
+mod after;
+#[cfg(test)]
+mod after_tests;
 mod own;
 #[cfg(test)]
 mod own_named_tests;
@@ -49,6 +52,8 @@ struct Bound {
     number: u64,
     /// Whether that snapshot says too little, so that a picture is due.
     sparse: bool,
+    /// Whether `act` chose the window and no line ran on it yet (`after`).
+    on_trial: bool,
 }
 
 pub struct Holder {
@@ -120,6 +125,7 @@ impl Holder {
         filter: &Filter,
     ) -> Result<(u64, String, Value), Error> {
         self.running()?;
+        self.end_trial(platform, pick);
         let bound_to = self.bound.as_ref().map(|bound| bound.window.handle);
         // The list below is a new truth for every handle in it, so a new
         // window that got the bound one's handle would pass for it there.
@@ -246,12 +252,12 @@ impl Holder {
         }
         // Before any line runs: nothing is done there unseen.
         self.show_to_person(platform, &batch);
-        // Before a window is bound, only a session on the agent's own
-        // desktop has lines to run: the ones that open its app.
+        // With no window yet there are only the lines that open an app.
         let Some(bound) = &mut self.bound else {
             return self.act_unbound(platform, snapshot, &batch);
         };
         let mut result = bound.session.run(platform, snapshot, &batch);
+        bound.on_trial &= !(result.as_ref()).is_ok_and(|ran| after::used_window(&batch, ran));
         if bound.session.stopped() {
             self.stopped = Some(Stopped::Person);
         } else if bound.session.paused() {

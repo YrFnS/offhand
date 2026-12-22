@@ -46,8 +46,8 @@ fn each_part_of_each_step_is_timed_and_what_did_not_happen_is_absent() {
     let ran = run_with(Mode::Background, &mut fake, &mut model);
     assert_eq!(ran.end, End::Done("saved".to_owned()));
     let timings: Vec<Timing> = ran.steps.iter().map(|step| step.timing).collect();
-    let step = |dispatch, response| Timing {
-        observe: Duration::ZERO,
+    let step = |observe, dispatch, response| Timing {
+        observe: millis(observe),
         transport: None,
         inference: millis(40),
         dispatch,
@@ -57,11 +57,12 @@ fn each_part_of_each_step_is_timed_and_what_did_not_happen_is_absent() {
         timings,
         [
             // The click acts at once, and the look after it took 150 ms.
-            step(Some(Duration::ZERO), Some(millis(150))),
-            // A pause acts on nothing, so nothing looked after it.
-            step(Some(millis(25)), None),
+            step(0, Some(Duration::ZERO), Some(millis(150))),
+            // The window had changed, so it was read until it read the same
+            // for 150 ms. A pause acts on nothing, so nothing looked after it.
+            step(150, Some(millis(25)), None),
             // `done` sends no lines.
-            step(None, None),
+            step(0, None, None),
         ]
     );
     // The look that held `done` is the one no step used.

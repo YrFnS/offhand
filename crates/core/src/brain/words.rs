@@ -30,7 +30,8 @@ Reply with command lines, one per line, and nothing after them. These are the co
   toggle #7           also check, uncheck, expand, collapse, select
   open \"name\"         start an app by its whole name, as its Start menu or launcher has it
   open \"https://...\"  show a web address, `http` or `https`, in a browser
-  wait 500            wait, in milliseconds
+  wait 500            wait, in milliseconds; seldom needed, since you are shown the window
+                      once it has stopped changing
   confirm \"question\"  ask the person at the machine a yes or no question
 A number such as #7 is only good for the window as it is shown in this turn.
 
@@ -67,17 +68,15 @@ changes them. Some lines are put to the person at the machine first; you cannot 
 them, and when they do not say yes the run ends.";
 
 /// What a run on the agent's own desktop is shown beside `INSTRUCTIONS`.
-/// There a `focus` line only notes the field that typed text goes to, and
-/// the next look forgets it (see `session::own_input`).
+/// There a `focus` line only notes the field that typed text goes to (see
+/// `session::own_input`).
 const OWN_DESKTOP: &str = "\
 This run works on a desktop of its own, which has no keyboard: `type` and a plain `key` go to \
-the field the last `focus` line named, and only in the same reply. Put `focus #7` and \
-`type \"text\"` in one reply; a `type` or a `key` in a later reply is refused, since each \
-new look forgets the field.
+the field the last `focus` line named. Put `focus #7` and `type \"text\"` in one reply: a \
+window that changed since may have lost the field, and then a `type` or a `key` is refused.
 This desktop starts with no window. The first `open` line that runs brings the window of this \
 run, and for a web address that is a browser's with the page in it, so no address is ever \
-typed. After the `open` of a web address, a `wait 1000` line in the same reply gives the page \
-time to load; an app needs none.";
+typed.";
 
 /// What opens the person's own notes, after offhand's rules.
 const NOTES_HEAD: &str = "\

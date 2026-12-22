@@ -114,6 +114,18 @@ fn a_failed_observe_leaves_no_current_snapshot() {
 }
 
 #[test]
+fn a_session_with_no_window_takes_snapshot_0_again() {
+    let mut fake = fake();
+    let mut session = session(Mode::Background);
+    session.observe(&mut fake).unwrap();
+    let wait = batch("wait 1");
+    let stale = session.run(&mut fake, 0, &wait).unwrap_err();
+    assert_eq!(stale.code, ErrorCode::StaleRef);
+    session.unbind();
+    assert_eq!(session.run(&mut fake, 0, &wait).unwrap().done, 1);
+}
+
+#[test]
 fn lines_run_in_order_to_the_end() {
     let mut fake = fake();
     let result = run(
@@ -128,6 +140,7 @@ fn lines_run_in_order_to_the_end() {
             done: 3,
             stopped: None,
             dropped: 0,
+            began: true,
             screen: Screen::Unchanged { looks: 3 },
         }
     );
@@ -179,6 +192,7 @@ fn a_platform_error_stops_the_batch_with_its_own_code() {
             done: 0,
             stopped: Some(Stop { line: 1, error }),
             dropped: 1,
+            began: false,
             screen: Screen::NotLooked,
         }
     );
@@ -202,6 +216,7 @@ fn dry_run_posts_nothing_and_says_what_would_run() {
             done: 6,
             stopped: None,
             dropped: 0,
+            began: false,
             screen: Screen::NotLooked,
         }
     );

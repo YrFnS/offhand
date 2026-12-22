@@ -51,10 +51,10 @@ pub struct Session {
     pub(super) desktop: Desktop,
     pub(super) mode: Mode,
     rules: RiskRules,
-    limits: Limits,
+    pub(super) limits: Limits,
     actions: Actions,
     /// The number of the current snapshot; 0 before the first one.
-    number: u64,
+    pub(super) number: u64,
     pub(super) snapshot: Option<Snapshot>,
     /// What the picture sent with the current snapshot showed, which is
     /// what a point is a pixel of (see `point`). No pixel of it is kept.
@@ -67,10 +67,10 @@ pub struct Session {
     /// How many lines the session has taken up, whatever became of them.
     lines: usize,
     asking: Asking,
-    stop_key: StopKey,
+    pub(super) stop_key: StopKey,
     /// Whether the person's own input has paused the session.
     person: Pause,
-    pause: Box<dyn FnMut(Duration)>,
+    pub(super) pause: Box<dyn FnMut(Duration)>,
     /// What steps are timed by (see `clock`).
     pub(super) clock: Clock,
 }
@@ -169,7 +169,7 @@ impl Session {
     }
 
     /// Runs `batch` in order against snapshot number `snapshot`; pass 0
-    /// before the first `observe`. The first line that fails or is refused
+    /// before the first `observe` and with no window. The first line that fails or is refused
     /// stops the batch and drops the rest. So does the person at the
     /// machine, with the stop key: the line about to run is `refused`, and
     /// so is a drive line it cuts short, which does not count as done.
@@ -199,13 +199,13 @@ impl Session {
         if self.stopped() {
             self.may_act(platform)?;
         }
-        // So does a paused one, after a look at the stop key, which
-        // outranks the pause.
+        // So does a paused one, after the stop key, which outranks it.
         if self.paused() {
             self.may_act(platform)?;
             self.person.refuses()?;
         }
-        if snapshot != self.number {
+        let first = snapshot == 0 && self.window.is_none();
+        if snapshot != self.number && !first {
             return Err(Error::new(
                 ErrorCode::StaleRef,
                 format!(
@@ -229,8 +229,7 @@ impl Session {
         let mut stopped = None;
         // Whether a line that ran may have changed the window, whether one
         // found its element already as it asks and so did nothing, and
-        // whether one got as far as acting, the line the batch stopped at
-        // too: that one may have acted before it failed.
+        // whether one got as far as acting (see `BatchResult::began`).
         let (mut acted, mut already, mut began) = (false, false, false);
         // The person's own input is watched from here to the last line.
         let mut watch = self.person.watch(platform, drives)?;
@@ -260,6 +259,7 @@ impl Session {
             done,
             dropped: batch.len() - done - usize::from(stopped.is_some()),
             stopped,
+            began,
             screen: self.screen_after(platform, acted, already && !began),
         })
     }

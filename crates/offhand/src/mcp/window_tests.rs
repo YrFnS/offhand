@@ -111,7 +111,8 @@ fn window_front_says_refused_when_the_window_stays_behind_and_presses_a_key_only
         *failed && text.starts_with(&format!("{refused}. The person")),
         "{text}"
     );
-    assert!(text.ends_with("\ndropped 1 line"), "{text}");
+    let end = "\ndropped 1 line\nsnapshot 1 still holds: the window reads as before";
+    assert!(text.ends_with(end), "{text}");
     assert!(platform.received().is_empty());
     assert_eq!(platform.window_changes(), [(MAIL, WindowChange::Front)]);
 
@@ -136,7 +137,7 @@ fn background_mode_answers_needs_drive_on_the_persons_desktop() {
     let out = calls(&mut platform, BACKGROUND, &[observe_mail(), lines]);
     let stopped = "ran 0 lines\nline 1 stopped the batch: needs_drive: background mode cannot do \
                    this: a `window` line changes what the person sees on their desktop\ndropped 1 \
-                   line";
+                   line\nsnapshot 1 still holds: the window reads as before";
     assert_eq!(out[1], failed(stopped));
     assert!(platform.window_changes().is_empty());
 }

@@ -216,8 +216,8 @@ Options for mcp:
                                      window its observe tool chooses is its window for good
   --desktop <person|own>             Where a background session works, as for act. The agent's
                                      own desktop lasts as long as the server: act opens an
-                                     app there with snapshot 0, then observe takes its window
-                                     by `app` or `title`. What background mode cannot do
+                                     app there with snapshot 0 and answers with its window.
+                                     What background mode cannot do
                                      there is needs_drive, and drive mode does not go there
   --no-watch                         Do not show the agent's own desktop to the person, as
                                      for act. The watch window comes with the first open and

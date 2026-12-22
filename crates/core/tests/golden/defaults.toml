@@ -46,6 +46,9 @@ session_lines = 500
 request_millis = 3000
 change_looks = 3
 change_pause_millis = 150
+settle_quiet_millis = 150
+settle_most_millis = 1500
+act_window_chars = 4000
 
 [run]
 max_steps = 30

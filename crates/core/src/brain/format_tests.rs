@@ -7,7 +7,6 @@ use super::fixtures::{Told, fake, handle, rules, run_in, run_with, tree, window}
 use super::task::{End, Took};
 use crate::config::{Actions, Limits, Run};
 use crate::desktop::Desktop;
-use crate::error::ErrorCode;
 use crate::modes::Mode;
 use crate::platform::Posted;
 use crate::session::Session;
@@ -123,7 +122,7 @@ fn on_the_agents_own_desktop_focus_and_type_share_a_reply_as_the_model_is_told()
         "focus #4\ntype \"sam\"",
         "focus #4",
         "type \"ana\"",
-        "fail \"typed once\"",
+        "fail \"typed twice\"",
     ]);
     let ran = run_in(
         &mut session,
@@ -136,16 +135,16 @@ fn on_the_agents_own_desktop_focus_and_type_share_a_reply_as_the_model_is_told()
     // Every turn told the model the rule.
     assert_eq!(model.instructions.len(), 4);
     assert!(model.instructions.iter().all(|told| told.contains(SHARE)));
-    // The text typed in the reply of its `focus` was posted to the field;
-    // the one typed a reply later was refused.
+    // The field a `focus` line named lasts through the look between two
+    // replies, since the window reads the same.
     let posted: Vec<_> = fake.posted().iter().map(|(_, what)| what.clone()).collect();
-    let sam = Posted::Text {
+    let to = |text: &str| Posted::Text {
         to: handle(4),
-        text: "sam".to_owned(),
+        text: text.to_owned(),
     };
-    assert_eq!(posted, [sam]);
-    assert_eq!(ran.codes(), [None, None, Some(ErrorCode::Refused), None]);
-    assert_eq!(ran.end, End::Failed("typed once".to_owned()));
+    assert_eq!(posted, [to("sam"), to("ana")]);
+    assert_eq!(ran.codes(), [None; 4]);
+    assert_eq!(ran.end, End::Failed("typed twice".to_owned()));
 }
 
 #[test]

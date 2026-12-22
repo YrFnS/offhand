@@ -55,6 +55,7 @@ fn steps() -> Vec<Step> {
                     done: 1,
                     stopped: Some(stop),
                     dropped: 1,
+                    began: true,
                     screen: Screen::Changed { looks: 2 },
                 }),
             },

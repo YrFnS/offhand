@@ -13,6 +13,9 @@ pub struct BatchResult {
     pub stopped: Option<Stop>,
     /// How many lines after the stopping one were dropped unrun.
     pub dropped: usize,
+    /// Whether a line passed its checks and went on to act. When that is
+    /// the line the batch stopped at, it may have acted before it failed.
+    pub began: bool,
     /// Whether the window changed after the lines that ran. Never a
     /// failure: a batch whose lines all ran reports them as done.
     pub screen: Screen,
