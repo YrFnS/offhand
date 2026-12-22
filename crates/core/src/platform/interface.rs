@@ -171,10 +171,10 @@ pub trait Platform {
     /// has taken the request: the window may come a moment later. It needs
     /// no window of the session and reads no screen. What opens takes the
     /// keyboard focus, so core calls this in drive mode only, and in
-    /// background mode on the agent's own desktop, where a platform made
-    /// for that desktop starts the app there and takes nothing from the
-    /// person: one it cannot start there is `unsupported` or `refused`,
-    /// and is not started.
+    /// background mode on the agent's own desktop, whose platform starts
+    /// the app there and takes nothing from the person: one it cannot is
+    /// `unsupported` or `refused`, and not started. One that ended with no
+    /// window, maybe handed to another agent's copy, is `refused` too.
     ///
     /// An app is the one `pick` chooses among the names the OS lists the
     /// installed apps under, running or not, and what opens is the very

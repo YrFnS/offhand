@@ -19,6 +19,7 @@ mod floor_question_tests;
 #[cfg(test)]
 mod floor_tests;
 mod harness;
+mod own_desktop;
 mod run;
 mod timing;
 mod watch;
@@ -29,6 +30,7 @@ pub use browser::{
 };
 pub use drive::Drive;
 pub use harness::{Harness, HarnessName};
+pub use own_desktop::OwnDesktop;
 pub use run::Run;
 pub use timing::TimingLog;
 pub use watch::{Corner, Watch};
@@ -48,6 +50,7 @@ pub struct Config {
     pub drive: Drive,
     pub harness: Harness,
     pub limits: Limits,
+    pub own_desktop: OwnDesktop,
     pub run: Run,
     pub safety: Safety,
     pub screenshot: ScreenshotSettings,
@@ -362,6 +365,7 @@ impl Config {
         config.browser.check()?;
         config.drive.check()?;
         config.harness.check()?;
+        config.own_desktop.check()?;
         config.run.check()?;
         config.timing.check()?;
         config.watch.check()?;

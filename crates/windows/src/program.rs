@@ -3,9 +3,10 @@
 //!
 //! A model reaches for that name, as a person does in the Run box. It names
 //! nothing the Start menu does not list: no folder, no `PATH` and no key of
-//! the registry is looked in, and no file is read. The entries are the ones
-//! `open` picks among by their names, and the entry that is found is opened
-//! by the code that opens it by its name, with that code's refusals.
+//! the registry is looked in, and no file is read but the manifest of a
+//! listed app's package. The entries are the ones `open` picks among by
+//! their names, and the entry that is found is opened by the code that opens
+//! it by its name, with that code's refusals.
 //!
 //! The rules, so that nothing opens this way that its Start menu name does
 //! not open, and nothing unasked that its name is asked about:
@@ -13,8 +14,10 @@
 //!   nothing: a file name is looked for only when no entry is called that.
 //! - The text is one file name of letters, digits, `-` and `_`, with or
 //!   without `.exe`. Anything else is no file name and finds nothing.
-//! - The entry is the one whose program has that file name. A packaged app
-//!   and an entry with no program file have none, so neither is found.
+//! - The entry is the one whose program has that file name. A Store app and
+//!   an entry with no program file have none, so neither is found; a
+//!   packaged app that is an ordinary desktop program has the one its
+//!   package names (`mspaint` for Paint).
 //! - More than one entry with that program opens nothing, and the answer
 //!   lists their names, as for a name two apps share.
 //! - The one entry is opened only if its own name would open it unasked:
@@ -51,7 +54,7 @@ pub(crate) fn stem(name: &str) -> Option<String> {
 /// opens: the entry of that whole name, as `pick` chooses it, or else the
 /// one entry whose program has the file name `name` is. `program` gives the
 /// file name of the program an entry starts, in lower case, and nothing for
-/// a packaged app or an entry with no program file; it is asked only when
+/// a Store app or an entry with no program file; it is asked only when
 /// no entry is called `name` and `name` is written as a file name.
 ///
 /// It fails with `invalid_command`, as `pick` does, and an error lists

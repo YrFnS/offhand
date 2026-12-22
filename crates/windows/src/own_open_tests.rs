@@ -17,7 +17,7 @@ use windows::Win32::System::Threading::{ExitProcess, FlsAlloc, FlsSetValue};
 use crate::open::{Launch, apps, on_shell_thread};
 use crate::own_open::{
     Entry, Program, app_name, chosen, ended, entry_among, file_name, program, runs_elsewhere,
-    wait_for_ended,
+    started, wait_for_ended,
 };
 use crate::program::choose;
 
@@ -64,7 +64,7 @@ fn a_classic_app_is_its_program_file_and_the_entrys_own_arguments() {
     let with_arguments = Entry {
         target: text(r"C:\Program Files\Git\git-bash.EXE"),
         arguments: text("--cd-to-home"),
-        package: None,
+        ..Entry::default()
     };
     assert_eq!(
         program("Git Bash", with_arguments),
@@ -94,13 +94,13 @@ fn a_package_outranks_a_program_file() {
     // started on the word of its file.
     let both = Entry {
         target: text(r"C:\Program Files\WindowsApps\App\app.exe"),
-        arguments: None,
         package: text("App_1.0.0.0_x64__8wekyb3d8bbwe"),
+        ..Entry::default()
     };
-    assert_eq!(
-        program("App", both).unwrap_err().code,
-        ErrorCode::Unsupported
-    );
+    for read in [program, started] {
+        let refused = read("App", both.clone()).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Unsupported);
+    }
 }
 
 #[test]
@@ -200,6 +200,7 @@ fn only_a_classic_apps_entry_has_a_programs_file_name() {
         target: text(target),
         arguments: text("--flag"),
         package: package.map(str::to_owned),
+        id: None,
     };
     let classic = entry(r"C:\WINDOWS\system32\CharMap.EXE", None);
     assert_eq!(file_name(&classic).as_deref(), Some("charmap.exe"));
@@ -225,7 +226,7 @@ fn an_entry_found_by_its_program_is_started_and_refused_as_by_its_name() {
     let running = Entry {
         target: text(&this.to_string_lossy()),
         arguments: text("--flag"),
-        package: None,
+        ..Entry::default()
     };
     let entries = [("Character Map", Entry::default()), ("Tested", running)];
     let shown = [entries[0].0, entries[1].0];
@@ -304,13 +305,17 @@ fn the_start_menu_tells_a_packaged_app_from_a_classic_one_before_either_starts()
     let packaged = read("Calculator");
     println!("RAN: Calculator is {packaged:?}");
     assert!(packaged.package.is_some() && packaged.target.is_none());
-    let refused = program("Calculator", packaged).unwrap_err();
+    let refused = started("Calculator", packaged).unwrap_err();
     assert_eq!(refused.code, ErrorCode::Unsupported);
-    assert!(refused.message.contains("packaged app"), "{refused}");
+    let said = &refused.message;
+    assert!(
+        said.contains("not that of an ordinary desktop program"),
+        "{said}"
+    );
 
     let classic = read("Character Map");
     println!("RAN: Character Map is {classic:?}");
     assert_eq!(classic.package, None);
-    let found = program("Character Map", classic).expect("a classic app");
+    let found = started("Character Map", classic).expect("a classic app");
     assert!(found.path.to_lowercase().ends_with(r"\charmap.exe"));
 }

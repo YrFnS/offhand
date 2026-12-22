@@ -8,7 +8,7 @@
 //! shell. While a drive batch posts input it watches the mouse and the
 //! keyboard for input that is not its own, and keeps the moment of it and
 //! nothing else (see `person`). A platform can be made for a desktop of its
-//! own instead, where it starts classic apps and acts on them out of the
+//! own instead, where it starts desktop apps and acts on them out of the
 //! person's sight (see `own_desktop`), and where a click, text and a plain
 //! key go to one window as messages (see `post`). It moves, resizes,
 //! minimizes, maximizes and restores a window, and asks Windows to bring

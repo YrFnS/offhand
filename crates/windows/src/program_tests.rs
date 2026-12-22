@@ -1,7 +1,7 @@
 //! Which text is a program's file name, and which Start menu entry it
 //! picks. The entries here are made up: a name, and the file name of the
-//! program it starts, or none for a packaged app and an entry with no
-//! program file. Nothing is read from the machine and nothing is opened.
+//! program it starts, or none for a Store app and an entry with no program
+//! file. Nothing is read from the machine and nothing is opened.
 
 use offhand_core::error::ErrorCode;
 

@@ -10,7 +10,13 @@ repository.workspace = true
 # Off Windows the crate is empty, so it depends on nothing there.
 [target.'cfg(windows)'.dependencies]
 offhand-core.workspace = true
-windows.workspace = true
+# Beside the workspace's features: who may open a job by its name, and what
+# the manifest of a packaged app says.
+windows = { workspace = true, features = [
+    "Win32_Data_Xml_XmlLite",
+    "Win32_Security_Authorization",
+    "Win32_Storage_Packaging_Appx",
+] }
 
 [lints]
 workspace = true

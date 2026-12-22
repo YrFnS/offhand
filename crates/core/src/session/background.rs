@@ -105,7 +105,9 @@ pub(super) fn perform(
                 "what `open` opens comes to the front and takes the keyboard",
             )),
             // There it takes nothing from the person: the platform starts
-            // the app on that desktop, or refuses and starts nothing.
+            // the app on that desktop, or refuses and starts nothing. An
+            // app that ended there with no window fails too, and its error
+            // says that it was started.
             Desktop::Own => platform.open(target, limits.open_names),
         },
         Step::Move { .. } => Err(needs_drive("`move` moves the pointer")),
