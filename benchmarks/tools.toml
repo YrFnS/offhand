@@ -1,0 +1,46 @@
+# The tools under test, one table each. To add a tool, add a table.
+#
+# command            how its MCP server is started, over standard input and output.
+#                    The program is looked for on PATH; `--exe name=C:\path\tool.exe`
+#                    takes another one. {run} is a new folder for each run, which is
+#                    removed after it. What a tool stores belongs there, so that no run
+#                    finds what the person or the run before left.
+# files              files written into {run} before the start, such as its settings
+# env                variables for the server alone. {run} works in both.
+# does               the groups of tasks it is asked: stockroom, windows, pages, web
+# needs_real_screen  true when it works on no desktop but the one the person sees. It
+#                    is then skipped unless the run is started with --real-screen.
+# denied             its tools that the model does not get, and `why`. A name the server
+#                    does not have stops the benchmark before the first run.
+# hidden_waits       its tools that wait for nothing on a hidden desktop only. The time
+#                    inside such a call is taken off `seconds` and added to the time
+#                    limit; the row says how much.
+
+[offhand]
+command = ["offhand", "mcp", "--mode", "background", "--desktop", "own", "--config", "{run}/offhand.toml"]
+# Its defaults, but for the browser profile: that would be the person's own, kept from run to run.
+files = { "offhand.toml" = '''browser.profile = "{run}/browser"''' }
+does = ["stockroom", "windows", "pages", "web"]
+
+[agent-desktop]
+command = ["agent-desktop", "mcp"]
+does = ["stockroom", "windows"]
+env = { AGENT_DESKTOP_HOME = "{run}/agent-desktop" }
+denied = [
+    "desktop_clipboard_get", "desktop_clipboard_set", "desktop_clipboard_clear",
+    "desktop_dismiss_notification", "desktop_dismiss_all_notifications", "desktop_notification_action",
+    "desktop_list_notifications", "desktop_open_system_surface", "desktop_permissions",
+    "desktop_sandbox_create", "desktop_sandbox_exec", "desktop_sandbox_install", "desktop_sandbox_list",
+    "desktop_sandbox_rm", "desktop_sandbox_start", "desktop_sandbox_status", "desktop_sandbox_stop",
+]
+why = "the clipboard, the notifications and the system's surfaces are the person's, sandboxes install software; no task needs them"
+# `launch` saw no window on a hidden desktop and waited out its 30 s, though the window
+# was there; on the person's desktop the same window ended the wait in under 3 s.
+hidden_waits = ["desktop_launch"]
+
+[agent-browser]
+command = ["agent-browser", "mcp", "--config", "{run}/agent-browser.json"]
+files = { "agent-browser.json" = "{}" }
+does = ["pages", "web"]
+# Its browser runs behind a process that stays, found by a file in this folder.
+env = { AGENT_BROWSER_SOCKET_DIR = "{run}/agent-browser" }

@@ -179,6 +179,12 @@ server, the session bus and the accessibility bus through their Unix
 sockets, never over the network, and refuses a `DISPLAY` that names a host
 and a bus address that names anything but a Unix socket.
 
+## Benchmarks
+
+[`benchmarks/`](benchmarks/README.md) gives offhand and other tools the same
+tasks and compares cost, speed and whether the result is right. Run it on your
+own PC; what offhand loses is listed first.
+
 ## Prior art
 
 offhand follows OpenAI's Skydive and learns from the open projects that came
