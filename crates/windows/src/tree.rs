@@ -102,6 +102,9 @@ pub(crate) struct TreeReader {
     tree_request: IUIAutomationCacheRequest,
     /// Fetches `held::PROPERTIES` of one element.
     held_request: IUIAutomationCacheRequest,
+    /// Fetches `held::PROPERTIES` of an element and of all below it that
+    /// `may_hold` matches.
+    holdings_request: IUIAutomationCacheRequest,
     /// Fetches `TREE_PROPERTIES` and `ACTION_PATTERNS` of one element.
     element_request: IUIAutomationCacheRequest,
     /// Matches an element that may hold something and is not a password
@@ -151,9 +154,19 @@ impl TreeReader {
             unsafe { element_request.AddPattern(pattern) }?;
         }
 
+        let may_hold = held::condition(&automation)?;
+        let holdings_request = request(&automation, &held::PROPERTIES, AutomationElementMode_None)?;
+        // SAFETY: both are live COM objects, which is all the call needs.
+        let listed = unsafe { automation.CreateAndCondition(&control_view, &may_hold) }?;
+        // SAFETY: both are live COM objects, which is all the call needs.
+        unsafe { holdings_request.SetTreeFilter(&listed) }?;
+        // SAFETY: `holdings_request` is a live COM object, which is all the call needs.
+        unsafe { holdings_request.SetTreeScope(TreeScope_Subtree) }?;
+
         Ok(Self {
             held_request: request(&automation, &held::PROPERTIES, AutomationElementMode_None)?,
-            may_hold: held::condition(&automation)?,
+            holdings_request,
+            may_hold,
             automation,
             auto_set_focus_off,
             tree_request,
@@ -178,10 +191,10 @@ impl TreeReader {
     /// `next_handle`. The handles of the window's earlier snapshot end here,
     /// whether or not this one succeeds, and so do those of closed windows.
     ///
-    /// What the elements hold (`held`) comes from a second query that the
-    /// OS answers only for elements that are not password fields, so a
-    /// password's value is never asked for. The two answers are joined by
-    /// runtime id.
+    /// What the elements hold (`held`) comes from a second request, whose
+    /// tree has only the elements that may hold something and are not
+    /// password fields, so a password's value is never asked for. The two
+    /// answers are joined by runtime id.
     ///
     /// Each of `skip` is a window that `hwnd` owns and that is read on its
     /// own (`platform::owned`): UI Automation hands an owned window's
@@ -198,15 +211,13 @@ impl TreeReader {
         // window makes the call fail, not misbehave.
         let window = unsafe { self.automation.ElementFromHandle(hwnd) }?;
         let tree = self.tree(&window)?;
-        // SAFETY: all three are live COM objects, which is all the call needs.
-        let holding = unsafe {
-            window.FindAllBuildCache(TreeScope_Subtree, &self.may_hold, &self.held_request)
-        };
         let mut holdings = Holdings::new();
-        for element in cache::elements(holding)? {
-            if let Some(id) = cache::runtime_id(&element)? {
-                holdings.insert(id, held::read(&element)?);
-            }
+        // The filter leaves out elements below the one asked, never that
+        // one, so a window that is a password field itself is not asked.
+        if !cache::flag(&tree, UIA_IsPasswordPropertyId)? {
+            // SAFETY: both are live COM objects, which is all the call needs.
+            let holding = unsafe { window.BuildUpdatedCache(&self.holdings_request) }?;
+            held::gather(&holding, &mut holdings)?;
         }
         let first = *next_handle;
         let mut live = Vec::new();

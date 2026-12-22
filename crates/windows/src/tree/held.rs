@@ -84,6 +84,18 @@ pub(super) fn read(element: &IUIAutomationElement) -> Result<Held> {
     })
 }
 
+/// Puts what `node` and the elements below it hold into `holdings`, from
+/// their cache: no request to the window's app.
+pub(super) fn gather(node: &IUIAutomationElement, holdings: &mut Holdings) -> Result<()> {
+    if let Some(id) = cache::runtime_id(node)? {
+        holdings.insert(id, read(node)?);
+    }
+    for child in cache::children(node)? {
+        gather(&child, holdings)?;
+    }
+    Ok(())
+}
+
 /// What a snapshot lists as the element's value. An element with the Value
 /// pattern has what the pattern answered, as its content
 /// (`mapping::content`), whatever else it is. A row without the pattern has
