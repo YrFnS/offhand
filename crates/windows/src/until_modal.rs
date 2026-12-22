@@ -6,7 +6,9 @@
 //! runs on a thread of its own, and the wait ends once the box is there.
 //!
 //! The box is told by the window: it takes no input, and a window it owns
-//! does. A box with no owner is not seen, and its call is waited out.
+//! does and answers. A box with no owner is not seen, and its call is waited
+//! out. An app that answers a call with a box that says no is told as done
+//! as well: that box is what the next look at the window shows.
 //!
 //! The call left behind is not cancelled. UI Automation's timeout ends it,
 //! or the box being closed; its thread then lets go of the pattern, of COM
@@ -17,7 +19,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{E_FAIL, HWND};
+use windows::Win32::Foundation::{E_FAIL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::StationsAndDesktops::{GetThreadDesktop, HDESK, SetThreadDesktop};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{
@@ -26,7 +28,9 @@ use windows::Win32::UI::Accessibility::{
     UIA_E_TIMEOUT,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
-use windows::Win32::UI::WindowsAndMessaging::{GW_ENABLEDPOPUP, GetWindow};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GW_ENABLEDPOPUP, GetWindow, SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW, WM_NULL,
+};
 use windows::core::{Error, HRESULT, Interface, Result};
 
 use crate::com::{self, ComApartment};
@@ -71,7 +75,23 @@ fn modal(window: HWND) -> bool {
             GetWindow(window, GW_ENABLEDPOPUP).unwrap_or_default(),
         )
     };
-    !enabled && !popup.is_invalid() && popup != window && window_list::shown(popup)
+    !enabled
+        && !popup.is_invalid()
+        && popup != window
+        && window_list::shown(popup)
+        && answers(popup)
+}
+
+/// Whether the thread of `popup` takes messages now. While an app is still
+/// busy with a box it has just shown, a call that came after the box has
+/// been neither done nor refused: 4 of 60 were told as done and were not.
+pub(crate) fn answers(popup: HWND) -> bool {
+    let (nothing, flags) = ((WPARAM(0), LPARAM(0)), SMTO_ABORTIFHUNG | SMTO_BLOCK);
+    let most = LOOK.as_millis() as u32;
+    // SAFETY: the message asks for nothing, and no result is asked for.
+    let answer =
+        unsafe { SendMessageTimeoutW(popup, WM_NULL, nothing.0, nothing.1, flags, most, None) };
+    answer.0 != 0
 }
 
 /// Whether UI Automation gave up on the app: the call may have been done.

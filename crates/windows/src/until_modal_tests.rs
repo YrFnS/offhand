@@ -1,11 +1,16 @@
 use std::cell::Cell;
 use std::sync::mpsc;
+use std::thread;
 
-use windows::Win32::Foundation::E_FAIL;
+use windows::Win32::Foundation::{E_FAIL, HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Accessibility::{UIA_E_ELEMENTNOTENABLED, UIA_E_TIMEOUT};
-use windows::core::{Error, HRESULT};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, MSG, PostMessageW,
+    WINDOW_EX_STYLE, WM_CLOSE, WS_POPUP,
+};
+use windows::core::{Error, HRESULT, w};
 
-use crate::until_modal::wait;
+use crate::until_modal::{answers, wait};
 
 fn failed(code: u32) -> Result<(), Error> {
     Err(HRESULT(code as i32).into())
@@ -47,4 +52,50 @@ fn with_no_box_what_the_call_said_stands() {
     // A thread that ended and said nothing did not do it.
     drop(said);
     assert!(wait(&done, || false).is_err());
+}
+
+#[test]
+fn a_box_whose_app_is_busy_has_not_answered() {
+    let (made, window) = mpsc::channel();
+    let (go_on, busy) = mpsc::channel();
+    let app = thread::spawn(move || {
+        // SAFETY: the class is a literal, and the window, which is never
+        // shown, is this thread's own.
+        unsafe {
+            let (at, none) = (WINDOW_EX_STYLE(0), None);
+            let window = CreateWindowExW(
+                at,
+                w!("STATIC"),
+                none,
+                WS_POPUP,
+                0,
+                0,
+                9,
+                9,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("Windows makes it");
+            made.send(window.0 as usize).expect("the test listens");
+            busy.recv().expect("the test says when");
+            let mut message = MSG::default();
+            while GetMessageW(&raw mut message, None, 0, 0).0 > 0 && message.message != WM_CLOSE {
+                DispatchMessageW(&raw const message);
+            }
+            DestroyWindow(window).expect("it is there");
+        }
+    });
+    let window = HWND(window.recv().expect("the window is made") as *mut _);
+    assert!(!answers(window));
+    go_on.send(()).expect("the app waits");
+    // Its thread may take a moment to come to its messages.
+    let answered = (0..200).any(|_| answers(window));
+    // SAFETY: the call takes its arguments by value.
+    let closed = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+    closed.expect("the window is there");
+    app.join().expect("the app ends");
+    assert!(answered);
+    assert!(!answers(window), "a window that is gone does not answer");
 }

@@ -236,7 +236,7 @@ pub(crate) fn alone(action: &ElementAction, auto_set_focus_off: bool) -> Result<
 /// when `own`. `auto_set_focus_off` is the reader's. Each call to the
 /// element's app is bounded by the reader's timeout; a scroll makes one per
 /// step. One that brings up a modal box ends once the box is there
-/// (`until_modal`), but for a scroll and the focus, which bring up none.
+/// (`until_modal`), but for a scroll and the focus, which are waited out.
 pub(crate) fn perform(
     element: &IUIAutomationElement,
     window: HWND,
