@@ -26,7 +26,7 @@ fn kept(snapshot: &Snapshot, filter: &Filter) -> Vec<u32> {
 #[test]
 fn each_filter_keeps_its_own_elements() {
     let snapshot = sample();
-    assert_eq!(kept(&snapshot, &Filter::default()).len(), 27);
+    assert_eq!(kept(&snapshot, &Filter::default()).len(), 25);
 
     let interactive = Filter {
         interactive: true,
@@ -93,7 +93,7 @@ fn a_kept_element_keeps_its_id_and_depth() {
     assert_eq!((user.id, user.depth), (18, 3));
     assert_eq!(
         view.to_text(),
-        "   #18 field \"User\"=\"sam\" focused set focus\n  #26 text \"Dear Sam,\"\n"
+        "#18 field \"User\"=\"sam\" focused set focus\n#26 text \"Dear Sam,\"\n"
     );
     assert_eq!(view.to_json()["elements"][0]["id"], 18);
     assert_eq!(view.to_json()["elements"][0]["depth"], 3);
@@ -128,14 +128,16 @@ fn a_cut_snapshot_is_the_golden_file_and_says_where_it_was_cut() {
         .expect("no subtree is named");
     let golden = include_str!("golden/snapshot_cut.txt").replace("\r\n", "\n");
     assert_eq!(view.to_text(), golden);
-    assert_eq!(view.elements().len(), 4);
+    // Only #18 has a place inside the window.
+    assert_eq!(view.elements().len(), 1);
     assert_eq!(view.total(), 20);
-    assert_eq!(view.cut_after(), Some(6));
+    assert_eq!(view.cut_after(), Some(18));
 
     let json = view.to_json();
-    assert_eq!(json["elements"].as_array().map(Vec::len), Some(4));
+    assert_eq!(json["elements"].as_array().map(Vec::len), Some(1));
     assert_eq!(json["total"], 20);
-    assert_eq!(json["cut_after"], 6);
+    assert_eq!(json["cut_after"], 18);
+    assert_eq!(json["outside_view"], 19);
 }
 
 #[test]
@@ -144,21 +146,25 @@ fn the_cap_cuts_only_when_there_are_more_elements() {
     let all = Filter::default();
 
     let exact = snapshot
-        .view(&all, &limits(27))
+        .view(&all, &limits(25))
         .expect("no subtree is named");
     assert_eq!(exact.cut_after(), None);
-    assert_eq!(exact.to_text().lines().count(), 27);
+    assert_eq!(exact.to_text().lines().count(), 25);
     assert_eq!(exact.to_json()["cut_after"], Value::Null);
 
     let short = snapshot
-        .view(&all, &limits(26))
+        .view(&all, &limits(24))
         .expect("no subtree is named");
-    assert_eq!(short.cut_after(), Some(26));
+    // The window and #18 are on screen.
+    assert_eq!(short.cut_after(), Some(18));
     assert_eq!(
         short.to_text().lines().last(),
-        Some("cut after #26: 26 of 27 elements")
+        Some(
+            "2 of 25 elements shown, the rest are outside the visible part: \
+             scroll, or ask by text, role or within"
+        )
     );
-    assert_eq!(short.to_json()["total"], 27);
+    assert_eq!(short.to_json()["total"], 25);
 }
 
 #[test]

@@ -10,6 +10,8 @@ mod screenshot;
 mod snapshot;
 mod text_form;
 mod view;
+#[cfg(test)]
+mod view_tests;
 
 pub use element::{Bounds, Capabilities, Element, State};
 pub use picture::{Picture, base64};

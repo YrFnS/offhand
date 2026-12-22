@@ -113,7 +113,7 @@ fn a_part_the_filter_leaves_nothing_of_prints_no_line() {
     let view = snapshot.view(&buttons, &Limits::default()).unwrap();
     assert_eq!(
         view.to_text(),
-        "dialog in front of the window:\n #6 button \"OK\" click\nthe window behind it:\n #10 \
+        "dialog in front of the window:\n#6 button \"OK\" click\nthe window behind it:\n#10 \
          button \"Go\" click\n"
     );
 }

@@ -143,8 +143,9 @@ fn the_cut_keeps_the_dialog() {
     let view = snapshot.view(&Filter::default(), &Limits::default());
     let text = view.unwrap().to_text();
     assert!(text.contains(" #5 field \"Reason\" set focus\nthe window behind it:\n#6 window"));
+    // The rows have no place on screen, so they are what is left out.
     assert!(
-        text.ends_with("cut after #500: 500 of 613 elements\n"),
+        text.contains("\n12 of 613 elements shown, the rest are outside the visible part"),
         "{text}"
     );
 }

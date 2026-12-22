@@ -1,7 +1,8 @@
-//! Choosing which elements of a snapshot are printed: the filters, then the
-//! size cap.
+//! Choosing which elements of a snapshot are printed: the filters and the
+//! silent ones left out, then the size cap, which keeps what is on screen
+//! first.
 
-use super::element::Element;
+use super::element::{Bounds, Element, State};
 use super::owned::Layer;
 use super::role::Role;
 use super::snapshot::Snapshot;
@@ -24,12 +25,19 @@ pub struct Filter {
 }
 
 /// The elements of one snapshot that get printed. Each keeps the id and
-/// depth it has in the snapshot, so a command can name it directly.
+/// depth it has in the snapshot, so a command can name it directly, and the
+/// ids have gaps where elements were left out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View<'a> {
     pub(super) elements: Vec<&'a Element>,
-    /// How many elements the filter kept, before the cap.
+    /// Every element of the snapshot, printed or not.
+    pub(super) all: &'a [Element],
+    /// How many elements the filter kept that say something, before the
+    /// cap.
     pub(super) total: usize,
+    /// How many of those the cap left out are off screen. None when the cap
+    /// left nothing out, or cut in tree order alone.
+    pub(super) outside: Option<usize>,
     /// The most characters of a name or value to print.
     pub(super) text_chars: usize,
     /// The most characters to print of a name that is there to be read
@@ -40,7 +48,9 @@ pub struct View<'a> {
 }
 
 impl Snapshot {
-    /// The elements `filter` keeps, cut to `limits.snapshot_elements`.
+    /// The elements `filter` keeps, without those that say nothing (see
+    /// `says`) unless its `role` or `subtree` asked for one, cut to
+    /// `limits.snapshot_elements`: the ones on screen first (see `capped`).
     /// Fails with `invalid_args` when the filter names an id the snapshot
     /// does not have.
     pub fn view(&self, filter: &Filter, limits: &Limits) -> Result<View<'_>, Error> {
@@ -58,8 +68,11 @@ impl Snapshot {
             text.as_deref()
                 .is_none_or(|text| fold(field).contains(text))
         };
-        let mut elements: Vec<&Element> = scope
+        let elements: Vec<&Element> = scope
             .iter()
+            .filter(|element| {
+                says(element) || filter.role.is_some() || filter.subtree == Some(element.id)
+            })
             .filter(|element| !filter.interactive || element.capabilities.any())
             .filter(|element| filter.role.is_none_or(|role| element.role == role))
             .filter(|element| {
@@ -67,15 +80,102 @@ impl Snapshot {
             })
             .collect();
         let total = elements.len();
-        elements.truncate(limits.snapshot_elements);
+        let asked = filter.subtree.is_some() || filter.text.is_some() || filter.role.is_some();
+        let (elements, outside) = self.capped(elements, limits.snapshot_elements, asked);
         Ok(View {
             elements,
+            all: self.elements(),
             total,
+            outside,
             text_chars: limits.snapshot_text_chars,
             plain_text_chars: limits.snapshot_plain_text_chars,
             layers: &self.layers,
         })
     }
+
+    /// The elements an unfiltered view prints when it may print `most`.
+    pub(crate) fn printed(&self, most: usize) -> Vec<&Element> {
+        let said = self.elements().iter().filter(|element| says(element));
+        self.capped(said.collect(), most, false).0
+    }
+
+    /// `kept`, in tree order, cut to `most`, and how many of those left out
+    /// are off screen. An element is on screen when its rectangle overlaps
+    /// that of the root of its part: the window, or one the window owns.
+    /// The ones on screen are kept first, and with `fill` the others then
+    /// take the room left. When nothing below a root is on screen (a
+    /// minimized window, a platform that gives no places) the first `most`
+    /// are kept, and no count is given.
+    fn capped<'a>(
+        &self,
+        mut kept: Vec<&'a Element>,
+        most: usize,
+        fill: bool,
+    ) -> (Vec<&'a Element>, Option<usize>) {
+        if kept.len() <= most {
+            return (kept, None);
+        }
+        let mut root = None;
+        let on_screen: Vec<u32> = self
+            .elements()
+            .iter()
+            .filter(|element| {
+                if element.depth == 0 {
+                    root = element.bounds;
+                }
+                element
+                    .bounds
+                    .zip(root)
+                    .is_some_and(|(at, root)| overlap(at, root))
+            })
+            .map(|element| element.id)
+            .collect();
+        // Ids are in order, so a search finds one.
+        let shows = |element: &&Element| on_screen.binary_search(&element.id).is_ok();
+        if !kept
+            .iter()
+            .any(|element| element.depth > 0 && shows(element))
+        {
+            kept.truncate(most);
+            return (kept, None);
+        }
+        let (mut first, rest): (Vec<_>, Vec<_>) = kept.into_iter().partition(shows);
+        first.truncate(most);
+        let filled = if fill {
+            rest.len().min(most - first.len())
+        } else {
+            0
+        };
+        first.extend(&rest[..filled]);
+        first.sort_unstable_by_key(|element| element.id);
+        (first, Some(rest.len() - filled))
+    }
+}
+
+/// Whether an element's line tells more than that it is there: it is a
+/// root, or it has a name, a value, a capability, or a state other than
+/// being disabled.
+fn says(element: &Element) -> bool {
+    // A state that prints no word is the ordinary one.
+    let ordinary = State {
+        enabled: element.state.enabled,
+        selected: element.state.selected.filter(|selected| !selected),
+        ..State::default()
+    };
+    element.depth == 0
+        || !element.name.is_empty()
+        || element.value.is_some()
+        || element.capabilities.any()
+        || element.state != ordinary
+}
+
+/// Whether two rectangles share a point. An empty one shares none.
+fn overlap(one: Bounds, other: Bounds) -> bool {
+    let axis = |start: i32, size: u32, at: i32, span: u32| {
+        let end = (i64::from(start) + i64::from(size)).min(i64::from(at) + i64::from(span));
+        i64::from(start.max(at)) < end
+    };
+    axis(one.x, one.width, other.x, other.width) && axis(one.y, one.height, other.y, other.height)
 }
 
 /// The element `id` and everything below it: the run of deeper elements
