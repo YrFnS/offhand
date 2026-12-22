@@ -105,7 +105,7 @@ fn names_and_values_are_cut_to_the_limit_in_both_forms() {
         .expect("the sample has 27 elements");
     assert_eq!(
         view.to_text(),
-        "  #23 combobox \"Lang…\"=\"Engl…\" collapsed click\n"
+        "#23 combobox \"Lang…\"=\"Engl…\" collapsed click\n"
     );
     assert_eq!(view.to_json()["elements"][0]["name"], "Lang…");
     assert_eq!(view.to_json()["elements"][0]["value"], "Engl…");

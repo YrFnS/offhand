@@ -1,5 +1,2 @@
- #2 menu "File" expanded click
-  #3 menuitem "New message" click
-  #4 menuitem "Quit" disabled
-  #6 button "Send" click focus
-cut after #6: 4 of 20 elements
+#18 field "User"="sam" focused set focus
+1 of 20 elements shown, the rest are outside the visible part: scroll, or ask by text, role or within

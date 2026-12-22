@@ -173,7 +173,7 @@ fn a_ref_printed_under_a_filter_names_the_same_element() {
     let (mark, listed) = observed(&mut platform, &filters);
     assert_eq!(
         listed.lines().last(),
-        Some("  #7 listitem \"Hello from Ana\" click")
+        Some("#7 listitem \"Hello from Ana\" click")
     );
     assert_eq!(listed.lines().count(), 2, "{listed}");
     assert_eq!(mark, whole);

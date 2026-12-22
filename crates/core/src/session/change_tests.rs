@@ -149,6 +149,28 @@ fn a_look_reads_no_more_elements_than_a_snapshot_prints() {
 }
 
 #[test]
+fn a_look_reads_what_is_on_screen_past_the_cap() {
+    let limits = Limits {
+        snapshot_elements: 3,
+        ..Limits::default()
+    };
+    // "Save draft" and "Send" are moved out of the window, so "To", #4, is
+    // among the three on screen that a snapshot prints.
+    let away = |mut root: RawElement| {
+        for button in &mut root.children[..2] {
+            button.bounds.iter_mut().for_each(|at| at.y += 5000);
+        }
+        root
+    };
+    let mut fake = fake();
+    fake.set_window_after(millis(0), window(), away(tree()));
+    let (mut session, number) = observed(Mode::Background, &mut fake, limits);
+    fake.set_window_after(millis(0), window(), away(changed()));
+    let result = session.run(&mut fake, number, &batch("click #2")).unwrap();
+    assert_eq!(result.screen, Screen::Changed { looks: 1 });
+}
+
+#[test]
 fn a_read_that_fails_midway_leaves_the_batch_its_own_result() {
     let mut fake = fake();
     let (mut session, number) = observed(Mode::Background, &mut fake, Limits::default());

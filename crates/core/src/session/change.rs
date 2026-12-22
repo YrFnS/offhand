@@ -107,13 +107,14 @@ pub(super) fn after_batch(
 /// is not read as a whole, because `Platform::snapshot` ends the life of
 /// the handles the caller's refs stand on.
 ///
-/// shortcut: an element that appeared since the snapshot is seen only when
-/// a listed one changed with it, and a look costs a request or two for each
-/// listed element, so it reads the first `most` of them
-/// (`limits.snapshot_elements`, the most a snapshot prints); upgrade when a
-/// platform can read a whole window and keep the handles it gave out.
+/// shortcut: an element that appeared since the snapshot, or one that said
+/// nothing then, is seen only when a listed one changed with it, and a
+/// look costs a request or two for each listed element, so it reads only
+/// those an unfiltered snapshot prints with `most`
+/// (`limits.snapshot_elements`); upgrade when a platform can read a whole
+/// window and keep the handles it gave out.
 fn differs(platform: &mut dyn Platform, snapshot: &Snapshot, most: usize) -> Result<bool, Error> {
-    for listed in snapshot.elements().iter().take(most) {
+    for listed in snapshot.printed(most) {
         let Some(handle) = snapshot.handle(listed.id) else {
             continue;
         };

@@ -8,8 +8,12 @@ use super::view::View;
 use crate::text::shorten;
 
 impl View<'_> {
-    /// `elements`, then `total` (how many the filter kept) and `cut_after`
-    /// (the last id printed when the cap dropped the rest, otherwise null).
+    /// `elements`, each with its `depth` in the snapshot, then `total` (how
+    /// many the filter kept) and `cut_after` (the last id printed when the
+    /// cap dropped the rest, otherwise null).
+    /// When the cap kept what is on screen first, `outside_view` says how
+    /// many of those it dropped are off screen; otherwise there is no such
+    /// key.
     /// A snapshot that holds what windows its window owns has `owned` too
     /// (see `owned`); any other has no such key.
     pub fn to_json(&self) -> Value {
@@ -23,6 +27,9 @@ impl View<'_> {
             "total": self.total,
             "cut_after": self.cut_after(),
         });
+        if let Some(outside) = self.outside {
+            form["outside_view"] = outside.into();
+        }
         if let Some(owned) = self.owned_json() {
             form["owned"] = owned;
         }

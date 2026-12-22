@@ -4,7 +4,7 @@
 //!   #7 field "User"="sam" focused set focus
 //! ```
 //!
-//! One space per level of depth, the id, the role word, the name, `=` and
+//! One space per ancestor that is printed too, the id, the role word, the name, `=` and
 //! the value, the states that differ from the ordinary case, then the
 //! commands the element accepts through accessibility: `click`, `set`,
 //! `scroll`, `focus`, `toggle` (and with it `check` and `uncheck`), `expand`
@@ -17,35 +17,67 @@ use super::view::View;
 use crate::text::quote;
 
 impl View<'_> {
-    /// One line per element, then one line saying where the cap cut the
-    /// list, when it did.
+    /// One line per element, then one line saying what the cap left out,
+    /// when it did.
     pub fn to_text(&self) -> String {
         let (mut text, mut part) = (String::new(), None);
-        for element in &self.elements {
+        for (indent, element) in self.indented() {
             if let Some(heading) = self.heading(element.id, &mut part) {
                 text.push_str(heading);
                 text.push('\n');
             }
             line(
                 &mut text,
+                indent,
                 element,
                 self.name_chars(element),
                 self.text_chars,
             );
         }
         if let Some(id) = self.cut_after() {
-            text.push_str(&format!(
-                "cut after #{id}: {} of {} elements\n",
-                self.elements.len(),
-                self.total
-            ));
+            let (shown, total) = (self.elements.len(), self.total);
+            text.push_str(&match self.outside {
+                None => format!("cut after #{id}: {shown} of {total} elements\n"),
+                Some(outside) if outside == total - shown => format!(
+                    "{shown} of {total} elements shown, the rest are outside the visible part: \
+                     scroll, or ask by text, role or within\n"
+                ),
+                Some(_) => format!(
+                    "cut after #{id}: {shown} of {total} elements, the visible part holds more: \
+                     ask by text, role or within\n"
+                ),
+            });
         }
         text
     }
+
+    /// Each printed element with how many of its ancestors are printed.
+    fn indented(&self) -> impl Iterator<Item = (usize, &Element)> {
+        let mut printed = self.elements.iter().copied().peekable();
+        // The depths of the printed ancestors of the element at hand. A
+        // root is at depth 0, so each part of a snapshot starts over.
+        let mut above: Vec<u32> = Vec::new();
+        self.all.iter().filter_map(move |element| {
+            while above.last().is_some_and(|depth| *depth >= element.depth) {
+                above.pop();
+            }
+            let element = printed.next_if(|next| next.id == element.id)?;
+            let indent = above.len();
+            above.push(element.depth);
+            Some((indent, element))
+        })
+    }
 }
 
-fn line(text: &mut String, element: &Element, name_chars: usize, value_chars: usize) {
-    for _ in 0..element.depth {
+/// One element's line, `indent` spaces in.
+pub(super) fn line(
+    text: &mut String,
+    indent: usize,
+    element: &Element,
+    name_chars: usize,
+    value_chars: usize,
+) {
+    for _ in 0..indent {
         text.push(' ');
     }
     text.push_str(&format!("#{} {}", element.id, element.role.word()));
