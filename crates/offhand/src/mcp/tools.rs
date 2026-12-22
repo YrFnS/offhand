@@ -61,12 +61,16 @@ pub fn list() -> Value {
                 program of an app the Start menu lists, as `open \"charmap\"` for Character \
                 Map, and starts no program the Start menu does not list. `check` and `uncheck` are for an \
                 element that lists `toggle`, and `collapse` for one that lists `expand`; each \
-                leaves it as the word says. The agent's own desktop starts empty, so there the \
-                first call is act with `snapshot` 0 and an `open` line, and observe reads the \
-                window after it; an address is shown there in a browser of offhand's own, on a \
+                leaves it as the word says. The answer ends with the window as the lines left \
+                it, once it has stopped changing, under the snapshot number the next `act` \
+                takes: go on from there with no `observe` and no `wait`. Of a long window it \
+                holds only what is new since the snapshot before. When it still shows the page \
+                before a slow one, `wait 1000` answers with the new one. The agent's own \
+                desktop starts empty, so there the first call is act with `snapshot` 0 and an \
+                `open` line; an address is shown there in a browser of offhand's own, on a \
                 profile that is not the person's. On the agent's own desktop nothing holds the keyboard: `focus #4` names \
                 the text field that the `type` and `key` lines after it go to, until the next \
-                observe, and only while the watch window shows that desktop. `window move 100,80`, \
+                observe or a batch that changed the window, and only while the watch window shows that desktop. `window move 100,80`, \
                 `window resize 900x600`, `window minimize`, `window maximize` and `window restore` \
                 change the observed window as a whole, in drive mode and, on the agent's own \
                 desktop, in background mode, and a picture from before one of them is stale for \
@@ -77,8 +81,8 @@ pub fn list() -> Value {
                 only: it asks the system once, and only with the setting `drive.front_tap` on \
                 does a refusal also press and let go of Ctrl, which the app in front takes, \
                 before it asks again. `#id` names an element of the snapshot whose number \
-                you pass. `x,y`, as in `move 640,400`, names a pixel of the picture the latest \
-                observe returned, counted from its top left; with no such picture it is refused, \
+                you pass. `x,y`, as in `move 640,400`, names a pixel of the latest \
+                picture, counted from its top left; with no such picture it is refused, \
                 so observe with `screenshot` first. The first line that fails or is refused \
                 stops the batch and drops the rest. `needs_confirm` means a person at the machine must approve the line; a \
                 caller cannot, so tell the person and do not reach the same end another way. In dry-run mode the lines are checked and nothing is done. Take \
@@ -87,7 +91,7 @@ pub fn list() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "snapshot": { "type": "integer", "description": "The number the latest observe returned; 0 before the first observe on the agent's own desktop." },
+                    "snapshot": { "type": "integer", "description": "The number of the latest snapshot, from `act` or `observe`; 0 before the first one on the agent's own desktop." },
                     "commands": { "type": "string", "description": "One command per line." },
                 },
                 "required": ["snapshot", "commands"],
@@ -232,14 +236,18 @@ fn act(
         .text("commands")?
         .ok_or_else(|| invalid("`commands` is missing: pass one command per line"))?;
     args.finish()?;
-    let result = holder.act(platform.map_err(Error::clone)?, snapshot, &commands)?;
+    let platform = platform.map_err(Error::clone)?;
+    let result = holder.act(platform, snapshot, &commands)?;
     let verb = match holder.mode() {
         Mode::DryRun => "would run",
         Mode::Background | Mode::Drive => "ran",
     };
     let ran = format!("{verb} {}", lines(result.done));
     // The last line, as `offhand act` prints it. None when it did not look.
-    let screen = screen_line(&result.screen).map_or_else(String::new, |line| format!("\n{line}"));
+    let screen = [screen_line(&result.screen), holder.after(platform, &result)];
+    let screen: String = (screen.into_iter().flatten())
+        .map(|lines| format!("\n{lines}"))
+        .collect();
     match result.stopped {
         None => Ok(format!("{ran}{screen}")),
         Some(stop) => Err(Failed(format!(

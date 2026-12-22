@@ -10,10 +10,10 @@
 //!    line named. On that desktop `focus` asks nothing of the platform and
 //!    only notes the element, which must say it can take focus. The target
 //!    is an element of one snapshot, as every ref is: the next `observe`
-//!    forgets it, and a batch that types after it names it again. With no
-//!    target the line is `refused` and says so. A platform posts keys to
-//!    the window that is the element itself. An element drawn by its
-//!    parent has none: where a platform can show that a key posted to the
+//!    forgets it, and so does `settle` in a window that changed. A batch
+//!    that types after either names it again. With no target the line is
+//!    `refused` and says so. A platform posts keys to the window that is
+//!    the element itself. An element drawn by its parent has none: where a platform can show that a key posted to the
 //!    session's window reaches the element, as for a web page, it asks
 //!    the element to take the keyboard of its page before every post, and
 //!    answers `refused` with nothing posted when the element does not

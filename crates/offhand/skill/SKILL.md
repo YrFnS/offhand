@@ -25,9 +25,9 @@ work around them. What offhand can do differs by system and by release:
 2. Act. Send command lines that name elements by number, as in `click #2`.
    The first line that fails or is refused stops the batch, and the lines
    after it are dropped.
-3. Look again. The result ends with whether the window was seen to change.
-   Only the next snapshot shows what a line did, so read it before you
-   build on it.
+3. Look again. Only the next snapshot shows what a line did, so read it
+   before you build on it. The MCP tool `act` ends its answer with that
+   snapshot, taken once the window is still: go on from its number.
 
 An element line reads `#4 field "To"="sam@example.com" focused set focus`:
 the number, the role, the name, the value, state words such as `disabled`,
@@ -136,20 +136,20 @@ share its clipboard.
 
 It needs a server started as `offhand mcp --mode background --desktop own`:
 one run of `offhand act` makes that desktop and ends it. Call `act` with
-`snapshot` 0 and a line such as `open "Character Map"`, then `observe` the
-window by that name as `app`, or by `title`, and go on. `open` starts an app by
-its name there, or shows an `http` or `https` address in a browser of its
-own, on a profile that is not the person's: `open "https://example.com/"`,
-then `observe` the browser's window. A folder, a file or any other address
-is `unsupported`.
+`snapshot` 0 and a line such as `open "Character Map"`: it answers with the
+app's window. `open` starts an app by its name there, or shows an `http` or
+`https` address in a browser of its own, on a profile that is not the
+person's: `open "https://example.com/"`. A folder, a file or any other
+address is `unsupported`.
 
 That desktop has no pointer and no keyboard, so background mode posts text,
 plain keys and plain clicks to the window: `focus #4`, `type "Sam"`,
 `key enter`.
 
 - `focus #4` hands the keyboard to nothing: it names the element that the
-  `type` and `key` lines after it go to, until the next `observe`. With none
-  named they are `refused`, and the message says so; with a menu open too.
+  `type` and `key` lines after it go to, until the next `observe` or a batch
+  that changed the window. With none named they are `refused`, and the
+  message says so; with a menu open too.
 - A character goes only to a text field or a combo box that lists `set`:
   that is `type`, and a `key` that is a letter, a digit or punctuation. Any
   other target is `refused`. A key with a name, such as `enter`, `tab` or an
@@ -171,7 +171,7 @@ plain keys and plain clicks to the window: `focus #4`, `type "Sam"`,
   way round: tell the person. `set`, and a `click` on an element that lists
   `click`, need no watch window: still prefer `set` for a field's whole
   value.
-- No app answers a posted line: only the next `observe` shows what it did.
+- No app answers a posted line: only the next snapshot shows what it did.
   Read a typed text back before you press anything that uses it.
 - `move`, `drag`, a key or a click with a modifier, and a double, right or
   middle click are `needs_drive` there, and no mode runs them there: drive

@@ -5,9 +5,10 @@
 //! keeps none of its pixels, only what `Shown` holds: the picture's size
 //! and the rectangle of the screen it showed, which is the window's, as a
 //! platform captures a window. `Session::pictured` is told that, and the
-//! next `observe` forgets it: a picture belongs to the snapshot it came
-//! with. So does a `window` line of the session's own that moves or
-//! resizes the window (see `window`).
+//! next `observe` forgets it: a caller then has a newer look at the
+//! window. `settle` does not, since no caller asked for that read. A
+//! `window` line of the session's own that moves or resizes the window
+//! forgets it as well (see `window`).
 //!
 //! A pixel is a place in the window, not on the screen: it is mapped onto
 //! the window's rectangle as the platform lists it when the line runs, so

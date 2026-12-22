@@ -24,8 +24,10 @@ use crate::window_form;
 /// core session that has run lines before any window was bound.
 #[derive(Default)]
 pub(super) struct Own {
-    desktop: Desktop,
-    opening: Option<Session>,
+    pub(super) desktop: Desktop,
+    pub(super) opening: Option<Session>,
+    /// What the last `open` line named, for `after` to find its window by.
+    pub(super) opened: Option<String>,
     /// What `status` says of a session that is not on the desktop asked
     /// for (see `Desktop::set_aside`).
     aside: Option<&'static str>,
@@ -49,8 +51,8 @@ impl Own {
     pub(super) fn said(&self, bound: bool) -> String {
         let begin = match (self.desktop, bound) {
             (Desktop::Own, false) => {
-                ", which starts empty: `open` an app with act, snapshot 0, then observe its \
-                 window by `app` or `title`"
+                ", which starts empty: `open` an app with act, snapshot 0, which answers with \
+                 its window"
             }
             (Desktop::Own, true) | (Desktop::Person, true | false) => "",
         };
@@ -87,9 +89,8 @@ impl Own {
             Desktop::Person => String::new(),
             Desktop::Own if windows.is_empty() => {
                 "; the agent's own desktop starts empty and has no window yet: call act with \
-                 snapshot 0 and the line `open \"App Name\"` first, with a `wait 1000` line \
-                 after it when the window is slow to come, then observe its window by `app` or \
-                 `title`"
+                 snapshot 0 and the line `open \"App Name\"` first, which answers with its \
+                 window"
                     .to_owned()
             }
             Desktop::Own => {
@@ -160,7 +161,9 @@ impl Holder {
     }
 
     /// The one window among `windows` that `pick` names. None or several
-    /// is `invalid_args`, and the message says what to pass next.
+    /// is `invalid_args`, and the message says what to pass next. On the
+    /// agent's own desktop no window has the keyboard, so a caller that
+    /// names none there means the only one.
     pub(super) fn choose(
         &self,
         pick: &Pick,
@@ -172,12 +175,15 @@ impl Holder {
             none: &none,
             several: SEVERAL,
         };
+        if let (Desktop::Own, Pick::Keyboard, [only]) = (self.own.desktop, pick, &*windows) {
+            return Ok(only.clone());
+        }
         choose_opened(pick, platform, windows, &advice)
     }
 
     /// The core session that has run lines already, or a new one with no
     /// window, set up as the server's.
-    fn session(&mut self) -> Result<Session, Error> {
+    pub(super) fn session(&mut self) -> Result<Session, Error> {
         if let Some(opening) = self.own.opening.take() {
             return Ok(opening);
         }
@@ -197,6 +203,7 @@ impl Holder {
             session,
             number: 0,
             sparse: false,
+            on_trial: false,
         })
     }
 
@@ -238,6 +245,12 @@ impl Holder {
                     self.stopped = Some(Stopped::Person);
                 }
                 self.own.opening = Some(session);
+                self.own.opened = batch.iter().rev().find_map(|line| {
+                    let Command::Open { what } = line else {
+                        return None;
+                    };
+                    Some(what.clone())
+                });
                 result
             }
         }

@@ -118,6 +118,18 @@ pub struct Limits {
     /// fewer than its looks, may together take no longer than
     /// `wait_millis`.
     pub change_pause_millis: u32,
+    /// How long a window must read the same before it counts as settled
+    /// after a batch, in milliseconds (see `session::settle`). 0 reads it
+    /// once and takes it as it is.
+    pub settle_quiet_millis: u32,
+    /// How long offhand waits for that at the most, in milliseconds, and
+    /// never longer than `wait_millis`. A window that never comes to rest
+    /// is taken as it is then.
+    pub settle_most_millis: u32,
+    /// The MCP tool `act` ends its answer with the window as its lines left
+    /// it. When that is longer than this many characters and what is new in
+    /// it is not, only what is new is shown. 0 leaves the window out.
+    pub act_window_chars: usize,
 }
 
 /// The most looks `limits.change_looks` may ask for. Each look sends an app
@@ -159,6 +171,9 @@ impl Default for Limits {
             request_millis: 3000,
             change_looks: 3,
             change_pause_millis: 150,
+            settle_quiet_millis: 150,
+            settle_most_millis: 1500,
+            act_window_chars: 4000,
         }
     }
 }

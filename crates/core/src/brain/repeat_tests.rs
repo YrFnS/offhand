@@ -97,7 +97,11 @@ fn a_line_that_changes_the_window_each_time_may_be_sent_again() {
         "wait 10",
         "done \"it reads abcde\"",
     ]);
-    let limits = no_change_looks();
+    // Each look reads the window once, before it changes again.
+    let limits = Limits {
+        settle_quiet_millis: 0,
+        ..no_change_looks()
+    };
     let mut session = unbound(Mode::Background, limits.clone(), &fake);
     let bounds = Run::default();
     let ran = run_in(&mut session, &mut fake, &mut model, &bounds, &limits);

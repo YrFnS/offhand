@@ -30,6 +30,7 @@ fn a_batch_is_told_with_every_line_counted_and_its_stop_on_one_line() {
             error: forged(ErrorCode::Refused),
         }),
         dropped: 2,
+        began: false,
         screen: Screen::NotLooked,
     };
     let told = answered(&Ok(result), Mode::Background);
@@ -66,7 +67,7 @@ fn the_own_desktop_adds_to_the_instructions_and_the_persons_does_not() {
     let person = instructions(Desktop::Person, &run, Some("Mail"));
     let own = instructions(Desktop::Own, &run, Some("Mail"));
     assert!(own.starts_with(&person) && own.len() > person.len());
-    assert!(own.contains("a `type` or a `key` in a later reply is refused"));
+    assert!(own.contains("may have lost the field, and then a `type` or a `key` is refused"));
 }
 
 /// Every error code, and where it stands in this list. A new code stops
@@ -111,6 +112,7 @@ fn only_a_line_that_waited_for_a_yes_ends_the_run_and_every_other_code_goes_on()
                 error: Error::new(code, "asked"),
             }),
             dropped: 0,
+            began: false,
             screen: Screen::NotLooked,
         });
         let failed = Err(Error::new(code, "asked"));
@@ -123,6 +125,7 @@ fn only_a_line_that_waited_for_a_yes_ends_the_run_and_every_other_code_goes_on()
         done: 1,
         stopped: None,
         dropped: 0,
+        began: false,
         screen: Screen::NotLooked,
     });
     assert_eq!(unanswered(&ran), None);

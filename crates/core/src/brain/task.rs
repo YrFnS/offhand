@@ -201,6 +201,7 @@ pub fn run(
             task.limits,
             &mut number,
             &mut app,
+            matches!(last, Some(Last::Lines { ran: true, .. })),
         );
         let observe = session.now().saturating_sub(looked);
         // How a task ends after this look, which no step uses.

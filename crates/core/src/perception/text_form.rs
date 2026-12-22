@@ -34,21 +34,28 @@ impl View<'_> {
                 self.text_chars,
             );
         }
-        if let Some(id) = self.cut_after() {
-            let (shown, total) = (self.elements.len(), self.total);
-            text.push_str(&match self.outside {
-                None => format!("cut after #{id}: {shown} of {total} elements\n"),
-                Some(outside) if outside == total - shown => format!(
-                    "{shown} of {total} elements shown, the rest are outside the visible part: \
-                     scroll, or ask by text, role or within\n"
-                ),
-                Some(_) => format!(
-                    "cut after #{id}: {shown} of {total} elements, the visible part holds more: \
-                     ask by text, role or within\n"
-                ),
-            });
-        }
+        text.push_str(&self.left_out());
         text
+    }
+
+    /// The line that says what the cap left out, or nothing when it left
+    /// nothing out.
+    pub(super) fn left_out(&self) -> String {
+        let Some(id) = self.cut_after() else {
+            return String::new();
+        };
+        let (shown, total) = (self.elements.len(), self.total);
+        match self.outside {
+            None => format!("cut after #{id}: {shown} of {total} elements\n"),
+            Some(outside) if outside == total - shown => format!(
+                "{shown} of {total} elements shown, the rest are outside the visible part: \
+                 scroll, or ask by text, role or within\n"
+            ),
+            Some(_) => format!(
+                "cut after #{id}: {shown} of {total} elements, the visible part holds more: \
+                 ask by text, role or within\n"
+            ),
+        }
     }
 
     /// Each printed element with how many of its ancestors are printed.

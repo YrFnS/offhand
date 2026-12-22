@@ -17,7 +17,8 @@
 //! pause the session. With `drive.pointer_speed` set, `travel` lays a
 //! pointer move out as the steps of an eased way, each an event of its own.
 //! After a batch that acted, `change` looks at the window again and tells
-//! the caller whether it changed.
+//! the caller whether it changed, and `settle` reads it anew once it has
+//! come to rest, for a caller that shows its model the window next.
 
 mod admit;
 mod ask;
@@ -38,6 +39,7 @@ mod pause;
 mod point;
 mod rejudge;
 mod result;
+mod settle;
 mod state;
 mod stop_key;
 mod travel;
@@ -46,6 +48,7 @@ mod window;
 pub use batch::Session;
 pub use change::Screen;
 pub use result::{BatchResult, Stop};
+pub use settle::Settled;
 
 #[cfg(test)]
 mod admit_tests;
@@ -119,6 +122,8 @@ mod point_press_tests;
 mod point_tests;
 #[cfg(test)]
 mod rejudge_tests;
+#[cfg(test)]
+mod settle_tests;
 #[cfg(test)]
 mod state_check_tests;
 #[cfg(test)]

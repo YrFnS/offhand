@@ -8,7 +8,7 @@ use offhand_core::platform::fake::{FakePlatform, Received};
 use offhand_core::platform::{CaptureTarget, Captured, InputEvent, WindowHandle};
 use serde_json::{Value, json};
 
-use super::test_client::{acted, exchange, hello, request};
+use super::test_client::{acted, exchange, hello, holds, request};
 use super::tools;
 use crate::test_desktop::desktop;
 
@@ -129,7 +129,8 @@ fn a_point_needs_the_picture_of_the_current_snapshot() {
         ],
     );
     assert_eq!(out[1], (NO_PICTURE.to_owned(), true));
-    assert_eq!(out[3], acted("ran 2 lines"));
+    let looked = "ran 2 lines\nno screen change seen in 3 looks";
+    assert_eq!(out[3], (format!("{looked}{}", holds(2)), false));
     assert_eq!(out[5], (NO_PICTURE.to_owned(), true));
     assert_eq!(platform.received().len(), 1, "the one move that ran");
 
@@ -188,7 +189,7 @@ fn the_description_of_act_says_what_a_point_is() {
     let act = &list["tools"][1];
     assert_eq!(act["name"], "act");
     let described = act["description"].as_str().unwrap();
-    let pixel = "`x,y`, as in `move 640,400`, names a pixel of the picture the latest observe \
-                 returned, counted from its top left";
+    let pixel = "`x,y`, as in `move 640,400`, names a pixel of the latest picture, counted from \
+                 its top left";
     assert!(described.contains(pixel), "{described}");
 }

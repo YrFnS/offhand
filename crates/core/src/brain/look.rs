@@ -42,7 +42,8 @@ impl Look {
 /// print, or why it cannot be read. A session with no window is given the
 /// one `window` names first, and `app` is set to that window's app.
 /// `number` is kept at the number of the session's current snapshot, which
-/// only a read that worked moves on.
+/// only a read that worked moves on. After lines ran, `settle` is set and
+/// the window is read once it has come to rest.
 pub(super) fn look(
     session: &mut Session,
     platform: &mut dyn Platform,
@@ -50,6 +51,7 @@ pub(super) fn look(
     limits: &Limits,
     number: &mut u64,
     app: &mut Option<String>,
+    settle: bool,
 ) -> Look {
     if !session.bound() {
         let given = window(platform).and_then(|given| {
@@ -61,7 +63,12 @@ pub(super) fn look(
             Err(none) => return Look::Failed(words::unread(&none)),
         }
     }
-    let read = session.observe(platform).and_then(|(now, snapshot)| {
+    let read = if settle {
+        (session.settle(platform)).map(|settled| (settled.number, settled.snapshot))
+    } else {
+        session.observe(platform)
+    };
+    let read = read.and_then(|(now, snapshot)| {
         *number = now;
         Ok(snapshot.view(&Filter::default(), limits)?.to_text())
     });

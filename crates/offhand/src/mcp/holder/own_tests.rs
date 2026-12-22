@@ -18,8 +18,8 @@ use crate::test_desktop::desktop;
 
 pub(super) const OWN: &str = "mode background on the agent's own desktop";
 /// What the mode line adds while no window is bound.
-pub(super) const BEGIN: &str = ", which starts empty: `open` an app with act, snapshot 0, then observe its \
-                     window by `app` or `title`";
+pub(super) const BEGIN: &str = ", which starts empty: `open` an app with act, snapshot 0, which answers \
+                     with its window";
 
 /// The scripted desktop, with an app to open.
 pub(super) fn machine() -> FakePlatform {
@@ -312,9 +312,8 @@ fn missed(platform: &mut FakePlatform, config: &Config, own: bool, pick: &Pick) 
 #[test]
 fn an_observe_on_the_empty_own_desktop_says_how_to_begin() {
     let begin = "; the agent's own desktop starts empty and has no window yet: call act with \
-                 snapshot 0 and the line `open \"App Name\"` first, with a `wait 1000` line \
-                 after it when the window is slow to come, then observe its window by `app` or \
-                 `title`";
+                 snapshot 0 and the line `open \"App Name\"` first, which answers with its \
+                 window";
     let name = || "Character Map".to_owned();
     let asked = [
         (

@@ -12,7 +12,9 @@ use offhand_core::platform::{
 use serde_json::json;
 
 use super::holder::Holder;
-use super::test_client::{BACKGROUND, act, acted, calls, calls_on, failed, observe_mail, passed};
+use super::test_client::{
+    BACKGROUND, act, acted, calls, calls_on, failed, holds, observe_mail, passed,
+};
 use crate::args::Pick;
 use crate::test_desktop::{bare, desktop, window};
 
@@ -216,7 +218,7 @@ fn a_batch_reports_where_it_stopped_and_what_it_dropped() {
     let lines = "click #7\nfocus #8\nwait 1\nwait 1";
     let out = calls(&mut platform, BACKGROUND, &[observe_mail(), act(1, lines)]);
     let stopped = "ran 1 line\nline 2 stopped the batch: unsupported: #8 cannot take focus\ndropped 2 lines\nno screen change seen in 3 looks";
-    assert_eq!(out[1], failed(stopped));
+    assert_eq!(out[1], failed(&format!("{stopped}{}", holds(1))));
     assert_eq!(platform.received().len(), 1);
 }
 
