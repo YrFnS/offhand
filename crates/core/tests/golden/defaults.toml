@@ -50,6 +50,9 @@ settle_quiet_millis = 150
 settle_most_millis = 1500
 act_window_chars = 4000
 
+[own_desktop]
+packaged_apps = ["Microsoft.Paint"]
+
 [run]
 max_steps = 30
 no_progress_turns = 3

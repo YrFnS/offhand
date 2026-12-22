@@ -87,7 +87,7 @@ fn the_browser_is_the_first_named_app_that_is_a_classic_one_here() {
             target: Some(path.to_owned()),
             // A Start menu entry's own arguments are not the browser's.
             arguments: Some("--profile-directory=Default".to_owned()),
-            package: None,
+            ..Entry::default()
         };
         match name {
             "Packaged" => Ok(Entry {

@@ -1,4 +1,4 @@
-//! `open` on the agent's own desktop: one classic app, by its name, as a
+//! `open` on the agent's own desktop: one desktop app, by its name, as a
 //! process started on that desktop.
 //!
 //! The shell is not asked to open anything there: what it opens lands on
@@ -8,17 +8,21 @@
 //! and none from the caller. The entry may also be named by the file name
 //! of its program (`program`): it is the same entry, started the same way.
 //!
-//! Three things are refused before anything is started, each read from the
+//! Four things are refused before anything is started, each read from the
 //! entry or from the list of processes and never found out by a start:
-//! - a packaged app (one from the Store, or one Windows ships as a
-//!   package). Windows starts those itself, on the person's desktop and in
-//!   front, whatever desktop is named. Its entry holds the full name of its
-//!   package and no program file; a classic app's holds the file and no
-//!   package (179 entries read on Windows 11: 142 and 37, none with both).
+//! - a Store app. Windows starts those itself, on the person's desktop and
+//!   in front, whatever desktop is named. The entry of a packaged app holds
+//!   the full name of its package and no program file; a classic app's
+//!   holds the file and no package (179 entries read on Windows 11: 142 and
+//!   37, none with both). A packaged app that its package says is an
+//!   ordinary desktop program is started as a classic one (see `package`).
+//! - an app of any other package than those the setting
+//!   `own_desktop.packaged_apps` names.
 //! - an entry that names no program file: a folder, a document, a page.
-//! - a program that already runs outside this desktop. An app that allows
-//!   one instance hands a second start to the first, whose window is on the
-//!   person's desktop and may come to the front there.
+//! - a program that already runs on the person's desktop, or somewhere that
+//!   is not known. An app that allows one instance hands a second start to
+//!   the first, whose window may come to the front there. A copy on the own
+//!   desktop of another agent does not count (see `beside`).
 //!
 //! A folder is refused too, and an address that is not a web address: the
 //! app that shows it is the shell's to choose, and it would show it to the
@@ -73,11 +77,18 @@ use crate::open::{self, Installed, on_shell_thread};
 use crate::own_desktop::OwnDesktop;
 use crate::window_list::image_path;
 
+pub(crate) mod beside;
+#[cfg(test)]
+mod beside_tests;
+mod package;
+#[cfg(test)]
+mod package_tests;
+
 /// How long an app that is ending is given to be gone: up to 3 s was seen of
 /// Edge, on a computer with other work.
 pub(crate) const ENDED: Duration = Duration::from_secs(10);
 
-/// How long `wait_for_ended` waits between two looks.
+/// How long to wait between two looks at the processes or the windows.
 const LOOK: Duration = Duration::from_millis(20);
 
 /// `System.Link.TargetParsingPath`: the file a Start menu entry starts.
@@ -95,6 +106,11 @@ const PACKAGE: PROPERTYKEY = PROPERTYKEY {
     fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
     pid: 21,
 };
+/// `System.AppUserModel.ID`: which app of its package a packaged one is.
+const ID: PROPERTYKEY = PROPERTYKEY {
+    fmtid: PACKAGE.fmtid,
+    pid: 5,
+};
 
 /// What a Start menu entry says of itself, as far as `open` reads it.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -102,6 +118,7 @@ pub(crate) struct Entry {
     pub(crate) target: Option<String>,
     pub(crate) arguments: Option<String>,
     pub(crate) package: Option<String>,
+    pub(crate) id: Option<String>,
 }
 
 /// A program file to start, and what follows it on its command line.
@@ -130,9 +147,10 @@ pub(crate) fn app_name(target: &OpenTarget) -> Result<&str, Error> {
     }
 }
 
-/// Starts the app `target` names on `own`, or fails having started
-/// nothing. `names` and `timeout` are as for `open::open`; the app's first
-/// window is given `timeout` to come as well.
+/// Starts the app `target` names on `own`, or fails having started nothing,
+/// but for an app that ended with no window here while another agent has it
+/// open (see `beside::came`). `names` and `timeout` are as for
+/// `open::open`; the app's first window is given `timeout` to come as well.
 pub(crate) fn open(
     own: &OwnDesktop,
     target: &OpenTarget,
@@ -144,37 +162,38 @@ pub(crate) fn open(
         return crate::own_desktop::browser::open(own, address, names, timeout);
     }
     let asked = app_name(target)?;
-    let name = asked.to_owned();
+    let (name, packaged) = (asked.to_owned(), own.packaged.clone());
     let found = on_shell_thread(timeout, move || {
         let apps = open::apps().map_err(|error| open::failed("list its apps", &error))?;
         let (called, entry) = chosen(&apps, &name, names)?;
-        program(&called, entry)
+        opens(&called, entry, &packaged)
     })?;
-    start(own, &found, timeout)?;
-    own.opened.note(asked, &found.path);
-    Ok(())
+    start(own, asked, &found, timeout)
 }
 
-/// Starts `found` on `own`, unless it runs elsewhere already.
-fn start(own: &OwnDesktop, found: &Program, timeout: Duration) -> Result<(), Error> {
+/// Starts `found`, which `open` was asked for as `asked`, on `own`, unless
+/// it runs already where a second start could reach the person's screen.
+pub(crate) fn start(
+    own: &OwnDesktop,
+    asked: &str,
+    found: &Program,
+    timeout: Duration,
+) -> Result<(), Error> {
     // A browser runs on a profile folder of offhand's own, never on the one
     // its Start menu entry would give it, which is the person's.
     if crate::own_desktop::browser::is_browser(&found.path) {
-        return crate::own_desktop::browser::open_named(own, &found.path, timeout);
+        crate::own_desktop::browser::open_named(own, &found.path, timeout)?;
+        own.opened.note(asked, &found.path);
+        return Ok(());
     }
     wait_for_ended(&found.path, ENDED)?;
-    if runs_elsewhere(&found.path, |process| own.holds(process))? {
-        return Err(Error::new(
-            ErrorCode::Refused,
-            format!(
-                "`{}` is already running outside the agent's own desktop. A second start could \
-                 hand over to that one and bring its window to the front of the person's \
-                 screen, so nothing was started",
-                printable(&found.path)
-            ),
-        ));
-    }
-    own.start(&found.path, &found.arguments, timeout)
+    let shared = beside::another_agents(own, &found.path, timeout)?;
+    let before = shared.then(|| beside::windows(own)).transpose()?;
+    own.start(&found.path, &found.arguments, timeout)?;
+    own.opened.note(asked, &found.path);
+    before.map_or(Ok(()), |before| {
+        beside::came(own, &found.path, &before, timeout)
+    })
 }
 
 /// What the one entry among `apps` that `name` opens says of itself, and
@@ -203,10 +222,10 @@ pub(crate) fn chosen(
     }
 }
 
-/// The file name, in lower case, of the program `entry` starts, when
-/// `program` takes it for a classic app's; nothing for any other entry.
+/// The file name, in lower case, of the program `entry` starts here, or
+/// nothing for an entry `started` refuses.
 pub(crate) fn file_name(entry: &Entry) -> Option<String> {
-    let started = program("", entry.clone()).ok()?;
+    let started = started("", entry.clone()).ok()?;
     let file = Path::new(&started.path).file_name()?;
     Some(file.to_string_lossy().to_lowercase())
 }
@@ -238,20 +257,41 @@ pub(crate) fn read(picked: &Installed) -> Result<Entry, Error> {
         target: read(TARGET),
         arguments: read(ARGUMENTS),
         package: read(PACKAGE),
+        id: read(ID),
     })
 }
 
-/// The program `entry`, the Start menu entry called `name`, starts, when
-/// it is a classic app's. A package is looked at first: an entry that has
-/// one is refused whatever else it holds.
+/// The program `open` starts for `entry`: what `started` gives, when it is
+/// a classic app's or its package is one that `packaged` names.
+fn opens(name: &str, entry: Entry, packaged: &[String]) -> Result<Program, Error> {
+    let package = entry.package.clone();
+    // Asked first: naming the package of a Store app would not open it.
+    let program = started(name, entry)?;
+    if let Some(package) = package {
+        package::named(name, &package, packaged)?;
+    }
+    Ok(program)
+}
+
+/// The program `entry`, the Start menu entry called `name`, starts: a
+/// classic app's, or that of a packaged app that is an ordinary desktop
+/// program. A package is looked at first, whatever else the entry holds.
+pub(crate) fn started(name: &str, entry: Entry) -> Result<Program, Error> {
+    match &entry.package {
+        Some(package) => package::packaged(name, package, &entry),
+        None => program(name, entry),
+    }
+}
+
+/// What `started` gives, for a classic app's entry only: one that has a
+/// package is refused.
 pub(crate) fn program(name: &str, entry: Entry) -> Result<Program, Error> {
     let name = printable(name.trim());
     if entry.package.is_some() {
         return Err(unsupported(format!(
-            "`{name}` is a packaged app, one from the Store or one Windows ships as a package. \
-             Windows starts a packaged app itself, on the person's desktop and in front, \
-             whatever desktop is asked for, so nothing was started; the agent's own desktop \
-             runs classic apps only"
+            "`{name}` is a packaged app and not a classic one. Windows starts a Store app \
+             itself, on the person's desktop and in front, whatever desktop is asked for, so \
+             nothing was started"
         )));
     }
     let program = entry.target.filter(|path| {
@@ -272,7 +312,7 @@ pub(crate) fn program(name: &str, entry: Entry) -> Result<Program, Error> {
 
 /// Whether a process that runs the program file at `path`, or one of the
 /// same file name in another folder, is running now and is not `ours`: one
-/// the own desktop's job holds. A process Windows will not open, which is
+/// the own desktop's jobs hold. A process Windows will not open, which is
 /// one of another user or of the system, is not looked at. Nor is one that
 /// has `ended`: it takes over no start.
 pub(crate) fn runs_elsewhere(path: &str, ours: impl Fn(HANDLE) -> bool) -> Result<bool, Error> {
@@ -281,7 +321,9 @@ pub(crate) fn runs_elsewhere(path: &str, ours: impl Fn(HANDLE) -> bool) -> Resul
 
 /// The id of every process that makes `runs_elsewhere` true.
 pub(crate) fn elsewhere(path: &str, ours: impl Fn(HANDLE) -> bool) -> Result<Vec<u32>, Error> {
-    of_program(path, |process| !ended(process) && !ours(process))
+    of_program(path, |id, process| {
+        (!ended(process) && !ours(process)).then_some(id)
+    })
 }
 
 /// Waits until no process of the program at `path` is one that has `ended`,
@@ -289,30 +331,28 @@ pub(crate) fn elsewhere(path: &str, ours: impl Fn(HANDLE) -> bool) -> Result<Vec
 /// an app that allows one instance may take it for that one.
 pub(crate) fn wait_for_ended(path: &str, most: Duration) -> Result<(), Error> {
     let started = Instant::now();
-    while !of_program(path, ended)?.is_empty() && started.elapsed() < most {
+    let ending = |_, process| ended(process).then_some(());
+    while !of_program(path, ending)?.is_empty() && started.elapsed() < most {
         sleep(LOOK);
     }
     Ok(())
 }
 
-/// The id of every process that `wanted` is true of and that runs the
-/// program file at `path`, or one of the same file name.
-fn of_program(path: &str, wanted: impl Fn(HANDLE) -> bool) -> Result<Vec<u32>, Error> {
-    let mut processes = processes()?;
-    processes.retain(|&process| {
+/// What `look` gives of every process that runs the program file at `path`,
+/// or one of the same file name. It is given the process's id and a handle.
+fn of_program<T>(path: &str, look: impl Fn(u32, HANDLE) -> Option<T>) -> Result<Vec<T>, Error> {
+    let looked = processes()?.into_iter().filter_map(|process| {
         // SAFETY: the call takes no pointer; an id that names no process
         // fails.
         let opened = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) };
-        let Ok(handle) = opened else {
-            return false;
-        };
+        let handle = opened.ok()?;
         let same = image_path(handle).is_some_and(|theirs| same_program(path, &theirs));
-        let kept = same && wanted(handle);
+        let seen = same.then(|| look(process, handle)).flatten();
         // SAFETY: `handle` came from `OpenProcess` above and is closed once.
         _ = unsafe { CloseHandle(handle) };
-        kept
+        seen
     });
-    Ok(processes)
+    Ok(looked.collect())
 }
 
 /// Whether the process has its exit code, which it gets when its end begins.

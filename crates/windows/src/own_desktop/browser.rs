@@ -24,9 +24,11 @@
 //! A start that leaves nothing in the folder is not trusted to run on it,
 //! and every app of this desktop is ended.
 //!
-//! A browser that already runs outside this desktop. An app is refused
-//! here when its program already runs elsewhere, since a second start may
-//! hand over to the first (see `own_open`). A Chromium-family browser keeps
+//! A browser that already runs outside this desktop. One on the own desktop
+//! of another agent does not count, as for any app (see `own_open::beside`):
+//! it runs on another folder, since one session has a folder at a time. An
+//! app that runs elsewhere is refused here, since a second start may hand
+//! over to the first (see `own_open`). A Chromium-family browser keeps
 //! one instance for each profile folder and hands over only to the one on
 //! the same folder: with Edge open on the person's desktop on one profile,
 //! Edge started here on another showed its page here, none of its windows
@@ -67,7 +69,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 use super::OwnDesktop;
 use crate::open::{self, on_shell_thread};
-use crate::own_open::{self, ENDED, Entry};
+use crate::own_open::{self, ENDED, Entry, beside};
 use crate::platform::WindowsPlatform;
 
 /// The class of the message-only window a Chromium-family browser answers
@@ -187,7 +189,9 @@ fn start(
             ),
         ));
     }
-    let others = own_open::elsewhere(program, |process| own.holds(process))?;
+    let others = beside::not_agents(own, program, timeout)?;
+    // That look may last until another agent's browser has begun to end.
+    own_open::wait_for_ended(program, ENDED)?;
     if !others.is_empty() {
         let folder = profile.folder.clone();
         // On a thread of its own, which is on the person's desktop: a

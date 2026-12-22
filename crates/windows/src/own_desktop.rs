@@ -32,14 +32,16 @@
 //! - An app is put here by naming the desktop when its process is started;
 //!   a process started without the name lands on its parent's desktop.
 //!
-//! Every process started here is in one job that Windows ends when the
-//! job's last handle closes. offhand holds the only handle, so the apps end
-//! when offhand does, however it ends: nothing keeps running unseen.
+//! Every process started here is in a job that Windows ends when the job's
+//! last handle closes. offhand keeps the only handle, so the apps end when
+//! offhand does, however it ends: nothing keeps running unseen. By those
+//! jobs another offhand tells that an app is on this desktop (see `job`).
 //!
 //! It is no sandbox. The apps run as the person, in their session, and
 //! share its clipboard and its files.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
+use std::iter;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
@@ -47,11 +49,7 @@ use std::time::Duration;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Answer;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
-use windows::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-    SetInformationJobObject, TerminateJobObject,
-};
+use windows::Win32::System::JobObjects::{AssignProcessToJobObject, TerminateJobObject};
 use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, DESKTOP_CREATEWINDOW, DESKTOP_ENUMERATE,
     DESKTOP_READOBJECTS, GetThreadDesktop, HDESK, SetThreadDesktop,
@@ -60,13 +58,16 @@ use windows::Win32::System::Threading::{
     CREATE_SUSPENDED, CreateProcessW, GetCurrentThreadId, PROCESS_INFORMATION, ResumeThread,
     STARTUPINFOW, TerminateProcess, WaitForInputIdle,
 };
-use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
+use windows::core::{HSTRING, Owned, PCWSTR, PWSTR};
 
 use crate::platform::WindowsPlatform;
 
 pub(crate) mod browser;
 #[cfg(test)]
 mod browser_tests;
+pub(crate) mod job;
+#[cfg(test)]
+mod job_tests;
 mod opened;
 #[cfg(test)]
 mod opened_tests;
@@ -80,14 +81,17 @@ mod view_tests;
 /// How many desktops this process has made, so that each has its own name.
 static MADE: AtomicU32 = AtomicU32::new(0);
 
-/// One desktop of offhand's own and the job its apps run in. Dropping it
+/// One desktop of offhand's own and the jobs its apps run in. Dropping it
 /// ends those apps and closes the desktop.
 pub(crate) struct OwnDesktop {
     desktop: HDESK,
     /// The desktop's name: no other process of offhand has one of it, and
     /// neither has an earlier desktop of this process.
     name: String,
-    job: HANDLE,
+    /// The job of every app here but the packaged ones, called `name`.
+    job: Owned<HANDLE>,
+    /// The job of each packaged app started here, in that order (see `job`).
+    apart: RefCell<Vec<Owned<HANDLE>>>,
     /// The desktop the thread that made this one was on, and goes back to.
     /// Not ours to close.
     came_from: HDESK,
@@ -95,6 +99,8 @@ pub(crate) struct OwnDesktop {
     view: Option<view::View>,
     /// The `[browser]` settings, once the platform was given them.
     browser: Option<offhand_core::config::Browser>,
+    /// The setting `own_desktop.packaged_apps`, once the platform was given it.
+    pub(crate) packaged: Vec<String>,
     /// The profile folder of this desktop's browser, once one was started.
     /// Dropped after the job was ended, which is when it may be emptied.
     profile: OnceCell<profile::Profile>,
@@ -134,7 +140,8 @@ pub(crate) fn let_go(
 impl OwnDesktop {
     pub(crate) fn make() -> Result<Self, Error> {
         let made = MADE.fetch_add(1, Ordering::Relaxed);
-        let name = format!("offhand-{}-{made}", std::process::id());
+        let name = format!("{}{}-{made}", job::PREFIX, std::process::id());
+        let job = job::make(&name)?;
         // Creating needs the right to make a window there, and listing its
         // windows the other two. The right to change the input desktop is
         // not asked for.
@@ -159,13 +166,15 @@ impl OwnDesktop {
         let came_from = unsafe { GetThreadDesktop(GetCurrentThreadId()) };
         // From here on dropping `own` closes the desktop, and puts this
         // thread back where it was.
-        let mut own = Self {
+        let own = Self {
             desktop,
             name,
-            job: HANDLE::default(),
+            job,
+            apart: RefCell::default(),
             came_from: came_from.unwrap_or_default(),
             view: None,
             browser: None,
+            packaged: Vec::new(),
             profile: OnceCell::new(),
             browser_program: OnceCell::new(),
             opened: opened::Opened::default(),
@@ -174,23 +183,6 @@ impl OwnDesktop {
         // when this thread has a window or a hook on the desktop it is on.
         unsafe { SetThreadDesktop(desktop) }
             .map_err(|error| failed("put the thread that asked on the desktop made", &error))?;
-        // SAFETY: no security attributes and no name are given, which the
-        // call allows: nothing else is to open this job.
-        own.job = unsafe { CreateJobObjectW(None, PCWSTR::null()) }
-            .map_err(|error| failed("make a job", &error))?;
-        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        // SAFETY: the pointer and the size are those of `limits`, which is
-        // the structure this class of information takes.
-        unsafe {
-            SetInformationJobObject(
-                own.job,
-                JobObjectExtendedLimitInformation,
-                (&raw const limits).cast(),
-                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-            )
-        }
-        .map_err(|error| failed("set up a job", &error))?;
         Ok(own)
     }
 
@@ -203,7 +195,7 @@ impl OwnDesktop {
         &self.name
     }
 
-    /// Starts the program at `path` on this desktop, inside the job, with
+    /// Starts the program at `path` on this desktop, inside a job, with
     /// `arguments` after its own path on its command line, and gives its
     /// first window `wait` to come. Nothing is searched for and no shell
     /// reads the line: Windows runs the file at `path` or nothing.
@@ -242,11 +234,13 @@ impl OwnDesktop {
             )
         }
         .map_err(|error| failed("start the app", &error))?;
-        // SAFETY: both handles came from `CreateProcessW` just above and are
-        // open; the process has not run yet.
-        let joined = unsafe { AssignProcessToJobObject(self.job, made.hProcess) };
-        // SAFETY: as above; the call lets the one thread of the process go.
-        let begun = let_go(joined, || unsafe { ResumeThread(made.hThread) });
+        let begun = self.job_for(made.hProcess).and_then(|job| {
+            // SAFETY: both handles came from `CreateProcessW` just above and
+            // are open, as the job is; the process has not run yet.
+            let joined = unsafe { AssignProcessToJobObject(job, made.hProcess) };
+            // SAFETY: as above; the call lets the process's one thread go.
+            let_go(joined, || unsafe { ResumeThread(made.hThread) })
+        });
         // SAFETY: as above. A process that runs has its first window waited
         // for, however that wait ends; one that does not is ended.
         unsafe {
@@ -262,19 +256,32 @@ impl OwnDesktop {
         begun
     }
 
-    /// Ends every app of this desktop now. The desktop and its job stay.
-    pub(crate) fn end_apps(&self) {
-        // SAFETY: the job's handle was opened in `make` and is open.
-        _ = unsafe { TerminateJobObject(self.job, 1) };
+    /// The job for the process behind `process`, which has not run yet: the
+    /// desktop's, or a new one for a packaged app (see `job`).
+    fn job_for(&self, process: HANDLE) -> Result<HANDLE, Error> {
+        if !job::packaged(process) {
+            return Ok(*self.job);
+        }
+        let mut apart = self.apart.borrow_mut();
+        let made = job::make(&job::apart(&self.name, apart.len() + 1))?;
+        let job = *made;
+        apart.push(made);
+        Ok(job)
     }
 
-    /// Whether the open process behind `process` is one this desktop's job
-    /// holds: one that `start` started, or one of those started.
+    /// Ends every app of this desktop now. The desktop and its jobs stay.
+    pub(crate) fn end_apps(&self) {
+        for job in iter::once(&self.job).chain(&*self.apart.borrow()) {
+            // SAFETY: the job's handle is open for as long as `self` has it.
+            _ = unsafe { TerminateJobObject(**job, 1) };
+        }
+    }
+
+    /// Whether the open process behind `process` is one this desktop's jobs
+    /// hold: one that `start` started, or one of those started.
     pub(crate) fn holds(&self, process: HANDLE) -> bool {
-        let mut held = BOOL::default();
-        // SAFETY: both handles are open, and the pointer is to `held`.
-        let asked = unsafe { IsProcessInJob(process, Some(self.job), &raw mut held) };
-        asked.is_ok() && held.as_bool()
+        let apart = self.apart.borrow();
+        job::holds(*self.job, process) || apart.iter().any(|job| job::holds(**job, process))
     }
 }
 
@@ -282,21 +289,18 @@ impl Drop for OwnDesktop {
     fn drop(&mut self) {
         // The watch window goes first: its thread reads these handles.
         self.view = None;
-        // SAFETY: each handle was opened in `make` and is closed here once;
-        // a job that was never made is skipped. The thread leaves the
-        // desktop first, since Windows closes none a thread is on; a thread
-        // that never joined it stays where it is. The apps are ended next,
-        // and Windows frees the desktop when the last of them is gone.
+        // SAFETY: the handle is the one the thread had in `make`. The thread
+        // leaves the desktop first, since Windows closes none a thread is
+        // on; a thread that never joined it stays where it is.
         unsafe {
             if !self.came_from.is_invalid() {
                 _ = SetThreadDesktop(self.came_from);
             }
-            if !self.job.is_invalid() {
-                _ = TerminateJobObject(self.job, 1);
-                _ = CloseHandle(self.job);
-            }
-            _ = CloseDesktop(self.desktop);
         }
+        self.end_apps();
+        // SAFETY: the handle was opened in `make` and is closed here once.
+        // Windows frees the desktop when the last of its apps is gone.
+        _ = unsafe { CloseDesktop(self.desktop) };
     }
 }
 
