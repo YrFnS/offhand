@@ -53,8 +53,8 @@ use crate::{config_file, this_os};
 /// messages and nothing else. With `--print-config` it serves nothing and
 /// prints the harness entries instead. `desktop` is the one `--desktop`
 /// named, if it named one, and `no_watch` is `--no-watch`: a session on the
-/// agent's own desktop is shown to the person for as long as the server
-/// lasts, unless that or the config says not to.
+/// agent's own desktop is shown to the person from its first `open` for as
+/// long as the server lasts, unless that or the config says not to.
 pub fn run(args: &McpArgs, desktop: Option<Desktop>, no_watch: bool) -> Result<(), Error> {
     if args.print_config {
         return print_config::run(args, desktop, no_watch);
@@ -66,14 +66,15 @@ pub fn run(args: &McpArgs, desktop: Option<Desktop>, no_watch: bool) -> Result<(
         desktop,
         &config,
         (input, output),
-        |config, desktop| this_os::watched(config, desktop, no_watch),
+        |config, desktop| this_os::watched_from_first_open(config, desktop, no_watch),
     )
 }
 
 /// Serves one session over `input` and `output` until `input` ends. `make`
 /// gives the platform for the desktop the session really has and says
-/// whether the person is shown the agent's own: `this_os::watched`, or a
-/// test's. What it says is told to the session, for `status` to say.
+/// whether the person is shown the agent's own:
+/// `this_os::watched_from_first_open`, or a test's. What it says is told to
+/// the session, for `status` to say.
 fn serve_session(
     args: &McpArgs,
     desktop: Option<Desktop>,

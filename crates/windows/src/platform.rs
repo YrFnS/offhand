@@ -369,6 +369,10 @@ impl Platform for WindowsPlatform {
         self.person_is_shown()
     }
 
+    fn show_to_person(&mut self, watch: &offhand_core::config::Watch) -> Result<(), Error> {
+        self.show_own_desktop(watch)
+    }
+
     fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
         crate::post::only_there(self.own.is_some())?;
         self.admit(hwnd(window))?;

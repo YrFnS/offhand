@@ -93,7 +93,7 @@ pub fn unseen(shown: Option<&Shown>, (mut text, mut data): (String, Value)) -> (
             text.push('\n');
             data["watch"] = Value::from(said);
         }
-        Some(Shown::Yes | Shown::Off) | None => {}
+        Some(Shown::Yes | Shown::AtFirstOpen | Shown::Off) | None => {}
     }
     (text, data)
 }

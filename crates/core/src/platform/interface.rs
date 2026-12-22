@@ -14,6 +14,7 @@ use super::post::Posted;
 use super::tree::{ElementHandle, RawElement};
 use super::window::{Placed, Window, WindowHandle};
 use crate::actions::{Key, WindowChange};
+use crate::config::Watch;
 use crate::error::{Error, ErrorCode};
 
 /// `unsupported`, for a platform that cannot do `what`.
@@ -274,6 +275,16 @@ pub trait Platform {
     /// The body here is that of a platform that shows the person nothing.
     fn shown_to_person(&mut self) -> bool {
         false
+    }
+
+    /// Shows the person the agent's own desktop from now on, in the window
+    /// `shown_to_person` speaks of, as `watch` says. It returns once that
+    /// window is there to be seen, or with why it is not.
+    ///
+    /// The body here is that of a platform with no such desktop.
+    fn show_to_person(&mut self, watch: &Watch) -> Result<(), Error> {
+        let _ = watch;
+        cannot("show the person a desktop of the agent's own")
     }
 
     /// Posts `what` to `window`, or to a window inside it, as messages

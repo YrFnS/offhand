@@ -60,6 +60,9 @@ fn status_is_told_what_was_said_of_the_watch_window_when_the_platform_was_made()
     let failed = Shown::Failed("no window".to_owned());
     let (said, _) = status(&background, own, Some(failed.clone()), true);
     assert!(said.contains(&failed.said()), "{said}");
+    // Still to come: a server that opened nothing asks for none.
+    let (said, _) = status(&background, own, Some(Shown::AtFirstOpen), false);
+    assert!(said.contains(&Shown::AtFirstOpen.said()), "{said}");
     // Made, and there when `status` asks; and made, and gone by then.
     let (said, _) = status(&background, own, Some(Shown::Yes), true);
     assert!(said.contains(&Shown::Yes.said()), "{said}");

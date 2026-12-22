@@ -16,20 +16,20 @@ use crate::args::{Cli, McpArgs, Pick, parse};
 use crate::mcp::print_config::render_on;
 use crate::test_desktop::desktop;
 
-const OWN: &str = "mode background on the agent's own desktop";
+pub(super) const OWN: &str = "mode background on the agent's own desktop";
 /// What the mode line adds while no window is bound.
-const BEGIN: &str = ", which starts empty: `open` an app with act, snapshot 0, then observe its \
+pub(super) const BEGIN: &str = ", which starts empty: `open` an app with act, snapshot 0, then observe its \
                      window by `app` or `title`";
 
 /// The scripted desktop, with an app to open.
-fn machine() -> FakePlatform {
+pub(super) fn machine() -> FakePlatform {
     let mut platform = desktop();
     platform.set_installed(&["Mail"]);
     platform
 }
 
 /// A background server's holder on the agent's own desktop.
-fn holder(config: &Config) -> Holder {
+pub(super) fn holder(config: &Config) -> Holder {
     let holder = Holder::new(Mode::Background, config).unwrap();
     holder
         .on_desktop(Some(Desktop::Own), Desktop::Person)

@@ -361,6 +361,10 @@ impl Platform for FakePlatform {
         self.shown_now()
     }
 
+    fn show_to_person(&mut self, _: &crate::config::Watch) -> Result<(), Error> {
+        self.injected_failure().map(|()| self.set_shown(true))
+    }
+
     fn element_at(
         &mut self,
         window: WindowHandle,
