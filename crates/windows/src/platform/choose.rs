@@ -1,0 +1,152 @@
+//! `set` on the two controls of a web page whose value Chromium says it
+//! sets when it does not (`mapping::setting`).
+//!
+//! A closed list, a `select`: the option of that name is chosen. It lists
+//! its options only while it is open. So it is opened, the option is looked
+//! for until it is listed and selected, which tells the page, and it is
+//! closed again.
+//!
+//! A slider: whether it took the value is read from it afterwards.
+
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use offhand_core::platform::ElementAction;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Accessibility::{ExpandCollapseState_Expanded, IUIAutomationElement};
+
+use super::WindowsPlatform;
+use crate::act::{self, Failed};
+use crate::mapping::Setting;
+use crate::tree;
+
+/// How long a list may take to show its options once it is open, how long a
+/// page to close one itself once an option is chosen, how long a slider to
+/// show its new value, and the wait between two looks.
+const OPENS: Duration = Duration::from_secs(2);
+const CLOSES: Duration = Duration::from_millis(100);
+const SLIDES: Duration = Duration::from_millis(500);
+const LOOK: Duration = Duration::from_millis(20);
+
+/// What setting the value of `element` does, as it was just read.
+pub(super) fn setting(element: &IUIAutomationElement) -> Setting {
+    tree::properties(element).map_or(Setting::Nothing, |read| read.setting)
+}
+
+impl WindowsPlatform {
+    /// `act::perform` as this platform stands.
+    pub(super) fn perform(
+        &self,
+        element: &IUIAutomationElement,
+        window: HWND,
+        action: &ElementAction,
+    ) -> Result<(), Failed> {
+        let setting_off = self.reader.auto_set_focus_off();
+        act::perform(element, window, self.own.is_some(), action, setting_off)
+    }
+
+    /// Chooses the option of `list` called `name`, letter for letter, and
+    /// closes the list, whatever became of that.
+    pub(super) fn choose(
+        &self,
+        window: HWND,
+        list: &IUIAutomationElement,
+        name: &str,
+    ) -> Result<(), Failed> {
+        // Chromium refuses to open a list that is open.
+        let open = Some(ExpandCollapseState_Expanded);
+        let opened = if tree::properties(list)?.expand_collapse == open {
+            Ok(())
+        } else {
+            self.perform(list, window, &ElementAction::Expand)
+        };
+        let chosen = opened.and_then(|()| self.choose_listed(window, list, name));
+        // To Chromium closing is a click, which opens a list the page has
+        // closed itself or taken away at the choice: it is given a moment.
+        let closed = || {
+            let now = self.reader.refresh(list);
+            let now = now.and_then(|list| tree::properties(&list));
+            now.is_ok_and(|list| list.expand_collapse != open)
+        };
+        let until = Instant::now() + if chosen.is_ok() { CLOSES } else { LOOK };
+        while !closed() {
+            if Instant::now() >= until {
+                _ = self.perform(list, window, &ElementAction::Collapse);
+                break;
+            }
+            sleep(LOOK);
+        }
+        chosen
+    }
+
+    /// Selects the option of the open `list` called `name`.
+    fn choose_listed(
+        &self,
+        window: HWND,
+        list: &IUIAutomationElement,
+        name: &str,
+    ) -> Result<(), Failed> {
+        let look = || {
+            let options = self.reader.options(list)?;
+            let option = options.iter().find(|(option, _)| option == name);
+            let option = option.map(|(_, option)| self.reader.refresh(option));
+            windows::core::Result::Ok((!options.is_empty(), option.transpose()?))
+        };
+        let until = Instant::now() + OPENS;
+        let (listed, option) = loop {
+            match look() {
+                // It is not open yet, or is being drawn again.
+                Ok((false, _)) | Err(_) if Instant::now() < until => sleep(LOOK),
+                looked => break looked?,
+            }
+        };
+        let Some(option) = option else {
+            return Err(act::unsupported(if listed {
+                "the list has no option of exactly this name, and nothing was chosen; `expand` \
+                 it to see its options"
+            } else {
+                "the list shows no options of its own, and nothing was chosen; `expand` it and \
+                 look for them elsewhere in the window"
+            }));
+        };
+        if !tree::properties(&option)?.enabled {
+            return Err(act::unsupported(
+                "the option of this name is disabled, and nothing was chosen",
+            ));
+        }
+        self.perform(&option, window, &ElementAction::Select)
+    }
+
+    /// Sets the value of a slider of a web page, and fails when the slider
+    /// does not show that value after it.
+    pub(super) fn slide(
+        &self,
+        window: HWND,
+        slider: &IUIAutomationElement,
+        value: &str,
+    ) -> Result<(), Failed> {
+        let number = |text: &str| text.trim().parse().ok().filter(|n: &f64| n.is_finite());
+        // A browser's own slider goes to its middle at anything else.
+        let Some(wanted) = number(value) else {
+            return Err(act::unsupported("a slider takes a number and nothing else"));
+        };
+        // Written as a page reads a number: "+7" is none there.
+        let plain = ElementAction::SetValue(wanted.to_string());
+        self.perform(slider, window, &plain)?;
+        let until = Instant::now() + SLIDES;
+        loop {
+            // A read can fail while the page draws the slider again.
+            let shown = self.reader.value(slider).ok().flatten();
+            if shown.as_deref().and_then(number) == Some(wanted) {
+                return Ok(());
+            }
+            if Instant::now() >= until {
+                return Err(act::unsupported(
+                    "the slider does not show that value: it may have rounded it, end before \
+                     it, show words instead, or take only keys and the mouse",
+                ));
+            }
+            sleep(LOOK);
+        }
+    }
+}

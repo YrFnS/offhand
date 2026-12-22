@@ -7,7 +7,7 @@ use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_Full, IUIAutomationCacheRequest, IUIAutomationElement, TreeScope_Element,
     UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_IsPasswordPropertyId,
-    UIA_NativeWindowHandlePropertyId,
+    UIA_ListItemControlTypeId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
 };
 use windows::core::Result;
 
@@ -94,6 +94,28 @@ impl TreeReader {
         alone(&node, &properties, UNKEPT, None).map(Some)
     }
 
+    /// The options an open list holds now, in groups or not, each with its
+    /// name. None are listed while it is closed.
+    pub(crate) fn options(
+        &self,
+        list: &IUIAutomationElement,
+    ) -> Result<Vec<(String, IUIAutomationElement)>> {
+        // SAFETY: both are live COM objects, which is all the call needs.
+        let read = unsafe { list.BuildUpdatedCache(&self.tree_request) }?;
+        let (mut options, mut left) = (Vec::new(), cache::children(&read)?);
+        while let Some(node) = left.pop() {
+            left.extend(cache::children(&node)?);
+            if cache::number(&node, UIA_ControlTypePropertyId)? == UIA_ListItemControlTypeId.0 {
+                let name = cache::text(&node, UIA_NamePropertyId)?;
+                options.push((name.unwrap_or_default(), node));
+            }
+        }
+        // The last was taken first: two of one name are the page's to tell
+        // apart, and the first is the one a person sees first.
+        options.reverse();
+        Ok(options)
+    }
+
     /// A request for what `inside` reads of an element.
     fn place_request(&self) -> Result<IUIAutomationCacheRequest> {
         let place = [UIA_IsPasswordPropertyId, UIA_NativeWindowHandlePropertyId];
@@ -147,6 +169,11 @@ impl TreeReader {
             None
         };
         alone(node, &properties, handle, held)
+    }
+
+    /// The value of `element` as it is now. None for a password field.
+    pub(crate) fn value(&self, element: &IUIAutomationElement) -> Result<Option<String>> {
+        Ok(self.held(element)?.and_then(|held| held.value))
     }
 
     /// What `node` holds, from a request the OS answers only when the

@@ -721,6 +721,22 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   - In one of two runs of the page test, the window in front changed while
     the test acted on the page behind it. The cause was not found; a
     person was using the machine.
+- What `set` does in a browser on Windows was read from every kind of
+  control in Edge 159, which says of nearly all of them that they can be
+  set (`mapping::setting`). It is offered where it does something, and on a
+  `select` it chooses the option of that name (`platform/choose.rs`). Open:
+  - A date, a time and their parts take no value, and `type` on the
+    agent's own desktop refuses their parts, which are no text fields. The
+    picker their button opens is the way left.
+  - A slider a page made of other elements is offered `set`, since nothing
+    tells it from one of the browser's. Its value is read afterwards, and
+    the line fails when it is not the one asked for, also when the slider
+    rounded it.
+  - A combo box whose options are elsewhere in the page is offered it too,
+    and the line fails and says where to look.
+  - An option the page adds after the list first showed some is not waited
+    for.
+  - Firefox was not read, and its controls are taken at their word.
 - The web tests start Edge on a new profile in a temporary folder. Without
   three extra flags Edge signs that profile in to the Windows user's
   Microsoft account and syncs their extensions into it. A canary test
@@ -1235,6 +1251,12 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   - A look at what is on screen leaves out password fields, so that none is
     asked what it holds. One that newly appears in a long window, with
     nothing else changed, is seen by the next whole read only.
+  - What is printed is what overlaps the window, and what is looked at is
+    what the app says is on screen. Where the two differ, a change can be
+    seen one read late.
+  - The parts inside a password field are not marked as one by the OS, so
+    a whole read asks them for a value too. It is dropped and never
+    shown; not asking would take a request for each element.
   - `offhand act` on the command line does not print the window.
   - A look reads again the elements the snapshot listed, one by one, up to
     `limits.snapshot_elements` of them, and not the whole window. An

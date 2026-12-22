@@ -14,17 +14,15 @@
 mod own_browser_edge;
 #[allow(dead_code)]
 mod own_desk;
+mod own_page_file;
 
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::path::Path;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::perception::Role;
-use offhand_core::platform::{ElementAction, Platform, RawElement, Window, WindowHandle};
+use offhand_core::platform::{ElementAction, Platform, RawElement, WindowHandle};
 use offhand_windows::WindowsPlatform;
-use own_browser_edge::{Job, edge, outlived};
-use own_desk::{all, find, in_front, same_front, wait_for};
+use own_desk::{all, find, wait_for};
 
 /// Each button changes one thing half a second after its press, once the
 /// focus it took has long been seen.
@@ -36,7 +34,8 @@ const PAGE: &str = r##"<!doctype html>
   <p id="told">not told</p>
   <p><input type="text" aria-label="Held" value="one"></p>
   <ul></ul>
-  <p id="last">the end</p>
+  <p id="last">the last row</p>
+  <p>the end</p>
   <script>
     const does = {
       Text: () => { document.getElementById("told").textContent = "told"; },
@@ -107,22 +106,8 @@ fn has(root: &RawElement, name: &str) -> bool {
     all(root).iter().any(|element| element.name == name)
 }
 
-fn run(job: &Job, folder: &Path) {
-    let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
-        .expect("Windows makes a desktop and UI Automation starts");
-    let name = platform.own_desktop().expect("it has a desktop").to_owned();
-    std::fs::create_dir_all(folder).expect("the folder is made");
-    let file = folder.join("page.html");
-    std::fs::write(&file, PAGE).expect("the page is written");
-    let address = file.display().to_string().replace('\\', "/");
-    let page = format!("file:///{}", address.replace(' ', "%20"));
-    edge(job, &name, folder, &page).expect("Edge starts on the desktop of its own");
-    let is_it = |window: &Window| window.title.starts_with("offhand long page");
-    let listed = (0..2).find_map(|_| wait_for(|| platform.windows().ok()?.into_iter().find(is_it)));
-    let window = listed.expect("Edge shows the page").handle;
+fn run(platform: WindowsPlatform, window: WindowHandle) {
     let mut desk = Desk { platform, window };
-    let whole = wait_for(|| has(&desk.read(), "the end").then_some(()));
-    whole.expect("the whole page is in the tree");
     let root = desk.at_rest();
     let told = find(&root, Role::Text, "not told");
 
@@ -151,13 +136,5 @@ fn run(job: &Job, folder: &Path) {
 #[test]
 #[ignore = "opens Edge on a desktop of its own: run by hand"]
 fn a_look_sees_what_changed_on_screen_and_only_that() {
-    let front = in_front();
-    let folder = std::env::temp_dir().join(format!("offhand-long-page-{}", std::process::id()));
-    let job = Job::new();
-    let ran = catch_unwind(AssertUnwindSafe(|| run(&job, &folder)));
-    job.end();
-    assert_eq!(outlived(&folder), Some(0), "no Edge of the test is left");
-    _ = wait_for(|| std::fs::remove_dir_all(&folder).ok());
-    ran.unwrap_or_else(|failed| resume_unwind(failed));
-    same_front(front);
+    own_page_file::shown(PAGE, "offhand long page", run);
 }

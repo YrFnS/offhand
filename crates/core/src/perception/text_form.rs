@@ -121,6 +121,8 @@ fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 15]
         press,
         focus,
         set_value,
+        // The command that does it is `set` either way.
+        chosen: _,
         scroll,
         toggle,
         expand,

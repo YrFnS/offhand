@@ -9,14 +9,15 @@ use windows::Win32::UI::Accessibility::{
     UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId, UIA_ListControlTypeId,
     UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId, UIA_MenuControlTypeId,
     UIA_MenuItemControlTypeId, UIA_PaneControlTypeId, UIA_RadioButtonControlTypeId,
-    UIA_ScrollBarControlTypeId, UIA_SliderControlTypeId, UIA_SplitButtonControlTypeId,
-    UIA_TabControlTypeId, UIA_TabItemControlTypeId, UIA_TextControlTypeId, UIA_TreeControlTypeId,
-    UIA_TreeItemControlTypeId, UIA_WindowControlTypeId,
+    UIA_ScrollBarControlTypeId, UIA_SliderControlTypeId, UIA_SpinnerControlTypeId,
+    UIA_SplitButtonControlTypeId, UIA_TabControlTypeId, UIA_TabItemControlTypeId,
+    UIA_TextControlTypeId, UIA_TreeControlTypeId, UIA_TreeItemControlTypeId,
+    UIA_WindowControlTypeId,
 };
 
 use crate::mapping::{
-    Properties, app_name, bounds, capabilities, content, role, same_program, state,
-    value_may_be_read,
+    Properties, Setting, app_name, bounds, capabilities, content, role, same_program, setting,
+    state, value_may_be_read,
 };
 
 #[test]
@@ -217,17 +218,47 @@ fn selection_state_passes_through() {
 }
 
 #[test]
-fn only_a_writable_value_can_be_set() {
-    let set_value = |value_read_only| {
-        capabilities(&Properties {
-            value_read_only,
+fn only_a_value_that_its_app_takes_can_be_set() {
+    let read = |control_type, framework, read_only, text| {
+        let setting = setting(control_type, framework, read_only, text);
+        let properties = Properties {
+            setting,
             ..Properties::default()
-        })
-        .set_value
+        };
+        let can = capabilities(&properties);
+        assert_eq!(can.set_value, setting != Setting::Nothing);
+        assert_eq!(can.chosen, setting == Setting::Option);
+        setting
     };
-    assert!(set_value(Some(false)));
-    assert!(!set_value(Some(true)));
-    assert!(!set_value(None));
+    let edit = UIA_EditControlTypeId;
+    for framework in ["Win32", "WPF", "Chrome"] {
+        assert_eq!(read(edit, framework, Some(true), true), Setting::Nothing);
+        assert_eq!(read(edit, framework, None, true), Setting::Nothing);
+        assert_eq!(read(edit, framework, Some(false), true), Setting::Text);
+    }
+    // Outside a browser an app's word is taken.
+    let check = UIA_CheckBoxControlTypeId;
+    assert_eq!(read(check, "WPF", Some(false), false), Setting::Text);
+    let slider = UIA_SliderControlTypeId;
+    assert_eq!(read(slider, "WPF", Some(false), false), Setting::Text);
+    // As Edge 159 lists a page's controls, all said to be writable.
+    for (control_type, text, does) in [
+        (UIA_ComboBoxControlTypeId, true, Setting::Text),
+        (UIA_ComboBoxControlTypeId, false, Setting::Option),
+        (UIA_SpinnerControlTypeId, true, Setting::Text),
+        (UIA_SliderControlTypeId, false, Setting::Slider),
+        // A part of a date, a date, a time and a colour.
+        (UIA_SpinnerControlTypeId, false, Setting::Nothing),
+        (edit, false, Setting::Nothing),
+        (UIA_GroupControlTypeId, false, Setting::Nothing),
+        (UIA_ButtonControlTypeId, false, Setting::Nothing),
+        (UIA_RadioButtonControlTypeId, false, Setting::Nothing),
+        (check, false, Setting::Nothing),
+        (UIA_ListControlTypeId, false, Setting::Nothing),
+    ] {
+        let read = read(control_type, "Chrome", Some(false), text);
+        assert_eq!(read, does, "{control_type:?} {text}");
+    }
 }
 
 #[test]

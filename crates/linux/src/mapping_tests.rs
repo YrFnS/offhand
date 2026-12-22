@@ -42,6 +42,7 @@ const NONE: Capabilities = Capabilities {
     press: false,
     focus: false,
     set_value: false,
+    chosen: false,
     scroll: false,
     toggle: false,
     expand: false,

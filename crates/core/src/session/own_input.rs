@@ -155,7 +155,7 @@ pub(super) fn keys_to(
 /// page often is. `what` is the `type` line, or the key of a `key` line
 /// that makes a character. A list of a page that only opens (`<select>`)
 /// is such a combo box in Chromium: a letter chose the option that starts
-/// with it, which is what `set` does there.
+/// with it.
 ///
 /// A window gives a character that its target does not take to its other
 /// controls, as the access key of one of them: a letter posted to a button

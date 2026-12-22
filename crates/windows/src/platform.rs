@@ -20,6 +20,7 @@ use crate::tree::TreeReader;
 use crate::watch::Watch;
 use crate::window_list;
 
+mod choose;
 mod errors;
 use errors::{unknown, unlisted};
 mod menu;
