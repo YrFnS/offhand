@@ -30,7 +30,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::parse_batch;
-use offhand_core::config::{Actions, Limits, Safety, Watch};
+use offhand_core::config::{Actions, Limits, Safety, Watch, Web};
 use offhand_core::desktop::Desktop;
 use offhand_core::error::ErrorCode;
 use offhand_core::modes::Mode;
@@ -329,6 +329,26 @@ fn a_password_field_is_asked_about(desk: &mut Desk) {
     println!("RAN: the password field was asked about for {waited:.0?} and not typed into");
 }
 
+/// The browser's own menu is a window it owns, of the same engine and with
+/// no page: a read does not wait there for one to come.
+fn a_menu_of_the_browser_is_read_without_the_wait_for_a_page(desk: &mut Desk) {
+    let menu = |element: &Element| element.name.starts_with("New InPrivate window");
+    let button = |element: &&Element| element.name.starts_with("Settings and more");
+    let button = desk.elements.iter().find(button);
+    let press = format!("click #{}", button.expect("Edge has its menu button").id);
+    desk.does(&press, "the menu is open", |desk| {
+        desk.elements.iter().any(menu)
+    });
+    let started = Instant::now();
+    desk.observe();
+    let took = started.elapsed();
+    println!("TIMING: a read with the menu open: {took:?}");
+    assert!(desk.elements.iter().any(menu), "the menu is still open");
+    let web = Web::default();
+    let wait = Duration::from_millis(web.page_pause_millis.into()) * (web.page_reads - 1);
+    assert!(took < wait, "{took:?} is as long as the wait for a page");
+}
+
 #[test]
 #[ignore = "makes a desktop of its own and starts Edge on it, on a profile of its own"]
 fn text_and_keys_reach_the_element_of_a_page_that_a_focus_line_named() {
@@ -346,6 +366,7 @@ fn text_and_keys_reach_the_element_of_a_page_that_a_focus_line_named() {
     // The question is in front while it is open, so the watch ends first.
     let seen = watched.end();
     a_password_field_is_asked_about(&mut desk);
+    a_menu_of_the_browser_is_read_without_the_wait_for_a_page(&mut desk);
     let (front, (name, pid)) = (desk.front, desk.made.clone());
     drop(desk);
     job.end();

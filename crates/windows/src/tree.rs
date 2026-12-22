@@ -199,18 +199,20 @@ impl TreeReader {
     /// Each of `skip` is a window that `hwnd` owns and that is read on its
     /// own (`platform::owned`): UI Automation hands an owned window's
     /// elements out below its owner's too, and here they are left out.
+    /// `page` is whether a web page is waited for, as `tree` does.
     pub(crate) fn read(
         &mut self,
         hwnd: HWND,
         next_handle: &mut u64,
         skip: &[HWND],
+        page: bool,
     ) -> Result<RawElement> {
         self.handles
             .forget(|window| window == hwnd || !window_list::exists(window));
         // SAFETY: `automation` is a live COM object; a handle that names no
         // window makes the call fail, not misbehave.
         let window = unsafe { self.automation.ElementFromHandle(hwnd) }?;
-        let tree = self.tree(&window)?;
+        let tree = self.tree(&window, page)?;
         let mut holdings = Holdings::new();
         // The filter leaves out elements below the one asked, never that
         // one, so a window that is a password field itself is not asked.
@@ -227,12 +229,12 @@ impl TreeReader {
         Ok(root)
     }
 
-    /// The whole tree of `window`, in one request. While that tree is a
-    /// browser's and holds no page, it waits and asks again, up to
+    /// The whole tree of `window`, in one request. With `page`, and while
+    /// that tree is a browser's and holds none, it waits and asks again, up to
     /// `page_reads.reads` requests in all, and returns the last answer: a
     /// window that stays without a page is still read. A tree no browser
     /// engine made a part of costs one request and no wait.
-    fn tree(&self, window: &IUIAutomationElement) -> Result<IUIAutomationElement> {
+    fn tree(&self, window: &IUIAutomationElement, page: bool) -> Result<IUIAutomationElement> {
         let mut reads = 1;
         // Nothing in this loop looks at the stop key, so the config bounds
         // its reads, and their pauses together to what one request may
@@ -243,7 +245,7 @@ impl TreeReader {
         loop {
             // SAFETY: both are live COM objects, which is all the call needs.
             let tree = unsafe { window.BuildUpdatedCache(&self.tree_request) }?;
-            if reads >= self.page_reads.reads || !page::seen(&tree)?.missing() {
+            if !page || reads >= self.page_reads.reads || !page::seen(&tree)?.missing() {
                 return Ok(tree);
             }
             reads += 1;

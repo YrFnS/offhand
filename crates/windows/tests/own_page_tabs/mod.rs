@@ -96,8 +96,9 @@ pub fn the_developer_tools_get_no_key(desk: &mut Desk) {
     assert_eq!(desk.run(&format!("click {yes}")).stopped, None);
     let console = number(desk, Role::Tab, "Console");
     assert_eq!(desk.run(&format!("click {console}")).stopped, None);
-    let prompt = number(desk, Role::TextField, "Console prompt");
     for line in ["type \"document.title = 7*6\"", "key enter"] {
+        // Found anew each time: the numbers move while the tools load.
+        let prompt = number(desk, Role::TextField, "Console prompt");
         let lines = format!("focus {prompt}\n{line}");
         let said = desk.refuses(&lines, ErrorCode::Unsupported);
         assert!(said.contains("starts `devtools:`"), "{said}");

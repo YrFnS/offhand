@@ -168,7 +168,10 @@ impl WindowsPlatform {
             .map(|owned| hwnd(WindowHandle(*owned)))
             .filter(|owned| *owned != window)
             .collect();
-        let tree = self.reader.read(window, &mut self.next_handle, &skip);
+        // What a browser's window owns is a bubble or a menu, with no page
+        // to wait for, and the read of its owner has asked for the page.
+        let page = !self.given.0.contains_key(&number(window));
+        let tree = (self.reader).read(window, &mut self.next_handle, &skip, page);
         let tree = tree.map_err(|error| self.snapshot_error(window, &error))?;
         Ok(self.as_there(window, tree))
     }
