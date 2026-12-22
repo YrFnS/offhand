@@ -6,6 +6,11 @@
 //! window is read, and read again after a quiet time, until two reads in a
 //! row list the same, for a bounded time. The idea is Glide's
 //! (`SettleTracker`); no code of it is here.
+//!
+//! A long window is not read whole each time: a page of 6000 elements took
+//! Windows 1.3 s, and what it shows on screen 0.4 s. More of it than
+//! `limits.snapshot_elements` allows is not printed anyway, so what is off
+//! screen is not waited for (see `Platform::moved`).
 
 use std::time::Duration;
 
@@ -28,6 +33,9 @@ pub struct Settled<'a> {
     pub before: Option<Snapshot>,
     /// Whether the window reads as the snapshot before it.
     pub same: bool,
+    /// Whether `same` was said of what is on screen alone, and nobody
+    /// knows of the rest of the window.
+    pub on_screen_only: bool,
 }
 
 impl Session {
@@ -35,7 +43,8 @@ impl Session {
     /// it. Otherwise it reads it into a new one, when two reads
     /// `limits.settle_quiet_millis` apart are the same, or as it is after
     /// `limits.settle_most_millis`. It fails as `observe` does, and when
-    /// the person stops the session meanwhile.
+    /// the person stops the session meanwhile. What is off screen of a long
+    /// window is read, and not waited for.
     ///
     /// It follows a batch and stands for no `observe` a caller asked for.
     /// The picture last sent stays the one a point is a pixel of. A window
@@ -52,6 +61,10 @@ impl Session {
         let same = reads_as(before.as_ref(), self.snapshot.as_ref());
         // However often it was read, a caller is told of one snapshot.
         self.number = number + u64::from(read.is_ok() && !same);
+        if read.is_err() {
+            // What a read before the failure gave has no number of its own.
+            self.snapshot = None;
+        }
         read?;
         (self.picture, self.reshaped) = (picture, reshaped);
         self.typing = typing.filter(|_| same);
@@ -61,13 +74,33 @@ impl Session {
             snapshot,
             before: before.filter(|_| !same),
             same,
+            on_screen_only: false,
         })
     }
 
+    /// As `settle`, but after a batch that changed nothing a long window
+    /// counts as the same while what is on screen of it is: one look and no
+    /// read. The rest of it may then read otherwise (`on_screen_only`), so
+    /// it is for a caller that says so and shows no window.
+    pub fn settle_on_screen(&mut self, platform: &mut dyn Platform) -> Result<Settled<'_>, Error> {
+        // Asked only when a change is not to be expected: it costs a look.
+        if std::mem::take(&mut self.unmoved) && self.moved(platform) == Some(false) {
+            return Ok(Settled {
+                number: self.number,
+                snapshot: self.snapshot.as_ref().ok_or_else(no_window)?,
+                before: None,
+                same: true,
+                on_screen_only: true,
+            });
+        }
+        self.settle(platform)
+    }
+
     /// Reads the window until a read lists what the one before it did,
-    /// `last` to begin with. A read that fails is tried again as long as
-    /// there is time: a window can be unreadable while one page takes
-    /// another's place. One that is gone is gone.
+    /// `last` to begin with, or until a look at what is on screen of a long
+    /// one shows what the read before it did. A read that fails is tried again as long as there is time:
+    /// a window can be unreadable while one page takes another's place. One
+    /// that is gone is gone.
     fn read_at_rest(
         &mut self,
         platform: &mut dyn Platform,
@@ -75,7 +108,7 @@ impl Session {
     ) -> Result<(), Error> {
         let quiet = millis(self.limits.settle_quiet_millis);
         let most = millis((self.limits.settle_most_millis).min(self.limits.wait_millis));
-        let started = self.now();
+        let until = self.now().saturating_add(most);
         loop {
             let read = self.observe(platform).map(|_| ());
             let gone = |error: &Error| error.code == ErrorCode::StaleRef;
@@ -85,13 +118,54 @@ impl Session {
             if read.is_ok() && reads_as(last.as_ref(), self.snapshot.as_ref()) {
                 return read;
             }
-            let left = most.saturating_sub(self.now().saturating_sub(started));
-            if left.is_zero() {
+            if self.now() >= until {
                 return read;
             }
-            last = self.snapshot.take();
-            self.rest(platform, quiet.min(left))?;
+            match self.look_at_rest(platform, quiet, until)? {
+                Some(false) => return read,
+                // The next read can take long enough for another change.
+                Some(true) => last = None,
+                None => last = self.snapshot.take(),
+            }
         }
+    }
+
+    /// Sleeps `quiet` and looks at what is on screen, until a look shows
+    /// what the one before it did, or the read before the first, and at
+    /// the latest at `until`: whether the window moved since that read.
+    /// None after a sleep when only another read can tell (see `moved`).
+    fn look_at_rest(
+        &mut self,
+        platform: &mut dyn Platform,
+        quiet: Duration,
+        until: Duration,
+    ) -> Result<Option<bool>, Error> {
+        let mut moved = false;
+        loop {
+            let left = until.saturating_sub(self.now());
+            if left.is_zero() {
+                return Ok(Some(moved));
+            }
+            self.rest(platform, quiet.min(left))?;
+            match self.moved(platform) {
+                Some(true) => moved = true,
+                Some(false) => return Ok(Some(moved)),
+                None => return Ok(None),
+            }
+        }
+    }
+
+    /// Whether what is on screen moved since the window was last read or
+    /// looked at. None for a window that is printed whole, where a change
+    /// off screen counts too, and when the look fails: a read says why.
+    fn moved(&mut self, platform: &mut dyn Platform) -> Option<bool> {
+        self.may_act(platform).ok()?;
+        let snapshot = self.snapshot.as_ref()?;
+        let whole = snapshot.printed(usize::MAX).len() <= self.limits.snapshot_elements;
+        if whole {
+            return None;
+        }
+        snapshot.moved(platform, self.window?).ok()?
     }
 
     /// Sleeps `time` as a `wait` line does: the person's stop ends it. A

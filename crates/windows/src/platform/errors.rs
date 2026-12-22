@@ -19,6 +19,15 @@ pub(super) fn unknown(element: ElementHandle) -> Error {
     )
 }
 
+/// The error for a failed listing of the open windows.
+pub(super) fn unlisted(error: &windows::core::Error) -> Error {
+    let said = error.message();
+    Error::new(
+        ErrorCode::Io,
+        format!("Windows could not list the open windows: {said}"),
+    )
+}
+
 impl WindowsPlatform {
     /// The error for a failed read of a window: it closed meanwhile, or
     /// its app did not answer as it should.

@@ -12,8 +12,8 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::Result;
 
 use super::held::{self, Held};
-use super::{TreeReader, alone, properties, request};
-use crate::cache;
+use super::{TreeReader, alone, properties};
+use crate::cache::{self, request};
 
 /// The handle of the element `focused` or `at` returns. The counter that
 /// numbers a snapshot's elements starts above it, so it names no element

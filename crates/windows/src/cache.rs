@@ -1,14 +1,34 @@
-//! Typed reads of what a cache request fetched for one element. Each is
-//! answered from the element's own cache, inside this process.
+//! A cache request, and typed reads of what one fetched for an element.
+//! Each read is answered from the element's own cache, inside this process.
 
 use std::slice;
 
 use windows::Win32::Foundation::RECT;
 use windows::Win32::System::Variant::{VARIANT, VT_ARRAY, VT_BSTR, VT_I4};
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationElement, IUIAutomationElementArray, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId,
+    AutomationElementMode, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement,
+    IUIAutomationElementArray, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId,
 };
 use windows::core::Result;
+
+/// A cache request for `properties`. `mode` says whether each element it
+/// returns keeps its link to the live one, which acting needs and reading
+/// does not.
+pub(crate) fn request(
+    automation: &IUIAutomation2,
+    properties: &[UIA_PROPERTY_ID],
+    mode: AutomationElementMode,
+) -> Result<IUIAutomationCacheRequest> {
+    // SAFETY: `automation` is a live COM object, which is all the call needs.
+    let request = unsafe { automation.CreateCacheRequest() }?;
+    // SAFETY: `request` is a live COM object, which is all the call needs.
+    unsafe { request.SetAutomationElementMode(mode) }?;
+    for &property in properties {
+        // SAFETY: `request` is a live COM object, which is all the call needs.
+        unsafe { request.AddProperty(property) }?;
+    }
+    Ok(request)
+}
 
 fn variant(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> Result<VARIANT> {
     // SAFETY: `element` is a live COM object, which is all the call needs.

@@ -21,7 +21,7 @@ use crate::watch::Watch;
 use crate::window_list;
 
 mod errors;
-use errors::unknown;
+use errors::{unknown, unlisted};
 mod menu;
 #[cfg(test)]
 mod menu_tests;
@@ -204,13 +204,7 @@ fn now(handle: u64) -> Seen {
 
 impl Platform for WindowsPlatform {
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
-        let listed = window_list::list(self.listed_desktop()).map_err(|error| {
-            let said = error.message();
-            Error::new(
-                ErrorCode::Io,
-                format!("Windows could not list the open windows: {said}"),
-            )
-        })?;
+        let listed = window_list::list(self.listed_desktop()).map_err(|error| unlisted(&error))?;
         let owners = listed.iter().filter_map(|(window, seen)| match seen {
             Seen::Owned(owner) => Some((window.handle.0, *owner)),
             // Nothing is remembered of such a window, so `admit` lets no
@@ -223,6 +217,10 @@ impl Platform for WindowsPlatform {
 
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
         self.read_tree(hwnd(window))
+    }
+
+    fn moved(&mut self, window: WindowHandle) -> Result<Option<bool>, Error> {
+        self.shown_moved(hwnd(window))
     }
 
     fn owned(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {

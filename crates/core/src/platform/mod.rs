@@ -36,3 +36,11 @@ pub use person::{PersonInput, PersonWatch};
 pub use post::Posted;
 pub use tree::{ElementHandle, RawElement};
 pub use window::{Placed, Window, WindowHandle, WindowState};
+
+use crate::error::{Error, ErrorCode};
+
+/// `unsupported`, for a platform that cannot do `what`.
+fn cannot<T>(what: &str) -> Result<T, Error> {
+    let message = format!("this platform cannot {what}");
+    Err(Error::new(ErrorCode::Unsupported, message))
+}

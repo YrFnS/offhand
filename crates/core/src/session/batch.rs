@@ -64,6 +64,9 @@ pub struct Session {
     /// On the agent's own desktop, the element of the current snapshot the
     /// last `focus` line named: where `type` and `key` go (see `own_input`).
     pub(super) typing: Option<u32>,
+    /// Whether the last batch looked for a change and saw none, and named
+    /// no element that such a look leaves out.
+    pub(super) unmoved: bool,
     /// How many lines the session has taken up, whatever became of them.
     lines: usize,
     asking: Asking,
@@ -109,6 +112,7 @@ impl Session {
             picture: None,
             reshaped: false,
             typing: None,
+            unmoved: false,
             lines: 0,
             asking: Asking::from_settings(&Safety::default()),
             stop_key: StopKey::from_settings(&Safety::default()),
@@ -226,7 +230,7 @@ impl Session {
             Mode::DryRun | Mode::Background => false,
             Mode::Drive => true,
         };
-        let mut stopped = None;
+        let (mut stopped, typing) = (None, self.typing);
         // Whether a line that ran may have changed the window, whether one
         // found its element already as it asks and so did nothing, and
         // whether one got as far as acting (see `BatchResult::began`).
@@ -255,36 +259,16 @@ impl Session {
         self.person.last_look(watch.platform());
         drop(watch);
         let done = stopped.as_ref().map_or(batch.len(), |stop| stop.line - 1);
+        let screen = self.screen_after(platform, acted, already && !began);
+        self.unmoved =
+            matches!(screen, Screen::Unchanged { .. }) && self.printed_all(batch, typing);
         Ok(BatchResult {
             done,
             dropped: batch.len() - done - usize::from(stopped.is_some()),
             stopped,
             began,
-            screen: self.screen_after(platform, acted, already && !began),
+            screen,
         })
-    }
-
-    /// What the window shows once the lines have run: `acted` when one of
-    /// them may have changed it, and `already` when one found its element
-    /// already as it asks and none got as far as acting. That one gives the
-    /// window no reason to change, so the batch does not look for a change
-    /// on its account.
-    fn screen_after(&mut self, platform: &mut dyn Platform, acted: bool, already: bool) -> Screen {
-        match (self.mode, &self.snapshot) {
-            (Mode::DryRun, Some(_) | None) => Screen::NotLooked,
-            (Mode::Background | Mode::Drive, Some(snapshot))
-                if acted && !self.stop_key.stopped() =>
-            {
-                let (limits, stop_key, pause) = (&self.limits, &mut self.stop_key, &mut self.pause);
-                let look =
-                    || change::after_batch(platform, snapshot, limits, stop_key, &mut **pause);
-                self.clock.response(look)
-            }
-            (Mode::Background | Mode::Drive, Some(_) | None) if already && !acted => {
-                Screen::Already
-            }
-            (Mode::Background | Mode::Drive, Some(_) | None) => Screen::NotLooked,
-        }
     }
 
     /// The mode the session was made in. Nothing changes it.

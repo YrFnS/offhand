@@ -108,6 +108,31 @@ impl Snapshot {
         Ok(Self::with_owned(window, owned, platform.snapshot(window)?))
     }
 
+    /// Whether what this snapshot of `window` shows on screen reads
+    /// otherwise than when it was last read or asked about. None when the
+    /// platform cannot tell quickly, or the windows `window` owns are not
+    /// the ones the snapshot was read with: only a new read says then.
+    pub fn moved(
+        &self,
+        platform: &mut dyn Platform,
+        window: WindowHandle,
+    ) -> Result<Option<bool>, Error> {
+        let owned = platform.owned(window)?;
+        if !owned
+            .iter()
+            .eq(self.layers.iter().map(|layer| &layer.window))
+        {
+            return Ok(None);
+        }
+        for shown in owned.into_iter().chain([window]) {
+            match platform.moved(shown)? {
+                Some(false) => {}
+                moved => return Ok(moved),
+            }
+        }
+        Ok(Some(false))
+    }
+
     /// Numbers the tree of each of `owned`, the windows `window` owns, in
     /// their order, and then `root`, the tree of `window` itself, on from
     /// there. With none owned it is `from_tree(root)`.
