@@ -76,6 +76,18 @@ fn the_lines_open_the_app_then_run_on_the_window_named() {
 }
 
 #[test]
+fn the_window_is_named_by_the_name_the_app_was_opened_by_too() {
+    let mut platform = machine();
+    platform.set_installed(&["Post Office"]);
+    platform.set_program("Post Office", "mail");
+    let lines = ["--app", "post office", "open \"Post Office\"", "click #7"];
+    let (ran, _) = act(&mut platform, &[&OWN[..], &lines[..]].concat());
+    assert!(!ran.unwrap().stopped());
+    let press = Received::Action(ElementHandle(7), ElementAction::Press);
+    assert_eq!(platform.received(), [press]);
+}
+
+#[test]
 fn lines_that_only_open_need_no_window() {
     let mut platform = machine();
     let (ran, _) = act(&mut platform, &[&OWN[..], &["open \"Mail\""]].concat());

@@ -17,7 +17,7 @@ use offhand_core::text::printable;
 
 use super::{Bound, Holder, Stopped};
 use crate::args::Pick;
-use crate::observe::{Advice, choose};
+use crate::observe::{Advice, choose_opened};
 use crate::window_form;
 
 /// The desktop a server's session works on, and on the agent's own the
@@ -161,13 +161,18 @@ impl Holder {
 
     /// The one window among `windows` that `pick` names. None or several
     /// is `invalid_args`, and the message says what to pass next.
-    pub(super) fn choose(&self, pick: &Pick, windows: Vec<Window>) -> Result<Window, Error> {
+    pub(super) fn choose(
+        &self,
+        pick: &Pick,
+        platform: &dyn Platform,
+        windows: Vec<Window>,
+    ) -> Result<Window, Error> {
         let none = (self.own).none_fits(&windows, self.limits.snapshot_text_chars);
         let advice = Advice {
             none: &none,
             several: SEVERAL,
         };
-        choose(pick, windows, &advice)
+        choose_opened(pick, platform, windows, &advice)
     }
 
     /// The core session that has run lines already, or a new one with no

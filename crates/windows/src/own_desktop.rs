@@ -62,6 +62,9 @@ use crate::platform::WindowsPlatform;
 pub(crate) mod browser;
 #[cfg(test)]
 mod browser_tests;
+mod opened;
+#[cfg(test)]
+mod opened_tests;
 mod profile;
 #[cfg(test)]
 mod profile_tests;
@@ -92,6 +95,8 @@ pub(crate) struct OwnDesktop {
     profile: OnceCell<profile::Profile>,
     /// The program file of the browser that runs on that folder.
     browser_program: OnceCell<String>,
+    /// The names `open` started apps by here.
+    pub(crate) opened: opened::Opened,
 }
 
 fn failed(to: &str, error: &windows::core::Error) -> Error {
@@ -158,6 +163,7 @@ impl OwnDesktop {
             browser: None,
             profile: OnceCell::new(),
             browser_program: OnceCell::new(),
+            opened: opened::Opened::default(),
         };
         // SAFETY: the handle is the open one made above. Windows refuses
         // when this thread has a window or a hook on the desktop it is on.

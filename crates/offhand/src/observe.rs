@@ -116,6 +116,26 @@ pub const COMMAND_LINE: Advice<'static> = Advice {
     several: "; choose one with --window",
 };
 
+/// `choose` for a window of the agent's own desktop. An app there also goes
+/// by the name `open` started it by, which is the one the caller knows, when
+/// no window's app has that very name (`Platform::opened_as`).
+pub fn choose_opened(
+    pick: &Pick,
+    platform: &dyn Platform,
+    windows: Vec<Window>,
+    advice: &Advice,
+) -> Result<Window, Error> {
+    let listed = |app: &str| windows.iter().any(|window| fold(&window.app) == fold(app));
+    let opened = match pick {
+        Pick::App(name) if !listed(name) => platform.opened_as(name).filter(|app| listed(app)),
+        Pick::Keyboard | Pick::Handle(_) | Pick::App(_) | Pick::Title(_) => None,
+    };
+    match opened {
+        Some(app) => choose(&Pick::App(app), windows, advice),
+        None => choose(pick, windows, advice),
+    }
+}
+
 /// The one window `pick` names. None or several is `invalid_args`, and the
 /// message ends with `advice`.
 pub fn choose(pick: &Pick, windows: Vec<Window>, advice: &Advice) -> Result<Window, Error> {

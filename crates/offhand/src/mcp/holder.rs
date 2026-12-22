@@ -23,6 +23,8 @@ use crate::window_form;
 
 mod own;
 #[cfg(test)]
+mod own_named_tests;
+#[cfg(test)]
 mod own_shown_tests;
 #[cfg(test)]
 mod own_tests;
@@ -138,7 +140,8 @@ impl Holder {
             }
             (Pick::Keyboard, None) | (Pick::Handle(_) | Pick::App(_) | Pick::Title(_), _) => pick,
         };
-        let window = self.choose(pick, platform.windows()?)?;
+        let windows = platform.windows()?;
+        let window = self.choose(pick, platform, windows)?;
         if let Some(bound) = &self.bound
             && bound.window.handle != window.handle
         {
