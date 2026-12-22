@@ -276,10 +276,11 @@ pub fn edge(page: &str) -> Result<Started, &'static str> {
     // account of the person logged on to Windows, also in a guest window,
     // then syncs that person's extensions into it and opens their pages.
     // With them, a profile was seen to stay without an account (Edge 159).
+    // The second feature, off, keeps the person's history out of it.
     let browser = Command::new(program)
         .arg(profile)
         .arg("--no-first-run")
-        .arg("--disable-features=msImplicitSignin")
+        .arg("--disable-features=msImplicitSignin,msEdgeOnRampImport")
         .arg("--disable-sync")
         .arg("--disable-extensions")
         .arg(&file)

@@ -54,7 +54,7 @@ fn the_command_line_is_the_folder_offhands_flags_the_files_and_then_the_address(
         line,
         "--user-data-dir=\"C:\\Users\\Sam Doe\\AppData\\Local\\offhand\\browser\" \
          --no-first-run \
-         --disable-features=msImplicitSignin,CalculateNativeWinOcclusion,msEdgeTranslate \
+         --disable-features=msImplicitSignin,msEdgeOnRampImport,CalculateNativeWinOcclusion,msEdgeTranslate \
          --disable-sync --disable-extensions --hide-crash-restore-bubble --lang=en-US \
          -- https://example.com/?a=1&b=2"
     );

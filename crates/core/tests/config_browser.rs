@@ -92,7 +92,7 @@ fn the_browser_is_told_once_which_features_are_off_and_occlusion_is_one() {
         .collect();
     assert_eq!(
         off,
-        ["msImplicitSignin,CalculateNativeWinOcclusion,msEdgeTranslate"]
+        ["msImplicitSignin,msEdgeOnRampImport,CalculateNativeWinOcclusion,msEdgeTranslate"]
     );
     // And a file cannot add a second one.
     let second = "[browser]\nflags = ['--disable-features=Translate']";
