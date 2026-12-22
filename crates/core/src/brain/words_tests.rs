@@ -1,6 +1,7 @@
 //! What the model is told: every text from the screen or the model on one
 //! line, and every count as the batch gave it.
 
+use super::fixtures::{Told, WINDOW, fake, handle, run_with, window};
 use super::noted::{NOTE_CHARS, NOTES_MOST};
 use super::task::unanswered;
 use super::words::{answered, changed_since, instructions, unread_since};
@@ -8,6 +9,9 @@ use crate::config::Run;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
+use crate::perception::Role;
+use crate::platform::fake::{FakePlatform, Received};
+use crate::platform::{ElementAction, RawElement, Window, WindowHandle};
 use crate::session::{BatchResult, Screen, Stop};
 
 /// An error whose message tries to start a line of its own.
@@ -138,6 +142,47 @@ fn the_rules_say_what_open_takes_and_give_no_app_a_model_could_open_unasked() {
     // Only the agent's own desktop starts with no window.
     let brings = "The first `open` line that runs brings the window of this run";
     assert!(own.contains(brings) && !person.contains(brings));
+}
+
+/// The fixture window with a window in front of it whose root has `role`
+/// and whose one button closes it: the window's own elements are then #3
+/// to #6, and `Save draft` is #4.
+fn with_a_window_in_front(role: Role) -> FakePlatform {
+    let mut close = RawElement::new(handle(21), Role::Button, "Close");
+    close.capabilities.press = true;
+    let mut root = RawElement::new(handle(20), role, "Translate this page?");
+    root.children = vec![close];
+    let mut fake = fake();
+    let front = Window {
+        handle: WindowHandle(8),
+        focused: false,
+        ..window()
+    };
+    fake.set_owned(WINDOW, front, root);
+    fake
+}
+
+#[test]
+fn what_the_rules_say_of_a_window_in_front_is_what_a_look_shows_and_a_line_behind_it_runs() {
+    for role in [Role::Menu, Role::Dialog, Role::Group] {
+        let mut fake = with_a_window_in_front(role);
+        let mut model = Told::new(&["click #4"]);
+        let ran = run_with(Mode::Background, &mut fake, &mut model);
+        let (rules, screen) = (&model.instructions[0], &model.shown[0].1);
+        // The two lines the rules quote are the ones the look prints.
+        let front = "in front of the window:\n#1 ";
+        let behind = "\nthe window behind it:\n#3 window \"Mail\"";
+        assert!(screen.contains(front), "{screen}");
+        assert!(screen.contains(behind), "{screen}");
+        assert!(rules.contains("under a line that ends `in front of the window:`"));
+        assert!(rules.contains("follow under `the window behind it:`"));
+        assert!(screen.contains("#4 button \"Save draft\""), "{screen}");
+        // The rules ask for the line behind what is in front: it runs.
+        assert!(rules.contains("leave it as it is and send the lines for the element behind it"));
+        assert_eq!(ran.codes()[0], None, "{role:?}");
+        let press = Received::Action(handle(2), ElementAction::Press);
+        assert_eq!(fake.received(), [press], "{role:?}");
+    }
 }
 
 #[test]
