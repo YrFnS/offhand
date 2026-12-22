@@ -1,12 +1,22 @@
 //! Tests for `held`, over what UI Automation reported of System
 //! Information and of Character Map on Windows 11.
 
+use std::time::Duration;
+
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     UIA_ButtonControlTypeId, UIA_DataItemControlTypeId, UIA_EditControlTypeId,
     UIA_ListItemControlTypeId, UIA_TitleBarControlTypeId, UIA_TreeItemControlTypeId,
 };
 
-use super::held::{Held, asked, content};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, ES_PASSWORD, WINDOW_EX_STYLE, WINDOW_STYLE, WS_POPUP,
+};
+use windows::core::w;
+
+use super::TreeReader;
+use super::held::{Held, asked, content, of_window};
+use crate::com::ComApartment;
 use crate::mapping::Properties;
 
 /// An element without the Value pattern, as a row of a list view is.
@@ -34,6 +44,62 @@ fn described(description: &str) -> Held {
         value: None,
         described: Some(description.to_owned()),
     }
+}
+
+/// A window that is a text field with "made-up" in it, and never shown.
+struct Field(HWND);
+
+impl Field {
+    fn new(style: i32) -> Self {
+        let style = WINDOW_STYLE(style as u32) | WS_POPUP;
+        // SAFETY: the strings are literals that end in a zero, and every
+        // other argument is a value or none.
+        let made = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("EDIT"),
+                w!("made-up"),
+                style,
+                0,
+                0,
+                90,
+                30,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        Self(made.expect("Windows makes the field"))
+    }
+}
+
+impl Drop for Field {
+    fn drop(&mut self) {
+        // SAFETY: the window is this thread's own.
+        _ = unsafe { DestroyWindow(self.0) };
+    }
+}
+
+#[test]
+fn a_window_that_is_a_password_field_is_not_asked_what_it_holds() {
+    let _apartment = ComApartment::new().expect("COM starts");
+    let reader = TreeReader::new(Duration::from_secs(3)).expect("UI Automation starts");
+    let held = |style| {
+        let field = Field::new(style);
+        // SAFETY: the reader's objects are live, and the window is there.
+        let (window, tree) = unsafe {
+            let window = reader.automation.ElementFromHandle(field.0);
+            let window = window.expect("the field is an element");
+            let tree = window.BuildUpdatedCache(&reader.tree_request);
+            (window, tree.expect("the field is read"))
+        };
+        let holdings = of_window(&window, &tree, &reader.holdings_request);
+        holdings.expect("the field answers")
+    };
+    let plain: Vec<_> = held(0).into_values().map(|held| held.value).collect();
+    assert_eq!(plain, [Some("made-up".to_owned())]);
+    assert!(held(ES_PASSWORD).is_empty());
 }
 
 #[test]
