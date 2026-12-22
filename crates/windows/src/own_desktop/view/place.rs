@@ -6,7 +6,8 @@ use offhand_core::config::{Corner, Watch};
 use offhand_core::perception::Bounds;
 use offhand_core::text::{escape, visible};
 
-/// What the watch window's caption begins with, and its title.
+/// The watch window's title, and what its caption in the first place begins
+/// with.
 pub(crate) const TITLE: &str = "offhand: the agent's desktop";
 
 /// The dots to the inch of a display at a scale of 100 percent. The two
@@ -70,6 +71,9 @@ pub(super) struct Scene {
     pub programs: usize,
     /// How many windows there are wholly off the screen, and so not drawn.
     pub outside: usize,
+    /// The number of the watch window's place on the person's display: 0,
+    /// the first, unless other servers show watch windows (see `spot`).
+    pub place: u32,
 }
 
 /// The rule for which windows are shown. `found` is every window of the
@@ -129,6 +133,7 @@ pub(super) fn scene(found: Vec<Found>, running: usize, screen: Bounds) -> Scene 
         windows: shown.into_iter().map(|(_, drawn)| drawn).collect(),
         programs: running + others.len(),
         outside,
+        place: 0,
     }
 }
 
@@ -173,6 +178,9 @@ fn named(app: &str) -> String {
 /// Windows it does not draw because they are off the screen are counted in
 /// it. The program's name comes last: a line too long for the window is
 /// cut at its end, and that is then the name and not offhand's words.
+/// A watch window that is not in the first place says which it is in, as
+/// "agent 2's desktop", so that the person can tell several apart. That is
+/// no wider than "the agent's desktop" up to 99.
 pub(super) fn caption(scene: &Scene) -> String {
     let off = format!("{} off screen", some(scene.outside, "window"));
     let programs = some(scene.programs, "program");
@@ -183,7 +191,10 @@ pub(super) fn caption(scene: &Scene) -> String {
         (None, _, 0) => format!("{programs}, no window to show"),
         (None, _, _) => format!("{programs}, {off}"),
     };
-    format!("{TITLE}: {said}")
+    match scene.place {
+        0 => format!("{TITLE}: {said}"),
+        place => format!("offhand: agent {}'s desktop: {said}", place + 1),
+    }
 }
 
 /// Where a side that starts at `start` and is `size` long ends.
@@ -213,7 +224,7 @@ pub(super) struct Layout {
 
 /// `pixels` of a display at 100 percent, on a display with `dpi` dots to
 /// the inch.
-fn scaled(pixels: u32, dpi: u32) -> u32 {
+pub(super) fn scaled(pixels: u32, dpi: u32) -> u32 {
     let scaled =
         (u64::from(pixels) * u64::from(dpi) + u64::from(UNIT_DPI / 2)) / u64::from(UNIT_DPI);
     u32::try_from(scaled).unwrap_or(u32::MAX)
@@ -233,8 +244,28 @@ pub(super) fn frame(all: &[Bounds]) -> Option<Bounds> {
     })
 }
 
+/// The most pixels a side of the watch window has on a display whose work
+/// area is `work`, and the gap it keeps to the edges of that area.
+pub(super) fn largest(work: Bounds, dpi: u32, watch: &Watch) -> (u32, u32) {
+    let margin = scaled(MARGIN, dpi);
+    let room = |length: u32| length.saturating_sub(2 * margin).max(1);
+    let most = scaled(watch.side_pixels, dpi);
+    (most.min(room(work.width)).min(room(work.height)), margin)
+}
+
+/// Whether `corner` is on the right, and whether it is at the bottom.
+pub(super) const fn ends(corner: Corner) -> (bool, bool) {
+    match corner {
+        Corner::TopLeft => (false, false),
+        Corner::TopRight => (true, false),
+        Corner::BottomLeft => (false, true),
+        Corner::BottomRight => (true, true),
+    }
+}
+
 /// Lays the watch window out on a display whose work area, the part no
-/// taskbar covers, is `work`, and which has `dpi` dots to the inch.
+/// taskbar covers, is `work`, and which has `dpi` dots to the inch: in the
+/// corner asked for, which is the first place (see `spot`).
 ///
 /// The windows are drawn where they are on their own desktop, in the
 /// smallest rectangle that holds them all, made smaller until it fits
@@ -246,11 +277,7 @@ pub(super) fn frame(all: &[Bounds]) -> Option<Bounds> {
 /// ("nothing is open" did not fit in the 240 pixels it once had). With no
 /// window to draw it is the caption alone.
 pub(super) fn layout(windows: &[(usize, Bounds)], work: Bounds, dpi: u32, watch: &Watch) -> Layout {
-    let margin = scaled(MARGIN, dpi);
-    let room = |length: u32| length.saturating_sub(2 * margin).max(1);
-    let most = scaled(watch.side_pixels, dpi)
-        .min(room(work.width))
-        .min(room(work.height));
+    let (most, margin) = largest(work, dpi, watch);
     let caption = scaled(CAPTION, dpi).min(most);
     let all: Vec<Bounds> = windows.iter().map(|&(_, bounds)| bounds).collect();
     let frame = frame(&all);
@@ -274,12 +301,7 @@ pub(super) fn layout(windows: &[(usize, Bounds)], work: Bounds, dpi: u32, watch:
         };
         i32::try_from(i64::from(start) + from_start).unwrap_or(start)
     };
-    let (right, bottom) = match watch.corner {
-        Corner::TopLeft => (false, false),
-        Corner::TopRight => (true, false),
-        Corner::BottomLeft => (false, true),
-        Corner::BottomRight => (true, true),
-    };
+    let (right, bottom) = ends(watch.corner);
     let origin = frame.map_or((0, 0), |frame| (i64::from(frame.x), i64::from(frame.y)));
     let edge = |at: i64, origin: i64| length(at - origin) as i32;
     let parts = windows.iter().map(|&(window, bounds)| {

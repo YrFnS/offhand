@@ -32,6 +32,8 @@
 //! activating it, and one that is gone is made again. Whether the person
 //! is shown the desktop is therefore never remembered: `View::shown` reads
 //! it off the window each time it is asked.
+//!
+//! Each server on the PC shows one, in a place of its own (see `spot`).
 
 mod look;
 #[cfg(test)]
@@ -40,6 +42,9 @@ mod paint;
 mod place;
 #[cfg(test)]
 mod place_tests;
+mod spot;
+#[cfg(test)]
+mod spot_tests;
 
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -68,6 +73,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 use self::look::Look;
 use self::place::TITLE;
+use self::spot::Spot;
 use super::OwnDesktop;
 use crate::platform::WindowsPlatform;
 
@@ -178,18 +184,18 @@ struct Live {
 impl Live {
     /// Makes the window and looks once, which shows it, or says why the
     /// person is not shown the desktop.
-    fn make((desktop, job): (usize, usize), watch: &Watch) -> Result<Self, String> {
+    fn make(handles: (usize, usize), watch: &Watch, spot: &mut Spot) -> Result<Self, String> {
         let window = Window::make(watch.on_top).map_err(|error| error.message())?;
-        let look = Look::new(window.0, desktop, job, watch.clone());
+        let look = Look::new(window.0, handles, watch.clone());
         let mut live = Self { look, window };
-        live.see()?;
+        live.see(spot)?;
         Ok(live)
     }
 
     /// One look. A look that changed anything gives the caption that is
     /// painted next.
-    fn see(&mut self) -> Result<(), String> {
-        if let Some(said) = self.look.again()? {
+    fn see(&mut self, spot: &mut Spot) -> Result<(), String> {
+        if let Some(said) = self.look.again(spot)? {
             paint::say(said);
         }
         Ok(())
@@ -216,7 +222,9 @@ fn run(
     shared: &Shared,
     ready: &mpsc::Sender<Result<u32, String>>,
 ) {
-    let mut live = match Live::make(handles, watch) {
+    // It outlives the window, which may have to be made again.
+    let mut spot = Spot::default();
+    let mut live = match Live::make(handles, watch, &mut spot) {
         Ok(live) => live,
         Err(why) => {
             _ = ready.send(Err(why));
@@ -255,8 +263,8 @@ fn run(
         if unsafe { IsWindow(Some(live.window.0)) }.as_bool() {
             // What this look could not put right the next one tries again,
             // and `View::shown` reads what is true meanwhile.
-            _ = live.see();
-        } else if let Ok(again) = Live::make(handles, watch) {
+            _ = live.see(&mut spot);
+        } else if let Ok(again) = Live::make(handles, watch, &mut spot) {
             // Something destroyed the window: this is another one.
             live = again;
             held(&live);

@@ -55,6 +55,7 @@ pub struct Watch {
     /// own size. At least `SIDE_PIXELS_LEAST`, at most `SIDE_PIXELS_MOST`.
     pub side_pixels: u32,
     /// The corner of the person's main display the watch window sits in.
+    /// The windows of further servers are placed from there on.
     pub corner: Corner,
     /// Whether the watch window stays above the person's other ones.
     pub on_top: bool,
