@@ -30,6 +30,11 @@ use crate::text::printable;
 /// canary test of the Windows platform judges them on every newer Edge. A
 /// browser that knows none of them ignores them.
 ///
+/// `msEdgeOnRampImport` is off because with it on the first start of a new
+/// profile copies the person's Internet Explorer history into it: Edge 159
+/// put 25 addresses there in every run, and none with it off. The ignored
+/// test `tests/own_new_profile.rs` judges it.
+///
 /// `CalculateNativeWinOcclusion` is off as well, in the one
 /// `--disable-features` a browser reads (it takes the last of two). With
 /// it on, a Chromium browser takes its window to be covered while the
@@ -44,7 +49,7 @@ use crate::text::printable;
 /// else on its desktop.
 pub const SIGNED_OUT: [&str; 5] = [
     "--no-first-run",
-    "--disable-features=msImplicitSignin,CalculateNativeWinOcclusion,msEdgeTranslate",
+    "--disable-features=msImplicitSignin,msEdgeOnRampImport,CalculateNativeWinOcclusion,msEdgeTranslate",
     "--disable-sync",
     "--disable-extensions",
     "--hide-crash-restore-bubble",
