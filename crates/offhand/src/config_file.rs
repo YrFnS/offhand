@@ -10,12 +10,13 @@ use offhand_core::error::{Error, ErrorCode};
 /// Loads `explicit` when given. Otherwise loads the file in the OS config
 /// folder, or the defaults when that file does not exist. Either way the
 /// folder of the browser's profile is made whole from offhand's own data
-/// folder (see `Browser::settle`). That folder is not read here: a start
-/// of the browser judges what it holds.
+/// folder (see `Browser::settle`), and that of the list of agents from
+/// `shared_folder`. Neither is read here: a start of the browser judges
+/// what its folder holds.
 pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
     let Some(path) = used(explicit) else {
         let mut config = Config::default();
-        config.browser.settle(data_folder().as_deref());
+        settle(&mut config);
         return Ok(config);
     };
     let text = fs::read_to_string(&path).map_err(|error| {
@@ -25,8 +26,27 @@ pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
         )
     })?;
     let mut config = Config::from_toml(&text).map_err(|error| error.context(path.display()))?;
-    config.browser.settle(data_folder().as_deref());
+    settle(&mut config);
     Ok(config)
+}
+
+fn settle(config: &mut Config) {
+    config.browser.settle(data_folder().as_deref());
+    config.agents.settle(shared_folder().as_deref());
+}
+
+/// `.offhand` in the home folder, for what every offhand process of the
+/// person must see alike. Not `data_folder`: a client that is a packaged
+/// Windows app gives each program it starts a private copy of what that
+/// writes under `%LOCALAPPDATA%` and `%APPDATA%`. Nor `$XDG_RUNTIME_DIR`:
+/// MCP clients start a server with a few variables of their own, `HOME`
+/// among them and that one not. None when the system names no home, and in
+/// a unit test, which has no business in the person's own list.
+fn shared_folder() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    env::home_dir().map(|home| home.join(".offhand"))
 }
 
 /// The file `load` reads: `explicit` when given, otherwise the file in the

@@ -38,6 +38,8 @@ impl Mcp {
             .args(["mcp", "--mode", mode, "--config"])
             .arg(config)
             .env_remove("WAYLAND_DISPLAY")
+            // The list of agents is in the home folder: not in the person's.
+            .env("HOME", env!("CARGO_TARGET_TMPDIR"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

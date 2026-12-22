@@ -8,6 +8,7 @@ use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::safety::RiskRules;
 
+mod agents;
 mod browser;
 mod built_in;
 #[cfg(test)]
@@ -25,6 +26,7 @@ mod timing;
 mod watch;
 mod web;
 
+pub use agents::Agents;
 pub use browser::{
     Browser, MARK, PROFILE_CHARS, PROFILE_FLAG, SHOWN, SIGNED_OUT, own_folder, profile_text,
 };
@@ -46,6 +48,7 @@ pub struct Config {
     /// The desktop background mode works on when a call names none.
     pub default_desktop: Desktop,
     pub actions: Actions,
+    pub agents: Agents,
     pub browser: Browser,
     pub drive: Drive,
     pub harness: Harness,
@@ -362,6 +365,7 @@ impl Config {
             ));
         }
         config.web.check(limits.request_millis)?;
+        config.agents.check()?;
         config.browser.check()?;
         config.drive.check()?;
         config.harness.check()?;

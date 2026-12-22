@@ -2,14 +2,14 @@
 
 use std::str::FromStr;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 
 /// Where the apps of a background session run. Core knows which of the two
 /// it is and nothing of how a platform makes the second.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Desktop {
     /// The person's desktop: the one their screen shows, with their

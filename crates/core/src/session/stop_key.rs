@@ -1,9 +1,11 @@
 //! The stop key: the person at the machine presses it, and the session
-//! runs nothing more.
+//! runs nothing more. A stop asked for from outside, with `offhand stop`,
+//! is looked for at the same places and has the same force.
 
 use std::time::{Duration, Instant};
 
 use crate::actions::Key;
+use crate::agents::Seat;
 use crate::config::Safety;
 use crate::error::{Error, ErrorCode};
 use crate::platform::{InputEvent, InputKey, Platform};
@@ -34,9 +36,25 @@ struct Own {
     left_out: usize,
 }
 
+/// How the person stopped a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum By {
+    /// With the stop key.
+    Key,
+    /// From outside, with `offhand stop`.
+    Outside,
+}
+
+/// What a session stopped from outside answers.
+const OUTSIDE: &str = "the person stopped this session from outside, with `offhand stop`; it runs \
+                       nothing more";
+
 /// One session's watch on its stop key. Once the person has stopped the
 /// session it stays stopped: nothing here lifts it.
 pub(super) struct StopKey {
+    /// The session's place in the list of agents, where a stop from
+    /// outside is asked for. None for one that is not in it.
+    pub seat: Option<Seat>,
     /// The key, or why `safety.stop_key` names none.
     key: Result<Key, Error>,
     count: usize,
@@ -52,12 +70,13 @@ pub(super) struct StopKey {
     /// The latest presses that a later one could still complete, oldest
     /// first: fewer than `count`.
     recent: Vec<Instant>,
-    stopped: bool,
+    stopped: Option<By>,
 }
 
 impl StopKey {
     pub fn from_settings(safety: &Safety) -> Self {
         Self {
+            seat: None,
             key: safety.watched_key(),
             // A loaded config holds no zero; a hand-made one might.
             count: usize::from(safety.stop_presses).max(1),
@@ -66,20 +85,41 @@ impl StopKey {
             pace: Duration::from_millis(u64::from(safety.stop_pace_millis)),
             own: None,
             recent: Vec::new(),
-            stopped: false,
+            stopped: None,
         }
+    }
+
+    /// Takes the settings of another key. The place in the list stays.
+    pub fn set(&mut self, safety: &Safety) {
+        let seat = self.seat.take();
+        *self = Self {
+            seat,
+            ..Self::from_settings(safety)
+        };
     }
 
     /// Whether the person has stopped the session.
     pub const fn stopped(&self) -> bool {
-        self.stopped
+        self.stopped.is_some()
     }
 
-    /// Asks the platform what the person pressed since the last look. `Ok`
-    /// only while the session may act: `refused` once the person has
-    /// stopped it, and `refused` for as long as the key cannot be watched,
-    /// because a session nobody can stop does not act.
+    /// Whether they stopped it from outside, and not with the key.
+    const fn stopped_outside(&self) -> bool {
+        matches!(self.stopped, Some(By::Outside))
+    }
+
+    /// Looks whether a stop was asked for from outside, and asks the
+    /// platform what the person pressed since the last look. `Ok` only
+    /// while the session may act: `refused` once the person has stopped
+    /// it, and `refused` for as long as the key cannot be watched, because
+    /// a session nobody can stop does not act.
     pub fn check(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
+        if self.stopped.is_none() && self.seat.as_ref().is_some_and(Seat::stop_asked) {
+            self.stopped = Some(By::Outside);
+        }
+        if self.stopped_outside() {
+            return Err(Error::new(ErrorCode::Refused, OUTSIDE));
+        }
         let cannot_watch = |error: &Error| {
             Error::new(
                 ErrorCode::Refused,
@@ -92,7 +132,7 @@ impl StopKey {
             )
         };
         let key = *self.key.as_ref().map_err(cannot_watch)?;
-        if !self.stopped {
+        if self.stopped.is_none() {
             let pressed = platform
                 .presses(key)
                 .map_err(|error| cannot_watch(&error))?;
@@ -109,11 +149,13 @@ impl StopKey {
                     Some(_) | None => self.recent.push(press),
                 }
             }
-            self.stopped = is_stop(&self.recent, self.count, self.within);
+            if is_stop(&self.recent, self.count, self.within) {
+                self.stopped = Some(By::Key);
+            }
             let spare = self.recent.len().saturating_sub(self.count - 1);
             self.recent.drain(..spare);
         }
-        if self.stopped {
+        if self.stopped.is_some() {
             return Err(Error::new(
                 ErrorCode::Refused,
                 format!(

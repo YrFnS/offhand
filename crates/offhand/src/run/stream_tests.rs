@@ -264,7 +264,10 @@ fn a_run_that_ends_by_a_limit_a_refusal_or_the_stop_prints_its_end_once() {
         ),
         (
             stop,
-            (2, "stopped by the person at the machine, with the stop key"),
+            (
+                2,
+                "stopped by the person, with the stop key or `offhand stop`",
+            ),
         ),
     ] {
         assert_eq!(printed.len(), steps + 1, "{printed:?}");

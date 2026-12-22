@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use super::holder::Holder;
 use super::protocol::{
-    INVALID_PARAMS, LEGACY, Refusal, call, named, refuse, server_info, unknown_method,
+    INVALID_PARAMS, LEGACY, Refusal, call, introduce, named, refuse, server_info, unknown_method,
 };
 use super::tools;
 
@@ -22,6 +22,8 @@ pub const REVISION: &str = "2026-07-28";
 pub const VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 /// The `_meta` key of a request that holds the client's capabilities.
 const CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
+/// The `_meta` key of a request that holds the client's name and version.
+const CLIENT: &str = "io.modelcontextprotocol/clientInfo";
 /// The `_meta` key of a result that holds this server's name and version.
 const SERVER_INFO: &str = "io.modelcontextprotocol/serverInfo";
 
@@ -56,6 +58,7 @@ pub fn request(
     platform: Result<&mut dyn Platform, &Error>,
 ) -> Result<Value, Refusal> {
     admit(&params)?;
+    introduce(meta(&params).and_then(|meta| meta.get(CLIENT)), holder);
     match method {
         "server/discover" => Ok(kept(json!({
             "supportedVersions": supported(),

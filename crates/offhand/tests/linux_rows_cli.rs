@@ -173,6 +173,8 @@ fn stdin_carries_typed_text_that_no_process_argument_holds() {
     ];
     let mut child = Command::new(env!("CARGO_BIN_EXE_offhand"))
         .args(args)
+        // The list of agents is in the home folder: not in the person's.
+        .env("HOME", env!("CARGO_TARGET_TMPDIR"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

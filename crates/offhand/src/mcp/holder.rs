@@ -13,7 +13,6 @@ use offhand_core::perception::{Filter, Picture};
 use offhand_core::platform::{CaptureTarget, Platform, Window};
 use offhand_core::safety::RiskRules;
 use offhand_core::session::{BatchResult, Session};
-use offhand_core::text::printable;
 use serde_json::Value;
 
 use super::{read_only, unpause};
@@ -31,17 +30,13 @@ mod own_named_tests;
 mod own_shown_tests;
 #[cfg(test)]
 mod own_tests;
+mod place;
+#[cfg(test)]
+mod place_tests;
+mod stopped;
 
-/// Why a session is stopped. `resume` lifts only the kinds its match says
-/// it may, so a new kind stops the build there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stopped {
-    /// The caller asked, with the tool `stop`.
-    Caller,
-    /// The person at the machine pressed the stop key. Core's session
-    /// holds that stop too, and nothing lifts it there either.
-    Person,
-}
+pub use place::Place;
+use stopped::Stopped;
 
 /// The window a session is bound to and the core session that acts on it.
 struct Bound {
@@ -52,8 +47,11 @@ struct Bound {
     number: u64,
     /// Whether that snapshot says too little, so that a picture is due.
     sparse: bool,
-    /// Whether `act` chose the window and no line ran on it yet (`after`).
+    /// Whether `act` chose the window and no line ran on it yet (`after`),
+    /// or another agent works it: the next `observe` may name another.
     on_trial: bool,
+    /// Whether the session was made for this window (see `unbind`).
+    new: bool,
 }
 
 pub struct Holder {
@@ -67,7 +65,11 @@ pub struct Holder {
     /// How the person's own mouse and keyboard pause a drive session.
     drive: Drive,
     bound: Option<Bound>,
+    /// The stop of the caller, or of the person's key, that a call saw
+    /// (see `stopped`, which looks for one from outside as well).
     stopped: Option<Stopped>,
+    /// Where it stands in the list of agents on this computer.
+    place: Place,
     /// Whether the reply now being written is owed a picture.
     owed: bool,
     /// Whether the server offers only the tools that change nothing.
@@ -90,6 +92,7 @@ impl Holder {
             drive: config.drive.clone(),
             bound: None,
             stopped: None,
+            place: Place::None,
             owed: false,
             read_only: false,
             own: own::Own::new(config),
@@ -258,6 +261,8 @@ impl Holder {
         };
         let mut result = bound.session.run(platform, snapshot, &batch);
         bound.on_trial &= !(result.as_ref()).is_ok_and(|ran| after::used_window(&batch, ran));
+        // Another agent has this window, so the caller may choose another.
+        bound.on_trial |= bound.session.kept_off();
         if bound.session.stopped() {
             self.stopped = Some(Stopped::Person);
         } else if bound.session.paused() {
@@ -296,7 +301,8 @@ impl Holder {
     }
 
     /// Four lines: the mode and the desktop, the bound window, the current
-    /// snapshot number, and whether the session is stopped or paused. A
+    /// snapshot number, and whether the session is stopped or paused, and
+    /// before the last its number in the list of agents, once it acts. A
     /// session that is not on the desktop asked for says so in a line
     /// after the first (see `Desktop::set_aside`). It reads no screen and
     /// looks at no key: of the person's stop it knows what the last
@@ -331,70 +337,14 @@ impl Holder {
                 )
             },
         );
-        let state = match self.stopped {
-            None if self.used_up() => {
-                "used up: the session has taken up every line limits.session_lines allows, so act \
-                 is refused until the server restarts"
-            }
-            None if self.paused() => {
-                "paused by the person's own mouse or keyboard, or by input another program \
-                 posted; unpause lifts it when the person says so"
-            }
-            None => "running",
-            Some(Stopped::Caller) => "stopped by the caller; resume lifts it",
-            Some(Stopped::Person) => {
-                "stopped by the person at the machine; only restarting the server continues"
-            }
-        };
-        // The person's stop is the whole story; short of it, a look that
-        // failed is why no line will run. Its message can hold OS text.
-        let unwatched = match (self.stopped, unwatched) {
-            (Some(Stopped::Person), Some(_) | None) | (Some(Stopped::Caller) | None, None) => {
-                String::new()
-            }
-            (Some(Stopped::Caller) | None, Some(error)) => {
-                format!("; {}", printable(&error.message))
-            }
-        };
         format!(
-            "mode {}{}{}\n{}window {window}\nsnapshot {snapshot}\n{state}{unwatched}",
+            "mode {}{}{}\n{}window {window}\nsnapshot {snapshot}\n{}{}",
             self.mode.as_str(),
             self.own.said(self.bound.is_some()),
             read_only::note(self.read_only),
-            self.own.aside()
+            self.own.aside(),
+            self.place.said(),
+            self.state(unwatched)
         )
-    }
-
-    /// Makes `observe` and `act` fail with `refused` until `resume`. The
-    /// person's stop stays the person's: the caller's own could be lifted.
-    pub const fn stop(&mut self) {
-        match self.stopped {
-            Some(Stopped::Caller) | None => self.stopped = Some(Stopped::Caller),
-            Some(Stopped::Person) => {}
-        }
-    }
-
-    /// Lifts the caller's own stop, and no other kind.
-    pub const fn resume(&mut self) {
-        match self.stopped {
-            Some(Stopped::Caller) | None => self.stopped = None,
-            Some(Stopped::Person) => {}
-        }
-    }
-
-    /// An error while the session is stopped, saying by whom.
-    pub fn running(&self) -> Result<(), Error> {
-        match self.stopped {
-            None => Ok(()),
-            Some(Stopped::Caller) => Err(Error::new(
-                ErrorCode::Refused,
-                "the session is stopped; the tool resume lifts the stop",
-            )),
-            Some(Stopped::Person) => Err(Error::new(
-                ErrorCode::Refused,
-                "the person at the machine stopped the session with the stop key; no tool lifts \
-                 that stop, and only restarting the server continues",
-            )),
-        }
     }
 }

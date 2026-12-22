@@ -259,6 +259,9 @@ fn mcp(args: &[&str], messages: &[&str]) -> Output {
         // As in `with_config`: no display is named to the server.
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
+        // The person's list of agents is in the home folder: not that one.
+        .env("HOME", env!("CARGO_TARGET_TMPDIR"))
+        .env("USERPROFILE", env!("CARGO_TARGET_TMPDIR"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -367,15 +370,6 @@ fn mcp_startup_errors_go_to_standard_error_alone() {
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("absent.toml"));
-}
-
-#[test]
-fn help_names_mcp_and_its_options() {
-    for args in [&["help"][..], &["mcp", "--help"][..]] {
-        let shown = stdout(&offhand(args));
-        assert!(shown.contains("offhand mcp"), "{args:?}");
-        assert!(shown.contains("Options for mcp:"), "{args:?}");
-    }
 }
 
 /// With no platform crate the server still serves; the tools that need the

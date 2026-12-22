@@ -11,7 +11,7 @@ use super::batch::Session;
 use crate::actions::Command;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
-use crate::platform::{OpenTarget, WindowHandle};
+use crate::platform::{OpenTarget, Window, WindowHandle};
 
 impl Session {
     /// Puts the session on `desktop`, as its mode allows: `invalid_args`
@@ -42,6 +42,16 @@ impl Session {
             ));
         }
         self.window = Some(window);
+        Ok(())
+    }
+
+    /// `bind`, by the window as a platform listed it, which the list of
+    /// agents is told of.
+    pub fn bind_to(&mut self, window: &Window) -> Result<(), Error> {
+        self.bind(window.handle)?;
+        if let Some(seat) = &self.stop_key.seat {
+            seat.window(Some(window));
+        }
         Ok(())
     }
 

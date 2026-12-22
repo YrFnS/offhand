@@ -159,7 +159,7 @@ pub fn run(
     // app that shows its window later needs a `wait` line after its `open`.
     let windows = platform.windows()?;
     let window = chosen(pick, platform, windows)?;
-    session.bind(window.handle)?;
+    session.bind_to(&window)?;
     let (number, _) = session.observe(platform)?;
     let ran = session.run(platform, number, rest)?;
     Ok(BatchResult {

@@ -5,6 +5,9 @@ mod replay;
 mod run;
 #[cfg(test)]
 mod run_tests;
+mod stop;
+#[cfg(test)]
+mod stop_tests;
 mod values;
 
 use std::path::PathBuf;
@@ -18,6 +21,7 @@ use offhand_core::platform::WindowHandle;
 pub use self::bench::BenchArgs;
 pub use self::replay::ReplayArgs;
 pub use self::run::RunArgs;
+pub use self::stop::StopArgs;
 pub use self::values::role;
 use self::values::{display, element, handle};
 
@@ -29,6 +33,7 @@ pub enum Cli {
     ActOn(Desktop, ActArgs),
     /// `act` with `--no-watch`, and the desktop this run names, if any.
     ActNoWatch(Option<Desktop>, ActArgs),
+    Agents(ListArgs),
     Apps(ListArgs),
     Bench(BenchArgs),
     Displays(ListArgs),
@@ -43,6 +48,7 @@ pub enum Cli {
     Run(RunArgs),
     Screenshot(ScreenshotArgs),
     Skill,
+    Stop(StopArgs),
     Windows(WindowsArgs),
     Help,
     Version,
@@ -57,6 +63,7 @@ impl Cli {
             Self::ActOn(desktop, _) | Self::McpOn(desktop, _) => (Some(*desktop), false),
             Self::ActNoWatch(desktop, _) | Self::McpNoWatch(desktop, _) => (*desktop, true),
             Self::Act(_)
+            | Self::Agents(_)
             | Self::Apps(_)
             | Self::Bench(_)
             | Self::Displays(_)
@@ -67,6 +74,7 @@ impl Cli {
             | Self::Run(_)
             | Self::Screenshot(_)
             | Self::Skill
+            | Self::Stop(_)
             | Self::Windows(_)
             | Self::Help
             | Self::Version => (None, false),
@@ -105,7 +113,7 @@ pub struct DoctorArgs {
     pub json: bool,
 }
 
-/// The options of `apps` and of `displays`, which list and take no other.
+/// The options of `agents`, `apps` and `displays`, which list and take no other.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ListArgs {
     pub config: Option<PathBuf>,
@@ -161,6 +169,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
     };
     match command.as_str() {
         "act" => act(args),
+        "agents" => list(args, Cli::Agents),
         "apps" => list(args, Cli::Apps),
         "bench" => bench::parse(args),
         "displays" => list(args, Cli::Displays),
@@ -176,6 +185,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
             Some("--help" | "-h") => Ok(Cli::Help),
             Some(other) => Err(unexpected(other)),
         },
+        "stop" => stop::parse(args),
         "windows" => windows(args),
         "help" | "--help" | "-h" => Ok(Cli::Help),
         "version" | "--version" | "-V" => Ok(Cli::Version),

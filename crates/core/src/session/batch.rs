@@ -38,7 +38,9 @@ use crate::safety::RiskRules;
 /// the stop key that a drive line posts itself is offhand's and stops
 /// nothing, and each event of that key is followed by a sleep of
 /// `safety.stop_pace_millis`. A session whose stop key cannot be watched
-/// runs no line. A dry run posts nothing and watches nothing.
+/// runs no line. A dry run posts nothing and watches nothing. A stop from
+/// outside, for an agent of the shared list (see `shared`), is looked for
+/// at each of those looks and stops it in the same way.
 ///
 /// In drive mode the person's own mouse or keyboard pauses the session
 /// (see `pause`): the batch ends at the line it reached, with what that
@@ -71,8 +73,10 @@ pub struct Session {
     lines: usize,
     asking: Asking,
     pub(super) stop_key: StopKey,
+    /// Whether another agent kept the last batch off the window (`shared`).
+    pub(super) kept_off: bool,
     /// Whether the person's own input has paused the session.
-    person: Pause,
+    pub(super) person: Pause,
     pub(super) pause: Box<dyn FnMut(Duration)>,
     /// What steps are timed by (see `clock`).
     pub(super) clock: Clock,
@@ -116,6 +120,7 @@ impl Session {
             lines: 0,
             asking: Asking::from_settings(&Safety::default()),
             stop_key: StopKey::from_settings(&Safety::default()),
+            kept_off: false,
             person: Pause::new(),
             pause: Box::new(thread::sleep),
             clock: Clock::default(),
@@ -128,7 +133,7 @@ impl Session {
     #[must_use]
     pub fn with_confirmation(mut self, safety: &Safety) -> Self {
         self.asking = Asking::from_settings(safety);
-        self.stop_key = StopKey::from_settings(safety);
+        self.stop_key.set(safety);
         self.person.stop_as(safety);
         self
     }
@@ -182,7 +187,8 @@ impl Session {
     /// `snapshot` is not the current number, when a line names an element
     /// and no snapshot is current, or when one names a point and the
     /// current snapshot came with no picture (see `pictured`); and with
-    /// `refused` once the person has stopped the session.
+    /// `refused` once the person has stopped the session, and while another
+    /// agent works the window a line acts on (see `shared`).
     ///
     /// In background and drive mode, when a line that acts has run, it
     /// then looks at the window again for a change, as `limits` bounds it
@@ -226,6 +232,17 @@ impl Session {
             ));
         }
         point::need_a_picture(self.picture.as_ref(), self.reshaped, batch)?;
+        let ran = (self.begins(platform, batch)).and_then(|()| self.lines(platform, batch));
+        self.rests();
+        ran
+    }
+
+    /// `run`, for a batch that passed what is asked of it as a whole.
+    fn lines(
+        &mut self,
+        platform: &mut dyn Platform,
+        batch: &[Command],
+    ) -> Result<BatchResult, Error> {
         let drives = match self.mode {
             Mode::DryRun | Mode::Background => false,
             Mode::Drive => true,
@@ -276,8 +293,8 @@ impl Session {
         self.mode
     }
 
-    /// Whether the person at the machine has stopped this session with the
-    /// stop key. Nothing lifts that stop.
+    /// Whether the person has stopped this session, with the stop key or
+    /// from outside. Nothing lifts that stop.
     pub const fn stopped(&self) -> bool {
         self.stop_key.stopped()
     }
@@ -292,27 +309,6 @@ impl Session {
     /// allows: from then on each line is `refused`, and it still observes.
     pub const fn used_up(&self) -> bool {
         self.lines >= self.limits.session_lines
-    }
-
-    /// Lifts a pause, and nothing else: `refused` when the session is not
-    /// paused, when the person has stopped it, which nothing lifts, and
-    /// when they used their mouse or keyboard while this listened, for
-    /// `drive.pause_quiet_millis`. It posts nothing and reads no screen.
-    pub fn resume(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
-        let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
-        self.person.resume(platform, stop_key, sleep)
-    }
-
-    /// A look at the stop key, in the modes that act: `refused` once the
-    /// person has stopped the session, and while the key cannot be watched.
-    /// It reads no screen. `run` looks by itself; this is for a caller that
-    /// wants to know between two calls. Nothing is held down between two
-    /// lines (see `held`), so a stop seen here leaves nothing held.
-    pub fn may_act(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
-        match self.mode {
-            Mode::DryRun => Ok(()),
-            Mode::Background | Mode::Drive => self.stop_key.check(platform),
-        }
     }
 
     /// The one path from a command to the platform: the limits, the

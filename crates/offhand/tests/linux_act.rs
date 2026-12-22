@@ -29,13 +29,16 @@
 #![cfg(target_os = "linux")]
 
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 mod linux_act_settle;
+mod linux_act_started;
+
+use linux_act_started::start;
 
 const PATIENCE: Duration = Duration::from_secs(20);
 const DEMO: &str = "gtk3-demo";
@@ -46,28 +49,6 @@ static TURN: Mutex<()> = Mutex::new(());
 
 fn turn() -> MutexGuard<'static, ()> {
     TURN.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// A program this test started, stopped when the test ends, however it
-/// ends.
-struct Started(Child);
-
-impl Drop for Started {
-    fn drop(&mut self) {
-        _ = self.0.kill();
-        _ = self.0.wait();
-    }
-}
-
-fn start(program: &str, arguments: &[&str]) -> Started {
-    let started = Command::new(program)
-        .args(arguments)
-        .env("GDK_BACKEND", "x11")
-        .env_remove("WAYLAND_DISPLAY")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    Started(started.unwrap_or_else(|error| panic!("{program} starts: {error}")))
 }
 
 /// Asks again until `ask` answers or patience runs out.
@@ -90,6 +71,8 @@ fn offhand(args: &[&str]) -> Result<String, String> {
         .args(args)
         .arg("--config")
         .arg(config)
+        // The list of agents is in the home folder: not in the person's.
+        .env("HOME", env!("CARGO_TARGET_TMPDIR"))
         .output()
         .expect("the offhand binary runs");
     let printed = String::from_utf8_lossy(&output.stdout).into_owned();
