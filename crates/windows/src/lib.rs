@@ -73,6 +73,9 @@ mod program;
 #[cfg(test)]
 mod program_tests;
 mod tree;
+mod until_modal;
+#[cfg(test)]
+mod until_modal_tests;
 mod watch;
 #[cfg(test)]
 mod watch_tests;

@@ -1,8 +1,20 @@
 //! COM on the calling thread, for as long as the platform lives.
 
 use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::{
+    APTTYPE, APTTYPE_MTA, APTTYPEQUALIFIER, COINIT_MULTITHREADED, CoGetApartmentType,
+    CoInitializeEx, CoUninitialize,
+};
 use windows::core::Result;
+
+/// Whether the calling thread is in the multithreaded apartment, where an
+/// object of one thread may be called from every other.
+pub(crate) fn multithreaded() -> bool {
+    let (mut kind, mut more) = (APTTYPE::default(), APTTYPEQUALIFIER::default());
+    // SAFETY: both pointers are to values that outlive the call.
+    let asked = unsafe { CoGetApartmentType(&raw mut kind, &raw mut more) };
+    asked.is_ok() && kind == APTTYPE_MTA
+}
 
 /// Keeps COM initialised on the thread that made it.
 pub(crate) struct ComApartment {
