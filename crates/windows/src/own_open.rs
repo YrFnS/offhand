@@ -73,6 +73,10 @@ use crate::open::{self, Installed, on_shell_thread};
 use crate::own_desktop::OwnDesktop;
 use crate::window_list::image_path;
 
+/// How long an app that is ending is given to be gone: up to 3 s was seen of
+/// Edge, on a computer with other work.
+pub(crate) const ENDED: Duration = Duration::from_secs(10);
+
 /// How long `wait_for_ended` waits between two looks.
 const LOOK: Duration = Duration::from_millis(20);
 
@@ -158,6 +162,7 @@ fn start(own: &OwnDesktop, found: &Program, timeout: Duration) -> Result<(), Err
     if crate::own_desktop::browser::is_browser(&found.path) {
         return crate::own_desktop::browser::open_named(own, &found.path, timeout);
     }
+    wait_for_ended(&found.path, ENDED)?;
     if runs_elsewhere(&found.path, |process| own.holds(process))? {
         return Err(Error::new(
             ErrorCode::Refused,
@@ -280,7 +285,8 @@ pub(crate) fn elsewhere(path: &str, ours: impl Fn(HANDLE) -> bool) -> Result<Vec
 }
 
 /// Waits until no process of the program at `path` is one that has `ended`,
-/// for `most` at the longest: until it is gone it keeps its files locked.
+/// for `most` at the longest: until it is gone it keeps its files locked, and
+/// an app that allows one instance may take it for that one.
 pub(crate) fn wait_for_ended(path: &str, most: Duration) -> Result<(), Error> {
     let started = Instant::now();
     while !of_program(path, ended)?.is_empty() && started.elapsed() < most {
