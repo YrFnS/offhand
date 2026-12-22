@@ -86,6 +86,10 @@ pub(crate) const BROWSERS: [&str; 1] = ["msedge.exe"];
 /// folder before it is taken to run on another (see `Profile::used`).
 const USED: Duration = Duration::from_secs(10);
 
+/// How long a browser that is ending is given to be gone: up to 3 s was
+/// seen, on a computer with other work.
+const ENDED: Duration = Duration::from_secs(10);
+
 fn unsupported(message: String) -> Error {
     Error::new(ErrorCode::Unsupported, message)
 }
@@ -183,6 +187,9 @@ fn start(
             ),
         ));
     }
+    // One that is ending, as after a session that was killed, still has the
+    // profile folder, and a browser started on it meanwhile gives up.
+    own_open::wait_for_ended(program, ENDED)?;
     let others = own_open::elsewhere(program, |process| own.holds(process))?;
     if !others.is_empty() {
         let folder = profile.folder.clone();
