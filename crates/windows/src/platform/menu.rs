@@ -124,8 +124,7 @@ impl WindowsPlatform {
         let setting_off = self.reader.auto_set_focus_off();
         let own = self.own.is_some();
         // Nothing was asked of the element while this is not answered.
-        let fresh = (self.reader.refresh(live))
-            .map_err(|error| self.io_error(&error, "act on the element"))?;
+        let fresh = (self.reader.refresh(live)).map_err(|error| self.read_error(&error))?;
         let acted = crate::act::perform(&fresh, window, own, action, setting_off);
         acted.map_err(|failed| match failed {
             crate::act::Failed::Element(code, why) => Error::new(code, why),
