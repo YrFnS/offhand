@@ -43,6 +43,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::BOOL;
 
 use super::place::{Found, Layout, Scene, caption, frame, layout, scene};
+use super::spot::{Places, Spot};
 use crate::{capture, mapping, window_list};
 
 /// The looks of one watch window, and the thumbnails it draws.
@@ -61,7 +62,7 @@ pub(super) struct Look {
 }
 
 impl Look {
-    pub(super) const fn new(window: HWND, desktop: usize, job: usize, watch: Watch) -> Self {
+    pub(super) const fn new(window: HWND, (desktop, job): (usize, usize), watch: Watch) -> Self {
         Self {
             window,
             desktop: HDESK(desktop as *mut c_void),
@@ -79,18 +80,22 @@ impl Look {
     /// it was, and is put right the same way. It gives the caption to draw
     /// when that look changed anything, and why the person is not shown
     /// the desktop when it could not put the window where it belongs.
-    pub(super) fn again(&mut self) -> Result<Option<(String, u32)>, String> {
+    /// `spot` is the place it has among the watch windows of other servers.
+    pub(super) fn again(&mut self, spot: &mut Spot) -> Result<Option<(String, u32)>, String> {
         // The displays are the same on every desktop of the session.
         let screen = capture::displays().ok().as_deref().and_then(frame);
         let screen = screen.ok_or("Windows did not say where the displays are")?;
-        let seen = scene(found(self.desktop, self.job), running(self.job), screen);
+        let mut seen = scene(found(self.desktop, self.job), running(self.job), screen);
         let (work, dpi) = main_display().ok_or("Windows did not say where the main display is")?;
+        let places = Places::new(work, dpi, &self.watch);
+        seen.place = spot.settle(&places);
         let parts: Vec<(usize, Bounds)> = seen
             .windows
             .iter()
             .map(|drawn| (drawn.window, drawn.part))
             .collect();
-        let laid = layout(&parts, work, dpi, &self.watch);
+        let mut laid = layout(&parts, work, dpi, &self.watch);
+        laid.window = places.moved(laid.window, seen.place);
         let first = self.last.is_none();
         // SAFETY: each call takes the handle by value and only looks.
         let (hidden, minimised) = unsafe {

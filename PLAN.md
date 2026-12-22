@@ -641,14 +641,18 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
       one whose watch window was turned off: it says something only when
       the person was to be shown the desktop and was not. `status` of
       `offhand mcp` tells all five apart.
-    - Two servers on one machine put their watch windows on the same
-      rectangle, one over the other. Placing a new one clear of those
-      already there was looked at and not built, because it is not cheap:
-      two processes that both look four times a second need a rule for
-      which of them moves, that rule has to hold when either one ends or
-      its window is made again, and proving it needs two servers on the
-      owner's screen at once. Until then, a second server can be given
-      another `watch.corner` in a config file of its own (`--config`).
+    - Each server's watch window has a place of its own, counted from
+      `watch.corner` along the side of the display and then in the next
+      column: 10 at the default size on 1920x1080, 3 on 1280x720. A server
+      holds its place by named kernel objects, which Windows removes when
+      it ends, so no window that has a place moves when another ends, and
+      the next one to look takes the free place. With no place free, a
+      window lies over the first place until one is free. A display that
+      becomes too small for all of them can change which is where. From the
+      second place on, the top line says "agent 2's desktop". That is the
+      number of the place, not of the agent, and servers with different
+      corners can show the same number. A server older than this change
+      holds no place, so a new one can lie over it.
     - It lets every click through, so the person cannot move, hide or
       close it by hand: `watch.corner` and `watch.show` are read when a run
       starts, and nothing changes it while a run lasts.
