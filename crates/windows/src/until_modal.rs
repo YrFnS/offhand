@@ -1,0 +1,144 @@
+//! A call that may not return while its app shows a modal box. UI
+//! Automation's `SetValue` on a Win32 text field waits for the app's change
+//! handler, and so do `Toggle`, `Select` and `Expand` on a WPF control: a
+//! handler that opens a box keeps the call until the reader's timeout, which
+//! then reads as a failure of what was done. So a call to an element's app
+//! runs on a thread of its own, and the wait ends once the box is there.
+//!
+//! The box is told by the window: it takes no input, and a window it owns
+//! does. A box with no owner is not seen, and its call is waited out.
+//!
+//! The call left behind is not cancelled. UI Automation's timeout ends it,
+//! or the box being closed; its thread then lets go of the pattern, of COM
+//! and of itself. A process that exits first takes the thread with it: what
+//! was asked had reached the app, which is what brought the box up.
+
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::Duration;
+
+use windows::Win32::Foundation::{E_FAIL, HWND};
+use windows::Win32::System::StationsAndDesktops::{GetThreadDesktop, HDESK, SetThreadDesktop};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Accessibility::{
+    IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
+    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
+    UIA_E_TIMEOUT,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+use windows::Win32::UI::WindowsAndMessaging::{GW_ENABLEDPOPUP, GetWindow};
+use windows::core::{Error, HRESULT, Interface, Result};
+
+use crate::com::{self, ComApartment};
+use crate::window_list;
+
+/// How long each wait for the call is, between two looks for a box.
+const LOOK: Duration = Duration::from_millis(10);
+
+/// How long an app that shows a box may still take to say that it refused
+/// the call: the box may have come up by itself, at the same moment.
+const REFUSAL: Duration = Duration::from_millis(200);
+
+/// The patterns whose calls reach the app.
+pub(crate) trait Pattern: Interface {}
+impl Pattern for IUIAutomationInvokePattern {}
+impl Pattern for IUIAutomationTogglePattern {}
+impl Pattern for IUIAutomationSelectionItemPattern {}
+impl Pattern for IUIAutomationExpandCollapsePattern {}
+impl Pattern for IUIAutomationValuePattern {}
+
+/// A pattern on its way to the thread that calls it.
+struct Sent<T: Pattern>(T);
+
+// SAFETY: `run` sends a pattern only from a thread in the multithreaded
+// apartment, and only to a thread that joins the same one, where any of its
+// threads may call it.
+unsafe impl<T: Pattern> Send for Sent<T> {}
+
+impl<T: Pattern> Sent<T> {
+    fn take(self) -> T {
+        self.0
+    }
+}
+
+/// True while `window` takes no input and owns a window that does: a modal
+/// box is in front of it.
+fn modal(window: HWND) -> bool {
+    // SAFETY: a handle that names no window makes each call return nothing.
+    let (enabled, popup) = unsafe {
+        (
+            IsWindowEnabled(window).as_bool(),
+            GetWindow(window, GW_ENABLEDPOPUP).unwrap_or_default(),
+        )
+    };
+    !enabled && !popup.is_invalid() && popup != window && window_list::shown(popup)
+}
+
+/// Whether UI Automation gave up on the app: the call may have been done.
+pub(crate) fn timed_out(error: &Error) -> bool {
+    error.code() == HRESULT(UIA_E_TIMEOUT as i32)
+}
+
+/// Waits for what `done` brings. A box that `blocked` sees meanwhile is the
+/// app's answer to a call that says nothing for `REFUSAL` more, or that
+/// timed out, so that call ends as done. Anything else the call said
+/// stands, and a call whose thread ended and said nothing has failed.
+pub(crate) fn wait(done: &Receiver<Result<()>>, blocked: impl Fn() -> bool) -> Result<()> {
+    let mut boxed = false;
+    let said = loop {
+        match done.recv_timeout(if boxed { REFUSAL } else { LOOK }) {
+            Ok(said) => break said,
+            Err(RecvTimeoutError::Timeout) if boxed => return Ok(()),
+            Err(RecvTimeoutError::Timeout) => boxed = blocked(),
+            Err(RecvTimeoutError::Disconnected) => return Err(E_FAIL.into()),
+        }
+    };
+    said.or_else(|error| {
+        if timed_out(&error) && (boxed || blocked()) {
+            Ok(())
+        } else {
+            Err(error)
+        }
+    })
+}
+
+/// Makes `call` on `pattern`, of an element in `window`, and returns once it
+/// does, or once it has brought up a modal box. A window that was disabled
+/// before the call shows nothing by being so, and the call is waited out.
+pub(crate) fn run<T: Pattern + 'static>(
+    window: HWND,
+    pattern: T,
+    call: impl FnOnce(&T) -> Result<()> + Send + 'static,
+) -> Result<()> {
+    // From any other apartment the pattern may not go to another thread.
+    if !com::multithreaded() {
+        return call(&pattern);
+    }
+    // SAFETY: the call takes a handle by value.
+    let enabled = unsafe { IsWindowEnabled(window) }.as_bool();
+    // SAFETY: the first call takes no argument and the second the id it gave.
+    let desktop = unsafe { GetThreadDesktop(GetCurrentThreadId()) }?;
+    let desktop = desktop.0 as usize;
+    let pattern = Sent(pattern);
+    let (said, done) = mpsc::channel();
+    let spawned = thread::Builder::new()
+        .name("offhand act".to_owned())
+        .spawn(move || {
+            let result = (|| {
+                // A new thread is on the person's desktop: it goes to the
+                // one the caller is on, the agent's own or the same.
+                // SAFETY: the caller's thread keeps this handle open while
+                // it waits, and this thread has no window or hook yet.
+                unsafe { SetThreadDesktop(HDESK(desktop as *mut _)) }?;
+                let _apartment = ComApartment::new()?;
+                let pattern = pattern.take();
+                call(&pattern)
+            })();
+            // Nobody listens once a box has ended the wait.
+            _ = said.send(result);
+        });
+    if spawned.is_err() {
+        return Err(E_FAIL.into());
+    }
+    wait(&done, || enabled && modal(window))
+}

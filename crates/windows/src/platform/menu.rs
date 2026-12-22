@@ -122,15 +122,15 @@ impl WindowsPlatform {
             return Err(unknown(element));
         };
         let setting_off = self.reader.auto_set_focus_off();
-        let front = self.own.is_none().then_some(window);
-        self.reader
-            .refresh(live)
-            .map_err(crate::act::Failed::from)
-            .and_then(|fresh| crate::act::perform(&fresh, front, action, setting_off))
-            .map_err(|failed| match failed {
-                crate::act::Failed::Element(code, why) => Error::new(code, why),
-                crate::act::Failed::Os(error) => self.io_error(&error, "act on the element"),
-            })
+        let own = self.own.is_some();
+        // Nothing was asked of the element while this is not answered.
+        let fresh = (self.reader.refresh(live))
+            .map_err(|error| self.io_error(&error, "act on the element"))?;
+        let acted = crate::act::perform(&fresh, window, own, action, setting_off);
+        acted.map_err(|failed| match failed {
+            crate::act::Failed::Element(code, why) => Error::new(code, why),
+            crate::act::Failed::Os(error) => self.act_error(&error),
+        })
     }
 }
 

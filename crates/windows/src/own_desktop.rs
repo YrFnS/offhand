@@ -6,8 +6,9 @@
 //! call that would. So what happens here takes nothing from the person: not
 //! the pointer, not the keyboard focus, not the window in front.
 //!
-//! Threads. One thread of offhand is on this desktop, and every other is
-//! on the desktop the process started on, which is the person's.
+//! Threads. One thread of offhand is on this desktop, with those it calls
+//! an element's app from, and every other is on the desktop the process
+//! started on, which is the person's.
 //! - The thread that makes the platform joins this desktop before it starts
 //!   UI Automation, stays for as long as the platform lives, and goes back
 //!   to the desktop it came from when the platform is dropped. It is the
@@ -17,6 +18,10 @@
 //!   one: with the list of a combo box open, every read of Character Map
 //!   from there failed ("Malformed Cacheresponse"), 5 of 5, and the same
 //!   read from a thread on this desktop gave the list.
+//! - A call to an element's app is made on a thread of its own, which joins
+//!   this desktop first (`until_modal`). One that waits behind a modal box
+//!   is left: until it ends the desktop cannot be closed, so when the
+//!   platform is dropped meanwhile, the desktop goes with the process.
 //! - A thread Windows starts for offhand begins on the desktop the process
 //!   started on, whichever thread asked for it. So the watch on the stop
 //!   key (`watch`) is on the person's desktop, whose keyboard it asks

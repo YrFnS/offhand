@@ -78,7 +78,7 @@ impl Drop for Job {
 /// `arguments` after its own path, and gives the id of its process. The
 /// process starts suspended and runs only once it is in the job, as an app
 /// that `OwnDesktop::start` starts does.
-fn start(job: &Job, desktop: &str, program: &Path, arguments: &str) -> Result<u32, String> {
+pub fn start(job: &Job, desktop: &str, program: &Path, arguments: &str) -> Result<u32, String> {
     let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
     let mut line = wide(&format!("\"{}\" {arguments}", program.display()));
     let mut desktop = wide(desktop);

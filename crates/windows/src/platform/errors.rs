@@ -3,10 +3,10 @@
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::ElementHandle;
 use windows::Win32::Foundation::{E_ACCESSDENIED, HWND};
-use windows::Win32::UI::Accessibility::UIA_E_TIMEOUT;
 use windows::core::HRESULT;
 
 use super::WindowsPlatform;
+use crate::until_modal;
 
 /// The error for a handle that no window's latest snapshot gave out.
 pub(super) fn unknown(element: ElementHandle) -> Error {
@@ -37,10 +37,23 @@ impl WindowsPlatform {
         self.io_error(error, "read the element")
     }
 
+    /// The `io` error for an action that failed. One the app did not
+    /// answer in time may have reached it all the same, so a caller that
+    /// just asks again could do it twice.
+    pub(super) fn act_error(&self, error: &windows::core::Error) -> Error {
+        let mut failed = self.io_error(error, "act on the element");
+        if until_modal::timed_out(error) {
+            failed
+                .message
+                .push_str("; the action may have been done: observe before you repeat it");
+        }
+        failed
+    }
+
     /// The `io` error for a failed request to a window's app. `could_not`
     /// finishes the sentence "UI Automation could not".
     pub(super) fn io_error(&self, error: &windows::core::Error, could_not: &str) -> Error {
-        let message = if error.code() == HRESULT(UIA_E_TIMEOUT as i32) {
+        let message = if until_modal::timed_out(error) {
             format!(
                 "the window's app did not answer within {} ms; it may be busy or hung",
                 self.timeout.as_millis()
