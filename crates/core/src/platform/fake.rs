@@ -77,6 +77,7 @@ pub struct FakePlatform {
     displays: Vec<Display>,
     /// The names `open` finds apps under, running or not.
     installed: Vec<String>,
+    programs: Vec<(String, String)>, // see `set_program`
     folders: Vec<String>,
     opened: Vec<OpenTarget>,
     /// How many calls go through before the one that fails, and its error.
@@ -346,6 +347,10 @@ impl Platform for FakePlatform {
         };
         self.opened.push(opened);
         Ok(())
+    }
+
+    fn opened_as(&self, name: &str) -> Option<String> {
+        self.program_of(name)
     }
 
     fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {

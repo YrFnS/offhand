@@ -198,6 +198,17 @@ pub trait Platform {
         cannot("open apps, folders or addresses")
     }
 
+    /// The name `windows` lists the app under that `open` started on the
+    /// agent's own desktop when it was asked for `name`, in any case: an
+    /// app is often called otherwise than its program. None when `open`
+    /// started nothing by that name, or the same app by another name too.
+    ///
+    /// The body here is that of a platform that remembers none.
+    fn opened_as(&self, name: &str) -> Option<String> {
+        let _ = name;
+        None
+    }
+
     /// Watches the mouse and the keyboard for input that offhand did not
     /// post: the person's own, or another program's, which no platform
     /// tells from theirs. Core runs the watch while a drive batch posts

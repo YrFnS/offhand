@@ -344,6 +344,10 @@ impl Platform for WindowsPlatform {
         }
     }
 
+    fn opened_as(&self, name: &str) -> Option<String> {
+        self.own.as_ref()?.opened.app(name)
+    }
+
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
         self.admit(hwnd(window))?;
         Ok(window_list::shows_at(hwnd(window), x, y))

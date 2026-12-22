@@ -160,6 +160,7 @@ impl Platform for Bare {
 #[test]
 fn a_platform_shows_the_person_nothing_unless_it_says_so() {
     assert!(!Bare.shown_to_person(), "the trait's own answer is no");
+    assert_eq!(Bare.opened_as("Mail"), None, "it remembers no name");
     let asked = Bare.show_to_person(&Watch::default());
     assert_eq!(
         asked.map_err(|error| error.code),

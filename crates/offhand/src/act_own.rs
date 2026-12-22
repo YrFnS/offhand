@@ -18,13 +18,13 @@ use offhand_core::actions::Command;
 use offhand_core::config::Config;
 use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::Platform;
+use offhand_core::platform::{Platform, Window};
 use offhand_core::session::{BatchResult, Session, Stop};
 use offhand_core::text::printable;
 use serde_json::Value;
 
 use crate::args::{ActArgs, Pick};
-use crate::observe::{Advice, choose};
+use crate::observe::{Advice, choose_opened};
 
 /// What to do when the window named is not on that desktop, or two are.
 pub const ADVICE: Advice = Advice {
@@ -32,6 +32,11 @@ pub const ADVICE: Advice = Advice {
            after it gives a slow window time",
     several: "; name one by its title with --title",
 };
+
+/// The one window among `windows`, those of that desktop, that `pick` names.
+pub fn chosen(pick: &Pick, platform: &dyn Platform, windows: Vec<Window>) -> Result<Window, Error> {
+    choose_opened(pick, platform, windows, &ADVICE)
+}
 
 /// `invalid_args` for the options that name a window something showed
 /// before the run: nothing did.
@@ -152,7 +157,8 @@ pub fn run(
     }
     // shortcut: the window must be there when the opening lines end; an
     // app that shows its window later needs a `wait` line after its `open`.
-    let window = choose(pick, platform.windows()?, &ADVICE)?;
+    let windows = platform.windows()?;
+    let window = chosen(pick, platform, windows)?;
     session.bind(window.handle)?;
     let (number, _) = session.observe(platform)?;
     let ran = session.run(platform, number, rest)?;

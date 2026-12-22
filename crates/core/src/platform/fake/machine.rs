@@ -39,6 +39,20 @@ impl FakePlatform {
         self.installed = names.iter().map(|&name| name.to_owned()).collect();
     }
 
+    /// Scripts that `windows` lists the installed app called `name` as
+    /// `app`, which `opened_as` answers once `open` has opened it.
+    pub fn set_program(&mut self, name: &str, app: &str) {
+        self.programs.push((name.to_owned(), app.to_owned()));
+    }
+
+    /// What `Platform::opened_as` answers.
+    pub(super) fn program_of(&self, name: &str) -> Option<String> {
+        let opened = |of: &str| self.opened.contains(&OpenTarget::App(of.to_owned()));
+        let mut programs = self.programs.iter();
+        let found = programs.find(|(of, _)| of.eq_ignore_ascii_case(name) && opened(of));
+        found.map(|(_, app)| app.clone())
+    }
+
     /// Scripts the folders this machine has, by their paths, in place of
     /// those scripted before. A new fake has none, and no file.
     pub fn set_folders(&mut self, paths: &[&str]) {

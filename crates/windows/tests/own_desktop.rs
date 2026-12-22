@@ -152,6 +152,9 @@ fn an_app_opened_there_is_listed_there_and_not_on_the_persons_desktop() {
     );
 
     assert_eq!(own.window.title, "Character Map");
+    let opened = own.platform.opened_as("character map");
+    assert_eq!(opened, Some(own.window.app.clone()), "by the name opened");
+    assert_eq!(own.platform.opened_as("Paint"), None);
     assert!(!own.window.focused, "no window of that desktop is in front");
     let apps = own.platform.apps().expect("the desktop's apps are listed");
     let listed: Vec<_> = apps.iter().map(|app| app.name.as_str()).collect();

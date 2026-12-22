@@ -133,12 +133,20 @@ pub(crate) fn open(
     if let OpenTarget::Address(address) = target {
         return crate::own_desktop::browser::open(own, address, names, timeout);
     }
-    let name = app_name(target)?.to_owned();
+    let asked = app_name(target)?;
+    let name = asked.to_owned();
     let found = on_shell_thread(timeout, move || {
         let apps = open::apps().map_err(|error| open::failed("list its apps", &error))?;
         let (called, entry) = chosen(&apps, &name, names)?;
         program(&called, entry)
     })?;
+    start(own, &found, timeout)?;
+    own.opened.note(asked, &found.path);
+    Ok(())
+}
+
+/// Starts `found` on `own`, unless it runs elsewhere already.
+fn start(own: &OwnDesktop, found: &Program, timeout: Duration) -> Result<(), Error> {
     // A browser runs on a profile folder of offhand's own, never on the one
     // its Start menu entry would give it, which is the person's.
     if crate::own_desktop::browser::is_browser(&found.path) {

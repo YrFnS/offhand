@@ -394,6 +394,6 @@ fn own_window(pick: &Pick, platform: &mut dyn Platform) -> Result<Window, Error>
                  none by name: the person runs it again with --app or --title",
             )),
         },
-        Pick::Handle(_) | Pick::App(_) | Pick::Title(_) => choose(pick, windows, &act_own::ADVICE),
+        Pick::Handle(_) | Pick::App(_) | Pick::Title(_) => act_own::chosen(pick, platform, windows),
     }
 }
