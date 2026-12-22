@@ -24,8 +24,8 @@ use crate::error::{Error, ErrorCode};
 use crate::text::printable;
 
 /// What the browser is always started with, after its profile folder: the
-/// flags that keep a new profile without an account. Without the last
-/// three, Edge signs a new profile in to the Microsoft account of the
+/// flags that keep a new profile without an account. Without the three
+/// after the first, Edge signs a new profile in to the Microsoft account of the
 /// person logged on to Windows and syncs their extensions into it; the
 /// canary test of the Windows platform judges them on every newer Edge. A
 /// browser that knows none of them ignores them.
@@ -36,11 +36,18 @@ use crate::text::printable;
 /// person's display is off, and its window then lists no page at all:
 /// Edge 159 on the agent's own desktop listed 50 lines and no document
 /// with the display off, and the page's 503 with the feature off.
-pub const SIGNED_OUT: [&str; 4] = [
+///
+/// `msEdgeTranslate` and the last flag keep two bubbles of Edge away that
+/// came in front of every page. One offers to translate it, a second or so
+/// after it is there. The other offers to restore the pages of a browser
+/// that did not close, which a session's never does: it is ended with all
+/// else on its desktop.
+pub const SIGNED_OUT: [&str; 5] = [
     "--no-first-run",
-    "--disable-features=msImplicitSignin,CalculateNativeWinOcclusion",
+    "--disable-features=msImplicitSignin,CalculateNativeWinOcclusion,msEdgeTranslate",
     "--disable-sync",
     "--disable-extensions",
+    "--hide-crash-restore-bubble",
 ];
 
 /// The flag that names the profile folder, which offhand writes itself.

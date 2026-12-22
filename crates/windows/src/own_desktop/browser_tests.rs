@@ -53,15 +53,17 @@ fn the_command_line_is_the_folder_offhands_flags_the_files_and_then_the_address(
     assert_eq!(
         line,
         "--user-data-dir=\"C:\\Users\\Sam Doe\\AppData\\Local\\offhand\\browser\" \
-         --no-first-run --disable-features=msImplicitSignin,CalculateNativeWinOcclusion \
-         --disable-sync --disable-extensions --lang=en-US -- https://example.com/?a=1&b=2"
+         --no-first-run \
+         --disable-features=msImplicitSignin,CalculateNativeWinOcclusion,msEdgeTranslate \
+         --disable-sync --disable-extensions --hide-crash-restore-bubble --lang=en-US \
+         -- https://example.com/?a=1&b=2"
     );
     // One switch names every feature that is off: a browser reads the last.
     assert_eq!(line.matches("--disable-features").count(), 1);
     // The flags that keep the profile signed out are there with no setting.
     let plain = arguments(folder, Browser::default().flags(), None);
     // A browser opened by its name is given the same and no address.
-    assert!(plain.ends_with("--disable-extensions"), "{plain}");
+    assert!(plain.ends_with("--hide-crash-restore-bubble"), "{plain}");
     assert!(
         SIGNED_OUT.iter().all(|flag| plain.contains(flag)),
         "{plain}"
