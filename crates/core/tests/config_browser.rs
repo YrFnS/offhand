@@ -90,7 +90,10 @@ fn the_browser_is_told_once_which_features_are_off_and_occlusion_is_one() {
         .flags()
         .filter_map(|flag| flag.strip_prefix("--disable-features="))
         .collect();
-    assert_eq!(off, ["msImplicitSignin,CalculateNativeWinOcclusion"]);
+    assert_eq!(
+        off,
+        ["msImplicitSignin,CalculateNativeWinOcclusion,msEdgeTranslate"]
+    );
     // And a file cannot add a second one.
     let second = "[browser]\nflags = ['--disable-features=Translate']";
     assert!(Config::from_toml(second).is_err());
