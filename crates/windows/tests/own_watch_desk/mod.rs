@@ -21,7 +21,7 @@ use windows::Win32::System::Threading::{
     PROCESS_INFORMATION, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GUITHREADINFO, GWL_EXSTYLE, GetGUIThreadInfo, GetWindowDisplayAffinity,
+    FindWindowExW, GUITHREADINFO, GWL_EXSTYLE, GetGUIThreadInfo, GetWindowDisplayAffinity,
     GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
     PostMessageW, SHOW_WINDOW_CMD, SetWindowDisplayAffinity, ShowWindowAsync,
     WDA_EXCLUDEFROMCAPTURE, WINDOW_DISPLAY_AFFINITY, WM_CLOSE,
@@ -66,8 +66,16 @@ pub fn watch_window() -> Option<(usize, Bounds, u32, bool)> {
         // SAFETY: the class is a constant string that ends in a zero and
         // no title is asked for; each pointer is to a local the call fills.
         unsafe {
-            let window = FindWindowW(w!("offhand watch window"), PCWSTR::null()).ok()?;
-            GetWindowThreadProcessId(window, Some(&raw mut process));
+            // Another offhand on this computer may show a watch window too.
+            let (class, mut last) = (w!("offhand watch window"), None);
+            let window = loop {
+                let window = FindWindowExW(None, last, class, PCWSTR::null()).ok()?;
+                GetWindowThreadProcessId(window, Some(&raw mut process));
+                if process == std::process::id() {
+                    break window;
+                }
+                last = Some(window);
+            };
             GetWindowRect(window, &raw mut rect).ok()?;
             let place = Bounds {
                 x: rect.left,
@@ -77,7 +85,7 @@ pub fn watch_window() -> Option<(usize, Bounds, u32, bool)> {
             };
             let style = GetWindowLongW(window, GWL_EXSTYLE) as u32;
             let shown = IsWindowVisible(window).as_bool();
-            (process == std::process::id()).then_some((window.0 as usize, place, style, shown))
+            Some((window.0 as usize, place, style, shown))
         }
     })
 }
