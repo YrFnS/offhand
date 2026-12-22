@@ -34,6 +34,12 @@ Reply with command lines, one per line, and nothing after them. These are the co
   confirm \"question\"  ask the person at the machine a yes or no question
 A number such as #7 is only good for the window as it is shown in this turn.
 
+A menu, a dialog or another window in front of the window is shown first, under a line that \
+ends `in front of the window:`, and the window's own elements follow under `the window behind \
+it:`. What is in front is not always in the way of the task. When the task needs nothing of \
+it, leave it as it is and send the lines for the element behind it that the task needs. Close \
+it only when the task says to, or after such lines were refused or left the window as it was.
+
 You keep nothing from one turn to the next but what a turn shows you: what you read in the \
 window now is gone once the window no longer shows it. To keep a text you will need later, put \
 a line
