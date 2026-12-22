@@ -213,14 +213,7 @@ impl TreeReader {
         // window makes the call fail, not misbehave.
         let window = unsafe { self.automation.ElementFromHandle(hwnd) }?;
         let tree = self.tree(&window, page)?;
-        let mut holdings = Holdings::new();
-        // The filter leaves out elements below the one asked, never that
-        // one, so a window that is a password field itself is not asked.
-        if !cache::flag(&tree, UIA_IsPasswordPropertyId)? {
-            // SAFETY: both are live COM objects, which is all the call needs.
-            let holding = unsafe { window.BuildUpdatedCache(&self.holdings_request) }?;
-            held::gather(&holding, &mut holdings)?;
-        }
+        let mut holdings = held::of_window(&window, &tree, &self.holdings_request)?;
         let first = *next_handle;
         let mut live = Vec::new();
         let root = element(&tree, &mut holdings, (first, skip), &mut live, false)?;

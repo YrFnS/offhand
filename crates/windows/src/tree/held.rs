@@ -19,10 +19,11 @@ use std::collections::HashMap;
 
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomation2, IUIAutomationCondition, IUIAutomationElement, UIA_CONTROLTYPE_ID,
-    UIA_ControlTypePropertyId, UIA_DataItemControlTypeId, UIA_IsPasswordPropertyId,
-    UIA_IsValuePatternAvailablePropertyId, UIA_LegacyIAccessibleDescriptionPropertyId,
-    UIA_ListItemControlTypeId, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId,
+    IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
+    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_DataItemControlTypeId,
+    UIA_IsPasswordPropertyId, UIA_IsValuePatternAvailablePropertyId,
+    UIA_LegacyIAccessibleDescriptionPropertyId, UIA_ListItemControlTypeId, UIA_PROPERTY_ID,
+    UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId,
 };
 use windows::core::Result;
 
@@ -84,9 +85,27 @@ pub(super) fn read(element: &IUIAutomationElement) -> Result<Held> {
     })
 }
 
+/// What the elements of `window` hold, in one request whose tree filter is
+/// `condition`. `tree` is what the read just before it answered. The filter
+/// leaves out elements below the one asked and never that one, so a window
+/// that is a password field itself is not asked.
+pub(super) fn of_window(
+    window: &IUIAutomationElement,
+    tree: &IUIAutomationElement,
+    request: &IUIAutomationCacheRequest,
+) -> Result<Holdings> {
+    let mut holdings = Holdings::new();
+    if !cache::flag(tree, UIA_IsPasswordPropertyId)? {
+        // SAFETY: both are live COM objects, which is all the call needs.
+        let holding = unsafe { window.BuildUpdatedCache(request) }?;
+        gather(&holding, &mut holdings)?;
+    }
+    Ok(holdings)
+}
+
 /// Puts what `node` and the elements below it hold into `holdings`, from
 /// their cache: no request to the window's app.
-pub(super) fn gather(node: &IUIAutomationElement, holdings: &mut Holdings) -> Result<()> {
+fn gather(node: &IUIAutomationElement, holdings: &mut Holdings) -> Result<()> {
     if let Some(id) = cache::runtime_id(node)? {
         holdings.insert(id, read(node)?);
     }
