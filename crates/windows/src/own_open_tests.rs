@@ -1,13 +1,18 @@
 //! Which Start menu entry `open` starts on the agent's own desktop, and
-//! which program counts as running elsewhere. Nothing here starts an app.
+//! which program counts as running elsewhere. Nothing here starts an app, but
+//! for a copy of this test program, which shows nothing.
 
+use std::ffi::c_void;
 use std::os::windows::io::AsRawHandle;
 use std::process::{Command, Stdio};
+use std::ptr;
+use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::error::ErrorCode;
 use offhand_core::platform::OpenTarget;
 use windows::Win32::Foundation::HANDLE;
+use windows::Win32::System::Threading::{ExitProcess, FlsAlloc, FlsSetValue};
 
 use crate::open::{Launch, apps, on_shell_thread};
 use crate::own_open::{
@@ -15,6 +20,11 @@ use crate::own_open::{
     wait_for_ended,
 };
 use crate::program::choose;
+
+/// Set for the copy that is the stand-in.
+const STAND_IN: &str = "OFFHAND_TEST_ENDING";
+/// How long the stand-in is in ending.
+const SLOW: Duration = Duration::from_millis(1500);
 
 fn text(text: &str) -> Option<String> {
     Some(text.to_owned())
@@ -129,23 +139,50 @@ fn a_program_runs_elsewhere_when_a_process_that_is_not_ours_runs_it() {
     assert_eq!(runs_elsewhere(nowhere, |_| false), Ok(false));
 }
 
-/// What `runs_elsewhere` leaves out: a process Windows still knows and
-/// that has its exit code, whatever the code is.
+/// Not a test: what a copy of this program runs. Its end takes `SLOW`, and
+/// it has its exit code from the start of it.
 #[test]
-fn a_process_with_an_exit_code_has_ended() {
-    let mut child = Command::new("cmd.exe")
-        .args(["/d", "/c", "set /p wait="])
-        .stdin(Stdio::piped())
+#[ignore = "the stand-in another test starts"]
+fn stand_in_that_is_long_in_ending() {
+    unsafe extern "system" fn slow(_: *const c_void) {
+        sleep(SLOW);
+    }
+    if std::env::var_os(STAND_IN).is_some() {
+        // SAFETY: Windows calls `slow` as this process ends, since the slot
+        // has a value, which nothing reads.
+        unsafe {
+            let slot = FlsAlloc(Some(slow));
+            FlsSetValue(slot, Some(ptr::dangling())).expect("the slot is this thread's");
+            ExitProcess(0);
+        }
+    }
+}
+
+#[test]
+fn a_program_that_is_ending_does_not_run_and_is_waited_for() {
+    let this = std::env::current_exe().expect("the test program has a path");
+    let name = format!("offhand-ending-stand-in-{}.exe", std::process::id());
+    let copy = std::env::temp_dir().join(name);
+    std::fs::copy(this, &copy).expect("the program is copied");
+    let mut child = Command::new(&copy)
+        .args(["--ignored", "--exact"])
+        .arg("own_open_tests::stand_in_that_is_long_in_ending")
+        .env(STAND_IN, "1")
         .stdout(Stdio::null())
         .spawn()
-        .expect("Windows has a command shell");
-    let process = HANDLE(child.as_raw_handle());
-    let running = !ended(process);
-    // Its handle stays open, so Windows keeps what it knows of it.
-    child.kill().expect("it is this test's own");
+        .expect("the copy starts");
+    let started = Instant::now();
+    while !ended(HANDLE(child.as_raw_handle())) && started.elapsed() < SLOW * 20 {
+        sleep(Duration::from_millis(5));
+    }
+    let path = copy.to_string_lossy();
+    let (begun, runs) = (Instant::now(), runs_elsewhere(&path, |_| false));
+    let waited = wait_for_ended(&path, SLOW * 20).map(|()| begun.elapsed());
     child.wait().expect("it ends");
-    assert!(running, "it waits for a line");
-    assert!(ended(process));
+    _ = std::fs::remove_file(&copy);
+    assert_eq!(runs, Ok(false));
+    let waited = waited.expect("Windows lists the processes");
+    assert!(waited > SLOW / 2 && waited < SLOW * 10, "{waited:?}");
 }
 
 /// This test program is running and not ending, so nothing is waited for.

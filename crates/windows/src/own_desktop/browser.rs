@@ -67,7 +67,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 use super::OwnDesktop;
 use crate::open::{self, on_shell_thread};
-use crate::own_open::{self, Entry};
+use crate::own_open::{self, ENDED, Entry};
 use crate::platform::WindowsPlatform;
 
 /// The class of the message-only window a Chromium-family browser answers
@@ -85,10 +85,6 @@ pub(crate) const BROWSERS: [&str; 1] = ["msedge.exe"];
 /// How long a browser that was started is given to write to its profile
 /// folder before it is taken to run on another (see `Profile::used`).
 const USED: Duration = Duration::from_secs(10);
-
-/// How long a browser that is ending is given to be gone: up to 3 s was
-/// seen, on a computer with other work.
-const ENDED: Duration = Duration::from_secs(10);
 
 fn unsupported(message: String) -> Error {
     Error::new(ErrorCode::Unsupported, message)
@@ -173,6 +169,10 @@ fn start(
     timeout: Duration,
 ) -> Result<(), Error> {
     known(program)?;
+    // One that is ending, as after a session that was killed, still has the
+    // profile folder: it cannot be emptied, and a browser started on it
+    // meanwhile gives up.
+    own_open::wait_for_ended(program, ENDED)?;
     let profile = own.profile(settings)?;
     if let Some(first) =
         (own.browser_program.get()).filter(|first| !first.eq_ignore_ascii_case(program))
@@ -187,9 +187,6 @@ fn start(
             ),
         ));
     }
-    // One that is ending, as after a session that was killed, still has the
-    // profile folder, and a browser started on it meanwhile gives up.
-    own_open::wait_for_ended(program, ENDED)?;
     let others = own_open::elsewhere(program, |process| own.holds(process))?;
     if !others.is_empty() {
         let folder = profile.folder.clone();
