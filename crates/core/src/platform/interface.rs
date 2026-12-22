@@ -16,6 +16,12 @@ use super::window::{Placed, Window, WindowHandle};
 use crate::actions::{Key, WindowChange};
 use crate::error::{Error, ErrorCode};
 
+/// `unsupported`, for a platform that cannot do `what`.
+fn cannot<T>(what: &str) -> Result<T, Error> {
+    let message = format!("this platform cannot {what}");
+    Err(Error::new(ErrorCode::Unsupported, message))
+}
+
 /// One operating system, as core sees it: it reports facts and performs
 /// acts, and decides nothing. Core checks the safety gate and the mode
 /// before it calls `act` or `input`, and it calls `focused` and `element`
@@ -98,10 +104,7 @@ pub trait Platform {
     ///
     /// The body here is that of a platform that cannot say.
     fn pointer(&mut self) -> Result<(i32, i32), Error> {
-        Err(Error::new(
-            ErrorCode::Unsupported,
-            "this platform cannot say where the pointer is",
-        ))
+        cannot("say where the pointer is")
     }
 
     /// Shows `question` to the person at the machine in a dialog of the OS
@@ -141,10 +144,7 @@ pub trait Platform {
     /// The body here is that of a platform that captures nothing.
     fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
         let _ = target;
-        Err(Error::new(
-            ErrorCode::Unsupported,
-            "this platform cannot take a picture of the screen",
-        ))
+        cannot("take a picture of the screen")
     }
 
     /// Every running app that has a window `windows` lists, one entry for
@@ -154,10 +154,7 @@ pub trait Platform {
     ///
     /// The body here is that of a platform that lists no apps.
     fn apps(&mut self) -> Result<Vec<App>, Error> {
-        Err(Error::new(
-            ErrorCode::Unsupported,
-            "this platform cannot list the running apps",
-        ))
+        cannot("list the running apps")
     }
 
     /// Every display of the desktop, in the order of their numbers, which
@@ -165,10 +162,7 @@ pub trait Platform {
     ///
     /// The body here is that of a platform that lists no displays.
     fn displays(&mut self) -> Result<Vec<Display>, Error> {
-        Err(Error::new(
-            ErrorCode::Unsupported,
-            "this platform cannot list the displays",
-        ))
+        cannot("list the displays")
     }
 
     /// Opens what `target` names, as the person would from the list of
@@ -200,10 +194,7 @@ pub trait Platform {
     /// The body here is that of a platform that opens nothing.
     fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
         let _ = (target, names);
-        Err(Error::new(
-            ErrorCode::Unsupported,
-            "this platform cannot open apps, folders or addresses",
-        ))
+        cannot("open apps, folders or addresses")
     }
 
     /// Watches the mouse and the keyboard for input that offhand did not
@@ -245,10 +236,7 @@ pub trait Platform {
     /// shows at a point.
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
         let _ = (window, x, y);
-        Err(Error::new(
-            ErrorCode::Unsupported,
-            "this platform cannot say which window shows at a point",
-        ))
+        cannot("say which window shows at a point")
     }
 
     /// The element of `window` that is at the screen point (`x`, `y`)
@@ -269,10 +257,7 @@ pub trait Platform {
         y: i32,
     ) -> Result<Option<RawElement>, Error> {
         let _ = (window, x, y);
-        Err(Error::new(
-            ErrorCode::Unsupported,
-            "this platform cannot say which element is at a point",
-        ))
+        cannot("say which element is at a point")
     }
 
     /// Whether the person is shown the agent's own desktop right now. A
@@ -317,10 +302,7 @@ pub trait Platform {
     /// The body here is that of a platform that posts no messages.
     fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
         let _ = (window, what);
-        Err(Error::new(
-            ErrorCode::Unsupported,
-            "this platform cannot post input to one window",
-        ))
+        cannot("post input to one window")
     }
 
     /// The address of the page that draws `element` of `window`, as the
@@ -375,11 +357,7 @@ pub trait Platform {
     /// window is placed and changes none.
     fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
         let _ = (window, to);
-        Err(Error::new(
-            ErrorCode::Unsupported,
-            "this platform cannot move, resize, minimize, maximize or restore a window, or bring \
-             it to the front",
-        ))
+        cannot("move, resize, minimize, maximize or restore a window, or bring it to the front")
     }
 
     /// Whether this desktop may give a minimized window the front and the
