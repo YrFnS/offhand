@@ -6,7 +6,8 @@ offhand: let an AI agent use your computer while you keep using it
 Usage:
   offhand agents [options]          List the agents at work on this computer
   offhand stop [options] <number>   Stop one of them, by its number in that list, for good.
-                                    `stop --all` stops every one
+                                    `stop --all` stops every one. With --id, from
+                                    `agents --json`, only while the number is that agent's
   offhand apps [options]            List the running apps that have a window
   offhand displays [options]        List the displays
   offhand windows [options]         List the open windows: handle, app, title

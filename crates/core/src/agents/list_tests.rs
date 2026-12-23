@@ -5,7 +5,7 @@ use std::fs;
 
 use super::entry::stop_path;
 use super::fixtures::Folder;
-use super::{Agent, State, list, stop};
+use super::{Agent, State, list, stop, stop_one};
 use crate::error::ErrorCode;
 
 /// The numbers of `agents`.
@@ -108,4 +108,23 @@ fn an_agent_that_cannot_be_asked_to_stop_is_named_and_the_others_are_stopped() {
     lock.unlock().unwrap();
     fs::create_dir(folder.path().join("4.lock")).unwrap();
     assert_eq!(numbers(&list(&folder.files()).unwrap()), [1, 2]);
+}
+
+#[test]
+fn a_stop_by_id_never_reaches_a_later_agent_with_the_number() {
+    let folder = Folder::new("by-id");
+    let old = folder.agent("old");
+    let id = list(&folder.files()).unwrap()[0].id().unwrap();
+    // It is known by the same id while its entry cannot be read.
+    fs::write(folder.path().join("1.json"), "{}").unwrap();
+    assert_eq!(list(&folder.files()).unwrap()[0].id().unwrap(), id);
+    drop(old);
+    let new = folder.agent("new");
+    let error = stop_one(&folder.files(), 1, &id).unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidArgs);
+    assert!(!new.stop_asked());
+    let id = list(&folder.files()).unwrap()[0].id().unwrap();
+    assert!(stop_one(&folder.files(), 2, &id).is_err());
+    assert_eq!(numbers(&stop_one(&folder.files(), 1, &id).unwrap()), [1]);
+    assert!(new.stop_asked());
 }

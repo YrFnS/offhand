@@ -146,8 +146,11 @@ fn two_servers_see_each_other_and_one_is_stopped_by_its_number() {
     let (mut first, mut second) = (shared.server("claude-code"), shared.server("codex"));
     let (data, _) = shared.json(&["agents"]);
     let wanted = |number: u64, server: &Server, client: &str, started: &Value| {
+        // Its own by chance, so only its being there is checked.
+        let id = &data["agents"][usize::try_from(number).expect("small") - 1]["id"];
+        assert!(id.is_string(), "{data}");
         json!({
-            "number": number, "process": server.child.id(), "client": client,
+            "number": number, "id": id, "process": server.child.id(), "client": client,
             "mode": "background", "desktop": "person", "window": null, "state": "ready",
             "started": started,
         })

@@ -5,7 +5,7 @@
 use std::fs::{DirBuilder, OpenOptions};
 use std::path::Path;
 
-use offhand_core::agents::{Agent, Files, Named, Seat, State, list, stop};
+use offhand_core::agents::{Agent, Files, Named, Seat, State, list, stop, stop_one};
 use offhand_core::config::{Agents, Config};
 use offhand_core::desktop::Desktop;
 use offhand_core::error::{Error, ErrorCode};
@@ -105,10 +105,14 @@ pub fn show(args: &ListArgs) -> Result<(String, Value), Error> {
     Ok((text, json!({ "agents": agents })))
 }
 
-/// `offhand stop <number>` and `offhand stop --all`.
+/// `offhand stop <number>`, with or without `--id`, and `offhand stop --all`.
 pub fn halt(args: &StopArgs) -> Result<(String, Value), Error> {
     let config = config_file::load(args.config.as_deref())?;
-    let stopped = stop(&opened(config.agents.whole()?)?, args.number)?;
+    let files = opened(config.agents.whole()?)?;
+    let stopped = match (args.number, &args.id) {
+        (Some(number), Some(id)) => stop_one(&files, number, id)?,
+        (number, _) => stop(&files, number)?,
+    };
     let mut text: String = stopped
         .iter()
         .map(|agent| {
@@ -153,12 +157,14 @@ fn line(agent: &Agent) -> String {
 }
 
 /// The names here are a contract. `started` is in seconds since 1970, UTC.
-/// Of an agent that says nothing of itself all but the number is null.
+/// `id` is what `offhand stop --id` takes. Of an agent that says nothing of
+/// itself all but the number and, as a rule, the id is null.
 fn json(agent: &Agent) -> Value {
     let says = agent.says.as_ref();
     let window = says.and_then(|says| says.window.as_ref());
     json!({
         "number": agent.number,
+        "id": agent.id(),
         "process": says.map(|says| says.process),
         "client": says.map(|says| &says.client),
         "mode": says.map(|says| says.mode.as_str()),

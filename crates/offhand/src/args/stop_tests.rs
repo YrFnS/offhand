@@ -16,6 +16,7 @@ fn stop_takes_one_number_or_all() {
         let config = config.map(PathBuf::from);
         Ok(Cli::Stop(StopArgs {
             number,
+            id: None,
             config,
             json,
         }))
@@ -25,6 +26,13 @@ fn stop_takes_one_number_or_all() {
     let with = cli(&["stop", "--config", "c.toml", "3"]);
     assert_eq!(with, stop(Some(3), Some("c.toml"), false));
     assert_eq!(cli(&["stop", "2", "--help"]), Ok(Cli::Help));
+    let one = cli(&["stop", "2", "--id", "1af"]);
+    let wanted = StopArgs {
+        number: Some(2),
+        id: Some("1af".into()),
+        ..StopArgs::default()
+    };
+    assert_eq!(one, Ok(Cli::Stop(wanted)));
     // Nobody is stopped by a line that does not say whom it means.
     for wrong in [
         &["stop"][..],
@@ -34,6 +42,9 @@ fn stop_takes_one_number_or_all() {
         &["stop", "two"],
         &["stop", "-1"],
         &["stop", "--every"],
+        &["stop", "2", "--id"],
+        &["stop", "--all", "--id", "1af"],
+        &["stop", "--id", "1af"],
         &["stop", "--config"],
     ] {
         assert_eq!(
