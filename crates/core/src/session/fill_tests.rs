@@ -14,46 +14,46 @@ use crate::platform::{
     RawElement, Window, WindowHandle,
 };
 
-const FIELD: ElementHandle = ElementHandle(40);
+pub(super) const FIELD: ElementHandle = ElementHandle(40);
 /// Another field of the page, #9.
-const OTHER: ElementHandle = ElementHandle(90);
-type Shape = fn(&str) -> String;
+pub(super) const OTHER: ElementHandle = ElementHandle(90);
+pub(super) type Shape = fn(&str) -> String;
 
 /// The fixture screen with #4 as such a field, which holds "old", and one
 /// more field. #4 always says that it has the keyboard.
-struct Screen {
-    fake: FakePlatform,
-    text: String,
+pub(super) struct Screen {
+    pub(super) fake: FakePlatform,
+    pub(super) text: String,
     /// What has the keyboard, whatever the field says.
     keyboard: Option<ElementHandle>,
     /// What has it once the field was told to take it.
     given: Option<ElementHandle>,
     /// The page moves it on there once it has read this many keys.
-    moves: Option<(usize, Option<ElementHandle>)>,
+    pub(super) moves: Option<(usize, Option<ElementHandle>)>,
     /// What came to something else than the field.
-    elsewhere: String,
+    pub(super) elsewhere: String,
     selected: bool,
     ctrl: bool,
     /// What the app has not read, and how much it reads between two looks.
     queue: Vec<InputEvent>,
-    reads: usize,
+    pub(super) reads: usize,
     /// How many keys the app has read.
     keys: usize,
     /// Once it has read this many it reads no more until the line ended.
     busy: usize,
     /// What the page makes of the text after each key.
-    shapes: Shape,
+    pub(super) shapes: Shape,
     /// The keys after which it hides its text, and if as a password does.
     unread: usize,
     hides: bool,
     /// What the window shows once the field was told to take the keyboard.
     then: Option<RawElement>,
     /// Every event posted, whatever came of it.
-    posted: usize,
+    pub(super) posted: usize,
 }
 
 /// The fixture tree with #4 called `name` as such a field, and #9 `other`.
-fn page(name: &str, other: &str) -> RawElement {
+pub(super) fn page(name: &str, other: &str) -> RawElement {
     let mut root = tree_with("To", |field| {
         field.name = name.to_owned();
         field.capabilities.set_value = false;
@@ -70,7 +70,7 @@ fn page(name: &str, other: &str) -> RawElement {
 }
 
 impl Screen {
-    fn new(page: RawElement) -> Self {
+    pub(super) fn new(page: RawElement) -> Self {
         Self {
             fake: fake_with(page),
             text: "old".to_owned(),
@@ -332,7 +332,7 @@ fn a_field_that_does_not_say_what_it_holds_is_not_told_as_set() {
 
 #[test]
 fn a_line_that_cannot_run_types_nothing_and_asks_nobody() {
-    let drives = (ErrorCode::NeedsDrive, "only drive mode sets it");
+    let drives = (ErrorCode::NeedsDrive, "only real input sets it");
     let breaks = (ErrorCode::Unsupported, "then `type` the text");
     for (mode, line, (code, says)) in [
         (Mode::Background, "set #4 \"Sam\"", drives),

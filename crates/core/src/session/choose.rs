@@ -69,7 +69,7 @@ pub(super) fn offered(
         (Command::Set { .. }, Some(list)) if !clicks && list.lists_when_open() => Err(Error::new(
             ErrorCode::NeedsDrive,
             format!(
-                "#{} says nothing of its options until a click opens it, so only drive mode \
+                "#{} says nothing of its options until a click opens it, so only real input \
                      chooses one",
                 list.id
             ),
