@@ -338,6 +338,8 @@ fn the_app_hears_of_each_choice_once() {
         (combo, "Free", set("Ash"), " 7=6 7=5", None),
         // There it is a text like any other.
         (combo, "Free", set("elm"), " 7=6 7=5", None),
+        // The field inside it, set by itself.
+        (Role::TextField, "Free", set("Yew"), " 7=6 7=5", None),
         (item, "Two", Press, " 8=changed", None),
         (item, "Tea", Press, " 10=1", None),
         (item, "Milk", Press, " 10=1", None),

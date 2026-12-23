@@ -118,7 +118,8 @@ fn risky_name(name: &str, rules: &RiskRules) -> Option<String> {
 /// Text put into a field, the search box of a page for one, is not: it
 /// presses nothing.
 fn chosen(value: &str, element: &Element, rules: &RiskRules) -> Option<String> {
-    let chooses = element.capabilities.chosen || element.lists_when_open();
+    let can = element.capabilities;
+    let chooses = can.chosen || can.option_or_text || element.lists_when_open();
     chooses
         .then(|| risky_label(element, rules).or_else(|| risky_name(value, rules)))
         .flatten()

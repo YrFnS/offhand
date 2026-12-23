@@ -200,7 +200,8 @@ pub(crate) fn capabilities(properties: &Properties) -> Capabilities {
         press: properties.invoke || properties.toggle.is_some() || properties.selected.is_some(),
         focus: properties.keyboard_focusable,
         set_value: properties.setting != Setting::Nothing,
-        chosen: matches!(properties.setting, Setting::Option | Setting::OptionOrText),
+        chosen: properties.setting == Setting::Option,
+        option_or_text: properties.setting == Setting::OptionOrText,
         scroll: properties.scrollable,
         toggle: properties.toggle.is_some(),
         // A leaf node has the pattern and nothing to expand.

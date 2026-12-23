@@ -280,6 +280,15 @@ fn a_field_for_another_card_or_a_control_that_takes_no_text_is_not_a_card_field(
     // of its own.
     saved.capabilities.chosen = false;
     assert_ne!(decide("", choose, &saved), Decision::Allow);
+    (
+        saved.capabilities.set_value,
+        saved.capabilities.option_or_text,
+    ) = (true, true);
+    assert_ne!(decide("", choose, &saved), Decision::Allow);
+    // The option it may choose is judged by its name all the same.
+    saved.name = "What to do".to_owned();
+    assert_ne!(decide("", "set #1 \"Delete all\"", &saved), Decision::Allow);
+    assert_eq!(decide("", "set #1 \"Keep all\"", &saved), Decision::Allow);
     let number = control(Role::Other, "CVV");
     assert_ne!(decide("", "type \"123\"", &number), Decision::Allow);
 }

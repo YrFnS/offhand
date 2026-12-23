@@ -227,8 +227,8 @@ fn only_a_value_that_its_app_takes_can_be_set() {
         };
         let can = capabilities(&properties);
         assert_eq!(can.set_value, setting != Setting::Nothing);
-        let chooses = [Setting::Option, Setting::OptionOrText].contains(&setting);
-        assert_eq!(can.chosen, chooses);
+        assert_eq!(can.chosen, setting == Setting::Option);
+        assert_eq!(can.option_or_text, setting == Setting::OptionOrText);
         setting
     };
     let edit = UIA_EditControlTypeId;
