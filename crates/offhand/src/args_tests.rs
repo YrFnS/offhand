@@ -22,7 +22,8 @@ fn no_arguments_shows_help() {
 #[test]
 fn act_reads_lines_and_options_in_any_order() {
     let parsed = cli(&[
-        "act", "click #1", "--json", "--mode", "drive", "wait 5", "--config", "c.toml",
+        "act", "click #1", "--json", "--mode", "drive", "wait 5", "--config", "c.toml", "--text",
+        "a b",
     ])
     .unwrap();
     assert_eq!(
@@ -33,6 +34,7 @@ fn act_reads_lines_and_options_in_any_order() {
             mode: Some(Mode::Drive),
             pick: Pick::Keyboard,
             snapshot: None,
+            text: Some("a b".to_owned()),
             config: Some(PathBuf::from("c.toml")),
             json: true,
         })

@@ -118,6 +118,15 @@ no screen was read, so labels and password fields were not checked
   allow    open "https://example.com"
 ```
 
+A line names its element by the number `offhand observe` printed, or by its
+name, which is looked up when the line runs. So one command can open an app on
+the agent's own desktop, work in it and print what you asked for:
+
+```sh
+offhand act --mode background --desktop own --app "Character Map" --text "unicode" \
+  'open "Character Map"' 'check "Advanced view"' 'wait "Go to Unicode"'
+```
+
 ## Modes
 
 - **dry-run**: shows what would happen and does nothing.

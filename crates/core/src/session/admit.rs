@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use super::ask::{self, Asking};
 use super::fresh::{self, Spot};
+use super::names::named_elements;
 use super::point::{Frame, Place, Points};
 use super::state;
 use super::{background, own_input};
@@ -145,6 +146,8 @@ impl Seen {
             | Command::Window { .. }
             | Command::Open { .. }
             | Command::Wait { .. }
+            | Command::WaitFor { .. }
+            | Command::Named(_)
             | Command::Confirm { .. } => (self.named.first().map(|spot| &spot.element), None),
         }
     }
@@ -196,31 +199,6 @@ pub(super) fn focused(
             "keyboard focus is outside the session's window, so the keys would go to another one",
         ),
     })
-}
-
-/// The ids of the elements a line names, in the order it names them.
-pub(super) fn named_elements(command: &Command) -> Vec<u32> {
-    let targets = match command {
-        Command::Click { target, .. } | Command::Move { target } => vec![*target],
-        Command::Drag { from, to } => vec![*from, *to],
-        Command::Scroll { target, .. } => target.iter().copied().collect(),
-        Command::Set { element, .. }
-        | Command::Focus { element }
-        | Command::State { element, .. } => vec![Target::Element(*element)],
-        Command::Type { .. }
-        | Command::Key { .. }
-        | Command::Window { .. }
-        | Command::Open { .. }
-        | Command::Wait { .. }
-        | Command::Confirm { .. } => Vec::new(),
-    };
-    targets
-        .into_iter()
-        .filter_map(|target| match target {
-            Target::Element(id) => Some(id),
-            Target::Point { .. } => None,
-        })
-        .collect()
 }
 
 /// Checks one line against the screen as it is now and the risk rules.
@@ -366,6 +344,14 @@ pub(super) fn admit<'a>(
             return Err(Error::new(
                 ErrorCode::NeedsConfirm,
                 "`confirm` waits for a person at the machine",
+            ));
+        }
+        // `names` has made the one a line with a number and ended the
+        // other, so neither comes here.
+        Command::Named(_) | Command::WaitFor { .. } => {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                "the window was not read for this line, so it did nothing",
             ));
         }
     })

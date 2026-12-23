@@ -135,6 +135,6 @@ fn an_answer_says_so_when_only_what_is_on_screen_was_looked_at() {
         let result = holder.act(&mut platform, 1, "click #7").unwrap();
         assert_eq!((result.done, result.stopped.is_none()), (1, true));
         let holds = format!("snapshot 1 still holds: {what}");
-        assert_eq!(holder.after(&mut platform, &result), Some(holds));
+        assert_eq!(holder.after(&mut platform, &result, None), Some(holds));
     }
 }

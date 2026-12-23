@@ -16,7 +16,7 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::perception::{Filter, after};
 use offhand_core::platform::{Platform, Window};
-use offhand_core::session::{BatchResult, Screen, Session};
+use offhand_core::session::{BatchResult, Screen, Session, needs_no_window};
 use std::time::Duration;
 
 use super::Holder;
@@ -33,15 +33,26 @@ impl Holder {
     /// as it reads now, or that it reads as before. None when nothing can
     /// have changed, when `limits.act_window_chars` is 0, and when the
     /// session is stopped or has no window to read.
-    pub fn after(&mut self, platform: &mut dyn Platform, result: &BatchResult) -> Option<String> {
+    ///
+    /// With `text`, a batch that ran to its end is answered with the
+    /// elements that hold it alone, whether they changed or not. When none
+    /// does, and after a line that stopped the batch, the caller has to see
+    /// where it is, so the answer is the one without `text`.
+    pub fn after(
+        &mut self,
+        platform: &mut dyn Platform,
+        result: &BatchResult,
+        text: Option<&str>,
+    ) -> Option<String> {
+        let text = text.filter(|_| result.stopped.is_none());
         let looks = match self.mode {
             Mode::DryRun => false,
-            Mode::Background | Mode::Drive => may_have_moved(result),
+            Mode::Background | Mode::Drive => may_have_moved(result) || text.is_some(),
         };
         if !looks || self.limits.act_window_chars == 0 || self.running().is_err() {
             return None;
         }
-        let read = self.read_after(platform);
+        let read = self.read_after(platform, text);
         let session = self.bound.as_ref().map(|bound| &bound.session);
         if (session.or(self.own.opening.as_ref())).is_some_and(Session::stopped) {
             self.stopped = Some(super::Stopped::Person);
@@ -54,7 +65,11 @@ impl Holder {
     }
 
     /// None when an `open` line brought no window that is the one to read.
-    fn read_after(&mut self, platform: &mut dyn Platform) -> Result<Option<String>, Error> {
+    fn read_after(
+        &mut self,
+        platform: &mut dyn Platform,
+        text: Option<&str>,
+    ) -> Result<Option<String>, Error> {
         if self.bound.is_none() {
             let Some(window) = self.opened_window(platform)? else {
                 return Ok(None);
@@ -70,9 +85,26 @@ impl Holder {
             return Err(super::own::no_window());
         };
         let was = bound.number;
-        let settled = bound.session.settle_on_screen(platform)?;
+        let settled = match text {
+            // What it holds off screen is asked for too, as it is now.
+            Some(_) => bound.session.settle(platform)?,
+            None => bound.session.settle_on_screen(platform)?,
+        };
         bound.number = settled.number;
+        let asked = Filter {
+            text: text.map(str::to_owned),
+            ..Filter::default()
+        };
+        let asked = (text.is_some())
+            .then(|| settled.snapshot.view(&asked, &self.limits))
+            .transpose()?
+            .filter(|view| !view.elements().is_empty())
+            .map(|view| view.to_text());
         if settled.same {
+            if let Some(asked) = asked {
+                let asked = asked.trim_end();
+                return Ok(Some(format!("snapshot {was} still holds\n{asked}")));
+            }
             let what = if settled.on_screen_only {
                 "what is on screen, password fields aside, reads as before; observe reads the rest"
             } else {
@@ -83,7 +115,7 @@ impl Holder {
         bound.sparse = settled
             .snapshot
             .says_too_little(self.screenshot.few_elements);
-        self.owed = bound.sparse;
+        self.owed = bound.sparse && asked.is_none();
         // The title is as new as the rest: a page has another than the one
         // before it. The window's own part is the last of a snapshot.
         let mut parts = settled.snapshot.elements().iter();
@@ -96,7 +128,8 @@ impl Holder {
         let before = (settled.before.as_ref())
             .map(|before| before.view(&all, &self.limits))
             .transpose()?;
-        let shown = after(&now, before.as_ref().map(|view| (was, view)), chars);
+        let shown =
+            asked.unwrap_or_else(|| after(&now, before.as_ref().map(|view| (was, view)), chars));
         Ok(Some(format!(
             "snapshot {}\nwindow {}\n{}",
             settled.number,
@@ -120,12 +153,7 @@ impl Holder {
         let mut waited = Duration::ZERO;
         loop {
             let windows = platform.windows()?;
-            let only = match &*windows {
-                [only] => Some(only.clone()),
-                _ => None,
-            };
-            let named = self.choose(&Pick::App(app.clone()), platform, windows);
-            if let Some(window) = named.ok().or(only) {
+            if let Ok(window) = self.brought(platform, Some(&app), windows) {
                 return Ok(Some(window));
             }
             if waited >= most {
@@ -172,13 +200,10 @@ fn may_have_moved(result: &BatchResult) -> bool {
 }
 
 /// Whether one of the lines of `batch` that ran, as `result` says, was for
-/// the session's window: any but those that run with no window too.
+/// the session's window: any but those that run with no window too, and a
+/// `wait "text"`, which only reads one.
 pub(super) fn used_window(batch: &[Command], result: &BatchResult) -> bool {
-    let windowless = |line: &Command| {
-        matches!(
-            line,
-            Command::Open { .. } | Command::Wait { .. } | Command::Confirm { .. }
-        )
-    };
+    let windowless =
+        |line: &Command| needs_no_window(line) || matches!(line, Command::WaitFor { .. });
     !batch.iter().take(result.done).all(windowless)
 }

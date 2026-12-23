@@ -54,9 +54,12 @@ impl Session {
     /// In a window that changed, that element may be another one that looks
     /// the same, a row further down for one, so it is forgotten.
     pub fn settle(&mut self, platform: &mut dyn Platform) -> Result<Settled<'_>, Error> {
+        // The element typed text goes to is one of the live reading, which
+        // must number it as the snapshot does that it is held against below.
+        let holds = self.numbers_hold();
         let (before, number) = (self.snapshot.take(), self.number);
         let (picture, reshaped) = (self.picture.take(), self.reshaped);
-        let typing = self.typing.take();
+        let typing = self.typing.take().filter(|_| holds);
         let read = self.read_at_rest(platform, before.clone());
         let same = reads_as(before.as_ref(), self.snapshot.as_ref());
         // However often it was read, a caller is told of one snapshot.
@@ -158,9 +161,9 @@ impl Session {
     /// Whether what is on screen moved since the window was last read or
     /// looked at. None for a window that is printed whole, where a change
     /// off screen counts too, and when the look fails: a read says why.
-    fn moved(&mut self, platform: &mut dyn Platform) -> Option<bool> {
+    pub(super) fn moved(&mut self, platform: &mut dyn Platform) -> Option<bool> {
         self.may_act(platform).ok()?;
-        let snapshot = self.snapshot.as_ref()?;
+        let snapshot = self.live()?;
         let whole = snapshot.printed(usize::MAX).len() <= self.limits.snapshot_elements;
         if whole {
             return None;

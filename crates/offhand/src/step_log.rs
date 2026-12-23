@@ -57,8 +57,9 @@ pub const MODELS: [&str; 4] = [
 ];
 
 /// The name of `command`, as its line starts with it: no target, no text.
-pub const fn command_name(command: &Command) -> &'static str {
+pub fn command_name(command: &Command) -> &'static str {
     match command {
+        Command::Named(named) => command_name(named.line()),
         Command::Click { .. } => "click",
         Command::Move { .. } => "move",
         Command::Drag { .. } => "drag",
@@ -70,7 +71,7 @@ pub const fn command_name(command: &Command) -> &'static str {
         Command::State { verb, .. } => verb.word(),
         Command::Window { .. } => "window",
         Command::Open { .. } => "open",
-        Command::Wait { .. } => "wait",
+        Command::Wait { .. } | Command::WaitFor { .. } => "wait",
         Command::Confirm { .. } => "confirm",
     }
 }

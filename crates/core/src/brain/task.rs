@@ -311,7 +311,12 @@ pub fn run(
                 unusable = 0;
                 noted.add(steps, &notes);
                 let sent = session.now();
-                let result = session.run(platform, number, &lines);
+                let mut brought = |platform: &mut dyn Platform| {
+                    let given = window(platform)?;
+                    app = Some(given.app.clone());
+                    Ok(given)
+                };
+                let result = session.run_opening(platform, number, &lines, &mut brought);
                 let ran_for = session.now().saturating_sub(sent);
                 let timing = timing.ran(ran_for, session.responded());
                 answer = words::answered(&result, session.mode());

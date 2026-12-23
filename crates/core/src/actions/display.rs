@@ -3,6 +3,7 @@
 use std::fmt;
 
 use super::command::{Button, Command, Direction, Target, WindowChange};
+use super::name::{Name, Names};
 use crate::text::{escape, is_unprintable};
 
 impl fmt::Display for Target {
@@ -40,65 +41,91 @@ impl fmt::Display for WindowChange {
 
 impl fmt::Display for Command {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Click {
-                target,
-                button,
-                double,
-                modifiers,
-            } => {
-                write!(f, "click {target}")?;
-                if *double {
-                    f.write_str(" double")?;
-                }
-                match button {
-                    Button::Left => {}
-                    Button::Right => f.write_str(" right")?,
-                    Button::Middle => f.write_str(" middle")?,
-                }
-                if !modifiers.is_empty() {
-                    write!(f, " {modifiers}")?;
-                }
-                Ok(())
+        line(f, self, &[None, None])
+    }
+}
+
+/// `command`, with each of `names` in the place of the element it names.
+pub(super) fn line(
+    f: &mut fmt::Formatter<'_>,
+    command: &Command,
+    [name, end]: &Names,
+) -> fmt::Result {
+    let called = |target: Target, name: &Option<Name>| match name {
+        Some(name) => name.to_string(),
+        None => target.to_string(),
+    };
+    let element = |id: u32| called(Target::Element(id), name);
+    match command {
+        Command::Click {
+            target,
+            button,
+            double,
+            modifiers,
+        } => {
+            write!(f, "click {}", called(*target, name))?;
+            if *double {
+                f.write_str(" double")?;
             }
-            Self::Move { target } => write!(f, "move {target}"),
-            Self::Drag { from, to } => write!(f, "drag {from} {to}"),
-            Self::Scroll {
-                target,
-                direction,
-                amount,
-            } => {
-                f.write_str("scroll")?;
-                if let Some(target) = target {
-                    write!(f, " {target}")?;
-                }
-                write!(f, " {direction}")?;
-                if let Some(amount) = amount {
-                    write!(f, " {amount}")?;
-                }
-                Ok(())
+            match button {
+                Button::Left => {}
+                Button::Right => f.write_str(" right")?,
+                Button::Middle => f.write_str(" middle")?,
             }
-            Self::Type { text } => write!(f, "type {}", quote(text)),
-            Self::Set { element, value } => write!(f, "set #{element} {}", quote(value)),
-            Self::Key { presses } => {
-                f.write_str("key")?;
-                for press in presses {
-                    write!(f, " {press}")?;
-                }
-                Ok(())
+            if !modifiers.is_empty() {
+                write!(f, " {modifiers}")?;
             }
-            Self::Focus { element } => write!(f, "focus #{element}"),
-            Self::State { verb, element } => write!(f, "{} #{element}", verb.word()),
-            Self::Window { change } => write!(f, "window {change}"),
-            Self::Open { what } => write!(f, "open {}", quote(what)),
-            Self::Wait { millis } => write!(f, "wait {millis}"),
-            Self::Confirm { question } => write!(f, "confirm {}", quote(question)),
+            Ok(())
         }
+        Command::Move { target } => write!(f, "move {}", called(*target, name)),
+        Command::Drag { from, to } => {
+            write!(f, "drag {} {}", called(*from, name), called(*to, end))
+        }
+        Command::Scroll {
+            target,
+            direction,
+            amount,
+        } => {
+            f.write_str("scroll")?;
+            if let Some(target) = target {
+                write!(f, " {}", called(*target, name))?;
+            }
+            write!(f, " {direction}")?;
+            if let Some(amount) = amount {
+                write!(f, " {amount}")?;
+            }
+            Ok(())
+        }
+        Command::Type { text } => write!(f, "type {}", quote(text)),
+        Command::Set { element: id, value } => {
+            write!(f, "set {} {}", element(*id), quote(value))
+        }
+        Command::Key { presses } => {
+            f.write_str("key")?;
+            for press in presses {
+                write!(f, " {press}")?;
+            }
+            Ok(())
+        }
+        Command::Focus { element: id } => write!(f, "focus {}", element(*id)),
+        Command::State { verb, element: id } => write!(f, "{} {}", verb.word(), element(*id)),
+        Command::Window { change } => write!(f, "window {change}"),
+        Command::Open { what } => write!(f, "open {}", quote(what)),
+        Command::Wait { millis } => write!(f, "wait {millis}"),
+        Command::WaitFor { text, gone, millis } => {
+            write!(f, "wait {}", quote(text))?;
+            if *gone {
+                f.write_str(" gone")?;
+            }
+            millis.map_or(Ok(()), |millis| write!(f, " {millis}"))
+        }
+        Command::Named(named) => write!(f, "{named}"),
+        Command::Confirm { question } => write!(f, "confirm {}", quote(question)),
     }
 }
 
 /// `text` as a quoted string the lexer reads back unchanged.
-fn quote(text: &str) -> String {
+pub(super) fn quote(text: &str) -> String {
     let mut quoted = String::with_capacity(text.len() + 2);
     quoted.push('"');
     for c in text.chars() {

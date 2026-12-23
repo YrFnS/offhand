@@ -86,7 +86,9 @@ fn why(command: &Command, reason: &str) -> String {
         | Command::Focus { .. }
         | Command::State { .. }
         | Command::Window { .. }
-        | Command::Wait { .. } => reason.to_owned(),
+        | Command::Wait { .. }
+        | Command::WaitFor { .. }
+        | Command::Named(_) => reason.to_owned(),
     }
 }
 
@@ -96,6 +98,7 @@ fn why(command: &Command, reason: &str) -> String {
 fn shown(command: &Command, element: Option<&Element>) -> String {
     let secret = element.is_some_and(|element| secret_field(element).is_some());
     let (verb, count) = match command {
+        Command::Named(named) => return shown(named.line(), element),
         Command::Type { text } if secret => ("type".to_owned(), text.chars().count()),
         Command::Set { element, value } if secret => {
             (format!("set #{element}"), value.chars().count())
@@ -117,6 +120,7 @@ fn shown(command: &Command, element: Option<&Element>) -> String {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
+        | Command::WaitFor { .. }
         | Command::Confirm { .. } => return command.to_string(),
     };
     let noun = if count == 1 {

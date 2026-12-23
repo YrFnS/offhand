@@ -116,6 +116,8 @@ pub(super) fn keys_to(
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
+        | Command::WaitFor { .. }
+        | Command::Named(_)
         | Command::Confirm { .. } => return Ok(None),
     };
     match frame.desktop {
@@ -128,8 +130,8 @@ pub(super) fn keys_to(
                     format!(
                         "on the agent's own desktop nothing holds the keyboard, so {verb} goes \
                          to the element a `focus` line named, and none has named one since the \
-                         last observe; put `focus #N` before this line, with the number of the \
-                         field"
+                         window was read last; put `focus \"name\"` or `focus #N` before this \
+                         line, with the name or the number of the field"
                     ),
                 )
             })?;
@@ -211,6 +213,7 @@ pub(super) fn performs(desktop: Desktop, command: &Command) -> Result<(), Error>
         return Ok(());
     };
     let why = match command {
+        Command::Named(named) => return performs(desktop, named.line()),
         Command::Move { .. } => "`move` moves the pointer",
         Command::Drag { .. } => "`drag` moves the pointer",
         Command::Click {
@@ -234,6 +237,7 @@ pub(super) fn performs(desktop: Desktop, command: &Command) -> Result<(), Error>
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
+        | Command::WaitFor { .. }
         | Command::Confirm { .. } => return Ok(()),
     };
     Err(needs_drive(Desktop::Own, why))
@@ -273,6 +277,7 @@ pub(super) fn plain(presses: &[KeyPress]) -> Result<(), Error> {
 pub(super) fn posted(desktop: Desktop, command: &Command, element: Option<&Element>) -> bool {
     match (desktop, command) {
         (Desktop::Person, _) => false,
+        (Desktop::Own, Command::Named(named)) => posted(desktop, named.line(), element),
         (Desktop::Own, Command::Type { .. } | Command::Key { .. }) => true,
         (Desktop::Own, Command::Click { target, .. }) => match target {
             Target::Point { .. } => true,
@@ -289,6 +294,7 @@ pub(super) fn posted(desktop: Desktop, command: &Command, element: Option<&Eleme
             | Command::Window { .. }
             | Command::Open { .. }
             | Command::Wait { .. }
+            | Command::WaitFor { .. }
             | Command::Confirm { .. },
         ) => false,
     }

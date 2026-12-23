@@ -22,6 +22,7 @@ use offhand_core::text::printable;
 use serde_json::{Value, json};
 
 use crate::agents::seat;
+use crate::act_text::held;
 use crate::args::{ActArgs, Pick};
 use crate::config_file;
 use crate::observe::{COMMAND_LINE, choose};
@@ -42,6 +43,8 @@ pub struct Plan {
 pub struct Ran {
     on: On,
     result: BatchResult,
+    /// What `--text` asked for, when no line stopped the batch.
+    held: Option<(String, Value)>,
 }
 
 /// Where a run is: its mode, its desktop, and the sentence of a run that is
@@ -130,18 +133,23 @@ pub fn run_on<'p>(
     };
     let platform = screen(&config, desktop)?;
     let limits = config.limits.clone();
-    let session = Session::unbound(mode, rules, limits, config.actions.clone())
+    let mut session = Session::unbound(mode, rules, limits, config.actions.clone())
         .with_confirmation(&config.safety)
         .with_person(&config.drive)
         .with_seat(seat(&config, "act", mode, desktop))
         .on_desktop(desktop)?;
-    let mut session = match desktop {
-        Desktop::Person => session,
-        Desktop::Own => {
-            let result = crate::act_own::run(session, platform, pick, &batch)?;
-            return Ok(Outcome::Ran(Ran { on, result }));
-        }
+    let ran = |session: &mut Session, platform: &mut dyn Platform, marked, result: BatchResult| {
+        let text = args.text.as_deref().filter(|_| result.stopped.is_none());
+        let held = text.map(|text| held(session, platform, text, marked, &config.limits));
+        Ok(Outcome::Ran(Ran { on, result, held }))
     };
+    match desktop {
+        Desktop::Person => {}
+        Desktop::Own => {
+            let result = crate::act_own::run(&mut session, platform, pick, &batch)?;
+            return ran(&mut session, platform, None, result);
+        }
+    }
     let window = choose(pick, platform.windows()?, &COMMAND_LINE)?;
     session.bind_to(&window)?;
     let (number, snapshot) = session.observe(platform)?;
@@ -153,7 +161,7 @@ pub fn run_on<'p>(
         ));
     }
     let result = session.run(platform, number, &batch)?;
-    Ok(Outcome::Ran(Ran { on, result }))
+    ran(&mut session, platform, Some(window.handle), result)
 }
 
 /// Standard input as text, refused whole when it holds more than `most`
@@ -284,6 +292,9 @@ impl Ran {
             text.push_str(&line);
             text.push('\n');
         }
+        if let Some((lines, _)) = &self.held {
+            text.push_str(lines);
+        }
         text
     }
 
@@ -295,7 +306,7 @@ impl Ran {
                 "message": stop.error.message,
             })
         });
-        json!({
+        let mut data = json!({
             "mode": self.on.mode.as_str(),
             "desktop": self.on.desktop.as_str(),
             "screen_read": true,
@@ -303,7 +314,11 @@ impl Ran {
             "stopped": stopped,
             "dropped": self.result.dropped,
             "screen": screen_json(&self.result.screen),
-        })
+        });
+        if let Some((_, held)) = &self.held {
+            data["text"] = held.clone();
+        }
+        data
     }
 }
 

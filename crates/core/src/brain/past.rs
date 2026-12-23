@@ -79,8 +79,9 @@ pub(super) fn lines(lines: &[Command], ran: usize, mode: Mode, screen: &Look) ->
     text
 }
 
-/// The elements a line names by number.
-const fn named(line: &Command) -> [Option<u32>; 2] {
+/// The elements a line names by number: an element called by its name has
+/// the number 0 here, which no look shows.
+fn named(line: &Command) -> [Option<u32>; 2] {
     const fn element(target: Target) -> Option<u32> {
         match target {
             Target::Element(element) => Some(element),
@@ -88,6 +89,7 @@ const fn named(line: &Command) -> [Option<u32>; 2] {
         }
     }
     match *line {
+        Command::Named(ref by_name) => named(by_name.line()),
         Command::Click { target, .. } | Command::Move { target } => [element(target), None],
         Command::Drag { from, to } => [element(from), element(to)],
         Command::Scroll { target, .. } => match target {
@@ -102,6 +104,7 @@ const fn named(line: &Command) -> [Option<u32>; 2] {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
+        | Command::WaitFor { .. }
         | Command::Confirm { .. } => [None, None],
     }
 }

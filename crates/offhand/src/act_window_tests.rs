@@ -147,3 +147,23 @@ fn a_dry_run_refuses_a_size_no_display_could_show() {
     );
     assert!(platform.window_changes().is_empty());
 }
+
+#[test]
+fn a_text_is_answered_under_the_mark_the_next_run_takes() {
+    let mut platform = machine();
+    let (mark, _) = observed(&mut platform, &[]);
+    let options = ["--mode", "background", "--app", "mail", "--text"];
+    let mut run = |mark: &str, text: &str, line: &str| {
+        let own = [text, "--snapshot", mark, line];
+        let ran = act(&mut platform, &[&options[..], &own[..]].concat());
+        ran.expect("the batch runs").to_text()
+    };
+    let said = run(&mark, "ana", "click \"Hello from Ana\"");
+    let held = format!("\nsnapshot {mark}\n#7 listitem \"Hello from Ana\" click\n");
+    assert!(said.ends_with(&held), "{said}");
+    let none = run(&mark, "nowhere", "click #7");
+    assert!(none.ends_with("\nno element holds the text\n"), "{none}");
+    // A batch that stopped says why, and no more.
+    let stopped = run(&mark, "ana", "click #3");
+    assert!(stopped.ends_with("dropped 0 lines\n"), "{stopped}");
+}

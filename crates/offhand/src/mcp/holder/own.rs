@@ -245,19 +245,56 @@ impl Holder {
             )),
             Desktop::Own => {
                 let mut session = self.session()?;
-                let result = session.run(platform, snapshot, batch);
-                if session.stopped() {
-                    self.stopped = Some(Stopped::Person);
-                }
-                self.own.opening = Some(session);
-                self.own.opened = batch.iter().rev().find_map(|line| {
+                let opened = batch.iter().rev().find_map(|line| {
                     let Command::Open { what } = line else {
                         return None;
                     };
                     Some(what.clone())
                 });
+                let mut found = None;
+                let mut window = |platform: &mut dyn Platform| {
+                    let windows = platform.windows()?;
+                    let window = self.brought(platform, opened.as_deref(), windows)?;
+                    found = Some(window.clone());
+                    Ok(window)
+                };
+                let result = session.run_opening(platform, snapshot, batch, &mut window);
+                if session.stopped() {
+                    self.stopped = Some(Stopped::Person);
+                }
+                if let Some(window) = found
+                    && session.bound()
+                {
+                    let used = |ran: &BatchResult| super::after::used_window(batch, ran);
+                    self.bound = Some(Bound {
+                        window,
+                        session,
+                        number: 0,
+                        sparse: false,
+                        on_trial: !result.as_ref().is_ok_and(used),
+                        new: false,
+                    });
+                } else {
+                    self.own.opening = Some(session);
+                    self.own.opened = opened;
+                }
                 result
             }
         }
+    }
+
+    /// The one window among `windows` that an `open` line brought: that of
+    /// the app it named, or else the only one there.
+    pub(super) fn brought(
+        &self,
+        platform: &dyn Platform,
+        app: Option<&str>,
+        windows: Vec<Window>,
+    ) -> Result<Window, Error> {
+        let pick = app.map_or(Pick::Keyboard, |app| Pick::App(app.to_owned()));
+        if let [only] = &*windows {
+            return Ok(only.clone());
+        }
+        self.choose(&pick, platform, windows)
     }
 }
