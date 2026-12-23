@@ -10,7 +10,7 @@ use slint::{ComponentHandle, Global, Model, ModelRc, PlatformError, Timer, Timer
 
 use crate::agents::{Agent, Desktop, State, plain};
 use crate::offhand::{Failure, Offhand, Stop};
-use crate::ui::{AgentRow, AgentState, PanelWindow, View, Words};
+use crate::ui::{AgentDesktop, AgentRow, AgentState, PanelWindow, View, Words};
 
 /// How often the list is read while the window is not minimised.
 const EVERY: Duration = Duration::from_secs(1);
@@ -234,15 +234,16 @@ fn reason(words: &Words, failure: Failure) -> slint::SharedString {
 }
 
 fn row(agent: &Agent, now: u64) -> AgentRow {
-    let (app, title) = agent
-        .window
-        .as_ref()
-        .map_or_else(Default::default, |window| {
-            (
-                plain(&window.app, LONGEST_NAME),
-                plain(&window.title, LONGEST_NAME),
-            )
-        });
+    let name = |said: &str| plain(said, LONGEST_NAME);
+    let (app, title) = match (&agent.window, &agent.other_window) {
+        (None, None) => Default::default(),
+        (Some(one), None) | (None, Some(one)) => (name(&one.app), name(&one.title)),
+        // Two titles do not fit in a line.
+        (Some(one), Some(other)) => {
+            let apps = format!("{}, {}", name(&one.app), name(&other.app));
+            (apps, String::new())
+        }
+    };
     let seconds = now.saturating_sub(agent.started.unwrap_or(now));
     // Whole minutes after the first, so that the row changes only when what
     // it shows does.
@@ -258,7 +259,12 @@ fn row(agent: &Agent, now: u64) -> AgentRow {
         client: plain(agent.client.as_deref().unwrap_or_default(), LONGEST_NAME).into(),
         app: app.into(),
         title: title.into(),
-        own_desktop: agent.desktop == Some(Desktop::Own),
+        desktop: match agent.desktop {
+            // Of an agent that cannot be read no desktop is shown.
+            Some(Desktop::Person) | None => AgentDesktop::Person,
+            Some(Desktop::Own) => AgentDesktop::Own,
+            Some(Desktop::Both) => AgentDesktop::Both,
+        },
         state: match agent.state {
             None => AgentState::Unknown,
             Some(State::Ready) => AgentState::Ready,

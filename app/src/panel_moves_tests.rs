@@ -1,6 +1,17 @@
-//! Lines that move under the pointer.
+//! Lines that move under the pointer, and the line of an agent on both
+//! desktops.
 
 use super::*;
+
+#[test]
+fn an_agent_on_both_desktops_is_one_line_with_both_apps() {
+    let both = agent(2, "ready").replace("own", "both");
+    let other = r#""other_window":{"app":"mail","title":"Inbox"},"state""#;
+    let window = window(&both.replace(r#""state""#, other));
+    let said = "Agent 2, claude-code, ready, charmap, mail, on your desktop and its own hidden \
+                one, running for 2 h 1 min";
+    assert_eq!(labels(&window, AccessibleRole::ListItem), [said]);
+}
 
 #[test]
 fn a_click_that_the_list_moves_under_stops_no_other_agent() {

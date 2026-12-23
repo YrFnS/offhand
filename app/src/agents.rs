@@ -22,6 +22,8 @@ pub struct Agent {
     pub client: Option<String>,
     pub desktop: Option<Desktop>,
     pub window: Option<AppWindow>,
+    /// Of an agent on both desktops that has a window on each.
+    pub other_window: Option<AppWindow>,
     pub state: Option<State>,
     /// Unix seconds.
     pub started: Option<u64>,
@@ -33,6 +35,7 @@ pub enum Desktop {
     /// The agent's own, which the person does not see.
     Own,
     Person,
+    Both,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]

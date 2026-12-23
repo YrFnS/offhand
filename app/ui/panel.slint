@@ -2,9 +2,9 @@
 // src/panel.rs.
 
 import { AboutSlint, Button, Palette, ScrollView } from "std-widgets.slint";
-import { AgentState, Trouble, Words } from "words.slint";
+import { AgentDesktop, AgentState, Trouble, Words } from "words.slint";
 
-export { AgentState, Trouble, Words }
+export { AgentDesktop, AgentState, Trouble, Words }
 
 export enum View { waiting, agents, failed }
 
@@ -17,10 +17,11 @@ export struct AgentRow {
     // and state mean something then.
     known: bool,
     client: string,
-    // Both empty while it has no window.
+    // Both empty while it has no window. With one on each desktop, both apps
+    // and no title.
     app: string,
     title: string,
-    own-desktop: bool,
+    desktop: AgentDesktop,
     state: AgentState,
     seconds: int,
 }
@@ -108,13 +109,13 @@ component AgentLine inherits Rectangle {
     background: root.striped ? Theme.stripe : transparent;
     accessible-role: list-item;
     accessible-label: !root.agent.known ? Words.unknown-agent(root.agent.number, root.state)
-        : Words.agent(root.agent.number, root.client, root.state, root.window, root.agent.own-desktop, Words.calm-duration(root.agent.seconds));
+        : Words.agent(root.agent.number, root.client, root.state, root.window, root.agent.desktop, Words.calm-duration(root.agent.seconds));
 
     Cells {
         number: root.agent.number;
         client: root.client;
         window: root.window;
-        desktop: root.agent.known ? Words.desktop-name(root.agent.own-desktop) : "";
+        desktop: root.agent.known ? Words.desktop-name(root.agent.desktop) : "";
         state: root.state;
         duration: root.duration;
         dot: root.agent.state == AgentState.working ? Palette.accent-background
