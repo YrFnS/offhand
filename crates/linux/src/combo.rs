@@ -15,7 +15,7 @@ use crate::action_names::Trip;
 use crate::atspi::{self, Fact, Node, held, nodes, object};
 use crate::bus::{Bus, read};
 use crate::gone::alone;
-use crate::mapping::Facts;
+use crate::mapping::{COMBO_BOX, Facts, MENU_ITEM};
 
 /// The most children of one drop-down list that are looked at: a menu,
 /// and the field of one that can be typed into.
@@ -25,6 +25,17 @@ fn unsupported(why: &str) -> Error {
     Error::new(ErrorCode::Unsupported, why)
 }
 
+/// Whether an element is a list `fill` asks about.
+fn drops_down(facts: &Facts) -> bool {
+    facts.role == COMBO_BOX && facts.selection && !facts.password()
+}
+
+/// Whether an item of this role in a list's menu is an option: not a line
+/// between two, nor a menu of further options.
+fn is_option(role: u32) -> bool {
+    role == MENU_ITEM
+}
+
 /// Sets `options` and `option` of each drop-down list among `things`, in
 /// three trips, however many lists; none when there is no list.
 pub(crate) fn fill(
@@ -32,7 +43,7 @@ pub(crate) fn fill(
     things: &mut [(&Node, &mut Facts)],
     trip: Trip,
 ) -> Result<(), Error> {
-    let lists = things.iter_mut().filter(|(_, facts)| facts.drops_down());
+    let lists = things.iter_mut().filter(|(_, facts)| drops_down(facts));
     let mut lists: Vec<_> = lists.collect();
     let mut asked = Vec::new();
     for (node, _) in &lists {
@@ -55,7 +66,7 @@ pub(crate) fn fill(
     for ((place, _, chosen), said) in whose.into_iter().zip(said.chunks(3)) {
         let role = read::<u32>(&said[0]).unwrap_or(0);
         let facts = &mut lists[place].1;
-        if chosen && Facts::is_option(role) {
+        if chosen && is_option(role) {
             facts.option = held(&said[2]);
         } else if !chosen && Facts::is_menu(role) {
             facts.options |= held::<i32>(&said[1]).is_some_and(|count| count > 0);
@@ -85,7 +96,7 @@ pub(crate) fn called(bus: &mut Bus, list: &Node, name: &str) -> Result<Vec<Node>
     }
     let said = alone(bus, &asked)?;
     let named = options.into_iter().zip(said.chunks(2)).filter(|(_, said)| {
-        read::<u32>(&said[0]).is_some_and(Facts::is_option)
+        read::<u32>(&said[0]).is_some_and(is_option)
             && held::<String>(&said[1]).is_some_and(|its| its == name)
     });
     Ok(named.map(|(option, _)| option).collect())

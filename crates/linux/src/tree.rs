@@ -13,7 +13,9 @@
 //! descendants, as a table does, is first asked how many children it has,
 //! and for the children only when they fit in what is left of the count:
 //! such an element may count every cell it could ever show, and listing
-//! them would take its app longer than any wait here lasts.
+//! them would take its app longer than any wait here lasts. Of a table of
+//! more cells than `table::WHOLE` the ones in view are read (`table`), and
+//! an empty one of those is left out unless it is focused or selected.
 //!
 //! AT-SPI has a cache interface that sends a whole app's tree in one
 //! answer; GTK 3 no longer answers it (at-spi2-core 2.60 says the method
@@ -43,9 +45,11 @@ use offhand_core::platform::{ElementHandle, RawElement};
 
 use crate::action_names;
 use crate::atspi::{self, Fact, Node, value_fact, value_of};
-use crate::bus::{Answer, Bus, read};
+use crate::bus::Bus;
 use crate::gone::{alone, answered, vanished};
-use crate::mapping::{self, Facts};
+use crate::mapping::Facts;
+use crate::one::{Read, WHAT, raw};
+use crate::table;
 
 /// What a later read of one element needs of the snapshot that gave its
 /// handle out.
@@ -56,60 +60,6 @@ pub(crate) struct Kept {
     pub(crate) password: bool,
     /// The element it was listed under offers the Selection interface.
     pub(crate) parent_selects: bool,
-}
-
-/// What the first trip of a level asks of each element, in this order.
-const WHAT: [Fact; 5] = [
-    Fact::Role,
-    Fact::Name,
-    Fact::States,
-    Fact::Interfaces,
-    Fact::Extents,
-];
-
-/// One element as it was read.
-struct Read {
-    node: Node,
-    facts: Facts,
-    name: String,
-    value: Option<String>,
-    /// Where its children are in the list of what was read.
-    children: Vec<usize>,
-    /// Its app no longer knows it: it went away while the tree was read.
-    gone: bool,
-}
-
-impl Read {
-    fn new(node: Node, inside_password: bool) -> Self {
-        Self {
-            node,
-            facts: Facts {
-                inside_password,
-                ..Facts::default()
-            },
-            name: String::new(),
-            value: None,
-            children: Vec::new(),
-            gone: false,
-        }
-    }
-
-    /// Takes what the first trip said of the element.
-    fn describe(&mut self, said: &[Answer]) {
-        let [role, name, states, interfaces, extents] = said else {
-            return;
-        };
-        let Some(role) = read(role) else {
-            self.gone = true;
-            return;
-        };
-        self.facts.role = role;
-        self.name = atspi::held(name).unwrap_or_default();
-        self.facts.states = atspi::states(states);
-        let interfaces: Vec<String> = read(interfaces).unwrap_or_default();
-        self.facts.offer(&interfaces);
-        self.facts.extents = read(extents);
-    }
 }
 
 /// The tree below `frame`, the frame itself as its root, of `most`
@@ -151,7 +101,7 @@ pub(crate) fn read_tree(
     let mut built: Vec<Option<RawElement>> = all.iter().map(|_| None).collect();
     for place in (0..all.len()).rev() {
         let one = &mut all[place];
-        if one.gone {
+        if one.gone || one.is_blank() {
             continue;
         }
         let children = take(&mut one.children).into_iter();
@@ -165,20 +115,6 @@ pub(crate) fn read_tree(
         )
     });
     Ok((tree?, kept))
-}
-
-/// `one` as core's element, with the `children` it was given.
-fn raw(one: &mut Read, handle: ElementHandle, children: Vec<RawElement>) -> RawElement {
-    RawElement {
-        handle,
-        role: mapping::role(one.facts.role),
-        name: take(&mut one.name),
-        value: take(&mut one.value).or(take(&mut one.facts.option)),
-        state: one.facts.state(),
-        bounds: one.facts.bounds(),
-        capabilities: one.facts.capabilities(),
-        children,
-    }
 }
 
 /// Reads the value of `one`, which is already described, when it has one.
@@ -238,13 +174,18 @@ fn open(
     let answers = answered(bus, &asked)?;
     // The elements that manage their descendants and have few enough.
     let mut counted = Vec::new();
+    // The tables that have too many cells to list.
+    let mut in_part = Vec::new();
     for ((place, fact), answer) in wanted.into_iter().zip(&answers) {
         match fact {
-            Fact::Children => adopt(all, place, answer, most, met),
+            Fact::Children => adopt(all, place, atspi::nodes(answer), most, met),
             Fact::ChildCount => {
                 let left = most.saturating_sub(all.len());
                 let fits = |count: i32| usize::try_from(count).is_ok_and(|count| count <= left);
-                if atspi::held(answer).is_some_and(fits) {
+                let count = atspi::held(answer);
+                if all[place].facts.table && count > Some(table::WHOLE) {
+                    in_part.push(place);
+                } else if count.is_some_and(fits) {
                     counted.push(place);
                 }
             }
@@ -262,17 +203,36 @@ fn open(
         asked.push(atspi::ask(bus, &all[place].node, Fact::Children)?);
     }
     for (place, answer) in counted.into_iter().zip(&answered(bus, &asked)?) {
-        adopt(all, place, answer, most, met);
+        adopt(all, place, atspi::nodes(answer), most, met);
+    }
+    for place in in_part {
+        let view = all[place].facts.bounds().zip(all[0].facts.bounds());
+        let Some(view) = view.and_then(|(table, window)| table::in_view(table, window)) else {
+            continue;
+        };
+        let left = most.saturating_sub(all.len());
+        if let Some(shown) = table::shown(bus, &all[place].node, view, left, answered)? {
+            all[place].value = Some(shown.part);
+            let first = all.len();
+            adopt(all, place, shown.cells, most, met);
+            all[first..].iter_mut().for_each(|cell| cell.in_part = true);
+        }
     }
     Ok(())
 }
 
-/// Puts the children `answer` lists for the element at `place` at the end
-/// of `all`, until it holds `most`.
-fn adopt(all: &mut Vec<Read>, place: usize, answer: &Answer, most: usize, met: &mut HashSet<Node>) {
+/// Puts `children`, those of the element at `place`, at the end of `all`,
+/// until it holds `most`.
+fn adopt(
+    all: &mut Vec<Read>,
+    place: usize,
+    children: Vec<Node>,
+    most: usize,
+    met: &mut HashSet<Node>,
+) {
     let inside_password = all[place].facts.password();
     let parent_selects = all[place].facts.selection;
-    for child in atspi::nodes(answer) {
+    for child in children {
         let next = all.len();
         if next < most && met.insert(child.clone()) {
             all[place].children.push(next);
