@@ -5,14 +5,15 @@
 use std::iter;
 
 use super::drive;
-use super::fresh;
+use super::fresh::{self, Spot};
 use super::menu::{self, Sends};
 use super::own_desktop::no_window;
-use super::own_input::plain;
-use super::point::Place;
+use super::own_input::{plain, posted};
+use super::point::{Frame, Place};
 use super::stop_key::StopKey;
 use crate::actions::{Command, KeyPress};
 use crate::error::{Error, ErrorCode};
+use crate::modes::Mode;
 use crate::perception::Snapshot;
 use crate::platform::{ElementHandle, Platform, Posted, WindowHandle};
 use crate::safety::{self, RiskRules};
@@ -161,11 +162,13 @@ pub(super) fn aim(
 }
 
 /// `refused` when a press at `at`, the middle of the element of `on`, would
-/// land on something the gate did not judge: the middle of a group can be a
-/// button, and a message goes to what is there. So it is read right before
-/// the post. Another element there may not be named with a risk word, and
-/// one the platform cannot name may be anything. A pixel was judged by what
-/// is at it (`point`).
+/// land on an element named with a risk word that is not the one the gate
+/// judged: the middle of a group can be a button, and a message goes to what
+/// is there. The platform is asked for one element, the innermost it names
+/// at the point, and only its name is held to `rules`: a harmless one that
+/// is not a part of the element of `on` passes, and so does whatever comes
+/// there after the answer. Where the platform names none it may be anything.
+/// A pixel was judged by what is at it (`point`).
 pub(super) fn lands(
     platform: &mut dyn Platform,
     window: WindowHandle,
@@ -176,8 +179,20 @@ pub(super) fn lands(
     let Place::Element(spot) = on else {
         return Ok(());
     };
+    let id = spot.element.id;
     let there = platform.element_at(window, at.0, at.1).ok().flatten();
     let what = match &there {
+        None if matches!(platform.shows_at(window, at.0, at.1), Ok(false)) => {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                format!(
+                    "another window shows over the middle of #{id}, so the button would go down \
+                     there and nothing was posted. Observe again: a menu, a bubble or a dialog of \
+                     the app comes first in the snapshot. Close it, or name a pixel of #{id} that \
+                     it does not cover"
+                ),
+            ));
+        }
         None => "nothing says what is".to_owned(),
         Some(there) if there.name == spot.element.name => return Ok(()),
         Some(there) => match rules.risky_word(&there.name) {
@@ -189,7 +204,6 @@ pub(super) fn lands(
             ),
         },
     };
-    let id = spot.element.id;
     Err(Error::new(
         ErrorCode::Refused,
         format!(
@@ -197,6 +211,27 @@ pub(super) fn lands(
              posted. Name the element that is meant, or a pixel of #{id} beside it"
         ),
     ))
+}
+
+/// `lands`, for each of `named`, the elements that `command` names, when it
+/// posts a press on them. Asked before the person is, who would say yes to
+/// a line that cannot run, or to another element than the one pressed.
+pub(super) fn would_land(
+    platform: &mut dyn Platform,
+    frame: Frame,
+    command: &Command,
+    named: &[Spot],
+    rules: &RiskRules,
+) -> Result<(), Error> {
+    let first = named.first().map(|spot| &spot.element);
+    if frame.mode != Mode::Background || !posted(frame.desktop, command, first) {
+        return Ok(());
+    }
+    named.iter().try_for_each(|spot| {
+        let on = Place::Element(spot.clone());
+        let (at, window) = aim(platform, frame.window, &on)?;
+        lands(platform, window, &on, at, rules)
+    })
 }
 
 /// Posts the click or the turn of the wheel that `what` makes of the

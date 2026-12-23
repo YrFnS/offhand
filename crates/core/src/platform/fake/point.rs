@@ -4,7 +4,7 @@
 
 use super::{FakePlatform, Received};
 use crate::error::{Error, ErrorCode};
-use crate::perception::Bounds;
+use crate::perception::{Bounds, Role};
 use crate::platform::{InputEvent, RawElement, Window, WindowHandle};
 
 /// The first element at or below `node`, in tree order, that `wanted` says
@@ -133,12 +133,16 @@ impl FakePlatform {
 }
 
 /// The last element at or below `node`, in tree order, whose place on
-/// screen holds the point.
+/// screen holds the point. A text field stands for its text.
 fn last_at(node: &RawElement, x: i32, y: i32) -> Option<&RawElement> {
     let held = |node: &&RawElement| node.bounds.is_some_and(|bounds| bounds.holds(x, y));
     let below = node.children.iter().rev();
+    let own = |found: &RawElement| node.children.iter().any(|child| std::ptr::eq(child, found));
+    let in_a_field =
+        |found: &RawElement| node.role == Role::TextField && found.role == Role::Text && own(found);
     below
         .into_iter()
         .find_map(|child| last_at(child, x, y))
+        .filter(|found| !in_a_field(found))
         .or_else(|| Some(node).filter(held))
 }

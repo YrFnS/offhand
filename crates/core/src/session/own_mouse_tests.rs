@@ -8,7 +8,7 @@ use super::own_input_tests::{observed, posted, run, untouched};
 use super::point_fixtures::{Change, Desk};
 use crate::actions::{Button, Direction};
 use crate::desktop::Desktop;
-use crate::error::ErrorCode;
+use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Bounds, Role};
 use crate::platform::fake::FakePlatform;
@@ -162,8 +162,58 @@ fn a_press_that_would_land_on_another_risky_element_is_refused() {
         width: 20,
         height: 20,
     }]);
-    assert_eq!(run(&mut fake, "click #2 double"), Some(ErrorCode::Refused));
+    let refused = stops(&mut fake, "click #2 double");
+    assert_eq!(refused.code, ErrorCode::Refused);
+    let said = "another window shows over the middle of #2";
+    assert!(refused.message.starts_with(said), "{refused}");
     assert!(untouched(&fake));
+}
+
+/// What stops `line`, which must not run whole.
+fn stops(fake: &mut FakePlatform, line: &str) -> Error {
+    let (mut session, number) = observed(Mode::Background, Desktop::Own, fake);
+    let ran = session.run(fake, number, &batch(line)).unwrap();
+    ran.stopped.unwrap_or_else(|| panic!("{line} ran")).error
+}
+
+/// "Send" is a risk word, and so is the "Delete all" in the middle of it: a
+/// yes to the first would not cover the second.
+#[test]
+fn nobody_is_asked_about_a_press_that_would_land_on_another_risky_element() {
+    for line in ["click #3 right", "click #3", "drag #3 #2", "drag #2 #3"] {
+        let mut fake = fake_with(holding("Send", "Delete all", (240, 210)));
+        fake.answer(Answer::Yes);
+        let refused = stops(&mut fake, line);
+        assert_eq!(refused.code, ErrorCode::Refused, "{line}: {refused}");
+        assert!(refused.message.starts_with("button \"Delete all\""));
+        assert!(untouched(&fake) && fake.asked().is_empty(), "{line}");
+    }
+    // A press by the element's own action lands on the element.
+    let mut fake = fake_with(tree_with("Send", |send| {
+        send.children = holding("Send", "Delete all", (240, 210)).children;
+    }));
+    fake.answer(Answer::Yes);
+    assert_eq!(run(&mut fake, "click #3"), None);
+    assert_eq!((fake.asked().len(), fake.received().len()), (1, 1));
+}
+
+/// What a field says is not what it does.
+#[test]
+fn the_text_a_field_holds_does_not_stop_a_click_on_the_field() {
+    let field = |role| {
+        tree_with("To", |to| {
+            let mut text = RawElement::new(handle(21), role, "Please send it today");
+            text.bounds = to.bounds;
+            to.children = vec![text];
+        })
+    };
+    let middle = "click #4 right";
+    assert_eq!(run(&mut fake_with(field(Role::Text)), middle), None);
+    let refused = stops(&mut fake_with(field(Role::Link)), middle);
+    assert!(
+        refused.message.starts_with("link \"Please send"),
+        "{refused}"
+    );
 }
 
 #[test]

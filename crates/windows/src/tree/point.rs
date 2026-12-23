@@ -18,7 +18,8 @@ use std::time::{Duration, Instant};
 use offhand_core::platform::RawElement;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationCacheRequest, IUIAutomationElement, UIA_FrameworkIdPropertyId,
+    IUIAutomationCacheRequest, IUIAutomationElement, UIA_ControlTypePropertyId,
+    UIA_EditControlTypeId, UIA_FrameworkIdPropertyId, UIA_TextControlTypeId,
 };
 use windows::core::Result;
 
@@ -77,11 +78,13 @@ impl TreeReader {
     /// Once it is known what is at the point (`found`), one request finds
     /// the element a snapshot would list for it: a part that only the raw
     /// view has, such as the text drawn inside a button, stands for the
-    /// control it is part of. Then, as for `focused`, one request for each
-    /// element above it says whether it is of `hwnd` and inside a password
-    /// field, and of an element outside `hwnd` nothing else is asked. Inside
-    /// it, one more request reads the element. Its value is never asked for,
-    /// whatever it is: the safety gate judges a role, a name and a state.
+    /// control it is part of. So does a text for the field that holds it,
+    /// with one request more: what a field says is not what it does. Then,
+    /// as for `focused`, one request for each element above it says whether
+    /// it is of `hwnd` and inside a password field, and of an element
+    /// outside `hwnd` nothing else is asked. Inside it, one more request
+    /// reads the element. Its value is never asked for, whatever it is: the
+    /// safety gate judges a role, a name and a state.
     pub(crate) fn at(&self, hwnd: HWND, x: i32, y: i32) -> Result<Option<RawElement>> {
         let place = self.place_request()?;
         let Some(found) = self.found(POINT { x, y }, &place)? else {
@@ -91,9 +94,19 @@ impl TreeReader {
         let controls = unsafe { self.automation.ControlViewWalker() }?;
         // SAFETY: all three are live COM objects, which is all the call needs.
         let listed = unsafe { controls.NormalizeElementBuildCache(&found, &place) };
-        let Some(found) = cache::found(listed)? else {
+        let Some(mut found) = cache::found(listed)? else {
             return Ok(None);
         };
+        let kind = |element| cache::number(element, UIA_ControlTypePropertyId);
+        if kind(&found)? == UIA_TextControlTypeId.0 {
+            // SAFETY: as for the call above.
+            let above = unsafe { controls.GetParentElementBuildCache(&found, &place) };
+            if let Some(field) = cache::found(above)?
+                && kind(&field)? == UIA_EditControlTypeId.0
+            {
+                found = field;
+            }
+        }
         let Some(inside_password) = self.inside(&found, hwnd, &place)? else {
             return Ok(None);
         };
