@@ -18,6 +18,7 @@ use crate::dialog;
 use crate::frame::{self, Shown};
 use crate::handles::Handles;
 use crate::input::announced;
+use crate::keyboard;
 use crate::lend::Lends;
 use crate::listed::Owner;
 use crate::person::{Person, counts};
@@ -185,12 +186,12 @@ impl Platform for LinuxPlatform {
     /// The element that says it has the keyboard, of the window or of the
     /// dialog of it that has it, read as `element` reads one, with no handle
     /// that names it: core acts through none it is given here. The search is
-    /// `tree::read_focused`'s.
+    /// `keyboard`'s.
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
         let window = self.has_keyboard(window)?;
         let (mut bus, frame) = self.frame_of(window)?;
         let nobody = ElementHandle(0);
-        tree::read_focused(&mut bus, frame, ELEMENTS_MOST, nobody)
+        keyboard::read_focused(&mut bus, frame, ELEMENTS_MOST, nobody)
     }
 
     /// One element of a window's latest snapshot as its app says it is
@@ -222,19 +223,18 @@ impl Platform for LinuxPlatform {
             .handles
             .find(element.0)
             .ok_or_else(|| unknown(element))?;
-        let (mut bus, active) = if *action == ElementAction::Focus {
+        if *action == ElementAction::Focus {
             let (mut bus, frame) = self.frame_of(WindowHandle(window))?;
             // Chromium's frame says so only while something else listens on
             // the bus, and a drop-down list's window is never the X server's.
-            let active = tree::read_facts(&mut bus, &Kept::new(frame))?.active()
+            let active = tree::read_facts(&mut bus, &Kept::new(frame.clone()))?.active()
                 || window_list::active(&self.desktop)?.is_some_and(|id| u64::from(id) == window);
-            (bus, active)
-        } else {
-            self.admit(WindowHandle(window))?;
-            let named = Named::read(Some(&self.desktop));
-            (a11y_bus::open(&named, self.request)?.0, false)
-        };
-        act::perform(&mut bus, kept, action, active)
+            return keyboard::give(&mut bus, (&frame, ELEMENTS_MOST), kept, active);
+        }
+        self.admit(WindowHandle(window))?;
+        let named = Named::read(Some(&self.desktop));
+        let (mut bus, _) = a11y_bus::open(&named, self.request)?;
+        act::perform(&mut bus, kept, action, false)
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {

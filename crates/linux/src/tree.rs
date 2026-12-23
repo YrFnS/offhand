@@ -30,7 +30,7 @@
 //! One element is read again by the same two questions (`read_one`), and
 //! the one with the keyboard is found by the first trip of each level,
 //! which says who is focused, and stops at the first level that has one
-//! (`read_focused`). Neither reads children, and neither reads a value that
+//! (`keyboard::read_focused`). Neither reads children, and neither reads a value that
 //! the tree would not: what the snapshot took for a password field stays
 //! one (`Kept`), whatever its app says now. An element or an app that is
 //! gone is `stale_ref` there, since the element is what was asked for.
@@ -147,7 +147,7 @@ fn fill_value(bus: &mut Bus, one: &mut Read) -> Result<(), Error> {
 }
 
 /// The first trip: what each element of `level` is.
-fn describe(bus: &mut Bus, all: &mut [Read], level: Range<usize>) -> Result<(), Error> {
+pub(crate) fn describe(bus: &mut Bus, all: &mut [Read], level: Range<usize>) -> Result<(), Error> {
     let mut asked = Vec::new();
     for one in &all[level.clone()] {
         for fact in WHAT {
@@ -163,7 +163,7 @@ fn describe(bus: &mut Bus, all: &mut [Read], level: Range<usize>) -> Result<(), 
 
 /// The second trip: the children of each element of `level`, which go to
 /// the end of `all` until it holds `most`, and its value when `values`.
-fn open(
+pub(crate) fn open(
     bus: &mut Bus,
     all: &mut Vec<Read>,
     level: Range<usize>,
@@ -361,38 +361,4 @@ pub(crate) fn read_one(
     let mut one = fresh(bus, kept)?;
     fill_value(bus, &mut one)?;
     Ok(raw(&mut one, handle, Vec::new()))
-}
-
-/// The element below `frame` that has the keyboard, without its children
-/// and under `handle`, or None when none says it has. Of `most` elements
-/// at most are looked at; the levels nearest the frame come first, and the
-/// first level with a focused element decides, the first of that level
-/// when it has several. No value is asked for, the found element's
-/// neither: core judges it by what it is, and its text may be a document.
-pub(crate) fn read_focused(
-    bus: &mut Bus,
-    frame: Node,
-    most: usize,
-    handle: ElementHandle,
-) -> Result<Option<RawElement>, Error> {
-    let mut met = HashSet::from([frame.clone()]);
-    let mut all = vec![Read::new(frame, false)];
-    let mut level = 0..1;
-    while !level.is_empty() {
-        describe(bus, &mut all, level.clone())?;
-        if all[0].gone {
-            return Err(vanished());
-        }
-        let focused = |one: &&Read| !one.gone && one.facts.state().focused;
-        if let Some(place) = all[level.clone()].iter().position(|one| focused(&one)) {
-            let one = &mut all[level.start + place];
-            let names = vec![(&one.node, &mut one.facts)];
-            action_names::fill(bus, names, alone)?;
-            return Ok(Some(raw(one, handle, Vec::new())));
-        }
-        let below = all.len();
-        open(bus, &mut all, level, most, &mut met, false)?;
-        level = below..all.len();
-    }
-    Ok(None)
 }

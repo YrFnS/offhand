@@ -11,7 +11,8 @@ use zbus::message::Message;
 use crate::bus::{Bus, DAEMON};
 use crate::bus_tests::{Fake, LIMIT};
 use crate::gone::APP_GONE;
-use crate::tree::{Kept, read_focused, read_one};
+use crate::keyboard::read_focused;
+use crate::tree::{Kept, read_one};
 use crate::tree_tests::{APP, ENTRY, SHOWN, Thing, a_window, app, node, says};
 
 /// The state bits `FOCUSED` and `CHECKED`.
