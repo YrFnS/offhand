@@ -90,8 +90,8 @@ const KEPT: &str = "the app did not leave the tab it shows, as when something on
 pub(crate) enum Classic {
     /// Turn the tab control to the tab at this place.
     Tab(Control, usize),
-    /// Select the item at this place of the list box.
-    Item(Control, usize),
+    /// Select the item at this place of the list box, by a click or not.
+    Item(Control, usize, bool),
     /// Choose the option at this place of the combo box, and close its
     /// list or not.
     Option(Control, usize, bool),
@@ -109,7 +109,7 @@ impl Classic {
     pub(crate) fn act(self, uia: impl FnOnce() -> Result<()>) -> Result<()> {
         match self {
             Self::Tab(tabs, index) => tabs.turn(index),
-            Self::Item(list, index) => list.pick(index),
+            Self::Item(list, index, click) => list.pick(index, click),
             Self::Option(combo, index, closes) => combo.choose(index, closes),
             Self::Named(combo, name) => {
                 if combo.choose_named(&name)? {
@@ -202,7 +202,7 @@ pub(crate) fn of(
         UIA_HeaderItemControlTypeId,
     ];
     match action {
-        ElementAction::SetValue(text) => Ok(field(Control::new(own, wait), role, text)),
+        ElementAction::SetValue(text) => Ok(field(Control::new(own, wait), role, text)?),
         ElementAction::Press | ElementAction::Select | ElementAction::Toggle
             if own.is_invalid() && items.contains(&role) =>
         {
@@ -226,11 +226,13 @@ fn item(
     wait: Duration,
     action: &ElementAction,
 ) -> result::Result<Option<Classic>, Failed> {
-    let Ok(Some((above, window))) = reader.window_above(element) else {
-        return Ok(None);
+    let (above, window) = match reader.window_above(element) {
+        Ok(Some(found)) => found,
+        Err(error) if until_modal::timed_out(&error) => return Err(error.into()),
+        Ok(None) | Err(_) => return Ok(None),
     };
     let control = Control::new(window, wait);
-    let Some(kind) = control.kind() else {
+    let Some(kind) = control.kind()? else {
         return Ok(None);
     };
     // SAFETY: the call takes the handle by value, whatever it names.
@@ -239,44 +241,46 @@ fn item(
     let place = || {
         // SAFETY: `element` is a live COM object, which is all the call needs.
         let id = unsafe { element.GetCurrentPropertyValue(UIA_LegacyIAccessibleChildIdPropertyId) };
-        let id = i32::try_from(&id.ok()?).ok()?;
-        usize::try_from(id - 1).ok()
+        let id = i32::try_from(&id?).ok();
+        Result::Ok(id.and_then(|id| usize::try_from(id - 1).ok()))
     };
+    // As a click does, a press closes an open list of options.
+    let click = matches!(action, ElementAction::Press);
     Ok(match by(role, kind, own_provider) {
         By::Uia => None,
         By::Select => Some(Classic::Row),
         // The item beside the box can still be selected.
         By::Hand if matches!(action, ElementAction::Select) => None,
         By::Hand => return Err(unsupported(HAND)),
-        By::Tabs => match place() {
+        By::Tabs => match place()? {
             Some(index) if control.buttons() && !control.shows(index)? => {
                 return Err(unsupported(BUTTON_TAB));
             }
             index => index.map(|index| Classic::Tab(control, index)),
         },
-        By::List => place().map(|index| Classic::Item(control, index)),
+        By::List => place()?.map(|index| Classic::Item(control, index, click)),
         By::Combo => {
             let combo = reader.window_above(&above)?.map(|(_, over)| over);
             let combo = combo.map(|combo| Control::new(combo, wait));
-            let combo = combo.filter(|combo| combo.kind() == Some(Kind::Combo));
-            // As a click does, a press closes the open list.
-            let closes = matches!(action, ElementAction::Press);
-            combo
-                .zip(place())
-                .map(|(combo, index)| Classic::Option(combo, index, closes))
+            match combo {
+                Some(combo) if combo.kind()? == Some(Kind::Combo) => {
+                    place()?.map(|index| Classic::Option(combo, index, click))
+                }
+                Some(_) | None => None,
+            }
         }
     })
 }
 
 /// `of` for a value set on the control `own`: a combo box, or the field
 /// inside one.
-fn field(own: Control, role: UIA_CONTROLTYPE_ID, text: &str) -> Option<Classic> {
+fn field(own: Control, role: UIA_CONTROLTYPE_ID, text: &str) -> Result<Option<Classic>> {
     if role == UIA_EditControlTypeId {
         let combo = own.parent();
-        return (combo.kind() == Some(Kind::Combo)).then_some(Classic::Text(combo));
+        return Ok((combo.kind()? == Some(Kind::Combo)).then_some(Classic::Text(combo)));
     }
     // One that its app draws, and that keeps no names, cannot be searched.
     let searched =
-        role == UIA_ComboBoxControlTypeId && own.kind() == Some(Kind::Combo) && own.names();
-    searched.then(|| Classic::Named(own, HSTRING::from(text)))
+        role == UIA_ComboBoxControlTypeId && own.kind()? == Some(Kind::Combo) && own.names();
+    Ok(searched.then(|| Classic::Named(own, HSTRING::from(text))))
 }

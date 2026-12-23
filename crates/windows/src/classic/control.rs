@@ -19,6 +19,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Error, HRESULT, HSTRING, Result};
 
+use crate::until_modal::timed_out;
+
 /// `TCM_GETCURSEL`, `TCM_SETCURFOCUS` and `TCS_BUTTONS` of commctrl.h.
 const TCM_GETCURSEL: u32 = 0x130B;
 const TCM_SETCURFOCUS: u32 = 0x1330;
@@ -139,17 +141,23 @@ impl Control {
         Ok(())
     }
 
-    /// None for a window of any other kind, and for one that does not say.
-    pub(super) fn kind(self) -> Option<Kind> {
+    /// None for a window of any other kind, and for one that cannot be
+    /// asked. An app too slow to say is an error: UI Automation's own way,
+    /// which is taken for None, can be a double click with the real mouse.
+    pub(super) fn kind(self) -> Result<Option<Kind>> {
         if self.window == 0 {
-            return None;
+            return Ok(None);
         }
-        let index = self.send(WM_GETOBJECT, 0, OBJID_QUERYCLASSNAMEIDX.0 as isize);
+        let index = match self.send(WM_GETOBJECT, 0, OBJID_QUERYCLASSNAMEIDX.0 as isize) {
+            Ok(index) => index,
+            Err(error) if timed_out(&error) => return Err(error),
+            Err(_) => return Ok(None),
+        };
         let mut class = [0_u16; 32];
         // SAFETY: the call writes only inside the slice it is given.
         let length = unsafe { RealGetWindowClassW(self.window(), &mut class) } as usize;
         let class = String::from_utf16_lossy(&class[..length.min(class.len())]);
-        kind(index.ok()?, &class)
+        Ok(kind(index, &class))
     }
 
     /// Whether a tab control draws its tabs as buttons.
@@ -170,11 +178,16 @@ impl Control {
         Ok(())
     }
 
-    /// Selects the item at `index` of a list box, and no other.
-    pub(super) fn pick(self, index: usize) -> Result<()> {
+    /// Selects the item at `index` of a list box, and no other. In a list
+    /// where each click turns one item on or off, a `click` does that.
+    pub(super) fn pick(self, index: usize, click: bool) -> Result<()> {
         let (style, at) = (self.style(), index as isize);
-        let several = style & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL) != 0;
-        let is_picked = if several {
+        let several = style & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL);
+        let turns = click && several == LBS_MULTIPLESEL;
+        let several = several != 0;
+        let is_picked = if turns {
+            false
+        } else if several {
             self.send(LB_GETSELCOUNT, 0, 0)? == 1 && self.send(LB_GETSEL, index, 0)? > 0
         } else {
             self.send(LB_GETCURSEL, 0, 0)? == at
@@ -182,7 +195,10 @@ impl Control {
         if is_picked {
             return Ok(());
         }
-        let picked = if several {
+        let picked = if turns {
+            let is_on = self.send(LB_GETSEL, index, 0)? > 0;
+            self.send(LB_SETSEL, usize::from(!is_on), at)?
+        } else if several {
             self.send(LB_SETSEL, 0, -1)?;
             self.send(LB_SETSEL, 1, at)?
         } else {
