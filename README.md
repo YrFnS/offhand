@@ -136,7 +136,9 @@ offhand act --mode background --desktop own --app "Character Map" --text "copy" 
   yours.
 - **auto**: works behind your windows as background does, and uses the real
   mouse and keyboard only for a step that cannot be done that way, and only
-  while the app's window is in front. Your own mouse or keyboard pauses that.
+  while the app's window is in front. Two steps can put a window there:
+  `open` and `window front`. Your own mouse or keyboard pauses all of this
+  but the work in a window behind the one you use.
 - **drive**: takes the real mouse and keyboard.
 
 In auto mode the setting `allow` under `[drive]` in the config file says
