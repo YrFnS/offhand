@@ -80,8 +80,9 @@ fn rows_whose_columns_were_not_read_are_told() {
         let view = view.expect("no subtree is named");
         (view.to_text(), view.to_json())
     };
-    let note = "rows whose columns were not read in time, so that no search by text finds what \
-                is in them: 1; scroll, or read one by within and from 0\n";
+    let note = "rows whose columns were not read, as time ran out or the list changed meanwhile, \
+                so that no search by text finds what is in them: 1; observe again, scroll, \
+                or read one by within and from 0\n";
     let (text, json) = forms(true, None);
     let lines = "#1 window \"Files\"\n #2 listitem \"one\"=\"Text\"\n #3 listitem \"two\"";
     assert_eq!(text, format!("{lines} columns-unread\n{note}"));

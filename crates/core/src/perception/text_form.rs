@@ -41,8 +41,9 @@ impl View<'_> {
         let unread = match self.columns_unread() {
             0 => String::new(),
             rows => format!(
-                "rows whose columns were not read in time, so that no search by text finds what \
-                 is in them: {rows}; scroll, or read one by within and from 0\n"
+                "rows whose columns were not read, as time ran out or the list changed meanwhile, \
+                 so that no search by text finds what is in them: {rows}; observe again, scroll, \
+                 or read one by within and from 0\n"
             ),
         };
         self.cut_off() + &unread
