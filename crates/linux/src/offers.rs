@@ -19,12 +19,18 @@ impl Facts {
     /// The action that does what a click does. GTK 3 names it `click`
     /// for a button, a link and a menu item, `press` for a combo box. Not
     /// `activate`, which is what Enter does: on an entry it submits a
-    /// form, and no click does that.
+    /// form, and no click does that. Chromium names a click by what it
+    /// does: `jump` on a link, `select` on an option, `check` on a radio
+    /// button, and `uncheck` on the chosen one, which stays chosen.
     pub(crate) fn press_action(&self) -> Option<usize> {
         if self.opens_menu() {
             return None;
         }
-        self.action_named(&["click", "press"])
+        let mut names = vec!["click", "press", "jump", "select"];
+        if self.role == RADIO_BUTTON {
+            names.extend(["check", "uncheck"]);
+        }
+        self.action_named(&names)
     }
 
     /// The action that flips a checkable element. A switch has `toggle`.
@@ -38,7 +44,8 @@ impl Facts {
         let by_role = [CHECK_BOX, CHECK_MENU_ITEM, TOGGLE_BUTTON];
         let mut names = vec!["toggle"];
         if by_role.contains(&self.role) {
-            names.extend(["click", "press"]);
+            // The last three are Chromium's, the last one of a mixed box.
+            names.extend(["click", "press", "check", "uncheck", "dodefault"]);
         }
         if self.role == TOGGLE_BUTTON {
             names.push("activate");
@@ -86,11 +93,19 @@ impl Facts {
             .flatten()
     }
 
+    /// The action that selects the element: Chromium has one on an option,
+    /// whose parent, when that is a group of options, selects nothing.
+    pub(crate) fn select_action(&self) -> Option<usize> {
+        self.action_named(&["select"])
+    }
+
     /// Whether the element can be made the selected one: it is selectable
-    /// and its parent offers the Selection interface that selects it. A menu
-    /// bar's item is not: selecting it opens its menu, with the grab.
+    /// and has an action that does it, or a parent that offers the Selection
+    /// interface. A menu bar's item is not: selecting it opens its menu,
+    /// with the grab.
     pub(crate) fn selectable(&self) -> bool {
-        self.has(SELECTABLE) && self.parent_selects && !self.opens_menu()
+        let by = self.parent_selects || self.select_action().is_some();
+        self.has(SELECTABLE) && by && !self.opens_menu()
     }
 
     /// Whether the element can take keyboard focus: `GrabFocus` is a call
