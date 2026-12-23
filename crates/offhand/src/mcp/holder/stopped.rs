@@ -46,9 +46,10 @@ impl Holder {
             }
             None if self.paused() => match self.mode {
                 Mode::Auto => {
-                    "real input is paused by the person's own mouse or keyboard, or by input \
-                     another program posted, and a line that needs none still runs; unpause lifts \
-                     the pause when the person says so"
+                    "paused by the person's own mouse or keyboard, or by input another program \
+                     posted: no real input, no focus and no line on the window while it is in \
+                     front, and any other line still runs; unpause lifts it when the person says \
+                     so"
                 }
                 // Only drive mode is ever paused.
                 Mode::DryRun | Mode::Background | Mode::Drive => {

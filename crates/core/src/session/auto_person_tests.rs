@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use super::auto_tests::allow;
-use super::fixtures::{batch, fake, fake_with, handle, stop_code, tree_focused_on};
+use super::fixtures::{
+    batch, fake, fake_with, handle, stop_code, tree, tree_focused_on, tree_with, window,
+};
 use super::pause_tests::{grace, observed};
 use super::stop_key_tests::{is_stopped_at, moments, quiet};
 use super::{BatchResult, RealInput, Session, Way};
@@ -13,21 +15,34 @@ use crate::config::{Allow, Drive};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::{FakePlatform, Received};
-use crate::platform::{Answer, ElementAction, InputEvent, InputKey, Modifier, PersonWatch};
+use crate::platform::{
+    Answer, ElementAction, InputEvent, InputKey, Modifier, PersonWatch, RawElement, Window,
+};
 
 /// A click that background mode has no action for.
-const REAL: &str = "click #2 right";
+pub(super) const REAL: &str = "click #2 right";
 const WHAT_TO_DO: &str = " Tell the person, and do not try to reach the same end another way.";
-const REAL_INPUT_PAUSED: &str = "The session posts no real input, and opens and brings forward no \
-                                 window, until the person says it may go on; a line that needs \
-                                 neither still runs";
-const START: PersonWatch = PersonWatch::Start { moves: true };
+pub(super) const REAL_INPUT_PAUSED: &str = "Until the person says it may go on, the session posts no real \
+                                 input, opens and brings forward no window, moves no keyboard \
+                                 focus, and does nothing to its window while that is in front; any \
+                                 other line still runs";
+pub(super) const START: PersonWatch = PersonWatch::Start { moves: true };
+
+/// The session's window shows `tree` from now on. It is in front, or
+/// another window has the front and the keyboard.
+pub(super) fn put(fake: &mut FakePlatform, in_front: bool, tree: RawElement) {
+    let window = Window {
+        focused: in_front,
+        ..window()
+    };
+    fake.set_window(window, tree);
+}
 
 fn asking(fake: &mut FakePlatform) -> (Session, u64) {
     observed(Mode::Auto, fake, &allow(Allow::Ask))
 }
 
-fn stopped(result: &BatchResult) -> &Error {
+pub(super) fn stopped(result: &BatchResult) -> &Error {
     &result.stopped.as_ref().expect("it stopped").error
 }
 
@@ -213,9 +228,10 @@ fn the_persons_input_pauses_real_input_and_lets_go_of_what_is_held() {
     received.extend(ups_and_downs.map(Received::Input));
     assert_eq!(fake.received(), received);
 
-    // Paused: a line behind goes on, and one that needs real input is
-    // refused with nobody asked and nothing watched.
+    // Paused: a line that acts on a window behind goes on, and one that
+    // needs real input is refused with nobody asked and nothing watched.
     let watched = fake.person().asked().len();
+    put(&mut fake, false, tree());
     let lines = batch("click #2\nclick #3 right");
     let result = session.run(&mut fake, number, &lines).unwrap();
     assert_eq!((result.done, stopped(&result)), (1, &error));
@@ -227,6 +243,7 @@ fn the_persons_input_pauses_real_input_and_lets_go_of_what_is_held() {
     // It is lifted as in drive mode, after a quiet time.
     session.resume(&mut fake).unwrap();
     assert!(!session.paused());
+    put(&mut fake, true, tree());
     let result = session.run(&mut fake, number, &batch(REAL)).unwrap();
     assert_eq!(result.stopped, None);
 }
@@ -250,38 +267,6 @@ fn the_question_is_not_asked_while_the_session_is_paused() {
     assert_eq!(stop_code(&result), Some(ErrorCode::Refused));
     assert_eq!(fake.asked().len(), asked, "nobody is asked while paused");
     assert!(fake.received().is_empty());
-}
-
-#[test]
-fn nobody_is_watched_while_a_line_acts_behind() {
-    let mut fake = fake();
-    let (mut session, number) = observed(Mode::Auto, &mut fake, &grace(0));
-    let lines = batch("click #2\nset #4 \"Sam\"");
-    session.run(&mut fake, number, &lines).unwrap();
-    assert!(!fake.person().asked().contains(&START));
-
-    // The watch starts for real input, goes on through a wait, and ends
-    // before the next line that acts behind, not with the batch.
-    let before = fake.person().asked().len();
-    let lines = batch(&format!("{REAL}\nwait 5\n{REAL}\nclick #2\n{REAL}"));
-    let result = session.run(&mut fake, number, &lines).unwrap();
-    assert_eq!(result.stopped, None);
-    let end = PersonWatch::End;
-    assert_eq!(fake.person().asked()[before..], [START, end, START, end]);
-}
-
-#[test]
-fn input_seen_before_a_line_behind_pauses_the_real_input_after_it() {
-    let mut fake = fake();
-    let (mut session, number) = observed(Mode::Auto, &mut fake, &grace(0));
-    // One look finds no watch. Two before the click and one before each of
-    // its three events see nothing, and the last, as the watch ends, does.
-    fake.person().acts_after(2 + 3, Duration::ZERO);
-    let lines = batch(&format!("{REAL}\nclick #2\n{REAL}"));
-    let result = session.run(&mut fake, number, &lines).unwrap();
-    assert_eq!(result.done, 2, "the line behind runs all the same");
-    assert!(stopped(&result).message.ends_with(REAL_INPUT_PAUSED));
-    assert!(session.paused());
 }
 
 #[test]

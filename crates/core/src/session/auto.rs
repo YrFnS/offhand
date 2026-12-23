@@ -12,23 +12,30 @@
 //! puts one question to the person, which is not the safety gate's: the
 //! gate judges and asks after it, line by line, as in drive mode.
 //!
-//! The person's own mouse or keyboard pauses real input and nothing else. A
-//! line that runs behind touches neither, so it goes on while the session is
-//! paused, as in background mode. Their input is watched from the first line
-//! that takes real input to the next one that acts behind, and not while
-//! that one runs: a platform takes a watch that runs for the leave to open
-//! what may take the mouse and the keyboard.
+//! The person's own mouse or keyboard pauses real input, and every other
+//! line that could take either from them. That is `focus`, and any line that
+//! acts on the session's window while it is in front: there an app can
+//! answer a press, a choice or a new value with a dialog, an open list or
+//! the next field, and the person's keys go to that. A line that acts while
+//! another window is in front touches neither, so it goes on during a
+//! pause, as in background mode.
+//!
+//! Their input is watched from the first line of a batch that takes real
+//! input to the end of the batch, also while a line runs behind. Before such
+//! a line nobody is watched, as in background mode.
 
 use super::ask;
 use super::background::{needs_drive, plain_click};
 use super::batch::Session;
 use super::change;
 use super::fresh;
+use super::front;
+use super::own_desktop::no_window;
 use super::result::Way;
 use crate::actions::{Command, Target, WindowChange};
 use crate::config::Allow;
 use crate::desktop::Desktop;
-use crate::error::Error;
+use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::Element;
 use crate::platform::Platform;
@@ -199,8 +206,8 @@ impl Session {
     /// The mode `command` runs in: the session's own, and in auto mode
     /// background or drive. A line for drive mode is `needs_drive` where the
     /// setting or the person said no, before anybody is asked about it, and
-    /// `refused` while their own mouse or keyboard has paused real input.
-    /// With `ask`, this is where they are asked, once.
+    /// `refused` while their own mouse or keyboard has paused it. With `ask`,
+    /// this is where they are asked, once.
     pub(super) fn mode_of(
         &mut self,
         platform: &mut dyn Platform,
@@ -214,7 +221,7 @@ impl Session {
         let mut read = |id| fresh::named(platform, snapshot, id).map(|spot| spot.element);
         let Some(why) = beyond_background(command, &mut read)? else {
             if change::acts(command) {
-                self.person.leaves(platform);
+                self.keeps_off(platform, command)?;
             }
             return Ok(Mode::Background);
         };
@@ -235,6 +242,23 @@ impl Session {
         }
         self.person.begins(platform)?;
         Ok(Mode::Drive)
+    }
+
+    /// `refused` during a pause for a line that acts behind and could take
+    /// the mouse or the keyboard from the person all the same.
+    fn keeps_off(&mut self, platform: &mut dyn Platform, command: &Command) -> Result<(), Error> {
+        self.person.last_look(platform);
+        let Err(paused) = self.person.refuses() else {
+            return Ok(());
+        };
+        if matches!(command, Command::Focus { .. }) {
+            return Err(paused);
+        }
+        match front::check(platform, self.window.ok_or_else(no_window)?, &[]) {
+            Ok(_) => Err(paused),
+            Err(behind) if behind.code == ErrorCode::Refused => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 
     /// Whether `error` is owed to the pause, for a caller that says how one
