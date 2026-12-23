@@ -49,6 +49,8 @@ fn a_dialog_is_owned_by_its_window_which_has_the_keyboard_while_the_dialog_does(
     stay_connected();
     let mut platform = platform();
     let own = Desktop::open(PATIENCE).expect("a connection of the test's own");
+    // Which display a window's number is of: two displays give out the same.
+    assert_eq!(platform.display_number(), Some(own.number));
     let all = [shown(&own), shown(&own), shown(&own), shown(&own)];
     let [main, dialog, deeper, other] = all;
     dialog_of(&own, dialog, main);
