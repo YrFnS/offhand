@@ -2,13 +2,16 @@
 //! (see `both`): what it answers when it is asked which of the two a call
 //! is for, and what it tells the caller of where a window is.
 
+use offhand_core::actions::Command;
 use offhand_core::desktop::Desktop;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{Platform, Window};
 use offhand_core::session::Side;
+use offhand_core::text::fold;
 use serde_json::{Map, Value};
 
 use super::Holder;
+use super::own::Own;
 use crate::args::Pick;
 use crate::observe::{fits, opened_as};
 
@@ -41,6 +44,28 @@ pub(super) fn names_one(pick: &Pick, platform: &dyn Platform, windows: &[Window]
     windows.iter().any(|window| fits(pick, window))
 }
 
+impl Own {
+    /// Notes what the `open` lines among those that `ran` started, by every
+    /// name it may be asked for: the one that line gave, and the one its
+    /// windows are listed under. An address does not name its browser, but
+    /// that was started last.
+    pub(super) fn notes(&mut self, ran: &[Command], platform: &dyn Platform) {
+        for line in ran {
+            if let (Desktop::Own, Command::Open { what }) = (self.desktop, line) {
+                let started = [Some(what.as_str()), None].map(|what| platform.started(what));
+                let listed = started.into_iter().flatten().map(|started| started.app);
+                self.opens.extend(listed.chain([what.trim().to_owned()]));
+            }
+        }
+    }
+
+    /// Whether `pick` names an app that was opened there.
+    fn opened(&self, pick: &Pick) -> bool {
+        let is_it = |name: &String| self.opens.iter().any(|what| fold(what) == fold(name));
+        matches!(pick, Pick::App(name) if is_it(name))
+    }
+}
+
 impl Holder {
     /// Makes it one of the two sessions of a server on both desktops, or
     /// what answers for both where a call is for neither alone.
@@ -62,15 +87,16 @@ impl Holder {
         self.side.answers(stops);
     }
 
-    /// Whether this session has a window, so that a call that names none can
-    /// be for it.
+    /// Whether this session has a window or opened an app, so that a call
+    /// that names no window can be for it.
     pub const fn in_use(&self) -> bool {
-        self.bound.is_some()
+        self.bound.is_some() || !self.own.opens.is_empty()
     }
 
-    /// Whether this session's desktop has a window that `pick` names. An
-    /// error is what an `observe` here would answer. It reads the list of
-    /// windows and nothing in one.
+    /// Whether this session's desktop has a window that `pick` names, or an
+    /// app opened there that may still show it. An error is what an
+    /// `observe` here would answer. It reads the list of windows and
+    /// nothing in one.
     pub fn has(&mut self, platform: &mut dyn Platform, pick: &Pick) -> Result<bool, Error> {
         self.look(platform);
         self.running()?;
@@ -81,10 +107,25 @@ impl Holder {
             self.unbind();
         }
         let windows = platform.windows()?;
+        if self.own.opened(pick) {
+            return Ok(true);
+        }
         if let (Desktop::Own, Pick::Keyboard) = (self.own.desktop, pick) {
             return Ok(!windows.is_empty());
         }
         Ok(names_one(pick, platform, &windows))
+    }
+
+    /// What an `observe` that found none of `windows` says when it asked for
+    /// an app that `open` started here, or when nothing that `open` started
+    /// shows a window: nobody is to open it again, or to take the person's
+    /// copy for it.
+    pub(super) fn starts(&self, pick: &Pick, windows: &[Window]) -> Option<&'static str> {
+        let none = windows.is_empty() && !self.own.opens.is_empty();
+        (self.on_both() && (none || self.own.opened(pick))).then_some(
+            "; what `open` started on the agent's own desktop has no window there now. It may \
+             still be starting: observe again",
+        )
     }
 
     /// The error of a session whose window is gone. Asked before the

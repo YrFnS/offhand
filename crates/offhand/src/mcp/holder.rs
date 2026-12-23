@@ -274,12 +274,19 @@ impl Holder {
         }
         // Before any line runs: nothing is done there unseen.
         self.show_to_person(platform, &batch);
-        // With no window yet there are only the lines that open an app.
-        let Some(bound) = &mut self.bound else {
-            return self.act_unbound(platform, snapshot, &batch);
+        let mut result = match &mut self.bound {
+            // With no window yet there are only the lines that open an app.
+            None => self.act_unbound(platform, snapshot, &batch),
+            Some(bound) => bound.run(platform, snapshot, &batch, self.own.desktop),
         };
-        let mut result = bound.run(platform, snapshot, &batch, self.own.desktop);
-        if !bound.session.stopped() && bound.session.paused() {
+        if let Ok(ran) = &result {
+            let ran = &batch[..ran.done.min(batch.len())];
+            self.own.notes(ran, platform);
+        }
+        if let Some(bound) = &self.bound
+            && !bound.session.stopped()
+            && bound.session.paused()
+        {
             unpause::advise(&mut result);
         }
         result
