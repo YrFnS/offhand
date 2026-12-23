@@ -83,6 +83,7 @@ impl Scratch {
     pub fn halt(&self, number: Option<u32>) -> StopArgs {
         StopArgs {
             number,
+            id: None,
             config: Some(self.file()),
             json: true,
         }
@@ -121,17 +122,20 @@ fn the_json_of_the_list_has_these_names_and_no_other() {
     let (text, mut data) = scratch.show();
     let process = std::process::id();
     for agent in data["agents"].as_array_mut().unwrap() {
+        // A session's own, in hex.
+        let id = agent["id"].take();
+        u64::from_str_radix(id.as_str().unwrap(), 16).unwrap();
         // Whole seconds since 1970.
         assert!(agent["started"].take().as_u64().unwrap() > 1_700_000_000);
     }
     let wanted = json!({ "agents": [
         {
-            "number": 1, "process": process, "client": "claude-code", "mode": "background",
+            "number": 1, "id": null, "process": process, "client": "claude-code", "mode": "background",
             "desktop": "own", "window": { "app": "charmap", "title": "Character Map" },
             "state": "working", "started": null,
         },
         {
-            "number": 2, "process": process, "client": "run", "mode": "drive",
+            "number": 2, "id": null, "process": process, "client": "run", "mode": "drive",
             "desktop": "person", "window": null, "state": "paused", "started": null,
         },
     ] });
@@ -185,6 +189,13 @@ fn stop_says_whom_it_stopped() {
     assert_eq!(error.code, ErrorCode::InvalidArgs);
     let (_, data) = halt(&scratch.halt(None)).unwrap();
     assert_eq!(data, json!({ "stopped": [1, 2, 3] }));
+    // By id, only while the number has that session.
+    let id = scratch.show().1["agents"][0]["id"].clone();
+    let mut one = scratch.halt(Some(1));
+    one.id = id.as_str().map(str::to_owned);
+    assert_eq!(halt(&one).unwrap().1, json!({ "stopped": [1] }));
+    one.number = Some(2);
+    assert_eq!(halt(&one).unwrap_err().code, ErrorCode::InvalidArgs);
 }
 
 #[test]
@@ -232,9 +243,11 @@ fn an_agent_of_which_nothing_can_be_read_is_shown_and_never_passed_over() {
     let known = scratch.agent("a", Mode::Background, Desktop::Own);
     let silent = scratch.agent("b", Mode::Background, Desktop::Own);
     fs::write(scratch.list().join("2.json"), "{}").unwrap();
-    let (text, data) = scratch.show();
+    let (text, mut data) = scratch.show();
+    let id = data["agents"][1]["id"].take();
+    assert!(id.is_string(), "{data}");
     let unknown = json!({
-        "number": 2, "process": null, "client": null, "mode": null, "desktop": null,
+        "number": 2, "id": null, "process": null, "client": null, "mode": null, "desktop": null,
         "window": null, "state": null, "started": null,
     });
     assert_eq!(data["agents"][1], unknown);

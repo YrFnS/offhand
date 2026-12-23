@@ -36,7 +36,7 @@ mod seat;
 
 pub use entry::{Entry, Named, State};
 pub use files::Files;
-pub use list::{Agent, list, stop};
+pub use list::{Agent, list, stop, stop_one};
 pub use seat::Seat;
 
 #[cfg(test)]

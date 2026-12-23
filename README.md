@@ -136,6 +136,8 @@ Each agent runs an offhand of its own, `offhand mcp`, `offhand run` or
 - `offhand agents` lists who is at work, on which window.
 - `offhand stop 2` stops the agent with that number and `offhand stop --all`
   every one, for good, as the stop key does: nothing the agent does lifts it.
+  A number passes to a later agent, so a program adds `--id` with the id from
+  `offhand agents --json`: another agent with the number is then left alone.
   Each run of `offhand act` is an agent of its own, so there a stop ends that
   run, and the next one is a new agent.
 - An agent of which nothing but its number can be read is listed as

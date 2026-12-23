@@ -24,6 +24,9 @@ pub struct Agent {
     /// What it says of itself, but for its state. None when its process
     /// holds the number and nothing more of it can be read.
     pub says: Option<Entry>,
+    /// The token of its session, from its entry or else from the one file
+    /// named for it.
+    token: Option<u64>,
 }
 
 /// Whether agent `number` lives. What a dead one left is removed.
@@ -63,10 +66,16 @@ fn look(folder: &Path, number: u32, until: Instant) -> Option<Agent> {
                     says.state
                 }
             });
+            let named = || match entry::tokens(folder, number).ok()?.as_slice() {
+                [token] => Some(*token),
+                _ => None,
+            };
+            let token = says.as_ref().map(|says| says.token).or_else(named);
             return Some(Agent {
                 number,
                 state,
                 says,
+                token,
             });
         }
         sleep(PAUSE);
@@ -91,6 +100,12 @@ pub fn list(files: &Files) -> Result<Vec<Agent>, Error> {
 }
 
 impl Agent {
+    /// Tells this session from every other that had or gets its number, for
+    /// `stop_one`. None when its files name no one session.
+    pub fn id(&self) -> Option<String> {
+        self.token.map(|token| format!("{token:x}"))
+    }
+
     /// Asks it to stop, by the token its entry holds and by the name of
     /// the file that holds nothing else, which is there also when the entry
     /// cannot be read.
@@ -148,4 +163,28 @@ pub fn stop(files: &Files, number: Option<u32>) -> Result<Vec<Agent>, Error> {
             missed.join(", ")
         ),
     ))
+}
+
+/// Asks the agent `number` to stop only if it still is the session `id`. The
+/// file written names that session, so a later agent with the number is not
+/// stopped by it, also when the number passes on during this call.
+pub fn stop_one(files: &Files, number: u32, id: &str) -> Result<Vec<Agent>, Error> {
+    let found = list(files)?
+        .into_iter()
+        .find(|agent| agent.number == number && agent.id().as_deref() == Some(id));
+    let Some((agent, token)) = found.and_then(|agent| agent.token.map(|token| (agent, token)))
+    else {
+        return Err(Error::new(
+            ErrorCode::InvalidArgs,
+            format!(
+                "no agent has the number {number} and the id given; `offhand agents` lists both"
+            ),
+        ));
+    };
+    let path = entry::stop_path(files.folder(), number, token);
+    files.write(&path, b"", a_moment()).map_err(|error| {
+        let why = format!("not stopped: agent {number} ({error}). The stop key still stops it");
+        Error::new(ErrorCode::Io, why)
+    })?;
+    Ok(vec![agent])
 }
