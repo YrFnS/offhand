@@ -10,11 +10,15 @@ pub struct Agents {
     pub agents: Vec<Agent>,
 }
 
-/// Of an agent whose entry offhand cannot read, all but the number is None.
+/// Of an agent whose entry offhand cannot read, all but the number and the
+/// id is None.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Agent {
     pub number: u32,
-    process: Option<u32>,
+    /// What `offhand stop --id` takes. It must be said, if only as null: an
+    /// offhand that has none is one this window cannot stop agents by.
+    #[serde(rename = "id", deserialize_with = "Option::deserialize")]
+    session: Option<String>,
     pub client: Option<String>,
     pub desktop: Option<Desktop>,
     pub window: Option<AppWindow>,
@@ -47,21 +51,15 @@ pub enum State {
 }
 
 impl Agent {
-    /// Tells this agent from a later one that got its number. It is the
-    /// number alone while nothing more is known.
-    pub fn id(&self) -> String {
-        match (self.process, self.started) {
-            (Some(process), Some(started)) => format!("{}/{process}/{started}", self.number),
-            _ => self.number.to_string(),
-        }
+    /// Tells this session from every other that had or gets its number.
+    /// Empty when offhand names none: it cannot be stopped by itself then.
+    pub fn id(&self) -> &str {
+        self.session.as_deref().unwrap_or_default()
     }
 
-    /// Whether this is the agent `number` that had the `id`, as far as one
-    /// can tell: an entry that could not be read then or now says nothing
-    /// against it.
+    /// Whether this is the agent `number` that had the `id`.
     pub fn is(&self, number: &str, id: &str) -> bool {
-        let own = self.id();
-        self.number.to_string() == number && (own == id || own == number || id == number)
+        self.number.to_string() == number && self.id() == id
     }
 }
 

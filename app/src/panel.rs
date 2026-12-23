@@ -272,8 +272,8 @@ fn row(agent: &Agent, now: u64) -> AgentRow {
 
 /// Makes the window list `agents`, each as `row` says. An agent keeps its
 /// line, and the keyboard focus on it, for as long as it is there. A new one
-/// comes last, so only a line that goes away moves others: then the window
-/// takes no click on them for a moment.
+/// comes last, so here only a line that goes away moves others: then the
+/// window takes no click on them for a moment.
 fn update(window: &PanelWindow, agents: &[Agent], row: impl Fn(&Agent) -> AgentRow) {
     let shown = window.get_agents();
     let model = shown
@@ -292,17 +292,12 @@ fn update(window: &PanelWindow, agents: &[Agent], row: impl Fn(&Agent) -> AgentR
         }
     }
     for agent in agents {
-        let mut row = row(agent);
+        let row = row(agent);
         let old = model.iter().enumerate().find(|(_, old)| is(agent, old));
         let Some((index, old)) = old else {
             model.push(row);
             continue;
         };
-        // While its entry cannot be read, what was known of it still tells
-        // it from a later agent with its number.
-        if row.id == row.number {
-            row.id = old.id.clone();
-        }
         if row != old {
             model.set_row_data(index, row);
         }

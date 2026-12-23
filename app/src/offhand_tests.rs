@@ -58,7 +58,7 @@ impl Drop for Fake {
 
 pub fn agent(number: u32, process: u32) -> String {
     format!(
-        r#"{{"number":{number},"process":{process},"client":"codex","mode":"background","desktop":"own","window":null,"state":"ready","started":100}}"#
+        r#"{{"number":{number},"id":"a{process}","process":{process},"client":"codex","mode":"background","desktop":"own","window":null,"state":"ready","started":100}}"#
     )
 }
 
@@ -134,6 +134,9 @@ fn an_answer_without_end_is_cut() {
 fn silence_gives_the_exit_code() {
     let fake = Fake::new("silent").says("agents.code", "7");
     assert_eq!(failure(&fake), (Trouble::Silent, "7".into()));
+    // What a crash prints is no refusal, so a stop stays in doubt.
+    let fake = fake.says("agents.err", "thread 'main' panicked at main.rs\n");
+    assert_eq!(failure(&fake), (Trouble::Silent, "7".into()));
 }
 
 #[test]
@@ -177,16 +180,23 @@ fn stops_the_agent_the_person_saw() {
     let fake = Fake::new("stops")
         .says("agents.out", &list(&[agent(2, 20)]))
         .says("stop.out", r#"{"data":{"stopped":[2]}}"#);
-    assert_eq!(fake.offhand().stop("2", "2/20/100"), Ok(Stop::Stopped));
-    assert_eq!(fake.calls(), ["agents --json", "stop 2 --json"]);
+    assert_eq!(fake.offhand().stop("2", "a20"), Ok(Stop::Stopped));
+    assert_eq!(fake.calls(), ["agents --json", "stop 2 --id a20 --json"]);
 }
 
 #[test]
 fn leaves_another_agent_with_the_same_number_alone() {
     let fake = Fake::new("another").says("agents.out", &list(&[agent(2, 21)]));
-    assert_eq!(fake.offhand().stop("2", "2/20/100"), Ok(Stop::Another));
-    assert_eq!(fake.offhand().stop("5", "5/50/100"), Ok(Stop::Ended));
+    assert_eq!(fake.offhand().stop("2", "a20"), Ok(Stop::Another));
+    assert_eq!(fake.offhand().stop("5", "a50"), Ok(Stop::Ended));
     assert_eq!(fake.calls(), ["agents --json", "agents --json"]);
+}
+
+#[test]
+fn an_offhand_that_names_no_id_cannot_be_read() {
+    let old = list(&[agent(2, 20).replace(r#""id":"a20","#, "")]);
+    let fake = Fake::new("no-id").says("agents.out", &old);
+    assert_eq!(failure(&fake).0, Trouble::Unreadable);
 }
 
 #[test]
@@ -194,7 +204,7 @@ fn says_when_offhand_left_the_agent_running() {
     let fake = Fake::new("left")
         .says("agents.out", &list(&[agent(2, 20)]))
         .says("stop.out", r#"{"data":{"stopped":[]}}"#);
-    assert_eq!(fake.offhand().stop("2", "2/20/100"), Ok(Stop::LeftRunning));
+    assert_eq!(fake.offhand().stop("2", "a20"), Ok(Stop::LeftRunning));
 }
 
 #[test]
@@ -202,20 +212,17 @@ fn a_stop_without_a_readable_answer_is_in_doubt() {
     let fake = Fake::new("doubt").says("agents.out", &list(&[agent(2, 20)]));
     let silent = Failure::new(Trouble::Silent, "7");
     let fake = fake.says("stop.code", "7");
-    assert_eq!(
-        fake.offhand().stop("2", "2/20/100"),
-        Ok(Stop::InDoubt(silent))
-    );
+    assert_eq!(fake.offhand().stop("2", "a20"), Ok(Stop::InDoubt(silent)));
     assert!(Failure::new(Trouble::NoAnswer, "5").leaves_doubt());
     assert!(Failure::new(Trouble::Unreadable, "").leaves_doubt());
     // An answer that says no, and a stop that never ran, leave none.
     let refusal = r#"{"error":{"message":"no"}}"#;
     let fake = fake.says("stop.out", refusal);
     let refused = Failure::new(Trouble::Refused, "no");
-    assert_eq!(fake.offhand().stop("2", "2/20/100"), Err(refused));
+    assert_eq!(fake.offhand().stop("2", "a20"), Err(refused));
     let fake = fake.says("agents.out", "cut");
     let calls = fake.calls().len();
-    assert!(fake.offhand().stop("2", "2/20/100").is_err());
+    assert!(fake.offhand().stop("2", "a20").is_err());
     assert_eq!(fake.calls()[calls..], ["agents --json"]);
 }
 

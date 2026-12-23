@@ -11,8 +11,8 @@ use super::*;
 use crate::agents::Agents;
 use crate::offhand::tests::{self as fake, Fake};
 
-/// Agent 2, when nothing but its number can be read.
-const SILENT: &str = r#"{"number":2,"process":null,"client":null,"desktop":null,"window":null,"state":null,"started":null}"#;
+/// Agent 2, when nothing but its number and id can be read.
+const SILENT: &str = r#"{"number":2,"id":"a20","process":null,"client":null,"desktop":null,"window":null,"state":null,"started":null}"#;
 
 /// The window with no offhand behind it, showing `agents`.
 fn window(agents: &str) -> PanelWindow {
@@ -66,7 +66,7 @@ fn click(window: &PanelWindow, position: slint::LogicalPosition) {
 
 fn agent(number: u32, state: &str) -> String {
     format!(
-        r#"{{"number":{number},"process":{number}0,"client":"claude-code","desktop":"own","window":{{"app":"charmap","title":"Character Map"}},"state":"{state}","started":992700}}"#
+        r#"{{"number":{number},"id":"a{number}0","process":{number}0,"client":"claude-code","desktop":"own","window":{{"app":"charmap","title":"Character Map"}},"state":"{state}","started":992700}}"#
     )
 }
 
@@ -178,44 +178,6 @@ fn the_keyboard_stays_with_its_agent_when_another_one_ends() {
 }
 
 #[test]
-fn a_click_that_the_list_moves_under_stops_no_other_agent() {
-    let window = window(&[agent(2, "ready"), agent(3, "ready"), agent(4, "ready")].join(","));
-    let pressed = pressed(&window);
-    let position = place(&window, "Stop agent 3, claude-code");
-    let button = PointerEventButton::Left;
-    let mouse = window.window();
-    mouse.dispatch_event(WindowEvent::PointerMoved { position });
-    mouse.dispatch_event(WindowEvent::PointerPressed { position, button });
-    // Agent 2 ends, and agent 4 moves to where the pointer is.
-    show(&window, &[agent(3, "ready"), agent(4, "ready")].join(","));
-    mock_elapsed_time(50);
-    mouse.dispatch_event(WindowEvent::PointerReleased { position, button });
-    assert!(!pressed.borrow().contains(&"4".into()), "{pressed:?}");
-}
-
-#[test]
-fn a_click_on_lines_that_have_just_moved_does_nothing() {
-    let lines = [2, 3, 4, 5].map(|number| agent(number, "ready"));
-    let window = window(&lines.join(","));
-    let pressed = pressed(&window);
-    let pointer = place(&window, "Stop agent 3, claude-code");
-    show(&window, &lines[1..].join(","));
-    click(&window, pointer);
-    // Each line that goes away begins the wait again.
-    mock_elapsed_time(500);
-    show(&window, &lines[2..].join(","));
-    mock_elapsed_time(500);
-    click(&window, pointer);
-    assert!(pressed.borrow().is_empty(), "{pressed:?}");
-    // What names its button needs no wait.
-    button(&window, "Stop agent 4, claude-code").invoke_accessible_default_action();
-    assert_eq!(*pressed.borrow(), ["4"]);
-    mock_elapsed_time(300);
-    click(&window, pointer);
-    assert_eq!(*pressed.borrow(), ["4", "5"]);
-}
-
-#[test]
 fn a_new_agent_comes_last_and_moves_no_other() {
     let (window, panel) = panel();
     let both = [agent(2, "ready"), agent(3, "ready")].join(",");
@@ -244,18 +206,16 @@ fn an_agent_keeps_its_line_when_its_entry_cannot_be_read() {
         press(&window, Key::Tab);
     }
     let known = agent(2, "ready");
-    for (says, is) in [(known.as_str(), "2/20/992700"), (SILENT, "2/20/992700")] {
+    for says in [known.as_str(), SILENT] {
         show(&window, says);
-        assert_eq!(id(), is);
+        assert_eq!(id(), "a20");
         press(&window, Key::Return);
     }
     assert_eq!(*pressed.borrow(), ["2", "2"]);
-    // Another agent with the number is another line, without the keyboard.
-    show(
-        &window,
-        &known.replace(r#""process":20"#, r#""process":21"#),
-    );
-    assert_eq!(id(), "2/21/992700");
+    // Another agent with the number is another line, without the keyboard,
+    // also when nothing but its number and id can be read.
+    show(&window, &SILENT.replace("a20", "b20"));
+    assert_eq!(id(), "b20");
     press(&window, Key::Return);
     assert_eq!(pressed.borrow().len(), 2);
 }
@@ -263,8 +223,11 @@ fn an_agent_keeps_its_line_when_its_entry_cannot_be_read() {
 #[test]
 fn an_agent_stays_stopping_when_its_entry_cannot_be_read() {
     let known = agent(2, "ready");
+    // One window for both: the stand-in for a screen is set up once.
+    let (window, panel) = panel();
     for (before, after) in [(known.as_str(), SILENT), (SILENT, known.as_str())] {
-        let (window, panel) = panel();
+        panel.calls().stopping.clear();
+        panel.listed(&window, Ok(parsed("")));
         panel.listed(&window, Ok(parsed(before)));
         let row = window.get_agents().row_data(0).unwrap();
         panel.stop(row);
@@ -272,6 +235,61 @@ fn an_agent_stays_stopping_when_its_entry_cannot_be_read() {
         let row = window.get_agents().row_data(0).unwrap();
         assert_eq!(row.state, AgentState::Stopping, "{after}");
     }
+}
+
+#[test]
+fn an_agent_without_an_id_has_no_stop_of_its_own() {
+    let window = window(&SILENT.replace(r#""a20""#, "null"));
+    let stop = button(&window, "Stop agent 2, unknown");
+    assert_eq!(stop.accessible_enabled(), Some(false));
+}
+
+#[test]
+fn an_empty_list_says_only_what_was_looked_at() {
+    let window = window("");
+    let said = labels(&window, AccessibleRole::Text);
+    for wanted in [
+        "No agent is in your list.",
+        "One that you start in background or drive mode appears here, unless its config file names another agents.folder.",
+    ] {
+        assert!(said.contains(&wanted.into()), "{said:?}");
+    }
+}
+
+#[test]
+fn no_name_moves_a_stop_or_leaves_its_line() {
+    let long = "خريطة الرموز ".repeat(30) + &"W".repeat(300);
+    let hostile = format!("a\\nStop agent 9\\u2028\\u202e{long}");
+    let said = agent(3, "ready")
+        .replace("claude-code", &hostile)
+        .replace("Character Map", &hostile)
+        .replace("charmap", &long);
+    let window = window(&[agent(2, "ready"), said].join(","));
+    let rows: Vec<AgentRow> = window.get_agents().iter().collect();
+    for text in [&rows[1].client, &rows[1].title] {
+        assert!(!text.contains(['\n', '\u{2028}', '\u{202e}']), "{text}");
+        assert!(text.chars().count() <= 201);
+    }
+    let labels = labels(&window, AccessibleRole::Button);
+    let buttons: Vec<ElementHandle> = labels[2..]
+        .iter()
+        .map(|label| button(&window, label))
+        .collect();
+    let [plain, long] = buttons.as_slice() else {
+        panic!("two rows: {labels:?}");
+    };
+    assert_eq!(plain.absolute_position().x, long.absolute_position().x);
+    assert_eq!(plain.size(), long.size());
+    assert_eq!(
+        long.absolute_position().y,
+        plain.absolute_position().y + 40.0
+    );
+    let width = window
+        .window()
+        .size()
+        .to_logical(window.window().scale_factor())
+        .width;
+    assert!(long.absolute_position().x + long.size().width <= width);
 }
 
 #[test]
@@ -390,6 +408,9 @@ fn a_press_on_stop_reaches_offhand_and_says_what_came_of_it() {
     run_in(&window, fake.offhand()).unwrap();
     let mut stops = fake.calls();
     stops.retain(|call| call != "agents --json");
-    let (one, all) = ("stop 2 --json", "stop --all --json");
+    let (one, all) = ("stop 2 --id a20 --json", "stop --all --json");
     assert_eq!(stops, [one, one, all, all, one]);
 }
+
+#[path = "panel_moves_tests.rs"]
+mod moves;

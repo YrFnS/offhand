@@ -100,15 +100,15 @@ impl Offhand {
 
     pub fn agents(&self) -> Result<Vec<Agent>, Failure> {
         let mut found: Agents = self.ask(&["agents"])?;
-        found.agents.sort_by_key(|agent| (agent.number, agent.id()));
-        found.agents.dedup_by_key(|agent| agent.id());
+        found.agents.sort_by_key(|agent| agent.number);
+        found.agents.dedup_by_key(|agent| agent.number);
         Ok(found.agents)
     }
 
-    /// Stops the agent whose `Agent::id` is `id`. The list is read again
-    /// first: `offhand stop` knows an agent by its number alone, and the
-    /// number may have passed to another one since the person saw it. After
-    /// an error the agent was not stopped.
+    /// Stops the agent `number` whose `Agent::id` is `id`. offhand is told
+    /// both, so another agent that got the number is never stopped. The list
+    /// is read first, to say what became of one that is gone. After an error
+    /// the agent was not stopped.
     pub fn stop(&self, number: &str, id: &str) -> Result<Stop, Failure> {
         let agents = self.agents()?;
         if !agents.iter().any(|agent| agent.is(number, id)) {
@@ -117,7 +117,7 @@ impl Offhand {
                 .any(|agent| agent.number.to_string() == number);
             return Ok(if taken { Stop::Another } else { Stop::Ended });
         }
-        let done: Stopped = match self.ask(&["stop", number]) {
+        let done: Stopped = match self.ask(&["stop", number, "--id", id]) {
             Err(failure) if failure.leaves_doubt() => return Ok(Stop::InDoubt(failure)),
             answer => answer?,
         };
@@ -178,11 +178,11 @@ impl Offhand {
         if output.trim().is_empty() {
             // How offhand reports a command it does not know.
             let errors = text_of(&errors);
-            let said = errors.trim().trim_start_matches("offhand: ");
-            return Err(if said.is_empty() {
-                Failure::new(Trouble::Silent, &code)
-            } else {
-                Failure::new(Trouble::Refused, said)
+            // offhand's own refusals begin with its name. Anything else, as
+            // of a crash, says nothing of what was done before it.
+            return Err(match errors.trim().strip_prefix("offhand: ") {
+                Some(said) => Failure::new(Trouble::Refused, said),
+                None => Failure::new(Trouble::Silent, &code),
             });
         }
         let unreadable = |detail: &str| Failure::new(Trouble::Unreadable, detail);
