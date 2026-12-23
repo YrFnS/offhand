@@ -184,7 +184,7 @@ fn open(
                 let fits = |count: i32| usize::try_from(count).is_ok_and(|count| count <= left);
                 let count = atspi::held(answer);
                 if all[place].facts.table && count > Some(table::WHOLE) {
-                    in_part.push(place);
+                    in_part.push((place, count.is_some_and(fits)));
                 } else if count.is_some_and(fits) {
                     counted.push(place);
                 }
@@ -205,7 +205,7 @@ fn open(
     for (place, answer) in counted.into_iter().zip(&answered(bus, &asked)?) {
         adopt(all, place, atspi::nodes(answer), most, met);
     }
-    for place in in_part {
+    for (place, fits) in in_part {
         let view = all[place].facts.bounds().zip(all[0].facts.bounds());
         let Some(view) = view.and_then(|(table, window)| table::in_view(table, window)) else {
             continue;
@@ -216,6 +216,12 @@ fn open(
             let first = all.len();
             adopt(all, place, shown.cells, most, met);
             all[first..].iter_mut().for_each(|cell| cell.in_part = true);
+        } else if fits {
+            // Its app does not say which cells are where.
+            let asked = [atspi::ask(bus, &all[place].node, Fact::Children)?];
+            for answer in answered(bus, &asked)? {
+                adopt(all, place, atspi::nodes(&answer), most, met);
+            }
         }
     }
     Ok(())
