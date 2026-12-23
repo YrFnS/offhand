@@ -9,7 +9,7 @@
 
 use offhand_core::actions::Command;
 use offhand_core::config::{Config, Watch};
-use offhand_core::desktop::{Desktop, Shown};
+use offhand_core::desktop::{Desktop, Desktops, Shown};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{Platform, Window};
 use offhand_core::session::{BatchResult, Session};
@@ -122,7 +122,11 @@ impl Holder {
     /// `chosen`, which `--desktop` named, or with none `default`, the
     /// setting (see `Desktop::of_run`). Call it after `read_only`, which
     /// sets the mode.
-    pub fn on_desktop(mut self, chosen: Option<Desktop>, default: Desktop) -> Result<Self, Error> {
+    pub fn on_desktop(
+        mut self,
+        chosen: Option<Desktop>,
+        default: impl Into<Desktops> + Copy,
+    ) -> Result<Self, Error> {
         self.own.desktop = Desktop::of_run(chosen, default, self.mode)?;
         self.own.aside = Desktop::set_aside(chosen, default, self.mode);
         Ok(self)
