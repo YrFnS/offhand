@@ -16,6 +16,7 @@ use offhand_core::session::{BatchResult, Session};
 use offhand_core::text::printable;
 
 use super::after::used_window;
+use super::beside::names_one;
 use super::{Bound, Holder};
 use crate::args::Pick;
 use crate::observe::{Advice, choose_opened};
@@ -39,7 +40,12 @@ pub(super) struct Own {
     shown: Option<Shown>,
     /// How the watch window is made, once the first `open` asks for it.
     watch: Watch,
+    /// None where nobody can say.
+    persons: Option<PersonHas>,
 }
+
+/// Says whether the person has a window of an app on their desktop.
+type PersonHas = Box<dyn Fn(&str) -> bool>;
 
 impl Own {
     pub(super) fn new(config: &Config) -> Self {
@@ -178,7 +184,8 @@ impl Holder {
         windows: Vec<Window>,
     ) -> Result<Window, Error> {
         let none = (self.own).none_fits(&windows, self.limits.snapshot_text_chars);
-        let none = self.none_elsewhere() + &none;
+        let missed = !names_one(pick, platform, &windows);
+        let none = self.none_elsewhere() + self.out_of_reach(pick, missed) + &none;
         let advice = Advice {
             none: &none,
             several: SEVERAL,
@@ -187,6 +194,29 @@ impl Holder {
             return Ok(only.clone());
         }
         choose_opened(pick, platform, windows, &advice)
+    }
+
+    /// Takes what says whether the person has a window of an app open.
+    #[must_use]
+    pub fn that_knows(mut self, persons: impl Fn(&str) -> bool + 'static) -> Self {
+        self.own.persons = Some(Box::new(persons));
+        self
+    }
+
+    /// What an `observe` on the agent's own desktop, which `missed`, says
+    /// of an app that the person has open on theirs, and that nobody looked
+    /// for there. A title is no name of an app: whether the person has a
+    /// window with those words in it is theirs to say.
+    fn out_of_reach(&self, pick: &Pick, missed: bool) -> &'static str {
+        match (self.own.desktop, pick, &self.own.persons) {
+            (Desktop::Own, Pick::App(name), Some(persons))
+                if missed && !self.on_both() && persons(name) =>
+            {
+                "; the person has one open on their own desktop, which this server does not \
+                 reach. To work in that one, ask them to start it with `--desktop both`"
+            }
+            (Desktop::Own | Desktop::Person, _, _) => "",
+        }
     }
 
     /// The core session that has run lines already, or a new one with no

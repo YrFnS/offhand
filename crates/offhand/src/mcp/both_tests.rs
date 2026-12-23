@@ -372,7 +372,7 @@ fn a_server_that_acts_on_nothing_is_not_on_both() {
             assert_eq!(on, Desktop::Person);
             Ok((Box::new(desktop()) as _, None))
         };
-        serve_session(&args, None, &config, io, made).unwrap();
+        serve_session(&args, None, &config, io, made, |_, _| false).unwrap();
         let output = String::from_utf8(output).unwrap();
         let replies: Vec<serde_json::Value> = (output.lines())
             .map(|line| serde_json::from_str(line).unwrap())

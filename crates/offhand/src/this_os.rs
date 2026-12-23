@@ -1,6 +1,8 @@
 //! The one place that chooses the platform: no other module names a
 //! platform crate.
 
+use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 
 use offhand_core::actions::Key;
@@ -9,7 +11,9 @@ use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::Error;
 use offhand_core::platform::Platform;
 
+use crate::args::Pick;
 use crate::doctor::{DisplayServer, OsFacts};
+use crate::observe::fits;
 
 /// The call that makes the Windows platform of a run on `desktop`, given
 /// the longest one request to an app may take. A function, so that a test
@@ -149,6 +153,22 @@ pub fn watched_from_first_open(
     }
     #[cfg(not(windows))]
     watched(config, desktop, no_watch)
+}
+
+/// Whether the person has a window of the app `name` on their desktop. No
+/// also when nothing says so soon. It reads the list of windows and nothing
+/// in one, on a thread of its own: the one of a session on the agent's own
+/// desktop sees that desktop alone.
+pub fn person_has(config: &Config, name: &str) -> bool {
+    let (answer, answers) = mpsc::channel();
+    let (config, pick) = (config.clone(), Pick::App(name.to_owned()));
+    let soon = Duration::from_millis(u64::from(config.limits.request_millis));
+    let asked = thread::Builder::new().spawn(move || {
+        let windows = platform(&config, Desktop::Person).and_then(|mut person| person.windows());
+        let has = windows.is_ok_and(|windows| windows.iter().any(|window| fits(&pick, window)));
+        _ = answer.send(has);
+    });
+    asked.is_ok() && answers.recv_timeout(soon).unwrap_or(false)
 }
 
 /// What display server this computer runs and whether its accessibility
