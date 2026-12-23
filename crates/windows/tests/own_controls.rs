@@ -35,9 +35,9 @@ use windows::Win32::System::StationsAndDesktops::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CB_ADDSTRING, CBS_DROPDOWN, CBS_DROPDOWNLIST, CreateWindowExW, DefWindowProcW,
     DispatchMessageW, GetDlgItem, GetMessageW, GetWindowTextW, HMENU, LB_ADDSTRING,
-    LBS_EXTENDEDSEL, LBS_NOTIFY, MSG, RegisterClassW, SendMessageW, SetWindowTextW,
-    TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND, WM_NOTIFY, WNDCLASSW, WS_CHILD,
-    WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    LBS_EXTENDEDSEL, LBS_MULTIPLESEL, LBS_NOTIFY, MSG, RegisterClassW, SendMessageW,
+    SetWindowTextW, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND, WM_NOTIFY,
+    WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -58,6 +58,7 @@ const FIXED: usize = 6;
 const FREE: usize = 7;
 const VIEW: usize = 8;
 const LABEL: usize = 9;
+const TICKED: usize = 10;
 
 /// From commctrl.h: what adds a tab and a row, and the flag that says the
 /// text is given.
@@ -217,7 +218,8 @@ fn stand_in_window() {
             0,
         );
         let several = LBS_NOTIFY | LBS_EXTENDEDSEL;
-        let controls: [(PCWSTR, i32, usize, &[&str]); 8] = [
+        let ticked = LBS_NOTIFY | LBS_MULTIPLESEL;
+        let controls: [(PCWSTR, i32, usize, &[&str]); 9] = [
             (w!("SysTabControl32"), 0, TABS, &["Letters", "Numbers"]),
             (w!("SysTabControl32"), 0, HELD, &["Draft", "Sent"]),
             (w!("LISTBOX"), LBS_NOTIFY, LIST, &["Apple", "Pear"]),
@@ -231,6 +233,7 @@ fn stand_in_window() {
             ),
             (w!("COMBOBOX"), CBS_DROPDOWN, FREE, &["Oak", "Elm"]),
             (w!("SysListView32"), LVS_LIST, VIEW, &["One", "Two"]),
+            (w!("LISTBOX"), ticked, TICKED, &["Tea", "Milk"]),
         ];
         let child = WS_CHILD | WS_VISIBLE;
         for (y, (class, style, id, items)) in (0..).step_by(60).zip(controls) {
@@ -245,7 +248,7 @@ fn stand_in_window() {
                 add(control, id, index, item);
             }
         }
-        let place = [10, 500, 360, 60];
+        let place = [10, 540, 360, 60];
         make(w!("STATIC"), w!("heard:"), child, place, Some(main), LABEL);
         let mut message = MSG::default();
         while GetMessageW(&raw mut message, None, 0, 0).0 > 0 {
@@ -336,6 +339,8 @@ fn the_app_hears_of_each_choice_once() {
         // There it is a text like any other.
         (combo, "Free", set("elm"), " 7=6 7=5", None),
         (item, "Two", Press, " 8=changed", None),
+        (item, "Tea", Press, " 10=1", None),
+        (item, "Milk", Press, " 10=1", None),
     ];
     for (role, name, action, wanted, refused) in steps {
         let step = format!("{action:?} on {role:?} {name:?}");
@@ -368,6 +373,10 @@ fn the_app_hears_of_each_choice_once() {
             }
         }
     }
+
+    // Each click there turned its own item on and left the other.
+    let root = platform.snapshot(window).expect("the window is read");
+    assert_eq!(find(&root, item, "Tea").state.selected, Some(true));
 
     let pid = stand_in.process.id();
     let now = in_front();
