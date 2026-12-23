@@ -81,6 +81,25 @@ fn when_time_runs_out_the_line_fails_and_the_batch_stops() {
 }
 
 #[test]
+fn a_slow_window_is_read_for_no_longer_than_the_line_may_wait() {
+    // How long one read takes, the time the line has, and when it ends.
+    for (read, most, ends) in [
+        (60, 1000, 1000),
+        (300, 1000, 1000),
+        (499, 1000, 1000),
+        // With no time for a second read before the end, one after it.
+        (700, 1000, 1700),
+        (900, 0, 900),
+    ] {
+        let mut fake = fake();
+        fake.reads_in(millis(read));
+        let stop = error(&mut fake, &format!("wait \"never\" {most}"));
+        assert_eq!(stop.code, ErrorCode::StaleRef);
+        assert_eq!(fake.slept(), millis(ends), "{read} of {most}");
+    }
+}
+
+#[test]
 fn a_password_is_never_looked_into() {
     let filled = tree_with("Password", |field| field.value = Some("hunter2".to_owned()));
     let said = error(&mut fake_with(filled.clone()), r#"wait "hunter2" 0"#);

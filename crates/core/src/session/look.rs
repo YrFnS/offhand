@@ -65,9 +65,14 @@ impl Session {
     ///
     /// A long window is read whole again only once what is on screen of it
     /// moved (see `Platform::moved`), now and then for the rest of it (see
-    /// `PER_READ`), and a last time when time is up. A read that fails is
+    /// `PER_READ`), and a last time as time runs out. A read that fails is
     /// tried again too, as `settle` does: a window can be unreadable while
     /// one page takes another's place.
+    ///
+    /// Nothing cuts a read short, so the last one begins early, by the time
+    /// the one before took, and ends about when time is up. Only where one
+    /// read takes more than half of `most` does the last one begin when time
+    /// is up, and then it ends later by the time it takes.
     pub(super) fn look_until<T>(
         &mut self,
         platform: &mut dyn Platform,
@@ -76,6 +81,7 @@ impl Session {
     ) -> Result<Option<T>, Error> {
         let until = self.now() + Duration::from_millis(most.into());
         let until = self.opening.until.take().unwrap_or(until);
+        let mut last = false;
         loop {
             let started = self.now();
             let read = self.read_later(platform);
@@ -91,25 +97,26 @@ impl Session {
                 return Ok(found);
             }
             let mut looked = self.now();
-            let mut rest = REST.max(looked.saturating_sub(started));
+            if last || looked >= until {
+                return read.map(|()| None);
+            }
+            let took = looked.saturating_sub(started);
+            let early = until.saturating_sub(took);
+            let ending = if looked <= early { early } else { until };
+            let mut rest = REST.max(took);
             let again = looked + rest * PER_READ;
-            let mut skipped = false;
             loop {
-                let left = until.saturating_sub(looked);
-                if left.is_zero() && skipped {
-                    break;
-                }
-                if left.is_zero() {
-                    return read.map(|()| None);
-                }
-                self.rest_watched(platform, rest.min(left))?;
+                // With no time for a read and one more, the next is the last.
+                last = looked + rest + took > early;
+                let next = if last { ending } else { looked + rest };
+                self.rest_watched(platform, next.saturating_sub(looked))?;
                 let started = self.now();
-                if read.is_err() || started >= again || self.moved(platform) != Some(false) {
+                if last || read.is_err() || started >= again || self.moved(platform) != Some(false)
+                {
                     break;
                 }
                 looked = self.now();
                 rest = REST.max(looked.saturating_sub(started));
-                skipped = true;
             }
         }
     }
