@@ -1,8 +1,9 @@
 //! The fields whose text is nobody's to read: a password field, and one for
 //! the number or the security code of a payment card. An app marks the
-//! first as such. The second is known by its name alone, so it must be a
-//! control that text goes into: a document or a button may be called the
-//! same.
+//! first as such, until it shows the password: a page then makes a plain
+//! field of it, which keeps its name. The second is known by its name
+//! alone, so it must be a control that text goes into: a document or a
+//! button may be called the same.
 
 use std::sync::LazyLock;
 
@@ -59,11 +60,55 @@ pub(crate) const CARD: NameWords = NameWords {
     alone: &["cvc", "csc", "رقم البطاقة", "أدخل رقم البطاقة"],
 };
 
-static NAMES: LazyLock<Names> = LazyLock::new(|| {
+/// The names of a field for a password: "password", current, new, confirm
+/// and enter it, and in Arabic the same of both words for one.
+const PASSWORD: NameWords = NameWords {
+    shown: None,
+    within: &[],
+    first: &[],
+    alone: &[
+        "password",
+        "your password",
+        "enter password",
+        "enter your password",
+        "current password",
+        "old password",
+        "new password",
+        "confirm password",
+        "confirm new password",
+        "confirm your password",
+        "repeat password",
+        "re-enter password",
+        "passphrase",
+        "passcode",
+        "كلمة المرور",
+        "كلمة السر",
+        "أدخل كلمة المرور",
+        "أدخل كلمة السر",
+        "كلمة المرور الحالية",
+        "كلمة المرور القديمة",
+        "كلمة المرور الجديدة",
+        "كلمة السر الجديدة",
+        "تأكيد كلمة المرور",
+        "تأكيد كلمة المرور الجديدة",
+        "تأكيد كلمة السر",
+        "إعادة كلمة المرور",
+    ],
+};
+
+fn names_of(words: &NameWords) -> Names {
     let mut names = Names::default();
-    names.add(&CARD);
+    names.add(words);
     names
-});
+}
+
+static NAMES: LazyLock<Names> = LazyLock::new(|| names_of(&CARD));
+static PASSWORDS: LazyLock<Names> = LazyLock::new(|| names_of(&PASSWORD));
+
+/// True for a text field that is called a password.
+pub(crate) fn called_password(role: Role, name: &str) -> bool {
+    role == Role::TextField && PASSWORDS.find(name).is_some()
+}
 
 /// True for a control that takes the details of a payment card.
 pub(crate) fn takes_card_details(role: Role, name: &str, can: Capabilities) -> bool {

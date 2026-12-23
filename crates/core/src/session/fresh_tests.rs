@@ -88,9 +88,9 @@ fn the_gate_judges_the_element_as_it_is_now() {
     let now = tree_with("To", |to| to.state.password = true);
     stops_everywhere(&now, r#"set #4 "hunter2""#, ErrorCode::NeedsConfirm);
 
-    // #8 was a password field in the snapshot and is not any more.
+    // #8 shows its password since the snapshot: it is one by its name.
     let now = tree_with("Password", |field| field.state.password = false);
-    runs_everywhere(&now, r#"set #8 "Sam""#);
+    stops_everywhere(&now, r#"set #8 "Sam""#, ErrorCode::NeedsConfirm);
 }
 
 #[test]
