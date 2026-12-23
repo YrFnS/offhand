@@ -123,7 +123,7 @@ const COVERED: &str = r##"<!doctype html>
 </style></head>
 <body>
   <p id="told">told:</p>
-  <div class="pad"><div role="img" aria-label="Under"></div></div>
+  <div class="pad"><div role="img" tabindex="0" aria-label="Under"></div></div>
   <div class="pad"><div role="img" aria-label="Popper"></div></div>
   <div class="pad"><div role="img" aria-label="Card"></div></div>
   <div class="pad"><div role="img" aria-label="Place"></div></div>
@@ -158,6 +158,14 @@ fn a_click_on_a_page_is_judged_by_the_button_that_covers_its_element() {
             ("click {Under} right", ErrorCode::Refused, ""),
             ("click {Under@0.3,0.5}", ErrorCode::NeedsConfirm, ""),
             ("drag {Card} {Under}", ErrorCode::Refused, ""),
+            ("click \"Under\"", ErrorCode::Refused, ""),
+            ("drag \"Card\" image \"Under\"", ErrorCode::Refused, ""),
+            // Looked up once the page rests after the first line.
+            (
+                "focus \"Under\"\nclick \"Under\" double",
+                ErrorCode::Refused,
+                "",
+            ),
             ("click {Popper} double", ErrorCode::Refused, " popped"),
             ("drag {Card} {Place}", ErrorCode::Refused, " taken"),
         ] {
