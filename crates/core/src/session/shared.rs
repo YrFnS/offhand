@@ -3,6 +3,7 @@
 
 use super::batch::Session;
 use super::change;
+use super::side::Side;
 use crate::actions::Command;
 use crate::agents::{Seat, State};
 use crate::error::Error;
@@ -24,6 +25,14 @@ impl Session {
     #[must_use]
     pub fn with_seat(mut self, seat: Option<Seat>) -> Self {
         self.stop_key.seat = seat;
+        self
+    }
+
+    /// Makes the session one of the two of a server (see `side`). By
+    /// default it is alone.
+    #[must_use]
+    pub fn with_side(mut self, side: Side) -> Self {
+        self.stop_key.side = side;
         self
     }
 

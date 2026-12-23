@@ -72,7 +72,11 @@ impl Session {
         let same = reads_as(before.as_ref(), self.snapshot.as_ref())
             && !self.snapshot.as_ref().is_some_and(moved);
         // However often it was read, a caller is told of one snapshot.
-        self.number = number + u64::from(read.is_ok() && !same);
+        self.number = if read.is_ok() && !same {
+            self.stop_key.side.next(number)
+        } else {
+            number
+        };
         if read.is_err() {
             // What a read before the failure gave has no number of its own.
             self.snapshot = None;

@@ -76,8 +76,6 @@ pub struct Session {
     /// Whether a line acted since the window was read at rest (see `names`).
     pub(super) stirred: bool,
     pub(super) pieces: super::piece::Pieces,
-    /// How many lines the session has taken up, whatever became of them.
-    pub(super) lines: usize,
     asking: Asking,
     pub(super) stop_key: StopKey,
     /// Whether another agent kept the last batch off the window (`shared`).
@@ -128,7 +126,6 @@ impl Session {
             opening: super::brought::Opening::default(),
             stirred: false,
             pieces: super::piece::Pieces::default(),
-            lines: 0,
             asking: Asking::from_settings(&Safety::default()),
             stop_key: StopKey::from_settings(&Safety::default()),
             kept_off: false,
@@ -166,7 +163,7 @@ impl Session {
     }
 
     /// Reads the window's tree, and those of the windows it owns, into a new
-    /// current snapshot and gives it with its number, from 1 on. Refs to an
+    /// current snapshot and gives it with its number (see `side`). Refs to an
     /// older one are stale from here on, and a failure leaves none.
     ///
     /// `refused`, with nothing read, once the person at the machine has
@@ -183,7 +180,7 @@ impl Session {
         (self.snapshot, self.picture, self.typing) = (None, None, None);
         (self.later, self.reshaped, self.stirred) = (None, false, false);
         let read = Snapshot::read(platform, self.window.ok_or_else(own_desktop::no_window)?)?;
-        self.number += 1;
+        self.number = self.stop_key.side.next(self.number);
         self.opening.unseen = false;
         let snapshot: &Snapshot = self.snapshot.insert(read);
         Ok((self.number, snapshot))
@@ -308,7 +305,7 @@ impl Session {
 
     /// Whether the person has stopped this session, with the stop key or
     /// from outside. Nothing lifts that stop.
-    pub const fn stopped(&self) -> bool {
+    pub fn stopped(&self) -> bool {
         self.stop_key.stopped()
     }
 
@@ -328,13 +325,12 @@ impl Session {
         command: &Command,
         began: &mut bool,
     ) -> Result<bool, Error> {
-        if self.used_up() {
-            let most = self.limits.session_lines;
+        let most = self.limits.session_lines;
+        if !self.stop_key.side.takes_line(most) {
             let why = format!("the session has taken up the {most} lines limits.session_lines");
             let why = why + " allows; start a new session";
             return Err(Error::new(ErrorCode::Refused, why));
         }
-        self.lines += 1;
         limits::check(command, &self.limits)?;
         let Some(command) = self.looked_up(platform, command)? else {
             return Ok(false);
