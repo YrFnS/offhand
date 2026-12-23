@@ -59,6 +59,7 @@ pub struct FakePlatform {
     owned: Vec<(WindowHandle, WindowHandle)>, // see `owned`
     menus: owned::Menus,
     received: Vec<Received>,
+    in_drive: Vec<ElementAction>,
     /// What `post` was handed, and what it takes none of (see `posted`).
     posts: post::Posts,
     placing: placing::Placing,
@@ -129,6 +130,11 @@ impl FakePlatform {
         &self.received
     }
 
+    /// The actions of those that `act_in_drive` was asked for.
+    pub fn in_drive(&self) -> &[ElementAction] {
+        &self.in_drive
+    }
+
     /// Scripts what the person says to one question. Answers are given in
     /// the order they were scripted, one for each question.
     pub fn answer(&mut self, answer: Answer) {
@@ -196,19 +202,6 @@ impl FakePlatform {
             None => Ok(()),
         }
     }
-
-    fn tree(&self, window: WindowHandle) -> Result<&RawElement, Error> {
-        self.scripted
-            .iter()
-            .find(|(scripted, _)| scripted.handle == window)
-            .map(|(_, tree)| tree)
-            .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::StaleRef,
-                    format!("no window has the handle {}", window.0),
-                )
-            })
-    }
 }
 
 impl Platform for FakePlatform {
@@ -257,6 +250,11 @@ impl Platform for FakePlatform {
         self.received
             .push(Received::Action(element, action.clone()));
         Ok(())
+    }
+
+    fn act_in_drive(&mut self, on: ElementHandle, action: &ElementAction) -> Result<(), Error> {
+        self.in_drive.push(action.clone());
+        self.act(on, action)
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {

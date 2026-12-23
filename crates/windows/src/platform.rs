@@ -62,8 +62,10 @@ pub struct WindowsPlatform {
     /// The watch on the one key `presses` was last asked about.
     pub(crate) watch: Option<Watch>,
     /// The watch for the person's own mouse and keyboard, while core has
-    /// one running: for a drive batch.
+    /// one running (see `person`).
     person: Option<InputWatch>,
+    /// Whether the action that runs is one of drive mode's.
+    drives: bool,
     /// The wait after each character of a typed text.
     typing_pause: Duration,
     /// The desktop of its own this platform works on, when it was made
@@ -116,6 +118,7 @@ impl WindowsPlatform {
             given: owned::Given::default(),
             watch: None,
             person: None,
+            drives: false,
             typing_pause: Duration::from_millis(Drive::default().type_pause_millis.into()),
             own: None,
             _apartment: apartment,
@@ -204,7 +207,17 @@ impl Platform for WindowsPlatform {
     }
 
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
+        if matches!(action, ElementAction::Press) {
+            return crate::person::pressing(|| self.act_on(element, action));
+        }
         self.act_on(element, action)
+    }
+
+    fn act_in_drive(&mut self, on: ElementHandle, action: &ElementAction) -> Result<(), Error> {
+        self.drives = true;
+        let acted = self.act_on(on, action);
+        self.drives = false;
+        acted
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {

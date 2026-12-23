@@ -1,5 +1,5 @@
-//! The watch for the person's own mouse and keyboard, while a drive batch
-//! posts input.
+//! The watch for the person's own mouse and keyboard, while a batch may
+//! post input.
 //!
 //! Every event offhand posts carries `MARK` (see `input`). Two low-level
 //! hooks, one for the keyboard and one for the mouse, see every input event
@@ -21,12 +21,21 @@
 //! where the pointer was, how far the wheel turned, which window the event
 //! was for or what was typed, and nothing of an event is logged, written
 //! or sent. Events are passed on unchanged, and none is held back. Beside
-//! the event a hook reads `MOVES`, the setting, and `EPOCH`, the moment
-//! `LATEST` is measured from, which the first watch sets before its hooks.
+//! the event a hook reads `MOVES`, the setting, `PRESSING`, and `EPOCH`,
+//! the moment `LATEST` is measured from, which the first watch sets before
+//! its hooks.
+//!
+//! A line of an auto batch that acts behind can run beside the hooks, and
+//! UI Automation can perform its press by a click of its own, which is
+//! injected and has no mark (`classic`). So while `pressing` runs, an
+//! injected event does not count, another program's included; what the
+//! person's own devices send does. A click that comes after it counts, and
+//! the session pauses for nothing.
 //!
 //! The hooks are there only while an `InputWatch` lives: core starts one
-//! for a drive batch, and for the moment a resume listens. Not in
-//! background mode, not in a dry run, and never for the life of a server.
+//! for a drive batch, for an auto batch once a line takes real input, and
+//! for the moment a resume listens. Not in background mode, not in a dry
+//! run, and never for the life of a server.
 //! They are removed when the watch's thread ends, however that comes, and
 //! dropping the watch ends it: `person_thread` says how that is certain.
 //!
@@ -75,6 +84,8 @@ static LATEST: AtomicU64 = AtomicU64::new(0);
 static OWN: AtomicU64 = AtomicU64::new(0);
 /// Whether a move of the pointer counts.
 static MOVES: AtomicBool = AtomicBool::new(true);
+/// Whether a press through UI Automation runs.
+static PRESSING: AtomicBool = AtomicBool::new(false);
 static EPOCH: OnceLock<Instant> = OnceLock::new();
 
 /// The whole microseconds from `EPOCH` to now: the one clock of every
@@ -104,15 +115,28 @@ pub(crate) enum Verdict {
     /// The person made it, or another program posted it, and it counts.
     Person,
     /// Not offhand's, and it does not count: a release, whose press was
-    /// counted or came before the watch, or a move when moves do not count.
+    /// counted or came before the watch, a move when moves do not count, or
+    /// an injected event while a press runs.
     Ignored,
+}
+
+/// Runs `press`, a press through UI Automation, whose own click is not the
+/// person's.
+pub(crate) fn pressing<T>(press: impl FnOnce() -> T) -> T {
+    PRESSING.store(true, Ordering::Relaxed);
+    let pressed = press();
+    PRESSING.store(false, Ordering::Relaxed);
+    pressed
 }
 
 /// Judges an event that Windows marks as `injected` or not and that carries
 /// `extra`. `moves` says whether a move counts.
-pub(crate) const fn judge(injected: bool, extra: usize, kind: Kind, moves: bool) -> Verdict {
+pub(crate) fn judge(injected: bool, extra: usize, kind: Kind, moves: bool) -> Verdict {
     if injected && extra == MARK {
         return Verdict::Own;
+    }
+    if injected && PRESSING.load(Ordering::Relaxed) {
+        return Verdict::Ignored;
     }
     match kind {
         Kind::Act => Verdict::Person,

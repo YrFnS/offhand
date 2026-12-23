@@ -5,7 +5,7 @@
 //! takes a picture of one window or one display through GDI, and posts the
 //! mouse and keyboard input of drive mode. It lists the running apps and
 //! the displays too, and opens an app, a folder or an address through the
-//! shell. While a drive batch posts input it watches the mouse and the
+//! shell. While a batch may post input it watches the mouse and the
 //! keyboard for input that is not its own, and keeps the moment of it and
 //! nothing else (see `person`). A platform can be made for a desktop of its
 //! own instead, where it starts desktop apps and acts on them out of the
