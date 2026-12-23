@@ -6,7 +6,7 @@
 //! | action | call | GTK 3 elements it was seen to work on |
 //! | --- | --- | --- |
 //! | `Press` | `Action.DoAction` of `click` or `press`, or of the name Chromium has for it (`Facts::press_action`); else the toggle's; else the selection's | button, link button, menu item, check box, radio button, toggle button, switch, list row, tab |
-//! | `Focus` | `Component.GrabFocus` | entry, password entry, radio button |
+//! | `Focus` | `Component.GrabFocus` (`keyboard::give`) | entry, password entry, radio button |
 //! | `SetValue` | `EditableText.SetTextContents`; else `Value.CurrentValue`; on a drop-down list `Action.DoAction` of the option of that name (`combo`) | entry, password entry, spin button, scale; combo box with a menu |
 //! | `Toggle` | `Action.DoAction` of `toggle`, or of `click`, `press` or `activate` where the role makes that a toggle | check box, toggle button, switch, expander (a radio button is only chosen: `Press`) |
 //! | `Expand`, `Collapse` | `Action.DoAction` of `expand or contract`, or of `activate` on a toggle button, unless the element already is as asked | expander, tree row |
@@ -130,7 +130,6 @@ pub(crate) fn plan(facts: &Facts, action: &ElementAction, active: bool) -> Resul
             "the element's window is not the active one, and taking focus would make it the \
              active window and take the keyboard; it can be done once that window is active",
         )),
-        ElementAction::Focus if state.focused => Ok(Plan::Already),
         ElementAction::Focus => Ok(Plan::Focus),
         // `Message::build` writes a NUL into a string, and the receiver
         // drops the message as invalid and never answers.
