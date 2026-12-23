@@ -1,6 +1,13 @@
-use windows::Win32::UI::WindowsAndMessaging::{CBN_SELCHANGE, LBN_SELCHANGE};
+use std::time::Duration;
 
-use super::control::{Kind, Turn, command, kind, signed};
+use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, CreateWindowExW,
+    DestroyWindow, LBN_SELCHANGE, SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WS_POPUP,
+};
+use windows::core::{HSTRING, w};
+
+use super::control::{Control, Kind, Turn, command, kind, signed};
 
 #[test]
 fn a_control_is_known_by_the_number_it_answers_whatever_its_class_is_called() {
@@ -58,6 +65,35 @@ fn a_choice_is_made_or_given_up_by_whoever_is_first() {
     let turn = Turn::default();
     assert!(turn.clone().begin().is_ok());
     assert!(!turn.give_up());
+}
+
+#[test]
+fn an_option_is_not_chosen_when_the_one_at_its_place_has_another_name() {
+    let (class, style) = (
+        w!("COMBOBOX"),
+        WS_POPUP | WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
+    );
+    let (zero, none) = (WPARAM(0), LPARAM(0));
+    // SAFETY: the window, which is never shown, is this thread's own, and
+    // every string is a literal that ends in a zero.
+    unsafe {
+        let ex = WINDOW_EX_STYLE(0);
+        let made = CreateWindowExW(ex, class, None, style, 0, 0, 90, 90, None, None, None, None);
+        let window = made.expect("Windows makes the combo box");
+        for option in [w!("Apples"), w!("Pears")] {
+            let text = LPARAM(option.as_ptr() as isize);
+            SendMessageW(window, CB_ADDSTRING, Some(zero), Some(text));
+        }
+        SendMessageW(window, CB_SETCURSEL, Some(WPARAM(1)), Some(none));
+        let combo = Control::new(window, Duration::from_secs(3));
+        for closes in [false, true] {
+            let chosen = combo.choose(0, &HSTRING::from("Plums"), closes);
+            assert!(chosen.is_err(), "closes {closes}");
+            let choice = SendMessageW(window, CB_GETCURSEL, Some(zero), Some(none));
+            assert_eq!(choice.0, 1, "closes {closes}");
+        }
+        DestroyWindow(window).expect("it is there");
+    }
 }
 
 #[test]
