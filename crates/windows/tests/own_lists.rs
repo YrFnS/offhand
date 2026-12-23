@@ -1,6 +1,8 @@
 //! The lists of options and the fields of a Windows Forms window, on a
 //! desktop of offhand's own. Ignored by default; run by hand with
-//! `cargo test -p offhand-windows --test own_lists -- --ignored --nocapture`.
+//! `cargo test -p offhand-windows --test own_lists -- --ignored
+//! --test-threads=1 --nocapture`: Windows refuses to start UI Automation on
+//! two threads of a process at the same moment.
 //!
 //! The stand-in is a window that Windows PowerShell makes, in a job that
 //! ends with the test. Nothing comes to the person's desktop.
@@ -11,146 +13,38 @@
 mod own_browser_edge;
 #[allow(dead_code)]
 mod own_desk;
+#[allow(dead_code)]
+mod own_forms;
 
-use std::path::PathBuf;
+use std::thread::sleep;
 use std::time::Duration;
 
 use offhand_core::perception::Role;
-use offhand_core::platform::{ElementAction, Platform, RawElement, WindowHandle};
+use offhand_core::platform::{ElementAction, Platform};
 use offhand_windows::WindowsPlatform;
-use own_browser_edge::{Job, start};
-use own_desk::{all, find, wait_for};
+use own_desk::{find, wait_for};
+use own_forms::{Form, WAIT, options, rest};
+use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_CLOSE};
+use windows::core::w;
 
-/// Lists with their options, one that gets them when it opens and one that
-/// gets others when it closes, a field and a password, and a label that
-/// notes what the app hears of the lists.
-const SCRIPT: &str = "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; STYLES \
-    $form = New-Object Windows.Forms.Form; $form.Text = 'stand-in'; \
-    $form.ClientSize = New-Object Drawing.Size 340, 480; $y = 10; \
-    $told = New-Object Windows.Forms.Label; $told.Text = 'heard:'; \
-    $told.SetBounds(10, 340, 320, 130); $form.Controls.Add($told); \
-    foreach ($made in @(@('Fruit', 'DropDownList'), @('Tree', 'DropDown'), \
-        @('Late', 'DropDownList'), @('Swap', 'DropDownList'))) { \
-      $list = New-Object Windows.Forms.ComboBox; $list.AccessibleName = $made[0]; \
-      $list.DropDownStyle = $made[1]; $list.SetBounds(20, $y, 260, 24); $y += 40; \
-      if ($made[0] -ne 'Late') { $list.Items.AddRange([object[]]('Apples', 'Pears', 'Plums')) } \
-      $list.Add_DropDown({ param($of) $told.Text += ' ' + $of.AccessibleName + '=opened'; \
-        if ($of.Items.Count -eq 0) { $of.Items.AddRange([object[]]('Apples', 'Pears', 'Plums')) } }); \
-      $list.Add_DropDownClosed({ param($of) $told.Text += ' ' + $of.AccessibleName + '=closed'; \
-        if ($of.AccessibleName -eq 'Swap') { $of.Items.Clear(); \
-          $of.Items.AddRange([object[]]('Dates', 'Figs', 'Limes')) } }); \
-      $list.Add_SelectedIndexChanged({ param($of) \
-        $told.Text += ' ' + $of.AccessibleName + '=' + $of.Text }); \
-      $form.Controls.Add($list) }; \
-    foreach ($name in 'Note', 'Secret') { \
-      $field = New-Object Windows.Forms.TextBox; $field.AccessibleName = $name; \
-      $field.Text = 'Row 12'; $field.UseSystemPasswordChar = $name -eq 'Secret'; \
-      $field.SetBounds(20, $y, 260, 24); $y += 40; $form.Controls.Add($field) }; \
-    [Windows.Forms.Application]::Run($form)";
-
-/// What the label starts with that notes them.
-const HEARD: &str = "heard:";
-
-struct Form {
-    platform: WindowsPlatform,
-    window: WindowHandle,
-    _job: Job,
-}
-
-impl Form {
-    fn start(styles: bool) -> Self {
-        let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(3))
-            .expect("Windows makes a desktop and UI Automation starts");
-        let desktop = platform.own_desktop().expect("it has one").to_owned();
-        let job = Job::new();
-        let system = std::env::var_os("SystemRoot").expect("Windows has a folder");
-        let shell = PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe");
-        let on = "[Windows.Forms.Application]::EnableVisualStyles();";
-        let script = SCRIPT.replace("STYLES", if styles { on } else { "" });
-        let arguments = format!("-NoProfile -Sta -Command \"{script}\"");
-        start(&job, &desktop, &shell, &arguments).expect("the stand-in starts");
-        let mut shown = || {
-            let windows = platform.windows().expect("the desktop's windows");
-            let found = windows.into_iter().find(|w| w.title == "stand-in");
-            found.map(|window| window.handle)
-        };
-        let window = (0..3).find_map(|_| wait_for(&mut shown));
-        Self {
-            window: window.expect("the stand-in shows its window"),
-            platform,
-            _job: job,
-        }
-    }
-
-    fn read(&mut self) -> RawElement {
-        let read = self.platform.snapshot(self.window);
-        read.expect("the window is read")
-    }
-
-    fn act(&mut self, (role, name): (Role, &str), action: &ElementAction) -> Result<(), String> {
-        let element = find(&self.read(), role, name).handle;
-        let done = self.platform.act(element, action);
-        done.map_err(|error| error.message)
-    }
-
-    /// Presses the button that opens the list `name`, or closes it.
-    fn press_button_of(&mut self, name: &str) {
-        let list = find(&self.read(), Role::ComboBox, name);
-        let mut parts = list.children.iter();
-        let button = parts.find(|part| part.role == Role::Button);
-        let button = button.expect("a list has its button").handle;
-        let done = self.platform.act(button, &ElementAction::Press);
-        done.expect("the button is pressed");
-    }
-
-    /// What the app has heard of its lists.
-    fn heard(&mut self) -> String {
-        let root = self.read();
-        let label = all(&root).into_iter().find(|e| e.name.starts_with(HEARD));
-        label.expect("the window has its label").name[HEARD.len()..].to_owned()
-    }
-
-    fn set(&mut self, on: (Role, &str), text: &str) -> Result<(), String> {
-        self.act(on, &ElementAction::SetValue(text.to_owned()))
-    }
-}
+const NOTE: (Role, &str) = (Role::TextField, "Note");
+const FRUITS: [&str; 3] = ["Apples", "Pears", "Plums"];
 
 #[test]
 #[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
 fn a_field_is_emptied() {
-    let note = (Role::TextField, "Note");
-    let mut form = Form::start(false);
-    assert_eq!(form.set(note, ""), Ok(()));
-    assert_eq!(
-        find(&form.read(), note.0, note.1).value.as_deref(),
-        Some("")
-    );
-}
-
-/// The options `root` lists, by name.
-fn options(root: &RawElement) -> Vec<String> {
-    let options = all(root).into_iter().filter(|e| e.role == Role::ListItem);
-    options.map(|option| option.name.clone()).collect()
-}
-
-/// What `root` lists beside open lists and the names of buttons, which say
-/// what is open, and the label.
-fn rest(root: &RawElement) -> Vec<(Role, String, Option<String>)> {
-    let shown = all(root).into_iter().filter(|element| {
-        !matches!(element.role, Role::List | Role::ListItem | Role::Button)
-            && !element.name.starts_with(HEARD)
-    });
-    shown
-        .map(|e| (e.role, e.name.clone(), e.value.clone()))
-        .collect()
+    let mut form = Form::start(false, "lists");
+    assert_eq!(form.set(NOTE, ""), Ok(()));
+    let note = find(&form.read(), NOTE.0, NOTE.1);
+    assert_eq!(note.value.as_deref(), Some(""));
 }
 
 #[test]
 #[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
 fn a_window_with_an_open_list_is_read_whole_and_its_options_are_chosen() {
-    const FRUITS: [&str; 3] = ["Apples", "Pears", "Plums"];
     for styles in [false, true] {
-        let mut form = Form::start(styles);
+        let mut form = Form::start(styles, "lists");
         let closed = form.read();
         assert_eq!(options(&closed), [""; 0]);
         for (list, choice) in [
@@ -167,9 +61,9 @@ fn a_window_with_an_open_list_is_read_whole_and_its_options_are_chosen() {
             let secret = find(&open, Role::TextField, "Secret");
             assert_eq!((secret.state.password, secret.value), (true, None));
 
-            let heard = form.heard();
-            assert_eq!(form.act((Role::ListItem, "Pears"), &choice), Ok(()));
-            let news = form.heard()[heard.len()..].to_owned();
+            let news = form.news(|form| {
+                assert_eq!(form.act((Role::ListItem, "Pears"), &choice), Ok(()));
+            });
             let told = format!(" {list}=Pears");
             assert_eq!(news.matches(&told).count(), 1, "{news:?}, styles {styles}");
             let now = find(&form.read(), Role::ComboBox, list);
@@ -189,13 +83,12 @@ fn a_window_with_an_open_list_is_read_whole_and_its_options_are_chosen() {
 #[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
 fn no_other_option_is_chosen_when_the_list_changes_as_it_closes() {
     for styles in [false, true] {
-        let mut form = Form::start(styles);
+        let mut form = Form::start(styles, "lists");
         form.press_button_of("Swap");
         let pressed = form.act((Role::ListItem, "Pears"), &ElementAction::Press);
         assert!(pressed.is_err(), "styles {styles}");
         assert_eq!(form.heard(), " Swap=opened Swap=closed", "styles {styles}");
-        let now = find(&form.read(), Role::ComboBox, "Swap");
-        assert_eq!(now.value.as_deref(), Some(""), "styles {styles}");
+        assert_eq!(form.shows("Swap"), "", "styles {styles}");
     }
 }
 
@@ -204,10 +97,10 @@ fn no_other_option_is_chosen_when_the_list_changes_as_it_closes() {
 fn a_list_that_gets_its_options_as_it_opens_is_opened_for_them() {
     let late = (Role::ComboBox, "Late");
     for styles in [false, true] {
-        let mut form = Form::start(styles);
+        let mut form = Form::start(styles, "lists");
         // On the person's desktop, in background mode, it stays closed. Such
         // a platform is not told that this thread is on another.
-        let mut persons = WindowsPlatform::new(Duration::from_secs(3)).expect("it starts");
+        let mut persons = WindowsPlatform::new(WAIT).expect("it starts");
         persons.windows().expect("it lists the windows here");
         let root = persons.snapshot(form.window).expect("the window is read");
         let pears = ElementAction::SetValue("Pears".to_owned());
@@ -216,23 +109,115 @@ fn a_list_that_gets_its_options_as_it_opens_is_opened_for_them() {
         assert!(refused.contains("drive mode"), "{refused}");
         assert_eq!(form.heard(), "", "styles {styles}");
 
+        // An empty name is none that opening the list could bring.
+        let refused = form.set(late, "").expect_err("no option has the name");
+        assert!(refused.contains("no option of exactly this name"));
+        assert_eq!(form.heard(), "", "styles {styles}");
+
         for wrong in ["Cherries", "pears"] {
-            let before = form.heard();
-            let refused = form.set(late, wrong).expect_err("no option has the name");
-            assert!(refused.contains("no option of exactly this name"));
-            let news = form.heard()[before.len()..].to_owned();
+            let news = form.news(|form| {
+                let refused = form.set(late, wrong).expect_err("no option has the name");
+                assert!(refused.contains("no option of exactly this name"));
+            });
             assert_eq!(news, " Late=opened Late=closed", "{wrong}, styles {styles}");
-            let now = find(&form.read(), late.0, late.1);
-            assert_eq!(now.value.as_deref(), Some(""), "{wrong}, styles {styles}");
+            assert_eq!(form.shows("Late"), "", "{wrong}, styles {styles}");
         }
 
-        let mut form = Form::start(styles);
+        let mut form = Form::start(styles, "lists");
         assert_eq!(form.set(late, "Pears"), Ok(()), "styles {styles}");
         let told = " Late=opened Late=closed Late=Pears";
         assert_eq!(form.heard(), told, "styles {styles}");
-        let root = form.read();
-        let now = find(&root, late.0, late.1);
-        assert_eq!(now.value.as_deref(), Some("Pears"), "styles {styles}");
-        assert_eq!(options(&root), [""; 0], "styles {styles}");
+        assert_eq!(form.shows("Late"), "Pears", "styles {styles}");
+        assert_eq!(options(&form.read()), [""; 0], "styles {styles}");
+    }
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn an_open_list_is_looked_through_and_left_as_it_is() {
+    for styles in [false, true] {
+        let mut form = Form::start(styles, "lists");
+        form.press_button_of("Fruit");
+        let news = form.news(|form| {
+            let refused = form.set((Role::ComboBox, "Fruit"), "Cherries");
+            let refused = refused.expect_err("no option has the name");
+            assert!(refused.contains("no option of exactly this name"));
+        });
+        assert_eq!(news, "", "styles {styles}");
+        assert_eq!(options(&form.read()), FRUITS, "styles {styles}");
+    }
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn after_a_refusal_the_old_choice_stands_again() {
+    for styles in [false, true] {
+        let mut form = Form::start(styles, "lists");
+        // The app puts the same options in again, which loses the choice:
+        // the second of two that read the same.
+        let news = form.news(|form| {
+            let refused = form.set((Role::ComboBox, "Refill"), "Cherries");
+            let refused = refused.expect_err("no option has the name");
+            assert!(refused.contains("nothing was chosen"), "{refused}");
+        });
+        assert_eq!(news, " Refill=opened Refill=closed", "styles {styles}");
+        assert_eq!(form.shows("Refill"), "Pears", "styles {styles}");
+        let place = form.news(|form| assert_eq!(form.set(NOTE, "places"), Ok(())));
+        assert_eq!(place, " Refill@1", "styles {styles}");
+
+        // It puts in others, and the old choice is not among them.
+        let refused = form.set((Role::ComboBox, "Gone"), "Cherries");
+        let refused = refused.expect_err("no option has the name");
+        assert!(refused.contains("was chosen before"), "{refused}");
+        assert_eq!(form.shows("Gone"), "", "styles {styles}");
+    }
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn a_list_that_opens_after_the_wait_is_closed_again() {
+    for styles in [false, true] {
+        let mut form = Form::start(styles, "busy");
+        let late = form.set((Role::ComboBox, "Hang"), "Pears");
+        let late = late.expect_err("the app does not answer in time");
+        assert!(late.contains("did not answer"), "{late}");
+        // Once the app answers again: its list has opened, and closes.
+        let closed = wait_for(|| {
+            form.platform.snapshot(form.window).ok()?;
+            Some(form.heard()).filter(|heard| heard.contains("Hang=closed"))
+        });
+        let told = " Hang=opened Hang=closed";
+        assert_eq!(closed.as_deref(), Some(told), "styles {styles}");
+        assert_eq!(options(&form.read()), [""; 0], "styles {styles}");
+    }
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn a_box_that_comes_before_the_choice_is_no_done_and_nothing_is_chosen_after_it() {
+    // The box is closed before a message to the app times out, and after it.
+    for (styles, stays) in [(false, 0), (true, 0), (false, 4), (true, 4)] {
+        let mut form = Form::start(styles, "busy");
+        let set = form.set((Role::ComboBox, "Box"), "Figs");
+        let refused = set.expect_err("nothing was chosen");
+        assert!(refused.contains("a box of its app"), "{refused}");
+        sleep(Duration::from_secs(stays));
+        // SAFETY: the name is a literal, and the message carries nothing.
+        // This thread is on the desktop of the stand-in, whose box it is.
+        unsafe {
+            let shown = FindWindowW(None, w!("a box")).expect("the box is there");
+            PostMessageW(Some(shown), WM_CLOSE, WPARAM(0), LPARAM(0)).expect("it is asked");
+        }
+        // The list opens now, and is closed. No choice comes after it.
+        let closed = wait_for(|| {
+            form.platform.snapshot(form.window).ok()?;
+            Some(form.heard()).filter(|heard| heard.contains("Box=closed"))
+        });
+        assert!(closed.is_some(), "styles {styles}, {stays} s");
+        sleep(Duration::from_secs(1));
+        let told = " Box=opened Box=closed";
+        assert_eq!(form.heard(), told, "styles {styles}, {stays} s");
+        assert_eq!(form.shows("Box"), "Pears", "styles {styles}, {stays} s");
+        assert_eq!(options(&form.read()), [""; 0], "styles {styles}, {stays} s");
     }
 }

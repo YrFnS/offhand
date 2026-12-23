@@ -65,9 +65,9 @@ impl<T: Pattern> Sent<T> {
     }
 }
 
-/// True while `window` takes no input and owns a window that does: a modal
-/// box is in front of it.
-pub(crate) fn modal(window: HWND) -> bool {
+/// The modal box in front of `window`: a window it owns that takes input
+/// while it takes none itself.
+pub(crate) fn in_front_of(window: HWND) -> Option<HWND> {
     // SAFETY: a handle that names no window makes each call return nothing.
     let (enabled, popup) = unsafe {
         (
@@ -75,11 +75,13 @@ pub(crate) fn modal(window: HWND) -> bool {
             GetWindow(window, GW_ENABLEDPOPUP).unwrap_or_default(),
         )
     };
-    !enabled
-        && !popup.is_invalid()
-        && popup != window
-        && window_list::shown(popup)
-        && answers(popup)
+    let is_box = !enabled && !popup.is_invalid() && popup != window && window_list::shown(popup);
+    is_box.then_some(popup)
+}
+
+/// True while a modal box that answers is in front of `window`.
+pub(crate) fn modal(window: HWND) -> bool {
+    in_front_of(window).is_some_and(answers)
 }
 
 /// Whether the thread of `popup` takes messages now. While an app is still

@@ -22,6 +22,10 @@ use windows::core::{Error, HRESULT, HSTRING, Result};
 use crate::combo_list;
 use crate::until_modal::timed_out;
 
+mod opening;
+
+pub(crate) use opening::Turn;
+
 /// `TCM_GETCURSEL`, `TCM_SETCURFOCUS` and `TCS_BUTTONS` of commctrl.h.
 const TCM_GETCURSEL: u32 = 0x130B;
 const TCM_SETCURFOCUS: u32 = 0x1330;
@@ -253,32 +257,21 @@ impl Control {
     }
 
     /// Chooses the first option of a combo box called `name`, letter for
-    /// letter, and closes its list. False when it has none: its choice is
-    /// then the one it was, and its app was told nothing.
-    pub(super) fn choose_named(self, name: &HSTRING) -> Result<bool> {
+    /// letter, and closes its list, unless `turn` was given up. False when
+    /// it has none: its choice is then the one it was, and its app was told
+    /// nothing.
+    pub(super) fn choose_named(self, name: &HSTRING, turn: &Turn) -> Result<bool> {
         let before = self.send(CB_GETCURSEL, 0, 0)?;
         let found = self.seek(name);
         // Not when nothing was tried: this puts typed text away.
         if self.send(CB_GETCURSEL, 0, 0)? != before {
             self.send(CB_SETCURSEL, before as usize, 0)?;
         }
-        match found? {
-            Some(index) => self.choose(index, true).map(|()| true),
-            None => Ok(false),
-        }
-    }
-
-    /// `choose_named` in the options the app puts in as the list opens. The
-    /// list is closed again before that: one of version 6 is left with an
-    /// option that was only looked at while it was open.
-    // shortcut: options that come later than the app's answer to the opening,
-    // or go as the list closes, are not found; wait and look in the open list
-    // when an app that does so is met.
-    pub(super) fn choose_opened(self, name: &HSTRING) -> Result<bool> {
-        let opened = self.send(CB_SHOWDROPDOWN, 1, 0);
-        let closed = self.send(CB_SHOWDROPDOWN, 0, 0);
-        opened.and(closed)?;
-        self.choose_named(name)
+        let Some(index) = found? else {
+            return Ok(false);
+        };
+        turn.begin()?;
+        self.choose(index, true).map(|()| true)
     }
 
     /// Whether the list of a combo box is open.

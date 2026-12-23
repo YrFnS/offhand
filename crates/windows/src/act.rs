@@ -79,6 +79,7 @@ impl From<windows::core::Error> for Failed {
             UIA_E_ELEMENTNOTENABLED => unsupported("the element is disabled"),
             classic::NO_SUCH_OPTION => unsupported(classic::NO_OPTION),
             classic::NOT_OPENED => unsupported(classic::CLOSED),
+            classic::CHOICE_LOST => unsupported(classic::LOST),
             UIA_E_INVALIDOPERATION | UIA_E_NOTSUPPORTED => {
                 unsupported("the element does not accept this action as it is now")
             }
@@ -292,14 +293,10 @@ pub(crate) fn perform(
             (Setting::Text | Setting::OptionOrText | Setting::Slider, _) => {
                 let value: IUIAutomationValuePattern = pattern(element, UIA_ValuePatternId)?;
                 let text = text.clone();
-                until_modal::run(window, value, move |value| {
+                classic::run(classic, window, value, move |value| {
                     // SAFETY: `value` is a live COM object and the string
                     // outlives the call.
-                    let set = || unsafe { value.SetValue(&string(&text)) };
-                    match classic {
-                        Some(classic) => classic.act(set),
-                        None => set(),
-                    }
+                    unsafe { value.SetValue(&string(&text)) }
                 })?;
             }
             (_, Some(true)) => return Err(unsupported("the element's value is read-only")),
@@ -347,16 +344,8 @@ fn select(
     classic: Option<Classic>,
 ) -> Result<(), Failed> {
     let item: IUIAutomationSelectionItemPattern = pattern(element, UIA_SelectionItemPatternId)?;
-    let done = classic.clone();
-    until_modal::run(window, item, move |item| {
-        // SAFETY: `item` is a live COM object, which is all the call needs.
-        let select = || unsafe { item.Select() };
-        match classic {
-            Some(classic) => classic.act(select),
-            None => select(),
-        }
-    })?;
-    done.map_or(Ok(()), |classic| classic.taken(window))
+    // SAFETY: `item` is a live COM object, which is all the call needs.
+    classic::run(classic, window, item, |item| unsafe { item.Select() })
 }
 
 /// `text` for a provider. `BSTR::from("")` is a null pointer, which a field

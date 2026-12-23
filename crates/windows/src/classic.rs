@@ -73,8 +73,8 @@ mod control;
 #[cfg(test)]
 mod control_tests;
 
-use control::Control;
 pub(crate) use control::Kind;
+use control::{Control, Turn};
 
 const HAND: &str = "this is drawn by the control it is in, which takes a click on it only from the \
                     mouse, and nothing was done; click it at its point";
@@ -92,6 +92,14 @@ pub(crate) const CLOSED: &str = "the closed list has no option of exactly this n
                                  opened in background mode on the person's desktop, where it can \
                                  take their mouse and keyboard: check the name, or do this line in \
                                  drive mode or on the agent's own desktop";
+/// The same of a list that lost its choice as it opened.
+pub(crate) const CHOICE_LOST: u32 = 0xA004_0003;
+pub(crate) const LOST: &str = "the list has no option of exactly this name, and nothing was \
+                               chosen. Its app put other options in as the list opened, and the \
+                               one that was chosen before is not among them: look at what the \
+                               list shows now";
+const BOXED: &str = "a box of its app came up before an option was chosen, and nothing was chosen: \
+                     look at the window and answer the box first";
 const KEPT: &str = "the app did not leave the tab it shows, as when something on it is to be \
                     finished first; look at the window";
 
@@ -108,7 +116,7 @@ pub(crate) enum Classic {
     /// Choose the option of this name of the combo box, whose list may be
     /// opened to look for it there or not. In one that can be typed in, a
     /// name that no option has is `Text`.
-    Named(Control, HSTRING, bool),
+    Named(Control, HSTRING, bool, Turn),
     /// UI Automation sets the text, and the combo box's app is told.
     Text(Control),
     /// UI Automation selects the item, and its control tells the app.
@@ -122,17 +130,19 @@ impl Classic {
             Self::Tab(tabs, index) => tabs.turn(index),
             Self::Item(list, index, click) => list.pick(index, click),
             Self::Option(combo, index, closes) => combo.choose(index, closes),
-            Self::Named(combo, name, opens) => {
+            Self::Named(combo, name, opens, turn) => {
                 let none = |code: u32| Err(Error::from_hresult(HRESULT(code as i32)));
-                if combo.choose_named(&name)? {
+                if combo.choose_named(&name, &turn)? {
                     Ok(())
                 } else if !combo.fixed() {
+                    turn.begin()?;
                     Self::Text(combo).act(uia)
-                } else if combo.is_open()? {
+                } else if name.is_empty() || combo.is_open()? {
+                    // No option is looked for by an empty name (`seek`).
                     none(NO_SUCH_OPTION)
                 } else if !opens {
                     none(NOT_OPENED)
-                } else if combo.choose_opened(&name)? {
+                } else if combo.choose_opened(&name, &turn)? {
                     Ok(())
                 } else {
                     none(NO_SUCH_OPTION)
@@ -149,13 +159,16 @@ impl Classic {
 
     /// Fails when the app kept the tab it showed. One that shows a box in
     /// front of `window` has yet to say, and one whose tabs are gone took it.
-    pub(crate) fn taken(&self, window: HWND) -> result::Result<(), Failed> {
+    /// Fails too when a box ended the wait before an option was chosen, and
+    /// none is chosen then.
+    fn taken(&self, window: HWND) -> result::Result<(), Failed> {
         match self {
             Self::Tab(tabs, index)
                 if !tabs.shows(*index).unwrap_or(true) && !until_modal::modal(window) =>
             {
                 Err(unsupported(KEPT))
             }
+            Self::Named(.., turn) if turn.give_up() => Err(unsupported(BOXED)),
             Self::Tab(..)
             | Self::Item(..)
             | Self::Option(..)
@@ -164,6 +177,22 @@ impl Classic {
             | Self::Row => Ok(()),
         }
     }
+}
+
+/// Does what `classic` is, or `uia` on `pattern` without one, and waits for
+/// it as `until_modal::run` does.
+pub(crate) fn run<T: until_modal::Pattern + 'static>(
+    classic: Option<Classic>,
+    window: HWND,
+    pattern: T,
+    uia: impl FnOnce(&T) -> Result<()> + Send + 'static,
+) -> result::Result<(), Failed> {
+    let done = classic.clone();
+    until_modal::run(window, pattern, move |pattern| match classic {
+        Some(classic) => classic.act(|| uia(pattern)),
+        None => uia(pattern),
+    })?;
+    done.map_or(Ok(()), |classic| classic.taken(window))
 }
 
 /// Who does an action on an item of a control.
@@ -305,5 +334,5 @@ fn field(
     // One that its app draws, and that keeps no names, cannot be searched.
     let searched =
         role == UIA_ComboBoxControlTypeId && own.kind()? == Some(Kind::Combo) && own.names();
-    Ok(searched.then(|| Classic::Named(own, HSTRING::from(text), opens)))
+    Ok(searched.then(|| Classic::Named(own, HSTRING::from(text), opens, Turn::default())))
 }
