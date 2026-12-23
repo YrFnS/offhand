@@ -31,11 +31,17 @@ fn an_injected_event_with_the_mark_is_offhands_own_whatever_its_kind() {
 fn an_injected_click_during_a_press_does_not_count_and_the_persons_own_does() {
     let _alone = alone();
     let click = |injected| judge(injected, 0, Kind::Act, true);
-    assert_eq!(pressing(|| click(true)), Verdict::Ignored);
-    assert_eq!(pressing(|| click(false)), Verdict::Person);
-    let own = pressing(|| judge(true, MARK, Kind::Act, true));
+    assert_eq!(pressing(true, || click(true)), Verdict::Ignored);
+    assert_eq!(pressing(true, || click(false)), Verdict::Person);
+    let own = pressing(true, || judge(true, MARK, Kind::Act, true));
     assert_eq!(own, Verdict::Own);
     assert_eq!(click(true), Verdict::Person, "the press is over");
+    let elsewhere = pressing(false, || click(true));
+    assert_eq!(
+        elsewhere,
+        Verdict::Person,
+        "a press on the agent's own desktop"
+    );
 }
 
 #[test]
