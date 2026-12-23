@@ -4,6 +4,7 @@
 
 use super::fixtures::{WINDOW, batch, fake, handle, show, stop_code, tree, window};
 use super::own_input_tests::{observed, untouched};
+use super::point_fixtures::click;
 use crate::actions::Button;
 use crate::config::Limits;
 use crate::desktop::Desktop;
@@ -162,8 +163,7 @@ fn a_click_on_a_dialogs_button_is_judged_and_posted_to_the_dialog() {
     let mut fake = with_dialog();
     fake.answer(Answer::Yes);
     assert_eq!(run(&mut fake, "click #3"), None);
-    let click = Posted::Click { x: 750, y: 650 };
-    assert_eq!(fake.posted(), [(DIALOG, click)]);
+    assert_eq!(fake.posted(), [(DIALOG, click(750, 650))]);
 
     // A button with a press action is pressed, unasked: nothing is posted.
     let mut fake = with_dialog();

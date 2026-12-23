@@ -141,14 +141,7 @@ fn every_accessibility_action_but_focus_runs_there() {
 
 #[test]
 fn what_it_cannot_perform_there_needs_drive_and_names_the_desktop() {
-    for line in [
-        "move #2",
-        "move 10,10",
-        "drag #2 #4",
-        "click #2 right",
-        "scroll 10,10 down",
-        "scroll down 2",
-    ] {
+    for line in ["move #2", "move 10,10", "click #2 ctrl", "scroll down 2"] {
         let mut fake = fake();
         let (mut session, number) = observed(Desktop::Own, &mut fake);
         let result = session.run(&mut fake, number, &batch(line)).unwrap();

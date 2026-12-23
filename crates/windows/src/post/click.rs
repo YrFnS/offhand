@@ -1,6 +1,7 @@
-//! Where a posted click goes, and as which messages: the two of a left
-//! click to the innermost window at the point, or, on an item of a classic
-//! menu bar, the one system command that opens the item's menu.
+//! Where a posted click goes, and as which messages: the two or four of a
+//! click to the innermost window at the point, or, for a plain one on an
+//! item of a classic menu bar, the one system command that opens the
+//! item's menu. And the same of the wheel.
 //!
 //! What ran, on the agent's own desktop, on System Information, whose menu
 //! bar is one Windows draws on the window's frame:
@@ -22,23 +23,39 @@
 //!
 //! So a window that is a menu (Windows says which menu it shows) gets the
 //! click with a screen point, and any other window with a client point.
+//!
+//! What ran on a WPF window: with the window away from the top left corner
+//! of the screen, no click reached the app; over the corner every kind of
+//! click did, and the wheel once a move to its point went first. WPF asks
+//! for the pointer's place, gets none on this desktop, and drops a mouse
+//! message when the corner it then takes shows another window. A posted
+//! drag arrived there with the button read as up.
 
+use std::iter::repeat_n;
+
+use offhand_core::actions::{Button, Direction};
 use offhand_core::error::{Error, ErrorCode};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GetAncestor, GetClassNameW, GetClientRect, GetMenu, GetMenuBarInfo, GetMenuItemCount,
-    GetMenuStringW, HMENU, MENUBARINFO, MF_BYPOSITION, MenuItemFromPoint, OBJID_CLIENT, SC_KEYMENU,
-    WM_SYSCOMMAND, WindowFromPoint,
+    CS_DBLCLKS, GA_ROOT, GCL_STYLE, GetAncestor, GetClassLongW, GetClassNameW, GetClientRect,
+    GetMenu, GetMenuBarInfo, GetMenuItemCount, GetMenuStringW, HMENU, MENUBARINFO, MF_BYPOSITION,
+    MenuItemFromPoint, OBJID_CLIENT, SC_KEYMENU, WHEEL_DELTA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCOMMAND, WindowFromPoint,
 };
 
-use super::{Message, clicked, error, place, shows};
+use super::{Message, error, held};
 
 /// The most UTF-16 units read of one menu bar item's label.
 const LABEL_UNITS: usize = 256;
 
 /// How the class of every window that WPF draws begins.
 const WPF: &str = "HwndWrapper[";
+
+/// The `wParam` of a mouse message while the left button is down.
+pub(super) const LEFT_DOWN: usize = 1;
 
 /// True for a window that WPF draws, by the class it registers for each.
 pub(crate) fn is_wpf(window: HWND) -> bool {
@@ -49,9 +66,13 @@ pub(crate) fn is_wpf(window: HWND) -> bool {
     String::from_utf16_lossy(&class[..read as usize]) == WPF
 }
 
-/// The window that takes a click at the screen point (`x`, `y`), which
-/// must be `window` or inside it, and the messages of the click.
-pub(super) fn click(window: HWND, x: i32, y: i32) -> Result<(HWND, Vec<Message>), Error> {
+/// The innermost window at the screen point (`x`, `y`), which must be
+/// `window` or inside it, and one that hears a posted mouse message. A
+/// window that a dialog of its app has disabled would hear one, where a
+/// hand on a mouse reaches nothing, so that is `refused`. WPF drops one
+/// unless its window shows where the pointer is, and on a desktop with no
+/// pointer it takes that to be the corner of the screen.
+pub(super) fn innermost(window: HWND, x: i32, y: i32) -> Result<HWND, Error> {
     // SAFETY: the first call takes the point by value and returns null
     // where no window is; a handle that names no window makes the second
     // return null.
@@ -60,32 +81,161 @@ pub(super) fn click(window: HWND, x: i32, y: i32) -> Result<(HWND, Vec<Message>)
         (at, GetAncestor(at, GA_ROOT))
     };
     shows(top, window, (x, y))?;
+    // SAFETY: the call takes the handle by value, whatever it names.
+    if !unsafe { IsWindowEnabled(window) }.as_bool() {
+        return Err(error(
+            ErrorCode::Refused,
+            "the window takes no click while a dialog of its app is open. Nothing was posted. \
+             Answer that dialog first",
+        ));
+    }
+    // SAFETY: as for the first call above.
+    if is_wpf(at) && unsafe { WindowFromPoint(POINT::default()) } != at {
+        return Err(error(
+            ErrorCode::Unsupported,
+            "a WPF app, as this is, takes a posted click or wheel only in a window that covers \
+             the top left corner of the screen. Nothing was posted. Run `window maximize`, \
+             observe, and run the line again",
+        ));
+    }
+    Ok(at)
+}
+
+/// `refused` unless `top`, the top-level window that shows at the screen
+/// point (`x`, `y`), is `window`.
+pub(crate) fn shows(top: HWND, window: HWND, (x, y): (i32, i32)) -> Result<(), Error> {
+    if held(top, window) {
+        return Ok(());
+    }
+    Err(error(
+        ErrorCode::Refused,
+        format!(
+            "the session's window is not what shows at the point ({x}, {y}): another window is \
+             on top there, or none is there. No click was posted"
+        ),
+    ))
+}
+
+/// The `lParam` of a mouse message at `point` of a window whose client
+/// area is `client`: x in the low 16 bits and y in the next. None for a
+/// point outside the client area.
+pub(crate) fn place(point: POINT, client: RECT) -> Option<isize> {
+    let inside = (0..client.right).contains(&point.x) && (0..client.bottom).contains(&point.y);
+    inside.then_some(((point.y as isize) << 16) | (point.x as isize & 0xFFFF))
+}
+
+/// Where `at`, a window, has the screen point (`x`, `y`), as the `lParam`
+/// of a mouse message for it: a menu's window reads a point of the screen,
+/// and any other one of its client area. None for a point outside that.
+pub(super) fn place_in(at: HWND, x: i32, y: i32) -> Option<isize> {
     if is_menu(at) {
-        return Ok((at, clicked(screen(POINT { x, y })).to_vec()));
+        return Some(screen(POINT { x, y }));
     }
     let (mut point, mut client) = (POINT { x, y }, RECT::default());
-    // SAFETY: each pointer is to a local the call fills, and `at` is the
-    // window Windows just named.
+    // SAFETY: each pointer is to a local the call fills, and a handle that
+    // names no window makes both fail.
     let read = unsafe {
         ScreenToClient(at, &raw mut point).as_bool() && GetClientRect(at, &raw mut client).is_ok()
     };
-    if let Some(place) = place(point, client).filter(|_| read) {
-        return Ok((at, clicked(place).to_vec()));
+    place(point, client).filter(|_| read)
+}
+
+/// The window that takes a click at the screen point (`x`, `y`), which
+/// must be `window` or inside it, and the messages of the click.
+pub(super) fn click(
+    window: HWND,
+    (x, y): (i32, i32),
+    button: Button,
+    double: bool,
+) -> Result<(HWND, Vec<Message>), Error> {
+    let at = innermost(window, x, y)?;
+    if let Some(place) = place_in(at, x, y) {
+        // Windows makes the second press of a double click another message
+        // only for a window whose class asks for it.
+        // SAFETY: the call takes the handle by value, and answers 0 for one
+        // that names no window.
+        let asks = |at| unsafe { GetClassLongW(at, GCL_STYLE) } & CS_DBLCLKS.0 != 0;
+        let messages = match double {
+            false => clicked(place, button).to_vec(),
+            true => clicked_twice(place, button, asks(at)).to_vec(),
+        };
+        return Ok((at, messages));
     }
     // On the frame. A menu bar is the top-level window's own.
     if let Some(key) = Some(at)
-        .filter(|at| *at == top)
+        .filter(|at| *at == window && button == Button::Left && !double)
         .and_then(|at| bar_key(at, x, y))
     {
         return Ok((at, vec![opens(key)]));
     }
-    Err(error(
+    Err(on_the_frame(x, y))
+}
+
+/// What a press at a point of a window's frame is answered with.
+pub(super) fn on_the_frame(x: i32, y: i32) -> Error {
+    error(
         ErrorCode::Unsupported,
         format!(
             "the point ({x}, {y}) is on the frame of its window (a title bar, a border), which \
              takes no posted click. No click was posted"
         ),
-    ))
+    )
+}
+
+/// The two messages of a click with `button` at `place`, a point as the
+/// window reads it: the button goes down, held, then up.
+pub(crate) const fn clicked(place: isize, button: Button) -> [Message; 2] {
+    let (down, held, up) = match button {
+        Button::Left => (WM_LBUTTONDOWN, LEFT_DOWN, WM_LBUTTONUP),
+        Button::Right => (WM_RBUTTONDOWN, 2, WM_RBUTTONUP),
+        Button::Middle => (WM_MBUTTONDOWN, 0x10, WM_MBUTTONUP),
+    };
+    [(down, held, place), (up, 0, place)]
+}
+
+/// The four messages of a double click, where the window's class asks to be
+/// told of one (`asks`) or not: it then gets two clicks, as from a mouse.
+pub(crate) const fn clicked_twice(place: isize, button: Button, asks: bool) -> [Message; 4] {
+    let [down, up] = clicked(place, button);
+    let twice = match button {
+        Button::Left => WM_LBUTTONDBLCLK,
+        Button::Right => WM_RBUTTONDBLCLK,
+        Button::Middle => WM_MBUTTONDBLCLK,
+    };
+    let second = if asks { (twice, down.1, place) } else { down };
+    [down, up, second, up]
+}
+
+/// The window that takes the wheel at the screen point (`x`, `y`), which
+/// must be `window` or inside it, and a message for each of `amount`
+/// notches, as a wheel makes them. The point of each is the screen's, so
+/// the wheel turns over a scroll bar on a window's frame too. A move to
+/// the point goes first, as with a hand: WPF turns nothing without one.
+pub(super) fn wheel(
+    window: HWND,
+    (x, y): (i32, i32),
+    direction: Direction,
+    amount: u32,
+) -> Result<(HWND, Vec<Message>), Error> {
+    let at = innermost(window, x, y)?;
+    let there = place_in(at, x, y).map(|place| (WM_MOUSEMOVE, 0, place));
+    let notch = turned(direction, screen(POINT { x, y }));
+    let notches = repeat_n(notch, amount as usize);
+    Ok((at, there.into_iter().chain(notches).collect()))
+}
+
+/// The message of one notch of the wheel at `place`, a point of the
+/// screen: how far it turned is the signed upper half of the `wParam`.
+pub(crate) const fn turned(direction: Direction, place: isize) -> Message {
+    let (message, forward) = match direction {
+        Direction::Up => (WM_MOUSEWHEEL, true),
+        Direction::Down => (WM_MOUSEWHEEL, false),
+        Direction::Right => (WM_MOUSEHWHEEL, true),
+        Direction::Left => (WM_MOUSEHWHEEL, false),
+    };
+    let notch = WHEEL_DELTA as u16;
+    let notch = if forward { notch } else { notch.wrapping_neg() };
+    (message, (notch as usize) << 16, place)
 }
 
 /// True when `window` is the window of an open menu: Windows names the

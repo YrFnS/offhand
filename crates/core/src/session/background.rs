@@ -1,13 +1,14 @@
 //! Background mode: accessibility actions only, or `needs_drive`. On the
-//! agent's own desktop it also opens apps (see `own_desktop`), and posts a
-//! click, typed text and a plain key to a window (see `own_input`), and
-//! moves, resizes, minimizes, maximizes and restores its window (see
-//! `window`).
+//! agent's own desktop it also opens apps (see `own_desktop`), and posts
+//! clicks, the wheel, a drag, typed text and a plain key to a window (see
+//! `own_input`), and moves, resizes, minimizes, maximizes and restores its
+//! window (see `window`).
 
 use std::time::Duration;
 
 use super::admit::Step;
-use super::own_post::{self, Posting};
+use super::own_drag;
+use super::own_post::{self, HOLDS_A_KEY, Posting};
 use super::point::Place;
 use super::stop_key::StopKey;
 use super::{state, window};
@@ -15,7 +16,7 @@ use crate::actions::{Button, Modifiers};
 use crate::config::Limits;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
-use crate::platform::{ElementAction, Platform, WindowHandle};
+use crate::platform::{ElementAction, Platform, Posted, WindowHandle};
 
 pub(super) fn perform(
     platform: &mut dyn Platform,
@@ -55,11 +56,23 @@ pub(super) fn perform(
         Step::Wait(time) => stop_key.wait(platform, *time, sleep),
         Step::Approved | Step::Already => Ok(()),
         Step::Window(change) => window::background(platform, (window, desktop), *change),
-        // An accessibility action acts on an element, and a point names none.
         Step::Scroll {
-            on: Some(Place::Point(_)),
-            ..
-        } => Err(needs_drive("only the pointer reaches a point")),
+            on: Some(on @ Place::Point(_)),
+            direction,
+            amount,
+        } => match desktop {
+            // An accessibility action acts on an element, and a point names
+            // none.
+            Desktop::Person => Err(needs_drive("only the pointer reaches a point")),
+            Desktop::Own => {
+                own_post::mouse(platform, window, on, posting.rules, |x, y| Posted::Wheel {
+                    x,
+                    y,
+                    direction: *direction,
+                    amount: *amount,
+                })
+            }
+        },
         Step::Click {
             on,
             button,
@@ -73,9 +86,17 @@ pub(super) fn perform(
                 {
                     platform.act(on.handle, &ElementAction::Press)
                 }
+                (Desktop::Own, _) if !modifiers.is_empty() => Err(needs_drive(HOLDS_A_KEY)),
                 // There the click the element offers no action for is
                 // posted to its window, and so is one on a point.
-                (Desktop::Own, on) => own_post::click(platform, window, on, plain),
+                (Desktop::Own, on) => {
+                    own_post::mouse(platform, window, on, posting.rules, |x, y| Posted::Click {
+                        x,
+                        y,
+                        button: *button,
+                        double: *double,
+                    })
+                }
                 (Desktop::Person, Place::Point(_)) => {
                     Err(needs_drive("only the pointer reaches a point"))
                 }
@@ -93,7 +114,13 @@ pub(super) fn perform(
             amount,
         } => {
             if !on.element.capabilities.scroll {
-                return Err(needs_drive("the element has no scroll action"));
+                return Err(needs_drive(match desktop {
+                    Desktop::Person => "the element has no scroll action",
+                    Desktop::Own => {
+                        "the element has no scroll action, and `scroll X,Y down` turns the wheel \
+                         at a pixel of a picture"
+                    }
+                }));
             }
             let action = ElementAction::Scroll {
                 direction: *direction,
@@ -113,7 +140,13 @@ pub(super) fn perform(
             Desktop::Own => platform.open(target, limits.open_names),
         },
         Step::Move { .. } => Err(needs_drive("`move` moves the pointer")),
-        Step::Drag { .. } => Err(needs_drive("`drag` moves the pointer")),
+        Step::Drag { from, to } => match desktop {
+            Desktop::Person => Err(needs_drive("`drag` moves the pointer")),
+            Desktop::Own => {
+                let rules = posting.rules;
+                own_drag::drag(platform, window, (from, to), rules, stop_key, sleep)
+            }
+        },
         // `on` is the typing target of the agent's own desktop.
         // It may be in a window the session's window owns.
         Step::Type { text, on: Some(to) } => {

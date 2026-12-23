@@ -1,0 +1,166 @@
+//! `drag` on the agent's own desktop: judged at both ends, posted in
+//! steps, and the button let go however it ends.
+
+use super::fixtures::{WINDOW, batch, fake, fake_with, tree_with};
+use super::own_input_tests::{observed, posted, run, untouched};
+use super::stop_key_tests::{moments, quiet};
+use crate::desktop::Desktop;
+use crate::error::{Error, ErrorCode};
+use crate::modes::Mode;
+use crate::perception::{Bounds, Role};
+use crate::platform::fake::FakePlatform;
+use crate::platform::{Answer, DragPart, Posted, RawElement, Window, WindowHandle};
+
+/// The parts of the one drag that was posted, with the point of each.
+fn parts(fake: &FakePlatform) -> Vec<(DragPart, (i32, i32))> {
+    let part = |what: Posted| {
+        let Posted::Drag { x, y, part } = what else {
+            panic!("{what:?} was posted");
+        };
+        (part, (x, y))
+    };
+    posted(fake).into_iter().map(part).collect()
+}
+
+/// Holds that the button went down once, first, and up once, last, where
+/// the drag had got to. Gives that point.
+fn let_go(fake: &FakePlatform) -> (i32, i32) {
+    let parts = parts(fake);
+    let of = |wanted| parts.iter().filter(|(part, _)| *part == wanted).count();
+    assert_eq!((of(DragPart::Press), of(DragPart::Release)), (1, 1));
+    assert_eq!(parts[0].0, DragPart::Press);
+    let [.., (_, before), (DragPart::Release, at)] = parts[..] else {
+        panic!("the button is still down: {parts:?}");
+    };
+    assert_eq!(before, at, "the button goes up where the pointer was");
+    at
+}
+
+#[test]
+fn a_drag_is_posted_in_steps_from_the_first_place_to_the_second() {
+    // #2 has its middle at 140,210, and the pixel 10,10 is -390,10.
+    for (line, from, to) in [
+        ("drag #2 #4", (140, 210), (200, 115)),
+        ("drag 540,210 10,10", (140, 210), (-390, 10)),
+        ("drag #2 10,10", (140, 210), (-390, 10)),
+    ] {
+        let mut fake = fake();
+        assert_eq!(run(&mut fake, line), None, "{line}");
+        assert_eq!(parts(&fake)[0], (DragPart::Press, from), "{line}");
+        assert_eq!(let_go(&fake), to, "{line}");
+        assert!(parts(&fake).len() > 4, "{line} jumped");
+        assert!(fake.received().is_empty() && fake.asked().is_empty());
+    }
+}
+
+#[test]
+fn both_ends_are_judged_with_one_question() {
+    for line in ["drag #3 #2", "drag #2 #3", "drag 540,210 640,210"] {
+        let mut fake = fake();
+        assert_eq!(run(&mut fake, line), Some(ErrorCode::NeedsConfirm));
+        assert_eq!(fake.asked().len(), 1, "{line}");
+        assert!(untouched(&fake), "{line}");
+        fake.answer(Answer::Yes);
+        assert_eq!(run(&mut fake, line), None, "{line}");
+        let_go(&fake);
+    }
+    // "Archive" is disabled: nothing is dragged from it or to it.
+    for line in ["drag #5 #2", "drag #2 #5"] {
+        let mut fake = fake();
+        assert_eq!(run(&mut fake, line), Some(ErrorCode::Refused), "{line}");
+        assert!(untouched(&fake), "{line}");
+    }
+}
+
+/// Runs a long drag that `cut` cuts short, and gives what stopped it.
+fn cut_short(cut: impl FnOnce(&mut FakePlatform)) -> (FakePlatform, Error) {
+    let mut fake = fake();
+    let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut fake);
+    cut(&mut fake);
+    let ran = session.run(&mut fake, number, &batch("drag #2 10,10"));
+    let stop = ran.unwrap().stopped.expect("the drag was cut short");
+    (fake, stop.error)
+}
+
+#[test]
+fn a_drag_cut_short_lets_the_button_go_where_it_had_got_to() {
+    // The person is no longer shown the desktop after a few steps.
+    let (fake, error) = cut_short(|fake| fake.lose_shown_after(5));
+    let (x, y) = let_go(&fake);
+    assert_ne!((x, y), (-390, 10), "it had not come to its end");
+    assert_eq!(error.code, ErrorCode::Refused);
+    let said = format!("let go at the screen point {x},{y}: ");
+    assert!(error.message.contains(&said), "{error}");
+}
+
+/// Whichever call to the platform fails, a press that went out is followed
+/// by its release: the post of a move and of the release itself included.
+#[test]
+fn a_platform_that_fails_anywhere_in_a_drag_leaves_no_button_down() {
+    let (mut pressed, mut whole) = (0, 0);
+    for calls in 0..400 {
+        let mut fake = fake();
+        let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut fake);
+        fake.fail_after(calls, Error::new(ErrorCode::Io, "gone"));
+        let ran = session.run(&mut fake, number, &batch("drag #2 #4"));
+        let went_down = parts(&fake)
+            .first()
+            .is_some_and(|first| first.0 == DragPart::Press);
+        if went_down {
+            let_go(&fake);
+            pressed += 1;
+        }
+        // What fails after the drag is the look at the window.
+        whole += usize::from(ran.unwrap().stopped.is_none());
+    }
+    assert!(
+        pressed > whole && whole > 0,
+        "{pressed} pressed, {whole} ran whole"
+    );
+}
+
+#[test]
+fn the_stop_key_ends_a_drag_between_two_steps_and_the_button_goes_up() {
+    let mut fake = fake();
+    let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut fake);
+    // One look before the line, one when it has passed its checks, and
+    // then one before each step after the press: the third step's stops.
+    quiet(&mut fake, 4);
+    fake.press(&moments([0, 100]));
+    let ran = session.run(&mut fake, number, &batch("drag #2 10,10"));
+    let stop = ran.unwrap().stopped.expect("the person stopped it");
+    assert!(stop.error.message.contains("stop key"), "{stop:?}");
+    assert!(session.stopped());
+    assert_eq!(parts(&fake).len(), 4, "a press, two moves and the release");
+    let_go(&fake);
+}
+
+#[test]
+fn a_drag_from_one_window_to_another_is_refused_unasked() {
+    let mut root = RawElement::new(super::fixtures::handle(20), Role::Window, "Confirm");
+    let bounds = Bounds {
+        x: 700,
+        y: 500,
+        width: 300,
+        height: 200,
+    };
+    root.bounds = Some(bounds);
+    let mut send = RawElement::new(super::fixtures::handle(21), Role::Button, "Send");
+    send.bounds = Some(Bounds {
+        height: 20,
+        ..bounds
+    });
+    root.children = vec![send];
+    let dialog = Window {
+        handle: WindowHandle(8),
+        bounds,
+        ..super::fixtures::window()
+    };
+    let mut fake = fake_with(tree_with("Save draft", |_| {}));
+    fake.set_owned(WINDOW, dialog, root);
+    // #1 and #2 are the dialog and its button, #4 is "Save draft".
+    for line in ["drag #2 #4", "drag #4 #2", "drag #2 540,210"] {
+        assert_eq!(run(&mut fake, line), Some(ErrorCode::NeedsDrive), "{line}");
+        assert!(untouched(&fake) && fake.asked().is_empty(), "{line}");
+    }
+}

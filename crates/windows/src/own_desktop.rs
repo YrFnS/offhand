@@ -40,7 +40,7 @@
 //! It is no sandbox. The apps run as the person, in their session, and
 //! share its clipboard and its files.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::iter;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
@@ -61,6 +61,7 @@ use windows::Win32::System::Threading::{
 use windows::core::{HSTRING, Owned, PCWSTR, PWSTR};
 
 use crate::platform::WindowsPlatform;
+use crate::post::Pressed;
 
 pub(crate) mod browser;
 #[cfg(test)]
@@ -111,6 +112,8 @@ pub(crate) struct OwnDesktop {
     browser_program: OnceCell<String>,
     /// What `open` started here, and by which names.
     pub(crate) opened: opened::Opened,
+    /// The window a drag's button is down in, or none (`post::drag`).
+    pub(crate) dragging: Cell<Pressed>,
 }
 
 fn failed(to: &str, error: &windows::core::Error) -> Error {
@@ -181,6 +184,7 @@ impl OwnDesktop {
             profile: OnceCell::new(),
             browser_program: OnceCell::new(),
             opened: opened::Opened::default(),
+            dragging: Cell::default(),
         };
         // SAFETY: the handle is the open one made above. Windows refuses
         // when this thread has a window or a hook on the desktop it is on.

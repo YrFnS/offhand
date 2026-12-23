@@ -5,15 +5,14 @@
 use super::fixtures::{WINDOW, batch, fake_with, handle, stop_code, tree_with, window};
 use super::fresh;
 use super::own_input_tests::{observed, untouched};
+use super::point_fixtures::click;
 use crate::actions::Button;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Bounds, Role};
 use crate::platform::fake::{FakePlatform, Received};
-use crate::platform::{
-    Answer, ElementAction, InputEvent, Posted, RawElement, Window, WindowHandle,
-};
+use crate::platform::{Answer, ElementAction, InputEvent, RawElement, Window, WindowHandle};
 
 const MENU: WindowHandle = WindowHandle(8);
 
@@ -96,15 +95,20 @@ fn run(fake: &mut FakePlatform, lines: &str) -> Option<ErrorCode> {
 }
 
 /// Lines that post for an element of the window behind the menu, or for
-/// a point: text and keys for a field, Enter for a password field, a
-/// click on a button named with a risk word, and a click on a pixel.
-const BEHIND: [&str; 6] = [
+/// a point: text and keys for a field, Enter for a password field, each
+/// kind of click on a button named with a risk word and on a pixel, and the
+/// wheel at one.
+const BEHIND: [&str; 10] = [
     "focus #7\ntype \"hi\"",
     "focus #7\nkey enter",
     "focus #7\nkey down",
     "focus #11\nkey enter",
     "click #6",
     "click 240,210",
+    "click #6 right",
+    "click #5 double",
+    "click 240,210 middle",
+    "scroll 240,210 down 2",
 ];
 
 #[test]
@@ -127,6 +131,20 @@ fn with_a_menu_open_nothing_is_posted_for_what_is_behind_it_and_nobody_is_asked(
         Some(ErrorCode::Refused)
     );
     assert!(untouched(&fake) && fake.asked().is_empty());
+}
+
+/// A menu takes the release of a drag for a choice, wherever on it the
+/// button went down.
+#[test]
+fn with_a_menu_open_nothing_is_dragged_on_it_or_behind_it() {
+    for line in ["drag #2 #3", "drag #2 #2", "drag #5 #7", "drag #6 500,300"] {
+        let mut fake = with_menu();
+        fake.answer(Answer::Yes);
+        let (code, said) = run_after(Mode::Background, &mut fake, |_| {}, line);
+        assert_eq!(code, Some(ErrorCode::Refused), "{line}");
+        assert!(said.contains("a menu is open"), "{line}: {said}");
+        assert!(untouched(&fake) && fake.asked().is_empty(), "{line}");
+    }
 }
 
 #[test]
@@ -185,7 +203,7 @@ fn a_menu_that_opens_between_the_look_and_the_post_refuses() {
 fn a_click_on_an_item_of_the_menu_is_judged_by_its_name_and_posted_to_the_menu() {
     let mut fake = with_menu();
     assert_eq!(run(&mut fake, "click #2"), None);
-    assert_eq!(fake.posted(), [(MENU, Posted::Click { x: 400, y: 62 })]);
+    assert_eq!(fake.posted(), [(MENU, click(400, 62))]);
     assert!(fake.asked().is_empty());
 
     // "Delete all" matches a risk word: the person is asked about it.
@@ -197,7 +215,7 @@ fn a_click_on_an_item_of_the_menu_is_judged_by_its_name_and_posted_to_the_menu()
     let mut fake = with_menu();
     fake.answer(Answer::Yes);
     assert_eq!(run(&mut fake, "click #3"), None);
-    assert_eq!(fake.posted(), [(MENU, Posted::Click { x: 400, y: 87 })]);
+    assert_eq!(fake.posted(), [(MENU, click(400, 87))]);
 }
 
 #[test]
@@ -227,7 +245,7 @@ fn a_name_reaches_an_item_of_the_open_menu_as_its_number_does() {
         run_after(Mode::Background, &mut fake, opens, line),
         (None, String::new())
     );
-    assert_eq!(fake.posted(), [(MENU, Posted::Click { x: 400, y: 62 })]);
+    assert_eq!(fake.posted(), [(MENU, click(400, 62))]);
 }
 
 /// How many of the calls a fake can fail the line `click #2` makes before

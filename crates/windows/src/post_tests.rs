@@ -10,12 +10,13 @@ use windows::Win32::Foundation::{
     WIN32_ERROR,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_RBUTTONUP,
 };
 
+use crate::post::click::{place, shows};
 use crate::post::{
-    Message, clicked, guarded, of_window, only_there, place, pressed, queued, receiver, send,
-    shows, typed,
+    Message, guarded, of_window, only_there, pressed, put, queued, receiver, send, typed,
 };
 
 const ENTER: usize = 0x0D;
@@ -26,8 +27,8 @@ fn refused(error: WIN32_ERROR) -> windows::core::Result<()> {
 
 #[test]
 fn nothing_is_posted_from_a_platform_on_the_persons_desktop() {
-    assert_eq!(only_there(true), Ok(()));
-    let refused = only_there(false).expect_err("the person's desktop takes no message");
+    assert_eq!(only_there(Some(())), Ok(()));
+    let refused = only_there::<()>(None).expect_err("the person's desktop takes no message");
     assert_eq!(refused.code, ErrorCode::Unsupported);
     assert!(refused.message.contains("the agent's own desktop only"));
 }
@@ -169,14 +170,6 @@ fn a_carriage_return_and_a_line_feed_are_each_enter_once() {
 }
 
 #[test]
-fn a_click_is_the_left_button_down_and_held_then_up_at_one_place() {
-    let place = (20 << 16) | 10;
-    // Down says in its parameter that the left button is held: 1.
-    let wanted = [(WM_LBUTTONDOWN, 1, place), (WM_LBUTTONUP, 0, place)];
-    assert_eq!(clicked(place), wanted);
-}
-
-#[test]
 fn a_click_is_refused_where_another_window_shows_or_none() {
     let (session, other) = (window(7), window(9));
     assert_eq!(shows(session, session, (3, 4)), Ok(()));
@@ -223,6 +216,23 @@ fn before_a_message_is_queued_the_modifiers_are_looked_at_and_then_the_element_a
     assert_eq!((lost, ran.take()), (Err(no()), vec!["plain", "hold"]));
 }
 
+/// A call can wait before a message, and the window can have gone to
+/// another one meanwhile. Neither handle names a window, so what the look
+/// lets through is refused by Windows itself.
+#[test]
+fn each_message_but_the_one_a_press_is_owed_looks_at_its_window_again() {
+    let said = |message| {
+        let refused = put(window(5), window(3), (message, 0, 0));
+        refused.expect_err("no window is there").message()
+    };
+    for message in [WM_CHAR, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL] {
+        assert!(said(message).contains("no longer the session's"));
+    }
+    for message in [WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP] {
+        assert!(!said(message).contains("no longer the session's"));
+    }
+}
+
 /// The one place that posts a message, for a click as for a text and a
 /// key, asks the look first: a handle that names no window has no thread
 /// to share with, so the look refuses, where the post alone would have
@@ -236,7 +246,7 @@ fn the_one_place_that_posts_looks_at_the_modifiers_first() {
         Ok(())
     };
     // A message that does nothing, should it ever be queued.
-    let refused = queued(nowhere, &[(0, 0, 0)], hold).expect_err("no window is there");
+    let refused = queued(nowhere, nowhere, &[(0, 0, 0)], hold).expect_err("no window is there");
     assert_eq!(refused.code, ErrorCode::Refused, "{refused}");
     assert!(refused.message.contains("share the input"), "{refused}");
     assert!(!asked, "the element was asked after the look refused");

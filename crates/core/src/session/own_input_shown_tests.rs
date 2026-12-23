@@ -4,12 +4,13 @@
 
 use super::fixtures::{batch, fake, fake_with, handle, tree, tree_with};
 use super::own_input_tests::{key, observed, posted, text, untouched};
+use super::point_fixtures::click;
 use crate::actions::NamedKey;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::{FakePlatform, Received};
-use crate::platform::{Answer, ElementAction, Posted, RawElement};
+use crate::platform::{Answer, ElementAction, RawElement};
 
 /// The fixture screen with "Send", #3, named with a risk word, as a control
 /// that takes focus and has no press action.
@@ -50,7 +51,7 @@ fn shown_each_line_is_posted_and_the_platform_is_asked_twice_for_it() {
     }));
     let lines = "focus #4\ntype \"hi\"\nkey tab\nclick #2\nclick 540,210";
     assert_eq!(run_when(&mut fake, |_| {}, lines), (5, None));
-    let click = Posted::Click { x: 140, y: 210 };
+    let click = click(140, 210);
     let wanted = [text(4, "hi"), key(4, NamedKey::Tab), click.clone(), click];
     assert_eq!(posted(&fake), wanted);
     // Before the gate and before the post, for each of the four.

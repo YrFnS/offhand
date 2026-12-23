@@ -298,7 +298,7 @@ fn a_posted_click_chooses_a_character_by_element_and_by_point() {
 
 #[test]
 #[ignore = "makes a desktop of its own and starts Character Map on it"]
-fn a_key_with_a_modifier_and_a_click_that_is_not_plain_post_nothing() {
+fn a_key_and_a_click_with_a_modifier_and_a_move_post_nothing() {
     let mut desk = desk(Limits::default());
     let typed = desk.run("focus {field}\ntype \"abc\"");
     assert_eq!(typed.stopped, None);
@@ -309,10 +309,9 @@ fn a_key_with_a_modifier_and_a_click_that_is_not_plain_post_nothing() {
         "focus {field}\nkey shift+a",
         "focus {field}\nkey ctrl+a",
         "focus {field}\nkey end shift+left backspace",
-        "click {grid} right",
-        "click {grid} double",
+        "click {grid} ctrl",
+        "click {grid} double shift",
         "move {grid}",
-        "drag {grid} {field}",
     ] {
         let ran = desk.run(refused);
         let stop = ran.stopped.unwrap_or_else(|| panic!("{refused} ran"));
@@ -323,7 +322,7 @@ fn a_key_with_a_modifier_and_a_click_that_is_not_plain_post_nothing() {
         assert_eq!(desk.text(), "abc", "{refused}");
         assert_eq!(desk.chosen(), chosen, "{refused}");
     }
-    println!("RAN: keys with a modifier, a right and a double click, move and drag posted nothing");
+    println!("RAN: keys and clicks with a modifier and a move posted nothing");
     desk.end();
 }
 

@@ -4,7 +4,7 @@
 
 use super::Session;
 use super::fixtures::{MODES, WINDOW, batch, fake, fake_with, handle, show, stop_code, tree_with};
-use super::point_fixtures::picture;
+use super::point_fixtures::{click, picture};
 use super::stop_key_tests::{is_stopped_at, moments, quiet};
 use crate::actions::{Key, NamedKey};
 use crate::config::{Actions, Limits};
@@ -236,7 +236,6 @@ fn a_risk_shortcut_asks_and_one_that_holds_a_modifier_is_refused_unasked() {
 
 #[test]
 fn a_posted_click_is_judged_as_a_press_is() {
-    let click = |x, y| Posted::Click { x, y };
     // By number, on an element named with a risk word that has no action.
     asks(&send_takes_keys(), "click #3", &[click(240, 210)]);
     // By point, on what is at the pixel: "Send" is at 640,210 of the picture.
@@ -270,7 +269,7 @@ fn a_click_by_number_is_posted_only_where_the_element_has_no_action() {
     let mut fake = fake_with(no_action);
     assert_eq!(run(&mut fake, "click #2"), None);
     assert!(fake.received().is_empty());
-    assert_eq!(posted(&fake), [Posted::Click { x: 140, y: 210 }]);
+    assert_eq!(posted(&fake), [click(140, 210)]);
 
     // #7 has no action and no place on screen: nowhere to post a click.
     let mut nowhere = fake_with(super::fixtures::tree());
@@ -285,9 +284,11 @@ fn a_long_text_is_posted_in_parts_with_a_look_at_the_stop_key_between() {
     let long: String = ('a'..='z').cycle().take(250).collect();
     let lines = batch(&format!("focus #4\ntype \"{long}\""));
     let parts = |fake: &FakePlatform| -> Vec<String> {
-        let text = |posted: Posted| match posted {
-            Posted::Text { text, .. } => text,
-            Posted::Click { .. } | Posted::Key { .. } => panic!("{posted:?} was posted"),
+        let text = |posted: Posted| {
+            let Posted::Text { text, .. } = posted else {
+                panic!("{posted:?} was posted");
+            };
+            text
         };
         posted(fake).into_iter().map(text).collect()
     };
@@ -326,14 +327,8 @@ fn what_stays_refused_there_needs_drive_and_posts_nothing() {
     for line in [
         "move #2",
         "move 10,10",
-        "drag #2 #4",
-        "drag 540,210 10,10",
-        "click #2 right",
-        "click #7 double",
         "click #2 shift",
-        "click 540,210 right",
-        "click 540,210 double",
-        "scroll 10,10 down",
+        "click 540,210 right ctrl",
         "scroll down 2",
         "key ctrl+t",
         "key shift+a",
@@ -342,12 +337,8 @@ fn what_stays_refused_there_needs_drive_and_posts_nothing() {
         // Named with a risk word, "Send", or a risk shortcut: nobody is
         // asked about a line that cannot run.
         "move #3",
-        "drag #3 #2",
-        "drag 540,210 640,210",
-        "click #3 right",
-        "click #3 double",
         "click #3 ctrl",
-        "click 640,210 right",
+        "click #3 double shift",
         "key alt+f4",
     ] {
         let mut fake = fake();
