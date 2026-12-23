@@ -56,7 +56,7 @@ pub(super) fn offered(
         Mode::Background => {
             return Err(Error::new(
                 ErrorCode::NeedsDrive,
-                format!("#{id} takes text from the keyboard only, so only drive mode sets it"),
+                format!("#{id} takes text from the keyboard only, so only real input sets it"),
             ));
         }
         Mode::DryRun | Mode::Auto | Mode::Drive => {}

@@ -297,10 +297,15 @@ impl Session {
         if matches!(command, Command::Scroll { target: None, .. }) {
             return Err(no_place());
         }
-        let aims = named_elements(command)
-            .into_iter()
-            .map(|id| middle(&fresh::named(platform, snapshot, id)?))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut aims = Vec::new();
+        for id in named_elements(command) {
+            let spot = fresh::named(platform, snapshot, id)?;
+            // `fill` clicks nothing: such a field needs no place on screen.
+            let filled = matches!(command, Command::Set { .. }) && spot.element.capabilities.typed;
+            if !filled {
+                aims.push(middle(&spot)?);
+            }
+        }
         front::check(platform, self.window.ok_or_else(no_window)?, &aims).map(drop)
     }
 
