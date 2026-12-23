@@ -2,9 +2,10 @@
 //! its text and frames with core requests.
 
 use x11rb::connection::Connection as _;
-use x11rb::protocol::xproto::{Char2b, ConnectionExt as _, Rectangle};
+use x11rb::protocol::xproto::{Char2b, ConnectionExt as _, CoordMode, Point, Rectangle};
 
 use crate::dialog::Shown;
+use crate::dialog_arabic::{self as arabic, ours};
 use crate::dialog_font::Face;
 
 pub(crate) const PAD: i32 = 12;
@@ -63,6 +64,21 @@ pub(crate) fn size(value: i32) -> u16 {
     u16::try_from(value.max(1)).unwrap_or(u16::MAX)
 }
 
+/// The dark pixels of `unit`, one of `ours`, with the pen at `x` on the
+/// base line `y`.
+fn dots(unit: u16, x: i32, y: i32) -> Vec<Point> {
+    let mut dots = Vec::new();
+    for (row, down) in arabic::rows(unit).into_iter().flatten().zip(0..) {
+        for across in (0..arabic::WIDTH).filter(|across| row << across & 0x8000 != 0) {
+            dots.push(Point {
+                x: px(x + across),
+                y: px(y - arabic::ASCENT + down),
+            });
+        }
+    }
+    dots
+}
+
 /// Draws the whole window.
 pub(crate) fn paint(
     shown: &Shown,
@@ -90,16 +106,29 @@ pub(crate) fn paint(
     let mut y = PAD + face.ascent();
     for line in lines {
         let mut x = PAD;
-        for chunk in line.chunks(200) {
-            let text: Vec<Char2b> = chunk
-                .iter()
-                .map(|unit| Char2b {
-                    byte1: (unit >> 8) as u8,
-                    byte2: *unit as u8,
-                })
-                .collect();
-            _ = conn.image_text16(window, gc, px(x), px(y), &text);
-            x += chunk.iter().map(|unit| face.width(*unit)).sum::<i32>();
+        for run in line.chunk_by(|a, b| ours(*a) == ours(*b)) {
+            if ours(run[0]) {
+                for (at, unit) in run.iter().enumerate() {
+                    // A mark goes on the letter that follows it here.
+                    let letter = run.get(at + 1).filter(|_| face.width(*unit) == 0);
+                    let right = letter.and_then(|letter| arabic::place(*unit, *letter));
+                    let dots = dots(*unit, x + right.unwrap_or(0), y);
+                    _ = conn.poly_point(CoordMode::ORIGIN, window, gc, &dots);
+                    x += face.width(*unit);
+                }
+                continue;
+            }
+            for chunk in run.chunks(200) {
+                let text: Vec<Char2b> = chunk
+                    .iter()
+                    .map(|unit| Char2b {
+                        byte1: (unit >> 8) as u8,
+                        byte2: *unit as u8,
+                    })
+                    .collect();
+                _ = conn.image_text16(window, gc, px(x), px(y), &text);
+                x += chunk.iter().map(|unit| face.width(*unit)).sum::<i32>();
+            }
         }
         y += face.height();
     }

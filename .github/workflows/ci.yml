@@ -62,7 +62,7 @@ jobs:
             xvfb-run -a dbus-run-session -- cargo test --locked "${@:2}" -- --ignored --nocapture | tee "$RUNNER_TEMP/display-tests.log"
             grep "^test result: ok\. $1 passed; 0 failed" "$RUNNER_TEMP/display-tests.log"
           }
-          display_tests 67 -p offhand-linux --lib
+          display_tests 68 -p offhand-linux --lib
           # The accessibility switch this test turns on is kept through
           # GSettings; the memory backend keeps it from any file.
           GSETTINGS_BACKEND=memory display_tests 1 -p offhand --test linux_doctor

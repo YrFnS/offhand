@@ -2,20 +2,24 @@
 //! person can read for what they are, in lines that fit the window.
 //!
 //! A core font of the X server draws one glyph for each character, in the
-//! order of the text, and nothing more. So what it cannot draw honestly is
-//! shown as an escape, `\u{...}`, never dropped and never blank: the person
-//! can then see that the name on screen is not what it looks like. That is
-//! every character the font has no glyph for, every control character, a
-//! character that changes how text runs or shows nothing (the format
-//! characters, among them the bidirectional overrides), and the scripts
-//! written from right to left, which a font of this kind would draw in the
-//! wrong order. What is drawn as itself is named by `plain`, and the rest is
+//! order of the text, and nothing more. Arabic is drawn from letters of our
+//! own (`dialog_arabic`), in the order it is read in (`dialog_order`). What
+//! cannot be drawn honestly is shown as an escape, `\u{...}`, never dropped
+//! and never blank: the person can then see that the name on screen is not
+//! what it looks like. That is every character the font has no glyph for,
+//! every control character, a character that changes how text runs or shows
+//! nothing (the format characters, among them the bidirectional overrides),
+//! and the other scripts written from right to left. What is drawn as itself
+//! is Arabic with a glyph of ours and what `plain` names, and the rest is
 //! escaped: a mark, a space or a symbol outside Latin-1 is shown as its
 //! escape even where the font has a glyph, because it may draw blank or on
 //! top of its neighbour. A backslash is escaped too, so a `\` on screen always
 //! begins an escape.
 
 use std::ops::RangeInclusive;
+
+use crate::dialog_arabic::{characters, unit};
+use crate::dialog_order::{drawn, levels};
 
 /// Characters that are not drawn as themselves whatever the font has: they
 /// show nothing, or they change how the text around them runs.
@@ -30,6 +34,7 @@ const FORMAT: [RangeInclusive<u32>; 7] = [
 ];
 
 /// The scripts written from right to left, and their presentation forms.
+/// The Arabic that `dialog_arabic` draws is taken out before `plain` is asked.
 const RIGHT_TO_LEFT: [RangeInclusive<u32>; 3] = [0x0590..=0x08ff, 0xfb1d..=0xfdff, 0xfe70..=0xfefe];
 
 /// The last character a core font addresses: two bytes.
@@ -64,12 +69,20 @@ fn plain(ch: char, covers: &dyn Fn(char) -> bool) -> bool {
 
 /// The code units to draw for `text`, a list for each line of it. A line
 /// ends at `\n`; nothing else that is a control character reaches the
-/// server.
+/// server. They are in the order of the text, which `wrap` turns into the
+/// order they are drawn in.
 pub(crate) fn units(text: &str, covers: &dyn Fn(char) -> bool) -> Vec<Vec<u16>> {
     text.split('\n')
         .map(|line| {
-            let mut drawn = Vec::new();
-            for ch in line.chars() {
+            let line = characters(line);
+            let (mut drawn, mut at) = (Vec::new(), 0);
+            while let Some(&ch) = line.get(at) {
+                if let Some((unit, stands_for)) = unit(&line, at, drawn.last().copied()) {
+                    drawn.push(unit);
+                    at += stands_for;
+                    continue;
+                }
+                at += 1;
                 if plain(ch, covers) {
                     // `plain` holds ch to two bytes.
                     drawn.push(u16::try_from(u32::from(ch)).unwrap_or(0x20));
@@ -86,11 +99,13 @@ pub(crate) fn units(text: &str, covers: &dyn Fn(char) -> bool) -> Vec<Vec<u16>> 
 }
 
 /// `lines` cut so that none is wider than `most` by `width`, at the last
-/// space that fits, or in the middle of a word that has none.
+/// space that fits, or in the middle of a word that has none, and each in
+/// the order it is drawn in from left to right.
 pub(crate) fn wrap(lines: Vec<Vec<u16>>, width: &dyn Fn(u16) -> i32, most: i32) -> Vec<Vec<u16>> {
     let mut wrapped = Vec::new();
     for line in lines {
-        let mut rest = line.as_slice();
+        let levels = levels(&line);
+        let (mut rest, mut rest_levels) = (line.as_slice(), levels.as_slice());
         loop {
             let (mut used, mut cut, mut space) = (0, rest.len(), None);
             for (at, unit) in rest.iter().enumerate() {
@@ -105,13 +120,13 @@ pub(crate) fn wrap(lines: Vec<Vec<u16>>, width: &dyn Fn(u16) -> i32, most: i32) 
                 }
             }
             if cut == rest.len() {
-                wrapped.push(rest.to_vec());
+                wrapped.push(drawn(rest, rest_levels));
                 break;
             }
             // Break after the last space that fits, if there is one.
             let at = space.map_or(cut, |at| at + 1);
-            wrapped.push(rest[..at].to_vec());
-            rest = &rest[at..];
+            wrapped.push(drawn(&rest[..at], &rest_levels[..at]));
+            (rest, rest_levels) = (&rest[at..], &rest_levels[at..]);
         }
     }
     wrapped

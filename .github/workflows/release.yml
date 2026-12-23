@@ -59,15 +59,16 @@ jobs:
       # image has them, so no package is installed here. The ones ci.yml
       # installs are for its display tests, after its build.
       - run: cargo build --release --locked -p offhand --target "$TARGET"
-      # One archive, one folder in it: the binary, LICENSE and README.md.
+      # One archive, one folder in it: the binary, LICENSE, NOTICE and
+      # README.md.
       - run: |
           mkdir -p "dist/$NAME"
           cd dist
           if [[ "$RUNNER_OS" == Windows ]]; then
-            cp ../LICENSE ../README.md "../target/$TARGET/release/offhand.exe" "$NAME/"
+            cp ../LICENSE ../NOTICE ../README.md "../target/$TARGET/release/offhand.exe" "$NAME/"
             pwsh -NoProfile -Command "Compress-Archive -Path '$NAME' -DestinationPath '$NAME.zip'"
           else
-            cp ../LICENSE ../README.md "../target/$TARGET/release/offhand" "$NAME/"
+            cp ../LICENSE ../NOTICE ../README.md "../target/$TARGET/release/offhand" "$NAME/"
             tar --owner=0 --group=0 -czf "$NAME.tar.gz" "$NAME"
           fi
           rm -r "$NAME"
