@@ -134,7 +134,17 @@ offhand act --mode background --desktop own --app "Character Map" --text "copy" 
 - **dry-run**: shows what would happen and does nothing.
 - **background**: works inside one app while your mouse and keyboard stay
   yours.
+- **auto**: works behind your windows as background does, and uses the real
+  mouse and keyboard only for a step that cannot be done that way, and only
+  while the app's window is in front. Your own mouse or keyboard pauses that.
 - **drive**: takes the real mouse and keyboard.
+
+In auto mode the setting `allow` under `[drive]` in the config file says
+whether the real mouse and keyboard may be used: `"always"` (the default),
+`"ask"`, which asks you once in each session, or `"never"`. It is read when a
+session starts. It never approves a step that sends, deletes, pays or signs
+in: those still ask you each time. An agent that can edit the config file can
+change it; if that worries you, use `background`, which never uses them.
 
 ## Your desktop and the agent's own
 
