@@ -123,8 +123,8 @@ name, which is looked up when the line runs. So one command can open an app on
 the agent's own desktop, work in it and print what you asked for:
 
 ```sh
-offhand act --mode background --desktop own --app "Character Map" --text "unicode" \
-  'open "Character Map"' 'check "Advanced view"' 'wait "Go to Unicode"'
+offhand act --mode background --desktop own --app "Character Map" --text "copy" \
+  'open "Character Map"' 'wait "Characters to copy"' 'click "Select"'
 ```
 
 ## Modes
