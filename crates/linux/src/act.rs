@@ -185,14 +185,10 @@ pub(crate) fn plan(facts: &Facts, action: &ElementAction, active: bool) -> Resul
             "the element cannot be selected: it is not selectable, or its parent offers no \
              Selection interface",
         )),
-        ElementAction::Select => {
-            let selected = state.selected == Some(true);
-            match facts.select_action().filter(|_| !facts.parent_selects) {
-                Some(_) if selected => Ok(Plan::Already),
-                Some(index) => Ok(Plan::Do(number(index))),
-                None => Ok(Plan::Select(selected, facts.press_action().map(number))),
-            }
-        }
+        ElementAction::Select => Ok(Plan::Select(
+            state.selected == Some(true),
+            facts.press_action().map(number),
+        )),
     }
 }
 
@@ -257,7 +253,14 @@ pub(crate) fn done(answer: &Answer) -> Result<(), Error> {
 /// done only when the list then has it.
 fn choose(bus: &mut Bus, list: &Kept, name: &str) -> Result<(), Error> {
     let option = Kept::new(combo::option(bus, &list.node, name)?);
-    let facts = read_facts(bus, &option)?;
+    let facts = read_facts(bus, &option).map_err(|error| {
+        if error.code == ErrorCode::StaleRef {
+            // Chromium says no state at all of a disabled option.
+            unsupported("the option is disabled, or gone by now, and nothing was chosen")
+        } else {
+            error
+        }
+    })?;
     let Plan::Do(index) = plan(&facts, &ElementAction::Press, false)? else {
         return Err(unsupported("the option of this name takes no click"));
     };
@@ -308,6 +311,6 @@ pub(crate) fn perform(
             )?;
             refused(&said).map_or(Ok(()), Err)
         }
-        Plan::Select(selected, own) => select(bus, node, selected, own),
+        Plan::Select(selected, own) => select(bus, kept, selected, own),
     }
 }

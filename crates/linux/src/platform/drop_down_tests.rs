@@ -52,7 +52,7 @@ fn app(test: &str, states: u64, parent: &'static str) -> Fake {
 }
 
 /// Makes `address` the accessibility bus of the display.
-fn name_bus(own: &Desktop, address: &str) {
+pub(super) fn name_bus(own: &Desktop, address: &str) {
     let (bus, kind) = (own.atoms.AT_SPI_BUS, AtomEnum::STRING);
     let conn = own.conn();
     done(conn.change_property8(PropMode::REPLACE, own.root, bus, kind, address.as_bytes()));
