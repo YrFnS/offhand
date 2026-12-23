@@ -13,7 +13,10 @@ use std::time::{Duration, Instant};
 
 use offhand_core::platform::ElementAction;
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Accessibility::{ExpandCollapseState_Expanded, IUIAutomationElement};
+use windows::Win32::UI::Accessibility::{
+    ExpandCollapseState_Expanded, IUIAutomationElement, UIA_E_ELEMENTNOTAVAILABLE,
+};
+use windows::core::HRESULT;
 
 use super::WindowsPlatform;
 use crate::act::{self, Failed};
@@ -99,8 +102,11 @@ impl WindowsPlatform {
         // closed itself or taken away at the choice: it is given a moment.
         let closed = || {
             let now = self.reader.refresh(list);
-            let now = now.and_then(|list| tree::properties(&list));
-            now.is_ok_and(|list| list.expand_collapse != open)
+            match now.and_then(|list| tree::properties(&list)) {
+                Ok(list) => list.expand_collapse != open,
+                // One that the page took away is closed too.
+                Err(error) => error.code() == HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32),
+            }
         };
         let wait = if chosen.is_ok() { CLOSES } else { LOOK };
         close(closed, wait, || {
