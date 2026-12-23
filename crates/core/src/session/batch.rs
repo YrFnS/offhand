@@ -23,8 +23,8 @@ use crate::perception::{Shown, Snapshot};
 use crate::platform::{Platform, WindowHandle};
 use crate::safety::RiskRules;
 
-/// One window at a time driven in one mode. The caller keeps the platform and lends
-/// it to each call.
+/// One window at a time, driven in one mode. The caller keeps the platform
+/// and lends it to each call.
 ///
 /// In background and drive mode, a line the safety gate stops is put to
 /// the person at the machine through `Platform::confirm`, and runs only on

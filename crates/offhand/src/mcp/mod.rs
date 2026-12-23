@@ -1,8 +1,9 @@
 //! `offhand mcp`: the tools `observe`, `act`, `status`, `stop`, `resume` and
 //! `unpause`, served to an agent's harness over standard input and output. One
-//! process holds one session: one window, one mode. With `--desktop both` it
-//! holds two, one for each desktop (see `both`). With `--read-only` it
-//! serves `observe` and `status` alone.
+//! process holds one session: one mode, and one window at a time (see
+//! `holder::several`). With `--desktop both` it holds two, one for each
+//! desktop (see `both`). With `--read-only` it serves `observe` and `status`
+//! alone.
 
 mod both;
 mod holder;

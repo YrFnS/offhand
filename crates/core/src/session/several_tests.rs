@@ -40,7 +40,7 @@ pub(super) fn table() -> Window {
 /// #1 window "Apples"
 /// #2 button "Send"        press
 /// #3 button "Save draft"  press
-/// #4 field  "Row 12"      focus, set value, focused
+/// #4 field  "Row 12"      focus, set value, focused, holds "pears"
 /// ```
 pub(super) fn rows() -> RawElement {
     let node = |id, role, name| {
@@ -60,6 +60,7 @@ pub(super) fn rows() -> RawElement {
         ..Capabilities::default()
     };
     row.state.focused = true;
+    row.value = Some("pears".to_owned());
     let mut root = node(11, Role::Window, "Apples");
     root.children.extend(buttons);
     root.children.push(row);
@@ -171,7 +172,7 @@ fn the_picture_and_the_text_of_one_window_are_not_the_others() {
     let said = stale(&mut session, &mut fake, second, "click 640,400");
     assert!(said.contains("the session sent none with its current snapshot"));
     // The #4 here is another text, and not a change of the one there.
-    let piece = session.text(&mut fake, 4, 0).unwrap();
+    let piece = session.text(&mut fake, 4, 1).unwrap();
     assert!(!piece.changed);
 }
 
@@ -214,8 +215,9 @@ fn what_an_open_line_brought_is_not_looked_in_from_another_window() {
         .run_opening(&mut fake, first, &open, &mut only)
         .unwrap();
     assert!(session.opened_unseen());
-    let second = turn(&mut session, &mut fake, &table());
-    assert!(!session.opened_unseen());
+    session.turn_to(&table(), false).unwrap();
+    assert!(!session.opened_unseen() && session.opening.opened.is_none());
+    let second = session.observe(&mut fake).unwrap().0;
     // The window it looks in closes, and one of the opened app comes: that
     // is not where the caller meant the line.
     fake.close_window_after(Duration::from_millis(100), TABLE);

@@ -245,13 +245,23 @@ fn on_its_own_desktop_an_agent_opens_a_second_app_and_goes_back() {
     assert_eq!(windows(&holder), [paint, &format!("other {some}")]);
 
     // In one act, by what is in the window it brings.
-    let mut platform = opens(true);
-    let mut holder = super::own_tests::holder(&Config::default());
-    acts(&mut holder, &mut platform, 0, "open \"Paint\"");
-    let lines = "open \"Some App\"\nwait \"Apples\"";
-    let there = acts(&mut holder, &mut platform, 1, lines).unwrap();
-    assert!(there.contains("\nwindow 106 "), "{there}");
-    assert_eq!(windows(&holder), [some, &format!("other {paint}")]);
+    for closes in [false, true] {
+        let mut platform = opens(true);
+        let mut holder = super::own_tests::holder(&Config::default());
+        acts(&mut holder, &mut platform, 0, "open \"Paint\"");
+        let lines = "open \"Some App\"\nwait \"Apples\"";
+        let there = acts(&mut holder, &mut platform, 1, lines).unwrap();
+        assert!(there.contains("\nwindow 106 "), "{there}");
+        assert_eq!(windows(&holder), [some, &format!("other {paint}")]);
+        if closes {
+            platform.close(WindowHandle(106));
+            fails(&mut holder, &mut platform, &app("Nowhere"));
+            assert_eq!(windows(&holder), ["window none", &format!("other {paint}")]);
+        } else {
+            read(&mut holder, &mut platform, &app("Paint"));
+            assert_eq!(windows(&holder), [paint, &format!("other {some}")]);
+        }
+    }
 }
 
 #[test]

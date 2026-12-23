@@ -82,7 +82,8 @@ impl Holder {
 
     /// The part of `observe` that follows the choice of `window`. When the
     /// read of a window that is not the current one fails, the session has
-    /// what it had before. Apart from `observe` so that a test can fail the read alone.
+    /// what it had before. Apart from `observe` so that a test can fail the
+    /// read alone.
     pub(in crate::mcp) fn read(
         &mut self,
         platform: &mut dyn Platform,
