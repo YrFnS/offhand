@@ -136,6 +136,25 @@ offhand act --mode background --desktop own --app "Character Map" --text "copy" 
   yours.
 - **drive**: takes the real mouse and keyboard.
 
+## Your desktop and the agent's own
+
+In background mode an agent works behind your windows, or on a desktop of its
+own on Windows. `--desktop` says which, and so does `default_desktop` in the
+config file. For a server that reaches both, print its entry for your harness
+with:
+
+```sh
+offhand mcp --print-config --mode background --desktop both
+```
+
+The agent then finds an app you have open and works in it behind your windows,
+and opens apps of its own on its own desktop. Each answer says which desktop a
+window is on. On your desktop it may do what the server's mode allows, and in
+background mode that is never your pointer, your keyboard or your clipboard.
+It is one agent: one stop, from you or from it, holds on both, and
+`limits.session_lines` counts the lines of both together. When one desktop
+hangs or cannot be made, as on Linux, the other still works.
+
 ## Several agents at once
 
 Each agent runs an offhand of its own, `offhand mcp`, `offhand run` or
@@ -144,7 +163,8 @@ Each agent runs an offhand of its own, `offhand mcp`, `offhand run` or
 - A window belongs to the first agent that acts on it, until its session
   ends. Another agent's lines on it are refused, and it is told who works it.
   You can use the window all the same.
-- `offhand agents` lists who is at work, on which window.
+- `offhand agents` lists who is at work, on which window, or on which two for
+  an agent that has one on each desktop.
 - `offhand stop 2` stops the agent with that number and `offhand stop --all`
   every one, for good, as the stop key does: nothing the agent does lifts it.
   A number passes to a later agent, so a program adds `--id` with the id from

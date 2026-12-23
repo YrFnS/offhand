@@ -152,11 +152,17 @@ Options for mcp:
                                      (default: from the config, else dry-run). The first
                                      window its observe tool chooses stays its window until
                                      one act opens another and names what is in it
-  --desktop <person|own>             Where a background session works, as for act. The agent's
+  --desktop <person|own|both>        Where a background session works, as for act. The agent's
                                      own desktop lasts as long as the server: act opens an
                                      app there with snapshot 0 and answers with its window.
                                      What background mode cannot do
-                                     there is needs_drive, and drive mode does not go there
+                                     there is needs_drive, and drive mode does not go there.
+                                     With both, the server has a session on each: the person's
+                                     desktop in the server's mode, the agent's own in
+                                     background mode. observe finds a window on either, or on
+                                     the one its `desktop` names; act goes where its snapshot
+                                     came from. The two are one agent: one stop, one count of
+                                     lines. A dry run stays on the person's desktop alone
   --no-watch                         Do not show the agent's own desktop to the person, as
                                      for act. The watch window comes with the first open and
                                      lasts as long as the server: status says if it is there
@@ -171,7 +177,8 @@ Options for mcp:
 
 agents prints one line for each session in background or drive mode, of mcp, run and act:
 its number; the client's name; ready, working, paused or stopped; its mode and desktop;
-the id of its process; and its window. In JSON `started` is in seconds since 1970, UTC.
+the id of its process; and its window, or two when it has one on each desktop: the second is
+`other_window` in JSON. In JSON `started` is in seconds since 1970, UTC.
 A window one agent works is refused to every other until that session ends. stop has the
 force of the stop key: the session runs no further line, and nothing its agent does lifts
 that. Each run of act is an agent of its own, so there a stop ends that run and no later
