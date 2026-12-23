@@ -179,6 +179,8 @@ fn a_window_that_cannot_be_told_stops_the_batch_and_the_session_keeps_its_own() 
 #[test]
 fn a_window_the_app_had_is_taken_once_it_is_known_to_be_brought_back() {
     let lines = format!("open \"Paint\"\n{SAVE}");
+    // How long the name then waits for the window to rest.
+    let rest = millis(150);
     // It took the front: that says it at once.
     let (mut fake, mut session) = in_mail();
     fake.set_window(window_of("Paint", 9), tree_of(9));
@@ -189,7 +191,7 @@ fn a_window_the_app_had_is_taken_once_it_is_known_to_be_brought_back() {
     fake.brings("Paint", millis(100), in_front, tree_of(9));
     run(&mut session, &mut fake, &lines).unwrap();
     assert_eq!(fake.received(), [saved(9)]);
-    assert_eq!(fake.slept(), millis(100));
+    assert_eq!(fake.slept(), millis(100) + rest);
 
     // The start handed over: a new window has its time to come first.
     let (mut fake, mut session) = in_mail();
@@ -198,7 +200,7 @@ fn a_window_the_app_had_is_taken_once_it_is_known_to_be_brought_back() {
     fake.hands_over();
     run(&mut session, &mut fake, &lines).unwrap();
     assert_eq!(fake.received(), [saved(9)]);
-    assert_eq!(fake.slept(), millis(1500));
+    assert_eq!(fake.slept(), millis(1500) + rest);
 
     let (mut fake, mut session) = in_mail();
     fake.set_window(window_of("Paint", 9), tree_of(9));

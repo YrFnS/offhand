@@ -73,8 +73,10 @@ pub struct Session {
     /// no element that such a look leaves out.
     pub(super) unmoved: bool,
     pub(super) opening: super::brought::Opening,
+    /// Whether a line acted since the window was read at rest (see `names`).
+    pub(super) stirred: bool,
     /// How many lines the session has taken up, whatever became of them.
-    lines: usize,
+    pub(super) lines: usize,
     asking: Asking,
     pub(super) stop_key: StopKey,
     /// Whether another agent kept the last batch off the window (`shared`).
@@ -123,6 +125,7 @@ impl Session {
             typing: None,
             unmoved: false,
             opening: super::brought::Opening::default(),
+            stirred: false,
             lines: 0,
             asking: Asking::from_settings(&Safety::default()),
             stop_key: StopKey::from_settings(&Safety::default()),
@@ -176,7 +179,7 @@ impl Session {
         }
         // The platform ends the old handles' life with this call.
         (self.snapshot, self.picture, self.typing) = (None, None, None);
-        (self.later, self.reshaped) = (None, false);
+        (self.later, self.reshaped, self.stirred) = (None, false, false);
         let read = Snapshot::read(platform, self.window.ok_or_else(own_desktop::no_window)?)?;
         self.number += 1;
         self.opening.unseen = false;
@@ -313,12 +316,6 @@ impl Session {
         self.person.paused()
     }
 
-    /// Whether the session has taken up every line `limits.session_lines`
-    /// allows: from then on each line is `refused`, and it still observes.
-    pub const fn used_up(&self) -> bool {
-        self.lines >= self.limits.session_lines
-    }
-
     /// The one path from a command to the platform: the limits, the
     /// checks, then the mode. True when the checks found nothing left to
     /// do: the element already is as the line asks. `began` is set when a
@@ -375,7 +372,8 @@ impl Session {
         // as long as a question to the person stays open, and they may have
         // stopped the session meanwhile, whatever the question was told.
         self.stop_key.check(platform)?;
-        *began |= change::acts(command) && !already;
+        let acts = change::acts(command) && !already;
+        (*began, self.stirred) = (*began | acts, self.stirred | acts);
         self.reshaping(&step);
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let (limits, person, window) = (&self.limits, &mut self.person, self.window);
