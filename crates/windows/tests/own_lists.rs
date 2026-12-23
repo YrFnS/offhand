@@ -19,10 +19,11 @@ mod own_forms;
 use std::thread::sleep;
 use std::time::Duration;
 
+use offhand_core::error::ErrorCode;
 use offhand_core::perception::Role;
-use offhand_core::platform::{ElementAction, Platform};
+use offhand_core::platform::{ElementAction, Platform, RawElement};
 use offhand_windows::WindowsPlatform;
-use own_desk::{find, wait_for};
+use own_desk::{all, find, wait_for};
 use own_forms::{Form, WAIT, options, rest};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_CLOSE};
@@ -89,6 +90,46 @@ fn no_other_option_is_chosen_when_the_list_changes_as_it_closes() {
         assert!(pressed.is_err(), "styles {styles}");
         assert_eq!(form.heard(), " Swap=opened Swap=closed", "styles {styles}");
         assert_eq!(form.shows("Swap"), "", "styles {styles}");
+    }
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn no_other_option_is_chosen_when_the_list_changed_since_it_was_read() {
+    for styles in [false, true] {
+        let mut form = Form::start(styles, "lists");
+        form.press_button_of("Fruit");
+        let root = form.read();
+        let pears = find(&root, Role::ListItem, "Pears").handle;
+        // The app puts its options in another order.
+        let turn = ElementAction::SetValue("turn".to_owned());
+        let turned = form.act_on(find(&root, NOTE.0, NOTE.1).handle, &turn);
+        turned.expect("the field takes a text");
+        for choice in [ElementAction::Press, ElementAction::Select] {
+            let refused = form.act_on(pears, &choice).expect_err("another is there");
+            assert_eq!(refused.code, ErrorCode::StaleRef, "styles {styles}");
+        }
+        assert_eq!(form.shows("Fruit"), "", "styles {styles}");
+        assert_eq!(form.heard(), " Fruit=opened", "styles {styles}");
+    }
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn an_option_is_chosen_whatever_its_name_looks_like() {
+    for styles in [false, true] {
+        let mut form = Form::start(styles, "lists");
+        for at in 0..7 {
+            form.press_button_of("Odd");
+            let list = find(&form.read(), Role::ComboBox, "Odd");
+            let is_option = |element: &&&RawElement| element.role == Role::ListItem;
+            let (parts, name) = (all(&list), &options(&list)[at]);
+            let option = parts.iter().filter(is_option).nth(at);
+            let option = option.expect("the list has seven").handle;
+            let done = form.act_on(option, &ElementAction::Press);
+            assert_eq!(done, Ok(()), "{name:?}, styles {styles}");
+            assert_eq!(&form.shows("Odd"), name, "styles {styles}");
+        }
     }
 }
 

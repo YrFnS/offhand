@@ -32,8 +32,6 @@ const TCM_SETCURFOCUS: u32 = 0x1330;
 const TCS_BUTTONS: i32 = 0x100;
 /// The bits of a combo box's style that say which of the three kinds it is.
 const COMBO_KIND: i32 = 0b11;
-/// How much of an option's text tells it from another at the same place.
-const OPTION_ROOM: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -225,35 +223,39 @@ impl Control {
         Ok(())
     }
 
-    /// Chooses the option at `index` of a combo box, and closes its list
-    /// when `closes`, and tells its app unless that was its choice.
-    pub(super) fn choose(self, index: usize, closes: bool) -> Result<()> {
+    /// Chooses the option at `index` of a combo box, called `name`, and
+    /// closes its list when `closes`, and tells its app unless that was its
+    /// choice. Fails when another option is at that place by now.
+    pub(super) fn choose(self, index: usize, name: &HSTRING, closes: bool) -> Result<()> {
         let before = self.send(CB_GETCURSEL, 0, 0)?;
-        let (mut option, mut left) = (None, before);
+        self.turn_to(index, name, before)?;
+        let mut left = before;
         if closes {
-            accepted(self.send(CB_SETCURSEL, index, 0)?, CB_ERR)?;
-            option = Some(self.text(OPTION_ROOM)?);
             // Before the app is told: an open list that is closed this way
             // says the choice was given up (`CBN_SELENDCANCEL`), and one of
             // version 5 goes back to the choice it was opened with.
             self.send(CB_SHOWDROPDOWN, 0, 0)?;
             left = self.send(CB_GETCURSEL, 0, 0)?;
+            // The app may put other options in its list when that closes.
+            self.turn_to(index, name, left)?;
         }
         // The text of one that can be typed in may be another than its choice.
-        let is_chosen = self.fixed() && [before, left] == [index as isize; 2];
-        if left != index as isize || !self.fixed() {
-            accepted(self.send(CB_SETCURSEL, index, 0)?, CB_ERR)?;
-        }
-        // The app may put other options in its list when that closes.
-        if option.is_some_and(|option| self.text(OPTION_ROOM).ok() != Some(option)) {
-            self.send(CB_SETCURSEL, left as usize, 0)?;
-            return Err(HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32).into());
-        }
-        if is_chosen {
+        if self.fixed() && [before, left] == [index as isize; 2] {
             return Ok(());
         }
         self.tell(CBN_SELENDOK)?;
         self.tell(CBN_SELCHANGE)
+    }
+
+    /// Turns a combo box to its option at `index`, with no word to its app,
+    /// or back to the one at `back` when that is not called `name`.
+    fn turn_to(self, index: usize, name: &HSTRING, back: isize) -> Result<()> {
+        let is_there = self.send(CB_SETCURSEL, index, 0)? != CB_ERR as isize;
+        if is_there && (!self.names() || self.reads(name)?) {
+            return Ok(());
+        }
+        self.send(CB_SETCURSEL, back as usize, 0)?;
+        Err(HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32).into())
     }
 
     /// Chooses the first option of a combo box called `name`, letter for
@@ -271,7 +273,7 @@ impl Control {
             return Ok(false);
         };
         turn.begin()?;
-        self.choose(index, true).map(|()| true)
+        self.choose(index, name, true).map(|()| true)
     }
 
     /// Whether the list of a combo box is open.

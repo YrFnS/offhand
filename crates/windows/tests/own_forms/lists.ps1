@@ -28,6 +28,11 @@ function Add-List($name, $on, $left, $top) {
   $list.SetBounds($left, $top, 180, 24)
   switch ($name) {
     { $_ -in 'Late', 'Hang' } { }
+    # Names that a control may show otherwise than they are.
+    'Odd' {
+      $arabic = -join [char[]](0x062A, 0x0641, 0x0627, 0x062D)
+      $list.Items.AddRange([object[]](' Pears ', 'R&D', "a`tb", ('Row 12 ' * 90), $arabic, '', 'Plums'))
+    }
     'Refill' { $list.Items.AddRange($twins); $list.SelectedIndex = 1 }
     default { $list.Items.AddRange($fruit) }
   }
@@ -63,7 +68,7 @@ function Add-List($name, $on, $left, $top) {
   $script:lists[$name] = $list
 }
 
-$names = 'Fruit', 'Tree', 'Late', 'Swap', 'Refill', 'Gone'
+$names = 'Fruit', 'Tree', 'Late', 'Swap', 'Refill', 'Gone', 'Odd'
 if ($What -eq 'busy') { $names = 'Hang', 'Box', 'Mid' }
 $y = 10
 foreach ($name in $names) { Add-List $name $form 20 $y; $y += 40 }

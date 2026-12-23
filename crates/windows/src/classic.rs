@@ -57,7 +57,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, UIA_CONTROLTYPE_ID, UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId,
     UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_HeaderItemControlTypeId,
-    UIA_LegacyIAccessibleChildIdPropertyId, UIA_ListItemControlTypeId,
+    UIA_LegacyIAccessibleChildIdPropertyId, UIA_ListItemControlTypeId, UIA_NamePropertyId,
     UIA_NativeWindowHandlePropertyId, UIA_TabItemControlTypeId, UiaHasServerSideProvider,
 };
 use windows::Win32::UI::WindowsAndMessaging::{CBN_EDITCHANGE, CBN_EDITUPDATE};
@@ -110,9 +110,9 @@ pub(crate) enum Classic {
     Tab(Control, usize),
     /// Select the item at this place of the list box, by a click or not.
     Item(Control, usize, bool),
-    /// Choose the option at this place of the combo box, and close its
-    /// list or not.
-    Option(Control, usize, bool),
+    /// Choose the option at this place of the combo box, which has this
+    /// name, and close its list or not.
+    Option(Control, usize, HSTRING, bool),
     /// Choose the option of this name of the combo box, whose list may be
     /// opened to look for it there or not. In one that can be typed in, a
     /// name that no option has is `Text`.
@@ -129,7 +129,7 @@ impl Classic {
         match self {
             Self::Tab(tabs, index) => tabs.turn(index),
             Self::Item(list, index, click) => list.pick(index, click),
-            Self::Option(combo, index, closes) => combo.choose(index, closes),
+            Self::Option(combo, index, name, closes) => combo.choose(index, &name, closes),
             Self::Named(combo, name, opens, turn) => {
                 let none = |code: u32| Err(Error::from_hresult(HRESULT(code as i32)));
                 if combo.choose_named(&name, &turn)? {
@@ -312,7 +312,8 @@ fn item(
         By::Combo => match combo_list::of(window) {
             Some(combo) => {
                 let combo = Control::new(combo, wait);
-                place()?.map(|index| Classic::Option(combo, index, click))
+                let name = cache::text(element, UIA_NamePropertyId)?.unwrap_or_default();
+                place()?.map(|index| Classic::Option(combo, index, name.into(), click))
             }
             None => None,
         },

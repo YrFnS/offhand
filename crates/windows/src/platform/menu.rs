@@ -31,6 +31,9 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Role;
 use offhand_core::platform::{ElementAction, ElementHandle, Menu, Platform, RawElement};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::Accessibility::{
+    UIA_ControlTypePropertyId, UIA_ListItemControlTypeId, UIA_NamePropertyId,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     GUI_INMENUMODE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE, GUITHREADINFO, GetGUIThreadInfo,
     GetWindowThreadProcessId, PostMessageW, WM_CANCELMODE,
@@ -40,6 +43,7 @@ use super::choose;
 use super::errors::unknown;
 use super::owned::above;
 use super::{WindowsPlatform, number};
+use crate::cache;
 use crate::mapping::Setting;
 use crate::post::is_menu;
 
@@ -125,6 +129,17 @@ impl WindowsPlatform {
         };
         // Nothing was asked of the element while this is not answered.
         let fresh = (self.reader.refresh(live)).map_err(|error| self.read_error(&error))?;
+        // An item of a list goes by its place, and `live` holds the name the
+        // action was allowed for: another item can be there since.
+        let is_item = cache::number(&fresh, UIA_ControlTypePropertyId)
+            .is_ok_and(|role| role == UIA_ListItemControlTypeId.0);
+        let name = |item| cache::text(item, UIA_NamePropertyId).ok();
+        if is_item
+            && matches!(action, ElementAction::Press | ElementAction::Select)
+            && name(live) != name(&fresh)
+        {
+            return Err(Error::new(ErrorCode::StaleRef, crate::act::GONE));
+        }
         let acted = match (action, choose::setting(&fresh)) {
             (ElementAction::SetValue(name), Setting::Option) => self.choose(window, &fresh, name),
             (ElementAction::SetValue(value), Setting::Slider) => self.slide(window, &fresh, value),
