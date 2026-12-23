@@ -67,6 +67,7 @@ jobs:
           # GSettings; the memory backend keeps it from any file.
           GSETTINGS_BACKEND=memory display_tests 1 -p offhand --test linux_doctor
           display_tests 4 -p offhand --test linux_act
+          display_tests 1 -p offhand --test linux_auto
           display_tests 1 -p offhand --test linux_confirm
           display_tests 1 -p offhand --test linux_lists
           display_tests 5 -p offhand --test linux_mcp
