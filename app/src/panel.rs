@@ -18,6 +18,10 @@ const EVERY: Duration = Duration::from_secs(1);
 /// Characters shown of the name of an app, a window or a client.
 const LONGEST_NAME: usize = 200;
 
+/// Characters shown of why there is no list: a long path and what is wrong
+/// with it. The place where the list would be does not scroll.
+const LONGEST_TROUBLE: usize = 600;
+
 struct Panel {
     window: slint::Weak<PanelWindow>,
     offhand: Offhand,
@@ -32,15 +36,18 @@ struct Calls {
     /// A Stop ended while the list was being read, so that list is old.
     outdated: bool,
     stopping_all: bool,
-    /// By `Agent::id`.
-    stopping: HashSet<String>,
+    /// The number and the `Agent::id` each had when its Stop was pressed.
+    stopping: HashSet<(String, String)>,
     stops: Vec<JoinHandle<()>>,
 }
 
 /// Opens the window and returns when the person has closed it.
 pub fn run(offhand: Offhand) -> Result<(), PlatformError> {
-    let window = PanelWindow::new()?;
-    let panel = open(&window, offhand);
+    run_in(&PanelWindow::new()?, offhand)
+}
+
+fn run_in(window: &PanelWindow, offhand: Offhand) -> Result<(), PlatformError> {
+    let panel = open(window, offhand);
     panel.refresh();
     let ticking = panel.clone();
     let timer = Timer::default();
@@ -121,20 +128,20 @@ impl Panel {
                 let now = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .map_or(0, |since| since.as_secs());
-                let rows = agents.iter().map(|agent| {
+                update(window, &agents, |agent| {
                     let mut row = row(agent, now);
-                    if calls.stopping_all || calls.stopping.contains(row.id.as_str()) {
+                    let mut stopping = calls.stopping.iter();
+                    if calls.stopping_all || stopping.any(|(number, id)| agent.is(number, id)) {
                         row.state = AgentState::Stopping;
                     }
                     row
                 });
-                update(&window.get_agents(), rows.collect());
                 window.set_view(View::Agents);
             }
+            // The rows stay behind the reason, in the order they have.
             Err(failure) => {
-                update(&window.get_agents(), Vec::new());
                 window.set_trouble(failure.trouble);
-                window.set_trouble_detail(failure.detail.into());
+                window.set_trouble_detail(plain(&failure.detail, LONGEST_TROUBLE).into());
                 window.set_view(View::Failed);
             }
         }
@@ -142,15 +149,16 @@ impl Panel {
 
     fn stop(self: &Arc<Self>, row: AgentRow) {
         let mut calls = self.calls();
-        if !calls.stopping.insert(row.id.to_string()) {
+        let pressed = (row.number.to_string(), row.id.to_string());
+        if !calls.stopping.insert(pressed.clone()) {
             return;
         }
         self.show_stopping(|other| other.id == row.id);
-        let (number, id) = (row.number.to_string(), row.id.to_string());
+        let (number, id) = pressed.clone();
         let stop = self.start(
             move |offhand| offhand.stop(&number, &id),
             move |panel, window, answer| {
-                panel.calls().stopping.remove(row.id.as_str());
+                panel.calls().stopping.remove(&pressed);
                 let words = Words::get(window);
                 let number = row.number;
                 panel.stopped(
@@ -160,6 +168,9 @@ impl Panel {
                         Ok(Stop::LeftRunning) => words.invoke_left_running(number),
                         Ok(Stop::Ended) => words.invoke_ended(number),
                         Ok(Stop::Another) => words.invoke_another(number),
+                        Ok(Stop::InDoubt(failure)) => {
+                            words.invoke_in_doubt(number, reason(&words, failure))
+                        }
                         Err(failure) => words.invoke_not_stopped(number, reason(&words, failure)),
                     },
                 );
@@ -184,7 +195,10 @@ impl Panel {
                     Ok(agents) => {
                         words.invoke_all_stopped(i32::try_from(agents).unwrap_or(i32::MAX))
                     }
-                    Err(failure) => words.invoke_all_not_stopped(reason(&words, failure)),
+                    Err(failure) if failure.leaves_doubt() => {
+                        words.invoke_all_in_doubt(reason(&words, failure))
+                    }
+                    Err(failure) => words.invoke_all_failed(reason(&words, failure)),
                 },
             );
         });
@@ -256,29 +270,41 @@ fn row(agent: &Agent, now: u64) -> AgentRow {
     }
 }
 
-/// Makes `shown` say `rows`. An agent keeps its line on the screen, so that
-/// the keyboard focus and a half-made click stay with the agent they were
-/// on when another one comes or goes. Both lists are in one order, that of
-/// `Offhand::agents`, with no agent twice.
-fn update(shown: &ModelRc<AgentRow>, rows: Vec<AgentRow>) {
+/// Makes the window list `agents`, each as `row` says. An agent keeps its
+/// line, and the keyboard focus on it, for as long as it is there. A new one
+/// comes last, so only a line that goes away moves others: then the window
+/// takes no click on them for a moment.
+fn update(window: &PanelWindow, agents: &[Agent], row: impl Fn(&Agent) -> AgentRow) {
+    let shown = window.get_agents();
     let model = shown
         .as_any()
         .downcast_ref::<VecModel<AgentRow>>()
         .expect("`open` gave the window this model");
+    let is = |agent: &Agent, row: &AgentRow| agent.is(&row.number, &row.id);
     for index in (0..model.row_count()).rev() {
         let old = model.row_data(index);
-        if !rows
+        if !agents
             .iter()
-            .any(|row| old.as_ref().is_some_and(|old| old.id == row.id))
+            .any(|agent| old.as_ref().is_some_and(|old| is(agent, old)))
         {
             model.remove(index);
+            window.invoke_rows_moved();
         }
     }
-    for (index, row) in rows.into_iter().enumerate() {
-        match model.row_data(index) {
-            Some(old) if old == row => {}
-            Some(old) if old.id == row.id => model.set_row_data(index, row),
-            _ => model.insert(index, row),
+    for agent in agents {
+        let mut row = row(agent);
+        let old = model.iter().enumerate().find(|(_, old)| is(agent, old));
+        let Some((index, old)) = old else {
+            model.push(row);
+            continue;
+        };
+        // While its entry cannot be read, what was known of it still tells
+        // it from a later agent with its number.
+        if row.id == row.number {
+            row.id = old.id.clone();
+        }
+        if row != old {
+            model.set_row_data(index, row);
         }
     }
 }

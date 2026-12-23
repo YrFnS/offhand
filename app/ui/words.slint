@@ -35,8 +35,10 @@ export global Words {
     out property <string> running: @tr("Running for");
 
     out property <string> waiting: @tr("Looking for agents.");
-    out property <string> none: @tr("No agent is running on this PC.");
-    out property <string> none-hint: @tr("An agent appears here when it starts offhand.");
+    // Not "no agent is running": those of another person, or with another
+    // list, are not seen from here.
+    out property <string> none: @tr("No agent is in your list.");
+    out property <string> none-hint: @tr("One that you start appears here, unless its config file names another agents.folder.");
     out property <string> failed: @tr("The agents cannot be listed.");
     out property <string> not-found-hint: @tr("Put this program beside offhand, or start it with --offhand and the path.");
     out property <string> unknown-client: @tr("unknown");
@@ -121,6 +123,10 @@ export global Words {
         @tr("Agent {} was not stopped. {}", number, reason)
     }
 
+    public pure function in-doubt(number: string, reason: string) -> string {
+        @tr("It is not known whether agent {} was stopped: see its state in the list. {}", number, reason)
+    }
+
     public pure function left-running(number: string) -> string {
         @tr("offhand did not stop agent {}.", number)
     }
@@ -134,11 +140,17 @@ export global Words {
     }
 
     public pure function all-stopped(agents: int) -> string {
-        agents == 0 ? @tr("There was no agent to stop.")
+        agents == 0 ? @tr("There was no agent in your list to stop.")
             : @tr("{n} agent was stopped." | "{n} agents were stopped." % agents)
     }
 
-    public pure function all-not-stopped(reason: string) -> string {
-        @tr("The agents were not stopped. {}", reason)
+    /// The reason may name some that were stopped, so this does not say that
+    /// none was.
+    public pure function all-failed(reason: string) -> string {
+        @tr("Stop all failed. {}", reason)
+    }
+
+    public pure function all-in-doubt(reason: string) -> string {
+        @tr("It is not known which agents were stopped: see their states in the list. {}", reason)
     }
 }

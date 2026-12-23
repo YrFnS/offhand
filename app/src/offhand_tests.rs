@@ -29,6 +29,12 @@ impl Fake {
         self
     }
 
+    /// Changes what `file` says while the fake is in use.
+    pub fn answers(&self, file: &str) -> impl Fn(&str) + 'static {
+        let file = self.0.join(file);
+        move |text| fs::write(&file, text).unwrap()
+    }
+
     pub fn offhand(&self) -> Offhand {
         Offhand {
             named: Some(self.0.join(format!("offhand{EXE_SUFFIX}"))),
@@ -189,6 +195,51 @@ fn says_when_offhand_left_the_agent_running() {
         .says("agents.out", &list(&[agent(2, 20)]))
         .says("stop.out", r#"{"data":{"stopped":[]}}"#);
     assert_eq!(fake.offhand().stop("2", "2/20/100"), Ok(Stop::LeftRunning));
+}
+
+#[test]
+fn a_stop_without_a_readable_answer_is_in_doubt() {
+    let fake = Fake::new("doubt").says("agents.out", &list(&[agent(2, 20)]));
+    let silent = Failure::new(Trouble::Silent, "7");
+    let fake = fake.says("stop.code", "7");
+    assert_eq!(
+        fake.offhand().stop("2", "2/20/100"),
+        Ok(Stop::InDoubt(silent))
+    );
+    assert!(Failure::new(Trouble::NoAnswer, "5").leaves_doubt());
+    assert!(Failure::new(Trouble::Unreadable, "").leaves_doubt());
+    // An answer that says no, and a stop that never ran, leave none.
+    let refusal = r#"{"error":{"message":"no"}}"#;
+    let fake = fake.says("stop.out", refusal);
+    let refused = Failure::new(Trouble::Refused, "no");
+    assert_eq!(fake.offhand().stop("2", "2/20/100"), Err(refused));
+    let fake = fake.says("agents.out", "cut");
+    let calls = fake.calls().len();
+    assert!(fake.offhand().stop("2", "2/20/100").is_err());
+    assert_eq!(fake.calls()[calls..], ["agents --json"]);
+}
+
+#[test]
+fn a_stop_that_fails_for_many_names_each() {
+    let why = "The process cannot access the file. (os error 32)";
+    let missed: Vec<String> = (10..110)
+        .map(|number| format!("agent {number} ({why})"))
+        .collect();
+    let said = format!("not stopped: {}. Stopped: 1, 3", missed.join(", "));
+    let answer = format!(r#"{{"error":{{"message":"{said}"}}}}"#);
+    let fake = Fake::new("many").says("stop.out", &answer);
+    assert_eq!(fake.offhand().stop_all().unwrap_err().detail, said);
+}
+
+#[test]
+fn looks_beside_itself_then_on_the_path_and_in_no_relative_folder() {
+    let own = env::current_exe().unwrap();
+    let (beside, other) = (own.parent().unwrap(), env::temp_dir());
+    let relative = Path::new("bin");
+    let path = env::join_paths([relative, Path::new("."), Path::new(""), &other]).unwrap();
+    let found: Vec<PathBuf> = folders(&own, &path).collect();
+    assert_eq!(found, [beside, &other]);
+    assert_eq!(folders(Path::new(""), &path).count(), 1);
 }
 
 #[test]

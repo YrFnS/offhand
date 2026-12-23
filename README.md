@@ -144,7 +144,9 @@ Each agent runs an offhand of its own, `offhand mcp`, `offhand run` or
 
 `offhand-panel` is a window with the same list, a Stop beside each agent and
 one for all of them. Build it with `cargo build --release` in the folder
-[`app`](app) and keep it beside `offhand`; it is in no release yet.
+[`app`](app), which on Linux needs fontconfig's development files
+(`libfontconfig1-dev` on Ubuntu), and keep it beside `offhand`; it is in no
+release yet.
 
 [![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg)](https://slint.dev)
 
