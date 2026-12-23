@@ -12,7 +12,7 @@ use offhand_core::config::{MARK, PROFILE_CHARS};
 use offhand_core::error::ErrorCode;
 
 use super::profile::Profile;
-use super::profile_files::{listing, written};
+use super::profile_files::{holds_nothing, listing, written};
 
 /// A new, empty folder for one test, in the system's temporary folder,
 /// removed when the test ends.
@@ -261,6 +261,18 @@ fn a_folder_that_was_there_without_the_mark_is_not_taken() {
         not_taken(&downloads.join("invoice.pdf")),
         ErrorCode::InvalidConfig
     );
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_is_not_said_to_hold_nothing() {
+    let root = scratch("nothing");
+    assert!(holds_nothing(&root).expect("it is read"));
+    fs::write(root.join(MARK), "").expect("a file is written");
+    assert!(holds_nothing(&root).expect("it is read"));
+    // A file stands in for a folder with no right to read it.
+    assert!(holds_nothing(&root.join(MARK)).is_err());
+    fs::write(root.join("Cookies"), "").expect("a file is written");
+    assert!(!holds_nothing(&root).expect("it is read"));
 }
 
 /// A browser that cannot use the folder it was told runs on its own

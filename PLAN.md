@@ -606,9 +606,8 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
       is gone with its session. With no folder free, `open` is `refused`
       and names `browser.max_profiles`.
     - A session that is killed leaves its spare full until the next session
-      starts a browser. A spare whose number is past a `browser.max_profiles`
-      that was lowered meanwhile, or beside a `browser.profile` that names
-      another folder now, stays as it is.
+      starts a browser. A spare beside a folder that `browser.profile` no
+      longer names stays as it is.
     - An app's name opens with no question, as in drive mode, a command
       shell (`cmd.exe`, `powershell.exe`) like any other app. The question
       that stood here was whether `open` there asks first or refuses such
