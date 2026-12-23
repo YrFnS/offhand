@@ -146,6 +146,10 @@ impl Platform for Desk {
         self.fake.shown_to_person()
     }
 
+    fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+        self.fake.shows_at(window, x, y)
+    }
+
     fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
         self.fake.post(window, what)?;
         if let Some(happens) = self.answers {
