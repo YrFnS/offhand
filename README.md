@@ -112,7 +112,7 @@ Dry-run prints each command with the safety gate's verdict and does nothing:
 
 ```text
 dry-run on the person's desktop: nothing was done
-no screen was read, so labels and password fields were not checked
+no screen was read: a name in a line was checked, and no other label or password field
   allow    click #3
   confirm  key alt+f4    (`alt+f4` is a risk shortcut)
   allow    open "https://example.com"

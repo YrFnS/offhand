@@ -267,8 +267,8 @@ fn a_run_that_is_not_on_the_desktop_asked_for_says_so() {
     let planned = planned.unwrap();
     let said = format!(
         "dry-run on the person's desktop: nothing was done\n{asked_for}a dry run acts on \
-         nothing, and what it reads is on the person's desktop\nno screen was read, so labels \
-         and password fields were not checked\n  allow    open \"Mail\"\n"
+         nothing, and what it reads is on the person's desktop\nno screen was read: a name in \
+         a line was checked, and no other label or password field\n  allow    open \"Mail\"\n"
     );
     assert_eq!(planned.to_text(), said);
     assert_eq!(planned.to_json()["desktop"], "person");
