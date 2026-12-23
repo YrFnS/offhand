@@ -31,7 +31,9 @@ use std::collections::HashMap;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{RawElement, WindowHandle};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GW_OWNER, GetAncestor, GetWindow};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GA_ROOT, GW_OWNER, GetAncestor, GetForegroundWindow, GetWindow,
+};
 
 use super::{WindowsPlatform, hwnd, number, unlisted};
 use crate::listed::Seen;
@@ -89,6 +91,20 @@ pub(crate) fn owns(owner: HWND, window: HWND) -> bool {
         )
 }
 
+/// Which of `window` and the windows it owns has the keyboard, while
+/// `front` is the window in front: that one when its owners lead to
+/// `window`, whichever process made it. A picker that another program
+/// shows for the app is in front with `window` too (`window_list::made`),
+/// so a line must not go on in it either. In all other cases, as with no
+/// window in front, `window`: the check that it is in front refuses then.
+pub(crate) fn has_keyboard(window: HWND, front: HWND, above: impl Fn(HWND) -> HWND) -> HWND {
+    if leads(front, window, above) {
+        front
+    } else {
+        window
+    }
+}
+
 /// `node` and everything below it, as elements that offer no press.
 fn without_press(node: &mut RawElement) {
     node.capabilities.press = false;
@@ -125,6 +141,17 @@ impl WindowsPlatform {
             .0
             .extend(owned.iter().map(|&owned| (owned, owner)));
         Ok(owned.into_iter().map(WindowHandle).collect())
+    }
+
+    /// What `Platform::keyboard_in` answers. The keyboard is in the window
+    /// in front or a control inside it. Windows is asked and never the app,
+    /// so one that hangs holds nothing up. A menu and the list of a combo
+    /// box take no front, so with one open the answer is their window.
+    pub(super) fn keyboard_of(&self, window: HWND) -> Result<WindowHandle, Error> {
+        self.admit(window)?;
+        // SAFETY: the call takes no argument.
+        let front = unsafe { GetForegroundWindow() };
+        Ok(WindowHandle(number(has_keyboard(window, front, above))))
     }
 
     /// True when `owned` gave the handle of `window` out and the window
