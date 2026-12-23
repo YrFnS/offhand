@@ -12,7 +12,7 @@ repository's [Security tab](https://github.com/YrFnS/offhand/security) and
 choose "Report a vulnerability".
 
 Say which version (`offhand version`) and system, the mode (dry-run,
-background or drive), the entry point (the command line, `offhand mcp` or
+background, auto or drive), the entry point (the command line, `offhand mcp` or
 `offhand run`), what you did and what happened. A command line or a short
 script that shows it is the most useful part.
 

@@ -89,6 +89,14 @@ is checked in review.
   the wheel, a drag, typed text and a plain key to an app's window as posted
   messages. An action it cannot perform that way is refused with
   `needs_drive`.
+- **auto** runs each line as background mode does where that can do it, and as
+  drive mode does where background mode would answer `needs_drive`. The way
+  of a line is chosen before anything is done, and the result says which it
+  was. The setting `drive.allow` decides whether it may use real input:
+  `always`, the default the owner chose on 2026-12-23, `ask`, once in a
+  session, or `never`. It approves no risky step. On the agent's own desktop
+  auto is background mode. Background mode itself never uses real input,
+  whatever the setting says.
 - **drive** posts real mouse and keyboard input. The user opts in per session.
 
 ## Safety
