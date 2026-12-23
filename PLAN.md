@@ -1509,9 +1509,15 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
     each level's elements together, in two or three round trips a level:
     35 ms for 188 elements, 1.36 s for 12,036, at best.
   Open from the reading:
-  - Toolkits not tried: GTK 4, Qt, Chromium and Electron, Java. Each may
+  - Toolkits not tried: GTK 4, Qt, Electron, Java. Each may
     name roles, states and frames its own way; the role table was written
-    from libatspi's list and checked against GTK 3 only.
+    from libatspi's list and checked against GTK 3, LibreOffice and
+    Chromium.
+  - Chromium 159 was started with `ACCESSIBILITY_ENABLED=1` and
+    `--force-renderer-accessibility`; whether it gives a page's elements
+    without them was not tried. No call writes into a page's text field
+    (it offers no `EditableText`), so drive mode types there. Text with a
+    link in it holds U+FFFC where the link is.
   - GTK 4 gives no screen position. By the rule above its window is
     matched by title alone, which any app can set, so two windows of one
     app with one title, or a window whose frame has another name than

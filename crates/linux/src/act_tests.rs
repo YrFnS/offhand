@@ -169,7 +169,7 @@ pub(crate) fn acting_in(
                 return back(call, &());
             }
             "GetIndexInParent" => return back(call, &3_i32),
-            "Get" if path == "/row" || path == "/picked" => {
+            "Get" if (path == "/row" || path == "/picked") && asks_parent(call) => {
                 let parent = ObjectPath::try_from("/list").ok()?;
                 return back(call, &Variant::from((crate::tree_tests::APP, parent)));
             }
@@ -178,6 +178,12 @@ pub(crate) fn acting_in(
         does.and_then(|did| back(call, &did))
     });
     (fake, done)
+}
+
+/// Whether a `Get` asks for the element's parent.
+fn asks_parent(call: &Message) -> bool {
+    let asked = call.body().deserialize::<(String, String)>();
+    asked.is_ok_and(|(_, property)| property == "Parent")
 }
 
 fn element(fake: &Fake, path: &str, action: &ElementAction, active: bool) -> Result<(), Error> {
