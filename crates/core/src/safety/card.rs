@@ -93,6 +93,8 @@ const PASSWORD: NameWords = NameWords {
         "تأكيد كلمة المرور الجديدة",
         "تأكيد كلمة السر",
         "إعادة كلمة المرور",
+        "الرقم السري",
+        "أدخل الرقم السري",
     ],
 };
 
@@ -105,9 +107,11 @@ fn names_of(words: &NameWords) -> Names {
 static NAMES: LazyLock<Names> = LazyLock::new(|| names_of(&CARD));
 static PASSWORDS: LazyLock<Names> = LazyLock::new(|| names_of(&PASSWORD));
 
-/// True for a text field that is called a password.
-pub(crate) fn called_password(role: Role, name: &str) -> bool {
-    role == Role::TextField && PASSWORDS.find(name).is_some()
+/// True for a field that is called a password, one with a list of what was
+/// typed before included.
+pub(crate) fn called_password(role: Role, name: &str, can: Capabilities) -> bool {
+    let takes_text = matches!(role, Role::TextField | Role::ComboBox) && !can.chosen;
+    takes_text && PASSWORDS.find(name).is_some()
 }
 
 /// True for a control that takes the details of a payment card.
