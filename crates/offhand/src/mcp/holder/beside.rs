@@ -124,7 +124,8 @@ impl Holder {
         let none = windows.is_empty() && !self.own.opens.is_empty();
         (self.on_both() && (none || self.own.opened(pick))).then_some(
             "; what `open` started on the agent's own desktop has no window there now. It may \
-             still be starting: observe again",
+             still be starting: observe again, or with `desktop` `person` to read the person's \
+             desktop",
         )
     }
 

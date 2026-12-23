@@ -18,7 +18,8 @@ fn opens_slowly(client: &mut Client, snapshot: u64) {
 }
 
 const STARTS: &str = "; what `open` started on the agent's own desktop has no window there now. \
-                      It may still be starting: observe again";
+                      It may still be starting: observe again, or with `desktop` `person` to \
+                      read the person's desktop";
 
 #[test]
 fn after_an_open_a_call_that_names_no_window_is_not_for_the_persons() {
@@ -32,10 +33,17 @@ fn after_an_open_a_call_that_names_no_window_is_not_for_the_persons() {
         assert_eq!(status.matches("\nwindow none\n").count(), 2, "{status}");
         // So the person's side is still free for the window that is named.
         client.works("observe", json!({ "window": 101 }));
-        // The same after an `open` when that side has its window.
+        // The same after an `open` when that side has its window, however
+        // often it is asked, and what the answer names leads out of it.
         opens_slowly(client, 0);
-        let text = client.fails("observe", json!({}));
-        assert!(text.contains(STARTS), "{text}");
+        for _ in 0..3 {
+            let text = client.fails("observe", json!({}));
+            assert!(text.contains(STARTS), "{text}");
+        }
+        let seen = client.works("observe", json!({ "desktop": "person" }));
+        assert!(seen.contains(" on the person's desktop\n"), "{seen}");
+        let seen = client.works("observe", json!({}));
+        assert!(seen.contains(" on the person's desktop\n"), "{seen}");
     });
 }
 
