@@ -52,6 +52,19 @@ fn a_field_called_a_password_is_one_though_its_app_does_not_say_so() {
         assert_eq!(read(Role::TextField, name), shown, "{name}");
     }
     assert_eq!(read(Role::Text, "Password"), shown);
+    assert_eq!(read(Role::ComboBox, "الرقم السري"), (true, None));
+
+    // A rich text box lists its text as elements of its own.
+    let words = node(3, Role::Text, "hunter2", vec![]);
+    let bold = node(
+        4,
+        Role::Group,
+        "",
+        vec![node(5, Role::Text, "hunter2", vec![])],
+    );
+    let field = node(2, Role::TextField, "Password", vec![words, bold]);
+    let listed = format!("{:?}", Snapshot::from_tree(field).elements());
+    assert!(!listed.contains("hunter2"), "{listed}");
 }
 
 /// As browsers and custom controls build one: the value is on an element
