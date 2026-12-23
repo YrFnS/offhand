@@ -26,6 +26,7 @@
 //!
 //! A session of an agent in the shared list claims its window before the
 //! first line that acts on it, and tells the list what it does (`shared`).
+//! It may have more than one window, and works on one at a time (`several`).
 
 mod admit;
 mod ask;
@@ -58,6 +59,7 @@ mod point;
 mod rejudge;
 mod result;
 mod settle;
+mod several;
 mod shared;
 mod side;
 mod state;
@@ -72,6 +74,7 @@ pub use change::Screen;
 pub use opening::{by_name, looks, needs_no_window};
 pub use result::{BatchResult, Stop, Way};
 pub use settle::Settled;
+pub use several::Before;
 pub use side::Side;
 pub use stop_key::{HALTED, OVERTAKEN};
 
@@ -187,6 +190,10 @@ mod rejudge_tests;
 mod settle_long_tests;
 #[cfg(test)]
 mod settle_tests;
+#[cfg(test)]
+mod several_room_tests;
+#[cfg(test)]
+mod several_tests;
 #[cfg(test)]
 mod shared_tests;
 #[cfg(test)]

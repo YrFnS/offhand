@@ -37,14 +37,14 @@ impl Session {
         self.window.is_some()
     }
 
-    /// Gives a session that has no window its window. `refused` for one
-    /// that has: a session is one window from then on, until lines of its
-    /// own open another and name what is in it (see `run_opening`).
+    /// Gives a session that works on no window its window. `refused` for one
+    /// that does: it goes on to another only when lines of its own open that
+    /// and name what is in it (see `run_opening`), or by `turn_to`.
     pub fn bind(&mut self, window: WindowHandle) -> Result<(), Error> {
         if self.bound() {
             return Err(Error::new(
                 ErrorCode::Refused,
-                "the session has its window already, and a session is one window",
+                "the session has its window already, and it works on one at a time",
             ));
         }
         self.window = Some(window);
@@ -55,20 +55,9 @@ impl Session {
     /// agents is told of.
     pub fn bind_to(&mut self, window: &Window) -> Result<(), Error> {
         self.bind(window.handle)?;
-        if let Some(seat) = &self.stop_key.seat {
-            seat.windows(&[window]);
-        }
+        self.names(window.clone());
+        self.tells();
         Ok(())
-    }
-
-    /// Takes the window back, and the snapshot of it: for a caller whose
-    /// first read of the window failed, so that the session can be given
-    /// another. What the session has counted and seen of the person stays.
-    pub fn unbind(&mut self) {
-        (self.window, self.snapshot, self.picture) = (None, None, None);
-        (self.later, self.typing) = (None, None);
-        (self.reshaped, self.unmoved) = (false, false);
-        self.pieces = super::piece::Pieces::default();
     }
 }
 

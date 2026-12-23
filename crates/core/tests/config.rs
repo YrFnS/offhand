@@ -18,11 +18,10 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.limits.key_repeats, 50);
     assert_eq!(config.limits.type_chars, 10_000);
     assert_eq!(config.limits.set_chars, 10_000);
-    assert_eq!(config.limits.scroll_steps, 100);
-    assert_eq!(config.limits.open_names, 10);
-    assert_eq!(config.limits.session_lines, 500);
-    assert_eq!(config.limits.request_millis, 3000);
-    assert_eq!(config.limits.change_looks, 3);
+    let limits = &config.limits;
+    assert_eq!((limits.scroll_steps, limits.open_names), (100, 10));
+    assert_eq!((limits.session_lines, limits.session_windows), (500, 8));
+    assert_eq!((limits.request_millis, limits.change_looks), (3000, 3));
     assert_eq!(config.limits.change_pause_millis, 150);
     assert_eq!(config.actions.scroll_amount, 3);
     assert_eq!(config.drive.type_pause_millis, 5);
@@ -59,7 +58,7 @@ fn the_defaults_are_the_golden_file() {
     };
     assert_eq!(named("actions"), Some(1));
     assert_eq!(named("drive"), Some(8));
-    assert_eq!(named("limits"), Some(20));
+    assert_eq!(named("limits"), Some(21));
     assert_eq!(named("safety"), Some(10));
     assert_eq!(named("web"), Some(2));
 }
@@ -118,6 +117,7 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
         ("limits", "batch_lines"),
         ("limits", "stdin_bytes"),
         ("limits", "session_lines"),
+        ("limits", "session_windows"),
         ("limits", "request_millis"),
         ("safety", "confirm_millis"),
         ("safety", "confirm_chars"),
@@ -151,13 +151,13 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
 
 #[test]
 fn a_file_sets_the_executor_settings() {
-    let text = "[actions]\nscroll_amount = 5\n\n[limits]\nwait_millis = 250\nchange_pause_millis = 100\nkey_repeats = 2\ntype_chars = 40\nsession_lines = 9\nrequest_millis = 100\n\n[safety]\nconfirm_millis = 2000\nconfirm_chars = 250\n\n[web]\npage_pause_millis = 20\n";
+    let text = "[actions]\nscroll_amount = 5\n\n[limits]\nwait_millis = 250\nchange_pause_millis = 100\nkey_repeats = 2\ntype_chars = 40\nsession_lines = 9\nsession_windows = 3\nrequest_millis = 100\n\n[safety]\nconfirm_millis = 2000\nconfirm_chars = 250\n\n[web]\npage_pause_millis = 20\n";
     let config = Config::from_toml(text).expect("a valid config");
     assert_eq!(config.actions.scroll_amount, 5);
     assert_eq!(config.limits.wait_millis, 250);
-    assert_eq!(config.limits.key_repeats, 2);
-    assert_eq!(config.limits.type_chars, 40);
-    assert_eq!(config.limits.session_lines, 9);
+    let limits = &config.limits;
+    assert_eq!((limits.key_repeats, limits.type_chars), (2, 40));
+    assert_eq!((limits.session_lines, limits.session_windows), (9, 3));
     assert_eq!(config.limits.request_millis, 100);
     assert_eq!(config.safety.confirm_millis, 2000);
     assert_eq!(config.safety.confirm_chars, 250);

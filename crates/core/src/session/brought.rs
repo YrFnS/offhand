@@ -99,21 +99,19 @@ impl Session {
         &mut self,
         platform: &mut dyn Platform,
     ) -> Result<Vec<Window>, Error> {
-        // The list is a new truth for every handle in it, so a window that
-        // got the handle of the session's would pass for it from here on.
-        if let Some(window) = self.window
-            && let Err(gone) = platform.focused(window)
-            && gone.code == ErrorCode::StaleRef
-        {
+        let closed = self.let_go_of_closed(platform);
+        // The one window of a session is kept there. Here another comes.
+        if self.window.is_some_and(|window| closed.contains(&window)) {
             self.unbind();
         }
         platform.windows()
     }
 
-    /// Gives the session the window the last `open` line brought, in the
-    /// place of the one it has, once it is there: it is looked for during
-    /// `limits.settle_most_millis`. When it fails the session keeps the
-    /// window it had.
+    /// Makes the window the last `open` line brought the session's current
+    /// one, once it is there: it is looked for during
+    /// `limits.settle_most_millis`. The one it had stays one of its windows,
+    /// when it may have more than one. When it fails, as with `refused` when
+    /// that would be one too many, the current one is the one it was.
     pub fn take_opened(
         &mut self,
         platform: &mut dyn Platform,
@@ -177,7 +175,11 @@ impl Session {
             });
             match found {
                 Ok((window, windows)) => {
-                    self.unbind();
+                    if self.windows.most == 1 {
+                        self.unbind();
+                    }
+                    self.may_have(window.handle)?;
+                    self.forget();
                     self.bind_to(&window)?;
                     self.opening.unseen = false;
                     if let Some(opened) = &mut self.opening.opened {

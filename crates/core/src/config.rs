@@ -23,6 +23,7 @@ mod floor_tests;
 mod harness;
 mod own_desktop;
 mod run;
+mod screenshot;
 mod timing;
 mod watch;
 mod web;
@@ -36,6 +37,7 @@ pub use drive::{Allow, Drive};
 pub use harness::{Harness, HarnessName};
 pub use own_desktop::OwnDesktop;
 pub use run::Run;
+pub use screenshot::ScreenshotSettings;
 pub use timing::TimingLog;
 pub use watch::{Corner, Watch};
 pub use web::Web;
@@ -109,6 +111,11 @@ pub struct Limits {
     pub open_names: usize,
     /// The most lines one session may take up in its life. At least 1.
     pub session_lines: usize,
+    /// The most windows a session of `offhand mcp` may have at a time, on
+    /// each desktop it works on. With 1 it stays with the first it reads,
+    /// until `act` opens another and names what is in it. `run`, and `act`
+    /// on the command line, work in one. At least 1.
+    pub session_windows: usize,
     /// The longest one request to an app may take, in milliseconds, so a
     /// hung app fails a call instead of hanging it. A snapshot has the same
     /// time once more for the columns of the rows of its lists, and says
@@ -178,33 +185,13 @@ impl Default for Limits {
             scroll_steps: 100,
             open_names: 10,
             session_lines: 500,
+            session_windows: 8,
             request_millis: 3000,
             change_looks: 3,
             change_pause_millis: 150,
             settle_quiet_millis: 150,
             settle_most_millis: 1500,
             act_window_chars: 4000,
-        }
-    }
-}
-
-/// How a picture of the screen is taken.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct ScreenshotSettings {
-    /// The most pixels the longer side of a screenshot holds. A larger
-    /// capture is scaled down to it. At least 1.
-    pub side_pixels: u32,
-    /// The `observe` of `offhand mcp` adds a picture of a window that holds
-    /// fewer elements to act on or read than this. 0: only when asked.
-    pub few_elements: usize,
-}
-
-impl Default for ScreenshotSettings {
-    fn default() -> Self {
-        Self {
-            side_pixels: 1568,
-            few_elements: 10,
         }
     }
 }
@@ -327,6 +314,7 @@ impl Config {
             ("limits.set_chars", limits.set_chars == 0),
             ("limits.scroll_steps", limits.scroll_steps == 0),
             ("limits.session_lines", limits.session_lines == 0),
+            ("limits.session_windows", limits.session_windows == 0),
             ("limits.request_millis", limits.request_millis == 0),
             ("safety.confirm_millis", safety.confirm_millis == 0),
             ("safety.confirm_chars", safety.confirm_chars == 0),
