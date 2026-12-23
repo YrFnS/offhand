@@ -21,6 +21,8 @@ use crate::watch::Watch;
 use crate::window_list;
 
 mod choose;
+#[cfg(test)]
+mod choose_tests;
 mod errors;
 use errors::{unknown, unlisted};
 mod menu;

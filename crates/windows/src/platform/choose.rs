@@ -19,6 +19,8 @@ use super::WindowsPlatform;
 use crate::act::{self, Failed};
 use crate::classic;
 use crate::mapping::Setting;
+use crate::own_desktop::OwnDesktop;
+use crate::person::InputWatch;
 use crate::tree;
 
 /// How long a list may take to show its options once it is open, how long a
@@ -34,6 +36,13 @@ pub(super) fn setting(element: &IUIAutomationElement) -> Setting {
     tree::properties(element).map_or(Setting::Nothing, |read| read.setting)
 }
 
+/// Whether the list of a combo box may be opened: on the agent's own
+/// desktop, and in drive mode, which watches the person's input and may
+/// take the mouse and the keyboard, as an open list can.
+pub(super) const fn may_open(own: Option<&OwnDesktop>, watch: Option<&InputWatch>) -> bool {
+    own.is_some() || watch.is_some()
+}
+
 impl WindowsPlatform {
     /// `act::perform` as this platform stands.
     pub(super) fn perform(
@@ -44,8 +53,7 @@ impl WindowsPlatform {
     ) -> Result<(), Failed> {
         let setting_off = self.reader.auto_set_focus_off();
         let own = self.own.is_some();
-        // Drive mode, which watches the person's input, may take theirs.
-        let opens = own || self.person.is_some();
+        let opens = may_open(self.own.as_ref(), self.person.as_ref());
         let classic = classic::of(&self.reader, element, action, self.timeout, opens)?;
         act::perform(element, window, own, action, setting_off, classic)
     }
