@@ -205,7 +205,7 @@ fn a_drag_from_one_window_to_another_is_refused_unasked() {
         height: 200,
     };
     root.bounds = Some(bounds);
-    let mut send = RawElement::new(super::fixtures::handle(21), Role::Button, "Send");
+    let mut send = RawElement::new(super::fixtures::handle(21), Role::Button, "Send now");
     send.bounds = Some(Bounds {
         height: 20,
         ..bounds
@@ -219,7 +219,13 @@ fn a_drag_from_one_window_to_another_is_refused_unasked() {
     let mut fake = fake_with(tree_with("Save draft", |_| {}));
     fake.set_owned(WINDOW, dialog, root);
     // #1 and #2 are the dialog and its button, #4 is "Save draft".
-    for line in ["drag #2 #4", "drag #4 #2", "drag #2 540,210"] {
+    for line in [
+        "drag #2 #4",
+        "drag #4 #2",
+        "drag #2 540,210",
+        r#"drag #2 "Save draft""#,
+        r#"drag "Send now" "Save draft""#,
+    ] {
         assert_eq!(run(&mut fake, line), Some(ErrorCode::NeedsDrive), "{line}");
         assert!(untouched(&fake) && fake.asked().is_empty(), "{line}");
     }

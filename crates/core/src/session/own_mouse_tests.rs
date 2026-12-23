@@ -317,6 +317,8 @@ fn none_of_it_is_there_on_the_persons_desktop() {
         "scroll 150,350 down 2",
         "drag #2 #4",
         "drag 540,210 10,10",
+        r#"click "Save draft" double"#,
+        r#"drag "Save draft" "To""#,
     ] {
         let mut fake = fake();
         let (mut session, number) = observed(Mode::Background, Desktop::Person, &mut fake);
