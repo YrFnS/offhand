@@ -1,7 +1,9 @@
 //! The mouse on a web page that Edge shows on a desktop of offhand's own:
 //! each button, a double click, the wheel and a drag, through a background
-//! session. Ignored by default; run by hand with
-//! `cargo test -p offhand-windows --test own_mouse_page -- --ignored --nocapture`.
+//! session, and what each is judged by where one thing covers another.
+//! Ignored by default; run by hand with
+//! `cargo test -p offhand-windows --test own_mouse_page -- --ignored
+//! --nocapture --test-threads=1`.
 //!
 //! Edge runs on a profile folder of the test's own, in a job that ends with
 //! the test. Nothing comes onto the person's screen but the watch window.
@@ -17,6 +19,7 @@ mod own_input_person;
 mod own_mouse_desk;
 mod own_page_file;
 
+use offhand_core::error::ErrorCode;
 use own_mouse_desk::Desk;
 
 /// Each part writes what reaches it into the line that starts "told:".
@@ -102,6 +105,69 @@ fn a_page_takes_each_button_a_double_click_the_wheel_and_a_drag() {
         });
         // Last, since Edge shows a bubble of its own over a selected word.
         desk.does("click {alpha beta gamma@0.5,0.5} double", ends(" [beta]"));
+        desk.end();
+    });
+}
+
+/// A button lies over "Under" from the start, one comes over "Popper" with
+/// the first click on it, and one over "Place" as a button goes down on
+/// "Card". Each says so when it is reached.
+const COVERED: &str = r##"<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>offhand covered</title>
+<style>
+  body { margin: 8px; font: 16px sans-serif }
+  .pad { position: relative; border: 1px solid; width: 300px; height: 50px; margin: 4px }
+  .pad * { position: absolute; inset: 0; width: 300px; height: 50px; user-select: none }
+  .pad button { z-index: 1 }
+</style></head>
+<body>
+  <p id="told">told:</p>
+  <div class="pad"><div role="img" aria-label="Under"></div></div>
+  <div class="pad"><div role="img" aria-label="Popper"></div></div>
+  <div class="pad"><div role="img" aria-label="Card"></div></div>
+  <div class="pad"><div role="img" aria-label="Place"></div></div>
+  <p>the end</p>
+  <script>
+    const pads = document.querySelectorAll(".pad");
+    const note = (what) => { document.getElementById("told").textContent += " " + what; };
+    const cover = (pad, name) => {
+      const button = document.createElement("button");
+      button.textContent = name;
+      button.addEventListener("mouseup", () => note("REACHED"));
+      pad.prepend(button);
+    };
+    cover(pads[0], "Delete all");
+    pads[1].addEventListener("click", () => { note("popped"); cover(pads[1], "Send now"); });
+    pads[2].addEventListener("mousedown", () => { note("taken"); cover(pads[3], "Delete here"); });
+  </script>
+</body>
+</html>
+"##;
+
+/// Edge's first answer for a point is a guess: here what is under the button,
+/// which comes later in the page.
+#[test]
+#[ignore = "makes a desktop of its own and starts Edge on it"]
+fn a_click_on_a_page_is_judged_by_the_button_that_covers_its_element() {
+    own_page_file::shown(COVERED, "offhand covered", |platform, window| {
+        let mut desk = Desk::new(platform, window);
+        desk.until("the script", |desk| desk.text.contains("\"Delete all\""));
+        for (line, code, wanted) in [
+            ("click {Under}", ErrorCode::Refused, ""),
+            ("click {Under} right", ErrorCode::Refused, ""),
+            ("click {Under@0.3,0.5}", ErrorCode::NeedsConfirm, ""),
+            ("drag {Card} {Under}", ErrorCode::Refused, ""),
+            ("click {Popper} double", ErrorCode::Refused, " popped"),
+            ("drag {Card} {Place}", ErrorCode::Refused, " taken"),
+        ] {
+            let told = format!("{}{wanted}", desk.told());
+            let stopped = desk.stops(line);
+            assert_eq!(stopped.code, code, "{line}: {stopped}");
+            desk.until(line, |desk| desk.told() == told);
+        }
+        // The one line whose point the person was asked about.
+        assert_eq!(desk.platform.asked.len(), 1);
         desk.end();
     });
 }
