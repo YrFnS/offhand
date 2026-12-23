@@ -54,8 +54,10 @@ impl WindowsPlatform {
         let Some((value, text)) = self.of_window(live, units).map_err(failed)? else {
             return Ok(None);
         };
-        // A unit that is half a character ends as a replacement for one.
-        if text.starts_with(value.trim_end_matches('\u{fffd}')) {
+        // A unit that is half a character ends as a replacement for one, and
+        // the value of a rich text box has one of the two that end a line.
+        let start = |text: &str| text.replace("\r\n", "\r");
+        if start(&text).starts_with(start(&value).trim_end_matches('\u{fffd}')) {
             Ok(Some(text))
         } else if value.encode_utf16().count() < VALUE_UNITS {
             Ok(None)
@@ -69,6 +71,7 @@ impl WindowsPlatform {
 
     /// The value of a field that is a window of its own, and the text of
     /// that window: the older text box of Windows Forms has no Text pattern,
+    /// nor has a rich text box on offhand's own desktop (`tree::rich_text`),
     /// and its value ends after `VALUE_UNITS`. None for what is no window.
     fn of_window(
         &self,

@@ -90,7 +90,9 @@ mod view_tests;
 /// system's own from inside its app, where it gets by a hook, and without
 /// the right it reads the control through the older MSAA instead. The rows
 /// of a tree then come as one flat list, closed branches and all, and none
-/// can be expanded (System Information, Windows 11).
+/// can be expanded (System Information, Windows 11). It is a right to this
+/// one desktop and gives nothing on the person's: a hook sees the threads of
+/// the desktop its caller is on, and no other.
 pub(crate) const RIGHTS: u32 =
     DESKTOP_CREATEWINDOW.0 | DESKTOP_READOBJECTS.0 | DESKTOP_ENUMERATE.0 | DESKTOP_HOOKCONTROL.0;
 
@@ -335,6 +337,8 @@ impl WindowsPlatform {
         // The desktop first: the thread is on it when UI Automation starts.
         let own = OwnDesktop::make()?;
         let mut platform = Self::new(timeout)?;
+        // One that fails is only slow to read a window with a long rich text.
+        _ = platform.reader.read_rich_text_through_msaa();
         platform.own = Some(own);
         Ok(platform)
     }
