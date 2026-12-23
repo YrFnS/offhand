@@ -4,7 +4,7 @@ use super::element::Element;
 use super::owned::Layer;
 use super::role::Role;
 use crate::platform::{ElementHandle, RawElement};
-use crate::safety::{only_a_number, takes_card_details};
+use crate::safety::{called_password, only_a_number, takes_card_details};
 
 /// One window's elements in tree order, with the handle behind each id.
 /// The elements of the windows it owns come before its own (see `owned`).
@@ -22,8 +22,10 @@ impl Element {
     /// `node` as a snapshot lists it, under `id` at `depth`. A platform
     /// crate cannot leak a password or the details of a payment card: they
     /// are dropped here. That a card's field is empty is kept, so a caller
-    /// can tell that it is still to be filled.
-    pub(crate) fn read(id: u32, depth: u32, node: RawElement) -> Self {
+    /// can tell that it is still to be filled. A field that is called a
+    /// password is one, whatever its app marks it as.
+    pub(crate) fn read(id: u32, depth: u32, mut node: RawElement) -> Self {
+        node.state.password |= called_password(node.role, &node.name);
         let card = takes_card_details(node.role, &node.name, node.capabilities);
         let shown = |value: &String| !node.state.password && (!card || value.is_empty());
         Self {

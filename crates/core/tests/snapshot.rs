@@ -35,6 +35,25 @@ fn a_card_field_shows_no_value_but_that_it_is_empty() {
     assert_eq!(snapshot.handle(3), Some(ElementHandle(4)));
 }
 
+/// As a page's "show password" leaves one: a plain field of the old name.
+#[test]
+fn a_field_called_a_password_is_one_though_its_app_does_not_say_so() {
+    let read = |role, name: &str| {
+        let mut field = node(1, role, name, vec![]);
+        field.value = Some("hunter2".to_owned());
+        let one = Snapshot::from_tree(field).elements()[0].clone();
+        (one.state.password, one.value)
+    };
+    for name in ["Password", "New password *", "كلمة المرور", "كلمة السر"] {
+        assert_eq!(read(Role::TextField, name), (true, None), "{name}");
+    }
+    let shown = (false, Some("hunter2".to_owned()));
+    for name in ["Password hint", "Search passwords", "اسم المستخدم"] {
+        assert_eq!(read(Role::TextField, name), shown, "{name}");
+    }
+    assert_eq!(read(Role::Text, "Password"), shown);
+}
+
 /// As browsers and custom controls build one: the value is on an element
 /// inside the one that has the name, or is the name of one.
 #[test]
