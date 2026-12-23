@@ -239,7 +239,10 @@ impl Outcome {
 impl Plan {
     pub fn to_text(&self) -> String {
         let mut text = self.on.head("nothing was done");
-        text.push_str("no screen was read, so labels and password fields were not checked\n");
+        text.push_str(
+            "no screen was read: a name in a line was checked, and no other label or password \
+             field\n",
+        );
         for (command, decision) in &self.steps {
             // Writing to a String cannot fail.
             let _ = match decision {
@@ -263,8 +266,9 @@ impl Plan {
                 }),
             })
             .collect();
-        // `screen_read` is false until a snapshot feeds the gate: the label and
-        // password-field rules were not applied to these verdicts.
+        // `screen_read` is false until a snapshot feeds the gate: of the label
+        // rules only the names the lines give were judged, and no password
+        // field was.
         json!({
             "mode": self.on.mode.as_str(),
             "desktop": self.on.desktop.as_str(),
