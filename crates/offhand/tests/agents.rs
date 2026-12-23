@@ -228,13 +228,13 @@ fn a_server_that_is_killed_is_gone_from_the_list() {
 }
 
 #[test]
-fn a_server_that_cannot_be_listed_works_and_says_so() {
+fn a_server_that_cannot_be_listed_reads_and_says_that_it_does_not_act() {
     let shared = Shared::new("unlisted");
     fs::write(shared.0.join("list"), "a file where the folder should be").expect("a file");
     let mut server = shared.server("a");
     let status = server.call("status", json!({}));
-    let said = "\nin no list of agents: other agents cannot see this session, and `offhand stop` \
-                cannot stop it (making the folder ";
+    let said = "\nnot in the list of agents, so act runs no line that acts; the next such act \
+                tries again (making the folder ";
     assert!(
         status.contains(said) && status.ends_with("\nrunning"),
         "{status}"

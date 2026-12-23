@@ -136,6 +136,11 @@ Each agent runs an offhand of its own, `offhand mcp`, `offhand run` or
 - `offhand agents` lists who is at work, on which window.
 - `offhand stop 2` stops the agent with that number and `offhand stop --all`
   every one, for good, as the stop key does: nothing the agent does lifts it.
+  Each run of `offhand act` is an agent of its own, so there a stop ends that
+  run, and the next one is a new agent.
+- An agent of which nothing but its number can be read is listed as
+  `unknown`. If one cannot be stopped, `offhand stop` fails and says which,
+  and the stop key still works.
 
 In drive mode agents share the one mouse and keyboard, and nothing makes them
 take turns. To work side by side on Windows, give each a desktop of its own in
@@ -143,8 +148,10 @@ background mode.
 
 The list is a few small files in `.offhand/agents` in your home folder, or
 the folder `folder` names under `[agents]` in the config file. Agents that do
-not share that folder do not know of each other, and one that cannot use it
-works all the same: its tool `status` then says that nobody else sees it.
+not share that folder do not know of each other. One that cannot use it can
+read and does not act: every line that acts is refused, with the reason, until
+the folder works or the config names another. On Linux and macOS a folder that
+others can write to is refused as well.
 
 ## Teach your agent
 

@@ -233,10 +233,13 @@ fn a_run_with_a_script_reads_no_key_and_asks_no_endpoint() {
 fn the_stop_key_ends_a_run_while_the_endpoint_holds_its_answer() {
     let server = Server::new(vec![Answer::Holds]);
     // The first read of the window starts the watch on the stop key. The
-    // model's first look at it sees no press, and its second sees two.
+    // model's first looks at it see no press, for as long as a busy computer
+    // may take to ask the endpoint, and the next one sees two.
     let mut platform = desktop();
     let start = Instant::now();
-    platform.press(&[]);
+    for _ in 0..20 {
+        platform.press(&[]);
+    }
     platform.press(&[start, start + Duration::from_millis(300)]);
     let ran = run("stop", &server, &mut platform);
 

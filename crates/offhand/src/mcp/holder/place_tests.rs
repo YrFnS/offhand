@@ -1,6 +1,7 @@
 //! The server's session as one agent of several: what the list and
 //! `status` say of it, a stop from outside, and a window another works.
 
+use offhand_core::agents::Seat;
 use offhand_core::config::Config;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
@@ -8,8 +9,8 @@ use offhand_core::perception::Filter;
 use offhand_core::platform::WindowHandle;
 use serde_json::{Value, json};
 
-use super::{Holder, Place};
-use crate::agents::{halt, join};
+use super::Holder;
+use crate::agents::{halt, seat};
 use crate::agents_tests::Scratch;
 use crate::args::Pick;
 use crate::mcp::protocol::serve;
@@ -23,8 +24,9 @@ const OUTSIDE: &str = "the person stopped this session from outside, with `offha
 fn agent(scratch: &Scratch) -> Holder {
     let config = scratch.config();
     let holder = Holder::new(BACKGROUND, &config).unwrap();
-    let seat = join(&config, "mcp", BACKGROUND, holder.desktop()).unwrap();
-    holder.placed(Place::Seat(seat))
+    let seat = seat(&config, "mcp", BACKGROUND, holder.desktop());
+    assert!(seat.as_ref().unwrap().listed().is_ok());
+    holder.placed(seat)
 }
 
 /// What the only agent of `scratch` is, in the JSON of `offhand agents`.
@@ -65,18 +67,50 @@ fn status_gives_the_number_or_says_that_there_is_none() {
     let head = "mode background on the person's desktop\nwindow none\nsnapshot none\n";
     assert_eq!(first.status(), format!("{head}agent 1\nrunning"));
     assert_eq!(second.status(), format!("{head}agent 2\nrunning"));
-    let why = Error::new(ErrorCode::Io, "making the folder x: no\naccess");
     let alone = Holder::new(BACKGROUND, &Config::default()).unwrap();
+    let seat = Seat::new("mcp", BACKGROUND, alone.desktop(), || {
+        Err(Error::new(ErrorCode::Io, "making the folder x: no\naccess"))
+    });
     assert_eq!(
-        alone.placed(Place::Unlisted(why)).status(),
+        alone.placed(Some(seat)).status(),
         format!(
-            "{head}in no list of agents: other agents cannot see this session, and `offhand \
-             stop` cannot stop it (making the folder x: no\\u{{a}}access)\nrunning"
+            "{head}not in the list of agents, so act runs no line that acts; the next such act \
+             tries again (making the folder x: no\\u{{a}}access)\nrunning"
         )
     );
     // One that acts on nothing is no agent, and says nothing of it.
     let dry = Holder::new(Mode::DryRun, &Config::default()).unwrap();
     assert!(dry.status().ends_with("snapshot none\nrunning"));
+}
+
+#[test]
+fn an_act_without_a_place_is_refused_and_the_next_one_finds_it() {
+    let scratch = Scratch::new("late");
+    let open = scratch.shut();
+    let config = scratch.config();
+    let holder = Holder::new(BACKGROUND, &config).unwrap();
+    let seat = seat(&config, "mcp", BACKGROUND, holder.desktop());
+    let mut holder = holder.placed(seat);
+    let click = || call(2, act(1, "click #7"));
+    let replies = exchange(&mut holder, &[hello(), call(1, observe_mail()), click()]);
+    assert_eq!(replies[1]["result"]["isError"], false);
+    let refused = "refused: nothing was run, since this session is not in the list of agents: ";
+    assert!(
+        text(&replies[2]).starts_with(refused),
+        "{}",
+        text(&replies[2])
+    );
+    open();
+    // It has its window still, and what the client called itself.
+    let status = call(3, ("status", json!({})));
+    let replies = exchange(&mut holder, &[hello(), click(), status]);
+    assert_eq!(replies[1]["result"]["isError"], false, "{}", replies[1]);
+    assert!(text(&replies[2]).ends_with("\nagent 1\nrunning"));
+    let listed = only(&scratch);
+    assert_eq!(
+        (&listed["client"], &listed["window"]["app"]),
+        (&json!("test"), &json!("mail"))
+    );
 }
 
 #[test]
@@ -161,8 +195,8 @@ fn a_session_kept_off_its_window_may_choose_another_and_then_no_more() {
     let (seen, ..) = second.observe(&mut two, &mail, &all).unwrap();
     let error = second.act(&mut two, seen, "wait 1\nclick #7").unwrap_err();
     assert_eq!(error.code, ErrorCode::Refused);
-    let said = "is being worked by agent 1 (mcp); nothing was run. Work another window, or ask \
-                the person to stop agent 1";
+    let said = "is being worked by agent 1 (mcp); nothing was run. It is free once agent 1 ends \
+                or the person stops it; a session that can choose its window may work another";
     assert!(
         error.message.starts_with("the window 103 \"mail\" "),
         "{error}"

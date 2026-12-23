@@ -17,8 +17,10 @@ const fn on_the_window(command: &Command) -> bool {
 
 impl Session {
     /// Gives the session its place in the list of agents: from here on its
-    /// window is its own while it works it, and `offhand stop` stops it.
-    /// None for a session that is not in the list, which works all the same.
+    /// window is its own while it works it, and `offhand stop` stops it. A
+    /// seat that is not in the list keeps every line that acts from running
+    /// (see `begins`). None is for a session that nobody has to know of: a
+    /// dry run.
     #[must_use]
     pub fn with_seat(mut self, seat: Option<Seat>) -> Self {
         self.stop_key.seat = seat;
@@ -63,7 +65,8 @@ impl Session {
     /// What comes before the first line of `batch`: the list is told that a
     /// batch runs, and a batch with a line that acts on the window claims
     /// it. The order counts (see `agents::claim`): the look for a stop
-    /// before the first line comes after the list was told.
+    /// before the first line comes after the list was told. When it cannot
+    /// be told, a batch with a line that acts is `refused`.
     pub(super) fn begins(
         &mut self,
         platform: &mut dyn Platform,
@@ -75,7 +78,10 @@ impl Session {
             Mode::Background | Mode::Drive => self.stop_key.seat.as_ref(),
         };
         let Some(seat) = seat else { return Ok(()) };
-        seat.working()?;
+        let told = seat.working();
+        if batch.iter().any(change::acts) {
+            told?;
+        }
         match self.window {
             // The look before the first line refuses a stopped session.
             Some(window) if batch.iter().any(on_the_window) && !seat.stop_asked() => {

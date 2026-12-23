@@ -6,6 +6,7 @@
 //! session holds and `unpause` lifts.
 
 use offhand_core::actions::parse_batch;
+use offhand_core::agents::Seat;
 use offhand_core::config::{Actions, Config, Drive, Limits, Safety, ScreenshotSettings};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
@@ -35,7 +36,6 @@ mod place;
 mod place_tests;
 mod stopped;
 
-pub use place::Place;
 use stopped::Stopped;
 
 /// The window a session is bound to and the core session that acts on it.
@@ -68,8 +68,9 @@ pub struct Holder {
     /// The stop of the caller, or of the person's key, that a call saw
     /// (see `stopped`, which looks for one from outside as well).
     stopped: Option<Stopped>,
-    /// Where it stands in the list of agents on this computer.
-    place: Place,
+    /// It as one agent of the list on this computer. None for one that
+    /// cannot act.
+    seat: Option<Seat>,
     /// Whether the reply now being written is owed a picture.
     owed: bool,
     /// Whether the server offers only the tools that change nothing.
@@ -92,7 +93,7 @@ impl Holder {
             drive: config.drive.clone(),
             bound: None,
             stopped: None,
-            place: Place::None,
+            seat: None,
             owed: false,
             read_only: false,
             own: own::Own::new(config),
@@ -343,7 +344,7 @@ impl Holder {
             self.own.said(self.bound.is_some()),
             read_only::note(self.read_only),
             self.own.aside(),
-            self.place.said(),
+            self.place(),
             self.state(unwatched)
         )
     }

@@ -40,7 +40,7 @@ use offhand_core::platform::Platform;
 use offhand_core::session::Session;
 use serde_json::Value;
 
-use crate::agents::join_or_say;
+use crate::agents::seat;
 use crate::args::RunArgs;
 use crate::observe::{COMMAND_LINE, choose};
 use crate::{act_own, config_file, step_log, this_os};
@@ -275,7 +275,7 @@ fn run_keyed<'p, M: Model>(
     let mut session = Session::unbound(mode, rules, limits, config.actions.clone())
         .with_confirmation(&config.safety)
         .with_person(&config.drive)
-        .with_seat(join_or_say(&config, "run", mode, desktop))
+        .with_seat(seat(&config, "run", mode, desktop))
         .on_desktop(desktop)?;
     let app = match desktop {
         // The window is there before the task starts, and a run that

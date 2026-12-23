@@ -3,7 +3,7 @@
 use std::fs;
 
 use super::fixtures::{Folder, window};
-use super::{Seat, State, lock_file, stop};
+use super::{Seat, State, stop};
 use crate::error::{Error, ErrorCode};
 use crate::platform::WindowHandle;
 
@@ -32,8 +32,8 @@ fn a_window_another_agent_works_is_refused_by_its_name() {
     assert_eq!(
         refused(claim(&first, NOTES)),
         "the window 103 \"notepad\" \"no\\\"tes.txt\" is being worked by agent 2 \
-         (claude-code\\u{a}); nothing was run. Work another window, or ask the person to stop \
-         agent 2"
+         (claude-code\\u{a}); nothing was run. It is free once agent 2 ends or the person stops \
+         it; a session that can choose its window may work another"
     );
     assert!(!first.holds(NOTES) && second.holds(NOTES));
     // Another window of the same app is another claim.
@@ -60,7 +60,8 @@ fn the_windows_a_claimed_window_owns_go_with_it() {
     assert_eq!(
         refused(second.claim(MAIL, &mut owned)),
         "the window 104 goes with the window 103, which is being worked by agent 1 (a); nothing \
-         was run. Work another window, or ask the person to stop agent 1"
+         was run. It is free once agent 1 ends or the person stops it; a session that can choose \
+         its window may work another"
     );
     // The other way round as well, and one that is gone owns nothing.
     first.claim(WindowHandle(9), &mut owned).unwrap();
@@ -91,9 +92,9 @@ fn the_claim_of_an_agent_that_died_is_free() {
     }
     let seat = folder.agent("a");
     claim(&seat, NOTES).unwrap();
-    assert!(!folder.files().contains(&"window-55.lock".to_owned()));
+    assert!(!folder.names().contains(&"window-55.lock".to_owned()));
     drop(seat);
-    assert_eq!(folder.files(), ["1.lock", "door.lock"]);
+    assert_eq!(folder.names(), ["1.lock", "door.lock"]);
 }
 
 #[test]
@@ -103,7 +104,7 @@ fn a_stopped_agent_keeps_no_window() {
     claim(&idle, NOTES).unwrap();
     // Asked while a batch of its runs: it may still act.
     idle.working().unwrap();
-    stop(folder.path(), Some(1)).unwrap();
+    stop(&folder.files(), Some(1)).unwrap();
     assert!(refused(claim(&next, NOTES)).contains("agent 1 (idle)"));
     // The batch is over, and the session has not looked for a stop.
     idle.rests(State::Ready);
@@ -125,7 +126,10 @@ fn a_stopped_agent_keeps_no_window() {
 fn a_claim_that_cannot_be_decided_is_not_taken() {
     let folder = Folder::new("door");
     let seat = folder.agent("a");
-    let door = lock_file(&folder.path().join("door.lock")).unwrap();
+    let door = folder
+        .files()
+        .lock(&folder.path().join("door.lock"))
+        .unwrap();
     door.lock().unwrap();
     let error = claim(&seat, NOTES).unwrap_err();
     assert_eq!(error.code, ErrorCode::Io);

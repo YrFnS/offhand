@@ -8,9 +8,10 @@ use std::time::Duration;
 use super::Session;
 use super::fixtures::{MODES, WINDOW, batch, fake, session, stop_code};
 use crate::agents::fixtures::Folder;
-use crate::agents::{State, list, stop};
+use crate::agents::{Seat, State, list, stop};
 use crate::config::Safety;
-use crate::error::ErrorCode;
+use crate::desktop::Desktop;
+use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::FakePlatform;
 
@@ -32,8 +33,8 @@ fn is_free(folder: &Folder) -> bool {
 
 /// What the agents of `folder` do.
 fn states(folder: &Folder) -> Vec<State> {
-    let agents = list(folder.path()).unwrap();
-    agents.iter().map(|agent| agent.state).collect()
+    let agents = list(&folder.files()).unwrap();
+    agents.iter().map(|agent| agent.state.unwrap()).collect()
 }
 
 #[test]
@@ -65,6 +66,53 @@ fn a_window_another_session_works_is_refused_before_any_line_runs() {
 }
 
 #[test]
+fn a_session_that_is_not_in_the_list_reads_and_does_not_act() {
+    for mode in MODES.into_iter().filter(|mode| *mode != Mode::DryRun) {
+        let folder = Folder::new(&format!("session-unlisted-{}", mode.as_str()));
+        let (mut fake, files) = (fake(), folder.files());
+        let shut = Rc::new(Cell::new(true));
+        let gate = shut.clone();
+        let seat = Seat::new("a", mode, Desktop::Person, move || {
+            let why = Error::new(ErrorCode::Io, "making the folder x: no");
+            if gate.get() {
+                Err(why)
+            } else {
+                Ok(files.clone())
+            }
+        });
+        let mut session = session(mode).with_seat(Some(seat));
+        let number = session.observe(&mut fake).unwrap().0;
+        session.run(&mut fake, number, &batch("wait 1")).unwrap();
+        for lines in ["wait 1\nclick #2", "open \"notepad\""] {
+            let error = session.run(&mut fake, number, &batch(lines)).unwrap_err();
+            assert_eq!(error.code, ErrorCode::Refused, "{mode:?} {lines}");
+            for part in [
+                "not in the list",
+                "tell the person",
+                "making the folder x: no",
+            ] {
+                assert!(error.message.contains(part), "{error}");
+            }
+            // A model is not told of the setting that takes it off the list.
+            assert!(!error.message.contains("agents.folder"), "{error}");
+        }
+        // It keeps its window: no other agent has it.
+        assert!(fake.received().is_empty() && !session.kept_off());
+        // The next batch tries again.
+        shut.set(false);
+        session.run(&mut fake, number, &batch("click #2")).unwrap();
+        assert!(!fake.received().is_empty());
+        assert_eq!(states(&folder), [State::Ready]);
+        // The list is lost, and with it what lets it act.
+        let blocked = folder.path().join("1.new");
+        std::fs::create_dir(&blocked).unwrap();
+        let error = session.run(&mut fake, number, &batch("click #2"));
+        assert_eq!(error.unwrap_err().code, ErrorCode::Refused);
+        std::fs::remove_dir(&blocked).unwrap();
+    }
+}
+
+#[test]
 fn a_dry_run_claims_nothing_and_says_nothing() {
     let folder = Folder::new("session-dry");
     let mut fake = fake();
@@ -85,14 +133,14 @@ fn a_stop_from_outside_ends_a_long_wait() {
         let folder = Folder::new(&format!("session-wait-{}", mode.as_str()));
         let mut fake = fake();
         let slept = Rc::new(Cell::new(Duration::ZERO));
-        let (count, path) = (slept.clone(), folder.path().to_path_buf());
+        let (count, files) = (slept.clone(), folder.files());
         // Half a second into the wait somebody stops it.
         let session = session(mode).with_pause(move |slice| {
             count.set(count.get() + slice);
             if count.get() == Duration::from_millis(500) {
-                let agents = list(&path).unwrap();
-                assert_eq!(agents[0].state, State::Working);
-                stop(&path, Some(1)).unwrap();
+                let agents = list(&files).unwrap();
+                assert_eq!(agents[0].state, Some(State::Working));
+                stop(&files, Some(1)).unwrap();
             }
         });
         let mut session = session.with_seat(Some(folder.agent("a")));
@@ -117,7 +165,7 @@ fn a_stop_between_two_calls_refuses_every_one_after_it() {
     let number = session.observe(&mut fake).unwrap().0;
     session.run(&mut fake, number, &batch("click #2")).unwrap();
     assert!(!is_free(&folder));
-    stop(folder.path(), None).unwrap();
+    stop(&folder.files(), None).unwrap();
     let result = session.run(&mut fake, number, &batch("click #2")).unwrap();
     assert_eq!(stop_code(&result), Some(ErrorCode::Refused));
     assert_eq!(result.stopped.unwrap().error.message, OUTSIDE);

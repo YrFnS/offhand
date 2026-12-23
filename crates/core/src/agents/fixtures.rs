@@ -1,9 +1,10 @@
 //! A folder of its own for each test, and the agents in it. No test of the
 //! list ever opens the one of the person at this machine.
 
+use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 
-use super::Seat;
+use super::{Files, Seat};
 use crate::desktop::Desktop;
 use crate::modes::Mode;
 use crate::platform::{Window, WindowHandle};
@@ -24,13 +25,28 @@ impl Folder {
         &self.0
     }
 
-    /// One more agent, in background mode on its own desktop.
+    pub fn files(&self) -> Files {
+        Files::new(self.0.clone(), OpenOptions::new())
+    }
+
+    /// One more agent, in background mode on its own desktop, in the list
+    /// or not.
+    pub fn maybe(&self, client: &str) -> Seat {
+        let files = self.files();
+        Seat::new(client, Mode::Background, Desktop::Own, move || {
+            Ok(files.clone())
+        })
+    }
+
+    /// `maybe`, in the list.
     pub fn agent(&self, client: &str) -> Seat {
-        Seat::join(&self.0, client, Mode::Background, Desktop::Own).expect("it joins the list")
+        let seat = self.maybe(client);
+        seat.listed().expect("it joins the list");
+        seat
     }
 
     /// The names of the files, in order.
-    pub fn files(&self) -> Vec<String> {
+    pub fn names(&self) -> Vec<String> {
         let files = std::fs::read_dir(&self.0).expect("the folder is there");
         let mut names: Vec<String> = files
             .map(|file| file.unwrap().file_name().into_string().unwrap())

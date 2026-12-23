@@ -10,6 +10,7 @@ use offhand_core::platform::fake::{FakePlatform, Received};
 use offhand_core::platform::{ElementAction, ElementHandle, OpenTarget, Platform};
 use serde_json::json;
 
+use crate::agents_tests::shared_folder;
 use crate::args::{Cli, parse};
 use crate::run::{Outcome, run_on, run_watched};
 use crate::test_desktop::{bare, desktop, window};
@@ -67,6 +68,22 @@ fn run(
 
 fn press(handle: u64) -> Received {
     Received::Action(ElementHandle(handle), ElementAction::Press)
+}
+
+#[test]
+fn a_run_without_a_place_in_the_list_of_agents_does_not_act() {
+    // A file where this test's own list should be.
+    let list = shared_folder().unwrap().join("agents");
+    fs::write(&list, "").unwrap();
+    let options = ["--mode", "background", "--app", "mail"];
+    let script = "click #7\n---\ndone \"it is open\"\n";
+    let mut platform = desktop();
+    let text = run(&mut platform, script, &options).0.unwrap().to_text();
+    assert!(text.contains("not in the list of agents"), "{text}");
+    assert!(platform.received().is_empty());
+    fs::remove_file(list).unwrap();
+    run(&mut platform, script, &options).0.unwrap();
+    assert_eq!(platform.received(), [press(7)]);
 }
 
 const OWN: [&str; 4] = ["--mode", "background", "--desktop", "own"];

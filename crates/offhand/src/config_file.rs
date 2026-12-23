@@ -40,14 +40,15 @@ fn settle(config: &mut Config) {
 /// Windows app gives each program it starts a private copy of what that
 /// writes under `%LOCALAPPDATA%` and `%APPDATA%`. Nor `$XDG_RUNTIME_DIR`:
 /// MCP clients start a server with a few variables of their own, `HOME`
-/// among them and that one not. None when the system names no home, and in
-/// a unit test, which has no business in the person's own list.
+/// among them and that one not. None when the system names no home.
+#[cfg(not(test))]
 fn shared_folder() -> Option<PathBuf> {
-    if cfg!(test) {
-        return None;
-    }
     env::home_dir().map(|home| home.join(".offhand"))
 }
+
+/// A unit test has no business in the person's own list.
+#[cfg(test)]
+use crate::agents_tests::shared_folder;
 
 /// The file `load` reads: `explicit` when given, otherwise the file in the
 /// OS config folder when there is one. None means the defaults.

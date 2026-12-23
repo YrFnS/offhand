@@ -28,8 +28,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::entry::{self, Entry, State};
+use super::files::{Files, PAUSE, a_moment, failed, patiently, remove};
 use super::seat::{Held, Seat};
-use super::{PAUSE, failed, lock_file, patiently, remove};
 use crate::error::{Error, ErrorCode};
 use crate::platform::WindowHandle;
 use crate::text::{printable, quote};
@@ -62,8 +62,9 @@ fn paths(folder: &Path, window: WindowHandle) -> (PathBuf, PathBuf) {
 }
 
 /// The lock on `path`. None while another holds it.
-fn locked(path: &Path) -> Result<Option<File>, Error> {
-    let file = lock_file(path).map_err(|error| failed("opening", path, &error))?;
+fn locked(files: &Files, path: &Path) -> Result<Option<File>, Error> {
+    let file = files.lock(path);
+    let file = file.map_err(|error| failed("opening", path, &error))?;
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(TryLockError::WouldBlock) => Ok(None),
@@ -72,10 +73,13 @@ fn locked(path: &Path) -> Result<Option<File>, Error> {
 }
 
 /// The door, held until it is dropped.
-fn door(folder: &Path) -> Result<File, Error> {
-    let (path, until) = (folder.join("door.lock"), Instant::now() + AT_THE_DOOR);
+pub(super) fn door(files: &Files) -> Result<File, Error> {
+    let (path, until) = (
+        files.folder().join("door.lock"),
+        Instant::now() + AT_THE_DOOR,
+    );
     loop {
-        if let Some(door) = locked(&path)? {
+        if let Some(door) = locked(files, &path)? {
             return Ok(door);
         }
         if Instant::now() >= until {
@@ -114,20 +118,23 @@ fn is_done(folder: &Path, agent: &Entry) -> bool {
 }
 
 /// The lock of `window`, at the door. None while an agent works it.
-fn take(folder: &Path, window: WindowHandle) -> Result<Option<File>, Error> {
+fn take(files: &Files, window: WindowHandle) -> Result<Option<File>, Error> {
+    let folder = files.folder();
     let (path, _) = paths(folder, window);
-    let lock = locked(&path)?;
+    let lock = locked(files, &path)?;
     if lock.is_some() || !holder(folder, window).is_some_and(|agent| is_done(folder, &agent)) {
         return Ok(lock);
     }
     // Its process keeps the old file locked, under no name from here on.
     erase(folder, window)?;
-    locked(&path)
+    locked(files, &path)
 }
 
 /// The windows but `window` that agents work, at the door. What agents
-/// that are gone left of theirs is removed.
-fn others(folder: &Path, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+/// that are gone left of theirs is removed. Any program may put a file
+/// here, so one that goes wrong costs its own window and no other.
+fn others(files: &Files, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+    let folder = files.folder();
     let names = entry::names(folder).map_err(|error| failed("reading", folder, &error))?;
     let handle = |name: &str| {
         let handle = name.strip_prefix("window-")?.strip_suffix(".lock")?;
@@ -138,10 +145,13 @@ fn others(folder: &Path, window: WindowHandle) -> Result<Vec<WindowHandle>, Erro
         if other == window {
             continue;
         }
-        match take(folder, other)? {
-            // Removed before the lock goes.
-            Some(_lock) => erase(folder, other)?,
-            None => worked.push(other),
+        match take(files, other) {
+            // Removed before the lock goes. What stays is free all the same.
+            Ok(Some(_lock)) => _ = erase(folder, other),
+            // A directory is nobody's lock. A file that cannot be opened
+            // may be somebody's.
+            Err(_) if paths(folder, other).0.is_dir() => {}
+            Ok(None) | Err(_) => worked.push(other),
         }
     }
     Ok(worked)
@@ -206,11 +216,12 @@ impl Seat {
     /// Takes `window`, or names the window another agent works that keeps
     /// it from being taken: itself, or the one it goes with.
     fn taken(&self, window: WindowHandle, owned: Owned<'_>) -> Result<Option<WindowHandle>, Error> {
-        let (held, folder) = (&self.0, &self.0.folder);
-        let door = door(folder)?;
+        let held = &self.0;
+        let files = held.files()?;
+        let door = door(files)?;
         // A session is one window: the one it worked before is free.
         held.let_go();
-        let Some(lock) = take(folder, window)? else {
+        let Some(lock) = take(files, window)? else {
             return Ok(Some(window));
         };
         let me = {
@@ -220,10 +231,10 @@ impl Seat {
                 token: entry.token,
             })
         };
-        let (_, owner) = paths(folder, window);
-        patiently(|| fs::write(&owner, me.to_string()))
-            .map_err(|error| failed("writing", &owner, &error))?;
-        let others = others(folder, window)?;
+        let (_, owner) = paths(files.folder(), window);
+        let written = files.write(&owner, me.to_string().as_bytes(), a_moment());
+        written.map_err(|error| failed("writing", &owner, &error))?;
+        let others = others(files, window)?;
         *held.claim.borrow_mut() = Some(Claim {
             window,
             _lock: lock,
@@ -247,7 +258,8 @@ impl Seat {
         } else {
             format!(" goes with the window {}, which", other.0)
         };
-        let (agent, whom) = holder(&self.0.folder, other).map_or_else(
+        let holder = (self.0.files().ok()).and_then(|files| holder(files.folder(), other));
+        let (agent, whom) = holder.map_or_else(
             || ("another agent".to_owned(), "that agent".to_owned()),
             |agent| {
                 let whom = format!("agent {}", agent.number);
@@ -257,8 +269,9 @@ impl Seat {
         Error::new(
             ErrorCode::Refused,
             format!(
-                "the window {}{named}{with} is being worked by {agent}; nothing was run. Work \
-                 another window, or ask the person to stop {whom}",
+                "the window {}{named}{with} is being worked by {agent}; nothing was run. It is \
+                 free once {whom} ends or the person stops it; a session that can choose its \
+                 window may work another",
                 window.0
             ),
         )
@@ -273,7 +286,7 @@ impl Held {
         if self.claim.borrow().is_none() {
             return;
         }
-        match door(&self.folder) {
+        match self.files().and_then(door) {
             Ok(_door) => self.let_go(),
             Err(_) => _ = self.claim.take(),
         }
@@ -286,8 +299,10 @@ impl Held {
         };
         // Once a stop was asked for, the files of that name may be of the
         // agent that took the window after this one (see `take`).
-        if !self.stop_asked() {
-            _ = erase(&self.folder, claim.window);
+        if !self.stop_asked()
+            && let Ok(files) = self.files()
+        {
+            _ = erase(files.folder(), claim.window);
         }
     }
 }

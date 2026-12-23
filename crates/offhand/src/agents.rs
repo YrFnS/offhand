@@ -2,15 +2,14 @@
 //! into the list, and `offhand agents` and `offhand stop`, which read it
 //! and stop them from outside.
 
-use std::fs::DirBuilder;
+use std::fs::{DirBuilder, OpenOptions};
 use std::path::Path;
 
-use offhand_core::agents::{Entry, Named, Seat, list, stop};
-use offhand_core::config::Config;
+use offhand_core::agents::{Agent, Files, Named, Seat, State, list, stop};
+use offhand_core::config::{Agents, Config};
 use offhand_core::desktop::Desktop;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
-use offhand_core::text::printable;
 use serde_json::{Value, json};
 
 use crate::args::{ListArgs, StopArgs};
@@ -32,37 +31,72 @@ fn make(folder: &Path) -> Result<(), Error> {
     })
 }
 
-/// Puts a session of this process in the list, for as long as the place it
-/// returns lasts. An error is no reason not to work: see `join_or_say`.
-pub fn join(config: &Config, client: &str, mode: Mode, desktop: Desktop) -> Result<Seat, Error> {
-    let folder = config.agents.whole()?;
-    make(folder)?;
-    Seat::join(folder, client, mode, desktop)
+/// Fails when others than the person can write to `folder`: a
+/// folder that was there before is as whoever made it left it. One that is
+/// not there holds nothing to trust. On Windows what is in the home folder
+/// is the person's alone already.
+#[cfg(unix)]
+fn trusted(folder: &Path) -> Result<(), Error> {
+    let of = match std::fs::metadata(folder) {
+        Ok(of) => of,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(Error::new(
+                ErrorCode::Io,
+                format!("reading the rights of {}: {error}", folder.display()),
+            ));
+        }
+    };
+    if std::os::unix::fs::MetadataExt::mode(&of) & 0o022 == 0 {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::Refused,
+        format!(
+            "others can write to the folder {}, so what it says of agents is not to be trusted; \
+             `chmod go-w` on it ends that",
+            folder.display()
+        ),
+    ))
 }
 
-/// `join`, for a command: without a place the session works all the same,
-/// and the person is told on standard error what that means. A dry run
-/// acts on nothing, so it is no agent and has none.
-pub fn join_or_say(config: &Config, client: &str, mode: Mode, desktop: Desktop) -> Option<Seat> {
-    let joined = match mode {
-        Mode::DryRun => return None,
-        Mode::Background | Mode::Drive => join(config, client, mode, desktop),
-    };
-    joined
-        .inspect_err(|error| {
-            eprintln!(
-                "offhand: other agents cannot see this one, and `offhand stop` cannot stop it: {}",
-                printable(&error.message)
-            );
-        })
-        .ok()
+/// The list in `folder`. A file made in it is the person's alone, whatever
+/// their umask.
+fn opened(folder: &Path) -> Result<Files, Error> {
+    #[cfg(unix)]
+    trusted(folder)?;
+    #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix has more to say"))]
+    let mut made = OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut made, 0o600);
+    Ok(Files::new(folder.to_path_buf(), made))
+}
+
+/// The list the settings name, whose folder is made when it is not there.
+fn joined(agents: &Agents) -> Result<Files, Error> {
+    let folder = agents.whole()?;
+    make(folder)?;
+    opened(folder)
+}
+
+/// A session of this process as one agent of the list. One that cannot get
+/// into it runs no line that acts, and tries again before each that would
+/// (see `Seat::working`). A dry run acts on nothing, so it is no agent.
+pub fn seat(config: &Config, client: &str, mode: Mode, desktop: Desktop) -> Option<Seat> {
+    match mode {
+        Mode::DryRun => None,
+        Mode::Background | Mode::Drive => {
+            let agents = config.agents.clone();
+            Some(Seat::new(client, mode, desktop, move || joined(&agents)))
+        }
+    }
 }
 
 /// `offhand agents`: one line for each, and the JSON a program that shows
 /// them is built on.
 pub fn show(args: &ListArgs) -> Result<(String, Value), Error> {
     let config = config_file::load(args.config.as_deref())?;
-    let agents = list(config.agents.whole()?)?;
+    let agents = list(&opened(config.agents.whole()?)?)?;
     let mut text: String = agents.iter().map(line).collect();
     if agents.is_empty() {
         text.push_str("no agent is at work\n");
@@ -74,12 +108,16 @@ pub fn show(args: &ListArgs) -> Result<(String, Value), Error> {
 /// `offhand stop <number>` and `offhand stop --all`.
 pub fn halt(args: &StopArgs) -> Result<(String, Value), Error> {
     let config = config_file::load(args.config.as_deref())?;
-    let stopped = stop(config.agents.whole()?, args.number)?;
+    let stopped = stop(&opened(config.agents.whole()?)?, args.number)?;
     let mut text: String = stopped
         .iter()
         .map(|agent| {
-            let client = quote(&agent.client, usize::MAX);
-            format!("stopped agent {} {client}\n", agent.number)
+            let client = agent
+                .says
+                .as_ref()
+                .map(|says| quote(&says.client, usize::MAX));
+            let client = client.map_or_else(String::new, |client| format!(" {client}"));
+            format!("stopped agent {}{client}\n", agent.number)
         })
         .collect();
     if stopped.is_empty() {
@@ -90,34 +128,43 @@ pub fn halt(args: &StopArgs) -> Result<(String, Value), Error> {
 }
 
 /// `2 "claude-code" working background own pid 1234 window "app" "title"`.
-/// A client names itself and a window its title, so each is quoted.
-fn line(agent: &Entry) -> String {
-    let window = agent.window.as_ref().map_or_else(
+/// A client names itself and a window its title, so each is quoted. An
+/// agent of which only the number is known is `2 unknown`, and why.
+fn line(agent: &Agent) -> String {
+    let state = agent.state.map_or("unknown", State::as_str);
+    let Some(says) = &agent.says else {
+        return format!(
+            "{} {state}: a process has this number, and what it says of itself cannot be read\n",
+            agent.number
+        );
+    };
+    let window = says.window.as_ref().map_or_else(
         || "none".to_owned(),
         |Named { app, title }| format!("{} {}", quote(app, usize::MAX), quote(title, usize::MAX)),
     );
     format!(
-        "{} {} {} {} {} pid {} window {window}\n",
+        "{} {} {state} {} {} pid {} window {window}\n",
         agent.number,
-        quote(&agent.client, usize::MAX),
-        agent.state.as_str(),
-        agent.mode.as_str(),
-        agent.desktop.as_str(),
-        agent.process,
+        quote(&says.client, usize::MAX),
+        says.mode.as_str(),
+        says.desktop.as_str(),
+        says.process,
     )
 }
 
 /// The names here are a contract. `started` is in seconds since 1970, UTC.
-fn json(agent: &Entry) -> Value {
-    let window = agent.window.as_ref();
+/// Of an agent that says nothing of itself all but the number is null.
+fn json(agent: &Agent) -> Value {
+    let says = agent.says.as_ref();
+    let window = says.and_then(|says| says.window.as_ref());
     json!({
         "number": agent.number,
-        "process": agent.process,
-        "client": agent.client,
-        "mode": agent.mode.as_str(),
-        "desktop": agent.desktop.as_str(),
+        "process": says.map(|says| says.process),
+        "client": says.map(|says| &says.client),
+        "mode": says.map(|says| says.mode.as_str()),
+        "desktop": says.map(|says| says.desktop.as_str()),
         "window": window.map(|Named { app, title }| json!({ "app": app, "title": title })),
-        "state": agent.state.as_str(),
-        "started": agent.started,
+        "state": agent.state.map(State::as_str),
+        "started": says.map(|says| says.started),
     })
 }

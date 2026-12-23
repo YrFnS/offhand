@@ -162,7 +162,11 @@ its number; the client's name; ready, working, paused or stopped; its mode and d
 the id of its process; and its window. In JSON `started` is in seconds since 1970, UTC.
 A window one agent works is refused to every other until that session ends. stop has the
 force of the stop key: the session runs no further line, and nothing its agent does lifts
-that. The list is in the folder agents.folder names, and all who share it see each other.
+that. Each run of act is an agent of its own, so there a stop ends that run and no later
+one. The list is in the folder agents.folder names, and all who share it see each other; a
+session that cannot use it runs no line that acts. An agent of which only the number can be
+read is `unknown`, and in JSON all else of it is null. When one cannot be stopped, stop
+names it and ends with 1, and the others are stopped all the same.
 
 apps prints one line for each running app that has a window: its name in quotes, which
 is the name --app takes; `pid`, the id of its process; and `windows`, how many windows it

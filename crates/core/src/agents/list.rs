@@ -1,25 +1,47 @@
 //! Who is in the list, and a stop from outside.
 
-use std::fs::{File, OpenOptions, TryLockError};
-use std::io::ErrorKind;
+use std::fs::{OpenOptions, TryLockError};
+use std::io::{self, ErrorKind};
 use std::path::Path;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use super::entry::{self, Entry, State};
-use super::{failed, patiently};
+use super::files::{Files, PAUSE, a_moment, failed, patiently};
 use crate::error::{Error, ErrorCode};
+
+/// How long an agent with a number and no entry is looked at again: one
+/// that joins has its number a few milliseconds before its entry.
+const JOINING: Duration = Duration::from_millis(200);
+
+/// A living agent, as the list has it.
+#[derive(Debug, Clone)]
+pub struct Agent {
+    pub number: u32,
+    /// `Stopped` from the moment a stop was asked for, whether the agent
+    /// has looked yet or not. None when nothing is known of it.
+    pub state: Option<State>,
+    /// What it says of itself, but for its state. None when its process
+    /// holds the number and nothing more of it can be read.
+    pub says: Option<Entry>,
+}
 
 /// Whether agent `number` lives. What a dead one left is removed.
 fn lives(folder: &Path, number: u32) -> bool {
+    let path = entry::lock_path(folder, number);
     let mut options = OpenOptions::new();
     options.read(true).write(true);
-    let lock = match patiently(|| options.open(entry::lock_path(folder, number))) {
+    let lock = match patiently(|| options.open(&path)) {
         Ok(lock) => lock,
-        Err(error) => return error.kind() != ErrorKind::NotFound,
+        // A directory is nobody's lock.
+        Err(error) => return error.kind() != ErrorKind::NotFound && !path.is_dir(),
     };
-    match lock.try_lock() {
+    // Shared, so that two who look at once do not take each other for the
+    // agent, whose own lock lets nobody in.
+    match lock.try_lock_shared() {
         Ok(()) => {
-            // Under its lock, so no new agent has the number meanwhile.
-            // One that cannot be removed is still nobody's.
+            // No new agent has the number while this is held. What cannot
+            // be removed is still nobody's.
             _ = entry::clear(folder, number);
             false
         }
@@ -28,33 +50,72 @@ fn lives(folder: &Path, number: u32) -> bool {
     }
 }
 
-/// The living agents of the list `folder` holds, by their number. A folder
-/// that is not there holds none. An agent that was asked to stop is
-/// `stopped`, whether it has looked yet or not.
-pub fn list(folder: &Path) -> Result<Vec<Entry>, Error> {
+/// Agent `number`, if it lives. One that says nothing of itself is looked
+/// at again until `until`.
+fn look(folder: &Path, number: u32, until: Instant) -> Option<Agent> {
+    while lives(folder, number) {
+        let says = entry::read(folder, number);
+        if says.is_some() || Instant::now() >= until {
+            let state = says.as_ref().map(|says| {
+                if says.stop_asked(folder) {
+                    State::Stopped
+                } else {
+                    says.state
+                }
+            });
+            return Some(Agent {
+                number,
+                state,
+                says,
+            });
+        }
+        sleep(PAUSE);
+    }
+    None
+}
+
+/// The living agents of the list, by their number, also one of which
+/// nothing but its number is known. A folder that is not there holds none.
+pub fn list(files: &Files) -> Result<Vec<Agent>, Error> {
+    let folder = files.folder();
     let numbers = match entry::numbers(folder) {
         Ok(numbers) => numbers,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(failed("reading", folder, &error)),
     };
-    let alive = numbers.into_iter().filter(|number| lives(folder, *number));
-    let agents = alive.filter_map(|number| entry::read(folder, number));
+    let until = Instant::now() + JOINING;
+    let agents = numbers.into_iter();
     Ok(agents
-        .map(|mut agent| {
-            if agent.stop_asked(folder) {
-                agent.state = State::Stopped;
-            }
-            agent
-        })
+        .filter_map(|number| look(folder, number, until))
         .collect())
+}
+
+impl Agent {
+    /// Asks it to stop, by the token its entry holds and by the name of
+    /// the file that holds nothing else, which is there also when the entry
+    /// cannot be read.
+    fn ask(&self, files: &Files) -> Result<(), String> {
+        let said = |error: io::Error| error.to_string();
+        let mut tokens = entry::tokens(files.folder(), self.number).map_err(said)?;
+        tokens.extend(self.says.as_ref().map(|says| says.token));
+        if tokens.is_empty() {
+            return Err("nothing is known of it but its number".to_owned());
+        }
+        for token in tokens {
+            let path = entry::stop_path(files.folder(), self.number, token);
+            files.write(&path, b"", a_moment()).map_err(said)?;
+        }
+        Ok(())
+    }
 }
 
 /// Asks the living agent `number`, or with none every one, to stop, and
 /// returns those it asked. Each looks for that wherever it looks at the
 /// stop key, and once it has seen it, it runs no line again. A number no
-/// living agent has is `invalid_args`.
-pub fn stop(folder: &Path, number: Option<u32>) -> Result<Vec<Entry>, Error> {
-    let mut agents = list(folder)?;
+/// living agent has is `invalid_args`. When one cannot be asked, the others
+/// are all the same, and the error says which is which.
+pub fn stop(files: &Files, number: Option<u32>) -> Result<Vec<Agent>, Error> {
+    let mut agents = list(files)?;
     if let Some(number) = number {
         agents.retain(|agent| agent.number == number);
         if agents.is_empty() {
@@ -64,13 +125,27 @@ pub fn stop(folder: &Path, number: Option<u32>) -> Result<Vec<Entry>, Error> {
             ));
         }
     }
-    // Each is asked, also after one that cannot be.
-    let mut failure = None;
-    for agent in &agents {
-        let path = agent.stop_path(folder);
-        if let Err(error) = patiently(|| File::create(&path)) {
-            failure = Some(failed("writing", &path, &error));
+    let (mut asked, mut missed) = (Vec::new(), Vec::new());
+    for agent in agents {
+        match agent.ask(files) {
+            Ok(()) => asked.push(agent),
+            Err(why) => missed.push(format!("agent {} ({why})", agent.number)),
         }
     }
-    failure.map_or(Ok(agents), Err)
+    if missed.is_empty() {
+        return Ok(asked);
+    }
+    let asked: Vec<String> = asked.iter().map(|agent| agent.number.to_string()).collect();
+    let others = if asked.is_empty() {
+        String::new()
+    } else {
+        format!(". Stopped: {}", asked.join(", "))
+    };
+    Err(Error::new(
+        ErrorCode::Io,
+        format!(
+            "not stopped: {}. The stop key still stops it{others}",
+            missed.join(", ")
+        ),
+    ))
 }

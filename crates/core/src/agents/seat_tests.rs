@@ -1,47 +1,51 @@
 //! An agent's number, what the list says of it, and what is left of one
 //! that is gone.
 
-use std::fs;
+use std::fs::{self, OpenOptions};
 
 use super::fixtures::{Folder, window};
-use super::{CHARS, Entry, Named, Seat, State, list};
+use super::{CHARS, Entry, Files, Named, Seat, State, list};
 use crate::desktop::Desktop;
 use crate::error::ErrorCode;
 use crate::modes::Mode;
 
 /// The numbers in the list of `folder`.
 fn numbers(folder: &Folder) -> Vec<u32> {
-    let agents = list(folder.path()).unwrap();
+    let agents = list(&folder.files()).unwrap();
     agents.iter().map(|agent| agent.number).collect()
 }
 
 /// The one agent of `folder`.
 fn only(folder: &Folder) -> Entry {
-    let mut agents = list(folder.path()).unwrap();
+    let mut agents = list(&folder.files()).unwrap();
     assert_eq!(agents.len(), 1, "{agents:?}");
-    agents.remove(0)
+    agents.remove(0).says.unwrap()
 }
 
 #[test]
 fn an_agent_takes_the_lowest_free_number() {
     let folder = Folder::new("lowest");
     let (first, second, third) = (folder.agent("a"), folder.agent("b"), folder.agent("c"));
-    assert_eq!((first.number(), second.number(), third.number()), (1, 2, 3));
+    let taken = [&first, &second, &third].map(Seat::listed);
+    assert_eq!(taken, [Ok(1), Ok(2), Ok(3)]);
     drop(second);
     assert_eq!(numbers(&folder), [1, 3]);
     let next = folder.agent("d");
-    assert_eq!(next.number(), 2);
+    assert_eq!(next.listed(), Ok(2));
     assert_eq!(numbers(&folder), [1, 2, 3]);
     drop((first, third, next));
     assert!(numbers(&folder).is_empty());
     // The locks stay, and nothing that says anything of an agent.
-    assert_eq!(folder.files(), ["1.lock", "2.lock", "3.lock"]);
+    assert_eq!(folder.names(), ["1.lock", "2.lock", "3.lock"]);
 }
 
 #[test]
 fn the_list_says_what_an_agent_is_and_does() {
     let folder = Folder::new("says");
-    let seat = Seat::join(folder.path(), "mcp", Mode::Drive, Desktop::Person).unwrap();
+    let files = folder.files();
+    let seat = Seat::new("mcp", Mode::Drive, Desktop::Person, move || {
+        Ok(files.clone())
+    });
     let new = only(&folder);
     assert_eq!((new.number, new.process), (1, std::process::id()));
     assert_eq!((new.mode, new.desktop), (Mode::Drive, Desktop::Person));
@@ -94,18 +98,32 @@ fn a_dead_agent_is_left_out_and_cleared_away() {
         ("2.json", dead.as_str()),
         ("2.lock", ""),
         ("2.abc.stop", ""),
+        ("2.abc.agent", ""),
+        // It died between the two steps of a write: this holds a title.
+        ("2.new", dead.as_str()),
+        // And this is none of the list's.
+        ("2.txt", ""),
     ] {
         fs::write(file(name), text).unwrap();
     }
     assert_eq!(numbers(&folder), [1]);
-    assert_eq!(folder.files(), ["1.json", "1.lock", "2.lock"]);
+    let of = |number: &str| {
+        let names = folder.names().into_iter();
+        let mut names: Vec<String> = names.filter(|name| name.starts_with(number)).collect();
+        names.retain(|name| !name.ends_with(".agent"));
+        names
+    };
+    assert_eq!(of("1."), ["1.json", "1.lock"]);
+    assert_eq!(of("2."), ["2.lock", "2.txt"]);
+    assert!(!file("2.abc.agent").exists());
     // The next agent has its number, and nothing else of it: not the stop
     // it was asked for either.
     fs::write(file("2.abc.stop"), "").unwrap();
-    fs::write(file("2.json"), dead).unwrap();
+    fs::write(file("2.json"), &dead).unwrap();
+    fs::write(file("2.new"), &dead).unwrap();
     let next = folder.agent("next");
-    assert_eq!((next.number(), next.stop_asked()), (2, false));
-    assert_eq!(folder.files(), ["1.json", "1.lock", "2.json", "2.lock"]);
+    assert_eq!((next.listed(), next.stop_asked()), (Ok(2), false));
+    assert_eq!(of("2."), ["2.json", "2.lock", "2.txt"]);
     drop(living);
 }
 
@@ -126,35 +144,11 @@ fn files_that_are_no_entry_are_no_agent() {
 }
 
 #[test]
-fn a_folder_that_cannot_be_used_is_an_error_that_names_it() {
+fn a_folder_that_is_no_list_says_so() {
     let folder = Folder::new("unusable");
-    let file = folder.path().join("a-file");
-    fs::write(&file, "").unwrap();
-    for unusable in [file.clone(), folder.path().join("not-there")] {
-        let joined = Seat::join(&unusable, "a", Mode::Background, Desktop::Own);
-        let error = joined.err().expect("no list can be kept there");
-        assert_eq!(error.code, ErrorCode::Io);
-        let name = unusable.file_name().unwrap().to_str().unwrap();
-        assert!(error.message.contains(name), "{}", error.message);
-    }
+    fs::write(folder.path().join("a-file"), "").unwrap();
+    let inside = |name| list(&Files::new(folder.path().join(name), OpenOptions::new()));
     // One that is not there yet has no agents. A file is no list.
-    assert!(list(&folder.path().join("not-there")).unwrap().is_empty());
-    assert_eq!(list(&file).unwrap_err().code, ErrorCode::Io);
-}
-
-#[test]
-fn an_agent_whose_list_is_gone_knows_that_nobody_sees_it() {
-    let folder = Folder::new("gone");
-    let seat = folder.agent("a");
-    assert!(seat.listed());
-    let entry = folder.path().join("1.json");
-    fs::remove_file(&entry).unwrap();
-    // In the way of the new entry, as a file nobody may write would be.
-    fs::create_dir(folder.path().join("1.new")).unwrap();
-    seat.rests(State::Paused);
-    assert!(!seat.listed() && !entry.exists());
-    fs::remove_dir(folder.path().join("1.new")).unwrap();
-    seat.rests(State::Ready);
-    assert!(seat.listed(), "the next one that works puts it back");
-    assert_eq!(only(&folder).state, State::Ready);
+    assert!(inside("not-there").unwrap().is_empty());
+    assert_eq!(inside("a-file").unwrap_err().code, ErrorCode::Io);
 }
