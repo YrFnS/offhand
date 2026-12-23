@@ -123,6 +123,7 @@ fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 15]
         set_value,
         // The command that does it is `set` either way.
         chosen: _,
+        option_or_text: _,
         scroll,
         toggle,
         expand,

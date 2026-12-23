@@ -64,6 +64,7 @@ fn element_json(element: &Element, name_chars: usize, value_chars: usize) -> Val
         set_value,
         // The command that does it is `set` either way.
         chosen: _,
+        option_or_text: _,
         scroll,
         toggle,
         expand,

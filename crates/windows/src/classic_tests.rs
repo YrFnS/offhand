@@ -1,11 +1,14 @@
+use offhand_core::perception::{Role, Snapshot};
+use offhand_core::platform::{ElementHandle, RawElement};
 use windows::Win32::UI::Accessibility::{
-    UIA_CheckBoxControlTypeId, UIA_HeaderItemControlTypeId, UIA_ListItemControlTypeId,
-    UIA_TabItemControlTypeId, UIA_TreeItemControlTypeId,
+    UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId, UIA_HeaderItemControlTypeId,
+    UIA_ListItemControlTypeId, UIA_TabItemControlTypeId, UIA_TreeItemControlTypeId,
 };
 use windows::core::{Error, HRESULT};
 
 use crate::act::{Failed, unsupported};
 use crate::classic::{By, Kind, NO_OPTION, NO_SUCH_OPTION, by};
+use crate::mapping::{Properties, capabilities, setting};
 
 #[test]
 fn a_name_that_no_option_has_is_said_to_be_that() {
@@ -61,4 +64,18 @@ fn a_control_with_a_provider_of_its_own_is_left_to_it() {
     // Its Select tells the app too, and its Invoke does nothing.
     let option = by(UIA_ListItemControlTypeId, Kind::Options, true);
     assert_eq!(option, By::Select);
+}
+
+#[test]
+fn a_combo_box_for_a_card_number_shows_no_value() {
+    // Any text may go into it, as into a field of that name.
+    let setting = setting(UIA_ComboBoxControlTypeId, "Win32", Some(false), true);
+    let mut combo = RawElement::new(ElementHandle(1), Role::ComboBox, "Card number");
+    combo.value = Some("4111 1111 1111 1111".to_owned());
+    combo.capabilities = capabilities(&Properties {
+        setting,
+        ..Properties::default()
+    });
+    let snapshot = Snapshot::from_tree(combo);
+    assert_eq!(snapshot.element(1).expect("it is listed").value, None);
 }
