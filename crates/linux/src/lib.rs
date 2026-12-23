@@ -140,6 +140,7 @@ mod mark_tests;
 mod mimeapps;
 #[cfg(test)]
 mod mimeapps_tests;
+mod offers;
 mod one;
 mod open;
 #[cfg(test)]
