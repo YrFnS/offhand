@@ -19,6 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Error, HRESULT, HSTRING, Result};
 
+use crate::combo_list;
 use crate::until_modal::timed_out;
 
 /// `TCM_GETCURSEL`, `TCM_SETCURFOCUS` and `TCS_BUTTONS` of commctrl.h.
@@ -27,6 +28,8 @@ const TCM_SETCURFOCUS: u32 = 0x1330;
 const TCS_BUTTONS: i32 = 0x100;
 /// The bits of a combo box's style that say which of the three kinds it is.
 const COMBO_KIND: i32 = 0b11;
+/// How much of an option's text tells it from another at the same place.
+const OPTION_ROOM: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -157,7 +160,14 @@ impl Control {
         // SAFETY: the call writes only inside the slice it is given.
         let length = unsafe { RealGetWindowClassW(self.window(), &mut class) } as usize;
         let class = String::from_utf16_lossy(&class[..length.min(class.len())]);
-        Ok(kind(index, &class))
+        let kind = kind(index, &class);
+        // One of version 5 says that it is a list box as any other.
+        let of_a_combo = || combo_list::of(self.window()).is_some();
+        Ok(if kind == Some(Kind::List) && of_a_combo() {
+            Some(Kind::Options)
+        } else {
+            kind
+        })
     }
 
     /// Whether a tab control draws its tabs as buttons.
@@ -212,14 +222,34 @@ impl Control {
     }
 
     /// Chooses the option at `index` of a combo box, and closes its list
-    /// when `closes`.
+    /// when `closes`, and tells its app unless that was its choice.
     pub(super) fn choose(self, index: usize, closes: bool) -> Result<()> {
+        let before = self.send(CB_GETCURSEL, 0, 0)?;
+        let (mut option, mut left) = (None, before);
+        if closes {
+            accepted(self.send(CB_SETCURSEL, index, 0)?, CB_ERR)?;
+            option = Some(self.text(OPTION_ROOM)?);
+            // Before the app is told: an open list that is closed this way
+            // says the choice was given up (`CBN_SELENDCANCEL`), and one of
+            // version 5 goes back to the choice it was opened with.
+            self.send(CB_SHOWDROPDOWN, 0, 0)?;
+            left = self.send(CB_GETCURSEL, 0, 0)?;
+        }
         // The text of one that can be typed in may be another than its choice.
-        let is_chosen = self.fixed() && self.send(CB_GETCURSEL, 0, 0)? == index as isize;
-        if !is_chosen {
+        let is_chosen = self.fixed() && [before, left] == [index as isize; 2];
+        if left != index as isize || !self.fixed() {
             accepted(self.send(CB_SETCURSEL, index, 0)?, CB_ERR)?;
         }
-        self.settle(is_chosen, closes)
+        // The app may put other options in its list when that closes.
+        if option.is_some_and(|option| self.text(OPTION_ROOM).ok() != Some(option)) {
+            self.send(CB_SETCURSEL, left as usize, 0)?;
+            return Err(HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32).into());
+        }
+        if is_chosen {
+            return Ok(());
+        }
+        self.tell(CBN_SELENDOK)?;
+        self.tell(CBN_SELCHANGE)
     }
 
     /// Chooses the first option of a combo box called `name`, letter for
@@ -228,15 +258,14 @@ impl Control {
     pub(super) fn choose_named(self, name: &HSTRING) -> Result<bool> {
         let before = self.send(CB_GETCURSEL, 0, 0)?;
         let found = self.seek(name);
-        if let Ok(Some(index)) = found {
-            self.settle(self.fixed() && before == index as isize, true)?;
-            return Ok(true);
-        }
         // Not when nothing was tried: this puts typed text away.
         if self.send(CB_GETCURSEL, 0, 0)? != before {
             self.send(CB_SETCURSEL, before as usize, 0)?;
         }
-        found.map(|_| false)
+        match found? {
+            Some(index) => self.choose(index, true).map(|()| true),
+            None => Ok(false),
+        }
     }
 
     /// Turns a combo box to its first option called `name`, letter for
@@ -269,25 +298,16 @@ impl Control {
     fn reads(self, name: &HSTRING) -> Result<bool> {
         // Room for one character more than the name has, and the zero after
         // it, so that a longer text is seen to be longer.
-        let mut text = vec![0_u16; name.len() + 2];
-        let length = self.send(WM_GETTEXT, text.len(), text.as_mut_ptr() as isize)?;
-        let read = usize::try_from(length).ok().and_then(|end| text.get(..end));
-        Ok(read == Some(&name[..]))
+        Ok(self.text(name.len() + 2)? == name[..])
     }
 
-    /// Closes the list of a combo box when `closes`, and tells its app of
-    /// the option it was turned to, unless that `is_chosen` already.
-    fn settle(self, is_chosen: bool, closes: bool) -> Result<()> {
-        if closes {
-            // Before the app is told: an open list that is closed this way
-            // says the choice was given up (`CBN_SELENDCANCEL`).
-            self.send(CB_SHOWDROPDOWN, 0, 0)?;
-        }
-        if !is_chosen {
-            self.tell(CBN_SELENDOK)?;
-            self.tell(CBN_SELCHANGE)?;
-        }
-        Ok(())
+    /// The text a combo box shows, as much of it as `room` characters hold
+    /// with the zero after it.
+    fn text(self, room: usize) -> Result<Vec<u16>> {
+        let mut text = vec![0_u16; room];
+        let length = self.send(WM_GETTEXT, room, text.as_mut_ptr() as isize)?;
+        text.truncate(usize::try_from(length).unwrap_or(0));
+        Ok(text)
     }
 
     /// True for a combo box that takes its options and no other text.

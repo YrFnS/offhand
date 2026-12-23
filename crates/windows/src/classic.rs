@@ -63,6 +63,7 @@ use windows::core::{Error, HRESULT, HSTRING, Result};
 
 use crate::act::{Failed, unsupported};
 use crate::cache;
+use crate::combo_list;
 use crate::tree::TreeReader;
 use crate::until_modal;
 
@@ -226,7 +227,7 @@ fn item(
     wait: Duration,
     action: &ElementAction,
 ) -> result::Result<Option<Classic>, Failed> {
-    let (above, window) = match reader.window_above(element) {
+    let (_, window) = match reader.window_above(element) {
         Ok(Some(found)) => found,
         Err(error) if until_modal::timed_out(&error) => return Err(error.into()),
         Ok(None) | Err(_) => return Ok(None),
@@ -259,16 +260,13 @@ fn item(
             index => index.map(|index| Classic::Tab(control, index)),
         },
         By::List => place()?.map(|index| Classic::Item(control, index, click)),
-        By::Combo => {
-            let combo = reader.window_above(&above)?.map(|(_, over)| over);
-            let combo = combo.map(|combo| Control::new(combo, wait));
-            match combo {
-                Some(combo) if combo.kind()? == Some(Kind::Combo) => {
-                    place()?.map(|index| Classic::Option(combo, index, click))
-                }
-                Some(_) | None => None,
+        By::Combo => match combo_list::of(window) {
+            Some(combo) => {
+                let combo = Control::new(combo, wait);
+                place()?.map(|index| Classic::Option(combo, index, click))
             }
-        }
+            None => None,
+        },
     })
 }
 

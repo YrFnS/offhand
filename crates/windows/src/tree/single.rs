@@ -177,7 +177,7 @@ impl TreeReader {
 
     /// `node`, whose cache holds `TREE_PROPERTIES`, with what it holds
     /// when that may be read.
-    fn single(
+    pub(super) fn single(
         &self,
         node: &IUIAutomationElement,
         handle: ElementHandle,

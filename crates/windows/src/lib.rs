@@ -31,6 +31,7 @@ mod classic;
 #[cfg(test)]
 mod classic_tests;
 mod com;
+mod combo_list;
 mod dialog;
 mod display_list;
 #[cfg(test)]

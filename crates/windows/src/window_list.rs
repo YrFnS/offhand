@@ -157,7 +157,7 @@ pub(crate) fn maker(hwnd: HWND) -> Maker {
 
 /// The id of the process that made the window, or zero for a handle that
 /// names no window.
-fn process(hwnd: HWND) -> u32 {
+pub(crate) fn process(hwnd: HWND) -> u32 {
     let mut process = 0_u32;
     // SAFETY: the pointer is to `process`, which the call fills.
     unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut process)) };
