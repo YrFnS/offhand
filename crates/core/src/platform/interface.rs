@@ -73,10 +73,8 @@ pub trait Platform {
         Ok(Vec::new())
     }
 
-    /// Which of `window` and the windows it owns has the keyboard right now:
-    /// `window` while none of those has it, and where a platform cannot tell.
-    /// Core compares the answer and reads nothing through it: it may be a
-    /// window of another app that `window` owns, which `owned` never names.
+    /// Which of `window` and the windows it owns, one of another app too, has
+    /// the keyboard now: `window` if none has it or a platform cannot tell.
     fn keyboard_in(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
         Ok(window)
     }
