@@ -227,7 +227,8 @@ fn only_a_value_that_its_app_takes_can_be_set() {
         };
         let can = capabilities(&properties);
         assert_eq!(can.set_value, setting != Setting::Nothing);
-        assert_eq!(can.chosen, setting == Setting::Option);
+        let chooses = [Setting::Option, Setting::OptionOrText].contains(&setting);
+        assert_eq!(can.chosen, chooses);
         setting
     };
     let edit = UIA_EditControlTypeId;
@@ -241,6 +242,16 @@ fn only_a_value_that_its_app_takes_can_be_set() {
     assert_eq!(read(check, "WPF", Some(false), false), Setting::Text);
     let slider = UIA_SliderControlTypeId;
     assert_eq!(read(slider, "WPF", Some(false), false), Setting::Text);
+    // An older combo box tells its app of the option chosen, so the safety
+    // gate judges its name, also where any text can be typed.
+    let combo = UIA_ComboBoxControlTypeId;
+    for framework in ["Win32", "WinForm", "WPF", ""] {
+        for text in [false, true] {
+            let read = read(combo, framework, Some(false), text);
+            assert_eq!(read, Setting::OptionOrText, "{framework} {text}");
+        }
+        assert_eq!(read(combo, framework, Some(true), false), Setting::Nothing);
+    }
     // As Edge 159 lists a page's controls, all said to be writable.
     for (control_type, text, does) in [
         (UIA_ComboBoxControlTypeId, true, Setting::Text),

@@ -66,8 +66,9 @@ pub struct Capabilities {
     pub press: bool,
     pub focus: bool,
     pub set_value: bool,
-    /// The value set is the name of an option, which is then chosen, as a
-    /// click on it does: the element is a closed list and takes no text.
+    /// The value set can be the name of an option, which is then chosen, as
+    /// a click on it does: the element is a list, or a combo box that may
+    /// take other text too.
     pub chosen: bool,
     pub scroll: bool,
     pub toggle: bool,

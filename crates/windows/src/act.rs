@@ -287,7 +287,7 @@ pub(crate) fn perform(
             unsafe { element.SetFocus() }?;
         }
         ElementAction::SetValue(text) => match (properties.setting, properties.value_read_only) {
-            (Setting::Text | Setting::Slider, _) => {
+            (Setting::Text | Setting::OptionOrText | Setting::Slider, _) => {
                 let value: IUIAutomationValuePattern = pattern(element, UIA_ValuePatternId)?;
                 let text = text.clone();
                 until_modal::run(window, value, move |value| {

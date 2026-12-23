@@ -113,10 +113,10 @@ fn risky_name(name: &str, rules: &RiskRules) -> Option<String> {
     risky.map(|word| format!("{} matches the risk word `{word}`", label(name)))
 }
 
-/// On a closed list `set` presses the list open and chooses the option
-/// called `value`. A press on either is judged by its name, so this is by
-/// both. Text put into a field, a search box for one, is not: it presses
-/// nothing.
+/// On a list `set` chooses the option called `value`, as presses on the list
+/// and on the option do. Each press is judged by a name, so this is by both.
+/// Text put into a field, the search box of a page for one, is not: it
+/// presses nothing.
 fn chosen(value: &str, element: &Element, rules: &RiskRules) -> Option<String> {
     let chooses = element.capabilities.chosen || element.lists_when_open();
     chooses
