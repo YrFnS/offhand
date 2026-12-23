@@ -348,3 +348,24 @@ fn the_result_of_a_run_says_when_the_person_was_not_shown_the_desktop() {
     // A platform that says nothing of a watch window: nothing is added.
     assert_eq!(watched(&OWN, None, false).0, ran);
 }
+
+#[test]
+fn lines_that_name_their_elements_run_in_the_app_and_a_text_is_answered() {
+    let mut platform = machine();
+    let lines = [
+        "open \"Mail\"",
+        "wait \"2 messages\"",
+        "click \"hello from ana\"",
+    ];
+    let named = ["--app", "mail", "--text", "messages"];
+    let (ran, _) = act(&mut platform, &[&OWN[..], &named[..], &lines[..]].concat());
+    let ran = ran.unwrap();
+    let press = Received::Action(ElementHandle(7), ElementAction::Press);
+    assert_eq!(platform.received(), [press]);
+    // That desktop ends with the run, so its window has no mark to give.
+    let said = "background on the agent's own desktop: ran 3 lines\n#5 list \"Messages\" scroll\n\
+                #8 text \"2 messages\"\n";
+    assert_eq!(ran.to_text(), said);
+    let held = &ran.to_json()["text"];
+    assert!(held["mark"].is_null() && held["snapshot"].is_object());
+}

@@ -98,6 +98,10 @@ pub struct Limits {
     pub snapshot_plain_text_chars: usize,
     /// The longest one `wait` line may pause, in milliseconds. At least 1.
     pub wait_millis: u32,
+    /// How long a line that calls its element by name looks for one that is
+    /// not there yet, in milliseconds, and never longer than `wait_millis`.
+    /// 0 looks once.
+    pub name_millis: u32,
     /// The most times one key press may repeat, as in `tab*3`. At least 1.
     pub key_repeats: u16,
     /// The most characters one `type` line may send. At least 1.
@@ -168,6 +172,7 @@ impl Default for Limits {
             // the whole snapshot.
             snapshot_plain_text_chars: 300,
             wait_millis: 10_000,
+            name_millis: 2000,
             key_repeats: 50,
             type_chars: 10_000,
             set_chars: 10_000,

@@ -19,7 +19,7 @@ use offhand_core::config::Config;
 use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{Platform, Window};
-use offhand_core::session::{BatchResult, Session, Stop};
+use offhand_core::session::{BatchResult, Session, Stop, by_name, needs_no_window};
 use offhand_core::text::printable;
 use serde_json::Value;
 
@@ -103,29 +103,12 @@ pub fn unseen(shown: Option<&Shown>, (mut text, mut data): (String, Value)) -> (
     (text, data)
 }
 
-/// Whether a session with no window runs `command`.
-const fn needs_no_window(command: &Command) -> bool {
-    match command {
-        Command::Open { .. } | Command::Wait { .. } | Command::Confirm { .. } => true,
-        Command::Click { .. }
-        | Command::Move { .. }
-        | Command::Drag { .. }
-        | Command::Scroll { .. }
-        | Command::Type { .. }
-        | Command::Set { .. }
-        | Command::Key { .. }
-        | Command::Focus { .. }
-        | Command::State { .. }
-        | Command::Window { .. } => false,
-    }
-}
-
 /// Runs `batch` in `session`, which has no window yet, on `platform`,
 /// which is the one made for that desktop. The result counts the lines of
 /// the whole batch, and says of the screen what the lines on the window
 /// saw.
 pub fn run(
-    mut session: Session,
+    session: &mut Session,
     platform: &mut dyn Platform,
     pick: &Pick,
     batch: &[Command],
@@ -147,6 +130,13 @@ pub fn run(
             "on the agent's own desktop no window has the keyboard: name the window the lines \
              act on with --app or --title, after an `open` line that opens its app",
         ));
+    }
+    // Lines that call their elements by name wait for the window too.
+    if by_name(batch) {
+        return session.run_opening(platform, 0, batch, &mut |platform| {
+            let windows = platform.windows()?;
+            chosen(pick, platform, windows)
+        });
     }
     let opened = session.run(platform, 0, opening)?;
     if opened.stopped.is_some() || rest.is_empty() {

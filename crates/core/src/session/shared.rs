@@ -11,7 +11,7 @@ use crate::platform::Platform;
 
 /// Whether `command` acts on the session's window. `open` starts or shows
 /// something else.
-const fn on_the_window(command: &Command) -> bool {
+fn on_the_window(command: &Command) -> bool {
     change::acts(command) && !matches!(command, Command::Open { .. })
 }
 

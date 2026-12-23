@@ -8,7 +8,12 @@ use crate::error::{Error, ErrorCode};
 /// a batch of too many lines gets.
 pub(super) fn check(command: &Command, limits: &Limits) -> Result<(), Error> {
     let over = match command {
-        Command::Wait { millis } => (*millis > limits.wait_millis).then(|| {
+        Command::Named(named) => return check(named.line(), limits),
+        Command::Wait { millis }
+        | Command::WaitFor {
+            millis: Some(millis),
+            ..
+        } => (*millis > limits.wait_millis).then(|| {
             format!(
                 "`wait {millis}` is longer than limits.wait_millis allows ({})",
                 limits.wait_millis
@@ -50,7 +55,8 @@ pub(super) fn check(command: &Command, limits: &Limits) -> Result<(), Error> {
                 )
             },
         ),
-        Command::Click { .. }
+        Command::WaitFor { millis: None, .. }
+        | Command::Click { .. }
         | Command::Move { .. }
         | Command::Drag { .. }
         | Command::Focus { .. }

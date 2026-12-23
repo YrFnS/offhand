@@ -1,14 +1,17 @@
 //! `observe` on the agent's own desktop by the name `open` took, where the
-//! app that name started is listed under another: its program's.
+//! app that name started is listed under another: its program's. And lines
+//! that name what is in the window of an app they open.
 
 use offhand_core::config::Config;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Filter;
-use offhand_core::platform::fake::FakePlatform;
+use offhand_core::platform::fake::{FakePlatform, Received};
+use offhand_core::platform::{ElementAction, ElementHandle};
 
 use super::Holder;
 use super::own_tests::{holder, machine};
 use crate::args::Pick;
+use crate::test_desktop::{bare, window};
 
 /// A server on a machine where the app called `name` is listed as `app`,
 /// after an `act` has opened it.
@@ -65,4 +68,54 @@ fn an_opened_app_with_no_window_yet_or_several_binds_none() {
     let several = observe(&mut holder, &mut platform, "Text Editor").unwrap_err();
     let said = "more than one window belongs to the app `notepad`: 101, 102; pass one";
     assert!(several.message.starts_with(said), "{}", several.message);
+}
+
+#[test]
+fn one_act_opens_an_app_and_works_in_its_window_by_name() {
+    let (mut platform, mut holder) = (machine(), holder(&Config::default()));
+    let lines = "open \"Mail\"\nwait \"2 messages\"\nclick \"hello from ana\"";
+    let ran = holder.act(&mut platform, 0, lines).unwrap();
+    assert_eq!((ran.done, ran.stopped.clone()), (3, None));
+    let press = Received::Action(ElementHandle(7), ElementAction::Press);
+    assert_eq!(platform.received(), [press]);
+    let after = holder.after(&mut platform, &ran, None).unwrap();
+    assert!(
+        after.starts_with("snapshot 1\nwindow 103 \"mail\""),
+        "{after}"
+    );
+    assert!(holder.status().contains("\nsnapshot 1\n"));
+    // A line ran on it, so it is the session's window for good.
+    platform.set_window(window(105, "paint", "Paint"), bare("Paint"));
+    let other = observe(&mut holder, &mut platform, "paint");
+    assert_eq!(other.unwrap_err().code, ErrorCode::Refused);
+}
+
+#[test]
+fn a_window_only_waited_in_may_still_be_changed_for_another() {
+    let (mut platform, mut holder) = (machine(), holder(&Config::default()));
+    let ran = holder.act(&mut platform, 0, "open \"Mail\"\nwait \"2 messages\"");
+    assert_eq!(ran.unwrap().stopped, None);
+    platform.set_window(window(105, "paint", "Paint"), bare("Paint"));
+    let text = observe(&mut holder, &mut platform, "paint").unwrap();
+    assert!(text.starts_with("window 105 \"paint\""), "{text}");
+}
+
+#[test]
+fn an_app_that_shows_no_window_stops_the_line_that_names_what_is_in_it() {
+    let mut config = Config::default();
+    config.limits.settle_most_millis = 50;
+    let (mut platform, mut holder) = (machine(), holder(&config));
+    platform.set_installed(&["Slow App"]);
+    let lines = "open \"Slow App\"\nclick \"hello from ana\"";
+    let ran = holder.act(&mut platform, 0, lines).unwrap();
+    let stop = ran.stopped.unwrap();
+    assert_eq!((ran.done, stop.line), (1, 2));
+    let said = "no window belongs to the app `Slow App`; the windows on";
+    assert!(
+        stop.error.message.starts_with(said),
+        "{}",
+        stop.error.message
+    );
+    assert!(platform.received().is_empty());
+    assert!(holder.status().contains("\nwindow none\n"));
 }

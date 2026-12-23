@@ -3,6 +3,7 @@
 mod act;
 mod act_own;
 mod agents;
+mod act_text;
 mod apps;
 mod args;
 mod bench;

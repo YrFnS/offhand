@@ -8,8 +8,8 @@
 
 use std::time::Duration;
 
-use super::admit::named_elements;
 use super::batch::Session;
+use super::names::named_elements;
 use super::stop_key::StopKey;
 use crate::actions::Command;
 use crate::config::Limits;
@@ -41,8 +41,9 @@ pub enum Screen {
 }
 
 /// Whether a line that ran may have changed the screen.
-pub(super) const fn acts(command: &Command) -> bool {
+pub(super) fn acts(command: &Command) -> bool {
     match command {
+        Command::Named(named) => acts(named.line()),
         Command::Click { .. }
         | Command::Move { .. }
         | Command::Drag { .. }
@@ -55,7 +56,7 @@ pub(super) const fn acts(command: &Command) -> bool {
         | Command::Window { .. }
         | Command::Open { .. } => true,
         // A pause and a question to the person do nothing to the window.
-        Command::Wait { .. } | Command::Confirm { .. } => false,
+        Command::Wait { .. } | Command::WaitFor { .. } | Command::Confirm { .. } => false,
     }
 }
 
@@ -64,20 +65,27 @@ impl Session {
     /// them may have changed it, and `already` when one found its element
     /// already as it asks and none got as far as acting. That one gives the
     /// window no reason to change, so the batch does not look for a change
-    /// on its account.
+    /// on its account. A line that read the window itself has looked.
     pub(super) fn screen_after(
         &mut self,
         platform: &mut dyn Platform,
         acted: bool,
         already: bool,
     ) -> Screen {
+        let read = self.later.as_ref().map(Snapshot::elements);
         match (self.mode, &self.snapshot) {
             (Mode::DryRun, Some(_) | None) => Screen::NotLooked,
             (Mode::Background | Mode::Drive, Some(snapshot))
+                if read.is_some_and(|read| read != snapshot.elements()) =>
+            {
+                Screen::Changed { looks: 1 }
+            }
+            (Mode::Background | Mode::Drive, Some(snapshot))
                 if acted && !self.stop_key.stopped() =>
             {
+                let live = self.later.as_ref().unwrap_or(snapshot);
                 let (limits, stop_key, pause) = (&self.limits, &mut self.stop_key, &mut self.pause);
-                let look = || after_batch(platform, snapshot, limits, stop_key, &mut **pause);
+                let look = || after_batch(platform, live, limits, stop_key, &mut **pause);
                 self.clock.response(look)
             }
             (Mode::Background | Mode::Drive, Some(_) | None) if already && !acted => {

@@ -273,6 +273,22 @@ fn a_caller_that_shows_the_window_has_it_read_after_a_batch_that_changed_nothing
 }
 
 #[test]
+fn a_wait_for_a_text_reads_a_long_window_whole_as_rarely_as_it_can() {
+    // On screen the text is found at the first look after it came.
+    let (mut quick, mut session) = observed(5);
+    quick.show_at(320, holding("ana"));
+    let ran = session.run(&mut quick, 1, &batch(r#"wait "ana""#));
+    assert_eq!(ran.unwrap().stopped, None);
+    assert_eq!((quick.reads, quick.fake.slept()), (2, millis(400)));
+    // Off screen no look sees it, so it is found at the next whole read.
+    let (mut quick, mut session) = observed(5);
+    quick.show_at(620, unread("ana"));
+    let ran = session.run(&mut quick, 1, &batch(r#"wait "ana""#));
+    assert_eq!(ran.unwrap().stopped, None);
+    assert_eq!((quick.reads, quick.fake.slept()), (3, millis(1000)));
+}
+
+#[test]
 fn a_batch_that_names_an_element_no_look_sees_has_the_window_read() {
     // The last one: keys go to the element an earlier batch focused.
     for (lines, typing, only_looked) in [

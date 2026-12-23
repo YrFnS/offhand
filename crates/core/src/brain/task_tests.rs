@@ -349,3 +349,19 @@ fn a_session_with_no_window_takes_the_one_its_open_line_brings() {
     // The session keeps the window it took.
     assert!(session.bind(WINDOW).is_err());
 }
+
+#[test]
+fn a_reply_opens_an_app_and_names_what_is_in_its_window() {
+    let mut fake = fake();
+    fake.set_installed(&["Mail"]);
+    let lines = "open \"Mail\"\nset \"To\" \"sam\"\nclick \"Save draft\"";
+    let mut model = Told::new(&[lines, "done \"saved\""]);
+    let limits = Limits::default();
+    let session = unbound(Mode::Background, limits.clone(), &fake);
+    let mut session = session.on_desktop(Desktop::Own).unwrap();
+    let ran = run_in(&mut session, &mut fake, &mut model, &steps(2), &limits);
+    assert_eq!(ran.codes(), [None, None]);
+    let set = ElementAction::SetValue("sam".to_owned());
+    let wanted = [Received::Action(handle(4), set), press(2)];
+    assert_eq!(fake.received(), wanted);
+}

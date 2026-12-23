@@ -24,7 +24,7 @@ fn act(
     lines: &str,
 ) -> (BatchResult, Option<String>) {
     let result = holder.act(platform, snapshot, lines).unwrap();
-    let added = holder.after(platform, &result);
+    let added = holder.after(platform, &result, None);
     (result, added)
 }
 
@@ -190,12 +190,12 @@ fn a_stop_while_the_window_is_waited_for_or_read_is_said_and_kept() {
     let (mut holder, mut platform) = slow(&config, "mail", 400);
     let result = holder.act(&mut platform, 0, "open \"Mail\"").unwrap();
     stop(&mut platform);
-    said(holder.after(&mut platform, &result), &holder);
+    said(holder.after(&mut platform, &result, None), &holder);
 
     let (mut holder, mut platform, _) = opened(&config);
     let result = holder.act(&mut platform, 1, "click #7").unwrap();
     stop(&mut platform);
-    said(holder.after(&mut platform, &result), &holder);
+    said(holder.after(&mut platform, &result, None), &holder);
 }
 
 #[test]
@@ -279,9 +279,44 @@ fn a_window_that_closed_is_said_and_the_lines_still_ran() {
     let (mut holder, mut platform, _) = opened(&limits(|_| {}));
     let result = holder.act(&mut platform, 1, "click #7").unwrap();
     platform.close(MAIL);
-    let added = holder.after(&mut platform, &result).unwrap();
+    let added = holder.after(&mut platform, &result, None).unwrap();
     assert!(
         added.starts_with("the window was not read: stale_ref: "),
         "{added}"
     );
+}
+
+/// Runs `lines` as the tool `act` does with `text`: what it adds.
+fn held(holder: &mut Holder, platform: &mut FakePlatform, lines: &str, text: &str) -> String {
+    let result = holder.act(platform, 1, lines).unwrap();
+    holder.after(platform, &result, Some(text)).unwrap()
+}
+
+#[test]
+fn a_text_is_answered_with_the_elements_that_hold_it_under_a_number_that_is_good() {
+    let (mut holder, mut platform, _) = opened(&limits(|_| {}));
+    // Nothing changed, and it is said all the same.
+    let same = held(&mut holder, &mut platform, "click #7", "ANA");
+    let ana = "#7 listitem \"Hello from Ana\" click";
+    assert_eq!(same, format!("snapshot 1 still holds\n{ana}"));
+    change(&mut platform);
+    let changed = held(&mut holder, &mut platform, "click #7", "ana");
+    let to = "#4 field \"To\"=\"ana@example.com\" focused set focus";
+    let window = "window 103 \"mail\" \"Drafts\" focused";
+    assert_eq!(changed, format!("snapshot 2\n{window}\n{to}\n{ana}"));
+    let next = holder.act(&mut platform, 2, "set #4 \"bo\"").unwrap();
+    assert_eq!((next.done, next.stopped), (1, None));
+}
+
+#[test]
+fn a_text_no_element_holds_and_a_line_that_stopped_are_answered_as_without_it() {
+    let (mut holder, mut platform, _) = opened(&limits(|_| {}));
+    change(&mut platform);
+    let none = held(&mut holder, &mut platform, "click #7", "nowhere");
+    assert!(none.ends_with("\n #8 text \"2 messages\""), "{none}");
+    let config = limits(|limits| limits.name_millis = 0);
+    let (mut holder, mut platform, _) = opened(&config);
+    let stopped = held(&mut holder, &mut platform, "click \"Bo\"", "ana");
+    let holds = "snapshot 1 still holds: the window reads as before";
+    assert_eq!(stopped, holds);
 }

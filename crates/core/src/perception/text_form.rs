@@ -76,6 +76,17 @@ impl View<'_> {
     }
 }
 
+impl Element {
+    /// The element's line, with at most `chars` characters of its name and
+    /// of its value, for a message that lists a few.
+    pub(crate) fn printed(&self, chars: usize) -> String {
+        let mut text = String::new();
+        line(&mut text, 0, self, chars, chars);
+        text.truncate(text.trim_end().len());
+        text
+    }
+}
+
 /// One element's line, `indent` spaces in.
 pub(super) fn line(
     text: &mut String,

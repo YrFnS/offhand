@@ -52,37 +52,35 @@ pub fn list() -> Value {
         },
         {
             "name": "act",
-            "description": "Run commands on the observed window, one per line, in order: \
-                `click #3`, `set #4 \"text\"`, `focus #4`, `scroll #5 down 3`, `type \"text\"`, \
-                `key ctrl+a`, `wait 500`, `toggle #6`, `check #6`, `uncheck #6`, `expand #7`, \
-                `collapse #7`, `select #8`, `open \"name\"`. `open` takes an app's whole name, as \
-                `open \"Character Map\"`, or an `http` or `https` address, as \
-                `open \"https://example.com/\"`. On Windows it also takes the file name of the \
-                program of an app the Start menu lists, as `open \"charmap\"` for Character \
-                Map, and starts no program the Start menu does not list. `check` and `uncheck` are for an \
-                element that lists `toggle`, and `collapse` for one that lists `expand`; each \
-                leaves it as the word says. `set` on a combobox that is no text field chooses \
-                the option of that name, with no `expand` before it. The answer ends with the window as the lines left \
-                it, once it has stopped changing, under the snapshot number the next `act` \
-                takes: go on from there with no `observe` and no `wait`. Of a long window it \
-                holds only what is new since the snapshot before. When it still shows the page \
-                before a slow one, `wait 1000` answers with the new one. The agent's own \
-                desktop starts empty, so there the first call is act with `snapshot` 0 and an \
-                `open` line; an address is shown there in a browser of offhand's own, on a \
-                profile that is not the person's. On the agent's own desktop nothing holds the keyboard: `focus #4` names \
+            "description": "Do a task in one call, without a look first: one command per line, \
+                each element by its name in quotes, looked up when its line runs. A name that \
+                fits none or several does nothing and is answered with the like ones; a role in \
+                front tells two apart, `click button \"Five\"`. Or give the `#id` of the \
+                snapshot whose number you pass, `click #3`. The others are `set #4 \"text\"`, \
+                `focus #4`, `scroll #5 down 3`, `type \"text\"`, `key ctrl+a`, `toggle #6`, \
+                `check #6`, `uncheck #6`, `expand #7`, `collapse #7`, `select #8` and \
+                `wait \"text\"`, until the window shows the text, or with `gone` after it no \
+                longer does. `open` takes an app's whole name, or an `http` or `https` address, \
+                as `open \"https://example.com/\"`. On Windows it also takes the file name of a \
+                program the Start menu lists, as `open \"charmap\"`, and of no other. `check` \
+                and `uncheck` are for an element that lists `toggle`, and `collapse` for one \
+                that lists `expand`. `set` on a combobox that is no text field chooses the \
+                option of that name, with no `expand` before it. The answer ends with the \
+                window as the lines left it, once it has stopped changing, under the snapshot \
+                number the next `act` takes: go on from there with no `observe`. Of a long \
+                window it holds only what is new since the snapshot before. The agent's own \
+                desktop starts empty, so begin there with `snapshot` 0 and `open`; an address \
+                is shown there in a browser of offhand's own, on a profile that is not the \
+                person's. On the agent's own desktop nothing holds the keyboard: `focus #4` names \
                 the text field that the `type` and `key` lines after it go to, until the next \
                 observe or a batch that changed the window, and only while the watch window shows that desktop. `window move 100,80`, \
                 `window resize 900x600`, `window minimize`, `window maximize` and `window restore` \
                 change the observed window as a whole, in drive mode and, on the agent's own \
                 desktop, in background mode, and a picture from before one of them is stale for \
                 a point; on the person's desktop `window maximize` runs only while the window is \
-                in front, and `window restore` of a minimized window is refused where the window \
-                may come back in front: the answer names `window front`, which brings it back \
-                there. `window front` brings the window in front of the others, in drive mode \
-                only: it asks the system once, and only with the setting `drive.front_tap` on \
-                does a refusal also press and let go of Ctrl, which the app in front takes, \
-                before it asks again. `#id` names an element of the snapshot whose number \
-                you pass. `x,y`, as in `move 640,400`, names a pixel of the latest \
+                in front, and `window restore` is refused where it would bring the window in \
+                front. `window front` does that, in drive mode only. \
+                `x,y`, as in `move 640,400`, names a pixel of the latest \
                 picture, counted from its top left; with no such picture it is refused, \
                 so observe with `screenshot` first. The first line that fails or is refused \
                 stops the batch and drops the rest. `needs_confirm` means a person at the machine must approve the line; a \
@@ -93,7 +91,8 @@ pub fn list() -> Value {
                 "type": "object",
                 "properties": {
                     "snapshot": { "type": "integer", "description": "The number of the latest snapshot, from `act` or `observe`; 0 before the first one on the agent's own desktop." },
-                    "commands": { "type": "string", "description": "One command per line." },
+                    "commands": { "type": "string", "description": "All lines of the task, as open \"Calculator\"\nclick \"Five\"\nwait \"Display is 5\"." },
+                    "text": { "type": "string", "description": "Answer with only the elements that hold this text, as what you want to know." },
                 },
                 "required": ["snapshot", "commands"],
                 "additionalProperties": false,
@@ -237,6 +236,7 @@ fn act(
     let commands = args
         .text("commands")?
         .ok_or_else(|| invalid("`commands` is missing: pass one command per line"))?;
+    let text = args.text("text")?;
     args.finish()?;
     let platform = platform.map_err(Error::clone)?;
     let result = holder.act(platform, snapshot, &commands)?;
@@ -246,8 +246,8 @@ fn act(
     };
     let ran = format!("{verb} {}", lines(result.done));
     // The last line, as `offhand act` prints it. None when it did not look.
-    let screen = [screen_line(&result.screen), holder.after(platform, &result)];
-    let screen: String = (screen.into_iter().flatten())
+    let after = holder.after(platform, &result, text.as_deref());
+    let screen: String = ([screen_line(&result.screen), after].into_iter().flatten())
         .map(|lines| format!("\n{lines}"))
         .collect();
     match result.stopped {

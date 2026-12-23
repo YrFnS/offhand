@@ -3,10 +3,11 @@
 use std::thread;
 use std::time::Duration;
 
-use super::admit::{Step, admit, named_elements};
+use super::admit::{Step, admit};
 use super::ask::Asking;
 use super::change::{self, Screen};
 use super::clock::Clock;
+use super::names::numbers;
 use super::pause::Pause;
 use super::result::{BatchResult, Stop};
 use super::stop_key::StopKey;
@@ -58,6 +59,9 @@ pub struct Session {
     /// The number of the current snapshot; 0 before the first one.
     pub(super) number: u64,
     pub(super) snapshot: Option<Snapshot>,
+    /// The last reading a line made since, whose handles are then the good
+    /// ones (see `names`).
+    pub(super) later: Option<Snapshot>,
     /// What the picture sent with the current snapshot showed, which is
     /// what a point is a pixel of (see `point`). No pixel of it is kept.
     pub(super) picture: Option<Shown>,
@@ -113,6 +117,7 @@ impl Session {
             actions,
             number: 0,
             snapshot: None,
+            later: None,
             picture: None,
             reshaped: false,
             typing: None,
@@ -170,7 +175,7 @@ impl Session {
         }
         // The platform ends the old handles' life with this call.
         (self.snapshot, self.picture, self.typing) = (None, None, None);
-        self.reshaped = false;
+        (self.later, self.reshaped) = (None, false);
         let read = Snapshot::read(platform, self.window.ok_or_else(own_desktop::no_window)?)?;
         self.number += 1;
         let snapshot: &Snapshot = self.snapshot.insert(read);
@@ -184,8 +189,8 @@ impl Session {
     /// so is a drive line it cuts short, which does not count as done.
     ///
     /// Fails as a whole with `stale_ref`, before any line runs, when
-    /// `snapshot` is not the current number, when a line names an element
-    /// and no snapshot is current, or when one names a point and the
+    /// `snapshot` is not the current number, when a line gives an element by
+    /// number and no snapshot is current, or when one names a point and the
     /// current snapshot came with no picture (see `pictured`); and with
     /// `refused` once the person has stopped the session, and while another
     /// agent works the window a line acts on (see `shared`).
@@ -224,8 +229,8 @@ impl Session {
                 ),
             ));
         }
-        let names_an_element = |command: &Command| !named_elements(command).is_empty();
-        if self.snapshot.is_none() && batch.iter().any(names_an_element) {
+        let has_a_number = |command: &Command| !numbers(command).is_empty();
+        if self.snapshot.is_none() && batch.iter().any(has_a_number) {
             return Err(Error::new(
                 ErrorCode::StaleRef,
                 "the batch names an element and no snapshot is current; observe first",
@@ -332,6 +337,10 @@ impl Session {
         }
         self.lines += 1;
         limits::check(command, &self.limits)?;
+        let Some(command) = self.looked_up(platform, command)? else {
+            return Ok(false);
+        };
+        let command = &*command;
         let frame = self.frame();
         // Before the element is read, so a dialog that opens in between is
         // one the keyboard was not in.
@@ -344,7 +353,7 @@ impl Session {
         let step = admit(
             platform,
             frame,
-            self.snapshot.as_ref(),
+            self.live(),
             command,
             &self.rules,
             self.actions.scroll_amount,
@@ -367,7 +376,8 @@ impl Session {
         self.reshaping(&step);
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let (limits, person, window) = (&self.limits, &mut self.person, self.window);
-        let (snapshot, rules) = (self.snapshot.as_ref(), &self.rules);
+        let live = self.later.as_ref().or(self.snapshot.as_ref());
+        let (snapshot, rules) = (live, &self.rules);
         let mut go = super::rejudge::again(frame, snapshot, rules, self.asking);
         let performed = if drives {
             let given = (limits, stop_key, person);

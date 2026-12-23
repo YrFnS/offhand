@@ -59,6 +59,7 @@ pub(super) fn clear(
 /// to each of these targets. None for a line that sends neither.
 fn sends(command: &Command) -> Option<(bool, Vec<Target>)> {
     match command {
+        Command::Named(named) => sends(named.line()),
         Command::Type { .. } | Command::Key { .. } => Some((true, Vec::new())),
         Command::Click { target, .. } | Command::Move { target } => Some((false, vec![*target])),
         Command::Drag { from, to } => Some((false, vec![*from, *to])),
@@ -69,6 +70,7 @@ fn sends(command: &Command) -> Option<(bool, Vec<Target>)> {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
+        | Command::WaitFor { .. }
         | Command::Confirm { .. } => None,
     }
 }

@@ -1,0 +1,59 @@
+//! `offhand act --text`: the elements that hold a text once the lines have
+//! run, so that a caller reads the answer in the same command.
+
+use offhand_core::config::Limits;
+use offhand_core::error::Error;
+use offhand_core::perception::Filter;
+use offhand_core::platform::{Platform, WindowHandle};
+use offhand_core::session::Session;
+use offhand_core::text::printable;
+use serde_json::{Value, json};
+
+/// The elements of the session's window whose name or value contains
+/// `text`, once the window has come to rest, as `offhand observe --text`
+/// prints them: lines of text, and the same as JSON. With the handle
+/// `marked` they come under the window's mark, which the next `--snapshot`
+/// takes; a window of the agent's own desktop ends with the run and has
+/// none. A window that cannot be read is said to be so, since the lines
+/// before it ran.
+pub fn held(
+    session: &mut Session,
+    platform: &mut dyn Platform,
+    text: &str,
+    marked: Option<WindowHandle>,
+    limits: &Limits,
+) -> (String, Value) {
+    let read = read(session, platform, text, marked, limits);
+    read.unwrap_or_else(|error| {
+        let (code, message) = (error.code.as_str(), error.message);
+        (
+            format!("the window was not read: {code}: {}\n", printable(&message)),
+            json!({ "error": { "code": code, "message": message } }),
+        )
+    })
+}
+
+fn read(
+    session: &mut Session,
+    platform: &mut dyn Platform,
+    text: &str,
+    marked: Option<WindowHandle>,
+    limits: &Limits,
+) -> Result<(String, Value), Error> {
+    let filter = Filter {
+        text: Some(text.to_owned()),
+        ..Filter::default()
+    };
+    let snapshot = session.settle(platform)?.snapshot;
+    let view = snapshot.view(&filter, limits)?;
+    let mark = marked.map(|handle| snapshot.mark(handle));
+    let head = (mark.as_ref()).map(|mark| format!("snapshot {mark}\n"));
+    let lines = match view.elements() {
+        [] => "no element holds the text\n".to_owned(),
+        [_, ..] => view.to_text(),
+    };
+    Ok((
+        head.unwrap_or_default() + &lines,
+        json!({ "mark": mark, "snapshot": view.to_json() }),
+    ))
+}

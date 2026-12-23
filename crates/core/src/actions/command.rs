@@ -1,6 +1,7 @@
 //! The commands a caller can write, as data.
 
 use super::key::{KeyPress, Modifiers};
+use super::name::NamedLine;
 
 /// Where a command acts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +154,17 @@ pub enum Command {
     Wait {
         millis: u32,
     },
+    /// `wait "text"`: until an element whose name or value holds the text
+    /// is there, or with `gone` until none is.
+    WaitFor {
+        text: String,
+        gone: bool,
+        /// None waits as long as `limits.wait_millis` allows.
+        millis: Option<u32>,
+    },
+    /// One of the lines above that take an element, which it calls by its
+    /// name: `click button "Select"`.
+    Named(NamedLine),
     Confirm {
         question: String,
     },

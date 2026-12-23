@@ -1,5 +1,6 @@
 //! Turns command lines into [`Command`] values.
 
+use std::iter::Peekable;
 use std::vec::IntoIter;
 
 use super::command::{
@@ -7,7 +8,9 @@ use super::command::{
 };
 use super::key::{KeyPress, Modifiers};
 use super::lex::{Token, lex};
+use super::name::Name;
 use crate::error::{Error, ErrorCode};
+use crate::perception::Role;
 
 /// Parses a batch: one command per line, blank lines skipped. More than
 /// `max_lines` commands is an error.
@@ -32,7 +35,8 @@ pub fn parse_batch(text: &str, max_lines: usize) -> Result<Vec<Command>, Error> 
 /// Parses one command line.
 pub fn parse_line(line: &str) -> Result<Command, Error> {
     let mut args = Args {
-        tokens: lex(line)?.into_iter(),
+        tokens: lex(line)?.into_iter().peekable(),
+        names: Vec::new(),
     };
     let verb = args.word("a command")?;
     let command = match verb.as_str() {
@@ -62,9 +66,7 @@ pub fn parse_line(line: &str) -> Result<Command, Error> {
         "open" => Command::Open {
             what: args.quoted("an app name or address")?,
         },
-        "wait" => Command::Wait {
-            millis: number(&args.word("a time in milliseconds")?)?,
-        },
+        "wait" => wait(&mut args)?,
         "confirm" => Command::Confirm {
             question: args.quoted("a question")?,
         },
@@ -78,7 +80,28 @@ pub fn parse_line(line: &str) -> Result<Command, Error> {
         }
     };
     args.finish()?;
-    Ok(command)
+    let mut names = args.names.into_iter();
+    let mut next = || names.next().flatten();
+    Ok(command.with_names([next(), next()]))
+}
+
+/// What follows `wait`: a time, or a text and then `gone`, a time, or both.
+fn wait(args: &mut Args) -> Result<Command, Error> {
+    if !matches!(args.tokens.peek(), Some(Token::Quoted(_))) {
+        let millis = number(&args.word("a time in milliseconds")?)?;
+        return Ok(Command::Wait { millis });
+    }
+    let text = args.filled("the text to wait for")?;
+    let mut time = args.optional_word()?;
+    let gone = time.as_deref() == Some("gone");
+    if gone {
+        time = args.optional_word()?;
+    }
+    Ok(Command::WaitFor {
+        text,
+        gone,
+        millis: time.map(|time| number(&time)).transpose()?,
+    })
 }
 
 fn click(args: &mut Args) -> Result<Command, Error> {
@@ -108,14 +131,22 @@ fn click(args: &mut Args) -> Result<Command, Error> {
 }
 
 fn scroll(args: &mut Args) -> Result<Command, Error> {
-    let first = args.word("a target or a direction")?;
-    let (target, direction) = match direction(&first) {
-        Some(direction) => (None, direction),
+    let first = match args.tokens.peek() {
+        Some(Token::Word(word)) => direction(word),
+        Some(Token::Quoted(_)) => None,
+        None => return Err(invalid("expected a target or a direction".to_owned())),
+    };
+    let (target, direction) = match first {
+        Some(direction) => {
+            args.word("a direction")?;
+            (None, direction)
+        }
         None => {
+            let target = args.target();
             let second = args.word("a direction")?;
             let direction = direction(&second)
                 .ok_or_else(|| invalid(format!("unknown direction `{second}`")))?;
-            (Some(target(&first)?), direction)
+            (Some(target?), direction)
         }
     };
     let amount = match args.optional_word()? {
@@ -204,9 +235,11 @@ fn target(word: &str) -> Result<Target, Error> {
     if let Some(id) = word.strip_prefix('#') {
         return Ok(Target::Element(number(id)?));
     }
-    let (x, y) = word
-        .split_once(',')
-        .ok_or_else(|| invalid(format!("`{word}` is not a target; use `#12` or `640,400`")))?;
+    let (x, y) = word.split_once(',').ok_or_else(|| {
+        invalid(format!(
+            "`{word}` is not a target; use `#12`, its name in quotes or `640,400`"
+        ))
+    })?;
     Ok(Target::Point {
         x: number(x)?,
         y: number(y)?,
@@ -224,7 +257,10 @@ fn invalid(message: String) -> Error {
 
 /// The tokens of one line, read left to right.
 struct Args {
-    tokens: IntoIter<Token>,
+    tokens: Peekable<IntoIter<Token>>,
+    /// For each target and each element read so far, what the line calls
+    /// it, when that is not its number or a point.
+    names: Vec<Option<Name>>,
 }
 
 impl Args {
@@ -256,15 +292,57 @@ impl Args {
         }
     }
 
+    /// `quoted`, with something in the quotes: no text and no name is empty.
+    fn filled(&mut self, expected: &str) -> Result<String, Error> {
+        let text = self.quoted(expected)?;
+        if text.trim().is_empty() {
+            return Err(invalid(format!("expected {expected}, found empty quotes")));
+        }
+        Ok(text)
+    }
+
+    /// Reads the name of an element, with or without its role in front,
+    /// into `names`. False, with nothing read, when none comes next.
+    fn name(&mut self) -> Result<bool, Error> {
+        let role = match self.tokens.peek() {
+            Some(Token::Quoted(_)) => None,
+            Some(Token::Word(word)) => match Role::parse(word) {
+                Some(role) => Some(role),
+                None => return Ok(false),
+            },
+            None => return Ok(false),
+        };
+        if role.is_some() {
+            self.tokens.next();
+        }
+        let what = role.map_or("element", Role::word);
+        let text = self.filled(&format!("the name of the {what}"))?;
+        self.names.push(Some(Name { role, text }));
+        Ok(true)
+    }
+
+    /// An element or a point. An element called by its name has the number
+    /// 0 here, and the name goes to `names`.
     fn target(&mut self) -> Result<Target, Error> {
+        if self.name()? {
+            return Ok(Target::Element(0));
+        }
+        self.names.push(None);
         target(&self.word("a target")?)
     }
 
+    /// The number of an element, or 0 as `target` has it.
     fn element(&mut self) -> Result<u32, Error> {
+        if self.name()? {
+            return Ok(0);
+        }
+        self.names.push(None);
         let word = self.word("an element such as `#12`")?;
-        let id = word
-            .strip_prefix('#')
-            .ok_or_else(|| invalid(format!("`{word}` is not an element; use `#12`")))?;
+        let id = word.strip_prefix('#').ok_or_else(|| {
+            invalid(format!(
+                "`{word}` is not an element; use `#12` or its name in quotes"
+            ))
+        })?;
         number(id)
     }
 

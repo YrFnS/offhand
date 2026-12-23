@@ -5,7 +5,9 @@
 //! person at the machine when the gate wants them) and returns a `Step`,
 //! and only a `Step` reaches the code that calls the platform. Before each
 //! line, `stop_key` looks whether the person at the machine has stopped the
-//! session. Before drive mode posts input, `front` reads the session's
+//! session. A line that calls its element by name is given the element's
+//! number by `names` first, and `opening` finds the window of the app that
+//! lines before it opened. Before drive mode posts input, `front` reads the session's
 //! window: it must be in front, and hold each point the pointer goes to.
 //! A point a line names is a pixel of the picture last sent of that
 //! window, which `point` maps into the window as it is, in every mode.
@@ -35,7 +37,10 @@ mod fresh;
 mod front;
 mod held;
 mod limits;
+mod look;
 mod menu;
+mod names;
+mod opening;
 mod own_desktop;
 mod own_input;
 mod own_post;
@@ -52,6 +57,7 @@ mod window;
 
 pub use batch::Session;
 pub use change::Screen;
+pub use opening::{by_name, needs_no_window};
 pub use result::{BatchResult, Stop};
 pub use settle::Settled;
 
@@ -90,11 +96,17 @@ mod held_tests;
 #[cfg(test)]
 mod limits_tests;
 #[cfg(test)]
+mod look_tests;
+#[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
 mod midway_tests;
 #[cfg(test)]
+mod names_tests;
+#[cfg(test)]
 mod open_tests;
+#[cfg(test)]
+mod opening_tests;
 #[cfg(test)]
 mod own_address_tests;
 #[cfg(test)]

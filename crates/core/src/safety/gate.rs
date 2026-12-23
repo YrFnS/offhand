@@ -30,6 +30,9 @@ pub fn check(
     rules: &RiskRules,
 ) -> Decision {
     let reason = match command {
+        // A session gives the element a number first. A dry run with no
+        // screen does not, and judges what the line does.
+        Command::Named(named) => return check(named.line(), element, end, rules),
         Command::Confirm { question } => Some(printable(question)),
         Command::Click { target, .. } => press(*target, element, rules),
         Command::Drag { from, to } => drag((*from, element), (*to, end), rules),
@@ -53,7 +56,8 @@ pub fn check(
         | Command::Scroll { .. }
         | Command::Focus { .. }
         | Command::Window { .. }
-        | Command::Wait { .. } => None,
+        | Command::Wait { .. }
+        | Command::WaitFor { .. } => None,
     };
     reason.map_or(Decision::Allow, Decision::Confirm)
 }

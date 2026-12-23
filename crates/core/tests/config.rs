@@ -59,7 +59,7 @@ fn the_defaults_are_the_golden_file() {
     };
     assert_eq!(named("actions"), Some(1));
     assert_eq!(named("drive"), Some(7));
-    assert_eq!(named("limits"), Some(18));
+    assert_eq!(named("limits"), Some(19));
     assert_eq!(named("safety"), Some(10));
     assert_eq!(named("web"), Some(2));
 }
@@ -79,6 +79,7 @@ fn a_typo_is_an_error_not_a_silent_default() {
     for text in [
         "defualt_mode = \"drive\"",
         "[limits]\nbatch_line = 5",
+        "[limits]\nname_millis = -1",
         "default_mode = \"turbo\"",
         "[safety]\nrisk_words = \"send\"",
         "[safety]\nrisk_keys = [\"ctrl+nope\"]",

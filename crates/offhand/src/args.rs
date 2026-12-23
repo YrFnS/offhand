@@ -92,6 +92,8 @@ pub struct ActArgs {
     pub pick: Pick,
     /// The mark `observe` printed for the snapshot the lines' refs are from.
     pub snapshot: Option<String>,
+    /// Print the elements that hold this once the lines have run.
+    pub text: Option<String>,
     pub config: Option<PathBuf>,
     pub json: bool,
 }
@@ -211,6 +213,7 @@ fn act(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
             "--app" => pick(&mut parsed.pick, Pick::App(value(&mut args, "--app")?))?,
             "--title" => pick(&mut parsed.pick, Pick::Title(value(&mut args, "--title")?))?,
             "--snapshot" => parsed.snapshot = Some(value(&mut args, "--snapshot")?),
+            "--text" => parsed.text = Some(value(&mut args, "--text")?),
             "--" => parsed.lines.extend(args.by_ref()),
             option if option.starts_with("--") => {
                 return Err(invalid(format!("unknown option `{option}`")));

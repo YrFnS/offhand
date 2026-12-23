@@ -98,6 +98,8 @@ impl Session {
 /// of a drag count.
 fn named(command: &Command) -> Vec<(u32, u32)> {
     let targets = match command {
+        // A drag can go from an element with a name to a point.
+        Command::Named(by_name) => return named(by_name.line()),
         Command::Click { target, .. } | Command::Move { target } => vec![*target],
         Command::Drag { from, to } => vec![*from, *to],
         Command::Scroll { target, .. } => target.iter().copied().collect(),
@@ -110,6 +112,7 @@ fn named(command: &Command) -> Vec<(u32, u32)> {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
+        | Command::WaitFor { .. }
         | Command::Confirm { .. } => Vec::new(),
     };
     targets
@@ -121,9 +124,15 @@ fn named(command: &Command) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// Whether a line names a point.
+pub(super) fn names_one(command: &Command) -> bool {
+    !named(command).is_empty()
+}
+
 /// True for a line that presses a mouse button where it points.
-const fn presses(command: &Command) -> bool {
+fn presses(command: &Command) -> bool {
     match command {
+        Command::Named(named) => presses(named.line()),
         Command::Click { .. } | Command::Drag { .. } => true,
         Command::Move { .. }
         | Command::Scroll { .. }
@@ -135,6 +144,7 @@ const fn presses(command: &Command) -> bool {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Wait { .. }
+        | Command::WaitFor { .. }
         | Command::Confirm { .. } => false,
     }
 }
