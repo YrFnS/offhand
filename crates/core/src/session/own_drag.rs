@@ -9,9 +9,20 @@
 //! The button is let go however the line ends: by its own last step, or by
 //! `Held` when the end is no longer what was judged, when the person stops
 //! the session, when the watch window goes, when a menu opens or another
-//! window comes over the end, on an error and on a panic. It then goes up at
-//! a point that no display shows (`DragPart::LetGo`): nothing was judged
-//! where the drag had got to, and what is dropped there would act on it.
+//! window comes over the end, on an error and on a panic. The pointer then
+//! goes back to where the button went down, and the button up at a point
+//! that no display shows (`DragPart::LetGo`). Nothing was judged where the
+//! drag had got to, and an app can drop on what the last move was over, not
+//! on what the button comes up over: a page did, on a button that had come
+//! over the end.
+//!
+//! What is promised: the button goes up only over an end that was judged
+//! just before. What is not: that a move does nothing. An app hears each,
+//! and can act on it with the button still down, as a slider does, a list
+//! that sorts itself on the way, or a place that takes what is only held
+//! over it. What lies on the way is judged by nobody, and neither is what
+//! comes over the end after the press until the moves have reached it. Nor
+//! is it judged again what the start is by the time the pointer is back.
 //!
 //! None runs while a menu is open, on the menu's own items neither: a menu
 //! chooses the item a button goes up on.
@@ -32,11 +43,12 @@ use crate::safety::RiskRules;
 // shortcut: a constant; make it a setting when an app needs a slower hand.
 const SPEED: u32 = 1_500;
 
-/// A button that is down in `window` since a press, last moved to `at`.
-/// Dropping it while the button is down posts the release.
+/// A button that is down in `window` since a press at `start`, last moved
+/// to `at`. Dropping it while the button is down lets it go.
 struct Held<'a> {
     platform: &'a mut dyn Platform,
     window: WindowHandle,
+    start: (i32, i32),
     at: (i32, i32),
     down: bool,
 }
@@ -58,7 +70,7 @@ impl Drop for Held<'_> {
     fn drop(&mut self) {
         if self.down {
             // Nothing more can be done about a release that is not taken.
-            let _ = self.post(self.at, DragPart::LetGo);
+            let _ = self.post(self.start, DragPart::LetGo);
         }
     }
 }
@@ -97,6 +109,7 @@ pub(super) fn drag(
     let mut held = Held {
         platform,
         window,
+        start,
         at: start,
         down: false,
     };
@@ -112,9 +125,13 @@ pub(super) fn drag(
             .and_then(|()| held.post(at, part))
             .map_err(|error| {
                 let (x, y) = held.at;
+                let end = match held.post(start, DragPart::LetGo) {
+                    Ok(()) => "the pointer went back to its start and the button up off the screen",
+                    Err(_) => "its window took no release of the button",
+                };
                 let cut = format!(
-                    "the drag was cut short at the screen point {x},{y}, and the button was let \
-                     go off the screen, so nothing was dropped: "
+                    "the drag was cut short at the screen point {x},{y}, and {end}. What the app \
+                     did as the pointer moved can stay: "
                 );
                 Error::new(error.code, cut + &error.message)
             })?;

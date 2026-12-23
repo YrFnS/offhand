@@ -179,3 +179,64 @@ fn a_click_on_a_page_is_judged_by_the_button_that_covers_its_element() {
         desk.end();
     });
 }
+
+/// "Item" is dropped on what the last move was over, wherever the button
+/// comes up, and a "Delete zone" comes over "Zone" as a button goes down on
+/// "Item". `act()` says when the page looks at what a move is over.
+const DROPS: &str = r##"<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>offhand drops</title>
+<style>
+  body { margin: 8px; font: 16px sans-serif }
+  .pad { position: relative; border: 1px solid; width: 300px; height: 50px; margin: 4px }
+  .pad * { position: absolute; inset: 0; width: 300px; height: 50px; user-select: none }
+</style></head>
+<body>
+  <p id="told">told:</p>
+  <div class="pad"><div role="img" aria-label="Item"></div></div>
+  <div class="pad"><div role="img" aria-label="Zone"></div></div>
+  <p>the end</p>
+  <script>
+    const [item, zone] = document.querySelectorAll(".pad");
+    const note = (what) => { document.getElementById("told").textContent += " " + what; };
+    const button = document.createElement("button");
+    button.textContent = "Delete zone";
+    let taken = false, over = null;
+    item.addEventListener("pointerdown", () => { taken = true; note("taken"); zone.append(button); });
+    addEventListener("pointermove", (e) => {
+      const act = () => { over = document.elementFromPoint(e.clientX, e.clientY); };
+      if (taken) act();
+    });
+    addEventListener("pointerup", () => {
+      if (taken) note("on:" + (over ? over.ariaLabel || over.textContent : "nothing"));
+      taken = false;
+      button.remove();
+    });
+  </script>
+</body>
+</html>
+"##;
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Edge on it"]
+fn a_drag_cut_short_drops_on_nothing_that_its_last_move_was_over() {
+    // As the move comes, and with the next frame.
+    for looks in [
+        "if (taken) act();",
+        "if (taken) requestAnimationFrame(act);",
+    ] {
+        let page = DROPS.replace("if (taken) act();", looks);
+        own_page_file::shown(&page, "offhand drops", |platform, window| {
+            let mut desk = Desk::new(platform, window);
+            for line in ["drag {Item} {Zone}", "drag {Item@0.5,0.5} {Zone@0.5,0.5}"] {
+                let told = format!("{} taken on:Item", desk.told());
+                let stopped = desk.stops(line);
+                assert_eq!(stopped.code, ErrorCode::Refused, "{line}: {stopped}");
+                assert!(stopped.message.contains("\"Delete zone\""), "{stopped}");
+                desk.until(line, |desk| desk.told() == told);
+            }
+            assert_eq!(desk.platform.asked.len(), 0);
+            desk.end();
+        });
+    }
+}

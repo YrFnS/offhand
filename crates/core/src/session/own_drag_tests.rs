@@ -24,22 +24,30 @@ fn parts(fake: &FakePlatform) -> Vec<(DragPart, (i32, i32))> {
     posted(fake).into_iter().map(part).collect()
 }
 
-/// Holds that the button went down once, first, and up once, last, where
-/// the drag had got to: with `end`, the release that drops there or the one
-/// that drops on nothing. Gives that point.
+/// Holds that the button went down once, first, and up once, last, with
+/// `end`: the release that drops where the drag had got to, or the letting
+/// go, which takes the pointer back to where the button went down, since an
+/// app can drop on what the last move was over. Gives the point the drag had
+/// got to.
 fn ended(fake: &FakePlatform, end: DragPart) -> (i32, i32) {
     let parts = parts(fake);
     let ends = [DragPart::Release, DragPart::LetGo];
     let up = parts.iter().filter(|(part, _)| ends.contains(part)).count();
     let down = parts.iter().filter(|(part, _)| *part == DragPart::Press);
     assert_eq!((down.count(), up), (1, 1));
-    assert_eq!(parts[0].0, DragPart::Press);
+    let (first, start) = parts[0];
+    assert_eq!(first, DragPart::Press);
     let [.., (_, before), (last, at)] = parts[..] else {
         panic!("the button is still down: {parts:?}");
     };
     assert_eq!(last, end, "{parts:?}");
-    assert_eq!(before, at, "the button goes up where the pointer was");
-    at
+    let up = if end == DragPart::LetGo {
+        start
+    } else {
+        before
+    };
+    assert_eq!(at, up, "{parts:?}");
+    before
 }
 
 #[test]
@@ -95,7 +103,7 @@ fn a_drag_cut_short_lets_the_button_go_and_drops_nothing() {
     let (x, y) = ended(&fake, DragPart::LetGo);
     assert_ne!((x, y), (-390, 10), "it had not come to its end");
     assert_eq!(error.code, ErrorCode::Refused);
-    let said = format!("cut short at the screen point {x},{y}, and the button was let go");
+    let said = format!("cut short at the screen point {x},{y}, and the pointer went back");
     assert!(error.message.contains(&said), "{error}");
 }
 
@@ -184,7 +192,7 @@ fn the_end_is_judged_again_before_the_button_goes_up_on_it() {
         let (fake, stopped) = run(|fake| show(fake, holding("To", "Delete here", (200, 115))));
         let error = stopped.unwrap_or_else(|| panic!("{line} ran"));
         assert_eq!(error.code, ErrorCode::Refused, "{line}: {error}");
-        for said in ["nothing was dropped", "button \"Delete here\""] {
+        for said in ["went back to its start", "button \"Delete here\""] {
             assert!(error.message.contains(said), "{line}: {error}");
         }
         assert_eq!(ended(&fake, DragPart::LetGo), (200, 115), "{line}");

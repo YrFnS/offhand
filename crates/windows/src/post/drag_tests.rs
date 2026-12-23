@@ -19,8 +19,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 use super::Pressed;
-use super::click::{innermost, screen};
-use super::drag::{maker, post, told_at};
+use super::click::{LEFT_DOWN, innermost, screen};
+use super::drag::{maker, post, told_as};
 use crate::tree::TreeReader;
 
 /// A window of this thread's that is not shown, inside `parent` if given.
@@ -91,24 +91,40 @@ fn a_release_goes_to_the_window_the_button_went_down_in_when_it_has_left() {
     assert_eq!(told(inside), [(WM_LBUTTONUP, screen(place))]);
     assert_eq!(pressed.get(), Pressed::default());
 
-    // One that is to drop nothing is told no point of a display.
+    // One that is to drop nothing is told no point of a display. A window
+    // that has left is not told of the way back.
     pressed.set((inside, maker(inside)));
     assert_eq!(post(session, (10, 12), DragPart::LetGo, &pressed), Ok(()));
     assert_eq!(told(inside), [(WM_LBUTTONUP, screen(OFF))]);
+    assert_eq!(pressed.get(), Pressed::default());
+    // An app can drop on what the last move was over.
+    pressed.set((session, maker(session)));
+    assert_eq!(post(session, (10, 12), DragPart::LetGo, &pressed), Ok(()));
+    let back = (WM_MOUSEMOVE, screen(place));
+    assert_eq!(told(session), [back, (WM_LBUTTONUP, screen(OFF))]);
     assert_eq!(pressed.get(), Pressed::default());
     gone(session);
     gone(other);
 }
 
 #[test]
-fn a_menu_that_the_press_opened_is_told_no_point_of_its_own() {
+fn the_button_goes_up_at_no_point_of_a_menu_that_opened() {
     let at = POINT { x: 10, y: 12 };
+    let moved = (WM_MOUSEMOVE, LEFT_DOWN, screen(at));
+    let nowhere = (WM_LBUTTONUP, 0, screen(OFF));
     for menu in [Menu::Itself, Menu::Over, Menu::Keys] {
-        assert_eq!(told_at(DragPart::Release, menu, at), OFF, "{menu:?}");
-        assert_eq!(told_at(DragPart::Move, menu, at), at, "{menu:?}");
+        let refused = told_as(DragPart::Release, menu, at);
+        assert_eq!(
+            refused.map_err(|error| error.code),
+            Err(ErrorCode::Refused),
+            "{menu:?}"
+        );
+        let let_go = told_as(DragPart::LetGo, menu, at);
+        assert_eq!(let_go, Ok(vec![moved, nowhere]), "{menu:?}");
+        assert_eq!(told_as(DragPart::Move, menu, at), Ok(vec![moved]));
     }
-    assert_eq!(told_at(DragPart::Release, Menu::Closed, at), at);
-    assert_eq!(told_at(DragPart::LetGo, Menu::Closed, at), OFF);
+    let up = (WM_LBUTTONUP, 0, screen(at));
+    assert_eq!(told_as(DragPart::Release, Menu::Closed, at), Ok(vec![up]));
 }
 
 #[test]
@@ -126,7 +142,7 @@ fn a_window_that_a_dialog_has_disabled_takes_no_click() {
     gone(window);
 }
 
-/// Every post but the release that a press is owed.
+/// Every post but the end of a drag that a press is owed.
 #[test]
 fn nothing_is_posted_to_a_window_that_is_no_longer_the_listed_one() {
     // SAFETY: the call takes values, and this thread uses COM until it ends.
@@ -169,9 +185,9 @@ fn nothing_is_posted_to_a_window_that_is_no_longer_the_listed_one() {
         assert_eq!(post(&what), Err(unlisted()), "{what:?}");
         assert_eq!(told(window), [], "{what:?}");
     }
-    for part in [DragPart::Release, DragPart::LetGo] {
+    for (part, messages) in [(DragPart::Release, 1), (DragPart::LetGo, 2)] {
         assert_eq!(post(&drag(part)), Ok(()), "{part:?}");
-        assert_eq!(told(window).len(), 1, "{part:?}");
+        assert_eq!(told(window).len(), messages, "{part:?}");
     }
     gone(window);
 }

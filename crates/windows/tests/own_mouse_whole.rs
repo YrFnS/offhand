@@ -273,7 +273,7 @@ fn a_drag_cut_short_lets_the_button_go(desk: &mut Desk) {
 
     // The window that the button went down in hides at that moment.
     desk.does("click {Open box}", |desk| desk.text.contains("\"Gone\""));
-    let told = format!("{} down up", desk.told());
+    let told = format!("{} down move up", desk.told());
     let cut = desk.stops("drag {Gone} {Beside}");
     assert_eq!(cut.code, ErrorCode::StaleRef, "{cut}");
     desk.until("the release", |desk| desk.told() == told);
