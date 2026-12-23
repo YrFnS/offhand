@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use super::entry::{self, Entry, State};
 use super::files::{Files, PAUSE, a_moment, failed, patiently, remove};
-use super::seat::{Held, Seat};
+use super::seat::{Held, Part, Seat, Told};
 use crate::error::{Error, ErrorCode};
 use crate::platform::WindowHandle;
 use crate::text::{printable, quote};
@@ -197,15 +197,14 @@ fn goes_with(
 }
 
 impl Seat {
-    /// Whether this agent works `window`.
+    /// Whether this session works `window`.
     pub fn holds(&self, window: WindowHandle) -> bool {
-        let claim = self.0.claim.borrow();
-        claim
-            .as_ref()
-            .is_some_and(|claim| claim.window.window == window)
+        let mut told = self.0.held.told();
+        let claim = told.part(self.0.index).and_then(|me| me.claim.as_ref());
+        claim.is_some_and(|claim| claim.window.window == window)
     }
 
-    /// Claims `window` for this agent, for as long as its session lasts or
+    /// Claims `window` for this session, for as long as it lasts or
     /// until it claims another. `refused` while another agent works it, or
     /// works the window it goes with, and another error when that cannot be told:
     /// in both cases the caller runs nothing on it. `owned` is asked only
@@ -230,11 +229,11 @@ impl Seat {
                         window: other,
                     },
                 );
-                self.0.release();
+                self.0.held.release(self.0.index);
                 Err(refusal)
             }
             Err(error) => {
-                self.0.release();
+                self.0.held.release(self.0.index);
                 Err(error.context(
                     "nothing was run, since it cannot be told whether another agent works this \
                      window",
@@ -246,16 +245,16 @@ impl Seat {
     /// Takes `window`, or names the window another agent works that keeps
     /// it from being taken: itself, or the one it goes with.
     fn taken(&self, window: Numbered, owned: Owned<'_>) -> Result<Option<WindowHandle>, Error> {
-        let held = &self.0;
+        let Part { held, index } = &*self.0;
         let files = held.files()?;
         let door = door(files)?;
         // A session is one window: the one it worked before is free.
-        held.let_go();
+        held.let_go(*index);
         let Some(lock) = take(files, window)? else {
             return Ok(Some(window.window));
         };
         let me = {
-            let entry = held.entry.borrow();
+            let entry = &held.told().entry;
             serde_json::json!(Owner {
                 number: entry.number,
                 token: entry.token,
@@ -265,10 +264,12 @@ impl Seat {
         let written = files.write(&owner, me.to_string().as_bytes(), a_moment());
         written.map_err(|error| failed("writing", &owner, &error))?;
         let others = others(files, window)?;
-        *held.claim.borrow_mut() = Some(Claim {
-            window,
-            _lock: lock,
-        });
+        if let Some(me) = held.told().part(*index) {
+            me.claim = Some(Claim {
+                window,
+                _lock: lock,
+            });
+        }
         drop(door);
         // Not at the door: a platform may take its time. Of two agents that
         // claim windows of which one owns the other, the later sees the
@@ -278,9 +279,11 @@ impl Seat {
 
     /// Why `window` is not to be worked: an agent works `other`.
     fn refusal(&self, window: WindowHandle, other: Numbered) -> Error {
-        let named = self.0.entry.borrow().window.as_ref().map(|named| {
+        let held = &self.0.held;
+        let named = held.told().part(self.0.index).and_then(|me| {
+            let named = me.window.as_ref()?;
             let quoted = |text: &str| quote(text, usize::MAX);
-            format!(" {} {}", quoted(&named.app), quoted(&named.title))
+            Some(format!(" {} {}", quoted(&named.app), quoted(&named.title)))
         });
         let named = named.unwrap_or_default();
         let with = if other.window == window {
@@ -288,7 +291,7 @@ impl Seat {
         } else {
             format!(" goes with the window {}, which", other.window.0)
         };
-        let holder = (self.0.files().ok()).and_then(|files| holder(files.folder(), other));
+        let holder = (held.files().ok()).and_then(|files| holder(files.folder(), other));
         let (agent, whom) = holder.map_or_else(
             || ("another agent".to_owned(), "that agent".to_owned()),
             |agent| {
@@ -309,22 +312,28 @@ impl Seat {
 }
 
 impl Held {
-    /// Frees the window this agent works, if it works one. The files of
-    /// one that waits at the door in vain stay for the next claim to clear
-    /// away, and the lock goes all the same.
-    pub(super) fn release(&self) {
-        if self.claim.borrow().is_none() {
+    /// Frees the window the session `index` works, if it works one. The
+    /// files of one that waits at the door in vain stay for the next claim
+    /// to clear away, and the lock goes all the same.
+    pub(super) fn release(&self, index: usize) {
+        let claimed = |told: &mut Told| told.part(index).is_some_and(|part| part.claim.is_some());
+        if !claimed(&mut self.told()) {
             return;
         }
         match self.files().and_then(door) {
-            Ok(_door) => self.let_go(),
-            Err(_) => _ = self.claim.take(),
+            Ok(_door) => self.let_go(index),
+            Err(_) => _ = self.unclaimed(index),
         }
     }
 
+    /// Takes the claim of the session `index` from it.
+    fn unclaimed(&self, index: usize) -> Option<Claim> {
+        self.told().part(index)?.claim.take()
+    }
+
     /// `release`, at the door.
-    fn let_go(&self) {
-        let Some(claim) = self.claim.take() else {
+    fn let_go(&self, index: usize) {
+        let Some(claim) = self.unclaimed(index) else {
             return;
         };
         // Once a stop was asked for, the files of that name may be of the

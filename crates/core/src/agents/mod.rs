@@ -17,6 +17,10 @@
 //! `window-103.lock` and `window-103.json` (see `claim`), with the number
 //! of the display before that of the window where each display has its own.
 //!
+//! A server on both desktops is one agent with a session on each: one
+//! number, one stop, and a window for each of the two (see
+//! `Seat::beside`).
+//!
 //! An entry whose lock is free is of a dead process: `list` leaves it out
 //! and removes it, and the next agent takes its number.
 //!
@@ -39,6 +43,8 @@ pub use files::Files;
 pub use list::{Agent, list, stop, stop_one};
 pub use seat::Seat;
 
+#[cfg(test)]
+mod beside_tests;
 #[cfg(test)]
 mod claim_tests;
 #[cfg(test)]

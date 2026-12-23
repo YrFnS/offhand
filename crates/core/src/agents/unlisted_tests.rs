@@ -1,10 +1,10 @@
 //! An agent that is not in the list, or cannot say there what it does, and
 //! files that some other program put in the folder.
 
-use std::cell::Cell;
 use std::fs;
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::thread;
 use std::time::Duration;
 
@@ -44,11 +44,11 @@ fn block(folder: &Folder, name: &str) -> impl FnOnce() + use<> {
 #[test]
 fn one_that_cannot_get_in_is_refused_until_it_can() {
     let folder = Folder::new("outside");
-    let (open, files) = (Rc::new(Cell::new(false)), folder.files());
+    let (open, files) = (Arc::new(AtomicBool::new(false)), folder.files());
     let gate = open.clone();
     let seat = Seat::new("a", Mode::Background, Desktop::Own, move || {
         let shut = Error::new(ErrorCode::Io, "making the folder x: no");
-        if gate.get() {
+        if gate.load(SeqCst) {
             Ok(files.clone())
         } else {
             Err(shut)
@@ -64,7 +64,7 @@ fn one_that_cannot_get_in_is_refused_until_it_can() {
     seat.client("claude-code");
     seat.window(Some(&window(103, "notepad", "notes.txt")));
     assert!(folder.names().is_empty());
-    open.set(true);
+    open.store(true, SeqCst);
     seat.working().unwrap();
     assert_eq!(seat.listed(), Ok(1));
     let says = list(&folder.files()).unwrap().remove(0).says.unwrap();

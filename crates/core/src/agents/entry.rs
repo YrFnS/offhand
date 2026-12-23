@@ -9,7 +9,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use super::files::{Files, patiently, patiently_until, remove};
-use crate::desktop::Desktop;
+use crate::desktop::Desktops;
 use crate::modes::Mode;
 
 /// The most of an entry's file that is read. A whole one is shorter.
@@ -64,9 +64,12 @@ pub struct Entry {
     /// The program that drives it, as that program names itself.
     pub client: String,
     pub mode: Mode,
-    pub desktop: Desktop,
+    pub desktop: Desktops,
     /// The window it is bound to. None before it has one.
     pub window: Option<Named>,
+    /// The second window of an agent on both desktops.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_window: Option<Named>,
     pub state: State,
     /// When it started, in seconds since 1970 (UTC).
     pub started: u64,

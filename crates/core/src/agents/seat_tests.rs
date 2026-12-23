@@ -5,7 +5,7 @@ use std::fs::{self, OpenOptions};
 
 use super::fixtures::{Folder, window};
 use super::{CHARS, Entry, Files, Named, Seat, State, list};
-use crate::desktop::Desktop;
+use crate::desktop::{Desktop, Desktops};
 use crate::error::ErrorCode;
 use crate::modes::Mode;
 
@@ -48,7 +48,7 @@ fn the_list_says_what_an_agent_is_and_does() {
     });
     let new = only(&folder);
     assert_eq!((new.number, new.process), (1, std::process::id()));
-    assert_eq!((new.mode, new.desktop), (Mode::Drive, Desktop::Person));
+    assert_eq!((new.mode, new.desktop), (Mode::Drive, Desktops::Person));
     assert_eq!((new.window, new.state), (None, State::Ready));
     assert!(new.started > 1_700_000_000, "seconds since 1970");
     seat.client("claude-code");

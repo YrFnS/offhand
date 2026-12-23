@@ -1,17 +1,17 @@
 //! One agent's place in the list: its number, and what it says of itself.
 
-use std::cell::{Cell, OnceCell, RefCell};
 use std::fs::{File, TryLockError};
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
-use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::CHARS;
 use super::claim::Claim;
 use super::entry::{self, Entry, Named, State};
 use super::files::{Files, a_moment, failed};
-use crate::desktop::Desktop;
+use crate::desktop::Desktops;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::Window;
@@ -22,25 +22,78 @@ use crate::text::shorten;
 const AT_LENGTH: Duration = Duration::from_millis(200);
 
 /// This session as one agent of the list, until the last copy of it is
-/// dropped or the process ends. A copy is the same agent.
+/// dropped or the process ends. A copy is the same session, and a seat
+/// `beside` it another session of the same agent.
 #[derive(Clone)]
-pub struct Seat(pub(super) Rc<Held>);
+pub struct Seat(pub(super) Arc<Part>);
+
+/// One session's part in its agent.
+pub(super) struct Part {
+    pub(super) held: Arc<Held>,
+    /// Where `Told::parts` has it.
+    pub(super) index: usize,
+}
 
 /// What one agent holds.
 pub(super) struct Held {
     /// Where the list is, asked at each try to get into it.
-    files: Box<dyn Fn() -> Result<Files, Error>>,
+    files: Box<dyn Fn() -> Result<Files, Error> + Send + Sync>,
     /// None until it got into the list.
-    place: OnceCell<Place>,
-    /// As the list has it, or should. Its number is 0 without a place.
-    pub(super) entry: RefCell<Entry>,
-    /// Why the list does not have the entry as it is, when it does not.
-    trouble: RefCell<Option<Error>>,
+    place: OnceLock<Place>,
     /// Whether a look found that somebody asked for a stop. Nothing takes
     /// that back, not even the end of the file that asked.
-    asked: Cell<bool>,
-    /// The window this agent works.
-    pub(super) claim: RefCell<Option<Claim>>,
+    asked: AtomicBool,
+    told: Mutex<Told>,
+}
+
+/// What an agent and each of its sessions say. Nothing that asks a
+/// platform, or waits for another agent, is done while this is locked.
+pub(super) struct Told {
+    /// As the list has it, or should. Its number is 0 without a place.
+    pub(super) entry: Entry,
+    /// Why the list does not have the entry as it is, when it does not.
+    trouble: Option<Error>,
+    /// Each session of the agent. None for one that ended.
+    parts: Vec<Option<Doing>>,
+}
+
+/// What one session of an agent does.
+pub(super) struct Doing {
+    pub(super) window: Option<Named>,
+    state: State,
+    /// The window it works.
+    pub(super) claim: Option<Claim>,
+}
+
+impl Told {
+    /// What the session `index` does. None once it ended.
+    pub(super) fn part(&mut self, index: usize) -> Option<&mut Doing> {
+        self.parts.get_mut(index)?.as_mut()
+    }
+
+    /// Adds a session that does nothing yet, and gives its index.
+    fn adds_part(&mut self) -> usize {
+        self.parts.push(Some(Doing {
+            window: None,
+            state: State::Ready,
+            claim: None,
+        }));
+        self.parts.len() - 1
+    }
+
+    /// Puts together what the sessions do. The agent works while one of
+    /// them does: `claim` lets another agent take a window of a stopped one
+    /// that does not. Short of that, a stop and then a pause outrank rest.
+    fn sums_up(&mut self) {
+        let doing = || self.parts.iter().flatten();
+        let ranked = [State::Working, State::Stopped, State::Paused];
+        let state = ranked
+            .into_iter()
+            .find(|state| doing().any(|part| part.state == *state));
+        let mut windows = doing().filter_map(|part| part.window.clone());
+        (self.entry.window, self.entry.other_window) = (windows.next(), windows.next());
+        self.entry.state = state.unwrap_or(State::Ready);
+    }
 }
 
 /// The place an agent has in the list.
@@ -74,8 +127,8 @@ impl Seat {
     pub fn new(
         client: &str,
         mode: Mode,
-        desktop: Desktop,
-        files: impl Fn() -> Result<Files, Error> + 'static,
+        desktop: impl Into<Desktops>,
+        files: impl Fn() -> Result<Files, Error> + Send + Sync + 'static,
     ) -> Self {
         let since = SystemTime::now().duration_since(UNIX_EPOCH);
         let entry = Entry {
@@ -85,46 +138,59 @@ impl Seat {
             token: RandomState::new().hash_one(std::process::id()),
             client: shorten(client, CHARS),
             mode,
-            desktop,
+            desktop: desktop.into(),
             window: None,
+            other_window: None,
             state: State::Ready,
             started: since.map_or(0, |since| since.as_secs()),
         };
-        let seat = Self(Rc::new(Held {
+        let held = Arc::new(Held {
             files: Box::new(files),
-            place: OnceCell::new(),
-            entry: RefCell::new(entry),
-            trouble: RefCell::new(None),
-            asked: Cell::new(false),
-            claim: RefCell::new(None),
-        }));
+            place: OnceLock::new(),
+            asked: AtomicBool::new(false),
+            told: Mutex::new(Told {
+                entry,
+                trouble: None,
+                parts: Vec::new(),
+            }),
+        });
+        let seat = held.seat();
         // `listed` keeps what became of it.
-        _ = seat.enter(|_| {});
+        _ = seat.enter(|_, _| {});
         seat
+    }
+
+    /// The seat of one more session of this same agent, on another thread
+    /// of the process: it has the same number and is stopped with it, and
+    /// claims a window of its own.
+    #[must_use]
+    pub fn beside(&self) -> Self {
+        self.0.held.seat()
     }
 
     /// Its number, while the list has this agent as it is. Otherwise what
     /// failed when that was last tried.
     pub fn listed(&self) -> Result<u32, Error> {
-        match &*self.0.trouble.borrow() {
-            None => Ok(self.0.entry.borrow().number),
+        let told = self.0.held.told();
+        match &told.trouble {
+            None => Ok(told.entry.number),
             Some(error) => Err(error.clone()),
         }
     }
 
     /// Whether somebody asked this session to stop, now or before.
     pub fn stop_asked(&self) -> bool {
-        self.0.stop_asked()
+        self.0.held.stop_asked()
     }
 
     /// Takes the name the client gives itself.
     pub fn client(&self, name: &str) {
-        self.say(|me| me.client = shorten(name, CHARS));
+        self.say(|entry, _| entry.client = shorten(name, CHARS));
     }
 
     /// Takes the window the session is bound to.
     pub fn window(&self, window: Option<&Window>) {
-        self.say(|me| {
+        self.say(|_, me| {
             me.window = window.map(|window| Named {
                 app: shorten(&window.app, CHARS),
                 title: shorten(&window.title, CHARS),
@@ -138,7 +204,8 @@ impl Seat {
     /// stop` would not reach it, and once a stop was asked for its window
     /// would pass for free (see `claim`).
     pub fn working(&self) -> Result<(), Error> {
-        self.enter(|me| me.state = State::Working).map_err(|error| {
+        let told = self.enter(|_, me| me.state = State::Working);
+        told.map_err(|error| {
             Error::new(
                 ErrorCode::Refused,
                 format!(
@@ -153,59 +220,127 @@ impl Seat {
     }
 
     /// Says what the session does while none of its lines runs. A stopped
-    /// one runs no line again, so its window is free from here on.
+    /// one runs no line again, and neither does another session of the
+    /// agent, so the window of each that runs none now is free from here on.
     pub fn rests(&self, state: State) {
         if state == State::Stopped {
-            self.0.release();
+            self.0.held.release_all_but_working(self.0.index);
         }
-        self.say(|me| me.state = state);
+        self.say(|_, me| me.state = state);
     }
 
     /// `tell`, for what may stay as it was in the list.
-    fn say(&self, change: impl FnOnce(&mut Entry)) {
+    fn say(&self, change: impl FnOnce(&mut Entry, &mut Doing)) {
         // Nothing hangs on it, and the next one tries again.
         _ = self.tell(a_moment(), change);
     }
 
     /// `tell`, with a place in the list, which it takes when it has none.
-    fn enter(&self, change: impl FnOnce(&mut Entry)) -> Result<(), Error> {
+    fn enter(&self, change: impl FnOnce(&mut Entry, &mut Doing)) -> Result<(), Error> {
         let until = Instant::now() + AT_LENGTH;
-        if let Err(error) = self.0.take_place(until) {
-            *self.0.trouble.borrow_mut() = Some(error.clone());
-            return Err(error);
-        }
+        self.0.held.take_place(until)?;
         self.tell(until, change)
     }
 
-    /// Makes `change` to the entry and writes it, unless the list has it
-    /// so already. Without a place the change waits for one.
-    fn tell(&self, until: Instant, change: impl FnOnce(&mut Entry)) -> Result<(), Error> {
-        let held = &self.0;
-        let (mut entry, mut trouble) = (held.entry.borrow_mut(), held.trouble.borrow_mut());
-        let before = entry.clone();
-        change(&mut entry);
-        let files = held.files()?;
-        if trouble.is_none() && *entry == before {
-            return Ok(());
+    /// Makes `change` to what the agent and this session say, and writes
+    /// the entry, unless the list has it so already. Without a place the
+    /// change waits for one.
+    fn tell(
+        &self,
+        until: Instant,
+        change: impl FnOnce(&mut Entry, &mut Doing),
+    ) -> Result<(), Error> {
+        self.0.held.tell(until, |told| {
+            let part = told.parts.get_mut(self.0.index).and_then(Option::as_mut);
+            // It has one for as long as this seat lives.
+            if let Some(part) = part {
+                change(&mut told.entry, part);
+            }
+        })
+    }
+}
+
+impl Drop for Part {
+    /// The session ended. What is left of its agent says so.
+    fn drop(&mut self) {
+        self.held.release(self.index);
+        let more = {
+            let mut told = self.held.told();
+            if let Some(part) = told.parts.get_mut(self.index) {
+                *part = None;
+            }
+            told.parts.iter().any(Option::is_some)
+        };
+        if more {
+            _ = self.held.tell(a_moment(), |_| {});
         }
-        let written = entry.write(files, until);
-        let written = written.map_err(|error| failed("writing to", files.folder(), &error));
-        *trouble = written.as_ref().err().cloned();
-        written
     }
 }
 
 impl Held {
+    fn seat(self: &Arc<Self>) -> Seat {
+        let index = self.told().adds_part();
+        let held = self.clone();
+        Seat(Arc::new(Part { held, index }))
+    }
+
+    pub(super) fn told(&self) -> MutexGuard<'_, Told> {
+        self.told.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `Seat::tell`, for any change.
+    fn tell(&self, until: Instant, change: impl FnOnce(&mut Told)) -> Result<(), Error> {
+        let mut told = self.told();
+        let before = told.entry.clone();
+        change(&mut told);
+        told.sums_up();
+        let files = self.files()?;
+        if told.trouble.is_none() && told.entry == before {
+            return Ok(());
+        }
+        let written = told.entry.write(files, until);
+        let written = written.map_err(|error| failed("writing to", files.folder(), &error));
+        told.trouble = written.as_ref().err().cloned();
+        written
+    }
+
+    /// Frees the window of the session `stopped`, and of every other that
+    /// runs no batch now.
+    fn release_all_but_working(&self, stopped: usize) {
+        let rests = |(index, part): (usize, &Option<Doing>)| {
+            let rests = |part: &Doing| index == stopped || part.state != State::Working;
+            part.as_ref().is_some_and(rests).then_some(index)
+        };
+        let resting: Vec<usize> = (self.told().parts.iter().enumerate())
+            .filter_map(rests)
+            .collect();
+        for index in resting {
+            self.release(index);
+        }
+    }
+
     /// Gets a number in the list, unless it has one.
     fn take_place(&self, until: Instant) -> Result<(), Error> {
+        let mut told = self.told();
+        let taken = self.take_place_as(&mut told.entry, until);
+        // The entry itself is still to be written once it has one.
+        match &taken {
+            Ok(false) => {}
+            Ok(true) => told.trouble = Some(Error::new(ErrorCode::Io, "nothing was written yet")),
+            Err(error) => told.trouble = Some(error.clone()),
+        }
+        taken.map(|_| ())
+    }
+
+    /// `take_place` for `entry`, and whether it had none before.
+    fn take_place_as(&self, entry: &mut Entry, until: Instant) -> Result<bool, Error> {
         if self.place.get().is_some() {
-            return Ok(());
+            return Ok(false);
         }
         let files = (self.files)()?;
         let folder = files.folder();
         let (number, lock) = lowest_free(&files)?;
         entry::clear(folder, number).map_err(|error| failed("clearing", folder, &error))?;
-        let mut entry = self.entry.borrow_mut();
         let token = entry::token_path(folder, number, entry.token);
         let written = files.write(&token, b"", until);
         written.map_err(|error| failed("writing", &token, &error))?;
@@ -216,9 +351,7 @@ impl Held {
             asks,
             _lock: lock,
         });
-        // The entry itself is still to be written.
-        *self.trouble.borrow_mut() = Some(Error::new(ErrorCode::Io, "nothing was written yet"));
-        Ok(())
+        Ok(true)
     }
 
     /// The files of the list it has a place in.
@@ -230,20 +363,20 @@ impl Held {
     /// It asks the system whether one file is there, and reads nothing.
     pub(super) fn stop_asked(&self) -> bool {
         let asks = |place: &Place| place.asks.exists();
-        if !self.asked.get() && self.place.get().is_some_and(asks) {
-            self.asked.set(true);
+        if !self.asked.load(SeqCst) && self.place.get().is_some_and(asks) {
+            self.asked.store(true, SeqCst);
         }
-        self.asked.get()
+        self.asked.load(SeqCst)
     }
 }
 
 impl Drop for Held {
     /// The files first, and the lock with the fields after: what is there
-    /// without its lock would be a dead agent's.
+    /// without its lock would be a dead agent's. Each session let go of its
+    /// window as it ended.
     fn drop(&mut self) {
-        self.release();
         if let Ok(files) = self.files() {
-            _ = entry::clear(files.folder(), self.entry.borrow().number);
+            _ = entry::clear(files.folder(), self.told().entry.number);
         }
     }
 }

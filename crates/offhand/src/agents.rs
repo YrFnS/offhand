@@ -7,7 +7,7 @@ use std::path::Path;
 
 use offhand_core::agents::{Agent, Files, Named, Seat, State, list, stop, stop_one};
 use offhand_core::config::{Agents, Config};
-use offhand_core::desktop::Desktop;
+use offhand_core::desktop::Desktops;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use serde_json::{Value, json};
@@ -82,7 +82,12 @@ fn joined(agents: &Agents) -> Result<Files, Error> {
 /// A session of this process as one agent of the list. One that cannot get
 /// into it runs no line that acts, and tries again before each that would
 /// (see `Seat::working`). A dry run acts on nothing, so it is no agent.
-pub fn seat(config: &Config, client: &str, mode: Mode, desktop: Desktop) -> Option<Seat> {
+pub fn seat(
+    config: &Config,
+    client: &str,
+    mode: Mode,
+    desktop: impl Into<Desktops>,
+) -> Option<Seat> {
     match mode {
         Mode::DryRun => None,
         Mode::Background | Mode::Drive => {
@@ -131,9 +136,11 @@ pub fn halt(args: &StopArgs) -> Result<(String, Value), Error> {
     Ok((text, json!({ "stopped": numbers })))
 }
 
-/// `2 "claude-code" working background own pid 1234 window "app" "title"`.
-/// A client names itself and a window its title, so each is quoted. An
-/// agent of which only the number is known is `2 unknown`, and why.
+/// `2 "claude-code" working background own pid 1234 window "app" "title"`,
+/// and for a second window of an agent on both desktops one more `window`
+/// with its names. A client names itself and a window its title, so each is
+/// quoted. An agent of which only the number is known is `2 unknown`, and
+/// why.
 fn line(agent: &Agent) -> String {
     let state = agent.state.map_or("unknown", State::as_str);
     let Some(says) = &agent.says else {
@@ -142,12 +149,14 @@ fn line(agent: &Agent) -> String {
             agent.number
         );
     };
-    let window = says.window.as_ref().map_or_else(
-        || "none".to_owned(),
-        |Named { app, title }| format!("{} {}", quote(app, usize::MAX), quote(title, usize::MAX)),
-    );
+    let named = |Named { app, title }: &Named| {
+        format!("{} {}", quote(app, usize::MAX), quote(title, usize::MAX))
+    };
+    let window = (says.window.as_ref()).map_or_else(|| "none".to_owned(), named);
+    let other = says.other_window.as_ref();
+    let other = other.map_or_else(String::new, |other| format!(" window {}", named(other)));
     format!(
-        "{} {} {state} {} {} pid {} window {window}\n",
+        "{} {} {state} {} {} pid {} window {window}{other}\n",
         agent.number,
         quote(&says.client, usize::MAX),
         says.mode.as_str(),
@@ -158,19 +167,25 @@ fn line(agent: &Agent) -> String {
 
 /// The names here are a contract. `started` is in seconds since 1970, UTC.
 /// `id` is what `offhand stop --id` takes. Of an agent that says nothing of
-/// itself all but the number and, as a rule, the id is null.
+/// itself all but the number and, as a rule, the id is null. Only an agent
+/// with a window on each desktop has an `other_window`.
 fn json(agent: &Agent) -> Value {
     let says = agent.says.as_ref();
+    let named = |Named { app, title }: &Named| json!({ "app": app, "title": title });
     let window = says.and_then(|says| says.window.as_ref());
-    json!({
+    let mut data = json!({
         "number": agent.number,
         "id": agent.id(),
         "process": says.map(|says| says.process),
         "client": says.map(|says| &says.client),
         "mode": says.map(|says| says.mode.as_str()),
         "desktop": says.map(|says| says.desktop.as_str()),
-        "window": window.map(|Named { app, title }| json!({ "app": app, "title": title })),
+        "window": window.map(named),
         "state": agent.state.map(State::as_str),
         "started": says.map(|says| says.started),
-    })
+    });
+    if let Some(other) = says.and_then(|says| says.other_window.as_ref()) {
+        data["other_window"] = named(other);
+    }
+    data
 }
