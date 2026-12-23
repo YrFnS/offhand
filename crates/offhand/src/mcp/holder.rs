@@ -13,7 +13,7 @@ use offhand_core::modes::Mode;
 use offhand_core::perception::{Filter, Picture};
 use offhand_core::platform::{CaptureTarget, Platform, Window};
 use offhand_core::safety::RiskRules;
-use offhand_core::session::{BatchResult, Session};
+use offhand_core::session::{BatchResult, HALTED, Session, Side};
 use serde_json::Value;
 
 use super::{read_only, unpause};
@@ -24,6 +24,7 @@ use crate::window_form;
 mod after;
 #[cfg(test)]
 mod after_tests;
+mod beside;
 mod own;
 #[cfg(test)]
 mod own_named_tests;
@@ -36,7 +37,7 @@ mod place;
 mod place_tests;
 mod stopped;
 
-use stopped::Stopped;
+pub use beside::{Other, other};
 
 /// The window a session is bound to and the core session that acts on it.
 struct Bound {
@@ -65,9 +66,10 @@ pub struct Holder {
     /// How the person's own mouse and keyboard pause a drive session.
     drive: Drive,
     bound: Option<Bound>,
-    /// The stop of the caller, or of the person's key, that a call saw
-    /// (see `stopped`, which looks for one from outside as well).
-    stopped: Option<Stopped>,
+    /// The stop of the caller and of the person's key (see `stopped`), and
+    /// the count of lines: this session's alone, or shared with the one on
+    /// the other desktop (see `beside`).
+    side: Side,
     /// It as one agent of the list on this computer. None for one that
     /// cannot act.
     seat: Option<Seat>,
@@ -77,6 +79,9 @@ pub struct Holder {
     read_only: bool,
     /// The desktop the session works on, and what that asks of it (`own`).
     own: own::Own,
+    /// What is known of the other desktop. None on a server that works on
+    /// one (see `beside`).
+    other: Option<Other>,
 }
 
 impl Holder {
@@ -92,11 +97,12 @@ impl Holder {
             screenshot: config.screenshot.clone(),
             drive: config.drive.clone(),
             bound: None,
-            stopped: None,
+            side: Side::default(),
             seat: None,
             owed: false,
             read_only: false,
             own: own::Own::new(config),
+            other: None,
         })
     }
 
@@ -134,17 +140,7 @@ impl Holder {
         let text_of = whole::asked(filter)?;
         self.end_trial(platform, pick);
         let bound_to = self.bound.as_ref().map(|bound| bound.window.handle);
-        // The list below is a new truth for every handle in it, so a new
-        // window that got the bound one's handle would pass for it there.
-        // The platform is asked about the bound window before that, while
-        // it still knows which window the handle named; what it answers
-        // matters only when the window is gone.
-        if let Some(handle) = bound_to
-            && let Err(gone) = platform.focused(handle)
-            && gone.code == ErrorCode::StaleRef
-        {
-            return Err(gone);
-        }
+        self.still_there(platform)?;
         let again;
         let pick = match (pick, bound_to) {
             (Pick::Keyboard, Some(handle)) => {
@@ -186,11 +182,8 @@ impl Holder {
                 "the window was not read yet, so the number names nothing; observe it first",
             ));
         };
-        let piece = bound.session.text(platform, id, from);
-        if bound.session.stopped() {
-            self.stopped = Some(Stopped::Person);
-        }
-        let (text, data) = whole::print(window, &piece?, &self.limits);
+        let piece = bound.session.text(platform, id, from)?;
+        let (text, data) = whole::print(window, &piece, &self.limits);
         Ok((bound.number, text, data))
     }
 
@@ -226,9 +219,6 @@ impl Holder {
             }
             Err(error) => Err(error),
         };
-        if bound.session.stopped() {
-            self.stopped = Some(Stopped::Person);
-        }
         if first && read.is_err() {
             self.unbind();
         }
@@ -289,9 +279,7 @@ impl Holder {
             return self.act_unbound(platform, snapshot, &batch);
         };
         let mut result = bound.run(platform, snapshot, &batch, self.own.desktop);
-        if bound.session.stopped() {
-            self.stopped = Some(Stopped::Person);
-        } else if bound.session.paused() {
+        if !bound.session.stopped() && bound.session.paused() {
             unpause::advise(&mut result);
         }
         result
@@ -305,7 +293,7 @@ impl Holder {
     /// Whether the session has taken up every line `limits.session_lines`
     /// allows, so that every `act` is refused. Nothing lifts that.
     fn used_up(&self) -> bool {
-        (self.bound.as_ref()).is_some_and(|bound| bound.session.used_up())
+        self.side.used_up(self.limits.session_lines)
     }
 
     /// Lifts that pause, and nothing else: `refused` while the session is
@@ -319,11 +307,7 @@ impl Holder {
                 "the session is not paused, so there is no pause to lift",
             ));
         };
-        let lifted = bound.session.resume(platform);
-        if bound.session.stopped() {
-            self.stopped = Some(Stopped::Person);
-        }
-        lifted
+        bound.session.resume(platform)
     }
 
     /// Four lines: the mode and the desktop, the bound window, the current
@@ -346,11 +330,10 @@ impl Holder {
         let mut unwatched = None;
         if let Some(bound) = &mut self.bound {
             unwatched = bound.session.may_act(platform).err();
-            if bound.session.stopped() {
-                self.stopped = Some(Stopped::Person);
-            }
         }
-        self.report(unwatched.as_ref())
+        // The caller's own stop is said as what it is, and is no key that
+        // cannot be watched.
+        self.report(unwatched.as_ref().filter(|why| why.message != HALTED))
     }
 
     fn report(&self, unwatched: Option<&Error>) -> String {

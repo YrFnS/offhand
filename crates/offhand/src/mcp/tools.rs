@@ -9,7 +9,7 @@ use offhand_core::text::{printable, shorten};
 use serde_json::{Map, Value, json};
 
 use super::holder::Holder;
-use super::{read_only, unpause};
+use super::{both, read_only, unpause};
 use crate::act::screen_line;
 use crate::args::{Pick, role};
 
@@ -145,6 +145,8 @@ pub fn list() -> Value {
 pub fn offered(holder: &Holder) -> Value {
     if holder.is_read_only() {
         read_only::only(list())
+    } else if holder.on_both() {
+        both::taught(list())
     } else {
         list()
     }
@@ -205,11 +207,14 @@ pub(super) fn coded(error: &Error) -> String {
     format!("{}: {}", error.code.as_str(), printable(&error.message))
 }
 
-fn observe(
-    mut args: Args,
-    holder: &mut Holder,
-    platform: Result<&mut dyn Platform, &Error>,
-) -> Result<String, Failed> {
+/// The window that the `arguments` of an `observe` name, for the choice of
+/// a desktop. None when they name none as they should, which `observe`
+/// says.
+pub fn picked(arguments: &Map<String, Value>) -> Option<Pick> {
+    pick(&mut Args(arguments.clone())).ok()
+}
+
+fn pick(args: &mut Args) -> Result<Pick, Error> {
     let choices = [
         args.number("window")?
             .map(|handle| Pick::Handle(WindowHandle(handle))),
@@ -219,7 +224,23 @@ fn observe(
     let mut choices = choices.into_iter().flatten();
     let pick = choices.next().unwrap_or_default();
     if choices.next().is_some() {
-        return Err(invalid("give at most one of `window`, `app` and `title`").into());
+        return Err(invalid("give at most one of `window`, `app` and `title`"));
+    }
+    Ok(pick)
+}
+
+fn observe(
+    mut args: Args,
+    holder: &mut Holder,
+    platform: Result<&mut dyn Platform, &Error>,
+) -> Result<String, Failed> {
+    let pick = pick(&mut args)?;
+    // Which desktop it is was settled before the call came here (`both`).
+    if holder.on_both()
+        && let Some(named) = args.text("desktop")?
+        && !both::DESKTOPS.contains(&named.as_str())
+    {
+        return Err(wrong("desktop", "`own` or `person`").into());
     }
     let within = args
         .number("within")?
@@ -245,10 +266,12 @@ fn observe(
         holder.owe_picture(asked);
     }
     if !json {
-        return Ok(format!("snapshot {number}\n{}", text.trim_end()));
+        let found_on = holder.found_on();
+        return Ok(format!("snapshot {number}{found_on}\n{}", text.trim_end()));
     }
     if let Some(data) = data.as_object_mut() {
         data.insert("number".to_owned(), number.into());
+        holder.found_on_as_json(data);
     }
     Ok(data.to_string())
 }

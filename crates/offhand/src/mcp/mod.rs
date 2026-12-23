@@ -1,8 +1,10 @@
 //! `offhand mcp`: the tools `observe`, `act`, `status`, `stop`, `resume` and
 //! `unpause`, served to an agent's harness over standard input and output. One
-//! process holds one session: one window, one mode. With `--read-only` it
+//! process holds one session: one window, one mode. With `--desktop both` it
+//! holds two, one for each desktop (see `both`). With `--read-only` it
 //! serves `observe` and `status` alone.
 
+mod both;
 mod holder;
 mod modern;
 mod picture;
@@ -14,6 +16,12 @@ mod unpause;
 
 #[cfg(test)]
 mod act_screen_tests;
+#[cfg(test)]
+mod both_desk;
+#[cfg(test)]
+mod both_silent_tests;
+#[cfg(test)]
+mod both_tests;
 #[cfg(test)]
 mod holder_listed_tests;
 #[cfg(test)]
@@ -44,8 +52,9 @@ mod window_tests;
 use std::io::{self, BufRead, Write};
 
 use offhand_core::config::Config;
-use offhand_core::desktop::{Desktop, Shown};
+use offhand_core::desktop::{Desktop, Desktops};
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::modes::Mode;
 use offhand_core::platform::Platform;
 
 use crate::args::McpArgs;
@@ -53,23 +62,46 @@ use crate::{agents, config_file, this_os};
 
 /// Serves until standard input closes. Standard output carries protocol
 /// messages and nothing else. With `--print-config` it serves nothing and
-/// prints the harness entries instead. `desktop` is the one `--desktop`
-/// named, if it named one, and `no_watch` is `--no-watch`: a session on the
+/// prints the harness entries instead. `desktop` is what `--desktop` named,
+/// if it named anything, and `no_watch` is `--no-watch`: a session on the
 /// agent's own desktop is shown to the person from its first `open` for as
 /// long as the server lasts, unless that or the config says not to.
-pub fn run(args: &McpArgs, desktop: Option<Desktop>, no_watch: bool) -> Result<(), Error> {
+pub fn run(args: &McpArgs, desktop: Option<Desktops>, no_watch: bool) -> Result<(), Error> {
     if args.print_config {
         return print_config::run(args, desktop, no_watch);
     }
-    let config = config_file::load(args.config.as_deref())?;
-    let (input, output) = (&mut io::stdin().lock(), &mut io::stdout().lock());
-    serve_session(
-        args,
-        desktop,
-        &config,
-        (input, output),
-        |config, desktop| this_os::watched_from_first_open(config, desktop, no_watch),
-    )
+    let mut config = config_file::load(args.config.as_deref())?;
+    let make =
+        |config: &Config, desktop| this_os::watched_from_first_open(config, desktop, no_watch);
+    let mode = args.mode.unwrap_or(config.default_mode);
+    let desktop = named(desktop, &mut config);
+    let (input, output) = (&mut io::stdin().lock(), &mut io::stdout());
+    if on_both(args, mode, desktop, &config) {
+        return both::serve(mode, &config, (input, output), make);
+    }
+    serve_session(args, desktop, &config, (input, output), make)
+}
+
+/// The one desktop that `--desktop` named, if it named one. `both` is put
+/// where the setting is, and read from there from here on.
+const fn named(desktop: Option<Desktops>, config: &mut Config) -> Option<Desktop> {
+    match desktop {
+        None => None,
+        Some(Desktops::Person) => Some(Desktop::Person),
+        Some(Desktops::Own) => Some(Desktop::Own),
+        Some(Desktops::Both) => {
+            config.default_desktop = Desktops::Both;
+            None
+        }
+    }
+}
+
+/// Whether a server started so has a session on each desktop. One that acts
+/// on nothing reads the person's alone, whichever was asked for, and says
+/// so (see `Desktop::set_aside`).
+fn on_both(args: &McpArgs, mode: Mode, desktop: Option<Desktop>, config: &Config) -> bool {
+    let acts = !args.read_only && mode != Mode::DryRun;
+    acts && desktop.is_none() && config.default_desktop == Desktops::Both
 }
 
 /// Serves one session over `input` and `output` until `input` ends. `make`
@@ -82,7 +114,7 @@ fn serve_session(
     desktop: Option<Desktop>,
     config: &Config,
     (input, output): (&mut dyn BufRead, &mut dyn Write),
-    make: impl FnOnce(&Config, Desktop) -> Result<(Box<dyn Platform>, Option<Shown>), Error>,
+    make: impl FnOnce(&Config, Desktop) -> both::Made,
 ) -> Result<(), Error> {
     let mode = args.mode.unwrap_or(config.default_mode);
     let mut holder = holder::Holder::new(mode, config)?;

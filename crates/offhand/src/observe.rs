@@ -137,34 +137,45 @@ pub fn choose_opened(
     windows: Vec<Window>,
     advice: &Advice,
 ) -> Result<Window, Error> {
-    let listed = |app: &str| windows.iter().any(|window| fold(&window.app) == fold(app));
-    let opened_as = |name| Some(platform.started(Some(name))?.app);
-    let opened = match pick {
-        Pick::App(name) if !listed(name) => opened_as(name).filter(|app| listed(app)),
-        Pick::Keyboard | Pick::Handle(_) | Pick::App(_) | Pick::Title(_) => None,
-    };
-    match opened {
-        Some(app) => choose(&Pick::App(app), windows, advice),
+    match opened_as(pick, platform, &windows) {
+        Some(opened) => choose(&opened, windows, advice),
         None => choose(pick, windows, advice),
+    }
+}
+
+/// The app that `pick` names by the name `open` started it by, when one of
+/// `windows` is of it and none of an app with that very name.
+pub fn opened_as(pick: &Pick, platform: &dyn Platform, windows: &[Window]) -> Option<Pick> {
+    let listed = |app: &str| windows.iter().any(|window| fold(&window.app) == fold(app));
+    match pick {
+        Pick::App(name) if !listed(name) => {
+            let app = platform.started(Some(name))?.app;
+            listed(&app).then_some(Pick::App(app))
+        }
+        Pick::Keyboard | Pick::Handle(_) | Pick::App(_) | Pick::Title(_) => None,
+    }
+}
+
+/// Whether `pick` names `window`.
+pub fn fits(pick: &Pick, window: &Window) -> bool {
+    match pick {
+        Pick::Keyboard => window.focused,
+        Pick::Handle(handle) => window.handle == *handle,
+        Pick::App(name) => fold(&window.app) == fold(name),
+        Pick::Title(text) => fold(&window.title).contains(&fold(text)),
     }
 }
 
 /// The one window `pick` names. None or several is `invalid_args`, and the
 /// message ends with `advice`.
 pub fn choose(pick: &Pick, windows: Vec<Window>, advice: &Advice) -> Result<Window, Error> {
-    let fits = |window: &Window| match pick {
-        Pick::Keyboard => window.focused,
-        Pick::Handle(handle) => window.handle == *handle,
-        Pick::App(name) => fold(&window.app) == fold(name),
-        Pick::Title(text) => fold(&window.title).contains(&fold(text)),
-    };
     let asked = match pick {
         Pick::Keyboard => "has the keyboard".to_owned(),
         Pick::Handle(handle) => format!("has the handle {}", handle.0),
         Pick::App(name) => format!("belongs to the app `{name}`"),
         Pick::Title(text) => format!("has `{text}` in its title"),
     };
-    let mut found = windows.into_iter().filter(fits);
+    let mut found = windows.into_iter().filter(|window| fits(pick, window));
     let message = match (found.next(), found.next()) {
         (Some(window), None) => return Ok(window),
         (None, _) => format!("no window {asked}{}", advice.none),

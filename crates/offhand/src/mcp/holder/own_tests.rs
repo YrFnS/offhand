@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use offhand_core::config::Config;
-use offhand_core::desktop::Desktop;
+use offhand_core::desktop::{Desktop, Desktops};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::perception::Filter;
@@ -365,7 +365,7 @@ fn an_observe_that_finds_no_window_on_the_own_desktop_names_the_ones_there() {
 fn print_config_carries_no_watch_into_the_entry() {
     use crate::mcp::print_config::render_all;
 
-    let run = (Some(Mode::Background), Some(Desktop::Own));
+    let run = (Some(Mode::Background), Some(Desktops::Own));
     let shown = render_all("offhand", false, run, true, Some("c.toml"));
     let args = r#"["mcp", "--mode", "background", "--desktop", "own", "--no-watch", "--config", "c.toml"]"#;
     assert!(shown.contains(&format!("args = {args}")), "{shown}");

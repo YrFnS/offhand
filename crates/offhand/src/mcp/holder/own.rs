@@ -16,7 +16,7 @@ use offhand_core::session::{BatchResult, Session};
 use offhand_core::text::printable;
 
 use super::after::used_window;
-use super::{Bound, Holder, Stopped};
+use super::{Bound, Holder};
 use crate::args::Pick;
 use crate::observe::{Advice, choose_opened};
 use crate::window_form;
@@ -178,6 +178,7 @@ impl Holder {
         windows: Vec<Window>,
     ) -> Result<Window, Error> {
         let none = (self.own).none_fits(&windows, self.limits.snapshot_text_chars);
+        let none = self.none_elsewhere() + &none;
         let advice = Advice {
             none: &none,
             several: SEVERAL,
@@ -199,6 +200,7 @@ impl Holder {
             .with_confirmation(&self.safety)
             .with_person(&self.drive)
             .with_seat(self.seat.clone())
+            .with_side(self.side.clone())
             .on_desktop(self.own.desktop)
     }
 
@@ -258,9 +260,6 @@ impl Holder {
                     found = Some(window.clone());
                     Ok(window)
                 });
-                if session.stopped() {
-                    self.stopped = Some(Stopped::Person);
-                }
                 if let Some(window) = found {
                     self.bound = Some(Bound {
                         window,

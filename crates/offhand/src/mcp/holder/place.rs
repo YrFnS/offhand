@@ -15,6 +15,11 @@ impl Holder {
         self
     }
 
+    /// Gives up its seat: it was found that the server can act on nothing.
+    pub fn leaves_the_list(&mut self) {
+        self.seat = None;
+    }
+
     /// What `status` says of the place in the list, with a line break. A
     /// session that acts on nothing has none, and says nothing.
     pub(super) fn place(&self) -> String {

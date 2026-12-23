@@ -1,8 +1,10 @@
 use offhand_core::config::Config;
+use offhand_core::desktop::Desktops;
 use offhand_core::modes::Mode;
 use serde_json::{Value, json};
 
-use super::print_config::{render, toml_string};
+use super::print_config::{render, render_all, toml_string};
+use crate::args::{Cli, McpArgs, parse};
 use crate::test_desktop::golden;
 
 // Each holds a backslash, a space and a quote.
@@ -99,6 +101,24 @@ fn the_entry_carries_the_mode_and_config_only_when_given() {
     }
     let shown = render("offhand", false, None, None);
     assert!(shown.contains("\ncommand = \"offhand\"\nargs = [\"mcp\"]\n"));
+}
+
+#[test]
+fn the_entry_of_a_server_on_both_desktops_starts_one() {
+    for mode in [None, Some(Mode::Background), Some(Mode::Drive)] {
+        let run = (mode, Some(Desktops::Both));
+        let shown = render_all("offhand", false, run, false, None);
+        let (heading, entry) = parts(&shown)[0];
+        let line = json_line(heading, entry);
+        let args = line.as_array().unwrap()[1..].iter();
+        let started = parse(args.map(|arg| arg.as_str().unwrap().to_owned()));
+        let args = McpArgs {
+            mode,
+            ..McpArgs::default()
+        };
+        assert_eq!(started, Ok(Cli::McpBoth(false, args)));
+        assert_eq!(shown.matches("\"both\"").count(), 4, "{shown}");
+    }
 }
 
 #[test]

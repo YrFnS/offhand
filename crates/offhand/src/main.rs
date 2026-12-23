@@ -73,7 +73,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use offhand_core::config::Config;
-use offhand_core::desktop::Desktop;
+use offhand_core::desktop::{Desktop, Desktops};
 use offhand_core::error::Error;
 use offhand_core::output;
 use offhand_core::platform::Platform;
@@ -165,8 +165,9 @@ fn main() -> ExitCode {
             }
         }
         Cli::Mcp(args) | Cli::McpOn(_, args) | Cli::McpNoWatch(_, args) => {
-            serve(&args, desktop, no_watch)
+            serve(&args, desktop.map(Desktops::from), no_watch)
         }
+        Cli::McpBoth(_, args) => serve(&args, Some(Desktops::Both), no_watch),
         Cli::Observe(args) => {
             let result = on_screen(args.config.as_deref(), |config, platform| {
                 observe::run(&args, config, platform)
@@ -214,9 +215,9 @@ fn act(args: &ActArgs, desktop: Option<Desktop>, no_watch: bool) -> ExitCode {
     if stopped { ExitCode::FAILURE } else { printed }
 }
 
-/// `offhand mcp`, on the desktop `--desktop` named, if it named one, with
+/// `offhand mcp`, on what `--desktop` named, if it named anything, with
 /// the watch window as for `act`, from its first `open` until it ends.
-fn serve(args: &McpArgs, desktop: Option<Desktop>, no_watch: bool) -> ExitCode {
+fn serve(args: &McpArgs, desktop: Option<Desktops>, no_watch: bool) -> ExitCode {
     match mcp::run(args, desktop, no_watch) {
         Ok(()) => ExitCode::SUCCESS,
         // Standard output is the protocol's, so the reason goes to a person.
