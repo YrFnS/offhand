@@ -13,8 +13,9 @@ const OBSERVE: &str = " This server works on two desktops: the person's, with th
     a later call that names none is for the window of the call before it.";
 
 const ACT: &str = " The number of the snapshot says which desktop the lines go to. An app the \
-    person has open needs no `open`: observe it and pass the number that gave. `open` is for \
-    the agent's own desktop, with `snapshot` 0 to begin with.";
+    person has open needs no `open`: observe it and pass the number that gave. `open` with \
+    `snapshot` 0 opens on the agent's own desktop. With a number of the person's desktop it \
+    opens there, in drive mode only: background mode answers `needs_drive`.";
 
 const STATUS: &str = " It says so for each of the two desktops.";
 

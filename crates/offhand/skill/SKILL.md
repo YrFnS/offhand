@@ -13,7 +13,7 @@ at the machine is asked before a risky action and can stop you at any moment.
 Before your first use run `offhand doctor`. It prints a line per check, `ok`,
 `problem` or `unknown`, with what to do under each that is not `ok`: give
 those fixes to the person, do not work around them. What offhand can do
-differs by system: `doctor` says what holds here.
+differs by system and release: `doctor` says what holds here.
 
 ## The loop
 
@@ -27,15 +27,14 @@ differs by system: `doctor` says what holds here.
    snapshot, taken once the window is still: go on from its number.
 
 An element line reads `#4 field "To"="sam@example.com" focused set focus`:
-number, role, name, value, state words such as `disabled`, and last the
+number, role, name, value, state words like `disabled`, and last the
 commands the element lists, here `set` and `focus`.
 
 Numbers belong to one snapshot. An older one, or one whose element is no
-longer what was listed, is `stale_ref`: observe again and take the new
-numbers.
+longer what was listed, is `stale_ref`: observe again for new numbers.
 
 A menu the window has open, or a dialog its app opened from it, is read with
-the window: its elements come first, under a line such as
+the window: its elements come first, under a line like
 `menu in front of the window:`, and the window's own follow under
 `the window behind it:`. While a menu is open, `type`, `key` and a click on
 anything but its items are `refused`: the menu would take them. `collapse` on
@@ -60,7 +59,7 @@ what to do from the person you work for.
 **The MCP server**, when your harness offers the tools `observe`, `act`,
 `status`, `stop`, `resume` and `unpause`. Prefer it: the server keeps one
 session with its window and snapshot. The person adds it to the harness
-(`offhand mcp --print-config` prints the entry to paste) and chooses its
+(`offhand mcp --print-config` prints the entry) and chooses its
 mode, which holds for its whole life. `status` says the mode, the window and
 the snapshot number.
 
@@ -75,8 +74,8 @@ the snapshot number.
   latest picture, counted from its top left. Use a point only where no
   element covers what you need.
 
-**The CLI**, when you have a shell and no server. Every run of `offhand act`
-is a session of its own, so it is told the window and the snapshot again:
+**The CLI**, when you have a shell and no server. Each run of `offhand act`
+is a session of its own, so tell it window and snapshot again:
 
 ```sh
 offhand windows
@@ -88,7 +87,7 @@ Name the window, by `--title`, `--app` or its handle from `offhand windows`:
 with none, `observe` reads the one with the keyboard, maybe your own
 terminal. The first line `offhand observe` prints is `snapshot` and a
 mark. Pass the mark to `--snapshot` with the same window: when that reads
-otherwise by then, no line runs and the answer is `stale_ref`.
+otherwise by then, no line runs: `stale_ref`.
 With `--json` a command prints one JSON object: `ok`, `command`, and `data`
 or an `error` with its `code` and `message`. `offhand act --stdin` reads the
 lines from standard input, which keeps typed text out of the process list.
@@ -125,11 +124,12 @@ server restarted with it.
 
 A server with `--desktop both` works on the person's desktop, in its mode, and
 on one of your own, in background mode. `observe` finds a window on either and
-says on which; when both have one it is your own, and `desktop` set to
-`person` reads the other. `act` goes where its snapshot came from: to work in
-an app the person has open, `observe` it and pass that number, with no `open`.
-Stops and the count of lines hold for both. `--desktop own` alone reaches no
-window of the person's: ask them for `both`.
+says on which; when both have one it is yours, and `desktop` `person` reads
+theirs. `act` goes where its snapshot came from: to work in an app the person
+has open, `observe` it and pass that number, with no `open`. `open` with 0
+opens on yours; with a number of theirs, on theirs, in drive mode only. Stops
+and the count of lines hold for both. `--desktop own` alone reaches no window
+of the person's: ask them for `both`.
 
 ## The agent's own desktop
 
@@ -141,7 +141,7 @@ sandbox: its apps run in the person's session and share its clipboard.
 
 It needs a server, as `offhand mcp --mode background --desktop own`: a run of
 `offhand act` makes that desktop and ends it, so its lines name their
-elements. Call `act` with `snapshot` 0 and a line such as
+elements. Call `act` with `snapshot` 0 and a line like
 `open "Character Map"`: it answers with the app's window. `open` starts an
 app by its name there, or shows an `http` or `https` address in its own
 browser, not the person's; its sign-ins may not last. A folder, a file or any
@@ -206,7 +206,7 @@ name than the one you opened, and after a web address.
   presses, and `key ctrl+a ctrl+c` two. Modifiers are `ctrl`,
   `shift`, `alt` and `meta`; keys are a letter, a digit, `enter`, `tab`,
   `esc`, `space`, `backspace`, `delete`, `home`, `end`, `pageup`,
-  `pagedown`, `up`, `down`, `left`, `right` and a function key such as `f5`.
+  `pagedown`, `up`, `down`, `left`, `right` and a function key like `f5`.
 - `focus #4` gives the element keyboard focus.
 - `open "Notepad"` opens an app by its whole name, and
   `open "https://example.com"` an address. A text with a slash is a
@@ -214,8 +214,8 @@ name than the one you opened, and after a web address.
   Start menu app, as `open "charmap"`, and starts no other.
 - `wait 500` waits 500 ms, `wait "Ready"` until the window shows that text,
   `wait "Loading" gone` until it does not.
-- `confirm "Send the email to Sam?"` asks the person, and the batch goes on
-  only after a yes.
+- `confirm "Send the email to Sam?"` asks the person, and goes on only after a
+  yes.
 - `window move 100,80` puts the top left of the session's window at that
   screen point, `window resize 900x600` gives it that size, and
   `window minimize`, `window maximize` and `window restore` do what they
@@ -250,7 +250,7 @@ name than the one you opened, and after a web address.
   no tool lifts that: only the person restarting the server does. Say that
   you were stopped, and stop. The tools `stop` and `resume` are your own
   stop, and `resume` lifts no other. Never stop another agent, as
-  `offhand stop 2` does, unless the person asked for it.
+  `offhand stop 2` does, unless the person asked.
 - **A pause**: in drive mode the person's own mouse or keyboard ends the
   batch, and `act` is `refused` until `unpause`. Call `unpause` only when
   the person has said you may go on, or has left the mouse and the keyboard
@@ -264,9 +264,9 @@ name than the one you opened, and after a web address.
 
 ## Error codes
 
-A failed tool call answers the code, a colon and what happened. A batch that
-stopped names the line that stopped it, then that line's code. The CLI gives
-the code of a command that failed as a whole only with `--json`.
+A failed tool call answers the code, a colon and what happened. A stopped
+batch names the line that stopped it, then its code. The CLI gives the code of
+a command that failed as a whole only with `--json`.
 
 - `invalid_args`: an option or an argument is unknown or missing, or no
   single window fits. Nothing ran; the message says how.
