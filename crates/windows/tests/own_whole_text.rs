@@ -30,7 +30,8 @@ use own_desk::{in_front, same_front, wait_for};
 /// field that takes a card's number a moment after the window shows. Last a
 /// text box and a rich text box of Windows Forms, each with twice the lines:
 /// they have no Text pattern, and the Value pattern gives the first 4,095
-/// units of their text and no word of the rest.
+/// units of their text and no word of the rest. And a control that says a
+/// longer value by itself, and has no text as a window.
 const SCRIPT: &str = "$lines = [char]::ConvertFromUtf32(0x1F600) + \
     ((1..300 | ForEach-Object { 'Line ' + $_ }) -join [Environment]::NewLine); \
     $rich = New-Object Windows.Controls.RichTextBox -Property @{ Height=100 }; \
@@ -54,7 +55,21 @@ const SCRIPT: &str = "$lines = [char]::ConvertFromUtf32(0x1F600) + \
                 Text=$lines + [Environment]::NewLine + $lines }; \
         $around = New-Object Windows.Forms.Integration.WindowsFormsHost \
             -Property @{ Height=60; Child=$older }; \
-        [void]$panel.Children.Add($around) }";
+        [void]$panel.Children.Add($around) }; \
+    Add-Type -ReferencedAssemblies System.Windows.Forms, Accessibility -TypeDefinition ' \
+        using System.Windows.Forms; \
+        public class Drawn : Control { \
+            public string Said; \
+            protected override AccessibleObject CreateAccessibilityInstance() { \
+                return new Its(this); } \
+            class Its : ControlAccessibleObject { \
+                Drawn drawn; \
+                public Its(Drawn it) : base(it) { drawn = it; } \
+                public override AccessibleRole Role { get { return AccessibleRole.Text; } } \
+                public override string Value { get { return drawn.Said; } set { } } } }'; \
+    [void]$panel.Children.Add((New-Object Windows.Forms.Integration.WindowsFormsHost \
+        -Property @{ Height=40; Child=(New-Object Drawn -Property @{ AccessibleName='Drawn'; \
+            Said='0123456789' * 1000 + 'the last' }) }))";
 
 /// The text of `element` put together from pieces of 700 characters.
 fn whole(platform: &mut WindowsPlatform, snapshot: &Snapshot, element: &Element) -> String {
@@ -87,7 +102,8 @@ fn a_long_text_is_read_whole_and_a_password_never() {
     let snapshot = wait_for(|| {
         let read = Snapshot::read(&mut platform, window).expect("the window is read");
         let filled = |e: &&Element| e.name.starts_with("Older ") && e.value.is_some();
-        (read.elements().iter().filter(filled).count() == 2).then_some(read)
+        let drawn = read.elements().iter().any(|e| e.name == "Drawn");
+        (drawn && read.elements().iter().filter(filled).count() == 2).then_some(read)
     })
     .expect("the window fills");
     let elements = snapshot.elements();
@@ -114,6 +130,11 @@ fn a_long_text_is_read_whole_and_a_password_never() {
         let older = older.expect("the window has the older text boxes");
         assert_eq!(whole(&mut platform, &snapshot, older), twice, "{name}");
     }
+
+    let drawn = elements.iter().find(|e| e.name == "Drawn");
+    let drawn = drawn.expect("the window has the control that says its value");
+    let said = "0123456789".repeat(1000) + "the last";
+    assert_eq!(whole(&mut platform, &snapshot, drawn), said);
 
     // The platform refuses by itself, whatever core has ruled out already.
     let secret = elements.iter().find(|e| e.state.password);
