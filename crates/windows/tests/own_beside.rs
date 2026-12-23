@@ -6,8 +6,9 @@
 //! The second agent is a second copy of this test program, as each agent has
 //! an offhand of its own. Both open Character Map and Paint, which Windows
 //! ships as a package, and one is refused Calculator, a Store app. In the
-//! other test both open Edge, each on a profile folder of its own in the
-//! temporary folder, which is removed. Edge shows its own first page there.
+//! other test both open Edge with the same settings: the second gets a
+//! profile folder of its own beside the first one's, in a temporary folder
+//! that is removed. Edge shows its own first page there.
 //! Nothing here comes onto the person's screen: the person's window in front
 //! must be the same one before and after, so a person who changes windows
 //! while it runs fails it. The names are the English ones.
@@ -179,12 +180,14 @@ impl Other {
 }
 
 /// Holds the apps `pids` and the desktop of an agent that ended to be gone.
+/// Asked for 40 s: Windows listed an Edge that had ended for 25 s, on a
+/// computer at its limit.
 fn gone(pids: &[u32], desktop: &String) {
     for &pid in pids {
-        let gone = wait_for(|| (!runs(pid)).then_some(()));
+        let gone = (0..4).find_map(|_| wait_for(|| (!runs(pid)).then_some(())));
         assert!(gone.is_some(), "process {pid} outlived its agent");
     }
-    let gone = wait_for(|| (!desktops().contains(desktop)).then_some(()));
+    let gone = (0..4).find_map(|_| wait_for(|| (!desktops().contains(desktop)).then_some(())));
     assert!(gone.is_some(), "{desktop} is still in {:?}", desktops());
 }
 
@@ -268,18 +271,21 @@ fn two_agents_have_the_same_classic_and_the_same_packaged_app_open() {
 }
 
 #[test]
-#[ignore = "makes two desktops of offhand's own, one of them in a second copy of this program, and starts Edge on both, each on a new profile of its own"]
-fn two_agents_with_a_profile_folder_each_have_a_browser_open() {
+#[ignore = "makes two desktops of offhand's own, one of them in a second copy of this program, and starts Edge on both, each on a new profile"]
+fn two_agents_with_the_same_settings_each_have_a_browser_open() {
     let front = in_front();
     let folder = format!("offhand-own-beside-{}", std::process::id());
     let folder = std::env::temp_dir().join(folder);
-    let other = Other::with("Microsoft Edge=msedge", &folder.join("theirs"));
-    let mut agent = Agent::new(folder.join("ours"));
+    let other = Other::with("Microsoft Edge=msedge", &folder.join("browser"));
+    let mut agent = Agent::new(folder.join("browser"));
     let desktop = agent.desktop();
     let opened = agent.open("Microsoft Edge");
     assert_eq!(opened, Ok(()), "{:?}", other.pids);
     let (window, browsing) = agent.window("msedge");
     println!("RAN: {:?} is process {browsing}", window.title);
+    for name in ["browser", "browser-2"] {
+        assert!(folder.join(name).join("Local State").exists(), "{name}");
+    }
     beside(other, agent, &[browsing], &desktop);
     _ = std::fs::remove_dir_all(&folder);
     same_front(front);
