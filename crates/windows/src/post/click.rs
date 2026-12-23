@@ -234,8 +234,8 @@ pub(crate) fn turns(chooses: windows::core::Result<bool>) -> Result<(), Error> {
     }
     Err(error(
         ErrorCode::Refused,
-        "a closed list is at this point, and the wheel would choose another of its options. \
-         Nothing was posted. `set #N \"name\"` chooses one, with the number of the list, and the \
+        "a closed list is at this point, and the wheel, which would choose another of its \
+         options, was not turned there. `set #N \"name\"` chooses one, with the number of the list, and the \
          wheel at a pixel beside it scrolls what is behind it",
     ))
 }

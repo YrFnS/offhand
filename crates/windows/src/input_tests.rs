@@ -2,6 +2,7 @@
 //! one. The flag and key-code numbers are the ones in Microsoft's
 //! documentation of `MOUSEINPUT`, `KEYBDINPUT` and the virtual-key codes.
 
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Button, Direction, Key, NamedKey};
@@ -11,7 +12,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     KEYBD_EVENT_FLAGS, KEYBDINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
 };
 
-use crate::input::{Desktop, all_taken, notch, paced, pointer, pressed, scaled, stroke, typed};
+use crate::input::{
+    Desktop, all_taken, notch, paced, pointer, pressed, scaled, stroke, turn_each, typed,
+};
 
 const EXTENDED: u32 = 0x1;
 const RELEASE: u32 = 0x2;
@@ -35,6 +38,27 @@ fn unit(unit: u16) -> [KEYBDINPUT; 2] {
 
 fn enter() -> Vec<KEYBDINPUT> {
     vec![key(0x0D, 0, 0), key(0x0D, 0, RELEASE)]
+}
+
+/// A notch over a closed list is a choice that nobody judged, and the notch
+/// before can have moved the list under the pointer.
+#[test]
+fn the_wheel_stops_where_a_notch_would_choose_from_a_closed_list() {
+    for (list_after, wanted) in [(0, 0), (2, 2), (9, 3)] {
+        let sent = Cell::new(0);
+        let send = || {
+            sent.set(sent.get() + 1);
+            Ok(())
+        };
+        let turned = turn_each(3, || Ok(sent.get() == list_after), send);
+        assert_eq!(sent.get(), wanted);
+        let code = turned.map_err(|error| error.code);
+        let refused = Err(ErrorCode::Refused);
+        assert_eq!(code, if wanted == 3 { Ok(()) } else { refused });
+    }
+    // A wheel of no notches asks nothing.
+    let asked = || panic!("nothing is turned");
+    assert_eq!(turn_each(0, asked, || Ok(())), Ok(()));
 }
 
 #[test]

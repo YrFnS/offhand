@@ -20,6 +20,7 @@ use std::time::Duration;
 use offhand_core::actions::{Button, Direction, Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{InputEvent, InputKey, Modifier};
+use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_ABSOLUTE,
@@ -29,11 +30,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_LWIN, VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, WHEEL_DELTA,
+    GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WHEEL_DELTA,
 };
 
 use crate::person::MARK;
+use crate::post::click::turns;
 use crate::watch::virtual_key;
 
 /// The rectangle around every display, in the pixels the pointer moves in.
@@ -61,12 +63,16 @@ impl Desktop {
 /// Posts `event`. `pause` is the wait after each character of a `Text`,
 /// the last one too: core sends a text one character to an event, and the
 /// wait has to separate those as well. A character or a key is `refused`
-/// while a modifier is down that is not offhand's own (`modifiers`).
-pub(crate) fn post(event: &InputEvent, pause: Duration) -> Result<(), Error> {
-    crate::modifiers::posting(event, || unguarded(event, pause))
+/// while a modifier is down that is not offhand's own (`modifiers`), and a
+/// notch of the wheel where it `chooses` from a closed list at the point.
+pub(crate) fn post(event: &InputEvent, pause: Duration, chooses: Chooses) -> Result<(), Error> {
+    crate::modifiers::posting(event, || unguarded(event, pause, chooses))
 }
 
-fn unguarded(event: &InputEvent, pause: Duration) -> Result<(), Error> {
+/// Whether the wheel would choose at a point (`TreeReader::wheel_chooses`).
+type Chooses<'a> = &'a dyn Fn(i32, i32) -> windows::core::Result<bool>;
+
+fn unguarded(event: &InputEvent, pause: Duration, chooses: Chooses) -> Result<(), Error> {
     match event {
         InputEvent::PointerMove { x, y } => send(&[mouse(pointer(*x, *y, Desktop::now())?)]),
         InputEvent::ButtonDown(button) => send(&[mouse(pressed(*button, true, swapped()))]),
@@ -75,7 +81,11 @@ fn unguarded(event: &InputEvent, pause: Duration) -> Result<(), Error> {
             // One event for each notch, as a wheel makes them: some apps
             // count the events and not the distance one of them carries.
             let turn = [mouse(notch(*direction))];
-            (0..*amount).try_for_each(|_| send(&turn))
+            let mut at = POINT::default();
+            // SAFETY: the pointer is to a local the call fills.
+            let chooses =
+                || unsafe { GetCursorPos(&raw mut at) }.and_then(|()| chooses(at.x, at.y));
+            turn_each(*amount, chooses, || send(&turn))
         }
         InputEvent::KeyDown(key) => send(&[keyboard(stroke(*key, false)?)]),
         InputEvent::KeyUp(key) => send(&[keyboard(stroke(*key, true)?)]),
@@ -85,6 +95,17 @@ fn unguarded(event: &InputEvent, pause: Duration) -> Result<(), Error> {
             paced(&typed(text)?, pause, character)
         }
     }
+}
+
+/// Sends `amount` notches of the wheel through `send`, each only where it
+/// `chooses` nothing (`turns`): it goes to what is under the pointer by then,
+/// and the notch before can have moved a closed list there.
+pub(crate) fn turn_each(
+    amount: u32,
+    mut chooses: impl FnMut() -> windows::core::Result<bool>,
+    mut send: impl FnMut() -> Result<(), Error>,
+) -> Result<(), Error> {
+    (0..amount).try_for_each(|_| turns(chooses()).and_then(|()| send()))
 }
 
 /// Sends each character of `characters` through `send` and waits `pause`
