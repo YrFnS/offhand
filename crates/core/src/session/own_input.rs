@@ -43,9 +43,11 @@
 //!    `middle` and `double`, the click is posted at the element's middle;
 //!    `click X,Y` is posted at the pixel, which `point` has held to the
 //!    window and its picture as in every mode, and so is the wheel of a
-//!    `scroll` that names a point. `drag` is posted in steps, each behind
-//!    the checks a click has, and lets go of the button however it ends
-//!    (`own_drag`). Both its ends are in one window: the window a button
+//!    `scroll` that names a point. A press can change what is under it, so
+//!    the second click of a `double` one is judged again (`own_mouse`), as
+//!    is the end of a `drag` before the button goes up there. `drag` is
+//!    posted in steps, each behind the checks a click has, and lets go of
+//!    the button however it ends (`own_drag`). Both its ends are in one window: the window a button
 //!    went down in has the mouse until the button goes up, so an app gives
 //!    nothing to another window from posted messages.
 //! 4. Reading back. A posted message is queued, not answered: a line is
