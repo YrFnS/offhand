@@ -141,6 +141,7 @@ pub(crate) fn state(properties: &Properties) -> State {
         checked: properties.toggle.and_then(checked),
         expanded: properties.expand_collapse.and_then(expanded),
         selected: properties.selected,
+        scrolled: None,
     }
 }
 

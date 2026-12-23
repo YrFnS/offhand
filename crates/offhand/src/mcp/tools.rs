@@ -43,6 +43,7 @@ pub fn list() -> Value {
                     "title": { "type": "string", "description": "The window whose title contains this, any case." },
                     "interactive": { "type": "boolean", "description": "Only elements that accept a command; text that is not a control is left out." },
                     "within": { "type": "integer", "description": "Only the element with this id and what is inside it." },
+                    "from": { "type": "integer", "description": "With `within`: its whole text, from this character." },
                     "text": { "type": "string", "description": "Only elements whose name or value contains this, any case." },
                     "role": { "type": "string", "enum": roles, "description": "Only elements with this role." },
                     "json": { "type": "boolean", "description": "Return JSON instead of text." },
@@ -63,8 +64,9 @@ pub fn list() -> Value {
                 program of an app the Start menu lists, as `open \"charmap\"` for Character \
                 Map, and starts no program the Start menu does not list. `check` and `uncheck` are for an \
                 element that lists `toggle`, and `collapse` for one that lists `expand`; each \
-                leaves it as the word says. `set` on a combobox that is no text field chooses \
-                the option of that name, with no `expand` before it. In place of `#id` a line may \
+                leaves it as the word says. `set` on a combobox that is no text field, or on a \
+                list that lists `set`, chooses the option or the row of that name, on screen or \
+                not, with no `expand` before it. In place of `#id` a line may \
                 give the element's name in quotes, as `click \"Save\"`, or its role and its name, \
                 as `click button \"Save\"`. The name is looked up when its line runs, so it may be \
                 of what the lines before it brought: a menu, a dialog, or the window of an app \
@@ -228,14 +230,20 @@ fn observe(
         subtree: within,
         text: args.text("text")?,
         role: args.text("role")?.map(|word| role(&word)).transpose()?,
+        from: (args.number("from")?)
+            .map(|from| usize::try_from(from).map_err(|_| wrong("from", "a character's place")))
+            .transpose()?,
     };
     let json = args.flag("json")?;
     let asked = args.flag("screenshot")?;
     args.finish()?;
     let (number, text, mut data) =
         holder.observe(platform.map_err(Error::clone)?, &pick, &filter)?;
-    // The picture is added to the whole reply, once its length is known.
-    holder.owe_picture(asked);
+    // The picture is added to the whole reply, once its length is known. A
+    // text comes with none that nobody asked for.
+    if asked || filter.from.is_none() {
+        holder.owe_picture(asked);
+    }
     if !json {
         return Ok(format!("snapshot {number}\n{}", text.trim_end()));
     }

@@ -99,6 +99,24 @@ fn of_a_longer_one_only_what_is_new_is_shown() {
 }
 
 #[test]
+fn a_change_in_what_the_snapshot_cuts_is_new_too() {
+    let row = |end: &str| {
+        let mut row = node(Role::ListItem, "Spooler", Vec::new());
+        row.value = Some(format!("{} | {end}", "a".repeat(1000)));
+        row
+    };
+    let list = |rows| Snapshot::from_tree(node(Role::Window, "w", rows));
+    let before = || (0..40).map(|_| row("one"));
+    let was = list(before().collect());
+    // Cut to what a row may take, the last rows of the two read the same.
+    let now = list(before().chain([row(&"b".repeat(999))]).collect());
+    let then = list(before().chain([row(&"b".repeat(998))]).collect());
+    let text = shown(&now, Some(&then), 1000);
+    assert!(text.starts_with("1 of 42 elements are new"), "{text}");
+    assert!(shown(&was, Some(&was), 1000).starts_with("0 of 41 elements"));
+}
+
+#[test]
 fn a_line_that_reads_as_another_is_new_once_there_are_more_of_them() {
     let row = vec!["same"; 40];
     let more = vec!["same"; 41];

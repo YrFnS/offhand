@@ -236,6 +236,8 @@ impl Facts {
             checked: (self.checkable() && !self.has(INDETERMINATE)).then(|| self.on()),
             expanded: (self.has(EXPANDABLE) || self.has(EXPANDED)).then(|| self.has(EXPANDED)),
             selected: (self.has(SELECTABLE) || self.has(SELECTED)).then(|| self.has(SELECTED)),
+            // AT-SPI says nothing of it.
+            scrolled: None,
         }
     }
 

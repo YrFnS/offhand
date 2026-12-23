@@ -57,6 +57,34 @@ fn a_disabled_element_lists_no_command() {
     assert_eq!(text(root), "#1 checkbox \"Remember me\" disabled\n");
 }
 
+/// Where a list says how far down it is, the caller sees that it goes on.
+/// Every other element prints as it did, in both forms.
+#[test]
+fn how_far_down_a_list_is_follows_its_scroll_word_and_nothing_else() {
+    let forms = |scrolled, scroll, enabled| {
+        let mut list = RawElement::new(ElementHandle(1), Role::List, "Files");
+        (list.state.scrolled, list.state.enabled) = (scrolled, enabled);
+        list.capabilities.scroll = scroll;
+        let snapshot = Snapshot::from_tree(list);
+        let view = snapshot.view(&Filter::default(), &Limits::default());
+        let view = view.expect("no subtree is named");
+        let state = view.to_json()["elements"][0]["state"].clone();
+        (view.to_text(), state.get("scrolled").cloned())
+    };
+    let said = |text: &str, percent: Option<u8>| (format!("{text}\n"), percent.map(Value::from));
+    let list = "#1 list \"Files\"";
+    let (at_top, at_end) = (forms(Some(0), true, true), forms(Some(100), true, true));
+    assert_eq!(at_top, said(&format!("{list} scroll 0%"), Some(0)));
+    assert_eq!(at_end, said(&format!("{list} scroll 100%"), Some(100)));
+    assert_eq!(
+        forms(None, true, true),
+        said(&format!("{list} scroll"), None)
+    );
+    // It accepts no command, so there is no word for the number to follow.
+    let disabled = forms(Some(40), true, false);
+    assert_eq!(disabled.0, format!("{list} disabled\n"));
+}
+
 #[test]
 fn a_name_cannot_leave_its_line_or_its_quotes() {
     let hostile = [

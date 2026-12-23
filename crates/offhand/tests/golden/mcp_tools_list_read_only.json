@@ -9,6 +9,10 @@
             "description": "The window of this app: its whole name, any case.",
             "type": "string"
           },
+          "from": {
+            "description": "With `within`: its whole text, from this character.",
+            "type": "integer"
+          },
           "interactive": {
             "description": "Only elements that accept a command; text that is not a control is left out.",
             "type": "boolean"

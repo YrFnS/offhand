@@ -23,7 +23,7 @@ pub use self::replay::ReplayArgs;
 pub use self::run::RunArgs;
 pub use self::stop::StopArgs;
 pub use self::values::role;
-use self::values::{display, element, handle};
+use self::values::{display, element, handle, place};
 
 /// What the user asked for.
 #[derive(Debug, PartialEq, Eq)]
@@ -324,6 +324,7 @@ fn observe(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
             "--title" => pick(&mut parsed.pick, Pick::Title(value(&mut args, option)?))?,
             "--interactive" => parsed.filter.interactive = true,
             "--within" => parsed.filter.subtree = Some(element(&value(&mut args, option)?)?),
+            "--from" => parsed.filter.from = Some(place(&value(&mut args, option)?)?),
             "--text" => parsed.filter.text = Some(value(&mut args, option)?),
             "--role" => parsed.filter.role = Some(role(&value(&mut args, option)?)?),
             "--screenshot" => parsed.screenshot = Some(PathBuf::from(value(&mut args, option)?)),

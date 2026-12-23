@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use super::{read_only, unpause};
 use crate::args::Pick;
-use crate::observe::print;
+use crate::observe::{print, whole};
 use crate::window_form;
 
 mod after;
@@ -122,7 +122,8 @@ impl Holder {
     /// that lines of `act` opened and looked in since: naming another is
     /// `refused`, and naming none reads that window again. Once that window
     /// is gone every `observe` is `stale_ref`, also when a new window has
-    /// its handle.
+    /// its handle. With `from` it is a piece of one element's text, and the
+    /// snapshot stays the current one.
     pub fn observe(
         &mut self,
         platform: &mut dyn Platform,
@@ -130,6 +131,7 @@ impl Holder {
         filter: &Filter,
     ) -> Result<(u64, String, Value), Error> {
         self.running()?;
+        let text_of = whole::asked(filter)?;
         self.end_trial(platform, pick);
         let bound_to = self.bound.as_ref().map(|bound| bound.window.handle);
         // The list below is a new truth for every handle in it, so a new
@@ -164,7 +166,32 @@ impl Holder {
                 ),
             ));
         }
-        self.read(platform, &window, filter)
+        match text_of {
+            Some(place) => self.piece(platform, &window, place),
+            None => self.read(platform, &window, filter),
+        }
+    }
+
+    /// A piece of the text of the element `id` of the current snapshot, from
+    /// its character `from` on.
+    fn piece(
+        &mut self,
+        platform: &mut dyn Platform,
+        window: &Window,
+        (id, from): (u32, usize),
+    ) -> Result<(u64, String, Value), Error> {
+        let Some(bound) = &mut self.bound else {
+            return Err(Error::new(
+                ErrorCode::StaleRef,
+                "the window was not read yet, so the number names nothing; observe it first",
+            ));
+        };
+        let piece = bound.session.text(platform, id, from);
+        if bound.session.stopped() {
+            self.stopped = Some(Stopped::Person);
+        }
+        let (text, data) = whole::print(window, &piece?, &self.limits);
+        Ok((bound.number, text, data))
     }
 
     /// The part of `observe` that follows the choice of `window`. A first

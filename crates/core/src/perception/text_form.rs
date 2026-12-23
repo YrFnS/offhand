@@ -8,10 +8,14 @@
 //! the value, the states that differ from the ordinary case, then the
 //! commands the element accepts through accessibility: `click`, `set`,
 //! `scroll`, `focus`, `toggle` (and with it `check` and `uncheck`), `expand`
-//! (and with it `collapse`), `select`. An empty name is left out. A caller pays for every
-//! character, so nothing else is printed, but one line before each part of
-//! a snapshot that holds what windows its window owns (see `owned`).
+//! (and with it `collapse`), `select`. After `scroll` stands how far down
+//! the element is scrolled where its app says so, as `scroll 40%`: below 100%
+//! it goes on under what is listed. An empty name is left out. A caller
+//! pays for every character, so nothing else is printed, but one line
+//! before each part of a snapshot that holds what windows its window owns
+//! (see `owned`).
 
+use super::cut::Most;
 use super::element::{Capabilities, Element, State};
 use super::view::View;
 use crate::text::quote;
@@ -26,13 +30,7 @@ impl View<'_> {
                 text.push_str(heading);
                 text.push('\n');
             }
-            line(
-                &mut text,
-                indent,
-                element,
-                self.name_chars(element),
-                self.text_chars,
-            );
+            line(&mut text, indent, element, self.most);
         }
         text.push_str(&self.left_out());
         text
@@ -81,36 +79,33 @@ impl Element {
     /// of its value, for a message that lists a few.
     pub(crate) fn printed(&self, chars: usize) -> String {
         let mut text = String::new();
-        line(&mut text, 0, self, chars, chars);
+        line(&mut text, 0, self, Most::same(chars));
         text.truncate(text.trim_end().len());
         text
     }
 }
 
-/// One element's line, `indent` spaces in.
-pub(super) fn line(
-    text: &mut String,
-    indent: usize,
-    element: &Element,
-    name_chars: usize,
-    value_chars: usize,
-) {
+/// One element's line, `indent` spaces in, its name and value cut to `most`.
+pub(super) fn line(text: &mut String, indent: usize, element: &Element, most: Most) {
     for _ in 0..indent {
         text.push(' ');
     }
     text.push_str(&format!("#{} {}", element.id, element.role.word()));
     if !element.name.is_empty() {
         text.push(' ');
-        text.push_str(&quote(&element.name, name_chars));
+        text.push_str(&quote(&most.name(element), usize::MAX));
     }
-    if let Some(value) = &element.value {
+    if let Some(value) = most.value(element) {
         text.push_str(if element.name.is_empty() { " =" } else { "=" });
-        text.push_str(&quote(value, value_chars));
+        text.push_str(&quote(&value, usize::MAX));
     }
     for (holds, word) in marks(element.state, element.capabilities) {
         if holds {
             text.push(' ');
             text.push_str(word);
+        }
+        if let (true, "scroll", Some(percent)) = (holds, word, element.state.scrolled) {
+            text.push_str(&format!(" {percent}%"));
         }
     }
     text.push('\n');
@@ -127,6 +122,8 @@ fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 15]
         checked,
         expanded,
         selected,
+        // No word of its own: it follows `scroll` (`line`).
+        scrolled: _,
     } = state;
     let Capabilities {
         press,

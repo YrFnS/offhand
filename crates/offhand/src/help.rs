@@ -45,6 +45,7 @@ Options for observe:
                                      of what it read, which act --snapshot takes
   --interactive                      Print only the elements that accept a command
   --within <#id>                     Print only this element and what is inside it
+  --from <n>                         With --within: print its whole text from character n on, 0 first
   --text <text>                      Print only the elements whose name or value contains this text
   --role <word>                      Print only the elements with this role, such as button or field
   --screenshot <file.png>            Also write a picture of the window to this file, in place

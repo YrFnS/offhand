@@ -57,6 +57,7 @@ const PLAIN: State = State {
     checked: None,
     expanded: None,
     selected: None,
+    scrolled: None,
 };
 
 #[test]

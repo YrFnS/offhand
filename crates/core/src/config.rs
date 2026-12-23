@@ -8,6 +8,7 @@ use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::safety::RiskRules;
 
+mod actions;
 mod agents;
 mod browser;
 mod built_in;
@@ -26,6 +27,7 @@ mod timing;
 mod watch;
 mod web;
 
+pub use actions::Actions;
 pub use agents::Agents;
 pub use browser::{
     Browser, MARK, PROFILE_CHARS, PROFILE_FLAG, SHOWN, SIGNED_OUT, own_folder, profile_text,
@@ -62,21 +64,6 @@ pub struct Config {
     pub web: Web,
 }
 
-/// What a command does when its line leaves a choice open.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Actions {
-    /// How many wheel notches a `scroll` that names no amount turns. At
-    /// least 1.
-    pub scroll_amount: u32,
-}
-
-impl Default for Actions {
-    fn default() -> Self {
-        Self { scroll_amount: 3 }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Limits {
@@ -93,9 +80,14 @@ pub struct Limits {
     pub snapshot_text_chars: usize,
     /// The most characters of its name a snapshot prints for an element
     /// with the role `text` and no capability: text that is there to be
-    /// read, such as a paragraph of a web page or a label. Its value, and
-    /// every other name, keeps `snapshot_text_chars`. At least 1.
+    /// read, such as a paragraph of a web page or a label. So is the value
+    /// of a row of a list that cannot be set, which is its columns. Every
+    /// other name and value keeps `snapshot_text_chars`. At least 1.
     pub snapshot_plain_text_chars: usize,
+    /// The most characters of an element's whole text that one call of the
+    /// MCP tool `observe` with `from` gives. The command line gives all the
+    /// rest at once: its next run would not know of this one. At least 1.
+    pub text_piece_chars: usize,
     /// The longest one `wait` line may pause, in milliseconds. At least 1.
     pub wait_millis: u32,
     /// How long a line that calls its element by name looks for one that is
@@ -171,6 +163,8 @@ impl Default for Limits {
             // of them fit here whole, for 15% and 5% more characters in
             // the whole snapshot.
             snapshot_plain_text_chars: 300,
+            // About 1,000 tokens of English text a piece.
+            text_piece_chars: 4000,
             wait_millis: 10_000,
             name_millis: 2000,
             key_repeats: 50,
@@ -320,6 +314,7 @@ impl Config {
                 "limits.snapshot_plain_text_chars",
                 limits.snapshot_plain_text_chars == 0,
             ),
+            ("limits.text_piece_chars", limits.text_piece_chars == 0),
             ("limits.wait_millis", limits.wait_millis == 0),
             ("limits.key_repeats", limits.key_repeats == 0),
             ("limits.type_chars", limits.type_chars == 0),

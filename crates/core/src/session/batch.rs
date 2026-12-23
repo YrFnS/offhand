@@ -75,6 +75,7 @@ pub struct Session {
     pub(super) opening: super::brought::Opening,
     /// Whether a line acted since the window was read at rest (see `names`).
     pub(super) stirred: bool,
+    pub(super) pieces: super::piece::Pieces,
     /// How many lines the session has taken up, whatever became of them.
     pub(super) lines: usize,
     asking: Asking,
@@ -126,6 +127,7 @@ impl Session {
             unmoved: false,
             opening: super::brought::Opening::default(),
             stirred: false,
+            pieces: super::piece::Pieces::default(),
             lines: 0,
             asking: Asking::from_settings(&Safety::default()),
             stop_key: StopKey::from_settings(&Safety::default()),
@@ -327,13 +329,10 @@ impl Session {
         began: &mut bool,
     ) -> Result<bool, Error> {
         if self.used_up() {
-            return Err(Error::new(
-                ErrorCode::Refused,
-                format!(
-                    "the session has taken up the {} lines limits.session_lines allows; start a new session",
-                    self.limits.session_lines
-                ),
-            ));
+            let most = self.limits.session_lines;
+            let why = format!("the session has taken up the {most} lines limits.session_lines");
+            let why = why + " allows; start a new session";
+            return Err(Error::new(ErrorCode::Refused, why));
         }
         self.lines += 1;
         limits::check(command, &self.limits)?;

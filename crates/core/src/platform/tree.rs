@@ -3,6 +3,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::perception::{Bounds, Capabilities, Role, State};
+use crate::safety::takes_card_details;
 
 /// A platform's own name for one element. Core never looks inside it. It
 /// stays valid until the next snapshot of the element's window, and no two
@@ -34,6 +35,12 @@ impl RawElement {
         let mut hasher = DefaultHasher::new();
         id.hash(&mut hasher);
         hasher.finish()
+    }
+
+    /// Whether the text in this element is never read: it is a password field
+    /// or one for the details of a payment card.
+    pub fn hides_its_text(&self) -> bool {
+        self.state.password || takes_card_details(self.role, &self.name, self.capabilities)
     }
 
     /// An enabled element with no identity, value, bounds, capabilities or

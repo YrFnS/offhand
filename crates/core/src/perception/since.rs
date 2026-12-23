@@ -2,17 +2,18 @@
 //! is short, and otherwise what it was not shown before, when that is.
 //!
 //! Elements have no name that outlives a snapshot, so the two lists are
-//! compared by what they print: an element whose line reads as one of the
-//! list before it is not new, whatever its number is now.
+//! compared by what they say: an element whose line, with nothing cut, reads
+//! as one of the list before it is not new, whatever its number is now.
 
 use std::collections::{HashMap, VecDeque};
 
+use super::cut::Most;
 use super::element::Element;
 use super::text_form::line;
 use super::view::View;
 
 /// The text of `now`: whole when it holds at most `chars` characters, and
-/// otherwise the lines that the list `before`, of snapshot `number`, does
+/// otherwise the lines of what the list `before`, of snapshot `number`, does
 /// not have. When those are more than `chars` too, as after another page
 /// came, or there is no list before it, it is the whole list all the same:
 /// a caller that is shown a part would only ask for the rest.
@@ -32,13 +33,13 @@ fn since(now: &View<'_>, number: u64, before: &View<'_>) -> String {
     let mut listed: HashMap<String, VecDeque<u32>> = HashMap::new();
     for element in before.elements() {
         listed
-            .entry(printed(before, element))
+            .entry(unnumbered(element))
             .or_default()
             .push_back(element.id);
     }
     let (mut new, mut count, mut moved, mut part) = (String::new(), 0, false, None);
     for element in now.elements() {
-        match (listed.get_mut(&printed(now, element))).and_then(VecDeque::pop_front) {
+        match (listed.get_mut(&unnumbered(element))).and_then(VecDeque::pop_front) {
             Some(id) => moved |= id != element.id,
             None => {
                 // Which of the windows it is in: a dialog that just opened
@@ -48,8 +49,7 @@ fn since(now: &View<'_>, number: u64, before: &View<'_>) -> String {
                     new.push('\n');
                 }
                 count += 1;
-                let (name, value) = (now.name_chars(element), now.text_chars);
-                line(&mut new, 0, element, name, value);
+                line(&mut new, 0, element, now.most);
             }
         }
     }
@@ -67,20 +67,15 @@ fn since(now: &View<'_>, number: u64, before: &View<'_>) -> String {
     )
 }
 
-/// The line of `element` in `view` without its number, which a change
-/// elsewhere in the window moves.
-fn printed(view: &View<'_>, element: &Element) -> String {
+/// The line of `element` without its number, which a change elsewhere in the
+/// window moves, and with all of its name and value: a change in what the
+/// snapshot cuts is a change too.
+fn unnumbered(element: &Element) -> String {
     let mut text = String::new();
     let unnumbered = Element {
         id: 0,
         ..element.clone()
     };
-    line(
-        &mut text,
-        0,
-        &unnumbered,
-        view.name_chars(element),
-        view.text_chars,
-    );
+    line(&mut text, 0, &unnumbered, Most::WHOLE);
     text
 }
