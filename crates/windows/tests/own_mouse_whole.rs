@@ -288,3 +288,30 @@ fn nothing_is_sent_behind_a_dialog(desk: &mut Desk) {
         refuses(desk, line, "while a dialog of its app is open");
     }
 }
+
+/// "Show bar" shows a window of the form's with no title bar and a menu bar
+/// of WPF in it, as a window of tools has.
+const BAR: &str = r#"Add-Type -AssemblyName System.Windows.Forms, PresentationFramework;
+$form = New-Object Windows.Forms.Form -Property @{ Text='stand-in' };
+$field = New-Object Windows.Forms.TextBox -Property @{ AccessibleName='Field' };
+$shows = New-Object Windows.Forms.Button -Property @{ Text='Show bar'; Top=40 };
+$bar = New-Object Windows.Window -Property @{ Title='bar'; WindowStyle='None'; Width=200;
+    Height=60; Left=600; Top=20; ResizeMode='NoResize'; ShowActivated=$false };
+$bar.Content = New-Object Windows.Controls.Menu;
+[void]$bar.Content.Items.Add((New-Object Windows.Controls.MenuItem -Property @{ Header='Tools' }));
+$shows.Add_Click({ $of = New-Object Windows.Interop.WindowInteropHelper $bar;
+    $of.Owner = $form.Handle; $bar.Show() });
+$form.Controls.AddRange(@($field, $shows)); [void]$form.ShowDialog()"#;
+
+/// The bar is a menu to UI Automation, for as long as its window is open.
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn a_menu_bar_in_a_window_of_its_own_takes_no_keys() {
+    stand_in(BAR, |desk| {
+        desk.until("the window", |desk| desk.text.contains("\"Show bar\""));
+        desk.does("click {Show bar}", |desk| desk.text.contains("\"Tools\""));
+        desk.does("focus {Field}\ntype \"r\"", |desk| {
+            desk.element("Field").value.as_deref() == Some("r")
+        });
+    });
+}
