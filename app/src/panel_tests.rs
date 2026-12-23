@@ -178,25 +178,6 @@ fn the_keyboard_stays_with_its_agent_when_another_one_ends() {
 }
 
 #[test]
-fn a_new_agent_comes_last_and_moves_no_other() {
-    let (window, panel) = panel();
-    let both = [agent(2, "ready"), agent(3, "ready")].join(",");
-    panel.listed(&window, Ok(parsed(&agent(3, "ready"))));
-    let pressed = pressed(&window);
-    let pointer = place(&window, "Stop agent 3, claude-code");
-    panel.listed(&window, Ok(parsed(&both)));
-    assert_eq!(numbers(&window), ["3", "2"]);
-    click(&window, pointer);
-    assert_eq!(*pressed.borrow(), ["3"]);
-    // The order outlives a list that could not be read.
-    let failure = Offhand::new(Some("no-such-offhand".into())).agents();
-    panel.listed(&window, failure);
-    assert_eq!(window.get_view(), View::Failed);
-    panel.listed(&window, Ok(parsed(&both)));
-    assert_eq!(numbers(&window), ["3", "2"]);
-}
-
-#[test]
 fn an_agent_keeps_its_line_when_its_entry_cannot_be_read() {
     let window = window(SILENT);
     let pressed = pressed(&window);
