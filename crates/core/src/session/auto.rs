@@ -24,13 +24,17 @@
 //! input to the end of the batch, also while a line runs behind. Before such
 //! a line nobody is watched, as in background mode.
 
+use super::admit::admit;
 use super::ask;
 use super::background::{needs_drive, plain_click};
 use super::batch::Session;
 use super::change;
+use super::drive::{middle, no_place};
 use super::fresh;
 use super::front;
+use super::names::named_elements;
 use super::own_desktop::no_window;
+use super::point::Frame;
 use super::result::Way;
 use crate::actions::{Command, Target, WindowChange};
 use crate::config::Allow;
@@ -207,7 +211,8 @@ impl Session {
     /// background or drive. A line for drive mode is `needs_drive` where the
     /// setting or the person said no, before anybody is asked about it, and
     /// `refused` while their own mouse or keyboard has paused it. With `ask`,
-    /// this is where they are asked, once.
+    /// this is where they are asked, once, and only about a line that would
+    /// run with their yes.
     pub(super) fn mode_of(
         &mut self,
         platform: &mut dyn Platform,
@@ -227,6 +232,7 @@ impl Session {
         };
         if self.real == RealInput::Ask {
             self.person.begins(platform)?;
+            self.would_run(platform, command)?;
             self.real = match ask::real_input(platform, self.asking) {
                 Ok(()) => RealInput::Yes,
                 Err(why) => RealInput::No(why),
@@ -259,6 +265,43 @@ impl Session {
             Err(behind) if behind.code == ErrorCode::Refused => Ok(()),
             Err(error) => Err(error),
         }
+    }
+
+    /// Fails as the real input of `command` would before its first event:
+    /// nobody is asked for the mouse and the keyboard for a line that cannot
+    /// run. A line the gate stops is one that could, and the gate asks after
+    /// this.
+    fn would_run(&self, platform: &mut dyn Platform, command: &Command) -> Result<(), Error> {
+        let snapshot = self.live();
+        let frame = Frame {
+            mode: Mode::Drive,
+            ..self.frame()
+        };
+        let amounts = (self.actions.scroll_amount, &self.limits);
+        match admit(
+            platform,
+            frame,
+            snapshot,
+            command,
+            &self.rules,
+            amounts,
+            None,
+        ) {
+            Err(error) if error.code != ErrorCode::NeedsConfirm => return Err(error),
+            Ok(_) | Err(_) => {}
+        }
+        // Neither goes to the window in front.
+        if matches!(command, Command::Open { .. } | Command::Window { .. }) {
+            return Ok(());
+        }
+        if matches!(command, Command::Scroll { target: None, .. }) {
+            return Err(no_place());
+        }
+        let aims = named_elements(command)
+            .into_iter()
+            .map(|id| middle(&fresh::named(platform, snapshot, id)?))
+            .collect::<Result<Vec<_>, _>>()?;
+        front::check(platform, self.window.ok_or_else(no_window)?, &aims).map(drop)
     }
 
     /// Whether `error` is owed to the pause, for a caller that says how one

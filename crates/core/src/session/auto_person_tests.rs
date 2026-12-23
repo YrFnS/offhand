@@ -97,8 +97,9 @@ fn whatever_is_no_yes_is_a_no_until_the_session_ends() {
         let (mut session, number) = asking(&mut fake);
         match answer {
             Some(answer) => fake.answer(answer),
-            // The look at the stop key goes through, the question does not.
-            None => fake.fail_after(1, Error::new(ErrorCode::Unsupported, "no display")),
+            // The look at the stop key goes through, and the reads of whether
+            // the line could run: the question does not.
+            None => fake.fail_after(1 + 3, Error::new(ErrorCode::Unsupported, "no display")),
         }
         // A yes that nobody asks for.
         fake.answer(Answer::Yes);
@@ -167,6 +168,28 @@ fn a_yes_to_real_input_is_no_yes_to_a_risky_line_and_the_other_way_round() {
         fake.received(),
         [Received::Action(handle(3), ElementAction::Press)]
     );
+}
+
+#[test]
+fn nobody_is_asked_about_a_line_that_could_not_run_with_their_yes() {
+    // Another button has the place of #2 since the look at the window.
+    let renamed = tree_with("Save draft", |save| save.name = "Delete".to_owned());
+    for (in_front, now, line, code) in [
+        (false, tree(), "type \"x\"", ErrorCode::Refused),
+        (false, tree(), REAL, ErrorCode::Refused),
+        (true, renamed, REAL, ErrorCode::StaleRef),
+        (true, tree(), "scroll down 2", ErrorCode::Refused),
+    ] {
+        let mut fake = fake();
+        let (mut session, number) = asking(&mut fake);
+        put(&mut fake, in_front, now);
+        fake.answer(Answer::Yes);
+        let result = session.run(&mut fake, number, &batch(line)).unwrap();
+        assert_eq!(stop_code(&result), Some(code), "{line}");
+        assert!(fake.asked().is_empty(), "{line}");
+        assert_eq!(session.real_input(), Some(&RealInput::Ask), "{line}");
+        assert!(result.ways.is_empty() && fake.received().is_empty());
+    }
 }
 
 #[test]
