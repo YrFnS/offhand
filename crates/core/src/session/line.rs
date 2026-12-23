@@ -82,6 +82,11 @@ impl Session {
         // stopped the session meanwhile, whatever the question was told.
         self.stop_key.check(platform)?;
         let acts = change::acts(command) && !already;
+        // Nor may a window that came in front meanwhile be acted on in a
+        // pause (see `auto`).
+        if acts && !drives && self.mode == Mode::Auto {
+            self.keeps_off(platform, command)?;
+        }
         (did.began, self.stirred) = (did.began | acts, self.stirred | acts);
         self.reshaping(mode, &step);
         self.person.posted = false;

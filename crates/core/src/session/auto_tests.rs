@@ -203,6 +203,20 @@ fn a_result_says_the_way_of_each_line_that_acted() {
     }
 }
 
+/// An event whose post failed can have reached the app all the same.
+#[test]
+fn a_line_whose_first_event_failed_is_named_as_begun() {
+    let begun_with_nothing_received = |calls| {
+        let mut fake = desk();
+        let (_, mut session) = run(Mode::Auto, &Drive::default(), &mut fake, "wait 5");
+        fake.fail_after(calls, Error::new(ErrorCode::Io, "it failed"));
+        let result = session.run(&mut fake, 1, &batch("click #2 right"));
+        let ways = result.map(|result| result.ways).unwrap_or_default();
+        fake.received().is_empty() && ways == [(1, Way::Begun)]
+    };
+    assert!((0..40).any(begun_with_nothing_received));
+}
+
 #[test]
 fn the_ways_count_from_the_first_line_of_a_batch_that_opens_something() {
     let mut fake = FakePlatform::new();

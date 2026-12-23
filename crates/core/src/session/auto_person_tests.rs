@@ -174,7 +174,10 @@ fn a_yes_to_real_input_is_no_yes_to_a_risky_line_and_the_other_way_round() {
 fn nobody_is_asked_about_a_line_that_could_not_run_with_their_yes() {
     // Another button has the place of #2 since the look at the window.
     let renamed = tree_with("Save draft", |save| save.name = "Delete".to_owned());
+    let disabled = tree_with("Send", |send| send.state.enabled = false);
     for (in_front, now, line, code) in [
+        (false, tree(), "window maximize", ErrorCode::Refused),
+        (true, disabled, "click #3 right", ErrorCode::Refused),
         (false, tree(), "type \"x\"", ErrorCode::Refused),
         (false, tree(), REAL, ErrorCode::Refused),
         (true, renamed, REAL, ErrorCode::StaleRef),

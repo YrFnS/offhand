@@ -24,7 +24,7 @@
 //! input to the end of the batch, also while a line runs behind. Before such
 //! a line nobody is watched, as in background mode.
 
-use super::admit::admit;
+use super::admit::{admit, enabled};
 use super::ask;
 use super::background::{needs_drive, plain_click};
 use super::batch::Session;
@@ -36,6 +36,7 @@ use super::names::named_elements;
 use super::own_desktop::no_window;
 use super::point::Frame;
 use super::result::Way;
+use super::window;
 use crate::actions::{Command, Target, WindowChange};
 use crate::config::Allow;
 use crate::desktop::Desktop;
@@ -252,7 +253,11 @@ impl Session {
 
     /// `refused` during a pause for a line that acts behind and could take
     /// the mouse or the keyboard from the person all the same.
-    fn keeps_off(&mut self, platform: &mut dyn Platform, command: &Command) -> Result<(), Error> {
+    pub(super) fn keeps_off(
+        &mut self,
+        platform: &mut dyn Platform,
+        command: &Command,
+    ) -> Result<(), Error> {
         self.person.last_look(platform);
         let Err(paused) = self.person.refuses() else {
             return Ok(());
@@ -291,7 +296,11 @@ impl Session {
             Ok(_) | Err(_) => {}
         }
         // Neither goes to the window in front.
-        if matches!(command, Command::Open { .. } | Command::Window { .. }) {
+        if let Command::Window { change } = command {
+            let on = (self.window.ok_or_else(no_window)?, Desktop::Person);
+            return window::askable(platform, on, *change).map(drop);
+        }
+        if matches!(command, Command::Open { .. }) {
             return Ok(());
         }
         if matches!(command, Command::Scroll { target: None, .. }) {
@@ -300,6 +309,7 @@ impl Session {
         let mut aims = Vec::new();
         for id in named_elements(command) {
             let spot = fresh::named(platform, snapshot, id)?;
+            enabled(&spot.element)?;
             // `fill` clicks nothing: such a field needs no place on screen.
             let filled = matches!(command, Command::Set { .. }) && spot.element.capabilities.typed;
             if !filled {
