@@ -211,9 +211,11 @@ pub(super) fn mouse(
     what: impl FnOnce(i32, i32) -> Posted,
 ) -> Result<(), Error> {
     let ((x, y), window) = aim(platform, window, on)?;
+    // An app can take its time to say what is there, and the watch window
+    // can close or a menu open meanwhile.
+    lands(platform, window, on, (x, y), rules)?;
     shown(platform)?;
     menu::clear(platform, window, Sends::Pointer)?;
-    lands(platform, window, on, (x, y), rules)?;
     platform.post(window, &what(x, y))
 }
 

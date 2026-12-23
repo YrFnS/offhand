@@ -2,9 +2,10 @@
 //! button, a double click and the wheel at a point are posted, each behind
 //! the checks a plain click has.
 
-use super::fixtures::{batch, fake, fake_with, handle, tree, tree_with};
+use super::fixtures::{WINDOW, batch, fake, fake_with, handle, tree, tree_with};
+use super::menu_tests::{menu, menu_window};
 use super::own_input_tests::{observed, posted, run, untouched};
-use super::point_fixtures::Desk;
+use super::point_fixtures::{Change, Desk};
 use crate::actions::{Button, Direction};
 use crate::desktop::Desktop;
 use crate::error::ErrorCode;
@@ -194,6 +195,28 @@ fn what_took_the_place_while_the_question_was_open_is_not_pressed() {
         // "Send" as it was, with another button over its middle.
         let covered = holding("Send", "Delete all", (240, 210));
         assert_eq!(ask(Some(covered)), Some(covered_as), "{line}");
+    }
+}
+
+/// An app can take its time to say what is at a point.
+#[test]
+fn what_changes_while_the_app_says_what_is_there_stops_the_press() {
+    let hides = |fake: &mut FakePlatform| fake.set_shown(false);
+    let opens = |fake: &mut FakePlatform| {
+        fake.set_menu(WINDOW, menu_window(), menu());
+    };
+    let changes: [(Change, &str); 2] = [(hides, "watch window"), (opens, "a menu is open")];
+    for (meanwhile, why) in changes {
+        for line in ["click #2 right", "click #2 double", "drag #2 #4"] {
+            let mut desk = Desk::new();
+            let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut desk.fake);
+            desk.meanwhile = Some(meanwhile);
+            let ran = session.run(&mut desk, number, &batch(line)).unwrap();
+            let stop = ran.stopped.unwrap_or_else(|| panic!("{line} ran"));
+            assert_eq!(stop.error.code, ErrorCode::Refused, "{line}");
+            assert!(stop.error.message.contains(why), "{line}: {}", stop.error);
+            assert!(untouched(&desk.fake), "{line}");
+        }
     }
 }
 

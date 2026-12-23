@@ -81,9 +81,10 @@ pub(super) fn drag(
         moves
             .map(|(wait, at)| (wait, at, DragPart::Move))
             .chain([(STEP, end, DragPart::Release)]);
-    clear(platform)?;
     lands(platform, window, from, start, rules)?;
     lands(platform, window, to, end, rules)?;
+    // Last: the app can take its time to answer the two above.
+    clear(platform)?;
     let mut held = Held {
         platform,
         window,

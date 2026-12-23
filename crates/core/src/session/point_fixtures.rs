@@ -60,6 +60,9 @@ pub(super) fn run_pictured(mode: Mode, platform: &mut dyn Platform, lines: &str)
     session.run(platform, number, &batch(lines)).unwrap()
 }
 
+/// A change of the screen.
+pub(super) type Change = fn(&mut FakePlatform);
+
 /// The fixture screen, with what a test changes about it.
 pub(super) struct Desk {
     pub fake: FakePlatform,
@@ -71,6 +74,8 @@ pub(super) struct Desk {
     pub next: Option<RawElement>,
     /// How often it was asked what is at a point.
     pub asked_at: usize,
+    /// What happens while the app says what is at a point.
+    pub meanwhile: Option<Change>,
 }
 
 impl Desk {
@@ -81,6 +86,7 @@ impl Desk {
             blind: false,
             next: None,
             asked_at: 0,
+            meanwhile: None,
         }
     }
 }
@@ -152,7 +158,11 @@ impl Platform for Desk {
             let cannot_say = "this desktop cannot say which element is at a point";
             return Err(Error::new(ErrorCode::Unsupported, cannot_say));
         }
-        self.fake.element_at(window, x, y)
+        let at = self.fake.element_at(window, x, y);
+        if let Some(happens) = self.meanwhile {
+            happens(&mut self.fake);
+        }
+        at
     }
 }
 
