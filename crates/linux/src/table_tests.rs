@@ -80,16 +80,17 @@ fn scrolled((down, across): (i32, i32)) -> Option<(i32, i32)> {
 
 /// An app whose window holds the table, which has in view what `sees` says.
 fn app(test: &str, sees: Sees) -> Fake {
-    sized(test, i32::MAX, sees)
+    sized(test, i32::MAX, &["Component", "Table"], sees)
 }
 
-/// Such an app, whose table says it has `count` cells and lists one.
-fn sized(test: &str, count: i32, sees: Sees) -> Fake {
+/// Such an app, whose table says it has `count` cells and lists one, and
+/// offers `offers`: with no Component it has no place on the screen.
+fn sized(test: &str, count: i32, offers: &'static [&'static str], sees: Sees) -> Fake {
     let table = Thing {
         path: "/table",
         role: 55,
         states: SHOWN | 1 << 31,
-        offers: &["Component", "Table"],
+        offers,
         extents: PLACE,
         children: &["/cell/9/9"],
         ..Thing::default()
@@ -183,8 +184,10 @@ fn a_big_table_stops_at_the_count_with_whole_rows_and_one_with_no_cell_in_view_i
     assert_eq!(flat(&unseen).len(), 2);
     assert_eq!(flat(&unseen)[1].value, None);
     // One that is not too big to list is listed, wherever its cells are.
-    let listed = tree(&sized("big-table-listed", 3000, |_| None), 50_000);
-    assert_eq!(flat(&listed)[2].name, "R9C9");
+    for offers in [&["Component", "Table"][..], &["Table"]] {
+        let listed = tree(&sized("big-table-listed", 3000, offers, |_| None), 50_000);
+        assert_eq!(flat(&listed)[2].name, "R9C9", "{offers:?}");
+    }
 }
 
 #[test]

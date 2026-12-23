@@ -206,12 +206,16 @@ fn open(
         adopt(all, place, atspi::nodes(answer), most, met);
     }
     for (place, fits) in in_part {
-        let view = all[place].facts.bounds().zip(all[0].facts.bounds());
-        let Some(view) = view.and_then(|(table, window)| table::in_view(table, window)) else {
-            continue;
-        };
         let left = most.saturating_sub(all.len());
-        if let Some(shown) = table::shown(bus, &all[place].node, view, left, answered)? {
+        let shown = match all[place].facts.bounds().zip(all[0].facts.bounds()) {
+            Some((table, window)) => match table::in_view(table, window) {
+                Some(view) => table::shown(bus, &all[place].node, view, left, answered)?,
+                // It is scrolled out of its window.
+                None => continue,
+            },
+            None => None,
+        };
+        if let Some(shown) = shown {
             all[place].value = Some(shown.part);
             let first = all.len();
             adopt(all, place, shown.cells, most, met);
