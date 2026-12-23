@@ -1,10 +1,10 @@
-//! The thread of one of the two sessions, and the router's end of it.
+//! The threads of the two sessions, and the router's end of them.
 
 use std::io::{self, Write};
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use offhand_core::agents::Seat;
 use offhand_core::desktop::{Desktop, Shown};
@@ -12,8 +12,8 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Platform;
 use serde_json::Value;
 
-use crate::mcp::holder::{Holder, other};
-use crate::mcp::protocol::{Screen, failure, refuse, write};
+use crate::mcp::holder::{Holder, Other, other};
+use crate::mcp::protocol::{Request, Screen, failure, refuse, respond, write};
 
 /// The platform of a session, and whether the person is shown its desktop:
 /// `this_os::watched_from_first_open`, or a test's.
@@ -25,12 +25,23 @@ const INTERNAL_ERROR: i64 = -32603;
 /// What a session does for the router, on its own thread.
 type Job<'a> = Box<dyn FnOnce(&mut Holder, Screen<'_>) + Send + 'a>;
 
+/// What a session has to do and has done, as its thread and the router see
+/// it.
+#[derive(Default)]
+struct Load {
+    /// How many jobs it was given and did not end.
+    jobs: AtomicUsize,
+    /// How many of them are calls that wait for their answer.
+    calls: AtomicUsize,
+    /// `Holder::in_use`, after the latest call.
+    used: AtomicBool,
+}
+
 /// The router's end of one session.
 pub(super) struct Link<'a> {
-    pub(super) desktop: Desktop,
+    desktop: Desktop,
     jobs: Sender<Job<'a>>,
-    /// How many jobs it was given and did not end.
-    queued: Arc<AtomicUsize>,
+    load: Arc<Load>,
     /// Whether it let the router wait in vain. It counts until the session
     /// has caught up.
     late: bool,
@@ -39,7 +50,51 @@ pub(super) struct Link<'a> {
 /// The session's end of a `Link`.
 pub(super) struct Work<'a> {
     jobs: Receiver<Job<'a>>,
-    queued: Arc<AtomicUsize>,
+    load: Arc<Load>,
+}
+
+/// The router's ends of both sessions.
+pub(super) struct Links<'a> {
+    /// The person's desktop, then the agent's own.
+    both: [Link<'a>; 2],
+    /// How long an answer of theirs is waited for.
+    patience: Duration,
+}
+
+impl<'a> Links<'a> {
+    pub(super) const fn new(both: [Link<'a>; 2], patience: Duration) -> Self {
+        Self { both, patience }
+    }
+
+    pub(super) const fn both(&self) -> &[Link<'a>; 2] {
+        &self.both
+    }
+
+    pub(super) const fn on(&mut self, desktop: Desktop) -> &mut Link<'a> {
+        let [person, own] = &mut self.both;
+        match desktop {
+            Desktop::Person => person,
+            Desktop::Own => own,
+        }
+    }
+
+    /// Until when an answer to what is asked now is waited for.
+    pub(super) fn until(&self) -> Instant {
+        Instant::now() + self.patience
+    }
+
+    /// What each session answers, the one on the person's desktop first.
+    /// None for one that is silent.
+    pub(super) fn ask_both<T: Send + 'a>(
+        &mut self,
+        ask: impl Fn(&mut Holder, Screen<'_>) -> T + Clone + Send + 'a,
+    ) -> [Option<T>; 2] {
+        // Both before either is waited for, so that the waits are one.
+        let until = self.until();
+        let [person, own] = &mut self.both;
+        let asked = (person.ask(ask.clone()), own.ask(ask));
+        [person.answer(asked.0, until), own.answer(asked.1, until)]
+    }
 }
 
 impl Work<'_> {
@@ -57,38 +112,74 @@ impl Work<'_> {
                 Err(error) => Err(error),
             };
             job(&mut holder, screen);
-            self.queued.fetch_sub(1, SeqCst);
+            self.load.jobs.fetch_sub(1, SeqCst);
         }
     }
 }
 
 impl<'a> Link<'a> {
     pub(super) fn new(desktop: Desktop) -> (Self, Work<'a>) {
-        let ((give, jobs), queued) = (channel(), Arc::<AtomicUsize>::default());
+        let ((give, jobs), load) = (channel(), Arc::<Load>::default());
         let link = Self {
             desktop,
             jobs: give,
-            queued: queued.clone(),
+            load: load.clone(),
             late: false,
         };
-        (link, Work { jobs, queued })
+        (link, Work { jobs, load })
     }
 
-    pub(super) fn idle(&self) -> bool {
-        self.queued.load(SeqCst) == 0
+    /// Whether it has answered every call it was given.
+    pub(super) fn at_rest(&self) -> bool {
+        self.load.calls.load(SeqCst) == 0
+    }
+
+    /// Whether a call that names no window is for this session: it has a
+    /// window or opened an app, or a call for it is not answered yet.
+    pub(super) fn in_use(&self) -> bool {
+        !self.at_rest() || self.load.used.load(SeqCst)
     }
 
     /// Whether it is not to be waited for: it hangs, broke down or is long
     /// at work.
     pub(super) fn silent(&mut self) -> bool {
-        self.late &= !self.idle();
+        self.late &= self.load.jobs.load(SeqCst) > 0;
         self.late
     }
 
     /// Gives it `job`. One that broke down drops it.
     pub(super) fn send(&self, job: impl FnOnce(&mut Holder, Screen<'_>) + Send + 'a) {
-        self.queued.fetch_add(1, SeqCst);
+        self.load.jobs.fetch_add(1, SeqCst);
         _ = self.jobs.send(Box::new(job));
+    }
+
+    /// Gives it a call to answer on `output`, which was read after so many
+    /// `stops`, with what is `known` of the other desktop.
+    pub(super) fn call(
+        &self,
+        request: Request,
+        known: Other,
+        stops: usize,
+        output: &'a Output<'a>,
+    ) {
+        let owed = Owed {
+            id: Some(request.id.clone()),
+            desktop: self.desktop,
+            output,
+        };
+        let load = self.load.clone();
+        load.calls.fetch_add(1, SeqCst);
+        self.send(move |holder, screen| {
+            if output.failed() {
+                return;
+            }
+            holder.begins(known, stops);
+            let reply = respond(request, &mut true, holder, screen);
+            // Before the reply, which the next call may follow at once.
+            load.used.store(holder.in_use(), SeqCst);
+            load.calls.fetch_sub(1, SeqCst);
+            owed.pay(&reply);
+        });
     }
 
     /// Asks it something, unless it is silent.
@@ -165,14 +256,14 @@ impl<'a> Output<'a> {
 
 /// The reply a request is owed. A session that breaks down over it leaves
 /// an error in its place.
-pub(super) struct Owed<'a> {
-    pub(super) id: Option<Value>,
-    pub(super) desktop: Desktop,
-    pub(super) output: &'a Output<'a>,
+struct Owed<'a> {
+    id: Option<Value>,
+    desktop: Desktop,
+    output: &'a Output<'a>,
 }
 
 impl Owed<'_> {
-    pub(super) fn pay(mut self, reply: &Value) {
+    fn pay(mut self, reply: &Value) {
         self.id = None;
         self.output.write(reply);
     }

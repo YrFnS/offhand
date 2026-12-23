@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use super::fixtures::{batch, fake, session, session_with};
-use super::{HALTED, Session, Side};
+use super::{HALTED, OVERTAKEN, Session, Side};
 use crate::config::{Limits, Safety};
 use crate::desktop::Desktop;
 use crate::error::ErrorCode;
@@ -101,7 +101,7 @@ fn a_stop_made_while_a_batch_waits_ends_it_and_the_callers_own_is_lifted() {
     for by_key in [false, true] {
         let [(_, mut fake, _), _] = pair(Mode::Background);
         let [other, side] = Side::pair();
-        let stops = other.clone();
+        let (stops, call) = (other.clone(), side.clone());
         let session = session(Mode::Background).with_pause(move |_| {
             if by_key {
                 stops.stop_by_key();
@@ -117,9 +117,33 @@ fn a_stop_made_while_a_batch_waits_ends_it_and_the_callers_own_is_lifted() {
         assert_eq!(stop.error.message == HALTED, !by_key, "{stop:?}");
         assert!(fake.received().is_empty());
         other.lift();
+        call.answers(other.stops());
         let again = session.run(&mut fake, number, &batch("click #2"));
         assert_eq!(again.is_ok(), !by_key, "nothing lifts the person's stop");
+        assert_eq!(fake.received().is_empty(), by_key);
     }
+}
+
+#[test]
+fn lines_of_a_call_from_before_a_stop_never_run_whatever_lifts_it() {
+    let [other, side] = Side::pair();
+    let call = side.clone();
+    let mut session = session(Mode::Background).with_side(side);
+    let mut fake = fake();
+    let number = session.observe(&mut fake).unwrap().0;
+    for _ in 0..3 {
+        let sent = other.stops();
+        other.halt();
+        other.lift();
+        call.answers(sent);
+        assert!(!other.halted());
+        let ran = session.run(&mut fake, number, &batch("click #2")).unwrap();
+        assert_eq!(ran.stopped.unwrap().error.message, OVERTAKEN);
+        assert_eq!(fake.received().len(), 0);
+    }
+    call.answers(other.stops());
+    let ran = session.run(&mut fake, number, &batch("click #2")).unwrap();
+    assert_eq!((ran.done, fake.received().len()), (1, 1));
 }
 
 #[test]

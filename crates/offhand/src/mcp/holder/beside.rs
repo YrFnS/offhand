@@ -55,12 +55,16 @@ impl Holder {
         self.other.is_some()
     }
 
-    /// Takes what is known of the other desktop for the call that comes.
-    pub fn elsewhere(&mut self, other: Other) {
+    /// Takes what is known of the `other` desktop for the call that comes,
+    /// and how many `stops` there had been when that was read.
+    pub fn begins(&mut self, other: Other, stops: usize) {
         self.other = Some(other);
+        self.side.answers(stops);
     }
 
-    pub const fn is_bound(&self) -> bool {
+    /// Whether this session has a window, so that a call that names none can
+    /// be for it.
+    pub const fn in_use(&self) -> bool {
         self.bound.is_some()
     }
 

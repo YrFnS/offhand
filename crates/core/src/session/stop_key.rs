@@ -31,6 +31,11 @@ const OUTSIDE: &str = "the person stopped this session from outside, with `offha
 /// What a session its caller stopped answers.
 pub const HALTED: &str = "the session is stopped; the tool resume lifts the stop";
 
+/// What a line answers whose call is from before such a stop, once that is
+/// lifted.
+pub const OVERTAKEN: &str = "the session was stopped after this call was sent, and resume does \
+                             not bring its lines back: send again what is still to be done";
+
 /// One session's watch on its stop key. Once the person has stopped the
 /// session it stays stopped: nothing here lifts it.
 pub(super) struct StopKey {
@@ -94,7 +99,8 @@ impl StopKey {
     /// it, or the other session of its server; `refused` for as long as the
     /// key cannot be watched, because a session nobody can stop does not
     /// act; and `refused` while the caller's own stop holds, which a server
-    /// of two sessions takes while a batch runs.
+    /// of two sessions takes while a batch runs, and for the call it came
+    /// into also after that.
     pub fn check(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
         if !self.stopped() && self.seat.as_ref().is_some_and(Seat::stop_asked) {
             self.outside = true;
@@ -139,6 +145,9 @@ impl StopKey {
         }
         if self.side.halted() {
             return Err(Error::new(ErrorCode::Refused, HALTED));
+        }
+        if self.side.overtaken() {
+            return Err(Error::new(ErrorCode::Refused, OVERTAKEN));
         }
         Ok(())
     }

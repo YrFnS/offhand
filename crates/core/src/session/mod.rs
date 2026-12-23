@@ -69,7 +69,7 @@ pub use opening::{by_name, looks, needs_no_window};
 pub use result::{BatchResult, Stop};
 pub use settle::Settled;
 pub use side::Side;
-pub use stop_key::HALTED;
+pub use stop_key::{HALTED, OVERTAKEN};
 
 #[cfg(test)]
 mod admit_tests;

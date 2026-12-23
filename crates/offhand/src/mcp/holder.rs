@@ -13,7 +13,7 @@ use offhand_core::modes::Mode;
 use offhand_core::perception::{Filter, Picture};
 use offhand_core::platform::{CaptureTarget, Platform, Window};
 use offhand_core::safety::RiskRules;
-use offhand_core::session::{BatchResult, HALTED, Session, Side};
+use offhand_core::session::{BatchResult, HALTED, OVERTAKEN, Session, Side};
 use serde_json::Value;
 
 use super::{read_only, unpause};
@@ -333,7 +333,8 @@ impl Holder {
         }
         // The caller's own stop is said as what it is, and is no key that
         // cannot be watched.
-        self.report(unwatched.as_ref().filter(|why| why.message != HALTED))
+        let key = |why: &&Error| ![HALTED, OVERTAKEN].contains(&&*why.message);
+        self.report(unwatched.as_ref().filter(key))
     }
 
     fn report(&self, unwatched: Option<&Error>) -> String {
