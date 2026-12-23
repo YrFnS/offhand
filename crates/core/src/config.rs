@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use crate::actions::{Key, KeyCombo};
-use crate::desktop::Desktop;
+use crate::desktop::Desktops;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::safety::RiskRules;
@@ -47,8 +47,9 @@ pub use web::Web;
 pub struct Config {
     /// The mode used when a call names none.
     pub default_mode: Mode,
-    /// The desktop background mode works on when a call names none.
-    pub default_desktop: Desktop,
+    /// The desktop background mode works on when a call names none. `both`
+    /// is for `offhand mcp`, in background and in drive mode.
+    pub default_desktop: Desktops,
     pub actions: Actions,
     pub agents: Agents,
     pub browser: Browser,

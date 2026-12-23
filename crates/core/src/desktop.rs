@@ -46,15 +46,19 @@ impl Desktop {
     /// for. The arguments are `of_run`'s, which has refused the one case
     /// this does not speak of: a drive run that itself names the agent's
     /// own desktop.
-    pub fn set_aside(chosen: Option<Self>, default: Self, mode: Mode) -> Option<&'static str> {
-        match (chosen.unwrap_or(default), mode) {
-            (Self::Person, Mode::DryRun | Mode::Background | Mode::Drive)
-            | (Self::Own, Mode::Background) => None,
-            (Self::Own, Mode::DryRun) => Some(
+    pub fn set_aside(
+        chosen: Option<Self>,
+        default: impl Into<Desktops>,
+        mode: Mode,
+    ) -> Option<&'static str> {
+        match (chosen.map_or_else(|| default.into(), Desktops::from), mode) {
+            (Desktops::Person, Mode::DryRun | Mode::Background | Mode::Drive)
+            | (Desktops::Own | Desktops::Both, Mode::Background) => None,
+            (Desktops::Own | Desktops::Both, Mode::DryRun) => Some(
                 "the agent's own desktop was asked for, and it is for background mode: a dry \
                  run acts on nothing, and what it reads is on the person's desktop",
             ),
-            (Self::Own, Mode::Drive) => Some(
+            (Desktops::Own | Desktops::Both, Mode::Drive) => Some(
                 "the agent's own desktop was asked for, and it is for background mode: drive \
                  mode runs on the person's desktop",
             ),
@@ -65,10 +69,19 @@ impl Desktop {
     /// held to the mode as `in_mode` says. A run that names none takes
     /// `default`, the `default_desktop` setting, which speaks of background
     /// mode only: a drive run that names no desktop is on the person's.
-    pub fn of_run(chosen: Option<Self>, default: Self, mode: Mode) -> Result<Self, Error> {
+    /// The setting `both` is for a server, and there `invalid_args`.
+    pub fn of_run(
+        chosen: Option<Self>,
+        default: impl Into<Desktops>,
+        mode: Mode,
+    ) -> Result<Self, Error> {
         match (chosen, mode) {
             (Some(chosen), Mode::DryRun | Mode::Background | Mode::Drive) => chosen.in_mode(mode),
-            (None, Mode::Background) => Ok(default),
+            (None, Mode::Background) => match default.into() {
+                Desktops::Person => Ok(Self::Person),
+                Desktops::Own => Ok(Self::Own),
+                Desktops::Both => Err(for_a_server()),
+            },
             (None, Mode::DryRun | Mode::Drive) => Ok(Self::Person),
         }
     }
@@ -92,6 +105,48 @@ impl Desktop {
             )),
         }
     }
+}
+
+/// The desktops a server works on: one, or both at once with a session on
+/// each. It is also the setting for a call that names none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Desktops {
+    #[default]
+    Person,
+    Own,
+    Both,
+}
+
+impl Desktops {
+    /// The desktops as they are written on the command line, in the config
+    /// and in the list of agents.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Person => Desktop::Person.as_str(),
+            Self::Own => Desktop::Own.as_str(),
+            Self::Both => "both",
+        }
+    }
+}
+
+impl From<Desktop> for Desktops {
+    fn from(one: Desktop) -> Self {
+        match one {
+            Desktop::Person => Self::Person,
+            Desktop::Own => Self::Own,
+        }
+    }
+}
+
+/// What a command that works on one desktop answers to `both`.
+fn for_a_server() -> Error {
+    Error::new(
+        ErrorCode::InvalidArgs,
+        "the desktop `both` is for `offhand mcp`, whose server works on the person's desktop and \
+         on the agent's own at once; this command works on one: choose --desktop person or \
+         --desktop own",
+    )
 }
 
 /// Whether the person is shown the agent's own desktop while a session
@@ -162,11 +217,12 @@ impl FromStr for Desktop {
         match text {
             "person" => Ok(Self::Person),
             "own" => Ok(Self::Own),
+            "both" => Err(for_a_server()),
             other => Err(Error::new(
                 ErrorCode::InvalidArgs,
                 format!(
                     "unknown desktop `{other}`; use person, for the person's desktop, or own, \
-                     for the agent's own desktop"
+                     for the agent's own desktop; `offhand mcp` also takes both"
                 ),
             )),
         }
