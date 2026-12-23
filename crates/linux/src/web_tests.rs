@@ -43,13 +43,20 @@ fn a_field_reads_as_its_text_and_a_password_never_does() {
     let entry = field(ENTRY);
     assert_eq!(entry.held(), Held::Text);
     // Nothing on the bus writes into it: drive mode types.
-    assert!(!entry.capabilities().set_value && !entry.capabilities().press);
+    let can = entry.capabilities();
+    assert!(can.typed && !can.set_value && !can.press);
+    assert!(facts(11, SHOWN | EDITABLE, &[]).capabilities().typed);
+    assert!(facts(40, ENTRY, &["activate"]).capabilities().typed);
+    for closed in [facts(11, SHOWN, &[]), facts(29, SHOWN, &[])] {
+        assert!(!closed.capabilities().typed);
+    }
     // A list that can be typed into is a field, and one that cannot is not.
     assert_eq!(facts(11, SHOWN | EDITABLE, &[]).held(), Held::Text);
     assert_eq!(facts(11, SHOWN, &[]).held(), Held::Nothing);
     // Chromium says neither `enabled` nor `sensitive` of a read-only field.
     let fixed = field(GREYED | READ_ONLY);
     assert!(fixed.state().enabled && fixed.held() == Held::Text);
+    assert!(!fixed.capabilities().typed);
     assert!(!field(GREYED | EDITABLE).state().enabled);
 
     assert_eq!(facts(40, ENTRY, &["activate"]).held(), Held::Nothing);

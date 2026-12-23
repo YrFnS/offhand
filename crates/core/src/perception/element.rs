@@ -60,7 +60,8 @@ impl Bounds {
 
 /// The accessibility actions an element supports: one flag per
 /// `platform::ElementAction`, but for `expand`, which stands for `Expand`
-/// and `Collapse` both, and `chosen`, which tells more of `set_value`.
+/// and `Collapse` both, `chosen`, which tells more of `set_value`, and
+/// `typed`, which is no action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Capabilities {
     pub press: bool,
@@ -69,6 +70,9 @@ pub struct Capabilities {
     /// The value set is the name of an option, which is then chosen, as a
     /// click on it does: the element is a closed list and takes no text.
     pub chosen: bool,
+    /// No action writes its text, and the keyboard does: a field of a web
+    /// page on Linux. False for one that can only be read.
+    pub typed: bool,
     pub scroll: bool,
     pub toggle: bool,
     pub expand: bool,
@@ -111,6 +115,7 @@ impl Element {
     /// Whether it is a drop-down list whose options no accessibility action
     /// chooses: they are known only while it is open, and a click opens it.
     pub fn lists_when_open(&self) -> bool {
-        self.role == Role::ComboBox && !self.capabilities.set_value
+        let can = self.capabilities;
+        self.role == Role::ComboBox && !can.set_value && !can.typed
     }
 }

@@ -195,6 +195,8 @@ pub(crate) fn capabilities(properties: &Properties) -> Capabilities {
         focus: properties.keyboard_focusable,
         set_value: properties.setting != Setting::Nothing,
         chosen: properties.setting == Setting::Option,
+        // UI Automation writes the fields of a web page too.
+        typed: false,
         scroll: properties.scrollable,
         toggle: properties.toggle.is_some(),
         // A leaf node has the pattern and nothing to expand.

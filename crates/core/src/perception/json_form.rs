@@ -62,8 +62,9 @@ fn element_json(element: &Element, name_chars: usize, value_chars: usize) -> Val
         press,
         focus,
         set_value,
-        // The command that does it is `set` either way.
+        // The command that does it is `set` in all three cases.
         chosen: _,
+        typed: _,
         scroll,
         toggle,
         expand,
