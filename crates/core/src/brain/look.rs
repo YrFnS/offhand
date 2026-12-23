@@ -73,7 +73,10 @@ pub(super) fn look(
         Ok(snapshot.view(&Filter::default(), limits)?.to_text())
     });
     match read {
-        Ok(text) => Look::Read(text),
+        Ok(text) => {
+            session.window_shown();
+            Look::Read(text)
+        }
         Err(error) => Look::Failed(words::unread(&error)),
     }
 }

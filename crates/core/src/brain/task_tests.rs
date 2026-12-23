@@ -366,3 +366,18 @@ fn a_reply_opens_an_app_and_names_what_is_in_its_window() {
     let wanted = [Received::Action(handle(4), set), press(2)];
     assert_eq!(fake.received(), wanted);
 }
+
+#[test]
+fn a_model_that_was_shown_its_window_after_an_open_may_name_what_is_in_it() {
+    // The app it opened shows none, and each turn shows the window it has.
+    let mut fake = fake();
+    fake.set_installed(&["Paint"]);
+    let mut model = Told::new(&["open \"Paint\"", "click \"Save draft\"", "done \"saved\""]);
+    let limits = Limits::default();
+    let session = unbound(Mode::Background, limits.clone(), &fake);
+    let mut session = session.on_desktop(Desktop::Own).unwrap();
+    session.bind(WINDOW).unwrap();
+    let ran = run_in(&mut session, &mut fake, &mut model, &steps(3), &limits);
+    assert_eq!(ran.codes(), [None, None, None]);
+    assert_eq!(fake.received(), [press(2)]);
+}

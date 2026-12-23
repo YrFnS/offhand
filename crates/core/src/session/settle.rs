@@ -61,7 +61,9 @@ impl Session {
         let typing = self.typing.take().filter(|id| self.holds(*id));
         let (before, number) = (self.snapshot.take(), self.number);
         let (picture, reshaped) = (self.picture.take(), self.reshaped);
+        let unseen = self.opening.unseen;
         let read = self.read_at_rest(platform, before.clone());
+        self.opening.unseen = unseen;
         // Two rows that read alike and changed places are other elements
         // under the same numbers.
         let moved = |now: &Snapshot| before.as_ref().is_some_and(|was| now.changed_places(was));
@@ -93,7 +95,6 @@ impl Session {
     pub fn settle_on_screen(&mut self, platform: &mut dyn Platform) -> Result<Settled<'_>, Error> {
         // Asked only when a change is not to be expected: it costs a look.
         if std::mem::take(&mut self.unmoved) && self.moved(platform) == Some(false) {
-            self.opening.unseen = false;
             return Ok(Settled {
                 number: self.number,
                 snapshot: self.snapshot.as_ref().ok_or_else(no_window)?,
