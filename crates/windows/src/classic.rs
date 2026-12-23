@@ -1,0 +1,269 @@
+//! The older Windows controls (a tab control, a list box, a combo box, a
+//! list view, a tree), where UI Automation changes the control and the app
+//! never hears of it.
+//!
+//! Such a control tells its app of a change by a message to its parent
+//! window, and does so for a person's click and key, not for the message
+//! that sets the same thing from outside. The pages of Microsoft say so of
+//! `TCM_SETCURSEL`, `LB_SETCURSEL`, `LB_SETSEL` and `CB_SETCURSEL`, and
+//! UI Automation, which stands in for a control that has no provider of
+//! its own, goes that way: a tab was marked and the page shown stayed the
+//! old one, a list item was selected and its app did not know. Seen on
+//! Windows 11 on plain Win32 windows, with version 5 and version 6 of the
+//! controls, and on Windows Forms of .NET Framework 4.8.
+//!
+//! So here each is done by the control's own message, and the app is told
+//! once:
+//! - a tab by `TCM_SETCURFOCUS`, with which the control itself asks its
+//!   parent (`TCN_SELCHANGING`), stays where it is when that says no, and
+//!   tells it (`TCN_SELCHANGE`): learn.microsoft.com, "TCM_SETCURFOCUS
+//!   message". With the style `TCS_BUTTONS` it moves the focus alone, and
+//!   the notice cannot be sent for the control ("the WM_NOTIFY message
+//!   cannot be sent between processes"), so such a tab is refused.
+//! - an item of a list box by `LB_SETCURSEL` or `LB_SETSEL`, and then the
+//!   `WM_COMMAND` its parent gets for a click: "LBN_SELCHANGE notification
+//!   code", which only a list with the style `LBS_NOTIFY` sends.
+//! - an option of a combo box by `CB_SETCURSEL`, and then `CBN_SELENDOK`
+//!   and `CBN_SELCHANGE`, in the order an arrow key gives them. Text of its
+//!   own, which UI Automation sets, is followed by `CBN_EDITUPDATE` and
+//!   `CBN_EDITCHANGE`.
+//!
+//! None of these moved the pointer, took the focus or brought a window to
+//! the front: the calls that do were counted inside the app and not made.
+//!
+//! The Invoke of a list item is a double click with the real mouse: UI
+//! Automation called `SendInput` with six events, in the app or, where it
+//! could not get into it, in offhand's own process. So a press selects the
+//! item instead, as one click does. That of a column's header is a click
+//! with it, and is refused. The Toggle of the check box beside a
+//! tree's item answered and changed nothing, and it is refused. So is that
+//! of a list view's when UI Automation could not get into the app; when it
+//! could, the row itself has the Toggle, which works and tells the app.
+//!
+//! A control with a provider of its own (`UiaHasServerSideProvider`), as
+//! Windows Forms of .NET 11 has, told its app once for each of these and is
+//! left to it. Only its combo box did not: not when its value was set, and
+//! the Invoke of an option of its open list did nothing.
+
+use std::result;
+use std::time::Duration;
+
+use offhand_core::platform::ElementAction;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Accessibility::{
+    IUIAutomationElement, UIA_CONTROLTYPE_ID, UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId,
+    UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_HeaderItemControlTypeId,
+    UIA_LegacyIAccessibleChildIdPropertyId, UIA_ListItemControlTypeId,
+    UIA_NativeWindowHandlePropertyId, UIA_TabItemControlTypeId, UiaHasServerSideProvider,
+};
+use windows::Win32::UI::WindowsAndMessaging::{CBN_EDITCHANGE, CBN_EDITUPDATE};
+use windows::core::Result;
+
+use crate::act::{Failed, unsupported};
+use crate::cache;
+use crate::tree::TreeReader;
+use crate::until_modal;
+
+mod control;
+#[cfg(test)]
+mod control_tests;
+
+use control::Control;
+pub(crate) use control::Kind;
+
+const HAND: &str = "this is drawn by the control it is in, which takes a click on it only from the \
+                    mouse, and nothing was done; click it at its point";
+const BUTTON_TAB: &str = "this tab is drawn as a button, and its app hears only of a click on it, \
+                          so nothing was done; click it at its point";
+const NO_OPTION: &str = "the list has no option of exactly this name, and nothing was chosen; \
+                         open it to see its options";
+const KEPT: &str = "the app did not leave the tab it shows, as when something on it is to be \
+                    finished first; look at the window";
+
+/// What is done in place of UI Automation's own call.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Classic {
+    /// Turn the tab control to the tab at this place.
+    Tab(Control, usize),
+    /// Select the item at this place of the list box.
+    Item(Control, usize),
+    /// Choose the option at this place of the combo box, and close its
+    /// list or not.
+    Option(Control, usize, bool),
+    /// UI Automation sets the text, and the combo box's app is told.
+    Text(Control),
+    /// UI Automation selects the item, and its control tells the app.
+    Row,
+}
+
+impl Classic {
+    /// Does it. `uia` is the call UI Automation has for it.
+    pub(crate) fn act(self, uia: impl FnOnce() -> Result<()>) -> Result<()> {
+        match self {
+            Self::Tab(tabs, index) => tabs.turn(index),
+            Self::Item(list, index) => list.pick(index),
+            Self::Option(combo, index, closes) => combo.choose(index, closes),
+            Self::Text(combo) => {
+                uia()?;
+                combo.tell(CBN_EDITUPDATE)?;
+                combo.tell(CBN_EDITCHANGE)
+            }
+            Self::Row => uia(),
+        }
+    }
+
+    /// Fails when the app kept the tab it showed. One that shows a box in
+    /// front of `window` has yet to say, and one whose tabs are gone took it.
+    pub(crate) fn taken(self, window: HWND) -> result::Result<(), Failed> {
+        match self {
+            Self::Tab(tabs, index)
+                if !tabs.shows(index).unwrap_or(true) && !until_modal::modal(window) =>
+            {
+                Err(unsupported(KEPT))
+            }
+            Self::Tab(..) | Self::Item(..) | Self::Option(..) | Self::Text(_) | Self::Row => Ok(()),
+        }
+    }
+}
+
+/// Who does an action on an item of a control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum By {
+    /// UI Automation, as for any element.
+    Uia,
+    /// UI Automation, by its Select and never by its Invoke.
+    Select,
+    /// The tab control.
+    Tabs,
+    /// The list box.
+    List,
+    /// The combo box whose list it is.
+    Combo,
+    /// The mouse or the keyboard alone.
+    Hand,
+}
+
+/// Who does it for an item with the control type `role`, in a control of
+/// the kind `kind`, which has a UI Automation provider of its own or not.
+pub(crate) fn by(role: UIA_CONTROLTYPE_ID, kind: Kind, own_provider: bool) -> By {
+    let check = role == UIA_CheckBoxControlTypeId;
+    match kind {
+        // Its Select tells the app, and its Invoke answers and does nothing.
+        Kind::Options if own_provider => By::Select,
+        _ if own_provider => By::Uia,
+        Kind::View | Kind::Tree if check => By::Hand,
+        Kind::Header if role == UIA_HeaderItemControlTypeId => By::Hand,
+        Kind::View if role == UIA_ListItemControlTypeId => By::Select,
+        Kind::Tab if role == UIA_TabItemControlTypeId => By::Tabs,
+        Kind::List if role == UIA_ListItemControlTypeId => By::List,
+        Kind::Options => By::Combo,
+        Kind::View | Kind::Tree | Kind::Tab | Kind::List | Kind::Combo | Kind::Header => By::Uia,
+    }
+}
+
+/// What `action` on `element`, as it was just read, does in place of UI
+/// Automation's call; None for one that is UI Automation's to do. Fails
+/// for one that nothing but the mouse or the keyboard does.
+pub(crate) fn of(
+    reader: &TreeReader,
+    element: &IUIAutomationElement,
+    action: &ElementAction,
+    wait: Duration,
+) -> result::Result<Option<Classic>, Failed> {
+    let role = UIA_CONTROLTYPE_ID(cache::number(element, UIA_ControlTypePropertyId)?);
+    let own = cache::number(element, UIA_NativeWindowHandlePropertyId).unwrap_or(0);
+    let own = HWND(own as isize as *mut _);
+    let items = [
+        UIA_TabItemControlTypeId,
+        UIA_ListItemControlTypeId,
+        UIA_CheckBoxControlTypeId,
+        UIA_HeaderItemControlTypeId,
+    ];
+    match action {
+        ElementAction::SetValue(text) => field(Control::new(own, wait), role, text),
+        ElementAction::Press | ElementAction::Select | ElementAction::Toggle
+            if own.is_invalid() && items.contains(&role) =>
+        {
+            item(reader, element, role, wait, action)
+        }
+        ElementAction::Press
+        | ElementAction::Focus
+        | ElementAction::Scroll { .. }
+        | ElementAction::Toggle
+        | ElementAction::Expand
+        | ElementAction::Collapse
+        | ElementAction::Select => Ok(None),
+    }
+}
+
+/// `of` for an element with no window of its own.
+fn item(
+    reader: &TreeReader,
+    element: &IUIAutomationElement,
+    role: UIA_CONTROLTYPE_ID,
+    wait: Duration,
+    action: &ElementAction,
+) -> result::Result<Option<Classic>, Failed> {
+    let Ok(Some((above, window))) = reader.window_above(element) else {
+        return Ok(None);
+    };
+    let control = Control::new(window, wait);
+    let Some(kind) = control.kind() else {
+        return Ok(None);
+    };
+    // SAFETY: the call takes the handle by value, whatever it names.
+    let own_provider = unsafe { UiaHasServerSideProvider(window) }.as_bool();
+    // UI Automation numbers the items of a control it stands in for from 1.
+    let place = || {
+        // SAFETY: `element` is a live COM object, which is all the call needs.
+        let id = unsafe { element.GetCurrentPropertyValue(UIA_LegacyIAccessibleChildIdPropertyId) };
+        let id = i32::try_from(&id.ok()?).ok()?;
+        usize::try_from(id - 1).ok()
+    };
+    Ok(match by(role, kind, own_provider) {
+        By::Uia => None,
+        By::Select => Some(Classic::Row),
+        // The item beside the box can still be selected.
+        By::Hand if matches!(action, ElementAction::Select) => None,
+        By::Hand => return Err(unsupported(HAND)),
+        By::Tabs => match place() {
+            Some(index) if control.buttons() && !control.shows(index)? => {
+                return Err(unsupported(BUTTON_TAB));
+            }
+            index => index.map(|index| Classic::Tab(control, index)),
+        },
+        By::List => place().map(|index| Classic::Item(control, index)),
+        By::Combo => {
+            let combo = reader.window_above(&above)?.map(|(_, over)| over);
+            let combo = combo.map(|combo| Control::new(combo, wait));
+            let combo = combo.filter(|combo| combo.kind() == Some(Kind::Combo));
+            // As a click does, a press closes the open list.
+            let closes = matches!(action, ElementAction::Press);
+            combo
+                .zip(place())
+                .map(|(combo, index)| Classic::Option(combo, index, closes))
+        }
+    })
+}
+
+/// `of` for a value set on the control `own`: a combo box, or the field
+/// inside one.
+fn field(
+    own: Control,
+    role: UIA_CONTROLTYPE_ID,
+    text: &str,
+) -> result::Result<Option<Classic>, Failed> {
+    if role == UIA_EditControlTypeId {
+        let combo = own.parent();
+        return Ok((combo.kind() == Some(Kind::Combo)).then_some(Classic::Text(combo)));
+    }
+    // One that its app draws, and that keeps no names, cannot be searched.
+    if role != UIA_ComboBoxControlTypeId || own.kind() != Some(Kind::Combo) || !own.names() {
+        return Ok(None);
+    }
+    match own.option(text)? {
+        Some(index) => Ok(Some(Classic::Option(own, index, true))),
+        None if own.fixed() => Err(unsupported(NO_OPTION)),
+        None => Ok(Some(Classic::Text(own))),
+    }
+}

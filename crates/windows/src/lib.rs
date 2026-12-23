@@ -27,6 +27,9 @@ mod cache;
 mod capture;
 #[cfg(test)]
 mod capture_tests;
+mod classic;
+#[cfg(test)]
+mod classic_tests;
 mod com;
 mod dialog;
 mod display_list;

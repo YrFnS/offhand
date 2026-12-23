@@ -67,7 +67,7 @@ impl<T: Pattern> Sent<T> {
 
 /// True while `window` takes no input and owns a window that does: a modal
 /// box is in front of it.
-fn modal(window: HWND) -> bool {
+pub(crate) fn modal(window: HWND) -> bool {
     // SAFETY: a handle that names no window makes each call return nothing.
     let (enabled, popup) = unsafe {
         (
