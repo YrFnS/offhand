@@ -12,8 +12,9 @@ use zbus::wire::ObjectPath;
 use crate::action_names::Trip;
 use crate::bus::Bus;
 use crate::bus_tests::{Fake, LIMIT, back, member, refuse};
+use crate::keyboard::read_focused;
 use crate::table::{in_view, shown};
-use crate::tree::{read_focused, read_tree};
+use crate::tree::read_tree;
 use crate::tree_tests::{APP, SHOWN, Thing, flat, node, says};
 
 const ROWS: i32 = 1_000_000;

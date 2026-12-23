@@ -115,6 +115,9 @@ mod input_tests;
 mod installed;
 #[cfg(test)]
 mod installed_tests;
+mod keyboard;
+#[cfg(test)]
+mod keyboard_tests;
 mod keysym;
 #[cfg(test)]
 mod keysym_tests;

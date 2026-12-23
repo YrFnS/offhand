@@ -23,6 +23,7 @@ const SEPARATOR: u32 = 50;
 const ENTRY: u32 = 79;
 const TABLE_CELL: u32 = 56;
 pub(crate) const TOGGLE_BUTTON: u32 = 62;
+pub(crate) const WEB_PAGE: u32 = 95;
 const LEVEL_BAR: u32 = 103;
 const SWITCH: u32 = 130;
 
@@ -79,7 +80,7 @@ const ROLES: [(u32, Role); 53] = [
     (92, Role::Document), // spreadsheet
     (93, Role::Document), // presentation
     (94, Role::Document), // text document
-    (95, Role::Document), // web page
+    (WEB_PAGE, Role::Document),
     (96, Role::Document), // email
 ];
 
