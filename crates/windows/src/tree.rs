@@ -314,13 +314,16 @@ fn element(
     });
     // The condition in `read` already left password fields out of
     // `holdings`; `alone` leaves out what is inside one.
-    let held = cache::runtime_id(node)?.and_then(|id| holdings.remove(&id));
+    let id = cache::runtime_id(node)?;
+    let identity = id.as_ref().map(RawElement::identity_of);
+    let held = id.and_then(|id| holdings.remove(&id));
     let children = cache::children(node)?
         .iter()
         .filter(|child| !left_out(child, skip))
         .map(|child| element(child, holdings, (first, skip), live, properties.password))
         .collect::<Result<_>>()?;
     Ok(RawElement {
+        identity,
         children,
         ..alone(node, &properties, handle, held)?
     })
@@ -348,6 +351,7 @@ fn alone(
     };
     Ok(RawElement {
         handle,
+        identity: None,
         role: mapping::role(control_type),
         name: cache::text(node, UIA_NamePropertyId)?.unwrap_or_default(),
         value,
