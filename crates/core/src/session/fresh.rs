@@ -52,7 +52,7 @@ pub(super) fn named(
     })?;
     still(seen, &now)?;
     Ok(Spot {
-        element: element(id, seen.depth, now),
+        element: Element::read(id, seen.depth, now),
         handle,
         window: owned.map(|(window, _)| window),
     })
@@ -89,20 +89,7 @@ pub(super) fn focused(
     platform: &mut dyn Platform,
     window: WindowHandle,
 ) -> Result<Option<Element>, Error> {
-    Ok(platform.focused(window)?.map(|now| element(0, 0, now)))
-}
-
-/// `now` as a snapshot lists an element, under `id` at `depth`.
-pub(super) fn element(id: u32, depth: u32, now: RawElement) -> Element {
-    Element {
-        id,
-        depth,
-        role: now.role,
-        name: now.name,
-        // As in a snapshot: a password field's value is never kept.
-        value: now.value.filter(|_| !now.state.password),
-        state: now.state,
-        bounds: now.bounds,
-        capabilities: now.capabilities,
-    }
+    Ok(platform
+        .focused(window)?
+        .map(|now| Element::read(0, 0, now)))
 }

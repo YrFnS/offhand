@@ -1,13 +1,18 @@
 //! The safety gate every action passes before it runs.
 
+mod card;
 mod gate;
 mod rules;
 
+pub(crate) use card::{only_a_number, secret_field, takes_card_details};
 pub use gate::{
     Decision, check, follows_a_mover, moves_keyboard, types_after_a_mover, types_character,
 };
 pub(crate) use rules::NameWords;
 pub use rules::RiskRules;
+
+#[cfg(test)]
+pub(crate) use card::CARD;
 
 #[cfg(test)]
 mod gate_tests;

@@ -11,7 +11,7 @@ use crate::config::{Actions, Limits};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::perception::{Bounds, Role};
+use crate::perception::{Bounds, Element, Role};
 use crate::platform::fake::FakePlatform;
 use crate::platform::{
     Answer, Display, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window,
@@ -155,7 +155,7 @@ fn background_mode_says_why_it_leaves_the_persons_screen_alone() {
 fn the_gate_allows_every_window_line_whatever_the_screen_holds() {
     let mut risky = RawElement::new(ElementHandle(1), Role::Button, "Delete");
     risky.state.password = true;
-    let risky = super::fresh::element(1, 0, risky);
+    let risky = Element::read(1, 0, risky);
     for (line, change) in LINES {
         let command = parse_line(line).expect("the line parses");
         assert_eq!(command.to_string(), line);

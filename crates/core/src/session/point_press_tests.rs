@@ -256,6 +256,20 @@ fn a_drag_on_points_is_judged_at_both_ends() {
     );
 }
 
+/// The text inside a payment card's field, where a point can land on it.
+#[test]
+fn the_reason_for_a_drag_does_not_repeat_a_number_at_a_point() {
+    let on_a_number = || {
+        fake_with(tree_with("Save draft", |save| {
+            save.role = Role::Text;
+            save.name = "4111 1111 1111 1111".to_owned();
+        }))
+    };
+    let reason = format!("{SEND}; where the drag ends, \"\" matches no risk word");
+    let line = "drag 640,210 540,210";
+    stops(on_a_number, line, ErrorCode::NeedsConfirm, &reason);
+}
+
 /// What the person is shown of `line` in drive mode on `fake`, from the
 /// command on. Nobody answers: nothing is posted, and the result carries
 /// the reason they were shown.

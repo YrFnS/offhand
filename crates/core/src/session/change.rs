@@ -10,13 +10,12 @@ use std::time::Duration;
 
 use super::admit::named_elements;
 use super::batch::Session;
-use super::fresh;
 use super::stop_key::StopKey;
 use crate::actions::Command;
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::perception::Snapshot;
+use crate::perception::{Element, Snapshot};
 use crate::platform::Platform;
 
 /// What a batch saw of its window once its lines had run.
@@ -169,7 +168,7 @@ fn differs(platform: &mut dyn Platform, snapshot: &Snapshot, most: usize) -> Res
             Err(gone) if gone.code == ErrorCode::StaleRef => return Ok(true),
             Err(error) => return Err(error),
         };
-        if fresh::element(listed.id, listed.depth, now) != *listed {
+        if Element::read(listed.id, listed.depth, now) != *listed {
             return Ok(true);
         }
     }

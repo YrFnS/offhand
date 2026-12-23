@@ -7,7 +7,7 @@ use crate::config::Safety;
 use crate::error::{Error, ErrorCode};
 use crate::perception::Element;
 use crate::platform::{Answer, Platform};
-use crate::safety::{RiskRules, types_character};
+use crate::safety::{secret_field, types_character};
 use crate::text::{printable, quote, quote_shown, shorten, visible};
 
 /// How a session asks.
@@ -44,7 +44,6 @@ pub(super) fn question(
     element: Option<&Element>,
     end: Option<&Element>,
     reason: &str,
-    rules: &RiskRules,
     asking: Asking,
 ) -> String {
     let quoted = |text: &str| shorten(&visible(text), asking.chars);
@@ -56,7 +55,7 @@ pub(super) fn question(
          The lines below hold text from the agent and the screen, which may be written to \
          mislead.\n\n\
          Command: {}\n",
-        quoted(&shown(command, element, rules))
+        quoted(&shown(command, element))
     );
     for (what, element) in [("Element", element), ("Where the drag ends", end)] {
         if let Some(element) = element {
@@ -92,10 +91,10 @@ fn why(command: &Command, reason: &str) -> String {
 }
 
 /// The command as the caller wrote it, without its text when `element`,
-/// where that text would go, is one `RiskRules::secret_field` names: the
+/// where that text would go, is one `safety::secret_field` names: the
 /// rule by which the safety gate stops such a line.
-fn shown(command: &Command, element: Option<&Element>, rules: &RiskRules) -> String {
-    let secret = element.is_some_and(|element| rules.secret_field(element).is_some());
+fn shown(command: &Command, element: Option<&Element>) -> String {
+    let secret = element.is_some_and(|element| secret_field(element).is_some());
     let (verb, count) = match command {
         Command::Type { text } if secret => ("type".to_owned(), text.chars().count()),
         Command::Set { element, value } if secret => {
@@ -134,12 +133,12 @@ fn shown(command: &Command, element: Option<&Element>, rules: &RiskRules) -> Str
 /// it was, then the gate's `reason`.
 pub(super) fn approval(
     platform: &mut dyn Platform,
-    (asking, rules): (Asking, &RiskRules),
+    asking: Asking,
     command: &Command,
     (element, end): (Option<&Element>, Option<&Element>),
     reason: &str,
 ) -> Result<(), Error> {
-    let question = question(command, element, end, reason, rules, asking);
+    let question = question(command, element, end, reason, asking);
     let answer = platform.confirm(&question, asking.wait);
     let outcome = match answer {
         Ok(Answer::Yes) => return Ok(()),

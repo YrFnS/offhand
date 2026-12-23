@@ -3,6 +3,72 @@
 use offhand_core::perception::{Role, Snapshot};
 use offhand_core::platform::{ElementHandle, RawElement};
 
+#[test]
+fn a_card_field_shows_no_value_but_that_it_is_empty() {
+    let field = |handle, name: &str, value: &str| {
+        let mut field = RawElement::new(ElementHandle(handle), Role::TextField, name);
+        field.value = Some(value.to_owned());
+        field
+    };
+    let mut number = field(2, "Card number", "4111 1111 1111 1111");
+    number.children = vec![node(3, Role::Text, "4111 1111 1111 1111", vec![])];
+    let fields = vec![number, field(4, "CVV", ""), field(5, "رمز الأمان", "123")];
+    let form = node(1, Role::Dialog, "Pay with 4111", fields);
+
+    let snapshot = Snapshot::from_tree(form);
+
+    let listed: Vec<(&str, Option<&str>)> = snapshot
+        .elements()
+        .iter()
+        .map(|element| (element.name.as_str(), element.value.as_deref()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("Pay with 4111", None),
+            ("Card number", None),
+            ("CVV", Some("")),
+            ("رمز الأمان", None),
+        ]
+    );
+    // Its place in the list is that of the field after it, too.
+    assert_eq!(snapshot.handle(3), Some(ElementHandle(4)));
+}
+
+/// As browsers and custom controls build one: the value is on an element
+/// inside the one that has the name, or is the name of one.
+#[test]
+fn nothing_inside_a_card_field_shows_its_number() {
+    const NUMBER: &str = "4111 1111 1111 1111";
+    let held = |role| {
+        let mut inner = node(3, role, "", vec![]);
+        inner.value = Some(NUMBER.to_owned());
+        inner
+    };
+    for outer in [Role::ComboBox, Role::TextField, Role::Other] {
+        let inside = vec![
+            held(Role::TextField),
+            node(4, Role::Group, NUMBER, vec![held(Role::Group)]),
+            node(5, Role::Text, "٤١١١-١١١١", vec![]),
+            node(6, Role::ListItem, "•••• 1111", vec![]),
+        ];
+        let snapshot = Snapshot::from_tree(node(2, outer, "Card number", inside));
+        for element in snapshot.elements() {
+            assert_eq!(element.value, None, "{outer:?}: {element:?}");
+        }
+        let names = snapshot.elements().iter().map(|one| one.name.as_str());
+        let names: Vec<&str> = names.filter(|name| !name.is_empty()).collect();
+        assert_eq!(names, ["Card number", "•••• 1111"], "{outer:?}");
+    }
+
+    // A part of the window that only has such a name keeps its message.
+    let message = node(3, Role::Text, "Your code has expired", vec![]);
+    let part = node(2, Role::Other, "Enter the security code", vec![message]);
+    let snapshot = Snapshot::from_tree(part);
+    let last = snapshot.elements().last().map(|one| one.name.as_str());
+    assert_eq!(last, Some("Your code has expired"));
+}
+
 fn node(handle: u64, role: Role, name: &str, children: Vec<RawElement>) -> RawElement {
     let mut node = RawElement::new(ElementHandle(handle), role, name);
     node.children = children;

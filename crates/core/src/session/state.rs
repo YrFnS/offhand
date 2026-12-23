@@ -135,7 +135,7 @@ pub(super) fn check(
                 ))
             })?;
             fresh::still(&on.element, &read).map_err(|error| stopped(toggles, error))?;
-            seen = fresh::element(id, on.element.depth, read);
+            seen = Element::read(id, on.element.depth, read);
             if seen.state.checked != before {
                 break;
             }

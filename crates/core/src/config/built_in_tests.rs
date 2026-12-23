@@ -5,7 +5,7 @@
 use super::{Config, built_in};
 use crate::actions::parse_line;
 use crate::perception::{Capabilities, Element, Role, State};
-use crate::safety::{Decision, check};
+use crate::safety::{CARD, Decision, check};
 
 /// A button called `name`.
 pub(super) fn named(name: &str, password: bool) -> Element {
@@ -104,7 +104,7 @@ fn the_golden_file_names_every_built_in_word() {
         .filter_map(|line| line.strip_prefix("# "))
         .collect();
     let comments = comments.join(" ");
-    for words in built_in::RISKY.iter().chain([&built_in::CARD]) {
+    for words in built_in::RISKY.iter().chain([&CARD]) {
         let lists = [words.within, words.first, words.alone];
         for list in lists.into_iter().filter(|list| !list.is_empty()) {
             let listed = format!(": {}.", list.join(", "));

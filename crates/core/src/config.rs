@@ -387,7 +387,6 @@ impl Config {
             &built_in::with(&built_in::FIXED_KEYS, &safety.risk_keys),
             &safety.open_schemes,
         )?;
-        let (risky, card) = (built_in::RISKY, &built_in::CARD);
-        Ok(rules.built_in(risky, card, &built_in::DEFAULT_ARABIC))
+        Ok(rules.built_in(built_in::RISKY, &built_in::DEFAULT_ARABIC))
     }
 }
