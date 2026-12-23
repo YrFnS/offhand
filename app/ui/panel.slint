@@ -9,7 +9,8 @@ export { AgentState, Trouble, Words }
 export enum View { waiting, agents, failed }
 
 export struct AgentRow {
-    // Which agent this is: its number alone can pass to another one.
+    // Which agent this is: its number alone can pass to another one. Empty
+    // when offhand names none, and then it has no Stop of its own.
     id: string,
     number: string,
     // Not when offhand cannot read what it says of itself: only its number
@@ -123,7 +124,7 @@ component AgentLine inherits Rectangle {
         stop-button := Button {
             text: Words.stop;
             accessible-label: Words.stop-agent(root.agent.number, root.client);
-            enabled: root.agent.state != AgentState.stopping && root.agent.state != AgentState.stopped;
+            enabled: root.agent.id != "" && root.agent.state != AgentState.stopping && root.agent.state != AgentState.stopped;
             // Off, the light Fluent button has a stronger edge than when on.
             opacity: self.enabled ? 1 : 0.4;
             clicked => { root.stop(); }
@@ -170,7 +171,8 @@ export component PanelWindow inherits Window {
     // How long a person needs to see that the lines have moved.
     property <duration> settling-time: 700ms;
 
-    // A line went away, and another agent's Stop may be under the pointer.
+    // A line went away, or the list got taller or lower, which scrolls one
+    // that was at its end: another agent's Stop may be under the pointer.
     public function rows-moved() {
         settling.running = true;
         settling.restart();
@@ -287,6 +289,13 @@ export component PanelWindow inherits Window {
                     vertical-stretch: 1;
                     rows := ScrollView {
                         content-width: self.visible-width;
+                        // Not for a list that ends far above its bottom: it
+                        // was not at its end, and nothing in it moves.
+                        changed height => {
+                            if (root.agents.length * 40px + 120px > self.height) {
+                                root.rows-moved();
+                            }
+                        }
                         accessible-role: list;
                         accessible-label: Words.heading(root.agents.length);
 
@@ -328,7 +337,8 @@ export component PanelWindow inherits Window {
                     padding-right: Theme.edge;
                     // A long one scrolls, and leaves room for the list.
                     notice-view := ScrollView {
-                        height: min(notice-text.preferred-height, root.height / 3);
+                        // Not by the window's height, which follows this one.
+                        height: min(notice-text.preferred-height, 80px);
                         content-height: notice-text.preferred-height;
                         notice-text := Text {
                             // Beside the scroll bar.

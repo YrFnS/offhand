@@ -2,9 +2,9 @@ use super::*;
 
 /// The contract of `offhand agents --json`.
 const TWO: &str = r#"{"agents":[
-    {"number":2,"process":1234,"client":"claude-code","mode":"background","desktop":"own",
+    {"number":2,"id":"1f","process":1234,"client":"claude-code","mode":"background","desktop":"own",
      "window":{"app":"charmap","title":"Character Map"},"state":"working","started":1797980179},
-    {"number":3,"process":99,"client":"codex","mode":"drive","desktop":"person",
+    {"number":3,"id":"2e","process":99,"client":"codex","mode":"drive","desktop":"person",
      "window":null,"state":"paused","started":1797989025}]}"#;
 
 #[test]
@@ -35,36 +35,15 @@ fn reads_the_contract() {
 }
 
 #[test]
-fn an_agent_that_cannot_be_read_may_be_the_one_of_its_number() {
-    let silent = r#"{"number":2,"process":null,"client":null,"mode":null,"desktop":null,
-        "window":null,"state":null,"started":null}"#;
-    let silent = serde_json::from_str::<Agent>(silent).unwrap();
+fn an_agent_is_known_by_its_number_and_id_alone() {
     let known = &serde_json::from_str::<Agents>(TWO).unwrap().agents[0];
-    assert!(silent.is("2", &known.id()) && known.is("2", &silent.id()));
-    assert!(silent.is("2", &silent.id()) && known.is("2", &known.id()));
-    assert!(!silent.is("3", "3/99/1797989025") && !known.is("2", "2/1/1"));
-}
-
-#[test]
-fn an_agent_that_took_a_number_over_is_another_one() {
-    let agents = serde_json::from_str::<Agents>(TWO).unwrap().agents;
-    let one = &agents[0];
-    let process = Agent {
-        process: Some(1235),
-        ..one.clone()
-    };
-    let started = Agent {
-        started: one.started.map(|since| since + 1),
-        ..one.clone()
-    };
-    let busy = Agent {
-        state: Some(State::Ready),
-        window: None,
-        ..one.clone()
-    };
-    assert_ne!(one.id(), process.id());
-    assert_ne!(one.id(), started.id());
-    assert_eq!(one.id(), busy.id());
+    // Nothing of it can be read, and it is the same session.
+    let silent = r#"{"number":2,"id":"1f","process":null,"client":null,"mode":null,
+        "desktop":null,"window":null,"state":null,"started":null}"#;
+    let silent = serde_json::from_str::<Agent>(silent).unwrap();
+    assert!(silent.is("2", known.id()) && known.is("2", silent.id()));
+    // A later agent with the number, and another number.
+    assert!(!known.is("2", "3a") && !known.is("3", "1f"));
 }
 
 #[test]
