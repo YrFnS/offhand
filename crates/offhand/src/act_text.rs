@@ -1,13 +1,40 @@
 //! `offhand act --text`: the elements that hold a text once the lines have
-//! run, so that a caller reads the answer in the same command.
+//! run, so that a caller reads the answer in the same command. And how each
+//! line of an auto batch ran, as every answer about one says it.
 
 use offhand_core::config::Limits;
 use offhand_core::error::Error;
 use offhand_core::perception::Filter;
 use offhand_core::platform::{Platform, WindowHandle};
-use offhand_core::session::Session;
+use offhand_core::session::{BatchResult, Session, Way};
 use offhand_core::text::printable;
 use serde_json::{Value, json};
+
+/// `behind: line 1; with real input: lines 2, 4`. None when no line of an
+/// auto batch acted, and in every other mode.
+pub fn ways_line(result: &BatchResult) -> Option<String> {
+    let ran = |way: Way| {
+        let lines: Vec<String> = (result.ways.iter())
+            .filter(|(_, was)| *was == way)
+            .map(|(line, _)| line.to_string())
+            .collect();
+        let noun = if lines.len() == 1 { "line" } else { "lines" };
+        (!lines.is_empty()).then(|| format!("{}: {noun} {}", way.said(), lines.join(", ")))
+    };
+    let said: Vec<String> = Way::ALL.into_iter().filter_map(ran).collect();
+    (!said.is_empty()).then(|| said.join("; "))
+}
+
+/// Puts the same in `data` as `ways`, each with its `line` and its `way`:
+/// `behind`, `screen` or `real_input`. Where `ways_line` is None there is
+/// no such key.
+pub fn add_ways(data: &mut Value, result: &BatchResult) {
+    if !result.ways.is_empty() {
+        let ways =
+            (result.ways.iter()).map(|(line, way)| json!({ "line": line, "way": way.word() }));
+        data["ways"] = ways.collect();
+    }
+}
 
 /// The elements of the session's window whose name or value contains
 /// `text`, once the window has come to rest, as `offhand observe --text`

@@ -114,13 +114,13 @@ pub(super) fn offered(desktop: Desktop, command: &Command) -> Result<(), Error> 
 }
 
 impl Session {
-    /// Called when `step` is about to act: a `window` line that changes
-    /// where the window is or how large makes the picture sent before it
-    /// one of a window that was otherwise, so it is forgotten. `window
-    /// front` changes neither.
-    pub(super) fn reshaping(&mut self, step: &Step<'_>) {
-        let runs = match (self.mode, self.desktop) {
-            (Mode::Drive, _) | (Mode::Background, Desktop::Own) => true,
+    /// Called when `step` is about to act in `mode`: a `window` line that
+    /// changes where the window is or how large makes the picture sent
+    /// before it one of a window that was otherwise, so it is forgotten.
+    /// `window front` changes neither.
+    pub(super) fn reshaping(&mut self, mode: Mode, step: &Step<'_>) {
+        let runs = match (mode, self.desktop) {
+            (Mode::Auto | Mode::Drive, _) | (Mode::Background, Desktop::Own) => true,
             (Mode::DryRun, _) | (Mode::Background, Desktop::Person) => false,
         };
         let reshapes = match step {

@@ -125,6 +125,7 @@ impl Session {
             dropped: batch.len(),
             began: false,
             screen: Screen::NotLooked,
+            ways: Vec::new(),
         };
         let (mut number, mut brought) = (snapshot, false);
         loop {
@@ -147,6 +148,8 @@ impl Session {
                 Err(error) if all.done == 0 && !brought => return Err(error),
                 Err(error) => return Ok(stopped(all, error)),
             };
+            let ways = part.ways.iter().map(|(line, way)| (all.done + line, *way));
+            all.ways.extend(ways);
             all.done += part.done;
             all.dropped -= part.done;
             all.began |= part.began;

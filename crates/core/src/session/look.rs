@@ -123,7 +123,8 @@ impl Session {
 
     /// Sleeps `time` as a `wait` line does: the person's stop ends it, and
     /// while a drive batch runs their own input. A paused session runs none,
-    /// and may still be read.
+    /// and may still be read. In auto mode a look goes on: what a watch that
+    /// runs saw meanwhile stops the next line that takes real input.
     pub(super) fn rest_watched(
         &mut self,
         platform: &mut dyn Platform,
@@ -134,7 +135,7 @@ impl Session {
                 let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
                 self.person.wait(platform, stop_key, time, sleep)
             }
-            Mode::DryRun | Mode::Background | Mode::Drive => self.rest(platform, time),
+            Mode::DryRun | Mode::Background | Mode::Auto | Mode::Drive => self.rest(platform, time),
         }
     }
 
@@ -151,7 +152,7 @@ impl Session {
         let most = millis.unwrap_or(self.limits.wait_millis);
         match self.mode {
             Mode::DryRun => return Ok(()),
-            Mode::Background | Mode::Drive => {}
+            Mode::Background | Mode::Auto | Mode::Drive => {}
         }
         let wanted = fold(text);
         let holds = |held: &str| fold(held).contains(&wanted);

@@ -1,4 +1,4 @@
-//! The three ways a session may act.
+//! The four ways a session may act.
 
 use std::str::FromStr;
 
@@ -15,6 +15,10 @@ pub enum Mode {
     DryRun,
     /// Act on one bound app through accessibility actions.
     Background,
+    /// Each line as `Background` where that can do it, and as `Drive` where
+    /// it would answer `needs_drive`, as far as `drive.allow` lets it. On
+    /// the agent's own desktop it is `Background`.
+    Auto,
     /// Post real mouse and keyboard input.
     Drive,
 }
@@ -25,6 +29,7 @@ impl Mode {
         match self {
             Self::DryRun => "dry-run",
             Self::Background => "background",
+            Self::Auto => "auto",
             Self::Drive => "drive",
         }
     }
@@ -37,10 +42,11 @@ impl FromStr for Mode {
         match text {
             "dry-run" => Ok(Self::DryRun),
             "background" => Ok(Self::Background),
+            "auto" => Ok(Self::Auto),
             "drive" => Ok(Self::Drive),
             other => Err(Error::new(
                 ErrorCode::InvalidArgs,
-                format!("unknown mode `{other}`; use dry-run, background or drive"),
+                format!("unknown mode `{other}`; use dry-run, background, auto or drive"),
             )),
         }
     }

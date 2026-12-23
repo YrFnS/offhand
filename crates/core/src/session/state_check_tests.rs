@@ -13,7 +13,7 @@ use crate::perception::Role;
 use crate::platform::fake::{FakePlatform, Received};
 use crate::platform::{ElementAction, RawElement};
 
-const ACTING: [Mode; 2] = [Mode::Background, Mode::Drive];
+const ACTING: [Mode; 3] = [Mode::Background, Mode::Auto, Mode::Drive];
 /// `limits.change_pause_millis`, which is how long the session sleeps
 /// between two looks at a box it toggled.
 const PAUSE: Duration = Duration::from_millis(150);

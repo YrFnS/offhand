@@ -70,7 +70,7 @@ fn observed(platform: &mut FakePlatform, mode: Mode, config: &Config, arguments:
 fn a_window_that_says_too_little_gets_its_picture_after_the_snapshot() {
     let picture = captured(8, 6, Some(200));
     // Observe reads the screen in every mode, and so does its picture.
-    for mode in [Mode::DryRun, Mode::Background, Mode::Drive] {
+    for mode in [Mode::DryRun, Mode::Background, Mode::Auto, Mode::Drive] {
         let mut platform = desktop();
         platform.set_picture(NOTES, picture.clone());
         let arguments = json!({ "window": 101 });

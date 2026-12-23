@@ -76,7 +76,7 @@ fn keys_for_a_password_field_are_counted_and_not_shown() {
 
 #[test]
 fn text_for_a_password_field_is_nowhere_in_what_the_platform_is_asked() {
-    for mode in [Mode::Background, Mode::Drive] {
+    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
         for line in [r#"type "hunter2""#, r#"set #8 "hunter2""#] {
             let mut fake = fake_with(tree_focused_on("Password"));
             let mut session = session_with(mode, Limits::default());

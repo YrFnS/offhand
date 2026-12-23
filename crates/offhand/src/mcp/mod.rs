@@ -17,6 +17,8 @@ mod unpause;
 #[cfg(test)]
 mod act_screen_tests;
 #[cfg(test)]
+mod both_auto_tests;
+#[cfg(test)]
 mod both_desk;
 #[cfg(test)]
 mod both_silent_tests;

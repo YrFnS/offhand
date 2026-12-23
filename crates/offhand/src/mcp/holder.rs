@@ -2,8 +2,8 @@
 //! window the first `observe` that worked bound it to, and whether it is
 //! stopped: by the caller, or for good by the person at the machine, whose
 //! stop key core's session watches from the `observe` that binds it. In
-//! drive mode the person's own mouse or keyboard pauses it, which core's
-//! session holds and `unpause` lifts.
+//! drive mode the person's own mouse or keyboard pauses it, and in auto
+//! mode its real input, which core's session holds and `unpause` lifts.
 
 use offhand_core::actions::parse_batch;
 use offhand_core::agents::Seat;
@@ -35,6 +35,9 @@ mod own_tests;
 mod place;
 #[cfg(test)]
 mod place_tests;
+mod real_input;
+#[cfg(test)]
+mod real_input_tests;
 mod stopped;
 
 pub use beside::{Other, other};
@@ -285,9 +288,8 @@ impl Holder {
         }
         if let Some(bound) = &self.bound
             && !bound.session.stopped()
-            && bound.session.paused()
         {
-            unpause::advise(&mut result);
+            unpause::advise(&mut result, &bound.session);
         }
         result
     }
@@ -321,7 +323,8 @@ impl Holder {
     /// snapshot number, and whether the session is stopped or paused, and
     /// before the last its number in the list of agents, once it acts. A
     /// session that is not on the desktop asked for says so in a line
-    /// after the first (see `Desktop::set_aside`). It reads no screen and
+    /// after the first (see `Desktop::set_aside`), and one in auto mode
+    /// whether it may use real input. It reads no screen and
     /// looks at no key: of the person's stop it knows what the last
     /// `observe`, `act` or `status_after_look` saw.
     pub fn status(&self) -> String {
@@ -355,11 +358,12 @@ impl Holder {
             },
         );
         format!(
-            "mode {}{}{}\n{}window {window}\nsnapshot {snapshot}\n{}{}",
+            "mode {}{}{}\n{}{}window {window}\nsnapshot {snapshot}\n{}{}",
             self.mode.as_str(),
             self.own.said(self.bound.is_some()),
             read_only::note(self.read_only),
             self.own.aside(),
+            self.real_input(),
             self.place(),
             self.state(unwatched)
         )

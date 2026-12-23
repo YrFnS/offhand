@@ -11,7 +11,7 @@ use crate::platform::{ElementHandle, Platform, RawElement, Window, WindowHandle}
 use crate::safety::RiskRules;
 
 pub(super) const WINDOW: WindowHandle = WindowHandle(7);
-pub(super) const MODES: [Mode; 3] = [Mode::DryRun, Mode::Background, Mode::Drive];
+pub(super) const MODES: [Mode; 4] = [Mode::DryRun, Mode::Background, Mode::Auto, Mode::Drive];
 /// What a `scroll` with no amount turns by in these tests. Not the default,
 /// so they show the session takes it from its settings.
 pub(super) const SCROLL: u32 = 4;
@@ -185,7 +185,7 @@ pub(super) fn stop_code(result: &BatchResult) -> Option<ErrorCode> {
 pub(super) fn fail_after_the_stop_key(fake: &mut FakePlatform, mode: Mode, error: Error) {
     let looks = match mode {
         Mode::DryRun => 0,
-        Mode::Background | Mode::Drive => 1,
+        Mode::Background | Mode::Auto | Mode::Drive => 1,
     };
     fake.fail_after(looks, error);
 }

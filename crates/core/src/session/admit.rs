@@ -195,7 +195,7 @@ pub(super) fn focused(
     let window = frame.window.ok_or_else(super::own_desktop::no_window)?;
     fresh::focused(platform, window)?.ok_or_else(|| match frame.mode {
         Mode::Background => background::keyboard(frame.desktop, verb),
-        Mode::DryRun | Mode::Drive => Error::new(
+        Mode::DryRun | Mode::Auto | Mode::Drive => Error::new(
             ErrorCode::Refused,
             "keyboard focus is outside the session's window, so the keys would go to another one",
         ),

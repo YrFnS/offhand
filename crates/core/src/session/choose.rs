@@ -58,20 +58,22 @@ pub(super) fn offered(
     element: Option<&Element>,
     limits: &Limits,
 ) -> Result<(), Error> {
-    match (mode, command, element) {
-        (_, Command::Set { value, .. }, Some(field)) if field.capabilities.typed => {
+    let clicks = match mode {
+        Mode::Background => false,
+        Mode::DryRun | Mode::Auto | Mode::Drive => true,
+    };
+    match (command, element) {
+        (Command::Set { value, .. }, Some(field)) if field.capabilities.typed => {
             super::fill::offered(mode, value, field, limits)
         }
-        (Mode::Background, Command::Set { .. }, Some(list)) if list.lists_when_open() => {
-            Err(Error::new(
-                ErrorCode::NeedsDrive,
-                format!(
-                    "#{} says nothing of its options until a click opens it, so only drive mode \
+        (Command::Set { .. }, Some(list)) if !clicks && list.lists_when_open() => Err(Error::new(
+            ErrorCode::NeedsDrive,
+            format!(
+                "#{} says nothing of its options until a click opens it, so only drive mode \
                      chooses one",
-                    list.id
-                ),
-            ))
-        }
+                list.id
+            ),
+        )),
         _ => Ok(()),
     }
 }

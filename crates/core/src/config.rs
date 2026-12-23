@@ -32,7 +32,7 @@ pub use agents::Agents;
 pub use browser::{
     Browser, MARK, PROFILE_CHARS, PROFILE_FLAG, SHOWN, SIGNED_OUT, own_folder, profile_text,
 };
-pub use drive::Drive;
+pub use drive::{Allow, Drive};
 pub use harness::{Harness, HarnessName};
 pub use own_desktop::OwnDesktop;
 pub use run::Run;
@@ -47,8 +47,8 @@ pub use web::Web;
 pub struct Config {
     /// The mode used when a call names none.
     pub default_mode: Mode,
-    /// The desktop background mode works on when a call names none. `both`
-    /// is for `offhand mcp`, in background and in drive mode.
+    /// The desktop background and auto mode work on when a call names none.
+    /// `both` is for `offhand mcp`, in background, auto and drive mode.
     pub default_desktop: Desktops,
     pub actions: Actions,
     pub agents: Agents,
@@ -296,7 +296,8 @@ impl Config {
         let config: Self = toml::from_str(text)
             .map_err(|error| Error::new(ErrorCode::InvalidConfig, error.to_string().trim_end()))?;
         match config.default_mode {
-            Mode::DryRun | Mode::Background => {}
+            // What `auto` may do beyond background mode, `drive.allow` says.
+            Mode::DryRun | Mode::Background | Mode::Auto => {}
             Mode::Drive => {
                 return Err(Error::new(
                     ErrorCode::InvalidConfig,

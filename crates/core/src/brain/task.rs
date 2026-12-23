@@ -37,9 +37,9 @@
 //!   (`needs_confirm`). The model is not asked again, so it cannot put the
 //!   same question to the person a second time. In a dry run nobody is
 //!   asked, and the run ends where a real one would ask.
-//! - The person's stop, and in drive mode a pause by their own mouse or
-//!   keyboard, which ends the run as it ends a batch. The loop lifts
-//!   neither. A model that waits for its reply is lent a look at the stop
+//! - The person's stop, and in drive and auto mode a pause by their own
+//!   mouse or keyboard, which ends the run as it ends a batch. The loop
+//!   lifts neither. A model that waits for its reply is lent a look at the stop
 //!   key (see `Model::reply`), and a reply that comes after a stop is not
 //!   read.
 //! - A model that gives no reply.
@@ -327,7 +327,7 @@ pub fn run(
                 let asked = unanswered(&result);
                 let again = match session.mode() {
                     Mode::DryRun => false,
-                    Mode::Background | Mode::Drive => tried.contains(&lines),
+                    Mode::Background | Mode::Auto | Mode::Drive => tried.contains(&lines),
                 };
                 if !again {
                     tried.push(lines.clone());

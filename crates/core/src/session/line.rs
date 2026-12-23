@@ -1,0 +1,110 @@
+//! One line of a batch: the one path from a command to the platform.
+
+use super::admit::{Step, admit};
+use super::batch::Session;
+use super::point::Frame;
+use super::result::Way;
+use super::{auto, background, change, drive, limits, own_input};
+use crate::actions::Command;
+use crate::error::{Error, ErrorCode};
+use crate::modes::Mode;
+use crate::platform::Platform;
+
+/// What the lines of a batch did so far.
+#[derive(Default)]
+pub(super) struct Did {
+    /// Whether one got as far as acting (see `BatchResult::began`).
+    pub began: bool,
+    /// How each that ran acted, in auto mode (see `BatchResult::ways`).
+    pub ways: Vec<(usize, Way)>,
+}
+
+impl Session {
+    /// Runs line `number` of a batch, the first being 1: the limits, the
+    /// mode it runs in, the checks, then that mode. True when the checks
+    /// found nothing left to do: the element already is as the line asks.
+    /// `did` is told when a line that acts passed its checks, whatever
+    /// became of it then, and how it acted once it has run.
+    pub(super) fn line(
+        &mut self,
+        platform: &mut dyn Platform,
+        (number, command): (usize, &Command),
+        did: &mut Did,
+    ) -> Result<bool, Error> {
+        let most = self.limits.session_lines;
+        if !self.stop_key.side.takes_line(most) {
+            let why = format!("the session has taken up the {most} lines limits.session_lines");
+            let why = why + " allows; start a new session";
+            return Err(Error::new(ErrorCode::Refused, why));
+        }
+        limits::check(command, &self.limits)?;
+        let Some(command) = self.looked_up(platform, command)? else {
+            return Ok(false);
+        };
+        let command = &*command;
+        // From here on the line is one of this mode, which auto mode has
+        // chosen for it.
+        let mode = self.mode_of(platform, command)?;
+        let frame = Frame {
+            mode,
+            ..self.frame()
+        };
+        let drives = match mode {
+            Mode::DryRun | Mode::Background => false,
+            Mode::Auto | Mode::Drive => true,
+        };
+        // Before the element is read, so a dialog that opens in between is
+        // one the keyboard was not in.
+        let typed_in = match (command, self.window) {
+            (Command::Type { .. } | Command::Key { .. }, Some(window)) if drives => {
+                Some(platform.keyboard_in(window)?)
+            }
+            _ => None,
+        };
+        let step = admit(
+            platform,
+            frame,
+            self.live(),
+            command,
+            &self.rules,
+            (self.actions.scroll_amount, &self.limits),
+            match mode {
+                Mode::DryRun => None,
+                Mode::Background | Mode::Auto | Mode::Drive => Some(self.asking),
+            },
+        )?;
+        let already = matches!(step, Step::Already);
+        if mode == Mode::DryRun {
+            return Ok(already);
+        }
+        // A second look, between the checks and the act: `admit` can last
+        // as long as a question to the person stays open, and they may have
+        // stopped the session meanwhile, whatever the question was told.
+        self.stop_key.check(platform)?;
+        let acts = change::acts(command) && !already;
+        (did.began, self.stirred) = (did.began | acts, self.stirred | acts);
+        self.reshaping(mode, &step);
+        let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
+        let (limits, person, window) = (&self.limits, &mut self.person, self.window);
+        let (snapshot, rules) = (self.later.as_ref().or(self.snapshot.as_ref()), &self.rules);
+        let mut go = super::rejudge::again(frame, snapshot, rules, self.asking);
+        let performed = if drives {
+            let given = (limits, stop_key, person);
+            drive::perform(platform, window, (&step, typed_in), given, sleep, &mut go)
+        } else {
+            let (on, again) = ((self.window, self.desktop), &mut go);
+            let posting = super::own_post::Posting {
+                rules,
+                again,
+                snapshot,
+            };
+            background::perform(platform, &step, limits, on, stop_key, sleep, posting)
+        };
+        performed?;
+        if acts && self.real_input().is_some() {
+            did.ways.push((number, auto::way(mode, command)));
+        }
+        self.typing = own_input::target_after(self.desktop, command, self.typing);
+        Ok(already)
+    }
+}

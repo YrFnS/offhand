@@ -104,15 +104,17 @@ fn a_call_that_found_nothing_leaves_the_window_before_it() {
 }
 
 #[test]
-fn in_drive_mode_open_goes_where_its_number_is_from() {
-    let mut server = Server::new("both-drive-open");
-    server.mode = Mode::Drive;
-    server.run(|client| {
-        client.read_persons();
-        client.act(1, "open \"Mail\"");
-        assert_eq!(server.person.done(), ["App(\"Mail\")"]);
-        assert_eq!(server.own.done(), [""; 0]);
-        client.open_mail();
-        assert_eq!(server.own.done(), ["App(\"Mail\")"]);
-    });
+fn in_auto_and_drive_mode_open_goes_where_its_number_is_from() {
+    for mode in [Mode::Auto, Mode::Drive] {
+        let mut server = Server::new(&format!("both-open-there-{}", mode.as_str()));
+        server.mode = mode;
+        server.run(|client| {
+            client.read_persons();
+            client.act(1, "open \"Mail\"");
+            assert_eq!(server.person.done(), ["App(\"Mail\")"], "{mode:?}");
+            assert_eq!(server.own.done(), [""; 0], "{mode:?}");
+            client.open_mail();
+            assert_eq!(server.own.done(), ["App(\"Mail\")"], "{mode:?}");
+        });
+    }
 }

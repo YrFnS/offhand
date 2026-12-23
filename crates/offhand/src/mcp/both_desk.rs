@@ -18,8 +18,8 @@ use offhand_core::modes::Mode;
 use offhand_core::perception::{Capabilities, Role};
 use offhand_core::platform::fake::FakePlatform;
 use offhand_core::platform::{
-    Answer, ElementAction, ElementHandle, InputEvent, OpenTarget, Platform, Posted, RawElement,
-    Started, Window, WindowHandle,
+    Answer, ElementAction, ElementHandle, InputEvent, OpenTarget, PersonInput, PersonWatch,
+    Platform, Posted, RawElement, Started, Window, WindowHandle,
 };
 use serde_json::{Value, json};
 
@@ -45,6 +45,8 @@ pub struct Seen {
     pub asks: Mutex<()>,
     /// The person says yes to every question, which nobody answers else.
     pub yes: AtomicBool,
+    /// The person uses their mouse, which the next look for it sees.
+    pub moves: AtomicBool,
 }
 
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -123,6 +125,13 @@ impl Platform for Desk {
     fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {
         self.fake.presses(key)?;
         Ok(std::mem::take(&mut *lock(&self.seen.presses)))
+    }
+
+    fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
+        if self.seen.moves.swap(false, SeqCst) {
+            self.fake.person().acts_after(0, Duration::ZERO);
+        }
+        self.fake.person_input(watch)
     }
 
     fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {

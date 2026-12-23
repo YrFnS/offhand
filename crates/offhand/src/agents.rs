@@ -90,7 +90,7 @@ pub fn seat(
 ) -> Option<Seat> {
     match mode {
         Mode::DryRun => None,
-        Mode::Background | Mode::Drive => {
+        Mode::Background | Mode::Auto | Mode::Drive => {
             let agents = config.agents.clone();
             Some(Seat::new(client, mode, desktop, move || joined(&agents)))
         }

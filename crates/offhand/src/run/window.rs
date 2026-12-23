@@ -13,13 +13,13 @@ use crate::args::Pick;
 /// cannot stand.
 pub(super) fn named(pick: &Pick, mode: Mode, desktop: Desktop) -> Result<(), Error> {
     let message = match (mode, desktop, pick) {
-        (Mode::Background | Mode::Drive, Desktop::Person, Pick::Keyboard) => format!(
+        (Mode::Background | Mode::Auto | Mode::Drive, Desktop::Person, Pick::Keyboard) => format!(
             "{} mode acts on one window: name it with --window, --app or --title. The window \
              that has the keyboard is not taken for it, since that is as a rule the one this \
              command was typed in",
             mode.as_str()
         ),
-        (Mode::Background | Mode::Drive, Desktop::Own, Pick::Handle(_)) => {
+        (Mode::Background | Mode::Auto | Mode::Drive, Desktop::Own, Pick::Handle(_)) => {
             "--window names a window that was listed before this run, and the agent's own \
              desktop is made for the run, so nothing listed a window of it: leave --window \
              out, and the run takes the window its `open` line brings, or the one --app or \
@@ -34,12 +34,12 @@ pub(super) fn named(pick: &Pick, mode: Mode, desktop: Desktop) -> Result<(), Err
             Pick::Keyboard | Pick::Handle(_) | Pick::App(_) | Pick::Title(_),
         )
         | (
-            Mode::Background | Mode::Drive,
+            Mode::Background | Mode::Auto | Mode::Drive,
             Desktop::Person,
             Pick::Handle(_) | Pick::App(_) | Pick::Title(_),
         )
         | (
-            Mode::Background | Mode::Drive,
+            Mode::Background | Mode::Auto | Mode::Drive,
             Desktop::Own,
             Pick::Keyboard | Pick::App(_) | Pick::Title(_),
         ) => return Ok(()),

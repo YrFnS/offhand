@@ -2,6 +2,7 @@
 
 use offhand_core::agents::Seat;
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::modes::Mode;
 use offhand_core::session::HALTED;
 use offhand_core::text::printable;
 
@@ -43,10 +44,18 @@ impl Holder {
                 "used up: the session has taken up every line limits.session_lines allows, so act \
                  is refused until the server restarts"
             }
-            None if self.paused() => {
-                "paused by the person's own mouse or keyboard, or by input another program \
-                 posted; unpause lifts it when the person says so"
-            }
+            None if self.paused() => match self.mode {
+                Mode::Auto => {
+                    "real input is paused by the person's own mouse or keyboard, or by input \
+                     another program posted, and a line that needs none still runs; unpause lifts \
+                     the pause when the person says so"
+                }
+                // Only drive mode is ever paused.
+                Mode::DryRun | Mode::Background | Mode::Drive => {
+                    "paused by the person's own mouse or keyboard, or by input another program \
+                     posted; unpause lifts it when the person says so"
+                }
+            },
             None => "running",
             Some(Stopped::Caller) => "stopped by the caller; resume lifts it",
             Some(Stopped::Person) => {

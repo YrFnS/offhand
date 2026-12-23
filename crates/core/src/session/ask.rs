@@ -163,6 +163,37 @@ pub(super) fn approval(
     ))
 }
 
-/// What a caller does after a `needs_confirm` that a person was to answer;
-/// the same words for every cause and every OS.
-const WHAT_TO_DO: &str = "Tell the person, and do not try to reach the same end another way.";
+/// What a caller does after a question a person was to answer, and after a
+/// setting of theirs that says no; the same words for every cause and OS.
+pub(super) const WHAT_TO_DO: &str =
+    "Tell the person, and do not try to reach the same end another way.";
+
+/// Asks the person once whether an auto session may use their mouse and
+/// keyboard until it ends (`drive.allow = "ask"`). The words are offhand's
+/// own: nothing in them is the caller's or the screen's. A yes is to that
+/// and to no line of the session, and `approval` never counts for it. The
+/// error says why it is no yes.
+pub(super) fn real_input(platform: &mut dyn Platform, asking: Asking) -> Result<(), String> {
+    let seconds = asking.wait.as_millis().div_ceil(1000);
+    let question = format!(
+        "An AI agent asks to use your own mouse and keyboard, and offhand needs your approval \
+         first. Allow it, until this session of the agent ends?\n\
+         No answer within {seconds} s means no.\n\n\
+         A step of its work cannot be done behind your windows. With a yes, offhand moves your \
+         pointer, types, and opens or brings forward windows for the steps that need it.\n\
+         Your own mouse or keyboard pauses that. A step that sends, deletes, pays or signs in \
+         still asks you each time."
+    );
+    match platform.confirm(&question, asking.wait) {
+        Ok(Answer::Yes) => Ok(()),
+        Ok(Answer::No) => Err("the person at the machine said no to it".to_owned()),
+        Ok(Answer::TimedOut) => Err(format!(
+            "nobody at the machine answered whether it may, within {} ms",
+            asking.wait.as_millis()
+        )),
+        Err(error) => Err(format!(
+            "the person at the machine could not be asked whether it may: {}",
+            error.message
+        )),
+    }
+}

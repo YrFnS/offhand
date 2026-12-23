@@ -137,7 +137,7 @@ pub(super) fn admits(
         (Desktop::Person | Desktop::Own, Mode::Background) => {
             own_input::posted(frame.desktop, command, element)
         }
-        (Desktop::Person | Desktop::Own, Mode::Drive | Mode::DryRun) => true,
+        (Desktop::Person | Desktop::Own, Mode::Auto | Mode::Drive | Mode::DryRun) => true,
     };
     let (Some(session), Some((sends, targets)), true) = (frame.window, sends(command), sent) else {
         return Ok(());
@@ -151,7 +151,7 @@ pub(super) fn admits(
     // In drive mode a drag is what a hand does with the pointer.
     let sends = match frame.mode {
         Mode::Background => sends,
-        Mode::Drive | Mode::DryRun => Sends::Pointer,
+        Mode::Auto | Mode::Drive | Mode::DryRun => Sends::Pointer,
     };
     targets.iter().try_for_each(|target| {
         let id = match target {

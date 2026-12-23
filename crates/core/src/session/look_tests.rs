@@ -136,7 +136,7 @@ fn a_password_is_never_looked_into() {
 
 #[test]
 fn the_persons_stop_ends_it_within_a_tenth_of_a_second() {
-    for mode in [Mode::Background, Mode::Drive] {
+    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
         let mut fake = fake();
         let mut session = timed(mode, &fake);
         session.observe(&mut fake).unwrap();

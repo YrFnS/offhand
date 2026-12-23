@@ -138,7 +138,9 @@ impl Session {
     fn find(&mut self, platform: &mut dyn Platform, named: &NamedLine) -> Result<Command, Error> {
         let most = match self.mode {
             Mode::DryRun => 0,
-            Mode::Background | Mode::Drive => self.limits.name_millis.min(self.limits.wait_millis),
+            Mode::Background | Mode::Auto | Mode::Drive => {
+                self.limits.name_millis.min(self.limits.wait_millis)
+            }
         };
         let chars = self.limits.snapshot_text_chars;
         let mut absent = None;
@@ -170,7 +172,7 @@ impl Session {
         self.opening.until = None;
         let looked = match self.mode {
             Mode::DryRun => "a dry run looks once, and brings up nothing itself".to_owned(),
-            Mode::Background | Mode::Drive => format!("looked for {most} ms"),
+            Mode::Background | Mode::Auto | Mode::Drive => format!("looked for {most} ms"),
         };
         match (found, absent) {
             (Some(found), _) => found,

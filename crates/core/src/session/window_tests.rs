@@ -98,6 +98,7 @@ fn each_mode_and_desktop_answers_each_line_as_the_module_says() {
         (Mode::DryRun, Desktop::Person),
         (Mode::Background, Desktop::Person),
         (Mode::Background, Desktop::Own),
+        (Mode::Auto, Desktop::Person),
         (Mode::Drive, Desktop::Person),
     ];
     for (mode, desktop) in cells {
@@ -111,8 +112,8 @@ fn each_mode_and_desktop_answers_each_line_as_the_module_says() {
                 (Mode::DryRun, _) => (None, false),
                 (Mode::Background, Desktop::Person) => (Some(ErrorCode::NeedsDrive), false),
                 (Mode::Background, Desktop::Own) if front => (Some(ErrorCode::Unsupported), false),
-                (Mode::Drive, _) if maximize => (Some(ErrorCode::Refused), false),
-                (Mode::Background, Desktop::Own) | (Mode::Drive, _) => (None, true),
+                (Mode::Auto | Mode::Drive, _) if maximize => (Some(ErrorCode::Refused), false),
+                (Mode::Background, Desktop::Own) | (Mode::Auto | Mode::Drive, _) => (None, true),
             };
             assert_eq!(stop_code(&result), code, "{mode:?} {desktop:?}: {line}");
             let changes = fake.window_changes();
@@ -170,6 +171,7 @@ fn the_gate_allows_every_window_line_whatever_the_screen_holds() {
 fn each_change_is_read_back_from_the_window() {
     for (mode, desktop) in [
         (Mode::Background, Desktop::Own),
+        (Mode::Auto, Desktop::Person),
         (Mode::Drive, Desktop::Person),
     ] {
         // On the person's desktop a window is maximized only in front.
@@ -371,10 +373,10 @@ impl Platform for Unbuilt {
 
 #[test]
 fn a_platform_that_changes_no_window_answers_unsupported() {
-    for mode in [Mode::Background, Mode::Drive] {
+    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
         let desktop = match mode {
             Mode::Background => Desktop::Own,
-            Mode::DryRun | Mode::Drive => Desktop::Person,
+            Mode::DryRun | Mode::Auto | Mode::Drive => Desktop::Person,
         };
         for (line, _) in LINES {
             let mut platform = Unbuilt(desk(false));

@@ -61,9 +61,9 @@ pub(super) fn lines(lines: &[Command], ran: usize, mode: Mode, screen: &Look) ->
     let mut text = String::new();
     for (at, line) in lines.iter().enumerate() {
         let became = match (at < ran, mode) {
-            (true, Mode::Background | Mode::Drive) => "ran",
+            (true, Mode::Background | Mode::Auto | Mode::Drive) => "ran",
             (true, Mode::DryRun) => "passed, not done",
-            (false, Mode::DryRun | Mode::Background | Mode::Drive) => "not run",
+            (false, Mode::DryRun | Mode::Background | Mode::Auto | Mode::Drive) => "not run",
         };
         let line_text = visible(&shorten(&line.to_string(), LINE_CHARS));
         text.push_str(&format!("  {became}: {line_text}"));

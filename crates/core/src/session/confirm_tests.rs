@@ -17,7 +17,7 @@ use crate::platform::{
     Answer, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
 };
 
-const ACTING: [Mode; 2] = [Mode::Background, Mode::Drive];
+const ACTING: [Mode; 3] = [Mode::Background, Mode::Auto, Mode::Drive];
 /// What every `needs_confirm` after a question tells the caller to do.
 const WHAT_TO_DO: &str = " Tell the person, and do not try to reach the same end another way.";
 const SEND: &str = "\"Send\" matches the risk word `send`";

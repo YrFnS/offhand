@@ -162,7 +162,7 @@ fn a_window_that_moved_takes_its_points_with_it() {
         let (code, posted) = match mode {
             Mode::DryRun => (None, Vec::new()),
             Mode::Background => (Some(ErrorCode::NeedsDrive), Vec::new()),
-            Mode::Drive => (None, vec![to(1640, 450)]),
+            Mode::Auto | Mode::Drive => (None, vec![to(1640, 450)]),
         };
         assert_eq!(stop_code(&result.unwrap()), code, "{mode:?}");
         assert_eq!(fake.received(), posted, "{mode:?}");

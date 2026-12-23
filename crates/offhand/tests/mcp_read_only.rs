@@ -158,7 +158,7 @@ fn it_overrides_a_mode_that_the_config_file_names() {
 
 #[test]
 fn it_is_refused_beside_a_mode_that_acts() {
-    for mode in ["background", "drive"] {
+    for mode in ["background", "auto", "drive"] {
         for args in [
             ["--read-only", "--mode", mode],
             ["--mode", mode, "--read-only"],

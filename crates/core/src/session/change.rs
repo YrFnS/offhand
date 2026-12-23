@@ -27,7 +27,7 @@ pub enum Screen {
     NotLooked,
     /// It did not look, and nothing was there to see: a line that ran found
     /// its element already as it asks and did nothing, and no other line
-    /// that ran acts. Background and drive mode only.
+    /// that ran acts. Not in a dry run.
     Already,
     /// Look number `looks` showed something else than the snapshot.
     Changed { looks: u32 },
@@ -75,12 +75,12 @@ impl Session {
         let read = self.later.as_ref().map(Snapshot::elements);
         match (self.mode, &self.snapshot) {
             (Mode::DryRun, Some(_) | None) => Screen::NotLooked,
-            (Mode::Background | Mode::Drive, Some(snapshot))
+            (Mode::Background | Mode::Auto | Mode::Drive, Some(snapshot))
                 if read.is_some_and(|read| read != snapshot.elements()) =>
             {
                 Screen::Changed { looks: 1 }
             }
-            (Mode::Background | Mode::Drive, Some(snapshot))
+            (Mode::Background | Mode::Auto | Mode::Drive, Some(snapshot))
                 if acted && !self.stop_key.stopped() =>
             {
                 let live = self.later.as_ref().unwrap_or(snapshot);
@@ -88,10 +88,10 @@ impl Session {
                 let look = || after_batch(platform, live, limits, stop_key, &mut **pause);
                 self.clock.response(look)
             }
-            (Mode::Background | Mode::Drive, Some(_) | None) if already && !acted => {
+            (Mode::Background | Mode::Auto | Mode::Drive, Some(_) | None) if already && !acted => {
                 Screen::Already
             }
-            (Mode::Background | Mode::Drive, Some(_) | None) => Screen::NotLooked,
+            (Mode::Background | Mode::Auto | Mode::Drive, Some(_) | None) => Screen::NotLooked,
         }
     }
 
