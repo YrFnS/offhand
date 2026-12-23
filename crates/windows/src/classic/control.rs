@@ -63,6 +63,13 @@ pub(crate) const fn command(id: i32, code: u32) -> usize {
     ((code as usize) << 16) | (id as usize & 0xFFFF)
 }
 
+/// The answer to a message as the number the app gave. Every one asked for
+/// here has 32 bits, and the -1 of a 32-bit app that says no can come back
+/// with nothing in the upper half, as a large number that says yes.
+pub(crate) const fn signed(answer: usize) -> isize {
+    answer as i32 as isize
+}
+
 /// A window of the app, and how long the app may take over one message.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Control {
@@ -111,7 +118,7 @@ impl Control {
             (sent.0 != 0, GetLastError())
         };
         if sent {
-            Ok(answer as isize)
+            Ok(signed(answer))
         } else if why == ERROR_ACCESS_DENIED {
             Err(why.to_hresult().into())
         } else if why == ERROR_INVALID_WINDOW_HANDLE {

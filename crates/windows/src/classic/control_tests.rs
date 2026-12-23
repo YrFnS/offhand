@@ -1,6 +1,6 @@
 use windows::Win32::UI::WindowsAndMessaging::{CBN_SELCHANGE, LBN_SELCHANGE};
 
-use super::control::{Kind, command, kind};
+use super::control::{Kind, command, kind, signed};
 
 #[test]
 fn a_control_is_known_by_the_number_it_answers_whatever_its_class_is_called() {
@@ -37,6 +37,16 @@ fn a_control_that_answers_no_number_is_known_by_its_real_class() {
     assert_eq!(kind(0, ""), None);
     // The number comes first.
     assert_eq!(kind(65_536 + 2, "ListBox"), None);
+}
+
+#[test]
+fn the_no_of_a_32_bit_app_is_no_place_in_a_list() {
+    // From a 64-bit app, and from a 32-bit one.
+    assert_eq!(signed(usize::MAX), -1);
+    assert_eq!(signed(0xFFFF_FFFF), -1);
+    for place in [0, 1, 70_000] {
+        assert_eq!(signed(place), place as isize);
+    }
 }
 
 #[test]
