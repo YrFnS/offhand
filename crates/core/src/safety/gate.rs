@@ -146,11 +146,13 @@ fn risky_name(name: &str, rules: &RiskRules) -> Option<String> {
 
 /// On a list `set` chooses the option called `value`, as presses on the list
 /// and on the option do. Each press is judged by a name, so this is by both.
-/// Text put into a field, the search box of a page for one, is not: it
+/// A list that is typed into may choose the option that the text names. Text
+/// put into a field, the search box of a page for one, is not judged so: it
 /// presses nothing.
 fn chosen(value: &str, element: &Element, rules: &RiskRules) -> Option<String> {
     let can = element.capabilities;
-    let chooses = can.chosen || can.option_or_text || element.lists_when_open();
+    let typed_list = can.typed && element.role == Role::ComboBox;
+    let chooses = can.chosen || can.option_or_text || typed_list || element.lists_when_open();
     chooses
         .then(|| risky_label(element, rules).or_else(|| risky_name(value, rules)))
         .flatten()
