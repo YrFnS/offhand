@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GA_PARENT, GWL_STYLE, GetAncestor, GetDlgCtrlID, GetWindowLongW, LB_ERR, LB_GETCURSEL,
     LB_GETSEL, LB_GETSELCOUNT, LB_SETCURSEL, LB_SETSEL, LBN_SELCHANGE, LBS_EXTENDEDSEL,
     LBS_MULTIPLESEL, LBS_NOTIFY, OBJID_QUERYCLASSNAMEIDX, RealGetWindowClassW, SMTO_ABORTIFHUNG,
-    SendMessageTimeoutW, WM_COMMAND, WM_GETOBJECT,
+    SendMessageTimeoutW, WM_COMMAND, WM_GETOBJECT, WM_GETTEXT,
 };
 use windows::core::{Error, HRESULT, HSTRING, Result};
 
@@ -104,13 +104,15 @@ impl Control {
         unsafe { GetWindowLongW(self.window(), GWL_STYLE) }
     }
 
-    /// Sends a message and waits for its answer. `l` is a number, or a
-    /// string for a message below `WM_USER`, which Windows copies over.
+    /// Sends a message and waits for its answer. `l` is a number, or for a
+    /// message below `WM_USER`, whose text Windows copies over, a string or
+    /// the room for one of `w` characters.
     fn send(self, message: u32, w: usize, l: isize) -> Result<isize> {
         let mut answer = 0_usize;
         let (w, l) = (WPARAM(w), LPARAM(l));
-        // SAFETY: `answer` outlives the call, and so does a string `l`
-        // points to; a handle that names no window makes the call fail.
+        // SAFETY: `answer` outlives the call, and so does the string or the
+        // room `l` points to, of which Windows fills `w` characters at most;
+        // a handle that names no window makes the call fail.
         let (sent, why) = unsafe {
             let (to, flags) = (self.window(), SMTO_ABORTIFHUNG);
             let answer = Some(&raw mut answer);
@@ -201,6 +203,65 @@ impl Control {
         if !is_chosen {
             accepted(self.send(CB_SETCURSEL, index, 0)?, CB_ERR)?;
         }
+        self.settle(is_chosen, closes)
+    }
+
+    /// Chooses the first option of a combo box called `name`, letter for
+    /// letter, and closes its list. False when it has none: its choice is
+    /// then the one it was, and its app was told nothing.
+    pub(super) fn choose_named(self, name: &HSTRING) -> Result<bool> {
+        let before = self.send(CB_GETCURSEL, 0, 0)?;
+        let found = self.seek(name);
+        if let Ok(Some(index)) = found {
+            self.settle(self.fixed() && before == index as isize, true)?;
+            return Ok(true);
+        }
+        // Not when nothing was tried: this puts typed text away.
+        if self.send(CB_GETCURSEL, 0, 0)? != before {
+            self.send(CB_SETCURSEL, before as usize, 0)?;
+        }
+        found.map(|_| false)
+    }
+
+    /// Turns a combo box to its first option called `name`, letter for
+    /// letter, with no word to its app, and says at which place that is.
+    /// None when it has none: one that differs in case may be left chosen.
+    fn seek(self, name: &HSTRING) -> Result<Option<usize>> {
+        if name.is_empty() {
+            return Ok(None);
+        }
+        let mut last = None;
+        loop {
+            // The search begins after the place it is given, or at the
+            // first, looks at no case, and goes round at the end.
+            let (from, l) = (last.unwrap_or(usize::MAX), name.as_ptr() as isize);
+            let at = usize::try_from(self.send(CB_FINDSTRINGEXACT, from, l)?).ok();
+            let Some(index) = at.filter(|at| last.is_none_or(|last| *at > last)) else {
+                return Ok(None);
+            };
+            accepted(self.send(CB_SETCURSEL, index, 0)?, CB_ERR)?;
+            // The text of an option can be asked for by its place too, but
+            // into room whose size the message does not say.
+            if self.reads(name)? {
+                return Ok(Some(index));
+            }
+            last = Some(index);
+        }
+    }
+
+    /// Whether the text a combo box shows is `name`, letter for letter.
+    fn reads(self, name: &HSTRING) -> Result<bool> {
+        // Room for one character more than the name has, and the zero after
+        // it, so that a longer text is seen to be longer.
+        let mut text = vec![0_u16; name.len() + 2];
+        let length = self.send(WM_GETTEXT, text.len(), text.as_mut_ptr() as isize)?;
+        let read = usize::try_from(length).ok().and_then(|end| text.get(..end));
+        Ok(read == Some(&name[..]))
+    }
+
+    /// Closes the list of a combo box when `closes`, and tells its app of
+    /// the option it was turned to, unless that `is_chosen` already.
+    fn settle(self, is_chosen: bool, closes: bool) -> Result<()> {
         if closes {
             // Before the app is told: an open list that is closed this way
             // says the choice was given up (`CBN_SELENDCANCEL`).
@@ -222,17 +283,6 @@ impl Control {
     pub(super) fn names(self) -> bool {
         let drawn = self.style() & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE) != 0;
         !drawn || self.style() & CBS_HASSTRINGS != 0
-    }
-
-    /// The first option of a combo box called `name`, in any case.
-    pub(super) fn option(self, name: &str) -> Result<Option<usize>> {
-        if name.is_empty() {
-            return Ok(None);
-        }
-        let name = HSTRING::from(name);
-        // From the first option on.
-        let at = self.send(CB_FINDSTRINGEXACT, usize::MAX, name.as_ptr() as isize)?;
-        Ok(usize::try_from(at).ok())
     }
 }
 

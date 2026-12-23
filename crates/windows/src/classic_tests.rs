@@ -2,8 +2,16 @@ use windows::Win32::UI::Accessibility::{
     UIA_CheckBoxControlTypeId, UIA_HeaderItemControlTypeId, UIA_ListItemControlTypeId,
     UIA_TabItemControlTypeId, UIA_TreeItemControlTypeId,
 };
+use windows::core::{Error, HRESULT};
 
-use crate::classic::{By, Kind, by};
+use crate::act::{Failed, unsupported};
+use crate::classic::{By, Kind, NO_OPTION, NO_SUCH_OPTION, by};
+
+#[test]
+fn a_name_that_no_option_has_is_said_to_be_that() {
+    let failed = Failed::from(Error::from_hresult(HRESULT(NO_SUCH_OPTION as i32)));
+    assert_eq!(failed, unsupported(NO_OPTION));
+}
 
 /// All but `Options`.
 const KINDS: [Kind; 6] = [
