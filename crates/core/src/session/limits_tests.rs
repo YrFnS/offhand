@@ -5,7 +5,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use super::Session;
-use super::fixtures::{MODES, batch, fake, fake_with, session_with, stop_code, tree_focused_on};
+use super::fixtures::{
+    MODES, batch, fake, fake_with, session_with, stop_code, tree_focused_on, tree_with,
+};
 use crate::config::Limits;
 use crate::error::ErrorCode;
 use crate::modes::Mode;
@@ -132,6 +134,36 @@ fn a_set_line_may_put_in_as_many_characters_as_its_limit_and_no_more() {
             "{}",
             error.message
         );
+    }
+}
+
+#[test]
+fn a_set_line_that_types_obeys_the_limit_of_type_too() {
+    let field = tree_with("To", |field| {
+        (field.capabilities.set_value, field.capabilities.typed) = (false, true);
+    });
+    for (type_chars, set_chars, over) in [
+        (5, 5, None),
+        (4, 5, Some("limits.type_chars")),
+        (5, 4, Some("limits.set_chars")),
+    ] {
+        let limits = Limits {
+            type_chars,
+            set_chars,
+            ..limits()
+        };
+        for line in [r#"set #4 "héllo""#, r#"set "To" "héllo""#] {
+            let mut fake = fake_with(field.clone());
+            let mut session = session_with(Mode::DryRun, limits.clone());
+            let (number, _) = session.observe(&mut fake).unwrap();
+            let result = session.run(&mut fake, number, &batch(line)).unwrap();
+            let stopped = result.stopped.map(|stopped| stopped.error);
+            assert_eq!(stopped.is_some(), over.is_some(), "{line}: {stopped:?}");
+            if let (Some(error), Some(setting)) = (stopped, over) {
+                assert_eq!(error.code, ErrorCode::InvalidCommand);
+                assert!(error.message.contains(setting), "{}", error.message);
+            }
+        }
     }
 }
 

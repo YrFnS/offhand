@@ -18,6 +18,7 @@ use crate::platform::{
 const FIELD: ElementHandle = ElementHandle(40);
 /// Another field of the page, #9.
 const OTHER: ElementHandle = ElementHandle(90);
+type Shape = fn(&str) -> String;
 
 /// The fixture screen with #4 as such a field, which holds "old", and one
 /// more field. #4 always says that it has the keyboard.
@@ -40,8 +41,14 @@ struct Screen {
     reads: usize,
     /// How many keys the app has read.
     keys: usize,
-    /// The most characters the field takes.
-    most: usize,
+    /// Once it has read this many it reads no more until the line ended.
+    busy: usize,
+    /// What the page makes of the text after each key.
+    shapes: Shape,
+    /// Once it has read this many keys the field does not say what it holds,
+    /// and whether it is one for a password then.
+    unread: usize,
+    hides: bool,
     /// What the window shows once the field was told to take the keyboard.
     then: Option<RawElement>,
     /// Every event posted, whatever came of it.
@@ -79,7 +86,10 @@ impl Screen {
             queue: Vec::new(),
             reads: usize::MAX,
             keys: 0,
-            most: usize::MAX,
+            busy: usize::MAX,
+            shapes: str::to_owned,
+            unread: usize::MAX,
+            hides: false,
             then: None,
             posted: 0,
         }
@@ -87,6 +97,9 @@ impl Screen {
 
     /// The app reads the keys that wait for it.
     fn read_keys(&mut self) {
+        if self.keys >= self.busy {
+            return;
+        }
         let many = self.reads.min(self.queue.len());
         for event in self.queue.drain(..many).collect::<Vec<_>>() {
             match event {
@@ -126,7 +139,7 @@ impl Screen {
             self.text.clear();
         }
         self.text.push_str(typed);
-        self.text = self.text.chars().take(self.most).collect();
+        self.text = (self.shapes)(&self.text);
     }
 }
 
@@ -152,7 +165,9 @@ impl Platform for Screen {
         let mut now = self.fake.element(element)?;
         if element == FIELD {
             self.read_keys();
-            now.value = Some(self.text.clone());
+            let says = self.keys < self.unread;
+            now.value = says.then(|| self.text.clone());
+            now.state.password |= self.hides && !says;
         }
         Ok(now)
     }
@@ -186,7 +201,7 @@ fn run(screen: &mut Screen, mode: Mode, line: &str) -> BatchResult {
     let (number, _) = session.observe(screen).unwrap();
     let result = session.run(screen, number, &batch(line)).unwrap();
     // The app reads what is left.
-    screen.reads = usize::MAX;
+    (screen.reads, screen.busy) = (usize::MAX, usize::MAX);
     screen.read_keys();
     result
 }
@@ -202,9 +217,10 @@ fn the_text_of_the_field_is_replaced_from_the_keyboard() {
         ("set #4 \"Sam Ali\"", "Sam Ali"),
         ("set \"To\" \"Sam\"", "Sam"),
         ("set #4 \"old\"", "old"),
+        ("set #4 \"S\"", "S"),
         ("set #4 \"\"", ""),
     ] {
-        for (reads, held) in [(usize::MAX, "old"), (1, "old"), (1, "")] {
+        for (reads, held) in [(usize::MAX, "old"), (1, "old"), (1, ""), (1, "S")] {
             let mut screen = Screen::new(page("To", "Cc"));
             (screen.reads, screen.text) = (reads, held.to_owned());
             let result = run(&mut screen, Mode::Drive, line);
@@ -247,38 +263,81 @@ fn what_is_left_is_not_typed_once_the_keyboard_moved_on() {
 }
 
 #[test]
+fn what_is_left_is_not_typed_while_the_page_shows_nothing_of_the_last_key() {
+    // Busy from the start, from the key that selects, from the third.
+    for (busy, last, text) in [(0, 2, "S"), (1, 2, "S"), (3, 4, "Sam")] {
+        // The last begins as the new text does, and shows nothing of a key.
+        for held in ["old", "", "Sam Smith"] {
+            let mut screen = Screen::new(page("To", "To"));
+            (screen.busy, screen.text) = (busy, held.to_owned());
+            // Once it reads the last key it gives the keyboard to the other.
+            screen.moves = Some((last, Some(OTHER)));
+            let result = run(&mut screen, Mode::Drive, "set #4 \"Sam Ali\"");
+            assert_eq!(stop_code(&result), Some(ErrorCode::Refused), "{held}");
+            assert!(message(&result).contains("nothing more was typed"));
+            assert_eq!((&*screen.text, &*screen.elsewhere), (text, ""), "{held}");
+        }
+    }
+    // A card field says that it is empty, and nothing else.
+    let mut screen = Screen::new(page("Card number", "Cc"));
+    (screen.busy, screen.text) = (1, String::new());
+    screen.fake.answer(Answer::Yes);
+    let result = run(&mut screen, Mode::Drive, "set #4 \"4711\"");
+    let stopped = (stop_code(&result), &*screen.text);
+    assert_eq!(stopped, (Some(ErrorCode::Refused), "4"));
+}
+
+#[test]
 fn a_field_that_reads_otherwise_is_not_told_as_set() {
-    for (most, held) in [(2, "Sa"), (0, "")] {
+    let (cut, other) = ("nothing more was typed", "does not read as that text");
+    let pages: [(Shape, &str, &str, &str); 4] = [
+        (|text| text.chars().take(2).collect(), "Sam", "Sa", cut),
+        (|_| String::new(), "Sam", "", cut),
+        (|text| text.replace('-', ""), "12-34", "12", cut),
+        (str::to_uppercase, "Sam", "SAM", other),
+    ];
+    for (shapes, line, held, says) in pages {
         let mut screen = Screen::new(page("To", "Cc"));
-        screen.most = most;
-        let result = run(&mut screen, Mode::Drive, "set #4 \"Sam\"");
-        assert_eq!(stop_code(&result), Some(ErrorCode::Unsupported));
-        assert!(message(&result).contains("does not read as that text"));
+        screen.shapes = shapes;
+        let result = run(&mut screen, Mode::Drive, &format!("set #4 \"{line}\""));
+        assert!(message(&result).contains(says), "{line}: {result:?}");
         assert_eq!(screen.text, held);
+    }
+    // The page puts in the `/`, or a whole name, before it is typed.
+    let pages: [(Shape, &str); 2] = [
+        (|text| text.replace('/', "").replace("12", "12/"), "12/31"),
+        (|_| "Sam Ali".to_owned(), "Sam Ali"),
+    ];
+    for (shapes, text) in pages {
+        let mut screen = Screen::new(page("To", "Cc"));
+        screen.shapes = shapes;
+        let result = run(&mut screen, Mode::Drive, &format!("set #4 \"{text}\""));
+        assert_eq!((stop_code(&result), &*screen.text), (None, text));
+    }
+}
+
+#[test]
+fn a_field_that_does_not_say_what_it_holds_is_not_told_as_set() {
+    // The last was no secret when it was judged.
+    let (not, other) = ("does not say what it holds", "does not read as that text");
+    for (unread, hides, says) in [(0, false, not), (4, false, not), (4, true, other)] {
+        let mut screen = Screen::new(page("To", "Cc"));
+        (screen.unread, screen.hides) = (unread, hides);
+        let result = run(&mut screen, Mode::Drive, "set #4 \"Sam\"");
+        let stopped = (stop_code(&result), screen.posted > 0);
+        assert_eq!(stopped, (Some(ErrorCode::Unsupported), unread > 0));
+        assert!(message(&result).contains(says), "{result:?}");
     }
 }
 
 #[test]
 fn a_line_that_cannot_run_types_nothing_and_asks_nobody() {
-    for (mode, line, code, says) in [
-        (
-            Mode::Background,
-            "set #4 \"Sam\"",
-            ErrorCode::NeedsDrive,
-            "only drive mode sets it",
-        ),
-        (
-            Mode::Drive,
-            "set #4 \"a\\nb\"",
-            ErrorCode::Unsupported,
-            "then `type` the text",
-        ),
-        (
-            Mode::DryRun,
-            "set #4 \"a\\tb\"",
-            ErrorCode::Unsupported,
-            "then `type` the text",
-        ),
+    let drives = (ErrorCode::NeedsDrive, "only drive mode sets it");
+    let breaks = (ErrorCode::Unsupported, "then `type` the text");
+    for (mode, line, (code, says)) in [
+        (Mode::Background, "set #4 \"Sam\"", drives),
+        (Mode::Drive, "set #4 \"a\\nb\"", breaks),
+        (Mode::DryRun, "set #4 \"a\\tb\"", breaks),
     ] {
         // One that a person would be asked about.
         let mut screen = Screen::new(page("Card number", "Cc"));
