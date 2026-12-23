@@ -41,6 +41,17 @@ pub(crate) fn listing(folder: &Path) -> Listing {
         .collect()
 }
 
+/// Whether `folder` holds nothing beside the mark. One that cannot be read
+/// to its end is an error, since it may hold something.
+pub(super) fn holds_nothing(folder: &Path) -> io::Result<bool> {
+    for entry in fs::read_dir(folder)? {
+        if entry?.file_name() != MARK {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Whether something at the top of `folder` is new or was written since
 /// `before` was read.
 pub(crate) fn written(before: &Listing, folder: &Path) -> bool {

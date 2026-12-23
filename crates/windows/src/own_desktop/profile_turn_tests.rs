@@ -174,6 +174,84 @@ fn a_profile_another_config_names_is_no_spare_and_is_left_as_it_is() {
     assert_eq!(names(&root.join("profile-4")), ["Cookies", MARK]);
 }
 
+/// What is inside a spare goes with it, so no config may keep a profile
+/// there.
+#[test]
+fn a_profile_inside_a_spare_is_not_taken() {
+    let root = scratch("inside-spare");
+    let two = settings(&root, 2, true);
+    drop((take(&two).expect("free"), take(&two).expect("free")));
+    let work = root.join("profile-2").join("work");
+    let inside = Profile::take(&work, true).err().expect("it would be lost");
+    assert_eq!(inside.code, ErrorCode::InvalidConfig);
+    assert_eq!(names(&root.join("profile-2")), [MARK]);
+}
+
+/// Sign-ins of the session before are in a spare that cannot be emptied, so
+/// it is given to nobody, and the answer says what is wrong with it.
+#[test]
+fn a_spare_that_cannot_be_emptied_is_passed_over_and_the_answer_says_so() {
+    let root = scratch("full-spare");
+    let two = settings(&root, 2, true);
+    let first = take(&two).expect("the first is free");
+    drop(take(&two).expect("the second is free"));
+    let stays = held(&root.join("profile-2").join("lockfile"));
+    let none = refused(&two);
+    assert_eq!(none.code, ErrorCode::Refused);
+    let why = "profile-2` could not be emptied";
+    assert!(none.message.contains(why), "{none}");
+    let next = take(&settings(&root, 3, true)).expect("the third is free");
+    assert_eq!(name(&next), "profile-3");
+    drop((first, next, stays));
+}
+
+/// A mark that no session can open is no reason to give up on the others.
+#[test]
+fn a_spare_whose_mark_cannot_be_opened_is_passed_over_and_the_answer_says_so() {
+    let root = scratch("read-only-mark");
+    let two = settings(&root, 2, true);
+    let first = take(&two).expect("the first is free");
+    drop(take(&two).expect("the second is free"));
+    let mark = root.join("profile-2").join(MARK);
+    let read_only = |set| {
+        let mut rights = fs::metadata(&mark).expect("it is there").permissions();
+        rights.set_readonly(set);
+        fs::set_permissions(&mark, rights).expect("the file is changed");
+    };
+    read_only(true);
+    let next = take(&settings(&root, 3, true)).map(|taken| name(&taken));
+    let none = refused(&two);
+    read_only(false);
+    drop(first);
+    assert_eq!(next.expect("the third is free"), "profile-3");
+    assert_eq!(none.code, ErrorCode::Refused);
+    let why = "could not mark the browser's profile folder";
+    assert!(none.message.contains(why), "{none}");
+}
+
+/// A spare is looked for by its name, whatever numbers are gone or are past
+/// `browser.max_profiles` now, and each session that gets a folder looks.
+#[test]
+fn a_session_empties_the_spares_that_killed_ones_left_whatever_their_numbers() {
+    let root = scratch("gap");
+    let five = settings(&root, 5, true);
+    let held: Vec<_> = (0..5).map(|_| take(&five).expect("one is free")).collect();
+    drop(held);
+    fs::remove_dir_all(root.join("profile-2")).expect("the folder is removed");
+    let left = ["profile-3", "profile-5"].map(|name| root.join(name));
+    for left in &left {
+        fs::write(left.join("Cookies"), "left").expect("a file is written");
+    }
+    let first = Profile::for_session(&settings(&root, 3, true), || false);
+    let first = first.expect("the first is free");
+    let began = Instant::now();
+    while left.iter().any(|left| names(left) != [MARK]) {
+        assert!(began.elapsed() < Duration::from_secs(10), "they stay full");
+        thread::sleep(Duration::from_millis(20));
+    }
+    drop(first);
+}
+
 /// A killed session empties nothing. The next to start a browser has the
 /// first folder and empties the spares, but for one that is in use.
 #[test]

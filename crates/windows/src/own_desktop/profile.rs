@@ -51,15 +51,18 @@ use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingl
 use windows::core::{Owned, w};
 
 use super::OwnDesktop;
-use super::profile_files::{Listing, SHARING_VIOLATION, emptied, listing, open_in, written};
+use super::profile_files::{
+    Listing, SHARING_VIOLATION, emptied, holds_nothing, listing, open_in, written,
+};
 use crate::own_open;
 
 /// What the mark of a spare says. That of a folder the settings name is
 /// empty (see the module's note).
 const SPARE: &[u8] = b"spare";
 
-/// How long one that is kept is given, which is longer: the sign-ins in it
-/// are in no other folder.
+/// How long a kept folder is given to let go of its files once its browser
+/// was ended. One that is to be emptied is given less
+/// (`profile_files::EMPTIED`): the sign-ins in this one are in no other.
 const KEPT: Duration = Duration::from_secs(10);
 
 /// How long a session waits for its `Turn`, which takes another some
@@ -77,35 +80,49 @@ pub(crate) struct Profile {
 }
 
 impl Profile {
-    /// Takes the folder `settings` names, or the first spare when another
-    /// session has that, or is `refused` when none is free (see the module's
-    /// note). `ending` says whether a browser of any session is ending now.
+    /// Takes the folder `settings` names, or the first spare that can be had
+    /// when another session has that, or is `refused` when there is none
+    /// (see the module's note). `ending` says whether a browser of any
+    /// session is ending now.
     pub(crate) fn first_free(settings: &Browser, ending: impl Fn() -> bool) -> Result<Self, Error> {
         settings.folders_text()?;
         let most = settings.max_profiles;
+        let mut last = String::new();
         for number in 1..=most {
             let folder = settings.folder(number);
             let taken = match number {
                 1 => Self::take(&folder, settings.keep_profile),
                 _ => Self::spare(&folder),
             };
-            match taken {
-                Ok(taken) if taken.keep && !taken.let_go(&ending) => {}
-                Err(held) if held.code == ErrorCode::Refused => {}
-                Err(theirs) if number > 1 && theirs.code == ErrorCode::InvalidConfig => {}
+            last = match taken {
+                Ok(taken) if taken.keep && !taken.let_go(&ending) => {
+                    let shown = printable(&folder.display().to_string());
+                    format!("a program still has files open in the folder `{shown}`")
+                }
+                Err(not_had) if number > 1 || not_had.code == ErrorCode::Refused => not_had.message,
                 answer => return answer,
-            }
+            };
         }
-        let shown = |number| printable(&settings.folder(number).display().to_string());
+        // Short, since `last` names a path and an error is cut at its end.
         let message = format!(
-            "no profile folder is free for this session's browser: offhand may have {most} \
-             (browser.max_profiles), from `{}` to `{}`, and each is in use by another session or \
-             is not offhand's. Wait until a session that has a browser open has ended, or ask \
-             the person to raise browser.max_profiles; nothing was started",
-            shown(1),
-            shown(most)
+            "no profile folder is free, so nothing was started: offhand may have {most} \
+             (browser.max_profiles). Wait until a session with a browser has ended, or ask the \
+             person to raise that. The last one: {last}"
         );
         Err(Error::new(ErrorCode::Refused, message))
+    }
+
+    /// `first_free`, and then empties the spares that killed sessions left
+    /// full, on a thread of its own: a full folder takes seconds. It may end
+    /// with this process: the next session does what is left.
+    pub(crate) fn for_session(
+        settings: &Browser,
+        ending: impl Fn() -> bool,
+    ) -> Result<Self, Error> {
+        let taken = Self::first_free(settings, ending)?;
+        let settings = settings.clone();
+        _ = thread::Builder::new().spawn(move || Self::clear_spares(&settings));
+        Ok(taken)
     }
 
     /// Takes `folder`, the one the settings name, for this session, making
@@ -141,7 +158,8 @@ impl Profile {
         }
         let mut taken = Self::held(folder)?;
         if !taken.is_spare()? {
-            if !taken.listing().is_empty() {
+            let nothing = holds_nothing(&taken.folder);
+            if !nothing.map_err(|error| failed("read", folder, &error))? {
                 return Err(not_a_spare());
             }
             (taken.mark.seek_write(SPARE, 0)).map_err(|error| failed("mark", folder, &error))?;
@@ -151,12 +169,20 @@ impl Profile {
         Ok(taken)
     }
 
-    /// Empties each spare that a session which was killed left full.
+    /// Empties each spare that a session which was killed left full: every
+    /// folder beside the first that has its name and a number, one past
+    /// `browser.max_profiles` too, since that may have been lowered.
     pub(crate) fn clear_spares(settings: &Browser) {
-        let spares = (2..=settings.max_profiles).map(|number| settings.folder(number));
-        // They were made in the order of their numbers.
-        for folder in spares.take_while(|folder| folder.exists()) {
-            if !listing(&folder).is_empty() {
+        let first = &settings.profile;
+        let (Some(beside), Some(name)) = (first.parent(), first.file_name()) else {
+            return;
+        };
+        let begins = format!("{}-", name.to_string_lossy()).to_lowercase();
+        for entry in fs::read_dir(beside).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            let number = name.strip_prefix(&begins).map(str::parse::<u32>);
+            let folder = entry.path();
+            if matches!(number, Some(Ok(_))) && matches!(holds_nothing(&folder), Ok(false)) {
                 drop(Self::spare(&folder));
             }
         }
@@ -291,7 +317,9 @@ struct Turn(Owned<HANDLE>);
 impl Turn {
     /// None when it did not come within `TURN`, or Windows gives no such
     /// mutex. The look goes on without: the mark still lets one session have
-    /// a folder, and the worst is that one just made is passed over.
+    /// a folder, and the worst is that one just made, and not marked yet, is
+    /// taken for somebody else's. A spare is then passed over, and the first
+    /// folder is `invalid_config` for that one `open`.
     fn wait() -> Option<Self> {
         // SAFETY: the name is a literal that ends in a zero, no security
         // attributes are given, as the call allows, and the handle it gives
@@ -335,12 +363,7 @@ impl OwnDesktop {
             return Ok(taken);
         }
         let ending = || own_open::ending(program).unwrap_or(false);
-        let taken = Profile::first_free(settings, ending)?;
-        // On a thread of its own, since a full folder takes seconds to empty.
-        // It may end with this process: the next session does what is left.
-        let settings = settings.clone();
-        let clear = move || Profile::clear_spares(&settings);
-        _ = thread::Builder::new().spawn(clear);
+        let taken = Profile::for_session(settings, ending)?;
         Ok(self.profile.get_or_init(|| taken))
     }
 }
