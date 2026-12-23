@@ -7,7 +7,7 @@ use super::fresh::{self, Spot};
 use super::names::named_elements;
 use super::point::{Frame, Place, Points};
 use super::state;
-use super::{background, own_input};
+use super::{background, own_input, own_post};
 use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target, WindowChange};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -216,9 +216,8 @@ pub(super) fn admit<'a>(
     scroll_amount: u32,
     asking: Option<Asking>,
 ) -> Result<Step<'a>, Error> {
-    // 1. Every element the line acts on is read again, and the checks below
-    // judge those answers. A line the agent's own desktop never performs
-    // stops before that.
+    // 1. Every element the line acts on is read again, and judged below as
+    // it reads. A line the agent's own desktop never performs stops first.
     own_input::performs(frame.desktop, snapshot, command)?;
     let mut seen = see(platform, frame, snapshot, command, rules)?;
 
@@ -259,6 +258,7 @@ pub(super) fn admit<'a>(
             let Some(asking) = asking else {
                 return Err(Error::new(ErrorCode::NeedsConfirm, reason));
             };
+            own_post::would_land(platform, frame, command, &seen.named, rules)?;
             ask::approval(platform, asking, command, (element, end), &reason)?;
             let now = see(platform, frame, snapshot, command, rules)?;
             if approved_for(&now, command) != approved_for(&seen, command) {
