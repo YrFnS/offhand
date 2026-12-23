@@ -98,11 +98,25 @@ pub(super) fn perform(
         let presses = &[press];
         (_, old) = send(platform, &Step::Key { presses, on: None })?;
     }
+    // It held the text already, and may show nothing of a key typed over it.
+    if old.as_deref() == Some(text) {
+        return Ok(());
+    }
     let mut so_far = String::new();
     for typed in text.chars() {
         so_far.push(typed);
-        let text = &typed.to_string();
-        let (before, now) = send(platform, &Step::Type { text, on: None })?;
+        let key = &typed.to_string();
+        let (before, now) = send(
+            platform,
+            &Step::Type {
+                text: key,
+                on: None,
+            },
+        )?;
+        // The page put in what was left, so a key more would show nothing.
+        if now.as_deref() == Some(text) {
+            break;
+        }
         let unread = |now: &str| !may_have_read(now, old.as_deref(), &so_far);
         if now == before && now.as_deref().is_some_and(unread) {
             return Err(Error::new(

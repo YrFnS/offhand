@@ -1,5 +1,4 @@
-//! `set` on a field that only the keyboard writes, in a window that has one
-//! as a page in Chromium does.
+//! `set` on a field that only the keyboard writes, as one of Chromium.
 
 use std::time::{Duration, Instant};
 
@@ -35,8 +34,7 @@ struct Screen {
     elsewhere: String,
     selected: bool,
     ctrl: bool,
-    /// What the app has not read yet, and how much of it it reads between
-    /// two looks at the field.
+    /// What the app has not read, and how much it reads between two looks.
     queue: Vec<InputEvent>,
     reads: usize,
     /// How many keys the app has read.
@@ -45,8 +43,7 @@ struct Screen {
     busy: usize,
     /// What the page makes of the text after each key.
     shapes: Shape,
-    /// Once it has read this many keys the field does not say what it holds,
-    /// and whether it is one for a password then.
+    /// The keys after which it hides its text, and if as a password does.
     unread: usize,
     hides: bool,
     /// What the window shows once the field was told to take the keyboard.
@@ -303,16 +300,19 @@ fn a_field_that_reads_otherwise_is_not_told_as_set() {
         assert!(message(&result).contains(says), "{line}: {result:?}");
         assert_eq!(screen.text, held);
     }
-    // The page puts in the `/`, or a whole name, before it is typed.
-    let pages: [(Shape, &str); 2] = [
-        (|text| text.replace('/', "").replace("12", "12/"), "12/31"),
-        (|_| "Sam Ali".to_owned(), "Sam Ali"),
+    // The page puts in the `/` or a whole name, or the field held the text.
+    let date = |text: &str| text.replace('/', "").replace("12", "12/");
+    let pages: [(Shape, &str, &str, usize); 3] = [
+        (date, "12/31", "", 9),
+        (|_| "Sam Ali".to_owned(), "Sam Ali", "old", 5),
+        (|_| "S".to_owned(), "Sam Ali", "Sam Ali", 4),
     ];
-    for (shapes, text) in pages {
+    for (shapes, text, held, posted) in pages {
         let mut screen = Screen::new(page("To", "Cc"));
-        screen.shapes = shapes;
+        (screen.shapes, screen.text) = (shapes, held.to_owned());
         let result = run(&mut screen, Mode::Drive, &format!("set #4 \"{text}\""));
-        assert_eq!((stop_code(&result), &*screen.text), (None, text));
+        let ended = (stop_code(&result), &*screen.text, screen.posted);
+        assert_eq!(ended, (None, text, posted), "{result:?}");
     }
 }
 
