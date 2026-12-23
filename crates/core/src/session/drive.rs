@@ -103,15 +103,7 @@ pub(super) fn perform(
             centre(to)?,
             InputEvent::ButtonUp(Button::Left),
         ],
-        // The wheel turns under the pointer, and only a place the line
-        // names can be held to the session's window.
-        Step::Scroll { on: None, .. } => {
-            return Err(Error::new(
-                ErrorCode::Refused,
-                "a scroll that names no place turns the wheel wherever the pointer is, which \
-                 may be over another window; name an element or a point, as in `scroll #20 down`",
-            ));
-        }
+        Step::Scroll { on: None, .. } => return Err(no_place()),
         Step::Scroll {
             on: Some(on),
             direction,
@@ -228,6 +220,17 @@ pub(super) fn perform(
         }
         stop_key.posting(event, || held.post(event), sleep)
     })
+}
+
+/// What a `scroll` with no target is refused with: the wheel turns under the
+/// pointer, and only a place the line names can be held to the session's
+/// window.
+pub(super) fn no_place() -> Error {
+    Error::new(
+        ErrorCode::Refused,
+        "a scroll that names no place turns the wheel wherever the pointer is, which may be over \
+         another window; name an element or a point, as in `scroll #20 down`",
+    )
 }
 
 /// A press and its release, `times` over, with the modifiers pressed before
