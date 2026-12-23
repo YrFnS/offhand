@@ -72,7 +72,7 @@ fn with_menu() -> FakePlatform {
 
 /// Observes in `mode`, lets `change` happen to the screen, then runs
 /// `lines`: on the agent's own desktop in background mode, and on the
-/// person's in the two others.
+/// person's in the others.
 pub(super) fn run_after(
     mode: Mode,
     fake: &mut FakePlatform,
@@ -81,7 +81,7 @@ pub(super) fn run_after(
 ) -> (Option<ErrorCode>, String) {
     let desktop = match mode {
         Mode::Background => Desktop::Own,
-        Mode::Drive | Mode::DryRun => Desktop::Person,
+        Mode::Auto | Mode::Drive | Mode::DryRun => Desktop::Person,
     };
     let (mut session, number) = observed(mode, desktop, fake);
     change(fake);

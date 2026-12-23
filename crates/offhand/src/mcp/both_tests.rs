@@ -59,7 +59,7 @@ fn a_call_goes_to_the_desktop_its_snapshot_came_from() {
 
 #[test]
 fn open_starts_nothing_on_the_persons_desktop_by_accident() {
-    for mode in [Mode::Background, Mode::Drive] {
+    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
         let mut server = Server::new(&format!("both-open-{}", mode.as_str()));
         server.mode = mode;
         server.run(|client| {
@@ -344,7 +344,7 @@ fn a_server_that_acts_on_nothing_is_not_on_both() {
         on_both(args, mode, desktop, &config)
     };
     let (chosen, person) = (Some(Desktops::Both), Desktops::Person);
-    for mode in [Mode::Background, Mode::Drive] {
+    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
         assert!(both(&acts(mode), mode, chosen, person));
         assert!(both(&acts(mode), mode, None, Desktops::Both));
         // What the line names counts, and not the setting.

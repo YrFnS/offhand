@@ -157,7 +157,7 @@ impl Session {
                     "a dry run opens nothing, so there is no window to look in for this line",
                 ));
             }
-            Mode::Background | Mode::Drive => {}
+            Mode::Background | Mode::Auto | Mode::Drive => {}
         }
         loop {
             let late = self.now() >= until;

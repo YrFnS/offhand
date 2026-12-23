@@ -11,14 +11,19 @@ use super::batch::Session;
 use crate::actions::Command;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
+use crate::modes::Mode;
 use crate::platform::{OpenTarget, Window, WindowHandle};
 
 impl Session {
     /// Puts the session on `desktop`, as its mode allows: `invalid_args`
     /// for the agent's own desktop in drive mode, and in a dry run the
-    /// session stays on the person's (see `Desktop::in_mode`).
+    /// session stays on the person's (see `Desktop::in_mode`). An auto
+    /// session on the agent's own is a background session from here on.
     pub fn on_desktop(mut self, desktop: Desktop) -> Result<Self, Error> {
         self.desktop = desktop.in_mode(self.mode)?;
+        if (self.mode, self.desktop) == (Mode::Auto, Desktop::Own) {
+            self.mode = Mode::Background;
+        }
         Ok(self)
     }
 

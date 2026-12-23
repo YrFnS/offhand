@@ -39,7 +39,7 @@ pub(super) fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error
         }
     }
     let acts = match parsed.mode {
-        Some(mode @ (Mode::Background | Mode::Drive)) => Some(mode),
+        Some(mode @ (Mode::Background | Mode::Auto | Mode::Drive)) => Some(mode),
         Some(Mode::DryRun) | None => None,
     };
     if let (true, Some(mode)) = (parsed.read_only, acts) {

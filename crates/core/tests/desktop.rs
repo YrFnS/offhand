@@ -6,7 +6,7 @@ use offhand_core::desktop::{Desktop, Desktops};
 use offhand_core::error::ErrorCode;
 use offhand_core::modes::Mode;
 
-const MODES: [Mode; 3] = [Mode::DryRun, Mode::Background, Mode::Drive];
+const MODES: [Mode; 4] = [Mode::DryRun, Mode::Background, Mode::Auto, Mode::Drive];
 
 #[test]
 fn a_desktop_is_written_as_person_or_own() {
@@ -66,6 +66,8 @@ fn a_command_on_one_desktop_refuses_both_and_says_what_to_choose() {
 #[test]
 fn the_agents_own_desktop_goes_with_background_mode_only() {
     assert_eq!(Desktop::Own.in_mode(Mode::Background), Ok(Desktop::Own));
+    // Which auto mode is there.
+    assert_eq!(Desktop::Own.in_mode(Mode::Auto), Ok(Desktop::Own));
     // A dry run acts on nothing, so the choice changes nothing.
     assert_eq!(Desktop::Own.in_mode(Mode::DryRun), Ok(Desktop::Person));
     let refused = Desktop::Own.in_mode(Mode::Drive).unwrap_err();
@@ -87,6 +89,7 @@ fn a_run_that_names_no_desktop_takes_the_setting_in_background_mode_alone() {
     let of_run = Desktop::of_run;
     for default in [Desktop::Person, Desktop::Own] {
         assert_eq!(of_run(None, default, Mode::Background), Ok(default));
+        assert_eq!(of_run(None, default, Mode::Auto), Ok(default));
         // The setting speaks of background mode: it refuses no drive run.
         assert_eq!(of_run(None, default, Mode::Drive), Ok(Desktop::Person));
         assert_eq!(of_run(None, default, Mode::DryRun), Ok(Desktop::Person));
@@ -118,6 +121,8 @@ fn a_run_on_the_persons_desktop_says_so_when_the_agents_own_was_asked_for() {
         let dry = aside(chosen, default, Mode::DryRun).expect("a dry run");
         assert!(dry.contains("a dry run acts on nothing"), "{dry}");
         assert_eq!(aside(chosen, default, Mode::Background), None);
+        let auto = aside(chosen, default, Mode::Auto).expect("auto is another mode there");
+        assert!(auto.contains("auto mode is background mode"), "{auto}");
         // Each is said of a run that `of_run` puts on the person's desktop.
         assert_eq!(Desktop::of_run(chosen, default, Mode::DryRun), Ok(person));
     }

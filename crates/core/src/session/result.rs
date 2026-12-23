@@ -19,6 +19,44 @@ pub struct BatchResult {
     /// Whether the window changed after the lines that ran. Never a
     /// failure: a batch whose lines all ran reports them as done.
     pub screen: Screen,
+    /// In auto mode, the way of each line that ran and acted, by its place
+    /// in the batch, the first being 1. Empty in every other mode, which has
+    /// one way for all of them.
+    pub ways: Vec<(usize, Way)>,
+}
+
+/// How a line of an auto session acted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// As in background mode, behind the person's windows.
+    Behind,
+    /// `open` and `window`: on the person's screen, as in drive mode, where
+    /// a window may come to the front.
+    Screen,
+    /// With the person's real mouse or keyboard, as in drive mode.
+    Real,
+}
+
+impl Way {
+    pub const ALL: [Self; 3] = [Self::Behind, Self::Screen, Self::Real];
+
+    /// The way as a program is told it.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Behind => "behind",
+            Self::Screen => "screen",
+            Self::Real => "real_input",
+        }
+    }
+
+    /// The way in the words a result states it in.
+    pub const fn said(self) -> &'static str {
+        match self {
+            Self::Behind => "behind",
+            Self::Screen => "on the person's screen",
+            Self::Real => "with real input",
+        }
+    }
 }
 
 /// The line a batch stopped at.

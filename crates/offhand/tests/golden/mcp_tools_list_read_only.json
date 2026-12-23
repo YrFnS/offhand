@@ -73,7 +73,7 @@
       "name": "observe"
     },
     {
-      "description": "Report the mode, the bound window, the current snapshot number and whether the session is stopped or paused. Reads no screen.",
+      "description": "Report the mode, in auto mode whether real input is allowed, the bound window, the current snapshot number and whether the session is stopped or paused. Reads no screen.",
       "inputSchema": {
         "additionalProperties": false,
         "type": "object"

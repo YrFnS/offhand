@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::Outcome;
 use crate::act::{lines, screen_json, screen_line};
+use crate::act_text::{add_ways, ways_line};
 
 /// The most characters of a reply, of the task, or of any other text from
 /// the model or the screen, that one line of the text shows. `--json`
@@ -88,13 +89,18 @@ fn answered(mode: Mode, text: &mut String, result: &BatchResult) -> std::fmt::Re
             "  {} passed every check; nothing was done",
             lines(result.done)
         )?,
-        Mode::Background | Mode::Drive => writeln!(text, "  ran {}", lines(result.done))?,
+        Mode::Background | Mode::Auto | Mode::Drive => {
+            writeln!(text, "  ran {}", lines(result.done))?;
+        }
     }
     if let Some(stop) = &result.stopped {
         let (line, dropped) = (stop.line, lines(result.dropped));
         let stopped = said(&stop.error);
         writeln!(text, "  line {line} stopped the batch: {stopped}")?;
         writeln!(text, "  dropped {dropped}")?;
+    }
+    if let Some(ways) = ways_line(result) {
+        writeln!(text, "  {}", shown(&ways))?;
     }
     match screen_line(&result.screen) {
         Some(screen) => writeln!(text, "  {}", shown(&screen)),
@@ -254,14 +260,16 @@ fn step_json(step: &Step) -> Value {
                         stopped["line"] = stop.line.into();
                         stopped
                     });
-                    json!({
+                    let mut data = json!({
                         "took": "lines",
                         "lines": lines,
                         "done": result.done,
                         "stopped": stopped,
                         "dropped": result.dropped,
                         "screen": screen_json(&result.screen),
-                    })
+                    });
+                    add_ways(&mut data, result);
+                    data
                 }
                 Err(error) => {
                     json!({ "took": "lines", "lines": lines, "error": error_json(error) })

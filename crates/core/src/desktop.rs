@@ -43,17 +43,23 @@ impl Desktop {
     /// One sentence for a run that is on the person's desktop though the
     /// agent's own was asked for, by the run or by the setting, so that it
     /// is not there without a word. None for a run on the desktop asked
-    /// for. The arguments are `of_run`'s, which has refused the one case
-    /// this does not speak of: a drive run that itself names the agent's
-    /// own desktop.
+    /// for, but in auto mode, which is background mode on the agent's own
+    /// and says so. The arguments are `of_run`'s, which has refused the one
+    /// case this does not speak of: a drive run that itself names the
+    /// agent's own desktop.
     pub fn set_aside(
         chosen: Option<Self>,
         default: impl Into<Desktops>,
         mode: Mode,
     ) -> Option<&'static str> {
         match (chosen.map_or_else(|| default.into(), Desktops::from), mode) {
-            (Desktops::Person, Mode::DryRun | Mode::Background | Mode::Drive)
-            | (Desktops::Own | Desktops::Both, Mode::Background) => None,
+            (Desktops::Person, Mode::DryRun | Mode::Background | Mode::Auto | Mode::Drive)
+            | (Desktops::Own | Desktops::Both, Mode::Background)
+            | (Desktops::Both, Mode::Auto) => None,
+            (Desktops::Own, Mode::Auto) => Some(
+                "on the agent's own desktop auto mode is background mode: no real input reaches \
+                 that desktop",
+            ),
             (Desktops::Own | Desktops::Both, Mode::DryRun) => Some(
                 "the agent's own desktop was asked for, and it is for background mode: a dry \
                  run acts on nothing, and what it reads is on the person's desktop",
@@ -68,16 +74,19 @@ impl Desktop {
     /// The desktop of one run in `mode`: `chosen` when the run names one,
     /// held to the mode as `in_mode` says. A run that names none takes
     /// `default`, the `default_desktop` setting, which speaks of background
-    /// mode only: a drive run that names no desktop is on the person's.
-    /// The setting `both` is for a server, and there `invalid_args`.
+    /// and auto mode only: a drive run that names no desktop is on the
+    /// person's. The setting `both` is for a server, and there
+    /// `invalid_args`.
     pub fn of_run(
         chosen: Option<Self>,
         default: impl Into<Desktops>,
         mode: Mode,
     ) -> Result<Self, Error> {
         match (chosen, mode) {
-            (Some(chosen), Mode::DryRun | Mode::Background | Mode::Drive) => chosen.in_mode(mode),
-            (None, Mode::Background) => match default.into() {
+            (Some(chosen), Mode::DryRun | Mode::Background | Mode::Auto | Mode::Drive) => {
+                chosen.in_mode(mode)
+            }
+            (None, Mode::Background | Mode::Auto) => match default.into() {
                 Desktops::Person => Ok(Self::Person),
                 Desktops::Own => Ok(Self::Own),
                 Desktops::Both => Err(for_a_server()),
@@ -87,16 +96,16 @@ impl Desktop {
     }
 
     /// The desktop a session in `mode` works on when this one was chosen.
-    /// The agent's own desktop goes with background mode. A dry run acts
-    /// on nothing, so there the choice changes nothing and the answer is
-    /// the person's desktop. Drive mode posts real input, which reaches the
-    /// person's desktop and no other: with it the agent's own desktop is
-    /// `invalid_args`.
+    /// The agent's own desktop goes with background mode, which auto mode is
+    /// there. A dry run acts on nothing, so there the choice changes nothing
+    /// and the answer is the person's desktop. Drive mode posts real input,
+    /// which reaches the person's desktop and no other: with it the agent's
+    /// own desktop is `invalid_args`.
     pub fn in_mode(self, mode: Mode) -> Result<Self, Error> {
         match (self, mode) {
-            (Self::Person, Mode::DryRun | Mode::Background | Mode::Drive)
+            (Self::Person, Mode::DryRun | Mode::Background | Mode::Auto | Mode::Drive)
             | (Self::Own, Mode::DryRun) => Ok(Self::Person),
-            (Self::Own, Mode::Background) => Ok(Self::Own),
+            (Self::Own, Mode::Background | Mode::Auto) => Ok(Self::Own),
             (Self::Own, Mode::Drive) => Err(Error::new(
                 ErrorCode::InvalidArgs,
                 "the agent's own desktop goes with background mode only: drive mode posts real \

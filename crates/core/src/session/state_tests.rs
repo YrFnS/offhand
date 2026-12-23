@@ -61,7 +61,7 @@ fn toggle_expand_collapse_and_select_are_one_accessibility_action_each() {
         ("expand #2", ElementAction::Expand),
         ("select #2", ElementAction::Select),
     ];
-    for mode in [Mode::Background, Mode::Drive] {
+    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
         for (line, action) in &lines {
             let (asked, stopped) = acts(mode, tree(Some(false), Some(false)), line);
             assert_eq!((asked, stopped), (vec![action.clone()], None), "{line}");
@@ -149,7 +149,7 @@ fn toggle_and_select_act_whatever_the_element_says() {
 #[test]
 fn expand_and_collapse_act_on_an_element_that_is_partly_expanded() {
     // It offers the action and reads as neither expanded nor collapsed.
-    for mode in [Mode::Background, Mode::Drive] {
+    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
         for (line, action) in [
             ("expand #2", ElementAction::Expand),
             ("collapse #2", ElementAction::Collapse),
@@ -223,7 +223,7 @@ fn the_gate_judges_the_element_as_it_does_for_a_press() {
         assert_eq!(stop_code(&result), Some(ErrorCode::NeedsConfirm), "{verb}");
         assert!(fake.asked().is_empty(), "{verb}");
 
-        for mode in [Mode::Background, Mode::Drive] {
+        for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
             // Nobody answers, which is a no.
             let mut fake = fake_with(risky());
             let result = run(mode, &mut fake, &line);
@@ -267,7 +267,7 @@ fn a_yes_lets_the_line_act() {
 #[test]
 fn a_yes_lets_check_toggle_the_box_and_read_it_back() {
     let pause = Duration::from_millis(150);
-    for mode in [Mode::Background, Mode::Drive] {
+    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
         // The box shows what the toggle did one pause after it was sent,
         // or never: the line is done when the box reads checked, and not
         // at the toggle.
@@ -347,7 +347,7 @@ fn an_element_that_lost_the_action_while_the_person_decided_is_unsupported() {
             element.capabilities.select = true;
         })
     };
-    for mode in [Mode::Background, Mode::Drive] {
+    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
         for verb in ["toggle", "check", "uncheck", "expand", "collapse", "select"] {
             let mut fake = fake_with(offering());
             fake.answer(Answer::Yes);

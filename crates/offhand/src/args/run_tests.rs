@@ -75,7 +75,7 @@ fn run_needs_one_task_and_knows_its_options() {
         (&["x", "--script"], "--script needs a value"),
         (
             &["x", "--mode", "turbo"],
-            "unknown mode `turbo`; use dry-run, background or drive",
+            "unknown mode `turbo`; use dry-run, background, auto or drive",
         ),
         (
             &["x", "--app", "a", "--title", "b"],

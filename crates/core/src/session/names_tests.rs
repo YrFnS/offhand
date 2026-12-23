@@ -291,7 +291,7 @@ fn typed_text_goes_to_the_field_focus_named() {
 
 #[test]
 fn the_persons_stop_ends_the_look_for_a_name() {
-    for mode in [Mode::Background, Mode::Drive] {
+    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
         let mut fake = fake();
         let mut session = timed(mode, &fake);
         let (number, _) = session.observe(&mut fake).unwrap();

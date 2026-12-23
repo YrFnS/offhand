@@ -32,11 +32,34 @@ const POINTER_SPEED_LEAST: u32 = 100;
 /// for without the reads each step of a travel costs.
 const POINTER_SPEED_MOST: u32 = 20_000;
 
-/// How drive mode posts real input, and how the person's own mouse and
-/// keyboard pause it.
+/// Whether auto mode may use the person's real mouse and keyboard. It
+/// approves no risky step: those ask the person line by line, as ever.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Allow {
+    /// Without a question about the mouse and the keyboard.
+    #[default]
+    Always,
+    /// The person at the machine is asked once in a session, before its
+    /// first line that needs them. No answer is a no, and so is a no, until
+    /// the session ends.
+    Ask,
+    /// Never: auto mode then acts as background mode does.
+    Never,
+}
+
+/// How drive mode posts real input, and auto mode for the lines it runs as
+/// drive mode does, and how the person's own mouse and keyboard pause it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Drive {
+    /// Whether auto mode may use the person's real mouse and keyboard, and
+    /// no other mode: background mode never does, and drive mode is the
+    /// person's yes to it. It is read when a session starts, so a change
+    /// counts from the next one on. An agent that can write to the config
+    /// file can change it, as it can every setting: where that must not be,
+    /// keep the file out of its reach.
+    pub allow: Allow,
     /// How long a `type` line waits after each character it types, in
     /// milliseconds, so that a slow app reads each one. 0 types without a
     /// wait.
@@ -93,6 +116,7 @@ pub struct Drive {
 impl Default for Drive {
     fn default() -> Self {
         Self {
+            allow: Allow::Always,
             type_pause_millis: 5,
             type_settle_millis: 200,
             pause_on_move: true,

@@ -7,7 +7,8 @@
 //! line, `stop_key` looks whether the person at the machine has stopped the
 //! session. A line that calls its element by name is given the element's
 //! number by `names` first, and `opening` runs it in the window that the
-//! last `open` line before it brought, which `brought` finds.
+//! last `open` line before it brought, which `brought` finds. `line` is
+//! that path, and in auto mode `auto` chooses its mode for each line.
 //! Before drive mode posts input, `front` reads the session's
 //! window: it must be in front, and hold each point the pointer goes to.
 //! A point a line names is a pixel of the picture last sent of that
@@ -28,6 +29,7 @@
 
 mod admit;
 mod ask;
+mod auto;
 mod background;
 mod batch;
 mod brought;
@@ -40,6 +42,7 @@ mod fresh;
 mod front;
 mod held;
 mod limits;
+mod line;
 mod look;
 mod menu;
 mod names;
@@ -62,11 +65,12 @@ mod stop_key;
 mod travel;
 mod window;
 
+pub use auto::RealInput;
 pub use batch::Session;
 pub use brought::ChooseWindow;
 pub use change::Screen;
 pub use opening::{by_name, looks, needs_no_window};
-pub use result::{BatchResult, Stop};
+pub use result::{BatchResult, Stop, Way};
 pub use settle::Settled;
 pub use side::Side;
 pub use stop_key::{HALTED, OVERTAKEN};
@@ -77,6 +81,10 @@ mod admit_tests;
 mod ask_hidden_tests;
 #[cfg(test)]
 mod ask_tests;
+#[cfg(test)]
+mod auto_person_tests;
+#[cfg(test)]
+mod auto_tests;
 #[cfg(test)]
 mod background_tests;
 #[cfg(test)]

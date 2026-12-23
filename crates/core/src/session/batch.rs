@@ -3,15 +3,16 @@
 use std::thread;
 use std::time::Duration;
 
-use super::admit::{Step, admit};
 use super::ask::Asking;
+use super::auto::RealInput;
 use super::change::{self, Screen};
 use super::clock::Clock;
+use super::line::Did;
 use super::names::numbers;
-use super::pause::Pause;
+use super::pause::{Pause, Watching};
 use super::result::{BatchResult, Stop};
 use super::stop_key::StopKey;
-use super::{background, drive, limits, own_desktop, own_input, point};
+use super::{own_desktop, point};
 use crate::actions::Command;
 use crate::config::{Actions, Drive, Limits, Safety};
 use crate::desktop::Desktop;
@@ -47,15 +48,18 @@ use crate::safety::RiskRules;
 /// (see `pause`): the batch ends at the line it reached, with what that
 /// line held down let go, and no batch runs until `resume`. A paused
 /// session still observes.
+///
+/// In auto mode each line is one of background or of drive mode (see
+/// `auto`), and all of the above holds for it as for a line of that mode.
 pub struct Session {
     /// None for a session `unbound` made, until `bind` gives it a window.
     pub(super) window: Option<WindowHandle>,
     /// Where its apps run, which says what background mode performs.
     pub(super) desktop: Desktop,
     pub(super) mode: Mode,
-    rules: RiskRules,
+    pub(super) rules: RiskRules,
     pub(super) limits: Limits,
-    actions: Actions,
+    pub(super) actions: Actions,
     /// The number of the current snapshot; 0 before the first one.
     pub(super) number: u64,
     pub(super) snapshot: Option<Snapshot>,
@@ -76,12 +80,14 @@ pub struct Session {
     /// Whether a line acted since the window was read at rest (see `names`).
     pub(super) stirred: bool,
     pub(super) pieces: super::piece::Pieces,
-    asking: Asking,
+    pub(super) asking: Asking,
     pub(super) stop_key: StopKey,
     /// Whether another agent kept the last batch off the window (`shared`).
     pub(super) kept_off: bool,
     /// Whether the person's own input has paused the session.
     pub(super) person: Pause,
+    /// Whether auto mode may use their mouse and keyboard (see `auto`).
+    pub(super) real: RealInput,
     pub(super) pause: Box<dyn FnMut(Duration)>,
     /// What steps are timed by (see `clock`).
     pub(super) clock: Clock,
@@ -129,7 +135,8 @@ impl Session {
             asking: Asking::from_settings(&Safety::default()),
             stop_key: StopKey::from_settings(&Safety::default()),
             kept_off: false,
-            person: Pause::new(),
+            person: Pause::new(mode),
+            real: Drive::default().allow.into(),
             pause: Box::new(thread::sleep),
             clock: Clock::default(),
         }
@@ -146,12 +153,14 @@ impl Session {
         self
     }
 
-    /// Takes from `drive` how the person's own input pauses a drive
-    /// session, whether `window front` may press its key and how fast the
-    /// pointer travels, in place of the default `[drive]` settings.
+    /// Takes from `drive` whether an auto session may use the person's real
+    /// mouse and keyboard, how their own input pauses that, whether `window
+    /// front` may press its key and how fast the pointer travels, in place
+    /// of the default `[drive]` settings.
     #[must_use]
     pub fn with_person(mut self, drive: &Drive) -> Self {
         self.person.drive_as(drive);
+        self.real = drive.allow.into();
         self
     }
 
@@ -219,8 +228,9 @@ impl Session {
         if self.stopped() {
             self.may_act(platform)?;
         }
-        // So does a paused one, after the stop key, which outranks it.
-        if self.paused() {
+        // So does a paused one, after the stop key, which outranks it. An
+        // auto session goes on with what needs no real input.
+        if self.paused() && self.real_input().is_none() {
             self.may_act(platform)?;
             self.person.refuses()?;
         }
@@ -253,32 +263,40 @@ impl Session {
         platform: &mut dyn Platform,
         batch: &[Command],
     ) -> Result<BatchResult, Error> {
-        let drives = match self.mode {
-            Mode::DryRun | Mode::Background => false,
-            Mode::Drive => true,
+        let (mut stopped, typing, paused) = (None, self.typing, self.paused());
+        // Whether a line that ran may have changed the window, and whether
+        // one found its element already as it asks and so did nothing.
+        let (mut acted, mut already, mut did) = (false, false, Did::default());
+        // The person's own input is watched from here to the last line, and
+        // in auto mode as `mode_of` says, line by line.
+        let auto = self.real_input().is_some();
+        let mut watch = match self.mode {
+            Mode::DryRun | Mode::Background => self.person.watch(platform, false)?,
+            Mode::Auto => Watching::later(platform),
+            Mode::Drive => self.person.watch(platform, true)?,
         };
-        let (mut stopped, typing) = (None, self.typing);
-        // Whether a line that ran may have changed the window, whether one
-        // found its element already as it asks and so did nothing, and
-        // whether one got as far as acting (see `BatchResult::began`).
-        let (mut acted, mut already, mut began) = (false, false, false);
-        // The person's own input is watched from here to the last line.
-        let mut watch = self.person.watch(platform, drives)?;
         for (index, command) in batch.iter().enumerate() {
             let platform = watch.platform();
-            let ran = self
-                .may_act(platform)
-                .and_then(|()| self.person.check(platform))
-                .and_then(|()| self.line(platform, command, &mut began));
+            let mut ran = self.may_act(platform);
+            if !auto {
+                ran = ran.and_then(|()| self.person.check(platform));
+            }
+            let ran = ran.and_then(|()| self.line(platform, (index + 1, command), &mut did));
+            if auto {
+                self.person.went_on();
+            }
             match ran {
                 Ok(true) => already = true,
                 Ok(false) => acted |= change::acts(command),
                 Err(error) => {
                     let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
-                    stopped = Some(Stop {
-                        line: index + 1,
-                        error: self.person.or_stop(platform, stop_key, sleep, error),
-                    });
+                    let error = if paused {
+                        error
+                    } else {
+                        self.person.or_stop(platform, stop_key, sleep, error)
+                    };
+                    let line = index + 1;
+                    stopped = Some(Stop { line, error });
                     break;
                 }
             }
@@ -286,15 +304,16 @@ impl Session {
         self.person.last_look(watch.platform());
         drop(watch);
         let done = stopped.as_ref().map_or(batch.len(), |stop| stop.line - 1);
-        let screen = self.screen_after(platform, acted, already && !began);
+        let screen = self.screen_after(platform, acted, already && !did.began);
         self.unmoved =
             matches!(screen, Screen::Unchanged { .. }) && self.printed_all(batch, typing);
         Ok(BatchResult {
             done,
             dropped: batch.len() - done - usize::from(stopped.is_some()),
             stopped,
-            began,
+            began: did.began,
             screen,
+            ways: did.ways,
         })
     }
 
@@ -310,84 +329,9 @@ impl Session {
     }
 
     /// Whether the person's own mouse or keyboard has paused this session,
-    /// which only a drive session can be. `resume` lifts it.
+    /// which only a drive or an auto session can be: of an auto one, its
+    /// real input. `resume` lifts it.
     pub const fn paused(&self) -> bool {
         self.person.paused()
-    }
-
-    /// The one path from a command to the platform: the limits, the
-    /// checks, then the mode. True when the checks found nothing left to
-    /// do: the element already is as the line asks. `began` is set when a
-    /// line that acts passed its checks, whatever became of it then.
-    fn line(
-        &mut self,
-        platform: &mut dyn Platform,
-        command: &Command,
-        began: &mut bool,
-    ) -> Result<bool, Error> {
-        let most = self.limits.session_lines;
-        if !self.stop_key.side.takes_line(most) {
-            let why = format!("the session has taken up the {most} lines limits.session_lines");
-            let why = why + " allows; start a new session";
-            return Err(Error::new(ErrorCode::Refused, why));
-        }
-        limits::check(command, &self.limits)?;
-        let Some(command) = self.looked_up(platform, command)? else {
-            return Ok(false);
-        };
-        let command = &*command;
-        let frame = self.frame();
-        // Before the element is read, so a dialog that opens in between is
-        // one the keyboard was not in.
-        let typed_in = match (self.mode, command, self.window) {
-            (Mode::Drive, Command::Type { .. } | Command::Key { .. }, Some(window)) => {
-                Some(platform.keyboard_in(window)?)
-            }
-            _ => None,
-        };
-        let step = admit(
-            platform,
-            frame,
-            self.live(),
-            command,
-            &self.rules,
-            (self.actions.scroll_amount, &self.limits),
-            match self.mode {
-                Mode::DryRun => None,
-                Mode::Background | Mode::Drive => Some(self.asking),
-            },
-        )?;
-        let already = matches!(step, Step::Already);
-        let drives = match self.mode {
-            Mode::DryRun => return Ok(already),
-            Mode::Background => false,
-            Mode::Drive => true,
-        };
-        // A second look, between the checks and the act: `admit` can last
-        // as long as a question to the person stays open, and they may have
-        // stopped the session meanwhile, whatever the question was told.
-        self.stop_key.check(platform)?;
-        let acts = change::acts(command) && !already;
-        (*began, self.stirred) = (*began | acts, self.stirred | acts);
-        self.reshaping(&step);
-        let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
-        let (limits, person, window) = (&self.limits, &mut self.person, self.window);
-        let (snapshot, rules) = (self.later.as_ref().or(self.snapshot.as_ref()), &self.rules);
-        let mut go = super::rejudge::again(frame, snapshot, rules, self.asking);
-        let performed = if drives {
-            let given = (limits, stop_key, person);
-            drive::perform(platform, window, (&step, typed_in), given, sleep, &mut go)
-        } else {
-            let (on, again) = ((self.window, self.desktop), &mut go);
-            let posting = super::own_post::Posting {
-                rules,
-                again,
-                snapshot,
-            };
-            background::perform(platform, &step, limits, on, stop_key, sleep, posting)
-        };
-        performed?;
-        self.typing = own_input::target_after(self.desktop, command, self.typing);
-        Ok(already)
     }
 }

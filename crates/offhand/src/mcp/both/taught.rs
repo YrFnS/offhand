@@ -15,7 +15,9 @@ const OBSERVE: &str = " This server works on two desktops: the person's, with th
 const ACT: &str = " The number of the snapshot says which desktop the lines go to. An app the \
     person has open needs no `open`: observe it and pass the number that gave. `open` with \
     `snapshot` 0 opens on the agent's own desktop. With a number of the person's desktop it \
-    opens there, in drive mode only: background mode answers `needs_drive`.";
+    opens there, in auto and drive mode only: background mode answers `needs_drive`. The \
+    server's mode is for the person's desktop: the agent's own is worked in background mode, so \
+    a line there never uses their mouse and keyboard.";
 
 const STATUS: &str = " It says so for each of the two desktops.";
 

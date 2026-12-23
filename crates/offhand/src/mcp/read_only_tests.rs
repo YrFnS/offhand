@@ -178,7 +178,7 @@ fn observe_and_status_answer_and_status_says_read_only() {
 /// read-only holder is a dry run, in whatever mode the server was started.
 #[test]
 fn its_session_is_a_dry_run_whatever_mode_was_asked_for() {
-    for asked in [Mode::DryRun, Mode::Background, Mode::Drive] {
+    for asked in [Mode::DryRun, Mode::Background, Mode::Auto, Mode::Drive] {
         let mut platform = desktop();
         let mut holder = holder(asked);
         assert!(holder.is_read_only());
@@ -199,7 +199,7 @@ fn its_session_is_a_dry_run_whatever_mode_was_asked_for() {
 /// holder opens nothing and performs nothing, whatever mode was asked for.
 #[test]
 fn its_session_opens_nothing_and_performs_nothing() {
-    for asked in [Mode::Drive, Mode::Background, Mode::DryRun] {
+    for asked in [Mode::Drive, Mode::Auto, Mode::Background, Mode::DryRun] {
         let mut platform = desktop();
         // The machine has the app, so a session that acts would open it.
         platform.set_installed(&["Ledger"]);

@@ -14,7 +14,7 @@ use crate::modes::Mode;
 use crate::platform::fake::{FakePlatform, Received};
 use crate::platform::{Answer, ElementAction, InputEvent, InputKey, Modifier};
 
-const ACTING: [Mode; 2] = [Mode::Background, Mode::Drive];
+const ACTING: [Mode; 3] = [Mode::Background, Mode::Auto, Mode::Drive];
 const STOPPED: &str = "the person at the machine stopped the session with the stop key (esc); \
                        it runs nothing more";
 
@@ -234,8 +234,9 @@ fn a_session_whose_stop_key_cannot_be_watched_runs_nothing() {
             assert_eq!(stop_code(&result), Some(ErrorCode::Refused));
             assert_eq!(result.stopped.unwrap().error.message, message);
         }
-        // Also when the look that fails is the one just before the act.
-        fake.fail_after(2, cannot);
+        // Also when the look that fails is the one just before the act:
+        // auto mode has read the element once more, to choose the way.
+        fake.fail_after(2 + usize::from(mode == Mode::Auto), cannot);
         let result = session.run(&mut fake, number, &batch("click #2")).unwrap();
         assert_eq!(result.stopped.unwrap().error.message, message);
         assert!(fake.received().is_empty(), "{mode:?}");

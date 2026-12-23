@@ -359,11 +359,11 @@ fn a_watch_that_does_not_start_or_breaks_posts_nothing_more() {
 #[test]
 fn the_watch_ends_when_its_guard_is_dropped() {
     let mut fake = fake();
-    let mut watch = Pause::new().watch(&mut fake, true).unwrap();
+    let mut watch = Pause::new(Mode::Drive).watch(&mut fake, true).unwrap();
     assert!(watch.platform().windows().is_ok());
     drop(watch);
     assert_eq!(fake.person().asked(), WATCHED);
     // A batch that is not a drive batch starts none, and ends none.
-    drop(Pause::new().watch(&mut fake, false).unwrap());
+    drop(Pause::new(Mode::Drive).watch(&mut fake, false).unwrap());
     assert_eq!(fake.person().asked(), WATCHED);
 }

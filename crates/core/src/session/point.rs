@@ -39,6 +39,7 @@ pub(super) struct Frame {
     /// `window` line made the session forget it, which `reshaped` says.
     pub picture: Option<Shown>,
     pub reshaped: bool,
+    /// Of a line of an auto session, the mode chosen for it (see `auto`).
     pub mode: Mode,
     pub desktop: Desktop,
     /// The element `type` and `key` go to on the agent's own desktop, by

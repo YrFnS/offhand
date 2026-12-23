@@ -21,7 +21,7 @@ use offhand_core::session::{BatchResult, Screen, Session};
 use offhand_core::text::printable;
 use serde_json::{Value, json};
 
-use crate::act_text::held;
+use crate::act_text::{add_ways, held, ways_line};
 use crate::agents::seat;
 use crate::args::{ActArgs, Pick};
 use crate::config_file;
@@ -99,9 +99,9 @@ pub fn run_on<'p>(
     };
     let target = match (mode, desktop) {
         (Mode::DryRun, Desktop::Person | Desktop::Own) => None,
-        (Mode::Background | Mode::Drive, Desktop::Person) => Some(target(args, mode)?),
+        (Mode::Background | Mode::Auto | Mode::Drive, Desktop::Person) => Some(target(args, mode)?),
         // That desktop is made for this run, so no mark names a window of it.
-        (Mode::Background | Mode::Drive, Desktop::Own) => {
+        (Mode::Background | Mode::Auto | Mode::Drive, Desktop::Own) => {
             crate::act_own::check(args)?;
             Some((&args.pick, ""))
         }
@@ -280,9 +280,9 @@ impl Plan {
 
 impl Ran {
     /// The lines that ran, then, when one stopped the batch, that line with
-    /// its error code and how many lines were dropped, then what the
-    /// session saw of its window afterwards: what the MCP tool `act` says,
-    /// after the mode.
+    /// its error code and how many lines were dropped, then in auto mode
+    /// how each ran, then what the session saw of its window afterwards:
+    /// what the MCP tool `act` says, after the mode.
     pub fn to_text(&self) -> String {
         let mut text = self.on.head(&format!("ran {}", lines(self.result.done)));
         if let Some(stop) = &self.result.stopped {
@@ -297,7 +297,8 @@ impl Ran {
                 lines(self.result.dropped)
             );
         }
-        if let Some(line) = screen_line(&self.result.screen) {
+        let after = [ways_line(&self.result), screen_line(&self.result.screen)];
+        for line in after.into_iter().flatten() {
             text.push_str(&line);
             text.push('\n');
         }
@@ -324,6 +325,7 @@ impl Ran {
             "dropped": self.result.dropped,
             "screen": screen_json(&self.result.screen),
         });
+        add_ways(&mut data, &self.result);
         if let Some((_, held)) = &self.held {
             data["text"] = held.clone();
         }

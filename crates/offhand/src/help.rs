@@ -83,21 +83,27 @@ Options for bench:
                                      It acts on nothing and writes no file
 
 Options for act:
-  --mode <dry-run|background|drive>  How to act (default: from the config, else dry-run)
+  --mode <name>                      How to act: dry-run, background, auto or drive
+                                     (default: from the config, else dry-run).
+                                     auto acts as background does where that can, and as drive
+                                     does where background answers needs_drive, unless
+                                     drive.allow in the config keeps real input off; the
+                                     result says how each line ran. On the agent's own desktop
+                                     it is background
                                      `window move X,Y`, `window resize WxH`, `window minimize`,
-                                     `window maximize` and `window restore` run in drive, and
-                                     in background on the agent's own desktop; `window front`
-                                     runs in drive only
+                                     `window maximize` and `window restore` run in drive and
+                                     auto, and in background on the agent's own desktop;
+                                     `window front` runs in drive and auto only
   --stdin                            Read command lines from standard input
-  --window, --app, --title           Choose the window as for observe. background and drive
-                                     need one of them; a dry run reads no window
-  --snapshot <mark>                  The mark observe printed for that window. background and
-                                     drive need it: #ids are the ones that observe printed,
+  --window, --app, --title           Choose the window as for observe. Every mode but dry-run
+                                     needs one of them; a dry run reads no window
+  --snapshot <mark>                  The mark observe printed for that window. Every mode but
+                                     dry-run needs it: #ids are the ones that observe printed,
                                      and when the window's elements have changed since, no
                                      line runs and the answer is stale_ref: observe again
                                      A point, as in `move 640,400`, is a pixel of the picture
                                      the MCP server's observe returned. This command sends no
-                                     picture, so background and drive refuse a point here
+                                     picture, so background, auto and drive refuse a point here
                                      The command ends with 1 when a line stopped the batch
   --text <text>                      Print the elements whose name or value contains this text
                                      once the lines ran, or that none does
@@ -106,7 +112,7 @@ Options for act:
                                      looked up when the line runs, and one that fits none or
                                      several does nothing. After a line that opens a dialog
                                      put `wait \"text\"`, with a text only the dialog has
-  --desktop <person|own>             Where background mode works (default: default_desktop
+  --desktop <person|own>             Where background and auto work (default: default_desktop
                                      in the config, else person): on the person's desktop, or
                                      on the agent's own, which their screen never shows. The
                                      agent's own is made for this run, empty, and ends with
@@ -140,7 +146,7 @@ Options for run:
                                      text go to it. With neither, run says no model is set up
   --mode, --desktop                  As for act. A dry run, the default, reads the window and
                                      judges every line of every reply, and does nothing
-  --window, --app, --title           The window the task is about: background and drive need
+  --window, --app, --title           The window the task is about: every mode but dry-run needs
                                      one on the person's desktop. On the agent's own, an
                                      `open` line of the model's brings it. The [run] table of
                                      the config bounds a task; 0 is for a task that was done
@@ -148,11 +154,12 @@ Options for run:
                                      timing.file: no text of the screen, model or lines
 
 Options for mcp:
-  --mode <dry-run|background|drive>  How the server's one session acts, for its whole life
-                                     (default: from the config, else dry-run). The first
+  --mode <name>                      How the server's one session acts, for its whole life,
+                                     as for act (default: from the config, else dry-run).
+                                     status says whether auto may use real input. The first
                                      window its observe tool chooses stays its window until
                                      one act opens another and names what is in it
-  --desktop <person|own|both>        Where a background session works, as for act. The agent's
+  --desktop <person|own|both>        Where the session works, as for act. The agent's
                                      own desktop lasts as long as the server: act opens an
                                      app there with snapshot 0 and answers with its window.
                                      What background mode cannot do
@@ -168,14 +175,14 @@ Options for mcp:
                                      lasts as long as the server: status says if it is there
   --read-only                        Serve observe and status only, the tools that change
                                      nothing; the session is a dry run. Refused with
-                                     --mode background and --mode drive
+                                     --mode background, --mode auto and --mode drive
   --print-config                     Print the entry that starts this server, for Claude
                                      Code, Codex, Cursor and OpenCode, ready to paste into
                                      the harness's config file, and start no server. A
                                      --mode, --desktop, --no-watch, --config or --read-only
                                      given with it goes into the entry
 
-agents prints one line for each session in background or drive mode, of mcp, run and act:
+agents prints one line for each session of mcp, run and act that can act (no dry run):
 its number; the client's name; ready, working, paused or stopped; its mode and desktop;
 the id of its process; and its window, or two when it has one on each desktop: the second is
 `other_window` in JSON. In JSON `started` is in seconds since 1970, UTC.
@@ -194,8 +201,8 @@ display: the number --display takes; the place of its top left corner and its si
 screen points; `scale`, how large things are drawn on it; and `primary` for the main one.
 Both read the screen, on Windows only in this build.
 
-In this build, windows, observe, screenshot, bench, mcp, run and act in background or drive
-mode read the screen, on Windows only. A dry run of act reads no screen anywhere: it
+In this build, windows, observe, screenshot, bench, mcp, run and act in every mode but
+dry-run read the screen, on Windows only. A dry run of act reads no screen anywhere: it
 shows what would happen and does nothing.
 
 doctor changes nothing on the computer and reads no window. It prints one line

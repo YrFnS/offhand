@@ -17,6 +17,9 @@
 //! watched. A platform that cannot tell its own input from the person's
 //! pauses for nobody, and no result says that it looked.
 //!
+//! In auto mode only the lines that run as drive mode's do are paused, and
+//! the watch runs for them alone (see `auto`).
+//!
 //! The grace time excuses a hand that is still moving after something
 //! only the person did: the request that started the session's first
 //! drive batch, and an answer to a question. A later batch begins when
@@ -30,6 +33,7 @@ use std::time::{Duration, Instant};
 use super::stop_key::StopKey;
 use crate::config::{Drive, Safety};
 use crate::error::{Error, ErrorCode};
+use crate::modes::Mode;
 use crate::platform::{PersonInput, PersonWatch, Platform};
 
 /// The longest a `wait` line sleeps between two looks for the person's
@@ -42,9 +46,12 @@ const PAUSED: &str = "input that offhand did not post was seen: the person at th
                       their own mouse or keyboard, or another program posted input. The session \
                       is paused and runs no line until the person says it may go on";
 
-fn paused() -> Error {
-    Error::new(ErrorCode::Refused, PAUSED)
-}
+/// The same of an auto session.
+const REAL_INPUT_PAUSED: &str = "input that offhand did not post was seen: the person at the \
+                                 machine used their own mouse or keyboard, or another program \
+                                 posted input. The session posts no real input, and opens and \
+                                 brings forward no window, until the person says it may go on; a \
+                                 line that needs neither still runs";
 
 /// A watch that should run and does not: a session that cannot see the
 /// person take the mouse does not post input beside them.
@@ -70,6 +77,15 @@ pub(super) struct Watching<'a> {
 impl Watching<'_> {
     pub fn platform(&mut self) -> &mut dyn Platform {
         self.platform
+    }
+}
+
+impl<'a> Watching<'a> {
+    /// The watch of an auto batch, which `Pause::begins` starts when a line
+    /// takes real input. To end one that never started does nothing.
+    pub fn later(platform: &'a mut dyn Platform) -> Self {
+        let runs = true;
+        Self { platform, runs }
     }
 }
 
@@ -101,6 +117,8 @@ pub(super) struct Pause {
     /// person was making is reported as the stop it is.
     stop_within: Duration,
     paused: bool,
+    /// What a line that the pause keeps from running is answered.
+    says: &'static str,
     /// Whether `window front` may press its one key when the system
     /// refuses it the front (`drive.front_tap`, see `window`). It is kept
     /// here, beside the person's input, because the key is posted input
@@ -113,10 +131,15 @@ pub(super) struct Pause {
 }
 
 impl Pause {
-    /// A session that is not paused, with the default `[drive]` and
-    /// `[safety]` settings; `drive_as` and `stop_as` take the configured
-    /// ones.
-    pub fn new() -> Self {
+    /// A session in `mode` that is not paused, with the default `[drive]`
+    /// and `[safety]` settings; `drive_as` and `stop_as` take the
+    /// configured ones.
+    pub fn new(mode: Mode) -> Self {
+        let says = match mode {
+            Mode::Auto => REAL_INPUT_PAUSED,
+            // Only drive mode's is ever said.
+            Mode::DryRun | Mode::Background | Mode::Drive => PAUSED,
+        };
         let mut pause = Self {
             moves: false,
             grace: Duration::ZERO,
@@ -125,6 +148,7 @@ impl Pause {
             quiet: Duration::ZERO,
             stop_within: Duration::ZERO,
             paused: false,
+            says,
             front_tap: false,
             pointer_speed: 0,
         };
@@ -166,7 +190,16 @@ impl Pause {
     /// What a batch is answered while the session is paused. `Ok` while it
     /// is not.
     pub fn refuses(&self) -> Result<(), Error> {
-        if self.paused { Err(paused()) } else { Ok(()) }
+        if self.paused {
+            Err(Error::new(ErrorCode::Refused, self.says))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Whether `error` is the one of `refuses`.
+    pub fn is(&self, error: &Error) -> bool {
+        self.refuses().as_ref() == Err(error)
     }
 
     /// Starts the watch for one batch when `drives`, and for nothing
@@ -178,22 +211,45 @@ impl Pause {
         platform: &'a mut dyn Platform,
         drives: bool,
     ) -> Result<Watching<'a>, Error> {
+        let runs = drives && self.start(platform)?;
+        Ok(Watching { platform, runs })
+    }
+
+    /// Whether the platform now watches: one that cannot tell its own input
+    /// from the person's does not.
+    fn start(&mut self, platform: &mut dyn Platform) -> Result<bool, Error> {
         let start = PersonWatch::Start { moves: self.moves };
-        let seen = if drives {
-            platform
-                .person_input(start)
-                .map_err(|error| cannot_watch(&error))?
-        } else {
-            None
-        };
+        let seen = (platform.person_input(start)).map_err(|error| cannot_watch(&error))?;
         if let Some(seen) = seen {
             self.bare = self.begun.then_some(seen.since);
             self.begun = true;
         }
-        Ok(Watching {
-            platform,
-            runs: seen.is_some(),
-        })
+        Ok(seen.is_some())
+    }
+
+    /// `check`, before an auto line takes real input, with the watch started
+    /// if none runs yet.
+    pub fn begins(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
+        self.refuses()?;
+        let seen = platform.person_input(PersonWatch::Look);
+        if seen.map_err(|error| cannot_watch(&error))?.is_none() {
+            self.start(platform)?;
+        }
+        self.check(platform)
+    }
+
+    /// Ends the watch of an auto batch, if one runs, before a line acts
+    /// behind: what it saw until then counts.
+    pub fn leaves(&mut self, platform: &mut dyn Platform) {
+        self.last_look(platform);
+        // Nothing more can be done about a watch that will not end.
+        let _ = platform.person_input(PersonWatch::End);
+    }
+
+    /// An auto line is over, so a watch that starts from here on has no
+    /// grace time: nothing the person did begins it.
+    pub const fn went_on(&mut self) {
+        self.begun = true;
     }
 
     /// A look at what the watch has seen: `refused`, and the session
@@ -264,7 +320,8 @@ impl Pause {
         sleep: &mut dyn FnMut(Duration),
         error: Error,
     ) -> Error {
-        if !self.paused {
+        // An auto line can fail for a reason of its own while paused.
+        if !self.is(&error) {
             return error;
         }
         match stop_key.wait(platform, self.stop_within + SLICE, sleep) {

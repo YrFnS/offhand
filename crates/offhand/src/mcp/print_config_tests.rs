@@ -105,7 +105,12 @@ fn the_entry_carries_the_mode_and_config_only_when_given() {
 
 #[test]
 fn the_entry_of_a_server_on_both_desktops_starts_one() {
-    for mode in [None, Some(Mode::Background), Some(Mode::Drive)] {
+    for mode in [
+        None,
+        Some(Mode::Background),
+        Some(Mode::Auto),
+        Some(Mode::Drive),
+    ] {
         let run = (mode, Some(Desktops::Both));
         let shown = render_all("offhand", false, run, false, None);
         let (heading, entry) = parts(&shown)[0];

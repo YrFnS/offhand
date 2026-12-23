@@ -61,7 +61,7 @@ impl Session {
     pub fn may_act(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
         match self.mode {
             Mode::DryRun => Ok(()),
-            Mode::Background | Mode::Drive => {
+            Mode::Background | Mode::Auto | Mode::Drive => {
                 let may = self.stop_key.check(platform);
                 if self.stopped() {
                     self.rests();
@@ -84,7 +84,7 @@ impl Session {
         self.kept_off = false;
         let seat = match self.mode {
             Mode::DryRun => return Ok(()),
-            Mode::Background | Mode::Drive => self.stop_key.seat.as_ref(),
+            Mode::Background | Mode::Auto | Mode::Drive => self.stop_key.seat.as_ref(),
         };
         let Some(seat) = seat else { return Ok(()) };
         let told = seat.working();

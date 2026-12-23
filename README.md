@@ -151,6 +151,7 @@ The agent then finds an app you have open and works in it behind your windows,
 and opens apps of its own on its own desktop. Each answer says which desktop a
 window is on. On your desktop it may do what the server's mode allows, and in
 background mode that is never your pointer, your keyboard or your clipboard.
+On its own desktop it works as in background mode, whatever the server's is.
 It is one agent: one stop, from you or from it, holds on both, and
 `limits.session_lines` counts the lines of both together. When one desktop
 hangs or cannot be made, as on Linux, the other still works.

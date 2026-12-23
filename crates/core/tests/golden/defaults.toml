@@ -18,6 +18,12 @@ keep_profile = true
 flags = []
 
 [drive]
+# Whether auto mode may use the person's real mouse and keyboard: "always",
+# "ask", which asks the person once in a session before the first line that
+# needs them, or "never". It approves no risky step: those ask line by line,
+# whatever it says. It is read when a session starts. An agent that can write
+# to this file can change it.
+allow = "always"
 type_pause_millis = 5
 type_settle_millis = 200
 pause_on_move = true

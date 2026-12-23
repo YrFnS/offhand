@@ -52,11 +52,14 @@ pub(super) fn offered(
     limits: &Limits,
 ) -> Result<(), Error> {
     let id = field.id;
-    if mode == Mode::Background {
-        return Err(Error::new(
-            ErrorCode::NeedsDrive,
-            format!("#{id} takes text from the keyboard only, so only drive mode sets it"),
-        ));
+    match mode {
+        Mode::Background => {
+            return Err(Error::new(
+                ErrorCode::NeedsDrive,
+                format!("#{id} takes text from the keyboard only, so only drive mode sets it"),
+            ));
+        }
+        Mode::DryRun | Mode::Auto | Mode::Drive => {}
     }
     if text.contains(safety::moves_keyboard) {
         return Err(Error::new(
