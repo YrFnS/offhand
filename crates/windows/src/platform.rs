@@ -228,14 +228,17 @@ impl Platform for WindowsPlatform {
         self.owned_by(hwnd(window))
     }
 
+    fn keyboard_in(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
+        self.keyboard_of(hwnd(window))
+    }
+
     fn menu(&mut self, window: WindowHandle) -> Result<Menu, Error> {
         self.menu_of(hwnd(window))
     }
 
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
         self.admit(hwnd(window))?;
-        let focused = self.reader.focused(hwnd(window));
-        focused.map_err(|error| self.read_error(&error))
+        (self.reader.focused(hwnd(window))).map_err(|error| self.read_error(&error))
     }
 
     fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
@@ -245,10 +248,7 @@ impl Platform for WindowsPlatform {
         // An element is of its window: once that window is gone, the
         // element is, whatever window has the number now.
         self.admit(window)?;
-        let read = self
-            .reader
-            .element(element)
-            .ok_or_else(|| unknown(element))?;
+        let read = (self.reader.element(element)).ok_or_else(|| unknown(element))?;
         let read = read.map_err(|error| self.read_error(&error))?;
         Ok(self.as_there(window, read))
     }

@@ -1,17 +1,39 @@
 //! Which windows a window owns: the walk up its owners, the process that
 //! made both, and what Windows itself says of two windows this test makes.
 //! Those two are never shown, and nothing is asked of any other window.
+//! And which of them has the keyboard, with one test on a desktop of its
+//! own, ignored by default; run it by hand with
+//! `cargo test -p offhand-windows --lib owned_tests -- --ignored --nocapture`.
+//! Nothing of it comes onto the person's screen and nothing posts input.
+//!
+//! `Platform::keyboard_in` itself cannot be asked there: only the person's
+//! desktop has a window in front, and the test holds that Windows names
+//! none. What stands for it is the active window of the app's thread, which
+//! is the window in front while the app is in front. The app's thread is
+//! asked while it waits and takes no message, as one that hangs does.
 
 use std::ffi::c_void;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_POPUP,
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::StationsAndDesktops::{
+    DESKTOP_CONTROL_FLAGS, DESKTOP_CREATEMENU, DESKTOP_CREATEWINDOW, DESKTOP_READOBJECTS,
+    DESKTOP_WRITEOBJECTS, OpenDesktopW, SetThreadDesktop,
 };
-use windows::core::w;
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
+use windows::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CB_ADDSTRING, CB_GETDROPPEDSTATE, CB_SHOWDROPDOWN, CBS_DROPDOWNLIST,
+    CreatePopupMenu, CreateWindowExW, DestroyWindow, GUI_POPUPMENUMODE, GUITHREADINFO,
+    GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, MF_STRING, PostMessageW,
+    SendMessageW, TPM_LEFTALIGN, TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CANCELMODE,
+    WS_CAPTION, WS_CHILD, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+};
+use windows::core::{HSTRING, PCWSTR, w};
 
-use super::owned::{above, leads, owns, same_maker};
+use super::owned::{above, has_keyboard, leads, owns, same_maker};
 use crate::listed::{Owner, Seen};
+use crate::own_desktop::OwnDesktop;
 
 /// A handle with this number. No call is made with it.
 fn window(number: usize) -> HWND {
@@ -56,6 +78,21 @@ fn the_walk_up_the_owners_ends() {
     let below = |of: HWND| window((of.0 as usize).saturating_sub(1));
     assert!(leads(window(9), window(1), below));
     assert!(!leads(window(10), window(1), below));
+}
+
+#[test]
+fn the_keyboard_is_in_the_dialog_in_front_and_else_in_the_window() {
+    let session = window(1);
+    let told = |front| has_keyboard(session, window(front), owner_of);
+    // Its dialogs, and a dialog of one of them.
+    for dialog in [2, 3, 4] {
+        assert_eq!(told(dialog), window(dialog), "{dialog}");
+    }
+    // Itself, no window in front, a window of its own and its dialog, and
+    // two that own each other.
+    for other in [1, 0, 5, 6, 8] {
+        assert_eq!(told(other), session, "{other}");
+    }
 }
 
 #[test]
@@ -141,4 +178,135 @@ fn windows_says_who_owns_a_window_and_a_hidden_one_is_not_owned() {
     assert!(above(dialog).is_invalid());
     assert!(!leads(dialog, main, above));
     assert!(!owns(main, dialog));
+}
+
+/// A window that shows, of a class of the system's.
+fn make(class: PCWSTR, style: WINDOW_STYLE, more: WINDOW_EX_STYLE, of: Option<HWND>) -> HWND {
+    let (style, name) = (style | WS_VISIBLE, w!("offhand test"));
+    // SAFETY: the class and the name are static strings, `of` is a window
+    // of this thread, and no pointer outlives the call.
+    let made = unsafe {
+        CreateWindowExW(
+            more, class, name, style, 10, 10, 200, 200, of, None, None, None,
+        )
+    };
+    made.expect("Windows makes the window")
+}
+
+/// The app's thread: at each stop it says what is open and which window
+/// should have the keyboard, and waits. The window itself comes first.
+fn app(says: &mpsc::Sender<(&'static str, isize)>, waits: &mpsc::Receiver<()>) {
+    let stop = |open, window: HWND| {
+        says.send((open, window.0 as isize)).expect("it listens");
+        waits.recv().expect("the test goes on");
+    };
+    let plain = WINDOW_EX_STYLE(0);
+    let main = make(w!("STATIC"), WS_OVERLAPPEDWINDOW, plain, None);
+    let field = make(w!("EDIT"), WS_CHILD, plain, Some(main));
+    let list = WS_CHILD | WINDOW_STYLE(CBS_DROPDOWNLIST as u32);
+    let list = make(w!("COMBOBOX"), list, plain, Some(main));
+    // SAFETY: every window and the menu are this thread's, the strings are
+    // static, and each call takes its arguments by value.
+    unsafe {
+        SetFocus(Some(field)).expect("the field takes the focus");
+        stop("a field that has the focus", main);
+
+        let send = |message, w, l| SendMessageW(list, message, Some(WPARAM(w)), Some(LPARAM(l)));
+        send(CB_ADDSTRING, 0, w!("Apples").0 as isize);
+        send(CB_SHOWDROPDOWN, 1, 0);
+        assert_eq!(send(CB_GETDROPPEDSTATE, 0, 0).0, 1, "the list is open");
+        stop("a drop-down list", main);
+        send(CB_SHOWDROPDOWN, 0, 0);
+
+        let menu = CreatePopupMenu().expect("a menu is made");
+        AppendMenuW(menu, MF_STRING, 1, w!("Apples")).expect("it has an item");
+        says.send(("a menu", main.0 as isize)).expect("it listens");
+        // It returns once the test has closed the menu.
+        _ = TrackPopupMenu(menu, TPM_LEFTALIGN, 20, 20, None, main, None);
+        waits.recv().expect("the test goes on");
+
+        // As a modal dialog does, with a control named as its owner.
+        _ = EnableWindow(main, false);
+        let titled = WS_POPUP | WS_CAPTION;
+        let dialog = make(w!("STATIC"), titled, plain, Some(field));
+        stop("a modal dialog", dialog);
+        let nested = make(w!("STATIC"), titled, plain, Some(dialog));
+        stop("a dialog of the dialog", nested);
+        DestroyWindow(nested).expect("it closes");
+        _ = EnableWindow(main, true);
+        DestroyWindow(dialog).expect("it closes");
+        stop("nothing, with the dialogs closed", main);
+
+        let tool = make(w!("STATIC"), titled, WS_EX_TOOLWINDOW, Some(main));
+        stop("a tool window", tool);
+        let apart = make(w!("STATIC"), WS_OVERLAPPEDWINDOW, plain, None);
+        stop("a window of the app's that none owns", main);
+        DestroyWindow(apart).expect("it closes");
+        DestroyWindow(main).expect("it closes");
+    }
+}
+
+/// What Windows says of the thread that made `window`.
+fn info(window: HWND) -> GUITHREADINFO {
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the pointer is to `info`, which says its own size.
+    unsafe {
+        let thread = GetWindowThreadProcessId(window, None);
+        GetGUIThreadInfo(thread, &raw mut info).expect("Windows knows the thread");
+    }
+    info
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and windows on it"]
+fn a_dialog_and_a_tool_window_take_the_keyboard_and_a_menu_and_a_list_do_not() {
+    let desktop = OwnDesktop::make().expect("a desktop is made");
+    let name = HSTRING::from(desktop.name());
+    let (says, said) = mpsc::channel();
+    let (go, waits) = mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        // To make a window and a menu there, and to be sent messages.
+        let rights = DESKTOP_CREATEWINDOW.0
+            | DESKTOP_CREATEMENU.0
+            | DESKTOP_READOBJECTS.0
+            | DESKTOP_WRITEOBJECTS.0;
+        // SAFETY: the name outlives the call, and the thread joins the
+        // test's desktop before it has a window.
+        unsafe {
+            let desktop = OpenDesktopW(&name, DESKTOP_CONTROL_FLAGS(0), false, rights);
+            SetThreadDesktop(desktop.expect("it opens")).expect("the thread joins it");
+        }
+        app(&says, &waits);
+    });
+    let wait = Duration::from_secs(10);
+    let handle = |window: isize| HWND(window as *mut std::ffi::c_void);
+    let mut main = None;
+    while let Ok((open, wanted)) = said.recv_timeout(wait) {
+        let main = *main.get_or_insert(handle(wanted));
+        let in_a_menu = || info(main).flags.contains(GUI_POPUPMENUMODE);
+        let until = Instant::now() + wait;
+        while open == "a menu" && !in_a_menu() {
+            assert!(Instant::now() < until, "the menu does not open");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let asked = Instant::now();
+        let (active, focus) = (info(main).hwndActive, info(main).hwndFocus);
+        let told = has_keyboard(main, active, above);
+        let took = asked.elapsed();
+        println!("RAN: {open}: active {active:?}, focus {focus:?}, told {told:?}, in {took:?}");
+        assert_eq!(told, handle(wanted), "{open}");
+        // SAFETY: the call takes no argument.
+        let front = unsafe { GetForegroundWindow() };
+        assert!(front.is_invalid(), "{front:?} is in front there");
+        if open == "a menu" {
+            // SAFETY: the call takes its arguments by value.
+            unsafe { PostMessageW(Some(main), WM_CANCELMODE, WPARAM(0), LPARAM(0)) }
+                .expect("the menu is closed");
+        }
+        go.send(()).expect("the thread waits");
+    }
+    thread.join().expect("every window opened and closed");
 }

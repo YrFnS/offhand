@@ -75,6 +75,8 @@ pub trait Platform {
 
     /// Which of `window` and the windows it owns has the keyboard right now:
     /// `window` while none of those has it, and where a platform cannot tell.
+    /// Core compares the answer and reads nothing through it: it may be a
+    /// window of another app that `window` owns, which `owned` never names.
     fn keyboard_in(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
         Ok(window)
     }
