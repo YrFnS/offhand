@@ -1,5 +1,6 @@
 //! Posted input: what background mode does on the agent's own desktop for
-//! a click no accessibility action performs, `type` and a plain `key`.
+//! a click no accessibility action performs, the wheel at a point, `drag`,
+//! `type` and a plain `key`.
 //!
 //! That desktop has no pointer and no keyboard: real input reaches the
 //! person's desktop only. So these lines go to one window as messages
@@ -37,23 +38,28 @@
 //!    again before it is posted, as in drive mode (`rejudge`): the target
 //!    is read once more, and it is the element the platform then asks to
 //!    take the keyboard.
-//! 3. The click. `click #N` presses through the accessibility action when
-//!    the element has one. When it has none, the click is posted at the
-//!    element's middle; `click X,Y` is posted at the pixel, which `point`
-//!    has held to the window and its picture as in every mode. Only a
-//!    plain left click is posted: another button, a double click and a
-//!    click with a modifier are `needs_drive`.
+//! 3. The mouse. A plain `click #N` presses through the accessibility
+//!    action when the element has one. When it has none, and for `right`,
+//!    `middle` and `double`, the click is posted at the element's middle;
+//!    `click X,Y` is posted at the pixel, which `point` has held to the
+//!    window and its picture as in every mode, and so is the wheel of a
+//!    `scroll` that names a point. `drag` is posted in steps, each behind
+//!    the checks a click has, and lets go of the button however it ends
+//!    (`own_drag`). Both its ends are in one window: the window a button
+//!    went down in has the mouse until the button goes up, so an app gives
+//!    nothing to another window from posted messages.
 //! 4. Reading back. A posted message is queued, not answered: a line is
 //!    done when the platform has queued it, and an app may still ignore
 //!    it. What it did shows in the batch's look at the window (`change`),
 //!    and in the next `observe`, which is what a caller checks a typed
 //!    text against before it presses anything that uses the text.
-//! 5. What stays refused, with nothing posted: `move`, `drag`, a click
-//!    that is not a plain left one, a `scroll` that names a point or
-//!    nothing, and a key with a modifier, which a posted key cannot hold
-//!    down. All are `needs_drive`, before anything is read and before the
-//!    gate (`performs`): the person is not asked about a line that cannot
-//!    run, however risky the name of what it names.
+//! 5. What stays refused, with nothing posted: `move`, a `scroll` that
+//!    names nothing, a `drag` from one window to another, and a click or a
+//!    key with a modifier, which no posted message can hold down for an
+//!    app that asks for the keyboard's state. All are `needs_drive`, before
+//!    anything is read and before the gate (`performs`): the person is not
+//!    asked about a line that cannot run, however risky the name of what it
+//!    names.
 //! 6. Never on the person's desktop. Only a session whose desktop is
 //!    `Desktop::Own` gets here, and that is a background session.
 //! 7. Only while the person is shown that desktop. The platform is asked
@@ -78,7 +84,7 @@ use super::admit;
 use super::background::{needs_drive, plain_click};
 use super::fresh;
 use super::own_desktop::no_window;
-use super::own_post::{self, NOT_PLAIN};
+use super::own_post::{self, HOLDS_A_KEY};
 use super::point::Frame;
 use crate::actions::{Command, Key, KeyPress, Target};
 use crate::desktop::Desktop;
@@ -204,31 +210,34 @@ fn takes(target: &Element, what: &str) -> Result<(), Error> {
 }
 
 /// `needs_drive` for a line that a session on `desktop`, the agent's own,
-/// cannot perform whatever is on screen: `move` and `drag`, a click that is
-/// not a plain left one, a `scroll` at a point or at nothing, and a key
+/// cannot perform whatever is on screen: `move`, a `scroll` at nothing, a
+/// `drag` whose ends `snapshot` lists in two windows, and a click or a key
 /// with a modifier. `admit` asks this first, before anything is read and
 /// before the safety gate, so the person is never asked about such a line.
-pub(super) fn performs(desktop: Desktop, command: &Command) -> Result<(), Error> {
+pub(super) fn performs(
+    desktop: Desktop,
+    snapshot: Option<&Snapshot>,
+    command: &Command,
+) -> Result<(), Error> {
     let Desktop::Own = desktop else {
         return Ok(());
     };
+    // The window a place is in, when that is one the session's owns.
+    let window = |target: &Target| match target {
+        Target::Element(id) => snapshot.and_then(|snapshot| Some(snapshot.owned(*id)?.0)),
+        Target::Point { .. } => None,
+    };
     let why = match command {
-        Command::Named(named) => return performs(desktop, named.line()),
+        Command::Named(named) => return performs(desktop, snapshot, named.line()),
         Command::Move { .. } => "`move` moves the pointer",
-        Command::Drag { .. } => "`drag` moves the pointer",
-        Command::Click {
-            button,
-            double,
-            modifiers,
-            ..
-        } if !plain_click(*button, *double, *modifiers) => NOT_PLAIN,
-        Command::Scroll {
-            target: Some(Target::Point { .. }),
-            ..
-        } => "only the pointer reaches a point",
+        Command::Drag { from, to } if window(from) != window(to) => {
+            "a drag from one window to another"
+        }
+        Command::Click { modifiers, .. } if !modifiers.is_empty() => HOLDS_A_KEY,
         Command::Scroll { target: None, .. } => "a scroll with no element",
         Command::Key { presses } => return plain(presses),
         Command::Click { .. }
+        | Command::Drag { .. }
         | Command::Scroll { .. }
         | Command::Type { .. }
         | Command::Set { .. }
@@ -271,22 +280,43 @@ pub(super) fn plain(presses: &[KeyPress]) -> Result<(), Error> {
 }
 
 /// True for a line that background mode posts on `desktop`, the agent's
-/// own: `type`, `key`, a click at a point, and a click on `element` when
-/// it offers no press action. False for any other line, and on the
-/// person's desktop, where background mode posts nothing.
+/// own: `type`, `key`, `drag`, a click or a scroll at a point, and a click
+/// on `element` when it is not a plain one or the element offers no press
+/// action. False for any other line, and on the person's desktop, where
+/// background mode posts nothing.
 pub(super) fn posted(desktop: Desktop, command: &Command, element: Option<&Element>) -> bool {
     match (desktop, command) {
         (Desktop::Person, _) => false,
         (Desktop::Own, Command::Named(named)) => posted(desktop, named.line(), element),
-        (Desktop::Own, Command::Type { .. } | Command::Key { .. }) => true,
-        (Desktop::Own, Command::Click { target, .. }) => match target {
-            Target::Point { .. } => true,
-            Target::Element(_) => element.is_some_and(|element| !element.capabilities.press),
-        },
+        (
+            Desktop::Own,
+            Command::Type { .. }
+            | Command::Key { .. }
+            | Command::Drag { .. }
+            | Command::Scroll {
+                target: Some(Target::Point { .. }),
+                ..
+            }
+            | Command::Click {
+                target: Target::Point { .. },
+                ..
+            },
+        ) => true,
+        (
+            Desktop::Own,
+            Command::Click {
+                target: Target::Element(_),
+                button,
+                double,
+                modifiers,
+            },
+        ) => {
+            let presses = element.is_none_or(|element| element.capabilities.press);
+            !presses || !plain_click(*button, *double, *modifiers)
+        }
         (
             Desktop::Own,
             Command::Move { .. }
-            | Command::Drag { .. }
             | Command::Scroll { .. }
             | Command::Set { .. }
             | Command::Focus { .. }

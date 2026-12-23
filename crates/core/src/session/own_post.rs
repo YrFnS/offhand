@@ -4,7 +4,6 @@
 
 use std::iter;
 
-use super::background::needs_drive;
 use super::drive;
 use super::fresh;
 use super::menu;
@@ -13,19 +12,21 @@ use super::own_input::plain;
 use super::point::Place;
 use super::stop_key::StopKey;
 use crate::actions::{Command, KeyPress};
-use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::perception::Snapshot;
 use crate::platform::{ElementHandle, Platform, Posted, WindowHandle};
 use crate::safety::{self, RiskRules};
+use crate::text::quote_shown;
 
 /// How many characters of a `type` line go to the platform in one call.
 // shortcut: a constant; make it a setting when an app needs another size.
 const CHUNK: usize = 100;
 
-/// Why a click that is not a plain left one is not posted.
-pub(super) const NOT_PLAIN: &str = "only a plain left click is posted to a window: no other \
-                                    button, no double click and no modifier key";
+/// The most characters of a name on the screen that a refusal repeats.
+const NAME_CHARS: usize = 60;
+
+/// Why a click with a modifier is not posted.
+pub(super) const HOLDS_A_KEY: &str = "a click posted to a window cannot hold a modifier key down";
 
 /// What a `type` or a `key` line is posted under: the rules that say which
 /// pages get keys, and the call that judges the rest of a line as a line
@@ -60,7 +61,7 @@ pub(super) fn shown(platform: &mut dyn Platform) -> Result<(), Error> {
     }
     Err(Error::new(
         ErrorCode::Refused,
-        "on the agent's own desktop `type`, `key` and a posted click run only while the watch \
+        "on the agent's own desktop `type`, `key` and the posted mouse run only while the watch \
          window shows that desktop to the person, and it is not there now. The setting \
          `watch.show` turns it on, and it stays off for a run started with `--no-watch`",
     ))
@@ -136,23 +137,16 @@ fn after(sent: usize, all: usize, things: &str, error: Error) -> Error {
     Error::new(error.code, told)
 }
 
-/// Posts a click at `on`: the pixel, or the middle of the element. `plain`
-/// says that it is a single left click with no modifier. It goes to
-/// `window`, the session's, or for an element of a window that one owns
-/// to that window: a platform posts a click only where the window it is
-/// handed shows. A pixel is always one of the session's own window. None
-/// is posted for an element behind an open menu (`menu`).
-pub(super) fn click(
+/// The screen point the mouse goes to at `on`, and the window it is posted
+/// to: the pixel and `window`, the session's, or the middle of the element
+/// and the window that holds it, which may be one the session's owns.
+pub(super) fn aim(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
     on: &Place,
-    plain: bool,
-) -> Result<(), Error> {
-    if !plain {
-        return Err(needs_drive(Desktop::Own, NOT_PLAIN));
-    }
-    let (x, y, window) = match on {
-        Place::Point(at) => (at.x, at.y, window),
+) -> Result<((i32, i32), WindowHandle), Error> {
+    let (at, window) = match on {
+        Place::Point(at) => ((at.x, at.y), window),
         Place::Element(spot) => {
             let aim = drive::middle(spot)?;
             // An item of a menu, or a control of a dialog: read once more,
@@ -160,13 +154,67 @@ pub(super) fn click(
             if spot.window.is_some() {
                 fresh::there(platform, spot)?;
             }
-            (aim.x, aim.y, spot.window.or(window))
+            ((aim.x, aim.y), spot.window.or(window))
         }
     };
-    let window = window.ok_or_else(no_window)?;
+    Ok((at, window.ok_or_else(no_window)?))
+}
+
+/// `refused` when a press at `at`, the middle of the element of `on`, would
+/// land on something the gate did not judge: the middle of a group can be a
+/// button, and a message goes to what is there. So it is read right before
+/// the post. Another element there may not be named with a risk word, and
+/// one the platform cannot name may be anything. A pixel was judged by what
+/// is at it (`point`).
+pub(super) fn lands(
+    platform: &mut dyn Platform,
+    window: WindowHandle,
+    on: &Place,
+    at: (i32, i32),
+    rules: &RiskRules,
+) -> Result<(), Error> {
+    let Place::Element(spot) = on else {
+        return Ok(());
+    };
+    let there = platform.element_at(window, at.0, at.1).ok().flatten();
+    let what = match &there {
+        None => "nothing says what is".to_owned(),
+        Some(there) if there.name == spot.element.name => return Ok(()),
+        Some(there) => match rules.risky_word(&there.name) {
+            None => return Ok(()),
+            Some(word) => format!(
+                "{} {}, which matches the risk word `{word}`, is",
+                there.role.word(),
+                quote_shown(&there.name, NAME_CHARS)
+            ),
+        },
+    };
+    let id = spot.element.id;
+    Err(Error::new(
+        ErrorCode::Refused,
+        format!(
+            "{what} at the middle of #{id}, where the button would go down, so nothing was \
+             posted. Name the element that is meant, or a pixel of #{id} beside it"
+        ),
+    ))
+}
+
+/// Posts the click or the turn of the wheel that `what` makes of the
+/// screen point of `on` (`aim`). A platform posts one only where the
+/// window it is handed shows. None is posted for an element behind an open
+/// menu (`menu`), nor on another than the line names (`lands`).
+pub(super) fn mouse(
+    platform: &mut dyn Platform,
+    window: Option<WindowHandle>,
+    on: &Place,
+    rules: &RiskRules,
+    what: impl FnOnce(i32, i32) -> Posted,
+) -> Result<(), Error> {
+    let ((x, y), window) = aim(platform, window, on)?;
     shown(platform)?;
     menu::clear(platform, window, false)?;
-    platform.post(window, &Posted::Click { x, y })
+    lands(platform, window, on, (x, y), rules)?;
+    platform.post(window, &what(x, y))
 }
 
 /// The parts a text is posted in, each with a new ask of the platform:

@@ -44,6 +44,7 @@ mod menu;
 mod names;
 mod opening;
 mod own_desktop;
+mod own_drag;
 mod own_input;
 mod own_post;
 mod pause;
@@ -123,6 +124,8 @@ mod own_break_tests;
 #[cfg(test)]
 mod own_desktop_tests;
 #[cfg(test)]
+mod own_drag_tests;
+#[cfg(test)]
 mod own_input_point_tests;
 #[cfg(test)]
 mod own_input_shown_tests;
@@ -134,6 +137,8 @@ mod own_input_tests;
 mod own_input_text_tests;
 #[cfg(test)]
 mod own_key_tests;
+#[cfg(test)]
+mod own_mouse_tests;
 #[cfg(test)]
 mod own_page_tests;
 #[cfg(test)]

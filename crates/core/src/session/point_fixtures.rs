@@ -11,7 +11,8 @@ use crate::modes::Mode;
 use crate::perception::{Bounds, Shown};
 use crate::platform::fake::{FakePlatform, Received};
 use crate::platform::{
-    Answer, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
+    Answer, ElementAction, ElementHandle, InputEvent, Menu, Platform, Posted, RawElement, Window,
+    WindowHandle,
 };
 
 pub(super) const LEFT_DOWN: Received = Received::Input(InputEvent::ButtonDown(Button::Left));
@@ -128,6 +129,18 @@ impl Platform for Desk {
         self.fake.presses(key)
     }
 
+    fn menu(&mut self, window: WindowHandle) -> Result<Menu, Error> {
+        self.fake.menu(window)
+    }
+
+    fn shown_to_person(&mut self) -> bool {
+        self.fake.shown_to_person()
+    }
+
+    fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
+        self.fake.post(window, what)
+    }
+
     fn element_at(
         &mut self,
         window: WindowHandle,
@@ -140,5 +153,16 @@ impl Platform for Desk {
             return Err(Error::new(ErrorCode::Unsupported, cannot_say));
         }
         self.fake.element_at(window, x, y)
+    }
+}
+
+/// The one plain left click at the screen point (`x`, `y`).
+pub(super) const fn click(x: i32, y: i32) -> Posted {
+    let (button, double) = (Button::Left, false);
+    Posted::Click {
+        x,
+        y,
+        button,
+        double,
     }
 }

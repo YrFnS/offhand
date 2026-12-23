@@ -29,7 +29,7 @@ mod own_input_person;
 
 use std::time::{Duration, Instant};
 
-use offhand_core::actions::parse_batch;
+use offhand_core::actions::{Button, parse_batch};
 use offhand_core::config::{Actions, Limits, Watch};
 use offhand_core::desktop::Desktop;
 use offhand_core::error::ErrorCode;
@@ -249,7 +249,14 @@ fn the_help_menu_and_the_about_dialog_of_system_information_are_read_and_acted_o
     let read = desk.platform.snapshot(gone).expect_err("the dialog closed");
     assert_eq!(read.code, ErrorCode::StaleRef);
     let (x, y) = version.bounds.map_or((0, 0), |at| (at.x, at.y));
-    let posted = desk.platform.post(gone, &Posted::Click { x, y });
+    let (button, double) = (Button::Left, false);
+    let click = Posted::Click {
+        x,
+        y,
+        button,
+        double,
+    };
+    let posted = desk.platform.post(gone, &click);
     assert_eq!(
         posted.expect_err("no click goes there").code,
         ErrorCode::StaleRef

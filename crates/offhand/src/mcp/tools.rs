@@ -54,7 +54,8 @@ pub fn list() -> Value {
         {
             "name": "act",
             "description": "Run commands on the observed window, one per line, in order: \
-                `click #3`, `set #4 \"text\"`, `focus #4`, `scroll #5 down 3`, `type \"text\"`, \
+                `click #3`, `click #3 double` (or `right`), `drag #3 #9`, \
+                `set #4 \"text\"`, `focus #4`, `scroll #5 down 3`, `type \"text\"`, \
                 `key ctrl+a`, `wait 500`, `toggle #6`, `check #6`, `uncheck #6`, `expand #7`, \
                 `collapse #7`, `select #8`, `open \"name\"`. `open` takes an app's whole name, as \
                 `open \"Character Map\"`, or an `http` or `https` address, as \
@@ -85,7 +86,10 @@ pub fn list() -> Value {
                 `open` line; an address is shown there in a browser of offhand's own, on a \
                 profile that is not the person's. On the agent's own desktop nothing holds the keyboard: `focus #4` names \
                 the text field that the `type` and `key` lines after it go to, until the next \
-                observe or a batch that changed the window, and only while the watch window shows that desktop. `window move 100,80`, \
+                observe or a batch that changed the window, and only while the watch window shows that desktop. A `drag` there can move a slider \
+                or a column and select text, and does nothing in drag and drop of the system's or a \
+                browser's own (OLE), in a WPF app, or where an app asks for the real pointer or whether \
+                a button or a key is down: look at what it did. `window move 100,80`, \
                 `window resize 900x600`, `window minimize`, `window maximize` and `window restore` \
                 change the observed window as a whole, in drive mode and, on the agent's own \
                 desktop, in background mode, and a picture from before one of them is stale for \

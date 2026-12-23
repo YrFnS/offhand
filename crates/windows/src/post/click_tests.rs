@@ -1,15 +1,20 @@
 //! Where a posted click goes: the key that opens an item of a menu bar,
-//! the point a menu's window is sent, and that both stay inside the window
-//! the platform admitted. Nothing here posts a message.
+//! the point a menu's window is sent, which messages each kind of click and
+//! the wheel become, and that all stay inside the window the platform
+//! admitted. Nothing here posts a message.
 
 use std::ffi::c_void;
 
+use offhand_core::actions::{Button, Direction};
 use offhand_core::error::ErrorCode;
 use windows::Win32::Foundation::{HWND, POINT};
-use windows::Win32::UI::WindowsAndMessaging::{SC_KEYMENU, WM_SYSCOMMAND};
+use windows::Win32::UI::WindowsAndMessaging::{
+    SC_KEYMENU, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
+    WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCOMMAND,
+};
 
-use super::click::{is_menu, key, opens, screen};
-use super::{receiver, shows};
+use super::click::{clicked, clicked_twice, is_menu, is_wpf, key, opens, screen, shows, turned};
+use super::receiver;
 
 /// A handle with this number. No call is made with it.
 fn window(number: usize) -> HWND {
@@ -86,9 +91,53 @@ fn a_menus_window_is_sent_the_point_as_the_screen_has_it() {
 }
 
 #[test]
-fn a_handle_that_names_no_window_is_no_menu() {
-    assert!(!is_menu(window(0)));
-    assert!(!is_menu(HWND::default()));
+fn a_handle_that_names_no_window_is_no_menu_and_not_of_wpf() {
+    for none in [window(0), HWND::default()] {
+        assert!(!is_menu(none) && !is_wpf(none));
+    }
+}
+
+#[test]
+fn a_click_is_its_button_down_and_held_then_up_at_one_place() {
+    let at = (20 << 16) | 10;
+    // Down says in its parameter which button is held: 1, 2 and 16.
+    for (button, down, held, up) in [
+        (Button::Left, WM_LBUTTONDOWN, 0x01, WM_LBUTTONUP),
+        (Button::Right, WM_RBUTTONDOWN, 0x02, WM_RBUTTONUP),
+        (Button::Middle, WM_MBUTTONDOWN, 0x10, WM_MBUTTONUP),
+    ] {
+        let wanted = [(down, held, at), (up, 0, at)];
+        assert_eq!(clicked(at, button), wanted, "{button:?}");
+    }
+}
+
+#[test]
+fn the_second_press_of_a_double_click_is_named_where_a_window_asks_for_it() {
+    let at = (20 << 16) | 10;
+    let (down, up) = ((WM_LBUTTONDOWN, 1, at), (WM_LBUTTONUP, 0, at));
+    let twice = (WM_LBUTTONDBLCLK, 1, at);
+    let asks = clicked_twice(at, Button::Left, true);
+    assert_eq!(asks, [down, up, twice, up]);
+    // Another window is sent two clicks, as Windows does with a mouse.
+    let asks_not = clicked_twice(at, Button::Left, false);
+    assert_eq!(asks_not, [down, up, down, up]);
+}
+
+#[test]
+fn a_notch_of_the_wheel_is_120_away_from_the_hand_and_to_the_right() {
+    let at = screen(POINT { x: -5, y: 20 });
+    for (direction, message, by) in [
+        (Direction::Up, WM_MOUSEWHEEL, 120),
+        (Direction::Down, WM_MOUSEWHEEL, -120),
+        (Direction::Right, WM_MOUSEHWHEEL, 120),
+        (Direction::Left, WM_MOUSEHWHEEL, -120),
+    ] {
+        let (told, turned, place) = turned(direction, at);
+        assert_eq!((told, place), (message, at), "{direction:?}");
+        // The upper half is the signed distance, the lower the keys held.
+        assert_eq!((turned >> 16) as u16 as i16, by, "{direction:?}");
+        assert_eq!(turned & 0xFFFF, 0, "{direction:?}");
+    }
 }
 
 /// The checks of `post` are made against the window the platform admitted.

@@ -138,37 +138,36 @@ app's window. `open` starts an app by its name there, or shows an `http` or
 last. A folder, a file or any other address is `unsupported`.
 
 That desktop has no pointer and no keyboard, so background mode posts text,
-plain keys and plain clicks to the window.
+plain keys, clicks, the wheel and drags to the window.
 
-- `focus #4` hands the keyboard to nothing: it names the element that the
-  `type` and `key` lines after it go to, until the next `observe` or a batch
-  that changed the window. With none named, or a menu open, they are
-  `refused`.
-- A character goes only to a text field or a combo box that lists `set`:
-  that is `type`, and a `key` that is a letter, a digit or punctuation. Any
-  other target is `refused`. A key with a name, such as `enter`, `tab` or an
-  arrow, goes to any target.
-- In a browser, keys go to an element of a web page that the window shows.
-  The address bar, the browser's other controls, its own pages, its developer
-  tools and a file it shows are `unsupported`: `open "https://..."` goes to
-  an address. An element of a tab in the background is `refused`: observe
-  again.
-- Text after a tab or a line break in a `type` line is judged again before
-  it is typed, and may then be asked about or `refused`.
-- A plain `click` on an element that lists no `click` is posted at its
-  middle, and `click 640,400` at that pixel of the latest picture. That
-  opens a menu of a classic menu bar there and chooses an item of it:
-  `expand` opens no such menu.
-- Posted lines (`type`, `key`, a posted click) run only while the watch
-  window shows that desktop to the person. With the window turned off or
-  lost they are `refused`. Do not turn it on yourself or look for a way
-  round: tell the person. `set`, and a `click` on an element that lists
-  `click`, need no watch window: prefer `set` for a whole value.
-- No app answers a posted line: read a typed text back before you press
-  anything that uses it.
-- `move`, `drag`, a key or a click with a modifier, and a double, right or
-  middle click are `needs_drive`, and no mode runs them there: drive mode
-  works on the person's desktop only.
+- `focus #4` only names the element that later `type` and `key` lines go to,
+  until the next `observe` or a batch that changed the window. With none
+  named, or a menu open, they are `refused`.
+- `type`, and a `key` that is a letter, a digit or punctuation, go only to a
+  text field or combo box that lists `set`. `enter` and other named keys go to
+  any target.
+- In a browser, keys go to an element of the web page that shows; one of a
+  background tab is `refused`. The address bar, other controls, developer
+  tools, own pages and a file it shows are `unsupported`: `open "https://..."`
+  goes to an address.
+- Text after a tab or a line break in a `type` line is judged again: it may be
+  asked about or `refused`.
+- A `click` on an element that lists none, `click #4 right`, `middle` or
+  `double`, and `drag #3 #9` are posted at its middle, and `refused` when a
+  thing named with a risk word is there: name that. A point takes a `click` or
+  a `scroll` too.
+- `click` opens the menu of an item of a classic menu bar, where `expand` does
+  not, and chooses an item of an open menu. A right click's menu comes first
+  in the next snapshot, even if no change was seen.
+- Posted lines run only while the watch window shows that desktop to the
+  person. With it off or lost they are `refused`: do not turn it on or look
+  for a way round, tell the person. `set`, and a `click` on an element that
+  lists `click`, need none: prefer `set` for a whole value.
+- No app answers a posted line, and some want the real mouse: only the next
+  snapshot shows what it did. Read a typed text back before you use it.
+- `move`, a `scroll` with no target, a `drag` between two windows, and a key
+  or a click with a modifier are `needs_drive`, and no mode runs them:
+  drive mode is for the person's desktop.
 
 ## Command lines
 

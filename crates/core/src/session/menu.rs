@@ -11,7 +11,8 @@
 //!    too: nothing here says which item a key would choose.
 //! 2. A click, and in drive mode whatever else moves the pointer, is
 //!    `refused` unless the element it names is in a window that is itself
-//!    an open menu. A point names no element, so it is refused too.
+//!    an open menu. A point names no element, so it is refused too, and so
+//!    is a posted drag, whose release a menu takes for a choice.
 //! 3. An accessibility action is not refused: it acts on the element it
 //!    names, which is the one the gate judged. On Windows, with a menu
 //!    open, `set` filled a field, `toggle` ticked a box and a press closed
@@ -40,14 +41,15 @@ const OPEN: &str = "a menu is open, and an open menu takes every key and every c
      menu's elements come first. `collapse` on its first line, the one with the role `menu`, \
      closes it and chooses nothing";
 
-/// `refused` when a menu would take what `window` is about to be sent:
-/// `keys`, or else a click. Asked of the platform right now.
+/// `refused` when a menu would take what `window` is about to be sent. A
+/// menu's own window may be sent a click; keys and a posted drag (`none`)
+/// go to no window while a menu is open. Asked of the platform right now.
 pub(super) fn clear(
     platform: &mut dyn Platform,
     window: WindowHandle,
-    keys: bool,
+    none: bool,
 ) -> Result<(), Error> {
-    match (platform.menu(window)?, keys) {
+    match (platform.menu(window)?, none) {
         (Menu::Closed, true | false) | (Menu::Itself, false) => Ok(()),
         (Menu::Itself, true) | (Menu::Over, true | false) => {
             Err(Error::new(ErrorCode::Refused, OPEN))
@@ -101,12 +103,13 @@ pub(super) fn admits(
     if keys {
         return clear(platform, window(frame.typing), true);
     }
+    let drags = frame.mode == Mode::Background && matches!(command, Command::Drag { .. });
     targets.iter().try_for_each(|target| {
         let id = match target {
             Target::Element(id) => Some(*id),
             Target::Point { .. } => None,
         };
-        clear(platform, window(id), false)
+        clear(platform, window(id), drags)
     })
 }
 

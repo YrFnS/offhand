@@ -13,10 +13,12 @@
 //! message goes to that window or to one inside it, by its root (`held`),
 //! or the call is `refused` and nothing is posted.
 //!
-//! - A click is `WM_LBUTTONDOWN` and `WM_LBUTTONUP` to the innermost
-//!   window at the point, in that window's client coordinates. A point on
-//!   a window's frame (a title bar, a border) is `unsupported`, but on an
-//!   item of a classic menu bar, whose menu it opens (see `click`).
+//! - A click is its button's down and up to the innermost window at the
+//!   point, in that window's client coordinates, and a double click both
+//!   twice. A point on a window's frame (a title bar, a border) is
+//!   `unsupported`, but on an item of a classic menu bar, whose menu it
+//!   opens (see `click`). The wheel is a message for each notch, and a drag
+//!   a press, its moves and a release, each a call of its own (see `drag`).
 //! - Text is one `WM_CHAR` for each UTF-16 unit, so a character outside
 //!   the first 65536 is two. A line break is the Enter key.
 //! - A key is `WM_KEYDOWN` and `WM_KEYUP` with the key's code. The app's
@@ -41,7 +43,8 @@
 //! ignore it. Windows holds 10 000 posted messages for one thread; when
 //! the queue is full the post is tried again, for `QUEUE_WAIT` at most.
 //!
-//! What ran, on Character Map (`tests/own_input.rs`): its text field took
+//! What the mouse did in which app is in `tests/own_mouse*.rs`. What ran
+//! with text, on Character Map (`tests/own_input.rs`): its field took
 //! every character of 200 and of 2 000, with letters outside ASCII and
 //! outside the first 65536: about 1 000 characters a second for the 200
 //! and 350 to 400 for the 2 000, since the field is slower the more text
@@ -51,28 +54,31 @@
 //! At 10 000 characters that field takes minutes: UI Automation gave up on
 //! it after 6 200 and the line ended `io`.
 
+use std::cell::Cell;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::{ElementHandle, Posted};
+use offhand_core::platform::{DragPart, ElementHandle, Posted};
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_NOT_ENOUGH_QUOTA, HWND, LPARAM, POINT, RECT, WPARAM,
+    ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, ERROR_NOT_ENOUGH_QUOTA, HWND, LPARAM, WPARAM,
 };
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW};
 use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GetAncestor, IsWindowVisible, PostMessageW, WM_CHAR, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_LBUTTONUP, WM_MBUTTONUP, WM_RBUTTONUP,
 };
 
 use crate::tree::TreeReader;
 
-mod click;
+pub(crate) mod click;
 pub(crate) use click::{is_menu, is_wpf};
 #[cfg(test)]
 mod click_tests;
+mod drag;
+pub(crate) use drag::Pressed;
 mod drawn;
 pub(crate) use drawn::page_of;
 #[cfg(test)]
@@ -86,9 +92,6 @@ mod plain_tests;
 // when an app is met that reads its messages slower than this allows.
 const QUEUE_WAIT: Duration = Duration::from_secs(2);
 
-/// The `wParam` of a mouse message while the left button is down.
-const LEFT_DOWN: usize = 1;
-
 /// One message: its number, `wParam` and `lParam`.
 pub(crate) type Message = (u32, usize, isize);
 
@@ -96,29 +99,55 @@ fn error(code: ErrorCode, why: impl Into<String>) -> Error {
     Error::new(code, why)
 }
 
-/// `unsupported` unless the platform works on the agent's own desktop
-/// (`on_own`): the first thing `Platform::post` asks.
-pub(crate) fn only_there(on_own: bool) -> Result<(), Error> {
-    if on_own {
-        return Ok(());
-    }
-    Err(error(
-        ErrorCode::Unsupported,
-        "window messages are posted on the agent's own desktop only; on the person's desktop, \
-         drive mode posts real input",
-    ))
+/// What the agent's own desktop holds (`own`), and `unsupported` when the
+/// platform works on the person's: the first thing `Platform::post` asks.
+pub(crate) fn only_there<T>(own: Option<T>) -> Result<T, Error> {
+    own.ok_or_else(|| {
+        error(
+            ErrorCode::Unsupported,
+            "window messages are posted on the agent's own desktop only; on the person's \
+             desktop, drive mode posts real input",
+        )
+    })
 }
 
-/// Posts `what` to `window`, which the caller has checked is the listed
-/// one and on the agent's own desktop, or to a window inside it.
-pub(crate) fn post(reader: &TreeReader, window: HWND, what: &Posted) -> Result<(), Error> {
+/// Posts `what` to `window`, which is on the agent's own desktop, or to a
+/// window inside it. `admitted` says whether it is still the listed one: if
+/// not, nothing is posted but the release that a drag owes the window its
+/// button went down in, which `dragging` keeps (`drag`).
+pub(crate) fn post(
+    reader: &TreeReader,
+    window: HWND,
+    admitted: Result<(), Error>,
+    what: &Posted,
+    dragging: &Cell<Pressed>,
+) -> Result<(), Error> {
+    const OWED: DragPart = DragPart::Release;
+    if !matches!(what, Posted::Drag { part: OWED, .. }) {
+        admitted?;
+    }
     // Laid out first: nothing is asked of an app for a call that would
     // post nothing.
     let (to, messages, hold) = match what {
-        Posted::Click { x, y } => {
-            let (to, messages) = click::click(window, *x, *y)?;
+        Posted::Click {
+            x,
+            y,
+            button,
+            double,
+        } => {
+            let (to, messages) = click::click(window, (*x, *y), *button, *double)?;
             (to, messages, None)
         }
+        Posted::Wheel {
+            x,
+            y,
+            direction,
+            amount,
+        } => {
+            let (to, messages) = click::wheel(window, (*x, *y), *direction, *amount)?;
+            (to, messages, None)
+        }
+        Posted::Drag { x, y, part } => return drag::post(window, (*x, *y), *part, dragging),
         Posted::Text { to, text } => {
             let messages = typed(text)?;
             let (to, hold) = own_window(reader, window, *to)?;
@@ -131,24 +160,37 @@ pub(crate) fn post(reader: &TreeReader, window: HWND, what: &Posted) -> Result<(
         }
     };
     let auto_set_focus_off = reader.auto_set_focus_off();
-    queued(to, &messages, || {
+    queued(window, to, &messages, || {
         hold.map_or(Ok(()), |element| drawn::hold(element, auto_set_focus_off))
     })
 }
 
-/// Queues `messages` for the window `to`: the one place a message is
-/// posted, for a click as for a text and a key, behind `guarded`.
+/// Queues `messages` for the window `to`, behind `guarded`: every post but
+/// the moves and the release of a drag, whose press went through here.
 pub(crate) fn queued(
+    window: HWND,
     to: HWND,
     messages: &[Message],
     hold: impl FnOnce() -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let post = |(message, w, l)| {
-        // SAFETY: the call takes its arguments by value; a handle that
-        // names no window makes it fail.
-        unsafe { PostMessageW(Some(to), message, WPARAM(w), LPARAM(l)) }
-    };
+    let post = |message| put(window, to, message);
     guarded(|| plain::plain(to), hold, || send(messages, post))
+}
+
+/// Queues one message for the window `to`, which must be `window` or inside
+/// it at that moment: a call can wait for a key or for room in the queue. A
+/// button that comes up was pressed there, so that message goes all the same.
+pub(crate) fn put(window: HWND, to: HWND, (message, w, l): Message) -> windows::core::Result<()> {
+    let release = matches!(message, WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP);
+    // SAFETY: a handle that names no window makes the call return null.
+    if !release && !held(unsafe { GetAncestor(to, GA_ROOT) }, window) {
+        let left = "the window it goes to is no longer the session's window or inside it";
+        let gone = ERROR_INVALID_WINDOW_HANDLE.to_hresult();
+        return Err(windows::core::Error::new(gone, left));
+    }
+    // SAFETY: the call takes its arguments by value; a handle that names no
+    // window makes it fail.
+    unsafe { PostMessageW(Some(to), message, WPARAM(w), LPARAM(l)) }
 }
 
 /// What every post goes through, in this order: `plain` shows that the app
@@ -261,35 +303,6 @@ fn own_window(
     // SAFETY: a handle that names no window makes the call return null.
     let root = unsafe { GetAncestor(own, GA_ROOT) };
     Ok((receiver(own, root, window)?, None))
-}
-
-/// `refused` unless `top`, the top-level window that shows at the screen
-/// point (`x`, `y`), is `window`.
-pub(crate) fn shows(top: HWND, window: HWND, (x, y): (i32, i32)) -> Result<(), Error> {
-    if held(top, window) {
-        return Ok(());
-    }
-    Err(error(
-        ErrorCode::Refused,
-        format!(
-            "the session's window is not what shows at the point ({x}, {y}): another window is \
-             on top there, or none is there. No click was posted"
-        ),
-    ))
-}
-
-/// The two messages of a left click at `place`, a point in a window's
-/// client area as `place` lays it out: the button goes down, held, then up.
-pub(crate) const fn clicked(place: isize) -> [Message; 2] {
-    [(WM_LBUTTONDOWN, LEFT_DOWN, place), (WM_LBUTTONUP, 0, place)]
-}
-
-/// The `lParam` of a mouse message at `point` of a window whose client
-/// area is `client`: x in the low 16 bits and y in the next. None for a
-/// point outside the client area.
-pub(crate) fn place(point: POINT, client: RECT) -> Option<isize> {
-    let inside = (0..client.right).contains(&point.x) && (0..client.bottom).contains(&point.y);
-    inside.then_some(((point.y as isize) << 16) | (point.x as isize & 0xFFFF))
 }
 
 /// The messages that type `text`: one for each UTF-16 unit, and the Enter

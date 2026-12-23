@@ -33,7 +33,7 @@ pub use listing::{App, Display};
 pub use menu::Menu;
 pub use open::{OpenTarget, Started, pick, pick_told};
 pub use person::{PersonInput, PersonWatch};
-pub use post::Posted;
+pub use post::{DragPart, Posted};
 pub use tree::{ElementHandle, RawElement};
 pub use window::{Placed, Window, WindowHandle, WindowState};
 

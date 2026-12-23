@@ -219,7 +219,7 @@ pub(super) fn admit<'a>(
     // 1. Every element the line acts on is read again, and the checks below
     // judge those answers. A line the agent's own desktop never performs
     // stops before that.
-    own_input::performs(frame.desktop, command)?;
+    own_input::performs(frame.desktop, snapshot, command)?;
     let mut seen = see(platform, frame, snapshot, command, rules)?;
 
     // 2. A change of state the element does not offer is `unsupported`

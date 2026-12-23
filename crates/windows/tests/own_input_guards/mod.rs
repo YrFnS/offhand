@@ -5,6 +5,7 @@
 use std::thread::sleep;
 use std::time::Duration;
 
+use offhand_core::actions::Button;
 use offhand_core::config::{Limits, Watch};
 use offhand_core::error::ErrorCode;
 use offhand_core::platform::{OpenTarget, Platform, Posted, WindowHandle};
@@ -85,6 +86,8 @@ fn the_platform_posts_only_to_a_window_its_own_desktop_listed() {
     let far = Posted::Click {
         x: -30_000,
         y: -30_000,
+        button: Button::Left,
+        double: false,
     };
     let mut desk = desk(Limits::default());
     let chosen = desk.chosen().to_owned();

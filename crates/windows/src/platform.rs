@@ -23,7 +23,7 @@ use crate::window_list;
 mod choose;
 mod errors;
 use errors::{unknown, unlisted};
-mod menu;
+pub(crate) mod menu;
 #[cfg(test)]
 mod menu_tests;
 mod owned;
@@ -377,9 +377,9 @@ impl Platform for WindowsPlatform {
     }
 
     fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
-        crate::post::only_there(self.own.is_some())?;
-        self.admit(hwnd(window))?;
-        crate::post::post(&self.reader, hwnd(window), what)
+        let own = crate::post::only_there(self.own.as_ref())?;
+        let admitted = self.admit(hwnd(window));
+        crate::post::post(&self.reader, hwnd(window), admitted, what, &own.dragging)
     }
 
     fn page(&mut self, window: WindowHandle, of: ElementHandle) -> Result<Option<String>, Error> {
