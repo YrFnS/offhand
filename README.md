@@ -177,8 +177,9 @@ again to go back. So it can read a value in one app and set it in the next.
 It works in one window at a time, the one it looked at last, and a line meant
 for an earlier look is refused, whichever window that was. The person's stop,
 the pause and every question are for the whole session, not for one window.
-A session has at most 8 windows at a time. `session_windows` under `[limits]`
-in the config file changes that, and 1 keeps it to the first one.
+A session has at most 8 windows at a time on each desktop. `session_windows`
+under `[limits]` in the config file changes that, and 1 keeps it to the first
+one.
 
 ## Several agents at once
 
