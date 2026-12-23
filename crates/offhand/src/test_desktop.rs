@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 use offhand_core::output;
 use offhand_core::perception::{Bounds, Capabilities, Role};
@@ -87,6 +88,20 @@ fn mail_tree() -> RawElement {
 /// that has the keyboard, sits on a monitor to the left and holds
 /// `mail_tree`.
 pub fn desktop() -> FakePlatform {
+    let mut platform = without_mail();
+    platform.set_window(mail(), mail_tree());
+    platform
+}
+
+/// The same with no mail window until `open "Mail"` brings it.
+pub fn mail_to_open() -> FakePlatform {
+    let mut platform = without_mail();
+    platform.set_installed(&["Mail"]);
+    platform.brings("Mail", Duration::ZERO, mail(), mail_tree());
+    platform
+}
+
+fn without_mail() -> FakePlatform {
     let mut platform = FakePlatform::new();
     for (handle, app, title) in [
         (101, "notepad", "notes.txt - Notepad"),
@@ -94,11 +109,14 @@ pub fn desktop() -> FakePlatform {
     ] {
         platform.set_window(window(handle, app, title), bare(title));
     }
+    platform
+}
+
+fn mail() -> Window {
     let mut mail = window(103, "mail", MAIL_TITLE);
     mail.focused = true;
     mail.bounds.x = -1280;
-    platform.set_window(mail, mail_tree());
-    platform
+    mail
 }
 
 /// One window, with the keyboard, whose app name and title both try to

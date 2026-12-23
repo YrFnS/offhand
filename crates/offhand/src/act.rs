@@ -21,8 +21,8 @@ use offhand_core::session::{BatchResult, Screen, Session};
 use offhand_core::text::printable;
 use serde_json::{Value, json};
 
-use crate::agents::seat;
 use crate::act_text::held;
+use crate::agents::seat;
 use crate::args::{ActArgs, Pick};
 use crate::config_file;
 use crate::observe::{COMMAND_LINE, choose};
@@ -160,8 +160,13 @@ pub fn run_on<'p>(
              then, so no line was run; run `offhand observe` again and pass the mark it prints",
         ));
     }
-    let result = session.run(platform, number, &batch)?;
-    ran(&mut session, platform, Some(window.handle), result)
+    let mut own = window.handle;
+    let result = session.run_opening(platform, number, &batch, &mut |_, windows| {
+        let window = choose(pick, windows, &COMMAND_LINE)?;
+        own = window.handle;
+        Ok(window)
+    })?;
+    ran(&mut session, platform, Some(own), result)
 }
 
 /// Standard input as text, refused whole when it holds more than `most`

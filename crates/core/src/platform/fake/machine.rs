@@ -2,8 +2,30 @@
 //! displays it lists, the pictures `capture` gives, and what `open` finds
 //! and opened.
 
+use std::time::Duration;
+
 use super::FakePlatform;
-use crate::platform::{App, CaptureTarget, Captured, Display, OpenTarget};
+use crate::platform::{
+    App, CaptureTarget, Captured, Display, OpenTarget, RawElement, Started, Window,
+};
+
+/// What is scripted of the starts `open` makes.
+#[derive(Debug, Default)]
+pub(super) struct Starts {
+    /// See `set_program`.
+    programs: Vec<(String, String)>,
+    /// See `brings`.
+    brought: Vec<(String, Duration, Window, RawElement)>,
+    /// See `hands_over` and `starts_empty`.
+    ended: bool,
+    empty: bool,
+}
+
+fn name_of(target: &OpenTarget) -> &str {
+    match target {
+        OpenTarget::Address(name) | OpenTarget::Folder(name) | OpenTarget::App(name) => name,
+    }
+}
 
 impl FakePlatform {
     /// Scripts the apps `apps` lists, in place of any scripted before. The
@@ -39,18 +61,54 @@ impl FakePlatform {
         self.installed = names.iter().map(|&name| name.to_owned()).collect();
     }
 
-    /// Scripts that `windows` lists the installed app called `name` as
-    /// `app`, which `opened_as` answers once `open` has opened it.
+    /// Scripts that `windows` lists what `open` starts for `name`, an app
+    /// or an address, as `app`, which `started` answers once it has. With
+    /// nothing scripted for it `started` cannot say.
     pub fn set_program(&mut self, name: &str, app: &str) {
-        self.programs.push((name.to_owned(), app.to_owned()));
+        self.starts.programs.push((name.to_owned(), app.to_owned()));
     }
 
-    /// What `Platform::opened_as` answers.
-    pub(super) fn program_of(&self, name: &str) -> Option<String> {
-        let opened = |of: &str| self.opened.contains(&OpenTarget::App(of.to_owned()));
-        let mut programs = self.programs.iter();
-        let found = programs.find(|(of, _)| of.eq_ignore_ascii_case(name) && opened(of));
-        found.map(|(_, app)| app.clone())
+    /// Scripts that each start hands over to the copy that runs, and ends.
+    pub fn hands_over(&mut self) {
+        self.starts.ended = true;
+    }
+
+    /// Scripts the window that opening `name` brings, `after` a time that
+    /// the session then sleeps through `sleeper`.
+    pub fn brings(&mut self, name: &str, after: Duration, window: Window, tree: RawElement) {
+        let brought = (name.to_owned(), after, window, tree);
+        self.starts.brought.push(brought);
+    }
+
+    /// Notes that `open` opened `target`, and brings its windows.
+    pub(super) fn start(&mut self, target: OpenTarget) {
+        let name = name_of(&target).to_owned();
+        self.opened.push(target);
+        for (of, after, window, tree) in self.starts.brought.clone() {
+            if of == name {
+                self.set_window_after(self.slept() + after, window, tree);
+            }
+        }
+    }
+
+    /// What `Platform::started` answers.
+    pub(super) fn started_by(&self, name: Option<&str>) -> Option<Started> {
+        let asked = |target: &&OpenTarget| {
+            name.is_none_or(|name| name_of(target).eq_ignore_ascii_case(name))
+        };
+        let opened = name_of(self.opened.iter().rev().find(asked)?);
+        let mut programs = self.starts.programs.iter();
+        let (_, app) = programs.find(|(of, _)| of == opened)?;
+        Some(Started {
+            app: app.clone(),
+            alone: self.opened.len() == 1 && self.starts.empty,
+            ended: self.starts.ended,
+        })
+    }
+
+    /// Scripts that this desktop was empty before the first `open`.
+    pub fn starts_empty(&mut self) {
+        self.starts.empty = true;
     }
 
     /// Scripts the folders this machine has, by their paths, in place of

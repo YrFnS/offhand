@@ -150,6 +150,7 @@ impl Snapshot {
         let mut snapshot = Self {
             elements: Vec::new(),
             handles: Vec::new(),
+            identities: Vec::new(),
             layers: Vec::new(),
         };
         for (handle, tree) in owned {

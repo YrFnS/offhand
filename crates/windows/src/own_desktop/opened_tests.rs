@@ -32,6 +32,24 @@ fn names_that_started_one_program_find_neither_app() {
 }
 
 #[test]
+fn what_started_last_says_whether_it_is_the_only_one_and_has_ended() {
+    let opened = Opened::default();
+    assert_eq!(opened.started(None), None, "nothing was started");
+    // This process runs, and no process ever has the id 1.
+    opened.begun(r"C:\one\first.exe", std::process::id());
+    let first = opened.started(None).unwrap();
+    assert_eq!(first.app, "first");
+    assert!(first.alone && !first.ended);
+    opened.note("Other", r"C:\two\second.exe");
+    opened.begun(r"C:\two\second.exe", 1);
+    let second = opened.started(None).unwrap();
+    assert_eq!(second.app, "second");
+    assert!(!second.alone && second.ended);
+    assert_eq!(opened.started(Some("other")), Some(second));
+    assert_eq!(opened.started(Some("first")), None, "no name opened it");
+}
+
+#[test]
 fn a_name_stands_for_the_program_it_started_last() {
     let opened = Opened::default();
     opened.note("Editor", r"C:\one\first.exe");

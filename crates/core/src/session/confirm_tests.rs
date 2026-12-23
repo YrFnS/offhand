@@ -282,7 +282,7 @@ fn the_disabled_and_capability_checks_come_after_a_yes() {
 }
 
 /// Runs `line` with a person who says yes while the screen becomes `next`.
-fn run_as_the_screen_becomes(
+pub(super) fn run_as_the_screen_becomes(
     mode: Mode,
     next: RawElement,
     line: &str,

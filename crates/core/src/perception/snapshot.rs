@@ -13,6 +13,8 @@ pub struct Snapshot {
     pub(super) elements: Vec<Element>,
     /// `handles[i]` belongs to `elements[i]`.
     pub(super) handles: Vec<ElementHandle>,
+    /// `identities[i]` too, see `RawElement::identity`.
+    pub(super) identities: Vec<Option<u64>>,
     /// The windows it owns that were read with it, in the order of their
     /// elements. Empty for a window that owns none.
     pub(super) layers: Vec<Layer>,
@@ -48,6 +50,7 @@ impl Snapshot {
         let mut snapshot = Self {
             elements: Vec::new(),
             handles: Vec::new(),
+            identities: Vec::new(),
             layers: Vec::new(),
         };
         snapshot.number(root);
@@ -72,6 +75,7 @@ impl Snapshot {
             let card = takes_card_details(node.role, &node.name, node.capabilities);
             let within = within.or(card.then_some(node.role));
             self.handles.push(node.handle);
+            self.identities.push(node.identity);
             self.elements.push(Element::read(id, depth, node));
             // What is no field by its role may hold a message as well.
             let field = within.is_some_and(|role| role != Role::Other);
@@ -95,6 +99,11 @@ impl Snapshot {
     /// The handle the platform acts on for `#id`.
     pub fn handle(&self, id: u32) -> Option<ElementHandle> {
         self.handles.get(index(id)?).copied()
+    }
+
+    /// What the OS tells `#id` from another element by, if it does.
+    pub(crate) fn identity(&self, id: u32) -> Option<u64> {
+        *self.identities.get(index(id)?)?
     }
 }
 

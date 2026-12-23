@@ -9,7 +9,7 @@ use super::capture::{CaptureTarget, Captured};
 use super::input::InputEvent;
 use super::listing::{App, Display};
 use super::menu::Menu;
-use super::open::OpenTarget;
+use super::open::{OpenTarget, Started};
 use super::person::{PersonInput, PersonWatch};
 use super::post::Posted;
 use super::tree::{ElementHandle, RawElement};
@@ -212,11 +212,11 @@ pub trait Platform {
         cannot("open apps, folders or addresses")
     }
 
-    /// The name `windows` lists the app under that `open` started on the
-    /// agent's own desktop when it was asked for `name`, in any case: an
-    /// app is often called otherwise than its program. None when `open`
-    /// started nothing by that name, or the same app by another name too.
-    fn opened_as(&self, name: &str) -> Option<String> {
+    /// What `open` started on the agent's own desktop when it was asked for
+    /// `name`, in any case, or with None what it started last, the browser
+    /// that shows an address too. None when it started nothing so, or the
+    /// same app by another name than `name` too, and by default.
+    fn started(&self, name: Option<&str>) -> Option<Started> {
         let _ = name;
         None
     }

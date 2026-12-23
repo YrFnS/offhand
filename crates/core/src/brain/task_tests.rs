@@ -11,7 +11,7 @@ use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::{FakePlatform, Received};
-use crate::platform::{ElementAction, OpenTarget, Platform};
+use crate::platform::{ElementAction, OpenTarget, Platform, Window};
 use crate::session::Session;
 
 fn press(id: u64) -> Received {
@@ -329,7 +329,7 @@ fn a_session_with_no_window_takes_the_one_its_open_line_brings() {
     };
     let mut steps: Vec<Step> = Vec::new();
     // As the command does: the one window that desktop has.
-    let mut only = |platform: &mut dyn Platform| match platform.windows()?.as_slice() {
+    let mut only = |_: &dyn Platform, windows: Vec<Window>| match windows.as_slice() {
         [only] => Ok(only.clone()),
         _ => Err(Error::new(ErrorCode::StaleRef, "no window yet")),
     };
@@ -352,8 +352,9 @@ fn a_session_with_no_window_takes_the_one_its_open_line_brings() {
 
 #[test]
 fn a_reply_opens_an_app_and_names_what_is_in_its_window() {
-    let mut fake = fake();
+    let mut fake = FakePlatform::new();
     fake.set_installed(&["Mail"]);
+    fake.brings("Mail", millis(100), window(), tree(""));
     let lines = "open \"Mail\"\nset \"To\" \"sam\"\nclick \"Save draft\"";
     let mut model = Told::new(&[lines, "done \"saved\""]);
     let limits = Limits::default();

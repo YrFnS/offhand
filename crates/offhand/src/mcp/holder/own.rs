@@ -15,6 +15,7 @@ use offhand_core::platform::{Platform, Window};
 use offhand_core::session::{BatchResult, Session};
 use offhand_core::text::printable;
 
+use super::after::used_window;
 use super::{Bound, Holder, Stopped};
 use crate::args::Pick;
 use crate::observe::{Advice, choose_opened};
@@ -27,8 +28,9 @@ use crate::window_form;
 pub(super) struct Own {
     pub(super) desktop: Desktop,
     pub(super) opening: Option<Session>,
-    /// What the last `open` line named, for `after` to find its window by.
-    pub(super) opened: Option<String>,
+    /// Whether the latest batch had an `open` line and no window came with
+    /// it so far, for `after` to look for one.
+    pub(super) opened: bool,
     /// What `status` says of a session that is not on the desktop asked
     /// for (see `Desktop::set_aside`).
     aside: Option<&'static str>,
@@ -73,7 +75,7 @@ impl Own {
 
 /// An MCP caller has no `offhand windows` and no `--window`: it has the
 /// argument `window`, and the handles the message lists.
-const SEVERAL: &str = "; pass one of these handles as `window`";
+pub(super) const SEVERAL: &str = "; pass one of these handles as `window`";
 
 impl Own {
     /// How `observe` ends its error when no window among `windows`, the
@@ -196,7 +198,8 @@ impl Holder {
             .on_desktop(self.own.desktop)
     }
 
-    /// The session, given `window` for good.
+    /// The session, given `window` until an `open` line of its own brings
+    /// another (see `Bound::run`).
     pub(super) fn bind(&mut self, window: &Window) -> Result<Bound, Error> {
         let new = self.own.opening.is_none();
         let mut session = self.session()?;
@@ -245,56 +248,82 @@ impl Holder {
             )),
             Desktop::Own => {
                 let mut session = self.session()?;
-                let opened = batch.iter().rev().find_map(|line| {
-                    let Command::Open { what } = line else {
-                        return None;
-                    };
-                    Some(what.clone())
-                });
                 let mut found = None;
-                let mut window = |platform: &mut dyn Platform| {
-                    let windows = platform.windows()?;
-                    let window = self.brought(platform, opened.as_deref(), windows)?;
+                let result = session.run_opening(platform, snapshot, batch, &mut |_, windows| {
+                    let window = only(&windows, SEVERAL)?;
                     found = Some(window.clone());
                     Ok(window)
-                };
-                let result = session.run_opening(platform, snapshot, batch, &mut window);
+                });
                 if session.stopped() {
                     self.stopped = Some(Stopped::Person);
                 }
-                if let Some(window) = found
-                    && session.bound()
-                {
-                    let used = |ran: &BatchResult| super::after::used_window(batch, ran);
+                if let Some(window) = found {
                     self.bound = Some(Bound {
                         window,
                         session,
                         number: 0,
                         sparse: false,
-                        on_trial: !result.as_ref().is_ok_and(used),
+                        on_trial: !result.as_ref().is_ok_and(|ran| used_window(batch, ran)),
                         new: false,
                     });
                 } else {
                     self.own.opening = Some(session);
-                    self.own.opened = opened;
+                    let opens = |line: &Command| matches!(line, Command::Open { .. });
+                    self.own.opened = batch.iter().any(opens);
                 }
                 result
             }
         }
     }
+}
 
-    /// The one window among `windows` that an `open` line brought: that of
-    /// the app it named, or else the only one there.
-    pub(super) fn brought(
-        &self,
-        platform: &dyn Platform,
-        app: Option<&str>,
-        windows: Vec<Window>,
-    ) -> Result<Window, Error> {
-        let pick = app.map_or(Pick::Keyboard, |app| Pick::App(app.to_owned()));
-        if let [only] = &*windows {
-            return Ok(only.clone());
+impl Bound {
+    /// Runs `batch`, whose `open` lines may give the session another window
+    /// (see `Session::run_opening`).
+    pub(super) fn run(
+        &mut self,
+        platform: &mut dyn Platform,
+        snapshot: u64,
+        batch: &[Command],
+        desktop: Desktop,
+    ) -> Result<BatchResult, Error> {
+        let mut found = None;
+        let result = (self.session).run_opening(platform, snapshot, batch, &mut |_, windows| {
+            let window = only(&windows, "")?;
+            found = Some(window.clone());
+            Ok(window)
+        });
+        if let Some(window) = found {
+            self.window = Window {
+                focused: false,
+                ..window
+            };
+            self.sparse = false;
+            // On the person's desktop a session is never free to choose a
+            // window again.
+            self.on_trial = desktop == Desktop::Own;
         }
-        self.choose(&pick, platform, windows)
+        self.on_trial &= !result.as_ref().is_ok_and(|ran| used_window(batch, ran));
+        // Another agent has this window, so the caller may choose another.
+        self.on_trial |= self.session.kept_off();
+        result
     }
+}
+
+/// The only one of `windows`, which an `open` line brought. The error for
+/// several ends with `advice`.
+pub(super) fn only(windows: &[Window], advice: &str) -> Result<Window, Error> {
+    if let [only] = windows {
+        return Ok(only.clone());
+    }
+    let handles: Vec<_> = (windows.iter())
+        .map(|window| window.handle.0.to_string())
+        .collect();
+    Err(Error::new(
+        ErrorCode::InvalidArgs,
+        format!(
+            "more than one window came with the `open` line: {}{advice}",
+            handles.join(", ")
+        ),
+    ))
 }

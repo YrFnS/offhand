@@ -19,7 +19,7 @@ use offhand_core::config::Config;
 use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{Platform, Window};
-use offhand_core::session::{BatchResult, Session, Stop, by_name, needs_no_window};
+use offhand_core::session::{BatchResult, Session, Stop, by_name, looks, needs_no_window};
 use offhand_core::text::printable;
 use serde_json::Value;
 
@@ -131,27 +131,29 @@ pub fn run(
              act on with --app or --title, after an `open` line that opens its app",
         ));
     }
+    let mut choose = |platform: &dyn Platform, windows| chosen(pick, platform, windows);
     // Lines that call their elements by name wait for the window too.
     if by_name(batch) {
-        return session.run_opening(platform, 0, batch, &mut |platform| {
-            let windows = platform.windows()?;
-            chosen(pick, platform, windows)
-        });
+        return session.run_opening(platform, 0, batch, &mut choose);
     }
-    let opened = session.run(platform, 0, opening)?;
+    let opened = session.run_opening(platform, 0, opening, &mut choose)?;
     if opened.stopped.is_some() || rest.is_empty() {
         return Ok(BatchResult {
             dropped: opened.dropped + rest.len(),
             ..opened
         });
     }
-    // shortcut: the window must be there when the opening lines end; an
-    // app that shows its window later needs a `wait` line after its `open`.
-    let windows = platform.windows()?;
-    let window = chosen(pick, platform, windows)?;
-    session.bind_to(&window)?;
+    if rest.iter().any(looks) {
+        // It is in the window the last `open` brought that they look.
+        session.take_opened(platform, &mut choose)?;
+    } else {
+        // shortcut: the window must be there when the opening lines end; an
+        // app that shows its window later needs a `wait` line after its `open`.
+        let windows = platform.windows()?;
+        session.bind_to(&chosen(pick, platform, windows)?)?;
+    }
     let (number, _) = session.observe(platform)?;
-    let ran = session.run(platform, number, rest)?;
+    let ran = session.run_opening(platform, number, rest, &mut choose)?;
     Ok(BatchResult {
         done: opening.len() + ran.done,
         stopped: ran.stopped.map(|stop| Stop {

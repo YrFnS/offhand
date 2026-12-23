@@ -1,0 +1,175 @@
+//! Which element a line reaches when another one looks like it: rows that
+//! swap places, a disabled twin, the end of a drag, and an element that is
+//! another one by the time the person at the machine has answered.
+
+use super::confirm_tests::run_as_the_screen_becomes;
+use super::fixtures::{batch, fake, fake_with, handle, run, show, stop_code, tree, tree_with};
+use super::names_tests::{millis, timed};
+use crate::error::ErrorCode;
+use crate::modes::Mode;
+use crate::perception::Role;
+use crate::platform::fake::{FakePlatform, Received};
+use crate::platform::{ElementAction, RawElement};
+
+/// A row that shows `fruit`, with a button "Open". Its field and its button
+/// have the handles that `row` gives, and what the OS tells them by is
+/// `told`, when it says.
+fn row(row: u64, fruit: &str, told: Option<u64>) -> RawElement {
+    let mut field = tree().children[2].clone();
+    field.name = "Fruit".to_owned();
+    field.value = Some(fruit.to_owned());
+    let mut open = tree().children[0].clone();
+    open.name = "Open".to_owned();
+    let mut root = RawElement::new(handle(row), Role::Group, "");
+    for (at, mut child) in (1..).zip([field, open]) {
+        child.handle = handle(row + at);
+        child.identity = told.map(|told| told + at);
+        root.children.push(child);
+    }
+    root
+}
+
+/// `tree()` with two rows at its end: #9 is the first, with its button #11,
+/// and #12 the second, with its button #14.
+fn rows(rows: [RawElement; 2]) -> RawElement {
+    let mut root = tree();
+    root.children.extend(rows);
+    root
+}
+
+fn pressed(id: u64) -> Received {
+    Received::Action(handle(id), ElementAction::Press)
+}
+
+/// Shows `before`, then `now`, and runs a line that reads the window again
+/// and one for the number `id`: what the second stopped with, and what
+/// reached the platform after the first.
+fn number_after_a_name(
+    before: RawElement,
+    now: RawElement,
+    id: u32,
+) -> (Option<ErrorCode>, Vec<Received>) {
+    let mut fake = fake_with(before);
+    let mut session = timed(Mode::Background, &fake);
+    let number = session.observe(&mut fake).unwrap().0;
+    show(&mut fake, now);
+    let lines = batch(&format!("click \"Save draft\"\nclick #{id}"));
+    let ran = session.run(&mut fake, number, &lines).unwrap();
+    assert_eq!(fake.received()[0], pressed(2));
+    (stop_code(&ran), fake.received()[1..].to_vec())
+}
+
+#[test]
+fn a_number_does_not_reach_the_row_that_took_the_place_of_its_own() {
+    let apples = |told| row(20, "Apples", told);
+    let pears = |told| row(30, "Pears", told);
+    let (one, two) = (Some(100), Some(200));
+    let stale = (Some(ErrorCode::StaleRef), vec![]);
+    let cases = [
+        // The OS says that another one is there.
+        (rows([pears(two), apples(one)]), one, two),
+        // It says nothing of either.
+        (rows([pears(None), apples(None)]), None, None),
+        // The app numbers its rows by their places.
+        (
+            rows([row(30, "Pears", one), row(20, "Apples", two)]),
+            one,
+            two,
+        ),
+    ];
+    for (at, (now, first, second)) in cases.into_iter().enumerate() {
+        let before = rows([apples(first), pears(second)]);
+        assert_eq!(number_after_a_name(before, now, 11), stale, "case {at}");
+    }
+    // Nothing moved: the OS says that it is the same one, or cannot say,
+    // and then nobody knows.
+    let same = |told: [Option<u64>; 2]| rows([apples(told[0]), pears(told[1])]);
+    let known = number_after_a_name(same([one, two]), same([one, two]), 11);
+    assert_eq!(known, (None, vec![pressed(22)]));
+    let unknown = number_after_a_name(same([None, None]), same([None, None]), 11);
+    assert_eq!(unknown, stale);
+}
+
+#[test]
+fn a_number_whose_element_the_os_tells_from_the_one_before_is_stale() {
+    let told = |told| tree_with("Send", |send| send.identity = Some(told));
+    let mut now = told(2);
+    now.children[1].name = "Post".to_owned();
+    let mut before = told(1);
+    before.children[1].name = "Post".to_owned();
+    let (code, reached) = number_after_a_name(before, now, 3);
+    assert_eq!((code, reached), (Some(ErrorCode::StaleRef), vec![]));
+}
+
+/// The message `line` stops with at once, with nothing done.
+fn refused(fake: &mut FakePlatform, mode: Mode, line: &str) -> String {
+    let mut session = timed(mode, fake);
+    let ran = session.run(fake, 0, &batch(line)).unwrap();
+    let stop = ran.stopped.expect("the line stops").error;
+    assert_eq!(stop.code, ErrorCode::StaleRef, "{line}: {}", stop.message);
+    assert!(fake.received().is_empty(), "{line}");
+    assert_eq!(fake.slept(), millis(0), "{line}");
+    stop.message
+}
+
+#[test]
+fn each_end_of_a_drag_is_the_only_element_of_its_name() {
+    let two = rows([row(20, "Apples", None), row(30, "Pears", None)]);
+    for line in [r#"drag "Save draft" "Open""#, r#"drag "Open" "Inbox""#] {
+        let said = refused(&mut fake_with(two.clone()), Mode::Drive, line);
+        assert!(said.contains("\"Open\" is the name of 2 elements that take `drag`"));
+        assert!(said.contains("#11 button") && said.contains("#14 button"));
+    }
+    // An end given by number is held to the reading its caller was shown.
+    let mut fake = fake_with(two);
+    let mut session = timed(Mode::Drive, &fake);
+    let number = session.observe(&mut fake).unwrap().0;
+    let swapped = [row(30, "Pears", None), row(20, "Apples", None)];
+    show(&mut fake, rows(swapped));
+    let line = batch(r#"drag "Save draft" #11"#);
+    let ran = session.run(&mut fake, number, &line).unwrap();
+    assert_eq!(stop_code(&ran), Some(ErrorCode::StaleRef));
+    assert!(fake.received().is_empty());
+}
+
+#[test]
+fn a_drag_is_judged_at_both_ends_that_were_found() {
+    for (named, numbered) in [
+        (r#"drag "Save draft" "SEND""#, "drag #2 #3"),
+        (r#"drag "Send" #6"#, "drag #3 #6"),
+    ] {
+        let asked = |line: &str| {
+            let mut fake = fake();
+            let ran = run(Mode::Drive, &mut fake, line);
+            assert!(fake.received().is_empty(), "{line}");
+            (fake.asked().to_vec(), stop_code(&ran))
+        };
+        let by_name = asked(named);
+        assert_eq!(by_name.0.len(), 1, "{named}");
+        assert_eq!(by_name.1, Some(ErrorCode::NeedsConfirm));
+        assert_eq!(by_name, asked(numbered), "{named}");
+    }
+}
+
+#[test]
+fn a_yes_is_for_the_element_that_was_found_and_no_name_is_looked_up_after_it() {
+    let line = r#"click "Send""#;
+    // While the person was asked its button became another one, and the one
+    // beside it got its name.
+    let mut other = tree_with("Send", |send| send.name = "Archive all".to_owned());
+    let gone = {
+        let mut gone = other.clone();
+        gone.children.remove(1);
+        gone
+    };
+    other.children[0].name = "Send".to_owned();
+    for next in [other, gone] {
+        let (error, received) = run_as_the_screen_becomes(Mode::Background, next, line);
+        assert_eq!(error.expect("it stops").code, ErrorCode::StaleRef);
+        assert!(received.is_empty());
+    }
+    // Another of its name came: the yes was for the first, which is there.
+    let twin = tree_with("Save draft", |save| save.name = "Send".to_owned());
+    let (error, received) = run_as_the_screen_becomes(Mode::Background, twin, line);
+    assert_eq!((error, received), (None, vec![pressed(3)]));
+}

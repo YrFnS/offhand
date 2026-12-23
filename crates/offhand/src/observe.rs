@@ -118,7 +118,7 @@ pub const COMMAND_LINE: Advice<'static> = Advice {
 
 /// `choose` for a window of the agent's own desktop. An app there also goes
 /// by the name `open` started it by, which is the one the caller knows, when
-/// no window's app has that very name (`Platform::opened_as`).
+/// no window's app has that very name (`Platform::started`).
 pub fn choose_opened(
     pick: &Pick,
     platform: &dyn Platform,
@@ -126,8 +126,9 @@ pub fn choose_opened(
     advice: &Advice,
 ) -> Result<Window, Error> {
     let listed = |app: &str| windows.iter().any(|window| fold(&window.app) == fold(app));
+    let opened_as = |name| Some(platform.started(Some(name))?.app);
     let opened = match pick {
-        Pick::App(name) if !listed(name) => platform.opened_as(name).filter(|app| listed(app)),
+        Pick::App(name) if !listed(name) => opened_as(name).filter(|app| listed(app)),
         Pick::Keyboard | Pick::Handle(_) | Pick::App(_) | Pick::Title(_) => None,
     };
     match opened {

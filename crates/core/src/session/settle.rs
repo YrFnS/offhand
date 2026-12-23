@@ -56,10 +56,9 @@ impl Session {
     pub fn settle(&mut self, platform: &mut dyn Platform) -> Result<Settled<'_>, Error> {
         // The element typed text goes to is one of the live reading, which
         // must number it as the snapshot does that it is held against below.
-        let holds = self.numbers_hold();
+        let typing = self.typing.take().filter(|id| self.holds(*id));
         let (before, number) = (self.snapshot.take(), self.number);
         let (picture, reshaped) = (self.picture.take(), self.reshaped);
-        let typing = self.typing.take().filter(|_| holds);
         let read = self.read_at_rest(platform, before.clone());
         let same = reads_as(before.as_ref(), self.snapshot.as_ref());
         // However often it was read, a caller is told of one snapshot.
@@ -88,6 +87,7 @@ impl Session {
     pub fn settle_on_screen(&mut self, platform: &mut dyn Platform) -> Result<Settled<'_>, Error> {
         // Asked only when a change is not to be expected: it costs a look.
         if std::mem::take(&mut self.unmoved) && self.moved(platform) == Some(false) {
+            self.opening.unseen = false;
             return Ok(Settled {
                 number: self.number,
                 snapshot: self.snapshot.as_ref().ok_or_else(no_window)?,

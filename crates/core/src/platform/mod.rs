@@ -31,7 +31,7 @@ pub use input::{InputEvent, InputKey, Modifier};
 pub use interface::Platform;
 pub use listing::{App, Display};
 pub use menu::Menu;
-pub use open::{OpenTarget, pick, pick_told};
+pub use open::{OpenTarget, Started, pick, pick_told};
 pub use person::{PersonInput, PersonWatch};
 pub use post::Posted;
 pub use tree::{ElementHandle, RawElement};

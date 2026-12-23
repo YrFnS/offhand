@@ -109,7 +109,7 @@ pub(crate) struct OwnDesktop {
     profile: OnceCell<profile::Profile>,
     /// The program file of the browser that runs on that folder.
     browser_program: OnceCell<String>,
-    /// The names `open` started apps by here.
+    /// What `open` started here, and by which names.
     pub(crate) opened: opened::Opened,
 }
 
@@ -255,6 +255,9 @@ impl OwnDesktop {
             }
             _ = CloseHandle(made.hThread);
             _ = CloseHandle(made.hProcess);
+        }
+        if begun.is_ok() {
+            self.opened.begun(path, made.dwProcessId);
         }
         begun
     }

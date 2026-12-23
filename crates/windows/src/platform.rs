@@ -343,8 +343,8 @@ impl Platform for WindowsPlatform {
         }
     }
 
-    fn opened_as(&self, name: &str) -> Option<String> {
-        self.own.as_ref()?.opened.app(name)
+    fn started(&self, name: Option<&str>) -> Option<offhand_core::platform::Started> {
+        self.own.as_ref()?.opened.started(name)
     }
 
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {

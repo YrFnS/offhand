@@ -140,10 +140,12 @@ fn a_window_on_trial_that_went_is_let_go_and_the_session_begins_anew() {
 fn slow(config: &Config, app: &str, after: u64) -> (Holder, FakePlatform) {
     let (mut platform, mut holder) = (FakePlatform::new(), holder(config));
     platform.set_installed(&["Mail"]);
+    platform.set_program("Mail", "mail");
+    platform.starts_empty();
     let shown = window(105, app, "Inbox");
     platform.set_window_after(Duration::from_millis(after), shown, bare("Inbox"));
-    let session = holder.session().unwrap();
-    holder.own.opening = Some(session.with_pause(platform.sleeper()));
+    let session = holder.session().unwrap().with_pause(platform.sleeper());
+    holder.own.opening = Some(session.with_clock(platform.clock()));
     (holder, platform)
 }
 
@@ -312,8 +314,14 @@ fn a_text_is_answered_with_the_elements_that_hold_it_under_a_number_that_is_good
 fn a_text_no_element_holds_and_a_line_that_stopped_are_answered_as_without_it() {
     let (mut holder, mut platform, _) = opened(&limits(|_| {}));
     change(&mut platform);
+    // Said in so many words, before the window.
     let none = held(&mut holder, &mut platform, "click #7", "nowhere");
+    assert!(none.contains("\nno element holds the text\n"), "{none}");
     assert!(none.ends_with("\n #8 text \"2 messages\""), "{none}");
+    let result = holder.act(&mut platform, 2, "click #7").unwrap();
+    let none = holder.after(&mut platform, &result, Some("nowhere"));
+    let same = "snapshot 2 still holds: no element holds the text, and the window reads as before";
+    assert_eq!(none.as_deref(), Some(same));
     let config = limits(|limits| limits.name_millis = 0);
     let (mut holder, mut platform, _) = opened(&config);
     let stopped = held(&mut holder, &mut platform, "click \"Bo\"", "ana");

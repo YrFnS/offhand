@@ -19,6 +19,20 @@ pub enum OpenTarget {
     App(String),
 }
 
+/// What an `open` started on the agent's own desktop, as far as it says
+/// whose window that brings (see `Platform::started`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Started {
+    /// The name `windows` lists its app under, which is often not the one
+    /// `open` was given.
+    pub app: String,
+    /// Nothing else was started there: every window there is its.
+    pub alone: bool,
+    /// What was started has ended by now, as a second start does that hands
+    /// over to the copy that runs.
+    pub ended: bool,
+}
+
 impl OpenTarget {
     /// The kind of thing `what` names. It expands nothing: `~`, `%NAME%`
     /// and `$NAME` stay the characters they are.

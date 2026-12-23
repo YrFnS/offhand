@@ -15,18 +15,14 @@ use offhand_core::actions::Command;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::perception::{Filter, after};
-use offhand_core::platform::{Platform, Window};
+use offhand_core::platform::Platform;
 use offhand_core::session::{BatchResult, Screen, Session, needs_no_window};
-use std::time::Duration;
 
-use super::Holder;
+use super::own::{SEVERAL, only};
+use super::{Bound, Holder};
 use crate::args::Pick;
 use crate::mcp::tools::coded;
 use crate::window_form;
-
-/// How long to wait before the windows are listed again, while the one an
-/// `open` line brings is not there.
-const LIST_PAUSE: Duration = Duration::from_millis(50);
 
 impl Holder {
     /// The lines `act` ends its answer with once `result` is in: the window
@@ -35,9 +31,10 @@ impl Holder {
     /// session is stopped or has no window to read.
     ///
     /// With `text`, a batch that ran to its end is answered with the
-    /// elements that hold it alone, whether they changed or not. When none
-    /// does, and after a line that stopped the batch, the caller has to see
-    /// where it is, so the answer is the one without `text`.
+    /// elements that hold it alone, whether they changed or not and whatever
+    /// that limit is. When none does the answer says so, before the one
+    /// without `text`, since the caller then has to see where it is. After
+    /// a line that stopped the batch it is the one without `text`.
     pub fn after(
         &mut self,
         platform: &mut dyn Platform,
@@ -49,7 +46,8 @@ impl Holder {
             Mode::DryRun => false,
             Mode::Background | Mode::Drive => may_have_moved(result) || text.is_some(),
         };
-        if !looks || self.limits.act_window_chars == 0 || self.running().is_err() {
+        let told = self.limits.act_window_chars > 0 || text.is_some();
+        if !looks || !told || self.running().is_err() {
             return None;
         }
         let read = self.read_after(platform, text);
@@ -71,20 +69,14 @@ impl Holder {
         text: Option<&str>,
     ) -> Result<Option<String>, Error> {
         if self.bound.is_none() {
-            let Some(window) = self.opened_window(platform)? else {
-                return Ok(None);
-            };
-            let bound = self.bind(&window)?;
-            self.bound = Some(super::Bound {
-                on_trial: true,
-                ..bound
-            });
+            self.bound = self.opened_window(platform)?;
         }
         let chars = self.limits.act_window_chars;
         let Some(bound) = &mut self.bound else {
-            return Err(super::own::no_window());
+            let said = "no window was read, so nobody looked for the text";
+            return Ok(text.map(|_| said.to_owned()));
         };
-        let was = bound.number;
+        let (was, unseen) = (bound.number, bound.session.opened_unseen());
         let settled = match text {
             // What it holds off screen is asked for too, as it is now.
             Some(_) => bound.session.settle(platform)?,
@@ -100,6 +92,7 @@ impl Holder {
             .transpose()?
             .filter(|view| !view.elements().is_empty())
             .map(|view| view.to_text());
+        let missed = text.is_some() && asked.is_none();
         if settled.same {
             if let Some(asked) = asked {
                 let asked = asked.trim_end();
@@ -107,15 +100,26 @@ impl Holder {
             }
             let what = if settled.on_screen_only {
                 "what is on screen, password fields aside, reads as before; observe reads the rest"
+            } else if missed {
+                "no element holds the text, and the window reads as before"
             } else {
                 "the window reads as before"
             };
-            return Ok(Some(format!("snapshot {was} still holds: {what}")));
+            let aside = if unseen {
+                let window = window_form::text(&bound.window, self.limits.snapshot_text_chars);
+                format!(
+                    "; this is window {window}, not one that `open` brought: name what is in \
+                     that one in the same act as its `open` line"
+                )
+            } else {
+                String::new()
+            };
+            return Ok(Some(format!("snapshot {was} still holds: {what}{aside}")));
         }
         bound.sparse = settled
             .snapshot
             .says_too_little(self.screenshot.few_elements);
-        self.owed = bound.sparse && asked.is_none();
+        self.owed = bound.sparse && asked.is_none() && chars > 0;
         // The title is as new as the rest: a page has another than the one
         // before it. The window's own part is the last of a snapshot.
         let mut parts = settled.snapshot.elements().iter();
@@ -128,41 +132,55 @@ impl Holder {
         let before = (settled.before.as_ref())
             .map(|before| before.view(&all, &self.limits))
             .transpose()?;
-        let shown =
-            asked.unwrap_or_else(|| after(&now, before.as_ref().map(|view| (was, view)), chars));
-        Ok(Some(format!(
-            "snapshot {}\nwindow {}\n{}",
+        let shown = match asked {
+            Some(asked) => asked,
+            None if chars == 0 => String::new(),
+            None => after(&now, before.as_ref().map(|view| (was, view)), chars),
+        };
+        let missed = if missed {
+            "no element holds the text\n"
+        } else {
+            ""
+        };
+        let answer = format!(
+            "snapshot {}\nwindow {}\n{missed}{shown}",
             settled.number,
             window_form::text(&bound.window, self.limits.snapshot_text_chars),
-            shown.trim_end()
-        )))
+        );
+        Ok(Some(answer.trim_end().to_owned()))
     }
 
-    /// The window the session's `open` line brought, on the agent's own
-    /// desktop: the one of the app it named, or else the only one there.
-    /// It may be slow to come, so it is waited for as long as a window is
-    /// to come to rest. None when there is none by then, or several and
-    /// none by that name: `observe` names them.
-    fn opened_window(&mut self, platform: &mut dyn Platform) -> Result<Option<Window>, Error> {
+    /// The session, given the window its last `open` line brought, on the
+    /// agent's own desktop and on trial. None when there is none that can
+    /// be told: `observe` names them.
+    fn opened_window(&mut self, platform: &mut dyn Platform) -> Result<Option<Bound>, Error> {
         // Only a session on the agent's own desktop notes one.
-        let Some(app) = self.own.opened.take() else {
+        if !std::mem::take(&mut self.own.opened) {
             return Ok(None);
-        };
-        let most = (self.limits.settle_most_millis).min(self.limits.wait_millis);
-        let most = Duration::from_millis(most.into());
-        let mut waited = Duration::ZERO;
-        loop {
-            let windows = platform.windows()?;
-            if let Ok(window) = self.brought(platform, Some(&app), windows) {
-                return Ok(Some(window));
+        }
+        let mut session = self.session()?;
+        let mut found = None;
+        let taken = session.take_opened(platform, &mut |_, windows| {
+            let window = only(&windows, SEVERAL)?;
+            found = Some(window.clone());
+            Ok(window)
+        });
+        if let Some(window) = found {
+            return Ok(Some(Bound {
+                window,
+                session,
+                number: 0,
+                sparse: false,
+                on_trial: true,
+                new: false,
+            }));
+        }
+        self.own.opening = Some(session);
+        match taken {
+            Err(error) if !matches!(error.code, ErrorCode::StaleRef | ErrorCode::InvalidArgs) => {
+                Err(error)
             }
-            if waited >= most {
-                return Ok(None);
-            }
-            if let Some(opening) = &mut self.own.opening {
-                opening.rest(platform, LIST_PAUSE)?;
-            }
-            waited += LIST_PAUSE;
+            Err(_) | Ok(()) => Ok(None),
         }
     }
 
@@ -200,10 +218,16 @@ fn may_have_moved(result: &BatchResult) -> bool {
 }
 
 /// Whether one of the lines of `batch` that ran, as `result` says, was for
-/// the session's window: any but those that run with no window too, and a
-/// `wait "text"`, which only reads one.
+/// the window the session has after them: any but those that run with no
+/// window too, and a `wait "text"`, which only reads one. The last `open`
+/// that a line for a window follows may have brought that one, so the lines
+/// before it say nothing.
 pub(super) fn used_window(batch: &[Command], result: &BatchResult) -> bool {
+    let ran = &batch[..result.done.min(batch.len())];
+    let last = ran.iter().rposition(|line| !needs_no_window(line));
+    let opens = |line: &Command| matches!(line, Command::Open { .. });
+    let from = last.and_then(|last| ran[..last].iter().rposition(opens));
     let windowless =
         |line: &Command| needs_no_window(line) || matches!(line, Command::WaitFor { .. });
-    !batch.iter().take(result.done).all(windowless)
+    !ran[from.unwrap_or(0)..].iter().all(windowless)
 }
