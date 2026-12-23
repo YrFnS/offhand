@@ -55,10 +55,9 @@ mod single_tests;
 use held::{Held, Holdings};
 pub(crate) use page::PageReads;
 
-/// What the tree request fetches for every element. What an element holds
-/// is absent on purpose: see `TreeReader::read`. `page` reads the framework
-/// id, `left_out` the window an element is, and `look` whether it is off
-/// screen.
+/// What the tree request fetches for every element, but not what one holds:
+/// see `TreeReader::read`. `page` reads the framework id, `left_out` the
+/// window an element is, and `look` whether it is off screen.
 const TREE_PROPERTIES: [UIA_PROPERTY_ID; 24] = [
     UIA_RuntimeIdPropertyId,
     UIA_NativeWindowHandlePropertyId,
@@ -300,8 +299,7 @@ fn left_out(node: &IUIAutomationElement, skip: &[HWND]) -> bool {
 /// element's handle is `first` plus its place in `live`, where it is kept.
 /// A child that is one of the windows `skip` names is left out with all
 /// below it. `inside_password` is true below a password field: whatever
-/// sits inside one is treated as a password field too, so no part of it
-/// keeps a value.
+/// sits inside one is treated as one too, so no part of it keeps a value.
 fn element(
     node: &IUIAutomationElement,
     holdings: &mut Holdings,
@@ -335,9 +333,8 @@ fn element(
 
 /// `node` without its children. `properties` are its own, after the caller
 /// has decided whether it counts as a password field. `held` is what the
-/// query for it answered, and the element gets its value from that
-/// (`held::content`): a snapshot and a read of one element both come
-/// through here, so both read a value the same way.
+/// query for it answered, and gives its value (`held::content`): the same
+/// for a snapshot and a read of one element, which both come through here.
 fn alone(
     node: &IUIAutomationElement,
     properties: &Properties,

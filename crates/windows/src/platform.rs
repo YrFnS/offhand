@@ -119,9 +119,8 @@ impl WindowsPlatform {
 
     /// Sets how a snapshot reads a browser's window while no web page is
     /// in what it read: at most `reads` times, once when that is below 2,
-    /// with `pause` before each read after the first. These are the
-    /// settings `web.page_reads` and `web.page_pause_millis`, and a new
-    /// platform has their defaults. Each of those reads is one request.
+    /// with `pause` before each after the first, and each one request. A new
+    /// platform has the defaults of `web.page_reads` and `web.page_pause_millis`.
     pub const fn set_page_reads(&mut self, reads: u32, pause: Duration) {
         self.reader
             .set_page_reads(crate::tree::PageReads { reads, pause });
