@@ -22,9 +22,12 @@ const OUTSIDE: &str = "the person stopped this session from outside, with `offha
 
 /// A server's session that is one more agent of `scratch`.
 fn agent(scratch: &Scratch) -> Holder {
-    let config = scratch.config();
-    let holder = Holder::new(BACKGROUND, &config).unwrap();
-    let seat = seat(&config, "mcp", BACKGROUND, holder.desktop());
+    agent_with(&scratch.config())
+}
+
+fn agent_with(config: &Config) -> Holder {
+    let holder = Holder::new(BACKGROUND, config).unwrap();
+    let seat = seat(config, "mcp", BACKGROUND, holder.desktop());
     assert!(seat.as_ref().unwrap().listed().is_ok());
     holder.placed(seat)
 }
@@ -187,7 +190,9 @@ fn a_stop_from_outside_refuses_the_next_call_and_no_tool_lifts_it() {
 fn a_session_kept_off_its_window_may_choose_another_and_then_no_more() {
     let scratch = Scratch::new("kept-off");
     let (mut one, mut two) = (desktop(), desktop());
-    let (mut first, mut second) = (agent(&scratch), agent(&scratch));
+    let mut config = scratch.config();
+    config.limits.session_windows = 1;
+    let (mut first, mut second) = (agent(&scratch), agent_with(&config));
     let (all, mail) = (Filter::default(), Pick::App("mail".to_owned()));
     let notes = Pick::Handle(WindowHandle(101));
     let (seen, ..) = first.observe(&mut one, &mail, &all).unwrap();

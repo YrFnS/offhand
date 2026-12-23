@@ -3,17 +3,18 @@
 
 use std::time::{Duration, Instant};
 
-use offhand_core::actions::Key;
+use offhand_core::actions::{Key, WindowChange};
 use offhand_core::config::Config;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Filter;
 use offhand_core::platform::fake::FakePlatform;
 use offhand_core::platform::{
-    Answer, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
+    Answer, ElementAction, ElementHandle, InputEvent, Placed, Platform, RawElement, Window,
+    WindowHandle,
 };
 
 use super::holder::Holder;
-use super::test_client::BACKGROUND;
+use super::test_client::{BACKGROUND, one_window};
 use crate::args::Pick;
 use crate::test_desktop::{bare, desktop, window};
 
@@ -62,6 +63,11 @@ impl Platform for Relisting {
         self.fake.focused(window)
     }
 
+    fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
+        self.still_listed(window)?;
+        self.fake.window(window, to)
+    }
+
     fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
         self.fake.element(element)
     }
@@ -89,7 +95,7 @@ fn a_new_window_with_the_bound_windows_handle_is_not_the_sessions_window() {
         fake: desktop(),
         listed: Vec::new(),
     };
-    let mut holder = Holder::new(BACKGROUND, &Config::default()).unwrap();
+    let mut holder = Holder::new(BACKGROUND, &one_window()).unwrap();
     let all = Filter::default();
     let notes = Pick::Handle(WindowHandle(101));
     holder.observe(&mut platform, &notes, &all).unwrap();
@@ -110,6 +116,38 @@ fn a_new_window_with_the_bound_windows_handle_is_not_the_sessions_window() {
     let still = "mode background on the person's desktop\nwindow 101 \"notepad\" \"notes.txt - \
                  Notepad\"\nsnapshot 2\nrunning";
     assert_eq!(holder.status(), still);
+}
+
+#[test]
+fn a_new_window_with_the_handle_of_a_closed_one_is_a_new_one_of_the_session() {
+    let mut platform = Relisting {
+        fake: desktop(),
+        listed: Vec::new(),
+    };
+    let mut holder = Holder::new(BACKGROUND, &Config::default()).unwrap();
+    let all = Filter::default();
+    let notes = Pick::Handle(WindowHandle(101));
+    holder.observe(&mut platform, &notes, &all).unwrap();
+    let bank = window(101, "bank", "Transfer");
+    platform.fake.set_window(bank, bare("Transfer"));
+    // Whoever names the old one is told, and so is whoever names none.
+    for pick in [notes, Pick::Keyboard, Pick::Keyboard] {
+        let error = holder.observe(&mut platform, &pick, &all).unwrap_err();
+        assert_eq!(error.code, ErrorCode::StaleRef, "{pick:?}");
+        assert!(error.message.contains("`status` lists"), "{error}");
+        assert!(!error.message.contains("bank"), "{error}");
+    }
+    let none = "mode background on the person's desktop\nwindow none\nsnapshot 1\nrunning";
+    assert_eq!(holder.status(), none);
+    // No line runs meanwhile, and the new one is read by its own names.
+    let refused = holder.act(&mut platform, 1, "focus #1").unwrap_err();
+    assert_eq!(refused.code, ErrorCode::StaleRef);
+    let bank = Pick::App("bank".to_owned());
+    let (number, text, _) = holder.observe(&mut platform, &bank, &all).unwrap();
+    assert!(
+        number == 2 && text.starts_with("window 101 \"bank\""),
+        "{text}"
+    );
 }
 
 #[test]

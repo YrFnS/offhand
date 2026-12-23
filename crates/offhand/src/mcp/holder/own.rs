@@ -153,7 +153,6 @@ impl Holder {
     /// A watch window that cannot be made stops no line: `status` says why
     /// there is none, and posted input is refused without one.
     pub(super) fn show_to_person(&mut self, platform: &mut dyn Platform, batch: &[Command]) {
-        let opens = |command: &Command| matches!(command, Command::Open { .. });
         let used = self.bound.is_some() || batch.iter().any(opens);
         if used && self.own.shown == Some(Shown::AtFirstOpen) {
             let made = platform.show_to_person(&self.own.watch);
@@ -237,19 +236,17 @@ impl Holder {
             .with_person(&self.drive)
             .with_seat(self.seat.clone())
             .with_side(self.side.clone())
+            .with_windows()
             .on_desktop(self.own.desktop)
     }
 
-    /// The session, given `window` until an `open` line of its own brings
-    /// another (see `Bound::run`).
+    /// The session, given `window` as its first.
     pub(super) fn bind(&mut self, window: &Window) -> Result<Bound, Error> {
         let new = self.own.opening.is_none();
         let mut session = self.session()?;
         session.bind_to(window)?;
         Ok(Bound {
-            window: window.clone(),
             session,
-            number: 0,
             sparse: false,
             on_trial: false,
             new,
@@ -260,7 +257,7 @@ impl Holder {
     /// is not to be worked, so the next `observe` chooses anew. A session
     /// that was there before keeps what it counted and what it saw of the
     /// person; on the person's desktop a new one is dropped, as it always
-    /// was.
+    /// was. One that has other windows keeps them, and has no current one.
     pub(super) fn unbind(&mut self) {
         let Some(mut bound) = self.bound.take() else {
             return;
@@ -269,7 +266,11 @@ impl Holder {
             Desktop::Person if bound.new && !bound.on_trial => {}
             Desktop::Person | Desktop::Own => {
                 bound.session.unbind();
-                self.own.opening = Some(bound.session);
+                if bound.session.windows().is_empty() {
+                    self.own.opening = Some(bound.session);
+                } else {
+                    self.bound = Some(bound);
+                }
             }
         }
     }
@@ -290,24 +291,17 @@ impl Holder {
             )),
             Desktop::Own => {
                 let mut session = self.session()?;
-                let mut found = None;
-                let result = session.run_opening(platform, snapshot, batch, &mut |_, windows| {
-                    let window = only(&windows, SEVERAL)?;
-                    found = Some(window.clone());
-                    Ok(window)
-                });
-                if let Some(window) = found {
+                let mut choose = |_: &dyn Platform, windows: Vec<_>| only(&windows, SEVERAL);
+                let result = session.run_opening(platform, snapshot, batch, &mut choose);
+                if session.bound() {
                     self.bound = Some(Bound {
-                        window,
                         session,
-                        number: 0,
                         sparse: false,
                         on_trial: !result.as_ref().is_ok_and(|ran| used_window(batch, ran)),
                         new: false,
                     });
                 } else {
                     self.own.opening = Some(session);
-                    let opens = |line: &Command| matches!(line, Command::Open { .. });
                     self.own.opened = batch.iter().any(opens);
                 }
                 result
@@ -324,29 +318,38 @@ impl Bound {
         platform: &mut dyn Platform,
         snapshot: u64,
         batch: &[Command],
-        desktop: Desktop,
+        own: &mut Own,
     ) -> Result<BatchResult, Error> {
         let mut found = None;
         let result = (self.session).run_opening(platform, snapshot, batch, &mut |_, windows| {
             let window = only(&windows, "")?;
-            found = Some(window.clone());
+            found = Some(window.handle);
             Ok(window)
         });
-        if let Some(window) = found {
-            self.window = Window {
+        let on_own = own.desktop == Desktop::Own;
+        // Core refuses one that is too many after it was chosen here.
+        if let Some(window) = self.session.current().cloned()
+            && found == Some(window.handle)
+        {
+            self.session.names(Window {
                 focused: false,
                 ..window
-            };
+            });
             self.sparse = false;
-            // On the person's desktop a session is never free to choose a
-            // window again.
-            self.on_trial = desktop == Desktop::Own;
+            // On the person's desktop a session with one window is never
+            // free to choose again.
+            self.on_trial = on_own;
         }
+        own.opened = on_own && !self.session.bound() && batch.iter().any(opens);
         self.on_trial &= !result.as_ref().is_ok_and(|ran| used_window(batch, ran));
         // Another agent has this window, so the caller may choose another.
         self.on_trial |= self.session.kept_off();
         result
     }
+}
+
+fn opens(line: &Command) -> bool {
+    matches!(line, Command::Open { .. })
 }
 
 /// The only one of `windows`, which an `open` line brought. The error for

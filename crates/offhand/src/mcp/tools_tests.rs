@@ -4,8 +4,8 @@ use offhand_core::modes::Mode;
 use serde_json::{Value, json};
 
 use super::test_client::{
-    BACKGROUND, act, calls, calls_on, failed, failure, hello, observe_mail, passed, replies,
-    request,
+    BACKGROUND, act, calls, calls_on, failed, failure, hello, observe_mail, one_window, passed,
+    replies, request,
 };
 use crate::test_desktop::{bare, desktop, golden, hostile_desktop, is_clean, window};
 
@@ -289,9 +289,10 @@ fn status_says_when_the_session_has_taken_up_its_lines() {
 fn a_title_or_app_name_cannot_forge_a_line_of_any_result() {
     let mut platform = hostile_desktop();
     platform.set_window(window(105, "other", "x"), bare("x"));
-    let out = calls(
-        &mut platform,
+    let out = calls_on(
+        Ok(&mut platform),
         BACKGROUND,
+        &one_window(),
         &[
             ("observe", json!({})),
             ("status", json!({})),

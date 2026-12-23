@@ -17,6 +17,13 @@ pub fn request(id: impl Into<Value>, method: &str, params: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id.into(), "method": method, "params": params })
 }
 
+/// The default config, but for a session that may have one window.
+pub fn one_window() -> Config {
+    let mut config = Config::default();
+    config.limits.session_windows = 1;
+    config
+}
+
 /// The request a client opens with, as id 0.
 pub fn hello() -> Value {
     let params = json!({

@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::holder::Holder;
 use super::test_client::{
-    BACKGROUND, act, acted, calls, calls_on, failed, holds, observe_mail, passed,
+    BACKGROUND, act, acted, calls, calls_on, failed, holds, observe_mail, one_window, passed,
 };
 use crate::args::Pick;
 use crate::test_desktop::{desktop, window};
@@ -19,11 +19,13 @@ use crate::test_desktop::{desktop, window};
 fn the_first_window_observed_is_the_sessions_window_for_good() {
     let notes = "window 101 \"notepad\" \"notes.txt - Notepad\"";
     let bound = format!(
-        "refused: this session is bound to the {notes}; another window needs another offhand mcp server"
+        "refused: this session is bound to the {notes}; limits.session_windows is 1, so another \
+         window needs another offhand mcp server"
     );
-    let out = calls(
-        &mut desktop(),
+    let out = calls_on(
+        Ok(&mut desktop()),
         BACKGROUND,
+        &one_window(),
         &[
             ("observe", json!({ "window": 101 })),
             // The bound window, though the mail window has the keyboard.
@@ -48,7 +50,7 @@ fn the_first_window_observed_is_the_sessions_window_for_good() {
 #[test]
 fn a_first_read_that_fails_binds_no_window() {
     let mut platform = desktop();
-    let mut holder = Holder::new(BACKGROUND, &Config::default()).unwrap();
+    let mut holder = Holder::new(BACKGROUND, &one_window()).unwrap();
     let all = Filter::default();
     let notes = window(101, "notepad", "notes.txt - Notepad");
     // The window is chosen and, after a look at the stop key, its read fails.
@@ -168,7 +170,8 @@ fn act_with_a_stale_snapshot_number_runs_nothing() {
         BACKGROUND,
         &[observe_mail(), ("observe", json!({})), act(1, "click #7")],
     );
-    let stale = "stale_ref: snapshot 1 is not the current one (2); observe again";
+    let stale = "stale_ref: snapshot 1 is not the current one (2), which is of the window 103 \
+                 \"mail\" \"Inbox (2)\\n#1 button \\\"OK\\\" click\"; observe the window that is meant";
     assert_eq!(out[2], failed(stale));
     assert!(platform.received().is_empty());
 }
