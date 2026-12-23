@@ -4,7 +4,7 @@ use super::card::secret_field;
 use super::rules::RiskRules;
 use crate::actions::{Command, Key, KeyPress, Name, NamedKey, Target};
 use crate::perception::{Capabilities, Element, Role, State};
-use crate::text::{printable, quote_shown, unmarked};
+use crate::text::{printable, quote_shown};
 
 /// The most characters of a control's label a reason repeats.
 const LABEL_CHARS: usize = 60;
@@ -137,8 +137,7 @@ fn risky_label(element: &Element, rules: &RiskRules) -> Option<String> {
 }
 
 fn risky_name(name: &str, rules: &RiskRules) -> Option<String> {
-    // "S&end" is shown as "Send", and a line may call it either.
-    let risky = (rules.risky_word(name)).or_else(|| rules.risky_word(&unmarked(name)));
+    let risky = rules.risky_word(name);
     risky.map(|word| format!("{} matches the risk word `{word}`", label(name)))
 }
 
