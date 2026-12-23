@@ -1,12 +1,14 @@
 //! One element as a trip to the bus found it, on its way to core's.
 
 use std::mem::take;
+use std::sync::Arc;
 
 use offhand_core::platform::{ElementHandle, RawElement};
 
 use crate::atspi::{self, Fact, Node};
 use crate::bus::{Answer, read};
 use crate::mapping::{self, Facts};
+use crate::pane::{Pane, Place, ROOT_PANE, moved, shown};
 
 /// What the first trip of a level asks of each element, in this order.
 pub(crate) const WHAT: [Fact; 5] = [
@@ -29,6 +31,15 @@ pub(crate) struct Read {
     pub(crate) gone: bool,
     /// It is a cell of a table of which only the part in view is read.
     pub(crate) in_part: bool,
+    /// Where the element that holds it is in the list of what was read.
+    pub(crate) holder: usize,
+    /// Where that one shows.
+    pub(crate) around: Option<Place>,
+    /// How far from where it shows its app says it is (`moved`), and until
+    /// it is described how far the element that holds it is.
+    pub(crate) moved: (i32, i32),
+    /// The root pane that says how far, when one does.
+    pub(crate) pane: Option<Arc<Pane>>,
 }
 
 impl Read {
@@ -44,7 +55,41 @@ impl Read {
             children: Vec::new(),
             gone: false,
             in_part: false,
+            holder: 0,
+            around: None,
+            moved: (0, 0),
+            pane: None,
         }
+    }
+
+    /// Takes from `holder`, which is described, what a place depends on.
+    pub(crate) fn held_by(&mut self, holder: &Self) {
+        self.around = holder.facts.extents;
+        self.moved = holder.moved;
+        self.pane.clone_from(&holder.pane);
+    }
+
+    /// What it says of the places below it, when it is a root pane that
+    /// fills `holder`, the element that holds it.
+    pub(crate) fn fills(&self, holder: &Self) -> Option<Pane> {
+        let place = self.facts.extents.filter(|_| self.facts.role == ROOT_PANE);
+        (place.is_some() && place == self.around).then(|| Pane {
+            root: self.node.clone(),
+            holder: holder.node.clone(),
+            moved: self.moved,
+        })
+    }
+
+    /// Puts the place its app says it is at where it shows.
+    pub(crate) fn settle(&mut self) {
+        if let Some((own, around)) = self.facts.extents.zip(self.around) {
+            let by = moved(self.facts.role, own, around, self.moved);
+            if by != self.moved {
+                // A GTK part: its own word is right from here down.
+                (self.moved, self.pane) = (by, None);
+            }
+        }
+        self.facts.extents = self.facts.extents.map(|own| shown(own, self.moved));
     }
 
     /// An empty cell of a table read in part, with nothing in it as a box
@@ -70,6 +115,7 @@ impl Read {
         let interfaces: Vec<String> = read(interfaces).unwrap_or_default();
         self.facts.offer(&interfaces);
         self.facts.extents = read(extents);
+        self.settle();
     }
 }
 

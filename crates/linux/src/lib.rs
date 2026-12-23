@@ -146,12 +146,15 @@ mod open;
 mod open_launch_tests;
 #[cfg(test)]
 mod open_tests;
+mod pane;
 mod person;
 #[cfg(test)]
 mod person_tests;
 mod pixels;
 #[cfg(test)]
 mod pixels_tests;
+#[cfg(test)]
+mod place_tests;
 mod platform;
 #[cfg(test)]
 mod platform_act_tests;

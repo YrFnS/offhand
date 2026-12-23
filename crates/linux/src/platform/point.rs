@@ -8,8 +8,8 @@ use offhand_core::error::Error;
 use offhand_core::platform::{ElementHandle, RawElement, WindowHandle};
 
 use super::{LinuxPlatform, gone};
-use crate::atspi::{self, Node};
-use crate::point_element::{answer, holds};
+use crate::atspi::Node;
+use crate::point_element::{answer, holds, next};
 use crate::{point_shows, tree, window_list};
 
 impl LinuxPlatform {
@@ -55,17 +55,8 @@ impl LinuxPlatform {
         let (bus, frame) = self.frame_of(window)?;
         // One call at a time, never two at once: the walk and the read take turns.
         let bus = RefCell::new(bus);
-        let mut step = |node: &Node| -> Result<Option<(Node, Option<Node>)>, Error> {
-            let call = atspi::at_point(&mut bus.borrow_mut(), node, x, y)?;
-            let said = bus.borrow_mut().answers(&[call])?;
-            let Some(child) = said.first().and_then(|said| atspi::object(said, false)) else {
-                return Ok(None);
-            };
-            let call = atspi::parent(&mut bus.borrow_mut(), &child)?;
-            let said = bus.borrow_mut().answers(&[call])?;
-            let parent = said.first().and_then(|said| atspi::object(said, true));
-            Ok(Some((child, parent)))
-        };
+        let mut moved = (0, 0);
+        let mut step = |node: &Node| next(&mut bus.borrow_mut(), node, (x, y), &mut moved);
         // No element's handle is acted through: core never does.
         let read = |line| tree::read_chain(&mut bus.borrow_mut(), line, ElementHandle(0));
         answer(&frame, (x, y), self.request, &mut step, read)

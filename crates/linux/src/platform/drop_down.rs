@@ -73,12 +73,7 @@ impl LinuxPlatform {
                 return Ok(None);
             }
         }
-        let frame = Kept {
-            node,
-            password: false,
-            parent_selects: false,
-        };
-        Ok(Some(tree::read_facts(&mut bus, &frame)?.active()))
+        Ok(Some(tree::read_facts(&mut bus, &Kept::new(node))?.active()))
     }
 
     fn is_list(&self, id: Id) -> Result<bool, Error> {

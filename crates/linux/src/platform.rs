@@ -218,12 +218,7 @@ impl Platform for LinuxPlatform {
             .ok_or_else(|| unknown(element))?;
         let (mut bus, active) = if *action == ElementAction::Focus {
             let (mut bus, frame) = self.frame_of(WindowHandle(window))?;
-            let kept = Kept {
-                node: frame,
-                password: false,
-                parent_selects: false,
-            };
-            let active = tree::read_facts(&mut bus, &kept)?.active();
+            let active = tree::read_facts(&mut bus, &Kept::new(frame))?.active();
             (bus, active)
         } else {
             self.admit(WindowHandle(window))?;

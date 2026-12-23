@@ -38,6 +38,7 @@
 use std::collections::HashSet;
 use std::mem::take;
 use std::ops::Range;
+use std::sync::Arc;
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
@@ -49,6 +50,7 @@ use crate::bus::Bus;
 use crate::gone::{alone, answered, vanished};
 use crate::mapping::Facts;
 use crate::one::{Read, WHAT, raw};
+use crate::pane::Pane;
 use crate::table;
 
 /// What a later read of one element needs of the snapshot that gave its
@@ -60,6 +62,20 @@ pub(crate) struct Kept {
     pub(crate) password: bool,
     /// The element it was listed under offers the Selection interface.
     pub(crate) parent_selects: bool,
+    /// What says how far from where it shows its app says it is.
+    pub(crate) pane: Option<Arc<Pane>>,
+}
+
+impl Kept {
+    /// What is kept of an element that no snapshot listed.
+    pub(crate) const fn new(node: Node) -> Self {
+        Self {
+            node,
+            password: false,
+            parent_selects: false,
+            pane: None,
+        }
+    }
 }
 
 /// The tree below `frame`, the frame itself as its root, of `most`
@@ -94,6 +110,7 @@ pub(crate) fn read_tree(
         node: one.node.clone(),
         password: one.facts.password(),
         parent_selects: one.facts.parent_selects,
+        pane: one.pane.clone(),
     });
     let kept: Vec<Kept> = kept.collect();
     // From the last element to the first, so that each one's children are
@@ -209,7 +226,15 @@ fn open(
         let left = most.saturating_sub(all.len());
         let shown = match all[place].facts.bounds().zip(all[0].facts.bounds()) {
             Some((table, window)) => match table::in_view(table, window) {
-                Some(view) => table::shown(bus, &all[place].node, view, left, answered)?,
+                Some(view) => {
+                    let moved = all[place].moved;
+                    let view = Bounds {
+                        x: view.x.saturating_sub(moved.0),
+                        y: view.y.saturating_sub(moved.1),
+                        ..view
+                    };
+                    table::shown(bus, &all[place].node, view, left, answered)?
+                }
                 // It is scrolled out of its window.
                 None => continue,
             },
@@ -242,12 +267,17 @@ fn adopt(
 ) {
     let inside_password = all[place].facts.password();
     let parent_selects = all[place].facts.selection;
+    if let Some(pane) = all[place].fills(&all[all[place].holder]) {
+        all[place].pane = Some(Arc::new(pane));
+    }
     for child in children {
         let next = all.len();
         if next < most && met.insert(child.clone()) {
             all[place].children.push(next);
             let mut read = Read::new(child, inside_password);
             read.facts.parent_selects = parent_selects;
+            read.held_by(&all[place]);
+            read.holder = place;
             all.push(read);
         }
     }
@@ -263,7 +293,15 @@ fn fresh(bus: &mut Bus, kept: &Kept) -> Result<Read, Error> {
     for fact in WHAT {
         asked.push(atspi::ask(bus, &one.node, fact)?);
     }
-    one.describe(&alone(bus, &asked)?);
+    if let Some(pane) = &kept.pane {
+        asked = pane.ask(bus, asked)?;
+    }
+    let said = alone(bus, &asked)?;
+    let mut said = said.as_slice();
+    if let Some(pane) = &kept.pane {
+        (one.moved, said) = pane.now(said).ok_or_else(vanished)?;
+    }
+    one.describe(said);
     // GTK 3 still answers for a widget it destroyed, with no state at all;
     // a live element with none is neither enabled nor showing.
     if one.gone || one.facts.states == 0 {
@@ -296,12 +334,12 @@ pub(crate) fn read_chain(
     let everyone = 0..all.len();
     describe(bus, &mut all, everyone)?;
     for place in 1..all.len() {
-        let (inside_password, parent_selects) = (
-            all[place - 1].facts.password(),
-            all[place - 1].facts.selection,
-        );
-        all[place].facts.inside_password = inside_password;
-        all[place].facts.parent_selects = parent_selects;
+        let (above, below) = all.split_at_mut(place);
+        let (holder, one) = (&above[place - 1], &mut below[0]);
+        one.facts.inside_password = holder.facts.password();
+        one.facts.parent_selects = holder.facts.selection;
+        one.held_by(holder);
+        one.settle();
     }
     if all.iter().any(|one| one.gone || one.facts.states == 0) {
         return Err(vanished());

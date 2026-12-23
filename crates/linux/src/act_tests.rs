@@ -186,6 +186,7 @@ fn element(fake: &Fake, path: &str, action: &ElementAction, active: bool) -> Res
         node: node(path),
         password: path == "/secret",
         parent_selects: path == "/row" || path == "/picked",
+        pane: None,
     };
     perform(&mut bus, &kept, action, active)
 }

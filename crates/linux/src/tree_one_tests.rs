@@ -25,6 +25,7 @@ fn kept(path: &str, password: bool) -> Kept {
         node: node(path),
         password,
         parent_selects: false,
+        pane: None,
     }
 }
 

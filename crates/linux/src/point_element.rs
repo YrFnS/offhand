@@ -22,7 +22,10 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
 use offhand_core::platform::RawElement;
 
-use crate::atspi::Node;
+use crate::atspi::{self, Fact, Node};
+use crate::bus::{Bus, read};
+use crate::mapping::PANEL;
+use crate::pane::{self, Place};
 use crate::stacking::overlap;
 
 /// The most levels below the frame that are followed.
@@ -61,6 +64,69 @@ pub(crate) fn descend(
         line.push(child);
     }
     Ok(None)
+}
+
+/// The element among `node`'s own that its app says is at the point (`x`,
+/// `y`) of the screen, and that one's parent, as its app says it: a step
+/// of `descend`. `moved` is how far from where it shows the app says `node`
+/// is, and then how far the element found is (`pane::moved`).
+pub(crate) fn next(
+    bus: &mut Bus,
+    node: &Node,
+    (x, y): (i32, i32),
+    moved: &mut (i32, i32),
+) -> Result<Option<(Node, Option<Node>)>, Error> {
+    let (x, y) = (x.saturating_sub(moved.0), y.saturating_sub(moved.1));
+    let call = atspi::at_point(bus, node, x, y)?;
+    let said = bus.answers(&[call])?;
+    let named = said.first().and_then(|said| atspi::object(said, false));
+    let child = match named.filter(|child| child != node) {
+        Some(child) => child,
+        None => match filling(bus, node, *moved)? {
+            Some(child) => child,
+            None => return Ok(None),
+        },
+    };
+    let asked = [
+        atspi::parent(bus, &child)?,
+        atspi::ask(bus, &child, Fact::Role)?,
+        atspi::ask(bus, &child, Fact::Extents)?,
+        atspi::ask(bus, node, Fact::Extents)?,
+    ];
+    let said = bus.answers(&asked)?;
+    if let (Some(role), Some(own), Some(around)) = (read(&said[1]), read(&said[2]), read(&said[3]))
+    {
+        *moved = pane::moved(role, own, pane::shown(around, *moved), *moved);
+    }
+    Ok(Some((child, atspi::object(&said[0], true))))
+}
+
+/// The one child of `node`, a panel with no name, when it shows exactly
+/// where the panel does. So is a GTK part inside a panel of LibreOffice, as
+/// its sidebar, and the panel names nothing at a point of it. An element of
+/// another role or with a name says itself what a press there is judged by.
+fn filling(bus: &mut Bus, node: &Node, moved: (i32, i32)) -> Result<Option<Node>, Error> {
+    let asked = [
+        atspi::ask(bus, node, Fact::ChildCount)?,
+        atspi::ask(bus, node, Fact::Extents)?,
+        atspi::ask(bus, node, Fact::Role)?,
+        atspi::ask(bus, node, Fact::Name)?,
+    ];
+    let said = bus.answers(&asked)?;
+    let nameless = atspi::held::<String>(&said[3]).is_some_and(|name| name.is_empty());
+    // A table may count more children than an app can list.
+    if !nameless || read(&said[2]) != Some(PANEL) || atspi::held::<i32>(&said[0]) != Some(1) {
+        return Ok(None);
+    }
+    let call = atspi::ask(bus, node, Fact::Children)?;
+    let child = bus.answers(&[call])?.iter().flat_map(atspi::nodes).next();
+    let Some(child) = child else {
+        return Ok(None);
+    };
+    let call = atspi::ask(bus, &child, Fact::Extents)?;
+    let own = bus.answers(&[call])?.first().and_then(read::<Place>);
+    let around = read(&said[1]).map(|around| pane::shown(around, moved));
+    Ok((own.is_some() && own == around).then_some(child))
 }
 
 /// Whether `place`, the bounds an element reports, holds the point.

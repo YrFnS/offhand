@@ -103,6 +103,7 @@ fn set(fake: &Fake, path: &str, name: &str) -> Result<(), Error> {
         node: node(path),
         password: false,
         parent_selects: false,
+        pane: None,
     };
     let action = ElementAction::SetValue(name.to_owned());
     perform(&mut bus, &kept, &action, true)
