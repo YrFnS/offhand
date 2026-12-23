@@ -29,6 +29,12 @@ impl FakePlatform {
         self.slept.get()
     }
 
+    /// Scripts that each read of a window takes `time`, which counts as
+    /// slept.
+    pub fn reads_in(&mut self, time: Duration) {
+        self.reading = time;
+    }
+
     /// Scripts a screen that is still to come: what `set_window` does, done
     /// once the session has slept `after` in all through `sleeper`.
     pub fn set_window_after(&mut self, after: Duration, window: Window, tree: RawElement) {

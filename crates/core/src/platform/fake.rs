@@ -82,9 +82,9 @@ pub struct FakePlatform {
     opened: Vec<OpenTarget>,
     /// How many calls go through before the one that fails, and its error.
     failure: Option<(usize, Error)>,
-    /// How long the session under test has slept in all, as `sleeper`
-    /// counts it.
+    /// How long the session has slept in all, as `sleeper` counts it.
     slept: Rc<Cell<Duration>>,
+    reading: Duration, // see `reads_in`
     /// The screens still to come, each with the time slept that brings it.
     later: Vec<(Duration, Window, RawElement)>,
     /// The windows still to close, each with the time slept that closes it.
@@ -94,8 +94,7 @@ pub struct FakePlatform {
     covers: Option<Vec<Bounds>>,
     /// What `shown_to_person` answers: no, until `set_shown` says yes.
     shown: bool,
-    /// How many more times it says yes, for a watch window that a test
-    /// scripted as lost, and how often it was asked.
+    /// How often it still says yes, once scripted as lost, and was asked.
     shown_left: Option<usize>,
     shown_asked: usize,
 }
@@ -228,6 +227,7 @@ impl Platform for FakePlatform {
 
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
         self.injected_failure()?;
+        self.slept.set(self.slept.get() + self.reading);
         self.tree(window).cloned()
     }
 

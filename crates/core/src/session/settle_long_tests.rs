@@ -289,6 +289,23 @@ fn a_wait_for_a_text_reads_a_long_window_whole_as_rarely_as_it_can() {
 }
 
 #[test]
+fn a_wait_in_a_long_window_ends_with_one_whole_read_as_time_runs_out() {
+    // A look takes as long as a read here.
+    for took in [40, 150, 333] {
+        let (mut quick, mut session) = observed(5);
+        quick.fake.reads_in(millis(took));
+        let started = quick.fake.slept();
+        // Off screen, and too late for any read but the last one.
+        let last = 2000 - took;
+        quick.show_at(last - 1, unread("ana"));
+        let ran = session.run(&mut quick, 1, &batch(r#"wait "ana" 2000"#));
+        let ended = quick.fake.slept() - started;
+        assert_eq!(ran.unwrap().stopped, None, "{took}: {ended:?}");
+        assert!(ended <= millis(2000 + took), "{took}: {ended:?}");
+    }
+}
+
+#[test]
 fn a_batch_that_names_an_element_no_look_sees_has_the_window_read() {
     // The last one: keys go to the element an earlier batch focused.
     for (lines, typing, only_looked) in [
