@@ -302,6 +302,40 @@ fn a_window_that_took_the_place_of_a_splash_is_worked_in() {
 }
 
 #[test]
+fn an_old_window_of_the_app_does_not_take_the_place_of_a_start_up_window() {
+    // The start handed over, or the old window is in front once the other
+    // closed: either would do for the window an `open` brought.
+    for in_front in [false, true] {
+        let (mut fake, mut session) = in_mail();
+        fake.set_window(window_of("Paint", 9), tree_of(9));
+        fake.set_program("Paint", "Paint");
+        fake.hands_over();
+        let mut splash = tree_of(8);
+        splash.children.clear();
+        fake.brings("Paint", millis(0), window_of("Paint", 8), splash);
+        fake.close_window_after(millis(200), WindowHandle(8));
+        let old = Window {
+            focused: in_front,
+            ..window_of("Paint", 9)
+        };
+        fake.set_window_after(millis(200), old, tree_of(9));
+        let ran = run(&mut session, &mut fake, &format!("open \"Paint\"\n{SAVE}"));
+        refused(ran.unwrap(), 1, ErrorCode::StaleRef);
+        assert!(fake.received().is_empty(), "in front: {in_front}");
+    }
+}
+
+#[test]
+fn an_open_that_failed_leaves_no_name_to_the_window_from_before_it() {
+    let (mut fake, mut session) = in_mail();
+    let ran = run(&mut session, &mut fake, "open \"Nowhere\"").unwrap();
+    assert_eq!(ran.done, 0);
+    let refused = run(&mut session, &mut fake, SAVE).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::StaleRef);
+    assert!(fake.received().is_empty());
+}
+
+#[test]
 fn a_number_is_of_the_window_before_and_fails_the_batch_whole() {
     for lines in [
         "open \"Paint\"\nclick \"Save draft\"\nclick #2",

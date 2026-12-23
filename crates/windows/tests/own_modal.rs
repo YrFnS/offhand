@@ -22,9 +22,9 @@ use std::time::{Duration, Instant};
 
 use offhand_core::error::Error;
 use offhand_core::perception::Role;
-use offhand_core::platform::{ElementAction, ElementHandle, Platform, WindowHandle};
+use offhand_core::platform::{ElementAction, ElementHandle, Platform, RawElement, WindowHandle};
 use offhand_windows::WindowsPlatform;
-use own_desk::{desktops, find, in_front, runs, wait_for};
+use own_desk::{all, desktops, find, in_front, runs, wait_for};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::StationsAndDesktops::{
@@ -277,6 +277,25 @@ impl Desk {
         assert!(wait_for(|| (!runs(pid)).then_some(())).is_some());
         assert!(wait_for(|| (!desktops().contains(&name)).then_some(())).is_some());
     }
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and a window on it"]
+fn windows_tells_each_element_by_an_identity_that_a_second_read_has_too() {
+    let mut desk = Desk::new();
+    let mut read = || {
+        let root = desk.platform.snapshot(desk.window).expect("it is read");
+        let told = |element: &RawElement| element.identity.expect("Windows gives one");
+        all(&root).into_iter().map(told).collect::<Vec<_>>()
+    };
+    let (first, second) = (read(), read());
+    desk.end();
+    assert_eq!(first, second);
+    let mut apart = first.clone();
+    apart.sort_unstable();
+    apart.dedup();
+    assert_eq!(apart.len(), first.len(), "two elements share one");
+    println!("RAN: {} elements, each with an identity", first.len());
 }
 
 #[test]

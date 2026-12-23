@@ -4,9 +4,11 @@ use super::fixtures::{
     batch, fake, fake_with, handle, session_with, show, tree, tree_with, window,
 };
 use super::names_tests::{millis, timed};
+use super::own_input_tests::{observed, posted, text};
 use super::stop_key_tests::{is_stopped_at, moments, quiet};
 use super::{BatchResult, Screen};
-use crate::config::Limits;
+use crate::config::{Drive, Limits};
+use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::{FakePlatform, Received};
@@ -129,6 +131,24 @@ fn the_persons_stop_ends_it_within_a_tenth_of_a_second() {
     }
 }
 
+#[test]
+fn the_persons_own_input_ends_it_in_drive_mode() {
+    // One look before the line, then two while it rests.
+    let mut fake = fake();
+    let mut session = timed(Mode::Drive, &fake).with_person(&Drive {
+        pause_grace_millis: 0,
+        ..Drive::default()
+    });
+    session.observe(&mut fake).unwrap();
+    fake.person().acts_after(3, millis(0));
+    let ran = session.run(&mut fake, 1, &batch(r#"wait "never""#));
+    let stop = ran.unwrap().stopped.expect("the line stops");
+    assert_eq!(stop.error.code, ErrorCode::Refused);
+    assert!(session.paused());
+    // Then the stop key has its time, 650 ms, of the 10 s the line had.
+    assert!(fake.slept() <= millis(800), "{:?}", fake.slept());
+}
+
 /// `tree()` in which "Save draft" is another button than before, as in a
 /// dialog that came in front.
 fn covered() -> RawElement {
@@ -187,6 +207,19 @@ fn the_rest_before_a_name_costs_one_quiet_time_and_a_number_costs_none() {
         assert_eq!(ran.stopped, None, "{lines}");
         assert_eq!(fake.slept(), millis(slept), "{lines}");
     }
+}
+
+#[test]
+fn text_after_a_tab_is_judged_in_the_window_as_it_was_last_read() {
+    // The app built its field anew since the caller was shown it, so the
+    // handle of then is no element's.
+    let mut fake = fake();
+    let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut fake);
+    show(&mut fake, tree_with("To", |to| to.handle = handle(94)));
+    let lines = batch("focus \"To\"\ntype \"a\\tb\"");
+    let ran = session.run(&mut fake, number, &lines).unwrap();
+    assert_eq!((ran.done, ran.stopped), (2, None));
+    assert_eq!(posted(&fake), [text(94, "a\t"), text(94, "b")]);
 }
 
 #[test]
