@@ -223,7 +223,12 @@ fn stand_in_window() {
             (w!("LISTBOX"), LBS_NOTIFY, LIST, &["Apple", "Pear"]),
             (w!("LISTBOX"), several, SEVERAL, &["Ham", "Egg", "Jam"]),
             (w!("LISTBOX"), 0, QUIET, &["Hush", "Still"]),
-            (w!("COMBOBOX"), CBS_DROPDOWNLIST, FIXED, &["Red", "Redder"]),
+            (
+                w!("COMBOBOX"),
+                CBS_DROPDOWNLIST,
+                FIXED,
+                &["Red", "REDDER", "Redder"],
+            ),
             (w!("COMBOBOX"), CBS_DROPDOWN, FREE, &["Oak", "Elm"]),
             (w!("SysListView32"), LVS_LIST, VIEW, &["One", "Two"]),
         ];
@@ -324,8 +329,12 @@ fn the_app_hears_of_each_choice_once() {
         (combo, "Fixed", set("Redder"), "", None),
         // The start of a name is no name.
         (combo, "Fixed", set("Re"), "", Some("no option")),
+        // Nor is one in another case, and the choice stays.
+        (combo, "Fixed", set("redder"), "", Some("no option")),
         (combo, "Free", set("Elm"), " 7=9 7=1", None),
         (combo, "Free", set("Ash"), " 7=6 7=5", None),
+        // There it is a text like any other.
+        (combo, "Free", set("elm"), " 7=6 7=5", None),
         (item, "Two", Press, " 8=changed", None),
     ];
     for (role, name, action, wanted, refused) in steps {

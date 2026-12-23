@@ -49,7 +49,7 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::{BSTR, Interface};
 
 use crate::cache;
-use crate::classic::Classic;
+use crate::classic::{self, Classic};
 use crate::mapping::{self, Properties, Setting};
 use crate::tree;
 use crate::until_modal;
@@ -77,6 +77,7 @@ impl From<windows::core::Error> for Failed {
         match error.code().0 as u32 {
             UIA_E_ELEMENTNOTAVAILABLE => Self::Element(ErrorCode::StaleRef, GONE),
             UIA_E_ELEMENTNOTENABLED => unsupported("the element is disabled"),
+            classic::NO_SUCH_OPTION => unsupported(classic::NO_OPTION),
             UIA_E_INVALIDOPERATION | UIA_E_NOTSUPPORTED => {
                 unsupported("the element does not accept this action as it is now")
             }
@@ -262,7 +263,7 @@ pub(crate) fn perform(
         return Err(unsupported("the element is disabled"));
     }
     // An item of such a control is chosen, whatever else it offers.
-    let press = classic.map_or_else(|| press(&properties), |_| Some(Press::Select));
+    let press = (classic.as_ref()).map_or_else(|| press(&properties), |_| Some(Press::Select));
     match action {
         ElementAction::Press => match press {
             Some(Press::Invoke) => {
@@ -345,6 +346,7 @@ fn select(
     classic: Option<Classic>,
 ) -> Result<(), Failed> {
     let item: IUIAutomationSelectionItemPattern = pattern(element, UIA_SelectionItemPatternId)?;
+    let done = classic.clone();
     until_modal::run(window, item, move |item| {
         // SAFETY: `item` is a live COM object, which is all the call needs.
         let select = || unsafe { item.Select() };
@@ -353,7 +355,7 @@ fn select(
             None => select(),
         }
     })?;
-    classic.map_or(Ok(()), |classic| classic.taken(window))
+    done.map_or(Ok(()), |classic| classic.taken(window))
 }
 
 /// The pattern `id` of `element`, which the refresh fetched with it.

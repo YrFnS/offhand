@@ -24,8 +24,10 @@
 //!   `WM_COMMAND` its parent gets for a click: "LBN_SELCHANGE notification
 //!   code", which only a list with the style `LBS_NOTIFY` sends.
 //! - an option of a combo box by `CB_SETCURSEL`, and then `CBN_SELENDOK`
-//!   and `CBN_SELCHANGE`, in the order an arrow key gives them. Text of its
-//!   own, which UI Automation sets, is followed by `CBN_EDITUPDATE` and
+//!   and `CBN_SELCHANGE`, in the order an arrow key gives them. The one
+//!   `set` names is the one of that name letter for letter, though Windows
+//!   finds it in any case ("CB_FINDSTRINGEXACT message"). Text of its own,
+//!   which UI Automation sets, is followed by `CBN_EDITUPDATE` and
 //!   `CBN_EDITCHANGE`.
 //!
 //! None of these moved the pointer, took the focus or brought a window to
@@ -57,7 +59,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_NativeWindowHandlePropertyId, UIA_TabItemControlTypeId, UiaHasServerSideProvider,
 };
 use windows::Win32::UI::WindowsAndMessaging::{CBN_EDITCHANGE, CBN_EDITUPDATE};
-use windows::core::Result;
+use windows::core::{Error, HRESULT, HSTRING, Result};
 
 use crate::act::{Failed, unsupported};
 use crate::cache;
@@ -75,13 +77,16 @@ const HAND: &str = "this is drawn by the control it is in, which takes a click o
                     mouse, and nothing was done; click it at its point";
 const BUTTON_TAB: &str = "this tab is drawn as a button, and its app hears only of a click on it, \
                           so nothing was done; click it at its point";
-const NO_OPTION: &str = "the list has no option of exactly this name, and nothing was chosen; \
-                         open it to see its options";
+/// What choosing an option by a name that none has fails with: a code of
+/// offhand's own, which has the bit that Windows sets in none of its codes.
+pub(crate) const NO_SUCH_OPTION: u32 = 0xA004_0001;
+pub(crate) const NO_OPTION: &str = "the list has no option of exactly this name, and nothing was \
+                                    chosen; open it to see its options";
 const KEPT: &str = "the app did not leave the tab it shows, as when something on it is to be \
                     finished first; look at the window";
 
 /// What is done in place of UI Automation's own call.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) enum Classic {
     /// Turn the tab control to the tab at this place.
     Tab(Control, usize),
@@ -90,6 +95,9 @@ pub(crate) enum Classic {
     /// Choose the option at this place of the combo box, and close its
     /// list or not.
     Option(Control, usize, bool),
+    /// Choose the option of this name of the combo box. In one that can be
+    /// typed in, a name that no option has is `Text`.
+    Named(Control, HSTRING),
     /// UI Automation sets the text, and the combo box's app is told.
     Text(Control),
     /// UI Automation selects the item, and its control tells the app.
@@ -103,6 +111,15 @@ impl Classic {
             Self::Tab(tabs, index) => tabs.turn(index),
             Self::Item(list, index) => list.pick(index),
             Self::Option(combo, index, closes) => combo.choose(index, closes),
+            Self::Named(combo, name) => {
+                if combo.choose_named(&name)? {
+                    Ok(())
+                } else if combo.fixed() {
+                    Err(Error::from_hresult(HRESULT(NO_SUCH_OPTION as i32)))
+                } else {
+                    Self::Text(combo).act(uia)
+                }
+            }
             Self::Text(combo) => {
                 uia()?;
                 combo.tell(CBN_EDITUPDATE)?;
@@ -114,14 +131,19 @@ impl Classic {
 
     /// Fails when the app kept the tab it showed. One that shows a box in
     /// front of `window` has yet to say, and one whose tabs are gone took it.
-    pub(crate) fn taken(self, window: HWND) -> result::Result<(), Failed> {
+    pub(crate) fn taken(&self, window: HWND) -> result::Result<(), Failed> {
         match self {
             Self::Tab(tabs, index)
-                if !tabs.shows(index).unwrap_or(true) && !until_modal::modal(window) =>
+                if !tabs.shows(*index).unwrap_or(true) && !until_modal::modal(window) =>
             {
                 Err(unsupported(KEPT))
             }
-            Self::Tab(..) | Self::Item(..) | Self::Option(..) | Self::Text(_) | Self::Row => Ok(()),
+            Self::Tab(..)
+            | Self::Item(..)
+            | Self::Option(..)
+            | Self::Named(..)
+            | Self::Text(_)
+            | Self::Row => Ok(()),
         }
     }
 }
@@ -180,7 +202,7 @@ pub(crate) fn of(
         UIA_HeaderItemControlTypeId,
     ];
     match action {
-        ElementAction::SetValue(text) => field(Control::new(own, wait), role, text),
+        ElementAction::SetValue(text) => Ok(field(Control::new(own, wait), role, text)),
         ElementAction::Press | ElementAction::Select | ElementAction::Toggle
             if own.is_invalid() && items.contains(&role) =>
         {
@@ -248,22 +270,13 @@ fn item(
 
 /// `of` for a value set on the control `own`: a combo box, or the field
 /// inside one.
-fn field(
-    own: Control,
-    role: UIA_CONTROLTYPE_ID,
-    text: &str,
-) -> result::Result<Option<Classic>, Failed> {
+fn field(own: Control, role: UIA_CONTROLTYPE_ID, text: &str) -> Option<Classic> {
     if role == UIA_EditControlTypeId {
         let combo = own.parent();
-        return Ok((combo.kind() == Some(Kind::Combo)).then_some(Classic::Text(combo)));
+        return (combo.kind() == Some(Kind::Combo)).then_some(Classic::Text(combo));
     }
     // One that its app draws, and that keeps no names, cannot be searched.
-    if role != UIA_ComboBoxControlTypeId || own.kind() != Some(Kind::Combo) || !own.names() {
-        return Ok(None);
-    }
-    match own.option(text)? {
-        Some(index) => Ok(Some(Classic::Option(own, index, true))),
-        None if own.fixed() => Err(unsupported(NO_OPTION)),
-        None => Ok(Some(Classic::Text(own))),
-    }
+    let searched =
+        role == UIA_ComboBoxControlTypeId && own.kind() == Some(Kind::Combo) && own.names();
+    searched.then(|| Classic::Named(own, HSTRING::from(text)))
 }
