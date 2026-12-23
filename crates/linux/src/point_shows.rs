@@ -44,6 +44,8 @@ pub(crate) struct Slot {
     pub(crate) id: Id,
     /// Mapped: the server draws it, or would, whatever is in front.
     pub(crate) mapped: bool,
+    /// Override-redirect: no window manager manages it, as a menu.
+    pub(crate) popup: bool,
     /// Its rectangle with its border, on the screen.
     pub(crate) place: Bounds,
 }
@@ -92,6 +94,7 @@ fn stack(desktop: &Desktop) -> Result<Vec<Slot>, Error> {
         stack.push(Slot {
             id,
             mapped: kind.map_state != MapState::UNMAPPED,
+            popup: kind.override_redirect,
             place: place_of(
                 (size.x, size.y),
                 (size.width, size.height),
@@ -139,11 +142,18 @@ pub(crate) fn on_screen(width: u16, height: u16, x: i32, y: i32) -> bool {
     (0..i32::from(width)).contains(&x) && (0..i32::from(height)).contains(&y)
 }
 
-/// Whether a menu or a drop-down list of the window `id` shows at (`x`,
-/// `y`) now: one the window manager does not manage, of the process of `id`,
+/// The windows on the screen that no window manager manages, front first.
+pub(crate) fn popups(desktop: &Desktop) -> Result<Vec<Id>, Error> {
+    let stack = stack(desktop)?.into_iter().rev();
+    let open = stack.filter(|slot| slot.mapped && slot.popup);
+    Ok(open.map(|slot| slot.id).collect())
+}
+
+/// The menu or the drop-down list of the window `id` that shows at (`x`,
+/// `y`) now, if one does: one the window manager does not manage, of the process of `id`,
 /// that names in `WM_TRANSIENT_FOR` `id` or another such window of `id`, as
 /// the menu a submenu is of.
-pub(crate) fn popup(desktop: &Desktop, id: Id, x: i32, y: i32) -> Result<bool, Error> {
+pub(crate) fn popup(desktop: &Desktop, id: Id, x: i32, y: i32) -> Result<Option<Id>, Error> {
     let top = top_at(&stack(desktop)?, x, y);
     let mut at = top;
     for _ in 0..POPUPS {
@@ -155,10 +165,11 @@ pub(crate) fn popup(desktop: &Desktop, id: Id, x: i32, y: i32) -> Result<bool, E
         at = window_list::dialog_of(desktop, popup)?;
         if at == Some(id) {
             let made = window_list::seen(desktop, popup)?;
-            return Ok(same_maker(made, window_list::seen(desktop, id)?));
+            let own = same_maker(made, window_list::seen(desktop, id)?);
+            return Ok(top.filter(|_| own));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 /// Whether the window `id` is the one that shows at (`x`, `y`) now.

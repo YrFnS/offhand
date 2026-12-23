@@ -10,9 +10,11 @@
 //! An owned window is not among the windows that are listed, and a window
 //! whose dialog has the keyboard is itself said to have it, since the keys
 //! go to what the session acts on. The menus and drop-down lists of GTK are
-//! no managed windows: its apps have them in the tree of their window.
+//! no managed windows: its apps have them in the tree of their window. A
+//! list they do not have there is owned too (`drop_down`).
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{Window, WindowHandle};
@@ -20,6 +22,7 @@ use x11rb::protocol::xproto::Window as Id;
 
 use super::{LinuxPlatform, gone};
 use crate::listed::{Seen, Verdict, judge, same_maker};
+use crate::point_shows;
 use crate::window_list::{self, Maker};
 use crate::x11::Desktop;
 
@@ -108,7 +111,12 @@ impl LinuxPlatform {
                 // call through to it.
                 Seen::Gone | Seen::Unknown => None,
             });
-        self.listed = known.collect();
+        let known: HashMap<_, _> = known.collect();
+        // A drop-down list is no managed window, and stays while it is open.
+        let open = point_shows::popups(&self.desktop)?;
+        self.listed
+            .retain(|window, _| open.iter().any(|id| u64::from(*id) == *window));
+        self.listed.extend(known);
         // An element is of its window: once that is gone, so is the element.
         self.handles
             .retain(|window| self.listed.contains_key(&window));
@@ -124,8 +132,8 @@ impl LinuxPlatform {
             .collect())
     }
 
-    /// What `Platform::owned` answers: the dialogs of the listed window
-    /// `window`, front first. Their handles are good from here on.
+    /// What `Platform::owned` answers: the drop-down lists and the dialogs
+    /// of the listed window `window`, front first. Their handles are good from here on.
     pub(super) fn owned_by(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
         self.admit(window)?;
         let made = window_list::made(&self.desktop)?;
@@ -141,11 +149,17 @@ impl LinuxPlatform {
         }
         let stack = window_list::stacked(&self.desktop)?;
         owned.sort_by_key(|dialog| Reverse(stack.iter().position(|id| u64::from(*id) == dialog.0)));
-        Ok(owned)
+        let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
+        let lists = self.drop_downs(id)?.into_iter().map(|open| open.list);
+        Ok(lists.chain(owned).collect())
     }
 
     /// What `Platform::keyboard_in` answers.
     pub(super) fn has_keyboard(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
+        let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
+        if let Some(open) = self.drop_downs(id)?.iter().find(|open| open.active) {
+            return Ok(open.list);
+        }
         let active = window_list::active(&self.desktop)?;
         let active = active.map(|id| WindowHandle(id.into()));
         match active.filter(|active| *active != window) {

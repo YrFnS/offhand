@@ -21,11 +21,16 @@ impl LinuxPlatform {
         point_shows::shows(&self.desktop, id, x, y)
     }
 
-    /// What `Platform::popup_at` answers.
-    pub(super) fn popup(&self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+    /// What `Platform::popup_at` answers. A list that `owned` names is a
+    /// window of its own, and what it covers is not to be clicked.
+    pub(super) fn popup(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
         self.admit(window)?;
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
-        point_shows::popup(&self.desktop, id, x, y)
+        let Some(popup) = point_shows::popup(&self.desktop, id, x, y)? else {
+            return Ok(false);
+        };
+        let lists = self.drop_downs(id)?;
+        Ok(!lists.iter().any(|open| open.list.0 == u64::from(popup)))
     }
 
     /// The element of `window` at the point, from its app, or None: where
