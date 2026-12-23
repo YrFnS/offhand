@@ -7,7 +7,7 @@ use crate::config::Safety;
 use crate::error::{Error, ErrorCode};
 use crate::perception::Element;
 use crate::platform::{Answer, Platform};
-use crate::safety::types_character;
+use crate::safety::{RiskRules, types_character};
 use crate::text::{shorten, visible};
 
 /// How a session asks.
@@ -32,15 +32,17 @@ impl Asking {
 /// come first, so nothing can push them out of view. The command, the
 /// element's name and the reason come from the caller and the screen: each
 /// is made printable, so it stays on its own line, and is cut to
-/// `asking.chars`. Text on its way into a password field is not shown, only
-/// how long it is: the screen may be in view of others, and the person
-/// approves that it is typed, not what it says. `end` is the element a
-/// drag ends on, which the person approves with the one it starts on.
+/// `asking.chars`. Text on its way into a password field, or a field for the
+/// details of a payment card, is not shown, only how long it is: the screen
+/// may be in view of others, and the person approves that it is typed, not
+/// what it says. `end` is the element a drag ends on, which the person
+/// approves with the one it starts on.
 pub(super) fn question(
     command: &Command,
     element: Option<&Element>,
     end: Option<&Element>,
     reason: &str,
+    rules: &RiskRules,
     asking: Asking,
 ) -> String {
     let quoted = |text: &str| shorten(&visible(text), asking.chars);
@@ -52,7 +54,7 @@ pub(super) fn question(
          The lines below hold text from the agent and the screen, which may be written to \
          mislead.\n\n\
          Command: {}\n",
-        quoted(&shown(command, element))
+        quoted(&shown(command, element, rules))
     );
     for (what, element) in [("Element", element), ("Where the drag ends", end)] {
         if let Some(element) = element {
@@ -65,10 +67,10 @@ pub(super) fn question(
 }
 
 /// The command as the caller wrote it, without its text when `element`,
-/// where that text would go, is a password field or inside one: the rule
-/// by which the safety gate stops such a line.
-fn shown(command: &Command, element: Option<&Element>) -> String {
-    let secret = element.is_some_and(|element| element.state.password);
+/// where that text would go, is one `RiskRules::secret_field` names: the
+/// rule by which the safety gate stops such a line.
+fn shown(command: &Command, element: Option<&Element>, rules: &RiskRules) -> String {
+    let secret = element.is_some_and(|element| rules.secret_field(element).is_some());
     let (verb, count) = match command {
         Command::Type { text } if secret => ("type".to_owned(), text.chars().count()),
         Command::Set { element, value } if secret => {
@@ -107,12 +109,12 @@ fn shown(command: &Command, element: Option<&Element>) -> String {
 /// it was, then the gate's `reason`.
 pub(super) fn approval(
     platform: &mut dyn Platform,
-    asking: Asking,
+    (asking, rules): (Asking, &RiskRules),
     command: &Command,
     (element, end): (Option<&Element>, Option<&Element>),
     reason: &str,
 ) -> Result<(), Error> {
-    let question = question(command, element, end, reason, asking);
+    let question = question(command, element, end, reason, rules, asking);
     let answer = platform.confirm(&question, asking.wait);
     let outcome = match answer {
         Ok(Answer::Yes) => return Ok(()),

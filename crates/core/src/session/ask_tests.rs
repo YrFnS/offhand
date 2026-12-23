@@ -3,11 +3,12 @@
 use std::time::Duration;
 
 use super::fixtures::{
-    batch, fake, fake_with, run, session_with, tree, tree_focused_on, tree_with,
+    WINDOW, batch, fake, fake_with, run, session_with, tree, tree_focused_on, tree_with,
 };
-use crate::config::{Limits, Safety};
+use crate::config::{Actions, Config, Limits, Safety};
 use crate::modes::Mode;
 use crate::platform::{Answer, RawElement};
+use crate::session::Session;
 
 /// offhand's own words, with the default wait.
 const OURS: &str = "An AI agent asks to run the command below, and offhand needs your approval \
@@ -88,6 +89,34 @@ fn text_for_a_password_field_is_nowhere_in_what_the_platform_is_asked() {
             assert!(!question.contains("hunter2"), "{mode:?} {line}: {question}");
             assert!(!format!("{:?}", fake.asked()).contains("hunter"));
         }
+    }
+}
+
+#[test]
+fn text_for_a_field_for_card_details_is_counted_and_not_shown() {
+    let rules = Config::default().risk_rules().unwrap();
+    for (line, shown) in [
+        (r#"type "4111 1111""#, "type (9 characters, not shown)"),
+        (r#"set #4 "4111 1111""#, "set #4 (9 characters, not shown)"),
+        ("key 4", "key (1 character, not shown)"),
+    ] {
+        let mut fake = fake_with(tree_with("To", |to| to.name = "Card number".to_owned()));
+        let actions = Actions { scroll_amount: 3 };
+        let limits = Limits::default();
+        let mut session = Session::new(WINDOW, Mode::Drive, rules.clone(), limits, actions);
+        let (number, _) = session.observe(&mut fake).unwrap();
+        session.run(&mut fake, number, &batch(line)).unwrap();
+        let [(question, _)] = fake.asked() else {
+            panic!("{line} asks once");
+        };
+        assert_eq!(
+            *question,
+            format!(
+                "{OURS}Command: {shown}\n\
+                 Element: field \"Card number\"\n\
+                 Reason: types into a field for card details"
+            )
+        );
     }
 }
 
