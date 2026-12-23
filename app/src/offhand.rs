@@ -1,0 +1,237 @@
+//! Finds the `offhand` CLI and asks it, with a limit on the time and on the
+//! length of what it says.
+
+use std::env::{self, consts::EXE_SUFFIX};
+use std::io::Read;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+
+use crate::agents::{Agent, Agents, plain};
+use crate::ui::Trouble;
+
+/// How long one call may take.
+const LIMIT: Duration = Duration::from_secs(5);
+
+/// Bytes read of what one call prints, far above any true answer.
+const LONGEST_ANSWER: u64 = 1024 * 1024;
+
+/// Characters shown of a reason: a long path and what is wrong with it.
+const LONGEST_REASON: usize = 600;
+
+/// Why there is no answer. `detail` is safe to show.
+#[derive(Debug, PartialEq)]
+pub struct Failure {
+    pub trouble: Trouble,
+    pub detail: String,
+}
+
+impl Failure {
+    fn new(trouble: Trouble, detail: &str) -> Self {
+        Self {
+            trouble,
+            detail: plain(detail, LONGEST_REASON),
+        }
+    }
+}
+
+/// What came of asking to stop one agent.
+#[derive(Debug, PartialEq)]
+pub enum Stop {
+    Stopped,
+    /// offhand answered, and does not name the agent as stopped.
+    LeftRunning,
+    /// No agent has the number any more.
+    Ended,
+    /// The number belongs to another agent now, which was left alone.
+    Another,
+}
+
+/// The CLI, as the person named it or as it is found at each call.
+pub struct Offhand {
+    named: Option<PathBuf>,
+    limit: Duration,
+}
+
+/// The envelope every command prints with `--json`.
+#[derive(Deserialize)]
+struct Envelope<T> {
+    data: Option<T>,
+    error: Option<Said>,
+}
+
+#[derive(Deserialize)]
+struct Said {
+    message: String,
+}
+
+/// The `data` of `offhand stop --json`.
+#[derive(Deserialize)]
+struct Stopped {
+    stopped: Vec<u32>,
+}
+
+impl Offhand {
+    pub fn new(named: Option<PathBuf>) -> Self {
+        Self {
+            named,
+            limit: LIMIT,
+        }
+    }
+
+    pub fn agents(&self) -> Result<Vec<Agent>, Failure> {
+        let mut found: Agents = self.ask(&["agents"])?;
+        found.agents.sort_by_key(|agent| (agent.number, agent.id()));
+        found.agents.dedup_by_key(|agent| agent.id());
+        Ok(found.agents)
+    }
+
+    /// Stops the agent whose `Agent::id` is `id`. The list is read again
+    /// first: `offhand stop` knows an agent by its number alone, and the
+    /// number may have passed to another one since the person saw it.
+    pub fn stop(&self, number: &str, id: &str) -> Result<Stop, Failure> {
+        let agents = self.agents()?;
+        if !agents.iter().any(|agent| agent.is(number, id)) {
+            let taken = agents
+                .iter()
+                .any(|agent| agent.number.to_string() == number);
+            return Ok(if taken { Stop::Another } else { Stop::Ended });
+        }
+        let done: Stopped = self.ask(&["stop", number])?;
+        let named = done.stopped.iter().any(|one| one.to_string() == number);
+        Ok(if named {
+            Stop::Stopped
+        } else {
+            Stop::LeftRunning
+        })
+    }
+
+    /// Stops every agent and says how many there were.
+    pub fn stop_all(&self) -> Result<usize, Failure> {
+        let done: Stopped = self.ask(&["stop", "--all"])?;
+        Ok(done.stopped.len())
+    }
+
+    /// The program to run: the one the person named, else the one beside
+    /// this program, else the first on the `PATH`.
+    fn program(&self) -> Result<PathBuf, Failure> {
+        if let Some(named) = &self.named {
+            // Absolute, because a bare name would be looked up on the PATH.
+            return std::path::absolute(named)
+                .ok()
+                .filter(|path| path.is_file())
+                .ok_or_else(|| Failure::new(Trouble::NotFound, &named.to_string_lossy()));
+        }
+        let beside = env::current_exe()
+            .ok()
+            .and_then(|own| Some(own.parent()?.to_path_buf()));
+        let path = env::var_os("PATH").unwrap_or_default();
+        beside
+            .into_iter()
+            .chain(env::split_paths(&path))
+            // A relative entry would depend on where the panel was started.
+            .filter(|folder| folder.is_absolute())
+            .map(|folder| folder.join(format!("offhand{EXE_SUFFIX}")))
+            .find(|program| program.is_file())
+            .ok_or_else(|| Failure::new(Trouble::NotFound, ""))
+    }
+
+    /// Runs `offhand <arguments> --json` and returns the `data` it answers.
+    fn ask<T: DeserializeOwned>(&self, arguments: &[&str]) -> Result<T, Failure> {
+        let mut command = Command::new(self.program()?);
+        command
+            .args(arguments)
+            .arg("--json")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|error| Failure::new(Trouble::NotStarted, &error.to_string()))?;
+        let output = read(child.stdout.take());
+        let errors = read(child.stderr.take());
+        let code = self.wait(&mut child)?;
+        let output = text_of(&output);
+        if output.trim().is_empty() {
+            // How offhand reports a command it does not know.
+            let errors = text_of(&errors);
+            let said = errors.trim().trim_start_matches("offhand: ");
+            return Err(if said.is_empty() {
+                Failure::new(Trouble::Silent, &code)
+            } else {
+                Failure::new(Trouble::Refused, said)
+            });
+        }
+        let unreadable = |detail: &str| Failure::new(Trouble::Unreadable, detail);
+        let envelope: Envelope<T> =
+            serde_json::from_str(&output).map_err(|error| unreadable(&error.to_string()))?;
+        match (envelope.error, envelope.data) {
+            (Some(error), _) => Err(Failure::new(Trouble::Refused, &error.message)),
+            (None, Some(data)) => Ok(data),
+            (None, None) => Err(unreadable("neither `data` nor `error`")),
+        }
+    }
+
+    /// Waits for `child` to end and returns its exit code, or ends it when
+    /// the time is up.
+    fn wait(&self, child: &mut Child) -> Result<String, Failure> {
+        let end = Instant::now() + self.limit;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    return Ok(status
+                        .code()
+                        .map_or_else(|| status.to_string(), |code| code.to_string()));
+                }
+                Ok(None) if Instant::now() < end => thread::sleep(Duration::from_millis(5)),
+                Ok(None) | Err(_) => {
+                    // Both fail only for a process that has ended.
+                    _ = child.kill();
+                    _ = child.wait();
+                    let seconds = self.limit.as_secs().to_string();
+                    return Err(Failure::new(Trouble::NoAnswer, &seconds));
+                }
+            }
+        }
+    }
+}
+
+/// Reads `pipe` on a thread of its own, so that a program which fills one
+/// pipe while the other is read cannot block.
+fn read(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
+    let (send, receive) = mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(pipe) = pipe {
+            // What came before an error is still worth showing.
+            _ = pipe.take(LONGEST_ANSWER).read_to_end(&mut bytes);
+        }
+        _ = send.send(bytes);
+    });
+    receive
+}
+
+/// What `read` got, once the program has ended.
+fn text_of(pipe: &Receiver<Vec<u8>>) -> String {
+    // shortcut: a program that offhand left running with its pipe would keep
+    // one reading thread; offhand leaves none, else put it in a job object.
+    let bytes = pipe
+        .recv_timeout(Duration::from_secs(1))
+        .unwrap_or_default();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+#[cfg(test)]
+#[path = "offhand_tests.rs"]
+pub mod tests;

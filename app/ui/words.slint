@@ -1,0 +1,144 @@
+// Every word the window shows or a screen reader hears, in this one file.
+// `@tr` marks each for translation. What offhand, an app or a client says is
+// handed in as an argument and shown as it is.
+
+/// Why offhand gave no answer.
+export enum Trouble {
+    /// No offhand; the detail is the path the person named, or empty.
+    not-found,
+    /// It did not start; the detail is the system's reason.
+    not-started,
+    /// It ran past the time limit; the detail is the limit in seconds.
+    no-answer,
+    /// It said why; the detail is what it said.
+    refused,
+    /// It ended and said nothing; the detail is its exit code.
+    silent,
+    /// It answered something else; the detail is what is wrong with it.
+    unreadable,
+}
+
+export enum AgentState { ready, working, paused, stopping, stopped, unknown }
+
+export global Words {
+    out property <string> title: @tr("offhand agents");
+    out property <string> stop: @tr("Stop");
+    out property <string> stop-all: @tr("Stop all");
+    out property <string> about: @tr("About");
+    out property <string> back: @tr("Back");
+
+    out property <string> number: @tr("No.");
+    out property <string> client: @tr("Client");
+    out property <string> window: @tr("Window");
+    out property <string> desktop: @tr("Desktop");
+    out property <string> state: @tr("State");
+    out property <string> running: @tr("Running for");
+
+    out property <string> waiting: @tr("Looking for agents.");
+    out property <string> none: @tr("No agent is running on this PC.");
+    out property <string> none-hint: @tr("An agent appears here when it starts offhand.");
+    out property <string> failed: @tr("The agents cannot be listed.");
+    out property <string> not-found-hint: @tr("Put this program beside offhand, or start it with --offhand and the path.");
+    out property <string> unknown-client: @tr("unknown");
+    out property <string> unknown-window: @tr("what it says of itself cannot be read");
+    out property <string> licence: @tr("offhand is open source under the Apache License 2.0.");
+
+    public pure function program(version: string) -> string {
+        @tr("offhand-panel {}", version)
+    }
+
+    public pure function heading(agents: int) -> string {
+        agents == 0 ? @tr("Agents") : @tr("{n} agent" | "{n} agents" % agents)
+    }
+
+    public pure function client-name(client: string) -> string {
+        client == "" ? @tr("unnamed") : client
+    }
+
+    public pure function window-name(app: string, title: string) -> string {
+        app == "" && title == "" ? @tr("no window yet")
+            : title == "" ? app
+            : app == "" ? title
+            : @tr("{} – {}", app, title)
+    }
+
+    public pure function desktop-name(own: bool) -> string {
+        own ? @tr("its own, hidden") : @tr("yours")
+    }
+
+    public pure function state-name(state: AgentState) -> string {
+        state == AgentState.ready ? @tr("ready")
+            : state == AgentState.working ? @tr("working")
+            : state == AgentState.paused ? @tr("paused")
+            : state == AgentState.stopping ? @tr("stopping")
+            : state == AgentState.unknown ? @tr("unknown")
+            : @tr("stopped")
+    }
+
+    public pure function duration(seconds: int) -> string {
+        seconds < 60 ? @tr("{} s", seconds)
+            : seconds < 3600 ? @tr("{} min", floor(seconds / 60))
+            : seconds < 86400 ? @tr("{} h {} min", floor(seconds / 3600), floor(mod(seconds, 3600) / 60))
+            : @tr("{} d {} h", floor(seconds / 86400), floor(mod(seconds, 86400) / 3600))
+    }
+
+    /// `duration` without the seconds, which would have a screen reader say
+    /// the row again each second and make a program's look at it out of date.
+    public pure function calm-duration(seconds: int) -> string {
+        seconds < 60 ? @tr("less than a minute") : root.duration(seconds)
+    }
+
+    /// One agent in one sentence, as a screen reader says its row.
+    public pure function agent(number: string, client: string, state: string, window: string, own: bool, duration: string) -> string {
+        own ? @tr("Agent {}, {}, {}, {}, on its own hidden desktop, running for {}", number, client, state, window, duration)
+            : @tr("Agent {}, {}, {}, {}, on your desktop, running for {}", number, client, state, window, duration)
+    }
+
+    public pure function unknown-agent(number: string, state: string) -> string {
+        @tr("Agent {}, {}, {}", number, state, root.unknown-window)
+    }
+
+    public pure function stop-agent(number: string, client: string) -> string {
+        @tr("Stop agent {}, {}", number, client)
+    }
+
+    public pure function reason(trouble: Trouble, detail: string) -> string {
+        trouble == Trouble.not-found ? (detail == ""
+                ? @tr("offhand was not found beside this program or on the PATH.")
+                : @tr("offhand was not found at {}.", detail))
+            : trouble == Trouble.not-started ? @tr("offhand did not start: {}", detail)
+            : trouble == Trouble.no-answer ? @tr("offhand did not answer within {} seconds.", detail)
+            : trouble == Trouble.refused ? @tr("offhand says: {}", detail)
+            : trouble == Trouble.silent ? @tr("offhand ended without an answer (exit code {}).", detail)
+            : @tr("offhand gave an answer that this window cannot read: {}", detail)
+    }
+
+    public pure function stopped(number: string) -> string {
+        @tr("Agent {} was stopped.", number)
+    }
+
+    public pure function not-stopped(number: string, reason: string) -> string {
+        @tr("Agent {} was not stopped. {}", number, reason)
+    }
+
+    public pure function left-running(number: string) -> string {
+        @tr("offhand did not stop agent {}.", number)
+    }
+
+    public pure function ended(number: string) -> string {
+        @tr("Agent {} had already ended. Nothing was stopped.", number)
+    }
+
+    public pure function another(number: string) -> string {
+        @tr("Agent {} is a different agent now. Nothing was stopped.", number)
+    }
+
+    public pure function all-stopped(agents: int) -> string {
+        agents == 0 ? @tr("There was no agent to stop.")
+            : @tr("{n} agent was stopped." | "{n} agents were stopped." % agents)
+    }
+
+    public pure function all-not-stopped(reason: string) -> string {
+        @tr("The agents were not stopped. {}", reason)
+    }
+}

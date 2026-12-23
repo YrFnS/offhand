@@ -53,7 +53,7 @@ for its place in this file.
 | --- | --- |
 | Language | Rust. The CLI and MCP server are one self-contained binary per OS; the v2 app window is a second program (see App window) |
 | License | Apache-2.0 |
-| Layout | Cargo workspace: `core`, one platform crate per OS, and the `offhand` binary; in v2, one more crate for the app window |
+| Layout | Cargo workspace: `core`, one platform crate per OS, and the `offhand` binary; beside it `app`, the app window, a workspace of its own with its own lock file and `deny.toml` |
 | Brain | None shipped. v1: the user's harness drives offhand over MCP. v2: the user's own key, or their CLI harness. No hosted model service is a default: the person names the service before any screen content is sent to it |
 | Perception | Accessibility tree first (UI Automation, AT-SPI, AX), screenshot as fallback |
 | Action format | One command per line, run in order |
@@ -252,6 +252,7 @@ its top left. A session that sent no such picture refuses a point.
 
 | Feature | From |
 | --- | --- |
+| `offhand-panel`, the first window of the app: every agent at work on this computer with its client, window, desktop, state and time, a Stop for each and one for all. In `app`, it uses only `offhand agents` and `offhand stop`. Run against real agents on Windows 11 on a hidden desktop; on Linux only its tests run. Not in a release yet: its archive must carry the notices of the libraries it is built from | A |
 | Tray or menu-bar app: ask field, mode switch, running task, Stop. The tray, the settings window and the onboarding are built with Slint in a crate of their own, a program that reaches offhand only through the TOML config file and the `offhand` CLI (see Decisions) | G F P |
 | Settings window and first-run onboarding with a no-key dry run. The window reads and writes the same TOML config file, which stays the one source of truth, so the CLI and the MCP server work with no window and a technical user can still edit the file. Every setting is reachable from the window, and the defaults work with no setting changed | G F |
 | First run finds the person's harness: offhand looks for the installed harnesses it can print an entry for (the ones `offhand mcp --print-config` covers) and offers to connect to one it found, by showing or writing its MCP entry. Nothing outside offhand's own config is written without the person's yes. With none found it says so, and how to add one | – |
@@ -1752,33 +1753,18 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   and JS codebase, and pulls the banned `http` crate. iced has no
   screen-reader support. A window written against each OS's own API
   passes `deny.toml` with no new crate and means three separate windows.
-  Still open before the app crate is started:
-  - The version. It is read from crates.io on the day the crate is
-    scaffolded, as [`AGENTS.md`](AGENTS.md#self-contained) requires;
-    1.19.1 is what was tried, not a pick.
-  - `deny.toml`, the licences. Neither Slint nor egui passed the file as
-    written: its list (Apache-2.0, MIT, Unicode-3.0) rejects the Zlib,
-    ISC, BSL-1.0 and BSD crates in both trees, and Slint's own licence.
-    Decide which licences are added and how the additions are scoped to
-    the app crate, so that the CLI and MCP binary keeps the list it has.
-  - `deny.toml`, the ban on `async-io`. On Linux, screen-reader support
-    and the modern tray both go over D-Bus, and Slint's tree pulls
-    `async-io` there. The ban and the Linux tray and screen reader cannot
-    both stand as they are: decide which gives, and for which crate.
-  - Advisories: Slint's tree had ones on `chrono` and `pin-utils`, and
-    the `ignore` list of `deny.toml` is empty on purpose.
-  - The attribution Slint's royalty-free licence asks for: which form
-    offhand takes and where it is shown. From the licence text in the
-    crate, as the research read it: the `AboutSlint` widget in an About
-    screen, or a badge on a public web page.
+  The crate `app` was started on 2026-12-23 with Slint 1.19.1, and its first
+  window is the panel: 11.6 MB, 0.06 s to its window and 37 MB of memory with
+  the software renderer (6 runs, windows-gnu). Settled with it: the licences
+  and the ban on `async-io` differ in `app/deny.toml` alone, crate by crate,
+  and no advisory is ignored; Slint is named in the About screen and in
+  `README.md`. Arabic window titles and scaling of 150 and 200 percent were
+  seen in pictures of it. Still open:
   - The overlay of guide mode is not built with the toolkit. The research
     found no flag on X11 that keeps a window out of screen captures, so
     there offhand must hide or skip its own overlay when it captures.
-  - Not checked: Arabic text was not seen on screen in any toolkit;
-    nothing was built or run on Linux or macOS; no MSVC build; no real
-    `cargo deny check`, as scripts stood in for it; display scaling of
-    150 to 200 percent; the tray, the overlay and the screen reader at
-    run time.
+  - Not checked: nothing was run by hand on Linux or macOS; the tray, the
+    overlay and a real screen reader.
 
 - XWayland: is the keyboard and pointer of an X client blind while a
   native Wayland window has them? offhand refuses the stop-key watch and
