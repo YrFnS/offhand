@@ -14,7 +14,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_SYSCOMMAND,
 };
 
-use super::click::{clicked, clicked_again, is_menu, is_wpf, key, opens, screen, shows, turned};
+use super::click::{
+    clicked, clicked_again, is_menu, is_wpf, key, opens, screen, shows, turned, turns,
+};
 use super::receiver;
 
 /// A handle with this number. No call is made with it.
@@ -140,6 +142,16 @@ fn a_notch_of_the_wheel_is_120_away_from_the_hand_and_to_the_right() {
         assert_eq!((turned >> 16) as u16 as i16, by, "{direction:?}");
         assert_eq!(turned & 0xFFFF, 0, "{direction:?}");
     }
+}
+
+#[test]
+fn the_wheel_is_not_posted_where_it_would_choose_or_nothing_says_whether() {
+    assert_eq!(turns(Ok(false)), Ok(()));
+    let refused = turns(Ok(true)).expect_err("a notch chooses");
+    assert_eq!(refused.code, ErrorCode::Refused);
+    assert!(refused.message.contains("`set #N"), "{refused}");
+    let gone = windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL);
+    assert!(turns(Err(gone)).is_err());
 }
 
 /// The checks of `post` are made against the window the platform admitted.

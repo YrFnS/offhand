@@ -32,6 +32,7 @@ use own_mouse_desk::{Desk, stand_in};
 /// "Field" is for text. A "Send it" button comes over "Popper" as a button
 /// goes up on it, and a "Delete here" button over "Place" as one goes down
 /// on "Card", which tells whether it comes up at a point of a display.
+/// "Show list" shows "Choice", a closed list.
 const SCRIPT: &str = r#"Add-Type -AssemblyName System.Windows.Forms;
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition '
 using System.Windows.Forms;
@@ -93,7 +94,12 @@ $place = put (New-Object Windows.Forms.Panel) 'Place' 540 280 130 40;
 $bin = put (New-Object Windows.Forms.Button) $null 0 0 130 40; $bin.Text = 'Delete here';
 $card.Add_MouseDown({ $place.Controls.Add($bin); [Raw]::Note('taken') });
 $card.Add_MouseUp({ param($s, $e) [Raw]::Note($(if ($e.X -lt -9999) { 'nowhere' } else { 'DROPPED' })) });
-$form.Controls.AddRange(@($field, $popper, $card, $place, (put (New-Object Raw) 'Raw' 10 10 180 80),
+$choice = put (New-Object Windows.Forms.ComboBox) 'Choice' 400 330 130 25;
+$choice.DropDownStyle = 'DropDownList'; [void]$choice.Items.AddRange(@('Keep it', 'Delete it'));
+$choice.SelectedIndex = 0; $choice.Add_SelectedIndexChanged({ [Raw]::Note('CHOSE') });
+$shows = put (New-Object Windows.Forms.Button) $null 540 330 130 25; $shows.Text = 'Show list';
+$shows.Add_Click({ $form.Controls.Add($choice) });
+$form.Controls.AddRange(@($field, $popper, $card, $place, $shows, (put (New-Object Raw) 'Raw' 10 10 180 80),
     (put (New-Object Once) 'Once' 200 10 180 80), $holder, $opens, $asks, $strip, $left, $right,
     $pane, $told));
 [void]$form.ShowDialog()"#;
@@ -110,6 +116,7 @@ fn a_window_is_sent_whole_clicks_the_release_of_a_drag_and_nothing_of_a_refused_
         a_menu_that_windows_forms_draws_is_chosen_from_and_closed(desk);
         the_wheel_turns_what_is_under_the_point(desk);
         a_line_with_no_effect_claims_none(desk);
+        the_wheel_does_not_choose_from_a_closed_list(desk);
         a_drag_cut_short_lets_the_button_go(desk);
         nothing_is_sent_behind_a_dialog(desk);
     });
@@ -234,6 +241,13 @@ fn the_wheel_turns_what_is_under_the_point(desk: &mut Desk) {
     desk.does(line, |desk| top(desk, "l5") < left);
     assert_eq!(top(desk, "r5"), right);
     assert!(!desk.told().contains("right"), "{}", desk.told());
+}
+
+/// Over it a notch is a choice, with no press and nobody asked.
+fn the_wheel_does_not_choose_from_a_closed_list(desk: &mut Desk) {
+    desk.does("click {Show list}", |desk| desk.text.contains("\"Choice\""));
+    let closed = "a closed list is at this point";
+    refuses(desk, "scroll {Choice@0.3,0.5} down 1", closed);
 }
 
 fn a_line_with_no_effect_claims_none(desk: &mut Desk) {

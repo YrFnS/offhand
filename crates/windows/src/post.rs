@@ -152,6 +152,7 @@ pub(crate) fn post(
             amount,
         } => {
             let (to, messages) = click::wheel(window, (*x, *y), *direction, *amount)?;
+            click::turns(reader.wheel_chooses(*x, *y))?;
             (to, messages, None)
         }
         Posted::Drag { x, y, part } => return drag::post(window, (*x, *y), *part, dragging),

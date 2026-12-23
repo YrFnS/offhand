@@ -225,6 +225,21 @@ pub(super) fn wheel(
     Ok((at, there.into_iter().chain(notches).collect()))
 }
 
+/// `refused` when the wheel would choose something (`chooses`), as over a
+/// closed list, where each notch chose the next option with no press on it.
+pub(crate) fn turns(chooses: windows::core::Result<bool>) -> Result<(), Error> {
+    let chooses = chooses.map_err(|failed| super::uia(failed, "say what the wheel would turn"))?;
+    if !chooses {
+        return Ok(());
+    }
+    Err(error(
+        ErrorCode::Refused,
+        "a closed list is at this point, and the wheel would choose another of its options. \
+         Nothing was posted. `set #N \"name\"` chooses one, with the number of the list, and the \
+         wheel at a pixel beside it scrolls what is behind it",
+    ))
+}
+
 /// The message of one notch of the wheel at `place`, a point of the
 /// screen: how far it turned is the signed upper half of the `wParam`.
 pub(crate) const fn turned(direction: Direction, place: isize) -> Message {

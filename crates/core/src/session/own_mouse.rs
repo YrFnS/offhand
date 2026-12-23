@@ -185,7 +185,8 @@ pub(super) fn click(
 }
 
 /// Posts the turn of the wheel that `what` makes of the screen point of
-/// `on`. It presses nothing.
+/// `on`. It presses nothing, and a platform posts none over a closed list,
+/// which it would choose from.
 pub(super) fn wheel(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
