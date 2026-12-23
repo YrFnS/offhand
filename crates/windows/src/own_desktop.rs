@@ -72,8 +72,11 @@ mod opened;
 #[cfg(test)]
 mod opened_tests;
 mod profile;
+mod profile_files;
 #[cfg(test)]
 mod profile_tests;
+#[cfg(test)]
+mod profile_turn_tests;
 mod view;
 #[cfg(test)]
 mod view_tests;

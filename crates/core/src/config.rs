@@ -303,6 +303,7 @@ impl Config {
         let (limits, safety) = (&config.limits, &config.safety);
         for (key, zero) in [
             ("actions.scroll_amount", config.actions.scroll_amount == 0),
+            ("browser.max_profiles", config.browser.max_profiles == 0),
             ("limits.batch_lines", limits.batch_lines == 0),
             ("limits.stdin_bytes", limits.stdin_bytes == 0),
             ("limits.snapshot_elements", limits.snapshot_elements == 0),

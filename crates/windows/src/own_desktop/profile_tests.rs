@@ -1,5 +1,6 @@
 //! Which folder the browser of the agent's own desktop may run on, how one
-//! session holds it, and what shows that a browser uses it. Nothing here
+//! session holds it, and what shows that a browser uses it. Which folder
+//! each of several sessions gets is in `profile_turn_tests`. Nothing here
 //! starts a browser.
 
 use std::fs::{self, File};
@@ -10,11 +11,12 @@ use std::time::{Duration, SystemTime};
 use offhand_core::config::{MARK, PROFILE_CHARS};
 use offhand_core::error::ErrorCode;
 
-use super::profile::{Profile, listing, written};
+use super::profile::Profile;
+use super::profile_files::{listing, written};
 
 /// A new, empty folder for one test, in the system's temporary folder,
 /// removed when the test ends.
-struct Scratch(PathBuf);
+pub(super) struct Scratch(PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -30,7 +32,7 @@ impl std::ops::Deref for Scratch {
     }
 }
 
-fn scratch(name: &str) -> Scratch {
+pub(super) fn scratch(name: &str) -> Scratch {
     let folder = format!("offhand-own-browser-unit-{}-{name}", std::process::id());
     let folder = std::env::temp_dir().join(folder);
     _ = fs::remove_dir_all(&folder);
@@ -38,7 +40,7 @@ fn scratch(name: &str) -> Scratch {
     Scratch(folder)
 }
 
-fn names(folder: &Path) -> Vec<String> {
+pub(super) fn names(folder: &Path) -> Vec<String> {
     let entries = fs::read_dir(folder).expect("the folder is read");
     let mut names: Vec<String> = entries
         .map(|entry| {
@@ -117,7 +119,7 @@ fn a_kept_folder_stays_as_it_was_and_one_not_kept_is_emptied_before_and_after() 
 }
 
 /// A browser's own profile folder as it is on disk, in `root`.
-fn browsers_own(root: &Path) -> PathBuf {
+pub(super) fn browsers_own(root: &Path) -> PathBuf {
     let theirs = root.join("User Data");
     fs::create_dir_all(theirs.join("Default")).expect("folders are made");
     fs::write(theirs.join("Local State"), "{}").expect("a file is written");
@@ -161,6 +163,17 @@ fn a_spelling_windows_reads_as_another_folder_is_not_taken_and_makes_none() {
     assert_eq!(cookies.expect("the file is there"), "theirs");
 }
 
+/// Makes the junction `link`, which leads to the folder `to`. It needs no
+/// right an account does not have, as a symbolic link does.
+pub(super) fn junction(link: &Path, to: &Path) {
+    let made = Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(link)
+        .arg(to)
+        .output();
+    assert!(made.expect("cmd runs").status.success(), "the link is made");
+}
+
 /// A link is one more spelling: the folder is judged, and the browser is
 /// told it, by the path Windows has for it.
 #[test]
@@ -178,12 +191,7 @@ fn the_folder_is_taken_by_the_path_windows_has_for_it() {
     let theirs = browsers_own(&root);
     let link = |name: &str, to: &Path| {
         let link = root.join(name);
-        let made = Command::new("cmd")
-            .args(["/c", "mklink", "/J"])
-            .arg(&link)
-            .arg(to)
-            .output();
-        assert!(made.expect("cmd runs").status.success(), "the link is made");
+        junction(&link, to);
         link
     };
     // A link to offhand's folder is that folder.
@@ -202,6 +210,29 @@ fn the_folder_is_taken_by_the_path_windows_has_for_it() {
     for link in [ours, to_theirs] {
         fs::remove_dir(link).expect("the link is removed");
     }
+}
+
+/// Links planted in the folder are removed, at its top and below, when it
+/// is emptied before a session and after one. What they lead to stays.
+#[test]
+fn a_link_in_the_folder_is_removed_and_what_it_leads_to_is_not() {
+    let root = scratch("planted");
+    let theirs = browsers_own(&root);
+    let folder = root.join("profile");
+    let plant = || {
+        fs::create_dir_all(folder.join("Default").join("Cache")).expect("folders are made");
+        junction(&folder.join("top"), &theirs);
+        junction(&folder.join("Default").join("Cache").join("deep"), &theirs);
+    };
+    drop(Profile::take(&folder, true).expect("made and taken"));
+    plant();
+    let taken = Profile::take(&folder, false).expect("taken and emptied");
+    assert_eq!(names(&folder), [MARK]);
+    plant();
+    drop(taken);
+    assert_eq!(names(&folder), [MARK]);
+    assert_eq!(names(&theirs), ["Default", "Local State"]);
+    assert_eq!(names(&theirs.join("Default")), ["Cookies"]);
 }
 
 /// A browser sees no path past 260 and falls back to its own default

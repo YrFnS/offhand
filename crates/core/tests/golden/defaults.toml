@@ -13,6 +13,7 @@ folder = "agents"
 [browser]
 apps = ["Microsoft Edge", "Google Chrome", "Brave"]
 profile = "browser"
+max_profiles = 8
 keep_profile = true
 flags = []
 

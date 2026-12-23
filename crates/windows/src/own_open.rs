@@ -86,7 +86,7 @@ mod package_tests;
 
 /// How long an app that is ending is given to be gone: up to 3 s was seen of
 /// Edge, on a computer with other work.
-pub(crate) const ENDED: Duration = Duration::from_secs(10);
+const ENDED: Duration = Duration::from_secs(10);
 
 /// How long to wait between two looks at the processes or the windows.
 const LOOK: Duration = Duration::from_millis(20);
@@ -331,11 +331,16 @@ pub(crate) fn elsewhere(path: &str, ours: impl Fn(HANDLE) -> bool) -> Result<Vec
 /// an app that allows one instance may take it for that one.
 pub(crate) fn wait_for_ended(path: &str, most: Duration) -> Result<(), Error> {
     let started = Instant::now();
-    let ending = |_, process| ended(process).then_some(());
-    while !of_program(path, ending)?.is_empty() && started.elapsed() < most {
+    while ending(path)? && started.elapsed() < most {
         sleep(LOOK);
     }
     Ok(())
+}
+
+/// Whether a process of the program at `path` is one that has `ended`.
+pub(crate) fn ending(path: &str) -> Result<bool, Error> {
+    let ending = of_program(path, |_, process| ended(process).then_some(()))?;
+    Ok(!ending.is_empty())
 }
 
 /// What `look` gives of every process that runs the program file at `path`,

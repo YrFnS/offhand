@@ -12,47 +12,176 @@
 //! A browser that cannot make or see the folder it was told falls back to
 //! its own default profile, which is the person's. So a start is held to
 //! what it leaves in the folder (see `used`).
+//!
+//! One session has a folder at a time: it holds the folder's mark file open,
+//! shared with nobody. So of two that ask at the same moment Windows gives
+//! it to one, and it is free again when that session ends, however it ends.
+//! Until the mark is there they take turns (see `Turn`). A session that
+//! finds a folder held asks for the next one beside it (see `first_free`),
+//! and all said above holds for each of them. The first is the one the
+//! settings name, so it is an error when that one is not offhand's to use.
+//!
+//! Only the first is ever kept. Those beside it are spares: each is empty
+//! when a session gets it and is emptied when that session ends, so no
+//! session finds there what another left. The mark of a spare says that it
+//! is one. A folder of such a name without that is somebody's, or the
+//! profile another config file names: it is left as it is, and the next is
+//! asked for. A session that is killed empties nothing, so the next one to
+//! start a browser empties what it left (see `clear_spares`).
+//!
+//! The browser of a session that has ended may still be ending: 3 s was
+//! usual, and with the computer at its limit it had files of its folder open
+//! for 12 s and was listed for 25 s (Edge 159). A browser started on the
+//! folder meanwhile gives up. So the next session takes the folder and waits
+//! for those files, since what is kept there is wanted, and what is not is to
+//! go: for `KEPT` or `EMPTIED`, and then it asks for the next folder.
 
-use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io;
-use std::os::windows::fs::OpenOptionsExt;
+use std::io::{self, Read};
+use std::os::windows::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::thread::sleep;
-use std::time::{Duration, Instant, SystemTime};
+use std::thread::{self, sleep};
+use std::time::{Duration, Instant};
 
 use offhand_core::config::{Browser, MARK, own_folder, profile_text};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::text::printable;
+use windows::Win32::Foundation::{HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0};
+use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
+use windows::core::{Owned, w};
 
 use super::OwnDesktop;
+use super::profile_files::{Listing, SHARING_VIOLATION, emptied, listing, open_in, written};
+use crate::own_open;
 
-/// The code Windows gives for a file another process holds open unshared.
-const SHARING_VIOLATION: i32 = 32;
+/// What the mark of a spare says. That of a folder the settings name is
+/// empty (see the module's note).
+const SPARE: &[u8] = b"spare";
 
-/// How long an emptied profile folder is given to let go of its files once
-/// the browser was ended: its processes end a moment after their job does.
-const EMPTIED: Duration = Duration::from_secs(5);
+/// How long one that is kept is given, which is longer: the sign-ins in it
+/// are in no other folder.
+const KEPT: Duration = Duration::from_secs(10);
+
+/// How long a session waits for its `Turn`, which takes another some
+/// milliseconds.
+const TURN: Duration = Duration::from_secs(10);
 
 /// The profile folder, while one session has it: the session holds its
 /// mark file open, shared with nobody.
 pub(crate) struct Profile {
     /// The folder by the path Windows has for it.
     pub(crate) folder: PathBuf,
+    /// Whether what is in it stays when this is dropped.
     keep: bool,
-    _mark: File,
+    mark: File,
 }
 
-/// What the top of a profile folder holds beside the mark: each name, and
-/// when it was last written.
-pub(crate) type Listing = Vec<(OsString, Option<SystemTime>)>;
-
 impl Profile {
-    /// Takes `folder` for this session, making it when it is not there,
-    /// and empties it unless it is to be kept. `invalid_config` for a
-    /// folder offhand may not use, `refused` for one another session has.
-    /// A folder that was there is taken only when it holds offhand's mark.
+    /// Takes the folder `settings` names, or the first spare when another
+    /// session has that, or is `refused` when none is free (see the module's
+    /// note). `ending` says whether a browser of any session is ending now.
+    pub(crate) fn first_free(settings: &Browser, ending: impl Fn() -> bool) -> Result<Self, Error> {
+        settings.folders_text()?;
+        let most = settings.max_profiles;
+        for number in 1..=most {
+            let folder = settings.folder(number);
+            let taken = match number {
+                1 => Self::take(&folder, settings.keep_profile),
+                _ => Self::spare(&folder),
+            };
+            match taken {
+                Ok(taken) if taken.keep && !taken.let_go(&ending) => {}
+                Err(held) if held.code == ErrorCode::Refused => {}
+                Err(theirs) if number > 1 && theirs.code == ErrorCode::InvalidConfig => {}
+                answer => return answer,
+            }
+        }
+        let shown = |number| printable(&settings.folder(number).display().to_string());
+        let message = format!(
+            "no profile folder is free for this session's browser: offhand may have {most} \
+             (browser.max_profiles), from `{}` to `{}`, and each is in use by another session or \
+             is not offhand's. Wait until a session that has a browser open has ended, or ask \
+             the person to raise browser.max_profiles; nothing was started",
+            shown(1),
+            shown(most)
+        );
+        Err(Error::new(ErrorCode::Refused, message))
+    }
+
+    /// Takes `folder`, the one the settings name, for this session, making
+    /// it when it is not there, and empties it unless it is to be kept.
+    /// `invalid_config` for a folder offhand may not use, `refused` for one
+    /// another session has, or one a program still has files open in that
+    /// are to be removed. A folder that was there is taken only when it
+    /// holds offhand's mark.
     pub(crate) fn take(folder: &Path, keep: bool) -> Result<Self, Error> {
+        let mut taken = Self::held(folder)?;
+        let was_spare = taken.is_spare()?;
+        if was_spare || !keep {
+            taken.clear()?;
+        }
+        if was_spare {
+            (taken.mark.set_len(0)).map_err(|error| failed("mark", folder, &error))?;
+        }
+        taken.keep = keep;
+        Ok(taken)
+    }
+
+    /// Takes `folder`, one beside the folder the settings name, and empties
+    /// it. As `take`, and `invalid_config` too for a link, and for a folder
+    /// that holds something and has no mark of a spare.
+    pub(crate) fn spare(folder: &Path) -> Result<Self, Error> {
+        let not_a_spare = || {
+            let shown = printable(&folder.display().to_string());
+            let message = format!("the folder `{shown}` is not one offhand made for one session");
+            Error::new(ErrorCode::InvalidConfig, message)
+        };
+        if folder.is_symlink() {
+            return Err(not_a_spare());
+        }
+        let mut taken = Self::held(folder)?;
+        if !taken.is_spare()? {
+            if !taken.listing().is_empty() {
+                return Err(not_a_spare());
+            }
+            (taken.mark.seek_write(SPARE, 0)).map_err(|error| failed("mark", folder, &error))?;
+        }
+        taken.clear()?;
+        taken.keep = false;
+        Ok(taken)
+    }
+
+    /// Empties each spare that a session which was killed left full.
+    pub(crate) fn clear_spares(settings: &Browser) {
+        let spares = (2..=settings.max_profiles).map(|number| settings.folder(number));
+        // They were made in the order of their numbers.
+        for folder in spares.take_while(|folder| folder.exists()) {
+            if !listing(&folder).is_empty() {
+                drop(Self::spare(&folder));
+            }
+        }
+    }
+
+    /// Whether its mark says that it is a spare.
+    fn is_spare(&self) -> Result<bool, Error> {
+        let mut says = Vec::new();
+        let read = (&self.mark).read_to_end(&mut says);
+        read.map_err(|error| failed("read the mark of", &self.folder, &error))?;
+        Ok(says == SPARE)
+    }
+
+    /// Removes all it holds but the mark, or is `refused`.
+    fn clear(&self) -> Result<(), Error> {
+        emptied(&self.folder).map_err(|error| {
+            let shown = printable(&self.folder.display().to_string());
+            let message = format!("the folder `{shown}` could not be emptied: {error}");
+            Error::new(ErrorCode::Refused, message)
+        })
+    }
+
+    /// `folder`, made when it is not there and with its mark held, and
+    /// nothing in it changed.
+    fn held(folder: &Path) -> Result<Self, Error> {
         let shown = printable(&folder.display().to_string());
         if !folder.is_absolute() {
             return Err(Error::new(
@@ -64,13 +193,8 @@ impl Profile {
                 ),
             ));
         }
-        let failed = |to: &str, error: &io::Error| {
-            let message = format!(
-                "Windows could not {to} the browser's profile folder `{shown}` \
-                 (browser.profile): {error}; nothing was started"
-            );
-            Error::new(ErrorCode::Io, message)
-        };
+        let failed = |to: &str, error: &io::Error| failed(to, folder, error);
+        let turn = Turn::wait();
         // As it is named, before anything is made.
         profile_text(folder)?;
         own_folder(folder, false)?;
@@ -87,26 +211,37 @@ impl Profile {
             return Err(not_own);
         }
         let mut mark = OpenOptions::new();
-        mark.write(true).create(true).truncate(false).share_mode(0);
+        mark.read(true).write(true).create(true).truncate(false);
+        mark.share_mode(0);
         let mark = mark.open(real.join(MARK)).map_err(|error| {
             if error.raw_os_error() != Some(SHARING_VIOLATION) {
                 return failed("mark", &error);
             }
-            let message = format!(
-                "another session of offhand has its browser on the profile folder `{shown}` \
-                 (browser.profile), and one browser runs on a profile at a time. End that \
-                 session, or give this one another folder; nothing was started"
-            );
+            let message =
+                format!("another session of offhand has its browser on the folder `{shown}`");
             Error::new(ErrorCode::Refused, message)
         })?;
-        if !keep {
-            empty(&real).map_err(|error| failed("empty", &error))?;
-        }
+        drop(turn);
         Ok(Self {
             folder: real,
-            keep,
-            _mark: mark,
+            keep: true,
+            mark,
         })
+    }
+
+    /// Whether within `KEPT` no program has a file of the folder open. A
+    /// browser that runs has one at the top (Chromium's `lockfile`), so the
+    /// whole folder, which may hold many files, is looked through only while
+    /// one is `ending`.
+    fn let_go(&self, ending: impl Fn() -> bool) -> bool {
+        let until = Instant::now() + KEPT;
+        while open_in(&self.folder, ending()) {
+            if Instant::now() >= until {
+                return false;
+            }
+            sleep(Duration::from_millis(50));
+        }
+        true
     }
 
     /// What the top of the folder holds now.
@@ -133,10 +268,50 @@ impl Profile {
 
 impl Drop for Profile {
     fn drop(&mut self) {
-        let until = Instant::now() + EMPTIED;
-        while !self.keep && empty(&self.folder).is_err() && Instant::now() < until {
-            sleep(Duration::from_millis(50));
+        if !self.keep {
+            _ = emptied(&self.folder);
         }
+    }
+}
+
+fn failed(to: &str, folder: &Path, error: &io::Error) -> Error {
+    let shown = printable(&folder.display().to_string());
+    let message = format!(
+        "Windows could not {to} the browser's profile folder `{shown}` (browser.profile): \
+         {error}; nothing was started"
+    );
+    Error::new(ErrorCode::Io, message)
+}
+
+/// This thread's turn to look at a folder, make it and mark it, which one
+/// session does at a time: a folder that another has made and not marked yet
+/// would be taken for somebody else's.
+struct Turn(Owned<HANDLE>);
+
+impl Turn {
+    /// None when it did not come within `TURN`, or Windows gives no such
+    /// mutex. The look goes on without: the mark still lets one session have
+    /// a folder, and the worst is that one just made is passed over.
+    fn wait() -> Option<Self> {
+        // SAFETY: the name is a literal that ends in a zero, no security
+        // attributes are given, as the call allows, and the handle it gives
+        // is closed once, by what holds it from here on.
+        let turn = unsafe {
+            let made = CreateMutexW(None, false, w!("Local\\offhand-profile-folder"));
+            Owned::new(made.ok()?)
+        };
+        // SAFETY: the handle is the open one of the mutex.
+        let came = unsafe { WaitForSingleObject(*turn, TURN.as_millis() as u32) };
+        // Abandoned: the thread whose turn it was has ended in it.
+        (came == WAIT_OBJECT_0 || came == WAIT_ABANDONED).then_some(Self(turn))
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        // SAFETY: the handle is open, and this thread has the mutex: `wait`
+        // gave it, and a raw handle keeps a `Turn` on its thread.
+        _ = unsafe { ReleaseMutex(*self.0) };
     }
 }
 
@@ -152,56 +327,20 @@ fn real(folder: &Path) -> io::Result<PathBuf> {
     Ok(PathBuf::from(plain))
 }
 
-/// What the top of `folder` holds beside the mark. A folder that cannot
-/// be read holds nothing.
-pub(crate) fn listing(folder: &Path) -> Listing {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let entries = entries.flatten().filter(|entry| entry.file_name() != MARK);
-    entries
-        .map(|entry| {
-            let written = entry.metadata().and_then(|about| about.modified()).ok();
-            (entry.file_name(), written)
-        })
-        .collect()
-}
-
-/// Whether something at the top of `folder` is new or was written since
-/// `before` was read.
-pub(crate) fn written(before: &Listing, folder: &Path) -> bool {
-    (listing(folder).iter()).any(|entry| !before.contains(entry))
-}
-
-/// Removes all that `folder` holds but its mark file. A link in it is
-/// removed and not followed. What cannot be removed stops nothing else
-/// from being: the first such error is given once the rest is gone.
-fn empty(folder: &Path) -> io::Result<()> {
-    let mut kept = Ok(());
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        let path = entry.path();
-        if entry.file_name() == MARK {
-            continue;
-        }
-        let removed = if entry.file_type()?.is_dir() {
-            fs::remove_dir_all(&path)
-        } else {
-            fs::remove_file(&path).or_else(|_| fs::remove_dir(&path))
-        };
-        kept = kept.and(removed);
-    }
-    kept
-}
-
 impl OwnDesktop {
-    /// The profile folder this desktop's browser runs on, taken at the
-    /// first call and held until the desktop is dropped.
-    pub(super) fn profile(&self, settings: &Browser) -> Result<&Profile, Error> {
+    /// The profile folder this desktop's browser runs on, taken for the one
+    /// at `program` at the first call and held until the desktop is dropped.
+    pub(super) fn profile(&self, settings: &Browser, program: &str) -> Result<&Profile, Error> {
         if let Some(taken) = self.profile.get() {
             return Ok(taken);
         }
-        let taken = Profile::take(&settings.profile, settings.keep_profile)?;
+        let ending = || own_open::ending(program).unwrap_or(false);
+        let taken = Profile::first_free(settings, ending)?;
+        // On a thread of its own, since a full folder takes seconds to empty.
+        // It may end with this process: the next session does what is left.
+        let settings = settings.clone();
+        let clear = move || Profile::clear_spares(&settings);
+        _ = thread::Builder::new().spawn(clear);
         Ok(self.profile.get_or_init(|| taken))
     }
 }

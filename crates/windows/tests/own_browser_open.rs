@@ -89,7 +89,7 @@ fn open_shows_a_web_address_in_a_browser_on_the_desktop_of_its_own() {
         apps: vec!["Microsoft Edge".to_owned()],
         profile: folder.join("profile"),
         keep_profile: false,
-        flags: Vec::new(),
+        ..Browser::default()
     };
     let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
         .expect("Windows makes a desktop and UI Automation starts");
@@ -236,7 +236,7 @@ fn a_browser_opened_by_its_name_runs_on_offhands_profile_and_is_given_the_addres
         apps: vec!["Microsoft Edge".to_owned()],
         profile: folder.join("profile"),
         keep_profile: true,
-        flags: Vec::new(),
+        ..Browser::default()
     };
     let own = || {
         let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))

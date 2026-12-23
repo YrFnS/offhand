@@ -100,12 +100,22 @@ pub struct Browser {
     /// Windows. Spelled as `profile_text` asks, and at a start never a
     /// folder that was there without offhand's mark, or one inside a
     /// browser's own profile folder (see `own_folder`).
+    /// One session's browser runs on it at a time: the first to start one,
+    /// until that session ends. Any other meanwhile gets a spare, the first
+    /// folder beside it that is free: `browser-2`, `browser-3` and so on
+    /// (see `folder`).
     pub profile: PathBuf,
+    /// How many such folders there may be, `profile` with them, and so how
+    /// many sessions can have a browser at the same time. One more is
+    /// refused its browser.
+    pub max_profiles: u32,
     /// Whether what the browser stored in `profile` stays between two
     /// sessions: the agent's own sign-ins, cookies and history. False
     /// empties the folder before a session's browser starts and after it
-    /// ends. A session that is killed empties nothing: what it stored
-    /// stays until the next session's browser starts.
+    /// ends. A spare is always emptied so, whatever this says: a session
+    /// that gets one is signed in nowhere, and a sign-in it makes is gone
+    /// when it ends. A session that is killed empties nothing: what it
+    /// stored stays until the next session starts a browser.
     pub keep_profile: bool,
     /// Flags the browser is started with beside offhand's own: those of
     /// `SHOWN` and no other, each `--name` or `--name=value` with a value
@@ -121,6 +131,7 @@ impl Default for Browser {
                 .map(str::to_owned)
                 .to_vec(),
             profile: PathBuf::from("browser"),
+            max_profiles: 8,
             // Kept: a profile made anew for every session meets every site
             // as a stranger, with its consent questions and its sign-in,
             // and starts slower. What stays is what the agent itself did.
@@ -143,8 +154,30 @@ impl Browser {
                 "browser.apps holds a name that is empty".to_owned(),
             ));
         }
-        profile_text(&self.profile)?;
+        self.folders_text()?;
         self.flags.iter().try_for_each(|flag| check_flag(flag))
+    }
+
+    /// Profile folder number `number`, from 1: `profile`, and then the one
+    /// beside it whose name ends in `-2`, `-3` and so on.
+    pub fn folder(&self, number: u32) -> PathBuf {
+        match self.profile.file_name() {
+            Some(name) if number > 1 => {
+                let mut name = name.to_owned();
+                name.push(format!("-{number}"));
+                self.profile.with_file_name(name)
+            }
+            Some(_) | None => self.profile.clone(),
+        }
+    }
+
+    /// Fails when `profile_text` does for `profile`, or for the last of the
+    /// folders beside it, which has the longest name: so a path with no room
+    /// for the number fails for the first session, not for a later one.
+    pub fn folders_text(&self) -> Result<(), Error> {
+        profile_text(&self.profile)?;
+        profile_text(&self.folder(self.max_profiles))
+            .map_err(|error| error.context("the last folder that browser.max_profiles allows"))
     }
 
     /// Makes a relative `profile` whole, from `data`, offhand's own data
