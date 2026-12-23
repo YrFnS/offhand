@@ -4,19 +4,21 @@
 //! The rule: it is a window the window manager does not manage, of the type
 //! `_NET_WM_WINDOW_TYPE_COMBO` (EWMH), that leads through
 //! `WM_TRANSIENT_FOR` to the window as a dialog does, and its app has a
-//! frame for it on the accessibility bus. The menu a GTK combo box opens
-//! has none: it is in the tree of its window, and stays there.
+//! frame for it on the accessibility bus whose content is its own. The menu
+//! a GTK combo box opens has a frame too, and names the combo box as its
+//! parent: it is in the tree of its window, and stays there.
 //!
 //! It has the keyboard while its app says that it is active. A list of
 //! completions under a text field is not: what is typed goes on into the
 //! field.
 
-use offhand_core::error::Error;
+use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::WindowHandle;
 use x11rb::protocol::xproto::{GetPropertyReply, Window as Id};
 
 use super::LinuxPlatform;
 use super::owned::leads;
+use crate::atspi::{self, Fact};
 use crate::listed::Seen;
 use crate::tree::{self, Kept};
 use crate::{point_shows, window_list};
@@ -42,19 +44,41 @@ impl LinuxPlatform {
             }
             let list = WindowHandle(id.into());
             self.listed.insert(list.0, by);
-            let Ok((mut bus, node)) = self.frame_of(list) else {
-                self.listed.remove(&list.0);
-                continue;
-            };
-            let frame = Kept {
-                node,
-                password: false,
-                parent_selects: false,
-            };
-            let active = tree::read_facts(&mut bus, &frame).is_ok_and(|facts| facts.active());
-            open.push(DropDown { list, active });
+            match self.own_frame(list) {
+                Ok(Some(active)) => open.push(DropDown { list, active }),
+                Ok(None) => _ = self.listed.remove(&list.0),
+                // It has no frame, or closed meanwhile.
+                Err(none) if matches!(none.code, ErrorCode::Unsupported | ErrorCode::StaleRef) => {
+                    self.listed.remove(&list.0);
+                }
+                // An app that does not answer may well have it open, over
+                // what a click is meant for.
+                Err(error) => return Err(error),
+            }
         }
         Ok(open)
+    }
+
+    /// Whether the frame of `list` says that it is active. None when its
+    /// content is in the tree of another window.
+    fn own_frame(&self, list: WindowHandle) -> Result<Option<bool>, Error> {
+        let (mut bus, node) = self.frame_of(list)?;
+        let asked = atspi::ask(&mut bus, &node, Fact::Children)?;
+        let content = bus.answers(&[asked])?.iter().flat_map(atspi::nodes).next();
+        if let Some(content) = content {
+            let asked = atspi::parent(&mut bus, &content)?;
+            let said = bus.answers(&[asked])?;
+            let parent = said.first().and_then(|said| atspi::object(said, true));
+            if parent.is_some_and(|parent| parent != node) {
+                return Ok(None);
+            }
+        }
+        let frame = Kept {
+            node,
+            password: false,
+            parent_selects: false,
+        };
+        Ok(Some(tree::read_facts(&mut bus, &frame)?.active()))
     }
 
     fn is_list(&self, id: Id) -> Result<bool, Error> {

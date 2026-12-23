@@ -7,20 +7,22 @@ use std::process;
 use offhand_core::platform::{Platform, WindowHandle};
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode, Window as Id};
 use x11rb::wrapper::ConnectionExt as _;
+use zbus::Variant;
+use zbus::wire::ObjectPath;
 
 use super::owned_tests::{dialog_of, popup_of};
-use crate::bus_tests::{Fake, back, member};
+use crate::bus_tests::{Fake, LIMIT, back, member};
 use crate::capture_tests::{done, listed, stay_connected};
 use crate::platform_tests::{PATIENCE, platform, turn, window_manager};
-use crate::tree_tests::{SHOWN, Thing, says};
+use crate::tree_tests::{APP, SHOWN, Thing, says};
 use crate::window_control_tests::shown;
 use crate::x11::Desktop;
 
 const ACTIVE: u64 = 1 << 1;
 
 /// An app of this process with one frame, which has no name and is where
-/// `popup_of` puts a window.
-fn app(test: &str, states: u64) -> Fake {
+/// `popup_of` puts a window. What is in the frame is a child of `parent`.
+fn app(test: &str, states: u64, parent: &'static str) -> Fake {
     let root = Thing {
         path: "/root",
         children: &["/list"],
@@ -31,12 +33,21 @@ fn app(test: &str, states: u64) -> Fake {
         role: 69,
         states,
         extents: (100, 100, 300, 200),
+        children: &["/content"],
         ..Thing::default()
     };
     let things = [root, list];
-    Fake::start(test, move |call| match member(call).as_str() {
-        "GetConnectionUnixProcessID" => back(call, &process::id()),
-        _ => says(&things, call),
+    Fake::start(test, move |call| {
+        let header = call.header();
+        let path = header.path()?.as_str();
+        match (member(call).as_str(), path) {
+            ("GetConnectionUnixProcessID", _) => back(call, &process::id()),
+            ("Get", "/content") => {
+                let parent = ObjectPath::try_from(parent).ok()?;
+                back(call, &Variant::from((APP, parent)))
+            }
+            _ => says(&things, call),
+        }
     })
 }
 
@@ -79,16 +90,31 @@ fn a_list_with_a_frame_of_its_own_is_owned_and_has_the_keyboard_while_it_is_acti
     };
     let (both, only) = (vec![handle(list), handle(dialog)], vec![handle(dialog)]);
 
-    let active = app("list-active", SHOWN | ACTIVE);
+    let active = app("list-active", SHOWN | ACTIVE, "/list");
     name_bus(&own, &active.address());
     assert_eq!(look(&mut platform), (both.clone(), true, true, Ok(false)));
-    let beside = app("list-beside", SHOWN);
+    let beside = app("list-beside", SHOWN, "/list");
     name_bus(&own, &beside.address());
     assert_eq!(look(&mut platform), (both, true, false, Ok(false)));
-    // Its app has no frame for it: it is in the tree of its window.
+    // A menu GTK has in the tree of its window, below the combo box.
+    let below = app("list-below", SHOWN | ACTIVE, "/combo");
+    name_bus(&own, &below.address());
+    assert_eq!(look(&mut platform), (only.clone(), false, false, Ok(true)));
+    // Its app has no frame for it.
     let absent = Fake::start("list-absent", |call| says(&[], call));
     name_bus(&own, &absent.address());
     assert_eq!(look(&mut platform), (only.clone(), false, false, Ok(true)));
+
+    // An app that does not answer is not taken for one with no list open.
+    let hung = Fake::start("list-hung", |call| match member(call).as_str() {
+        "GetNameOwner" => says(&[], call),
+        _ => None,
+    });
+    name_bus(&own, &hung.address());
+    let patience = std::mem::replace(&mut platform.request, LIMIT);
+    assert!(platform.owned(handle(main)).is_err());
+    assert!(platform.popup_at(handle(dialog), 150, 150).is_err());
+    platform.request = patience;
 
     name_bus(&own, &active.address());
     done(conn.unmap_window(list));
