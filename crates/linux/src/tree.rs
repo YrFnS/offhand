@@ -173,7 +173,7 @@ fn raw(one: &mut Read, handle: ElementHandle, children: Vec<RawElement>) -> RawE
         handle,
         role: mapping::role(one.facts.role),
         name: take(&mut one.name),
-        value: take(&mut one.value),
+        value: take(&mut one.value).or(take(&mut one.facts.option)),
         state: one.facts.state(),
         bounds: one.facts.bounds(),
         capabilities: one.facts.capabilities(),
