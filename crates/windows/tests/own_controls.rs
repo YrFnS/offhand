@@ -380,6 +380,15 @@ fn the_app_hears_of_each_choice_once() {
     let root = platform.snapshot(window).expect("the window is read");
     assert_eq!(find(&root, item, "Tea").state.selected, Some(true));
 
+    // While a list is open the window is read whole, each option once.
+    let opened = platform.act(find(&root, combo, "Fixed").handle, &ElementAction::Expand);
+    assert_eq!(opened.map_err(|error| error.message), Ok(()));
+    let root = platform.snapshot(window).expect("the window is read");
+    assert_eq!(all(&root).iter().filter(|e| e.name == "Red").count(), 1);
+    let chosen = platform.act(find(&root, item, "Red").handle, &Press);
+    assert_eq!(chosen.map_err(|error| error.message), Ok(()));
+    assert!(heard(&mut platform, window).ends_with(" 6=9 6=1"));
+
     let pid = stand_in.process.id();
     let now = in_front();
     assert_ne!(now.1, pid, "the stand-in came to the front");

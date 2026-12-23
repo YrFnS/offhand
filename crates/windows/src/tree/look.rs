@@ -116,9 +116,12 @@ fn gather(
 impl TreeReader {
     /// Whether what is on screen of the window `hwnd` reads otherwise than
     /// when `read` or this call last read it, without what the windows in
-    /// `skip` show. None when nothing of it was on screen then, and when it
-    /// was never read.
+    /// `skip` show. None when nothing of it was on screen then, when it was
+    /// never read, and while it takes a read in parts (`open_list`).
     pub(crate) fn moved(&mut self, hwnd: HWND, skip: &[HWND]) -> Result<Option<bool>> {
+        if self.open_lists(hwnd).is_some() {
+            return Ok(None);
+        }
         let before = self.shown.iter_mut().find(|(window, _)| *window == hwnd);
         let Some((_, before)) = before.filter(|(_, before)| !before.is_empty()) else {
             return Ok(None);

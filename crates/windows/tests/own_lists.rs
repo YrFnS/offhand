@@ -19,23 +19,26 @@ use offhand_core::perception::Role;
 use offhand_core::platform::{ElementAction, Platform, RawElement, WindowHandle};
 use offhand_windows::WindowsPlatform;
 use own_browser_edge::{Job, start};
-use own_desk::{find, wait_for};
+use own_desk::{all, find, wait_for};
 
-/// Lists with their options and one that gets them when it opens, a field
-/// and a password, and a label that notes what the app hears of the lists.
+/// Lists with their options, one that gets them when it opens and one that
+/// gets others when it closes, a field and a password, and a label that
+/// notes what the app hears of the lists.
 const SCRIPT: &str = "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; STYLES \
     $form = New-Object Windows.Forms.Form; $form.Text = 'stand-in'; \
     $form.ClientSize = New-Object Drawing.Size 340, 480; $y = 10; \
     $told = New-Object Windows.Forms.Label; $told.Text = 'heard:'; \
     $told.SetBounds(10, 340, 320, 130); $form.Controls.Add($told); \
     foreach ($made in @(@('Fruit', 'DropDownList'), @('Tree', 'DropDown'), \
-        @('Late', 'DropDownList'))) { \
+        @('Late', 'DropDownList'), @('Swap', 'DropDownList'))) { \
       $list = New-Object Windows.Forms.ComboBox; $list.AccessibleName = $made[0]; \
       $list.DropDownStyle = $made[1]; $list.SetBounds(20, $y, 260, 24); $y += 40; \
       if ($made[0] -ne 'Late') { $list.Items.AddRange([object[]]('Apples', 'Pears', 'Plums')) } \
       $list.Add_DropDown({ param($of) $told.Text += ' ' + $of.AccessibleName + '=opened'; \
         if ($of.Items.Count -eq 0) { $of.Items.AddRange([object[]]('Apples', 'Pears', 'Plums')) } }); \
-      $list.Add_DropDownClosed({ param($of) $told.Text += ' ' + $of.AccessibleName + '=closed' }); \
+      $list.Add_DropDownClosed({ param($of) $told.Text += ' ' + $of.AccessibleName + '=closed'; \
+        if ($of.AccessibleName -eq 'Swap') { $of.Items.Clear(); \
+          $of.Items.AddRange([object[]]('Dates', 'Figs', 'Limes')) } }); \
       $list.Add_SelectedIndexChanged({ param($of) \
         $told.Text += ' ' + $of.AccessibleName + '=' + $of.Text }); \
       $form.Controls.Add($list) }; \
@@ -44,6 +47,9 @@ const SCRIPT: &str = "Add-Type -AssemblyName System.Windows.Forms, System.Drawin
       $field.Text = 'Row 12'; $field.UseSystemPasswordChar = $name -eq 'Secret'; \
       $field.SetBounds(20, $y, 260, 24); $y += 40; $form.Controls.Add($field) }; \
     [Windows.Forms.Application]::Run($form)";
+
+/// What the label starts with that notes them.
+const HEARD: &str = "heard:";
 
 struct Form {
     platform: WindowsPlatform,
@@ -87,6 +93,23 @@ impl Form {
         done.map_err(|error| error.message)
     }
 
+    /// Presses the button that opens the list `name`, or closes it.
+    fn press_button_of(&mut self, name: &str) {
+        let list = find(&self.read(), Role::ComboBox, name);
+        let mut parts = list.children.iter();
+        let button = parts.find(|part| part.role == Role::Button);
+        let button = button.expect("a list has its button").handle;
+        let done = self.platform.act(button, &ElementAction::Press);
+        done.expect("the button is pressed");
+    }
+
+    /// What the app has heard of its lists.
+    fn heard(&mut self) -> String {
+        let root = self.read();
+        let label = all(&root).into_iter().find(|e| e.name.starts_with(HEARD));
+        label.expect("the window has its label").name[HEARD.len()..].to_owned()
+    }
+
     fn set(&mut self, on: (Role, &str), text: &str) -> Result<(), String> {
         self.act(on, &ElementAction::SetValue(text.to_owned()))
     }
@@ -102,4 +125,76 @@ fn a_field_is_emptied() {
         find(&form.read(), note.0, note.1).value.as_deref(),
         Some("")
     );
+}
+
+/// The options `root` lists, by name.
+fn options(root: &RawElement) -> Vec<String> {
+    let options = all(root).into_iter().filter(|e| e.role == Role::ListItem);
+    options.map(|option| option.name.clone()).collect()
+}
+
+/// What `root` lists beside open lists and the names of buttons, which say
+/// what is open, and the label.
+fn rest(root: &RawElement) -> Vec<(Role, String, Option<String>)> {
+    let shown = all(root).into_iter().filter(|element| {
+        !matches!(element.role, Role::List | Role::ListItem | Role::Button)
+            && !element.name.starts_with(HEARD)
+    });
+    shown
+        .map(|e| (e.role, e.name.clone(), e.value.clone()))
+        .collect()
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn a_window_with_an_open_list_is_read_whole_and_its_options_are_chosen() {
+    const FRUITS: [&str; 3] = ["Apples", "Pears", "Plums"];
+    for styles in [false, true] {
+        let mut form = Form::start(styles);
+        let closed = form.read();
+        assert_eq!(options(&closed), [""; 0]);
+        for (list, choice) in [
+            ("Fruit", ElementAction::Press),
+            ("Tree", ElementAction::Select),
+        ] {
+            let before = rest(&form.read());
+            form.press_button_of(list);
+            let open = form.read();
+            // Each option and each other element once, and in its list.
+            assert_eq!(options(&open), FRUITS, "{list}, styles {styles}");
+            assert_eq!(options(&find(&open, Role::ComboBox, list)), FRUITS);
+            assert_eq!(rest(&open), before, "{list}, styles {styles}");
+            let secret = find(&open, Role::TextField, "Secret");
+            assert_eq!((secret.state.password, secret.value), (true, None));
+
+            let heard = form.heard();
+            assert_eq!(form.act((Role::ListItem, "Pears"), &choice), Ok(()));
+            let news = form.heard()[heard.len()..].to_owned();
+            let told = format!(" {list}=Pears");
+            assert_eq!(news.matches(&told).count(), 1, "{news:?}, styles {styles}");
+            let now = find(&form.read(), Role::ComboBox, list);
+            assert_eq!(now.value.as_deref(), Some("Pears"));
+            // A press closes the list as a click does, a select leaves it.
+            let left: &[&str] = if choice == ElementAction::Press {
+                &[]
+            } else {
+                &FRUITS
+            };
+            assert_eq!(options(&now), left);
+        }
+    }
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn no_other_option_is_chosen_when_the_list_changes_as_it_closes() {
+    for styles in [false, true] {
+        let mut form = Form::start(styles);
+        form.press_button_of("Swap");
+        let pressed = form.act((Role::ListItem, "Pears"), &ElementAction::Press);
+        assert!(pressed.is_err(), "styles {styles}");
+        assert_eq!(form.heard(), " Swap=opened Swap=closed", "styles {styles}");
+        let now = find(&form.read(), Role::ComboBox, "Swap");
+        assert_eq!(now.value.as_deref(), Some(""), "styles {styles}");
+    }
 }
