@@ -317,7 +317,7 @@ impl Drop for Turn {
 
 /// The path Windows has for `folder`, which is there: every link followed,
 /// every part as the disk spells it, and written plainly.
-fn real(folder: &Path) -> io::Result<PathBuf> {
+pub(super) fn real(folder: &Path) -> io::Result<PathBuf> {
     let found = fs::canonicalize(folder)?;
     let text = (found.to_str()).ok_or_else(|| io::Error::other("its path is not text"))?;
     let plain = match text.strip_prefix(r"\\?\UNC\") {

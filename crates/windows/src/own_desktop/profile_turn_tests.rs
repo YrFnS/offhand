@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use offhand_core::config::{Browser, MARK, PROFILE_CHARS};
 use offhand_core::error::{Error, ErrorCode};
 
-use super::profile::Profile;
+use super::profile::{Profile, real};
 use super::profile_tests::{browsers_own, junction, names, scratch};
 
 /// Settings with `profile` in `root`, and at most `most` folders.
@@ -238,6 +238,9 @@ fn a_folder_whose_files_are_still_open_is_waited_for_and_then_passed_over() {
 #[test]
 fn a_folder_with_no_room_for_its_number_is_refused_before_anything_is_made() {
     let root = scratch("no-room");
+    // As Windows has it: the temporary folder may be spelled shorter
+    // (`RUNNER~1`), and both spellings must fit.
+    let root = real(&root).expect("the folder is there");
     let used = root.display().to_string().encode_utf16().count() + 1;
     let of = |chars: usize| Browser {
         profile: root.join("a".repeat(chars - used)),
