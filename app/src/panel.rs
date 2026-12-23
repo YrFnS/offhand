@@ -235,13 +235,14 @@ fn reason(words: &Words, failure: Failure) -> slint::SharedString {
 
 fn row(agent: &Agent, now: u64) -> AgentRow {
     let name = |said: &str| plain(said, LONGEST_NAME);
-    let (app, title) = match (&agent.window, &agent.other_window) {
-        (None, None) => Default::default(),
-        (Some(one), None) | (None, Some(one)) => (name(&one.app), name(&one.title)),
+    let windows: Vec<_> = agent.window.iter().chain(&agent.other_windows).collect();
+    let (app, title) = match *windows {
+        [] => Default::default(),
+        [one] => (name(&one.app), name(&one.title)),
         // Two titles do not fit in a line.
-        (Some(one), Some(other)) => {
-            let apps = format!("{}, {}", name(&one.app), name(&other.app));
-            (apps, String::new())
+        _ => {
+            let apps: Vec<_> = windows.iter().map(|window| name(&window.app)).collect();
+            (apps.join(", "), String::new())
         }
     };
     let seconds = now.saturating_sub(agent.started.unwrap_or(now));

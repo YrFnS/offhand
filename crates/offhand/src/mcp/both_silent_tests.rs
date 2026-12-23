@@ -155,7 +155,7 @@ fn a_session_that_breaks_down_says_so_and_the_other_goes_on() {
             // Its window is nobody's now, and the agent is still listed.
             let listed = server.listed();
             assert_eq!((listed.len(), &listed[0]["state"]), (1, &json!("ready")));
-            assert_eq!(listed[0].get("other_window"), None);
+            assert_eq!(listed[0].get("other_windows"), None);
         });
     }
 }

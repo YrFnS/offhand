@@ -184,8 +184,8 @@ Options for mcp:
 
 agents prints one line for each session of mcp, run and act that can act (no dry run):
 its number; the client's name; ready, working, paused or stopped; its mode and desktop;
-the id of its process; and its window, or two when it has one on each desktop: the second is
-`other_window` in JSON. In JSON `started` is in seconds since 1970, UTC.
+the id of its process; and its windows, the one it works on now first: the others are
+`other_windows` in JSON. In JSON `started` is in seconds since 1970, UTC.
 A window one agent works is refused to every other until that session ends. stop has the
 force of the stop key: the session runs no further line, and nothing its agent does lifts
 that. Each run of act is an agent of its own, so there a stop ends that run and no later

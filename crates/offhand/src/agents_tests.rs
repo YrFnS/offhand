@@ -116,7 +116,7 @@ fn the_json_of_the_list_has_these_names_and_no_other() {
     );
     let one = scratch.agent("claude-code", Mode::Background, Desktop::Own);
     let two = scratch.agent("run", Mode::Drive, Desktop::Person);
-    one.window(Some(&window("charmap", "Character Map")));
+    one.windows(&[&window("charmap", "Character Map")]);
     one.working().unwrap();
     two.rests(State::Paused);
     let (text, mut data) = scratch.show();
@@ -151,10 +151,7 @@ fn the_json_of_the_list_has_these_names_and_no_other() {
 fn a_hostile_name_or_title_stays_on_its_line() {
     let scratch = Scratch::new("hostile");
     let seat = scratch.agent("a\"\n9 \"b", Mode::Background, Desktop::Person);
-    seat.window(Some(&window(
-        "x\u{1b}[2J",
-        "\u{202e}title\r\n9 \"c\" ready",
-    )));
+    seat.windows(&[&window("x\u{1b}[2J", "\u{202e}title\r\n9 \"c\" ready")]);
     let (text, _) = scratch.show();
     assert_eq!(text.lines().count(), 1, "{text}");
     assert!(text.starts_with("1 \"a\\\"\\n9 \\\"b\" ready "), "{text}");

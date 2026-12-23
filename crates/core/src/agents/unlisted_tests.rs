@@ -62,7 +62,7 @@ fn one_that_cannot_get_in_is_refused_until_it_can() {
     assert!(claim(&seat, NOTES).is_err() && !seat.stop_asked());
     // What it is told meanwhile is not lost.
     seat.client("claude-code");
-    seat.window(Some(&window(103, "notepad", "notes.txt")));
+    seat.windows(&[&window(103, "notepad", "notes.txt")]);
     assert!(folder.names().is_empty());
     open.store(true, SeqCst);
     seat.working().unwrap();

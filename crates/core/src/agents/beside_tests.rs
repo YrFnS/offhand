@@ -28,11 +28,11 @@ fn two_sessions_are_one_agent_that_says_what_both_do() {
     let one = folder.agent("a");
     let two = one.beside();
     assert_eq!((one.listed(), two.listed()), (Ok(1), Ok(1)));
-    one.window(Some(&window(103, "notepad", "notes.txt")));
-    assert_eq!(only(&folder).other_window, None);
-    two.window(Some(&window(104, "mail", "Mail")));
+    one.windows(&[&window(103, "notepad", "notes.txt")]);
+    assert_eq!(only(&folder).other_windows, []);
+    two.windows(&[&window(104, "mail", "Mail")]);
     let says = only(&folder);
-    let windows = [says.window, says.other_window].map(|window| window.unwrap().app);
+    let windows = [&says.window.unwrap(), &says.other_windows[0]].map(|window| window.app.clone());
     assert_eq!(windows, ["notepad", "mail"]);
     // It works while one of the two does, whatever the other says after.
     two.working().unwrap();
@@ -45,7 +45,7 @@ fn two_sessions_are_one_agent_that_says_what_both_do() {
     // One that ended says nothing more, and the agent lives on.
     drop(one);
     let says = only(&folder);
-    assert_eq!((says.state, says.other_window), (State::Ready, None));
+    assert_eq!((says.state, says.other_windows), (State::Ready, vec![]));
     assert_eq!(says.window.unwrap().app, "mail");
     drop(two);
     assert_eq!(folder.names(), ["1.lock"]);

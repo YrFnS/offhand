@@ -42,7 +42,7 @@ impl Holder {
         let Some(seat) = &self.seat else {
             return;
         };
-        seat.window(self.bound.as_ref().map(|bound| &bound.window));
+        seat.windows(self.bound.as_ref().map(|bound| &bound.window).as_slice());
         seat.rests(match self.stopped() {
             Some(Stopped::Person | Stopped::Outside) => State::Stopped,
             Some(Stopped::Caller) => State::Paused,

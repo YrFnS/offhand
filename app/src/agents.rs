@@ -22,8 +22,9 @@ pub struct Agent {
     pub client: Option<String>,
     pub desktop: Option<Desktop>,
     pub window: Option<AppWindow>,
-    /// Of an agent on both desktops that has a window on each.
-    pub other_window: Option<AppWindow>,
+    /// Those it has beside that one, on either desktop.
+    #[serde(default)]
+    pub other_windows: Vec<AppWindow>,
     pub state: Option<State>,
     /// Unix seconds.
     pub started: Option<u64>,

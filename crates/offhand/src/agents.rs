@@ -137,8 +137,8 @@ pub fn halt(args: &StopArgs) -> Result<(String, Value), Error> {
 }
 
 /// `2 "claude-code" working background own pid 1234 window "app" "title"`,
-/// and for a second window of an agent on both desktops one more `window`
-/// with its names. A client names itself and a window its title, so each is
+/// the current one of its windows, and for each other one more `window` with
+/// its names. A client names itself and a window its title, so each is
 /// quoted. An agent of which only the number is known is `2 unknown`, and
 /// why.
 fn line(agent: &Agent) -> String {
@@ -153,10 +153,12 @@ fn line(agent: &Agent) -> String {
         format!("{} {}", quote(app, usize::MAX), quote(title, usize::MAX))
     };
     let window = (says.window.as_ref()).map_or_else(|| "none".to_owned(), named);
-    let other = says.other_window.as_ref();
-    let other = other.map_or_else(String::new, |other| format!(" window {}", named(other)));
+    let others = says.other_windows.iter();
+    let others: String = others
+        .map(|other| format!(" window {}", named(other)))
+        .collect();
     format!(
-        "{} {} {state} {} {} pid {} window {window}{other}\n",
+        "{} {} {state} {} {} pid {} window {window}{others}\n",
         agent.number,
         quote(&says.client, usize::MAX),
         says.mode.as_str(),
@@ -167,8 +169,8 @@ fn line(agent: &Agent) -> String {
 
 /// The names here are a contract. `started` is in seconds since 1970, UTC.
 /// `id` is what `offhand stop --id` takes. Of an agent that says nothing of
-/// itself all but the number and, as a rule, the id is null. Only an agent
-/// with a window on each desktop has an `other_window`.
+/// itself all but the number and, as a rule, the id is null. `window` is
+/// the current one, and only an agent with more has `other_windows`.
 fn json(agent: &Agent) -> Value {
     let says = agent.says.as_ref();
     let named = |Named { app, title }: &Named| json!({ "app": app, "title": title });
@@ -184,8 +186,11 @@ fn json(agent: &Agent) -> Value {
         "state": agent.state.map(State::as_str),
         "started": says.map(|says| says.started),
     });
-    if let Some(other) = says.and_then(|says| says.other_window.as_ref()) {
-        data["other_window"] = named(other);
+    let others = says.map_or_else(Vec::new, |says| {
+        says.other_windows.iter().map(named).collect()
+    });
+    if !others.is_empty() {
+        data["other_windows"] = others.into();
     }
     data
 }

@@ -14,7 +14,7 @@ use super::files::{Files, a_moment, failed};
 use crate::desktop::Desktops;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::platform::Window;
+use crate::platform::{Window, WindowHandle};
 use crate::text::shorten;
 
 /// How long the start of a batch waits for a file of the list that another
@@ -59,10 +59,11 @@ pub(super) struct Told {
 
 /// What one session of an agent does.
 pub(super) struct Doing {
-    pub(super) window: Option<Named>,
+    /// The windows it has, the current one first.
+    pub(super) windows: Vec<(WindowHandle, Named)>,
     state: State,
-    /// The window it works.
-    pub(super) claim: Option<Claim>,
+    /// Those it worked.
+    pub(super) claims: Vec<Claim>,
 }
 
 impl Told {
@@ -74,9 +75,9 @@ impl Told {
     /// Adds a session that does nothing yet, and gives its index.
     fn adds_part(&mut self) -> usize {
         self.parts.push(Some(Doing {
-            window: None,
+            windows: Vec::new(),
             state: State::Ready,
-            claim: None,
+            claims: Vec::new(),
         }));
         self.parts.len() - 1
     }
@@ -90,8 +91,10 @@ impl Told {
         let state = ranked
             .into_iter()
             .find(|state| doing().any(|part| part.state == *state));
-        let mut windows = doing().filter_map(|part| part.window.clone());
-        (self.entry.window, self.entry.other_window) = (windows.next(), windows.next());
+        let windows = doing().flat_map(|part| &part.windows);
+        let mut windows = windows.map(|(_, named)| named.clone());
+        self.entry.window = windows.next();
+        self.entry.other_windows = windows.collect();
         self.entry.state = state.unwrap_or(State::Ready);
     }
 }
@@ -140,7 +143,7 @@ impl Seat {
             mode,
             desktop: desktop.into(),
             window: None,
-            other_window: None,
+            other_windows: Vec::new(),
             state: State::Ready,
             started: since.map_or(0, |since| since.as_secs()),
         };
@@ -162,7 +165,7 @@ impl Seat {
 
     /// The seat of one more session of this same agent, on another thread
     /// of the process: it has the same number and is stopped with it, and
-    /// claims a window of its own.
+    /// claims windows of its own.
     #[must_use]
     pub fn beside(&self) -> Self {
         self.0.held.seat()
@@ -188,14 +191,16 @@ impl Seat {
         self.say(|entry, _| entry.client = shorten(name, CHARS));
     }
 
-    /// Takes the window the session is bound to.
-    pub fn window(&self, window: Option<&Window>) {
-        self.say(|_, me| {
-            me.window = window.map(|window| Named {
-                app: shorten(&window.app, CHARS),
-                title: shorten(&window.title, CHARS),
-            });
-        });
+    /// Takes the windows the session has, the current one first. Any other
+    /// that it worked is free from here on.
+    pub fn windows(&self, windows: &[&Window]) {
+        let named = |window: &&Window| {
+            let [app, title] = [&window.app, &window.title].map(|text| shorten(text, CHARS));
+            (window.handle, Named { app, title })
+        };
+        self.say(|_, me| me.windows = windows.iter().map(named).collect());
+        let has = |claimed| windows.iter().any(|window| window.handle == claimed);
+        self.0.held.release(self.0.index, |claimed| !has(claimed));
     }
 
     /// Says that a batch begins, and gets into the list first when it is
@@ -221,7 +226,7 @@ impl Seat {
 
     /// Says what the session does while none of its lines runs. A stopped
     /// one runs no line again, and neither does another session of the
-    /// agent, so the window of each that runs none now is free from here on.
+    /// agent, so the windows of each that runs none now are free from here on.
     pub fn rests(&self, state: State) {
         if state == State::Stopped {
             self.0.held.release_all_but_working(self.0.index);
@@ -263,7 +268,7 @@ impl Seat {
 impl Drop for Part {
     /// The session ended. What is left of its agent says so.
     fn drop(&mut self) {
-        self.held.release(self.index);
+        self.held.release(self.index, |_| true);
         let more = {
             let mut told = self.held.told();
             if let Some(part) = told.parts.get_mut(self.index) {
@@ -304,7 +309,7 @@ impl Held {
         written
     }
 
-    /// Frees the window of the session `stopped`, and of every other that
+    /// Frees the windows of the session `stopped`, and of every other that
     /// runs no batch now.
     fn release_all_but_working(&self, stopped: usize) {
         let rests = |(index, part): (usize, &Option<Doing>)| {
@@ -315,7 +320,7 @@ impl Held {
             .filter_map(rests)
             .collect();
         for index in resting {
-            self.release(index);
+            self.release(index, |_| true);
         }
     }
 
@@ -373,7 +378,7 @@ impl Held {
 impl Drop for Held {
     /// The files first, and the lock with the fields after: what is there
     /// without its lock would be a dead agent's. Each session let go of its
-    /// window as it ended.
+    /// windows as it ended.
     fn drop(&mut self) {
         if let Ok(files) = self.files() {
             _ = entry::clear(files.folder(), self.told().entry.number);

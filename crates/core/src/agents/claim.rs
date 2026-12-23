@@ -1,7 +1,8 @@
 //! One window belongs to one agent.
 //!
 //! An agent claims the window a batch is about to act on, and holds the
-//! claim for as long as its session lasts. The claim is a lock on one file
+//! claim for as long as its session has that window, also while it works
+//! another of its own. The claim is a lock on one file
 //! for each window handle, so two that ask at once get one yes, and the
 //! claim of a process that died is free. The windows a claimed window owns,
 //! its menus and dialogs, go with it.
@@ -12,8 +13,8 @@
 //! by an agent that takes itself for the only one.
 //!
 //! A session the person stopped runs no line again, and its process may
-//! live on for hours, waiting for its client. So its window is free. The
-//! session lets go of it when it sees the stop (`Seat::rests`). One that
+//! live on for hours, waiting for its client. So its windows are free. The
+//! session lets go of them when it sees the stop (`Seat::rests`). One that
 //! waits for its client does not see a stop from outside, and there the
 //! next agent takes the window: when the stop was asked for, and the list
 //! then does not say that a batch runs. A session says so before it looks
@@ -29,7 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use super::entry::{self, Entry, State};
 use super::files::{Files, PAUSE, a_moment, failed, patiently, remove};
-use super::seat::{Held, Part, Seat, Told};
+use super::seat::{Doing, Held, Part, Seat};
 use crate::error::{Error, ErrorCode};
 use crate::platform::WindowHandle;
 use crate::text::{printable, quote};
@@ -46,7 +47,7 @@ struct Numbered {
     window: WindowHandle,
 }
 
-/// The window an agent works.
+/// A window an agent works.
 pub(super) struct Claim {
     window: Numbered,
     /// Locked for as long as the claim holds.
@@ -140,10 +141,15 @@ fn take(files: &Files, window: Numbered) -> Result<Option<File>, Error> {
     locked(files, &path)
 }
 
-/// The windows of the display of `window`, but itself, that agents work, at
-/// the door. What agents that are gone left of any window is removed. Any program may put a file
-/// here, so one that goes wrong costs its own window and no other.
-fn others(files: &Files, window: Numbered) -> Result<Vec<WindowHandle>, Error> {
+/// The windows of the display `display` that agents work, but `mine`, at
+/// the door. What agents that are gone left of any window is removed. Any
+/// program may put a file here, so one that goes wrong costs its own window
+/// and no other.
+fn others(
+    files: &Files,
+    display: Option<u16>,
+    mine: &[Numbered],
+) -> Result<Vec<WindowHandle>, Error> {
     let folder = files.folder();
     let names = entry::names(folder).map_err(|error| failed("reading", folder, &error))?;
     let handle = |name: &str| {
@@ -157,7 +163,7 @@ fn others(files: &Files, window: Numbered) -> Result<Vec<WindowHandle>, Error> {
     };
     let mut worked = Vec::new();
     for other in names.iter().filter_map(|name| handle(name)) {
-        if other == window {
+        if mine.contains(&other) {
             continue;
         }
         match take(files, other) {
@@ -166,7 +172,7 @@ fn others(files: &Files, window: Numbered) -> Result<Vec<WindowHandle>, Error> {
             // A directory is nobody's lock. A file that cannot be opened
             // may be somebody's.
             Err(_) if paths(folder, other).0.is_dir() => {}
-            Ok(None) | Err(_) if other.display == window.display => worked.push(other.window),
+            Ok(None) | Err(_) if other.display == display => worked.push(other.window),
             Ok(None) | Err(_) => {}
         }
     }
@@ -200,14 +206,15 @@ impl Seat {
     /// Whether this session works `window`.
     pub fn holds(&self, window: WindowHandle) -> bool {
         let mut told = self.0.held.told();
-        let claim = told.part(self.0.index).and_then(|me| me.claim.as_ref());
-        claim.is_some_and(|claim| claim.window.window == window)
+        let claims = told.part(self.0.index).map(|me| &me.claims);
+        claims.is_some_and(|claims| claims.iter().any(|claim| claim.window.window == window))
     }
 
-    /// Claims `window` for this session, for as long as it lasts or
-    /// until it claims another. `refused` while another agent works it, or
+    /// Claims `window` for this session, for as long as it lasts, or until
+    /// it says that it has others and not this one (`windows`). `refused` while another agent works it, or
     /// works the window it goes with, and another error when that cannot be told:
-    /// in both cases the caller runs nothing on it. `owned` is asked only
+    /// in both cases the caller runs nothing on it, and what the session
+    /// worked before stays its own. `owned` is asked only
     /// when another agent works some window. `display` is what
     /// `Platform::display_number` answers.
     pub fn claim(
@@ -229,11 +236,15 @@ impl Seat {
                         window: other,
                     },
                 );
-                self.0.held.release(self.0.index);
+                self.0
+                    .held
+                    .release(self.0.index, |claimed| claimed == window);
                 Err(refusal)
             }
             Err(error) => {
-                self.0.held.release(self.0.index);
+                self.0
+                    .held
+                    .release(self.0.index, |claimed| claimed == window);
                 Err(error.context(
                     "nothing was run, since it cannot be told whether another agent works this \
                      window",
@@ -248,8 +259,10 @@ impl Seat {
         let Part { held, index } = &*self.0;
         let files = held.files()?;
         let door = door(files)?;
-        // A session is one window: the one it worked before is free.
-        held.let_go(*index);
+        // One it worked before and has no more is free.
+        let has = |me: &mut Doing| me.windows.iter().map(|(window, _)| *window).collect();
+        let has: Vec<_> = held.told().part(*index).map(has).unwrap_or_default();
+        held.let_go(*index, |claimed| !has.contains(&claimed));
         let Some(lock) = take(files, window)? else {
             return Ok(Some(window.window));
         };
@@ -263,9 +276,13 @@ impl Seat {
         let (_, owner) = paths(files.folder(), window);
         let written = files.write(&owner, me.to_string().as_bytes(), a_moment());
         written.map_err(|error| failed("writing", &owner, &error))?;
-        let others = others(files, window)?;
+        let mut mine = vec![window];
         if let Some(me) = held.told().part(*index) {
-            me.claim = Some(Claim {
+            mine.extend(me.claims.iter().map(|claim| claim.window));
+        }
+        let others = others(files, window.display, &mine)?;
+        if let Some(me) = held.told().part(*index) {
+            me.claims.push(Claim {
                 window,
                 _lock: lock,
             });
@@ -281,7 +298,7 @@ impl Seat {
     fn refusal(&self, window: WindowHandle, other: Numbered) -> Error {
         let held = &self.0.held;
         let named = held.told().part(self.0.index).and_then(|me| {
-            let named = me.window.as_ref()?;
+            let (_, named) = me.windows.iter().find(|(has, _)| *has == window)?;
             let quoted = |text: &str| quote(text, usize::MAX);
             Some(format!(" {} {}", quoted(&named.app), quoted(&named.title)))
         });
@@ -312,36 +329,38 @@ impl Seat {
 }
 
 impl Held {
-    /// Frees the window the session `index` works, if it works one. The
-    /// files of one that waits at the door in vain stay for the next claim
-    /// to clear away, and the lock goes all the same.
-    pub(super) fn release(&self, index: usize) {
-        let claimed = |told: &mut Told| told.part(index).is_some_and(|part| part.claim.is_some());
-        if !claimed(&mut self.told()) {
+    /// Frees those of the windows the session `index` works that are
+    /// `free`. The files of one that waits at the door in vain stay for the
+    /// next claim to clear away, and the lock goes all the same.
+    pub(super) fn release(&self, index: usize, free: impl Fn(WindowHandle) -> bool) {
+        let is_free = |claim: &Claim| free(claim.window.window);
+        let claimed = |part: &mut Doing| part.claims.iter().any(is_free);
+        if !self.told().part(index).is_some_and(claimed) {
             return;
         }
         match self.files().and_then(door) {
-            Ok(_door) => self.let_go(index),
-            Err(_) => _ = self.unclaimed(index),
+            Ok(_door) => self.let_go(index, free),
+            Err(_) => _ = self.unclaimed(index, free),
         }
     }
 
-    /// Takes the claim of the session `index` from it.
-    fn unclaimed(&self, index: usize) -> Option<Claim> {
-        self.told().part(index)?.claim.take()
+    /// Takes the claims on what is `free` from the session `index`.
+    fn unclaimed(&self, index: usize, free: impl Fn(WindowHandle) -> bool) -> Vec<Claim> {
+        let is_free = |claim: &mut Claim| free(claim.window.window);
+        let taken = |part: &mut Doing| part.claims.extract_if(.., is_free).collect();
+        self.told().part(index).map(taken).unwrap_or_default()
     }
 
     /// `release`, at the door.
-    fn let_go(&self, index: usize) {
-        let Some(claim) = self.unclaimed(index) else {
-            return;
-        };
-        // Once a stop was asked for, the files of that name may be of the
-        // agent that took the window after this one (see `take`).
-        if !self.stop_asked()
-            && let Ok(files) = self.files()
-        {
-            _ = erase(files.folder(), claim.window);
+    fn let_go(&self, index: usize, free: impl Fn(WindowHandle) -> bool) {
+        for claim in self.unclaimed(index, free) {
+            // Once a stop was asked for, the files of that name may be of
+            // the agent that took the window after this one (see `take`).
+            if !self.stop_asked()
+                && let Ok(files) = self.files()
+            {
+                _ = erase(files.folder(), claim.window);
+            }
         }
     }
 }
