@@ -8,9 +8,9 @@ use offhand_core::perception::{Bounds, Capabilities, Role, State};
 /// The roles this file tells apart by more than their core role.
 const CHECK_BOX: u32 = 7;
 const CHECK_MENU_ITEM: u32 = 8;
-const COMBO_BOX: u32 = 11;
+pub(crate) const COMBO_BOX: u32 = 11;
 const MENU: u32 = 33;
-const MENU_ITEM: u32 = 35;
+pub(crate) const MENU_ITEM: u32 = 35;
 const POPUP_MENU: u32 = 41;
 const PUSH_BUTTON: u32 = 43;
 const PUSH_BUTTON_MENU: u32 = 129;
@@ -20,6 +20,7 @@ const RADIO_BUTTON: u32 = 44;
 const RADIO_MENU_ITEM: u32 = 45;
 const PANEL: u32 = 39;
 const SEPARATOR: u32 = 50;
+const TABLE_CELL: u32 = 56;
 const TOGGLE_BUTTON: u32 = 62;
 const LEVEL_BAR: u32 = 103;
 const SWITCH: u32 = 130;
@@ -113,6 +114,8 @@ pub(crate) struct Facts {
     pub(crate) component: bool,
     pub(crate) editable_text: bool,
     pub(crate) selection: bool,
+    pub(crate) table: bool,
+    pub(crate) text: bool,
     pub(crate) value: bool,
     /// The names of its actions, in the order `DoAction` numbers them, as
     /// the toolkit gives them and in lower case. Read apart from the rest
@@ -136,7 +139,8 @@ pub(crate) struct Facts {
 /// Where an element's value is read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Held {
-    /// The text it holds: it offers the EditableText interface.
+    /// The text it holds: it offers the EditableText interface, or is a
+    /// cell that offers the Text interface.
     Text,
     /// The number it stands at: it offers the Value interface.
     Number,
@@ -152,6 +156,8 @@ impl Facts {
         self.component = offers("org.a11y.atspi.Component");
         self.editable_text = offers("org.a11y.atspi.EditableText");
         self.selection = offers("org.a11y.atspi.Selection");
+        self.table = offers("org.a11y.atspi.Table");
+        self.text = offers("org.a11y.atspi.Text");
         self.value = offers("org.a11y.atspi.Value");
     }
 
@@ -163,6 +169,11 @@ impl Facts {
     /// by its role, `password text`, and has no state for it.
     pub(crate) fn password(&self) -> bool {
         self.inside_password || self.role == PASSWORD_TEXT
+    }
+
+    /// A cell of a table, whose text a spreadsheet does not let be written.
+    pub(crate) fn is_cell(&self) -> bool {
+        self.role == TABLE_CELL
     }
 
     /// Whether the element says it makes its children as they are asked
@@ -193,7 +204,7 @@ impl Facts {
     pub(crate) fn held(&self) -> Held {
         if self.password() {
             Held::Nothing
-        } else if self.editable_text {
+        } else if self.editable_text || (self.text && self.is_cell()) {
             Held::Text
         } else if self.holds_number() {
             Held::Number
@@ -278,18 +289,6 @@ impl Facts {
     /// Whether a child of this role says that its parent opens a menu.
     pub(crate) fn is_menu(role: u32) -> bool {
         [MENU, MENU_ITEM, POPUP_MENU].contains(&role)
-    }
-
-    /// Whether an item of this role in a drop-down list's menu is an
-    /// option: not a line between two, nor a menu of further options.
-    pub(crate) fn is_option(role: u32) -> bool {
-        role == MENU_ITEM
-    }
-
-    /// Whether the element is a drop-down list that `combo::fill` asks
-    /// about.
-    pub(crate) fn drops_down(&self) -> bool {
-        self.role == COMBO_BOX && self.selection && !self.password()
     }
 
     /// Whether the element is a button that `popup::fill` asks about.

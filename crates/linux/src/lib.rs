@@ -140,6 +140,7 @@ mod mark_tests;
 mod mimeapps;
 #[cfg(test)]
 mod mimeapps_tests;
+mod one;
 mod open;
 #[cfg(test)]
 mod open_launch_tests;
@@ -177,6 +178,9 @@ mod settle_live_tests;
 mod stacking;
 #[cfg(test)]
 mod stacking_tests;
+mod table;
+#[cfg(test)]
+mod table_tests;
 mod tree;
 #[cfg(test)]
 mod tree_one_tests;
