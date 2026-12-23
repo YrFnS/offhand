@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, WindowChange};
 use offhand_core::config::Drive;
-use offhand_core::error::{Error, ErrorCode};
+use offhand_core::error::Error;
 use offhand_core::platform::{
     Answer, App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent,
     OpenTarget, PersonInput, PersonWatch, Placed, Platform, RawElement, Window, WindowHandle,
@@ -19,7 +19,7 @@ use crate::frame::{self, Shown};
 use crate::handles::Handles;
 use crate::input::announced;
 use crate::lend::Lends;
-use crate::listed::{Owner, Seen, Verdict, judge};
+use crate::listed::Owner;
 use crate::person::{Person, counts};
 use crate::tree::Kept;
 use crate::typing::Typing;
@@ -31,12 +31,16 @@ use crate::{
 use x11rb::protocol::xproto::ConnectionExt as _;
 
 mod errors;
+mod owned;
+#[cfg(test)]
+mod owned_tests;
 mod point;
 #[cfg(test)]
 mod test_support;
 
 pub(crate) use errors::gone;
 use errors::unknown;
+pub(crate) use owned::leads;
 
 /// The most elements one read of a window takes. Core asks for the whole
 /// tree and cuts what it prints itself, so this only ends the read of an
@@ -114,28 +118,6 @@ impl LinuxPlatform {
     pub fn set_typing_settle(&mut self, settle: Duration) {
         self.lends.settle(settle);
     }
-
-    /// Fails unless `window` is still the window the latest listing gave
-    /// its handle out for.
-    fn admit(&self, window: WindowHandle) -> Result<(), Error> {
-        let handle = window.0;
-        // An X id is 32 bits wide: a larger number is no window's.
-        let now = match u32::try_from(handle) {
-            Ok(id) => window_list::seen(&self.desktop, id)?,
-            Err(_) => Seen::Gone,
-        };
-        match judge(self.listed.get(&handle).copied(), now) {
-            Verdict::Same => Ok(()),
-            Verdict::Gone => Err(gone(handle)),
-            Verdict::Unknown => Err(Error::new(
-                ErrorCode::Io,
-                format!(
-                    "nothing says which process is behind the window {handle}, so nothing \
-                     shows that it is still the window that was listed"
-                ),
-            )),
-        }
-    }
 }
 
 impl LinuxPlatform {
@@ -162,20 +144,19 @@ impl LinuxPlatform {
 
 impl Platform for LinuxPlatform {
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
-        let made = window_list::made(&self.desktop)?;
-        let owners = made
-            .iter()
-            .filter_map(|(window, maker)| match maker.seen() {
-                Seen::Owned(owner) => Some((window.handle.0, owner)),
-                // Nothing is remembered of such a window, so `admit` lets no
-                // call through to it.
-                Seen::Gone | Seen::Unknown => None,
-            });
-        self.listed = owners.collect();
-        // An element is of its window: once that is gone, so is the element.
-        self.handles
-            .retain(|window| self.listed.contains_key(&window));
-        Ok(made.into_iter().map(|(window, _)| window).collect())
+        self.list()
+    }
+
+    fn owned(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        self.owned_by(window)
+    }
+
+    fn keyboard_in(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
+        self.has_keyboard(window)
+    }
+
+    fn popup_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+        self.popup(window, x, y)
     }
 
     /// The window's elements, read from its app over the accessibility
@@ -192,10 +173,12 @@ impl Platform for LinuxPlatform {
         Ok(tree)
     }
 
-    /// The element of the window that says it has the keyboard, read as
-    /// `element` reads one, with no handle that names it: core acts through
-    /// none it is given here. The search is `tree::read_focused`'s.
+    /// The element that says it has the keyboard, of the window or of the
+    /// dialog of it that has it, read as `element` reads one, with no handle
+    /// that names it: core acts through none it is given here. The search is
+    /// `tree::read_focused`'s.
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        let window = self.has_keyboard(window)?;
         let (mut bus, frame) = self.frame_of(window)?;
         let nobody = ElementHandle(0);
         tree::read_focused(&mut bus, frame, ELEMENTS_MOST, nobody)

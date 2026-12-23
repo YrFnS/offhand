@@ -333,6 +333,14 @@ impl Session {
         self.lines += 1;
         limits::check(command, &self.limits)?;
         let frame = self.frame();
+        // Before the element is read, so a dialog that opens in between is
+        // one the keyboard was not in.
+        let typed_in = match (self.mode, command, self.window) {
+            (Mode::Drive, Command::Type { .. } | Command::Key { .. }, Some(window)) => {
+                Some(platform.keyboard_in(window)?)
+            }
+            _ => None,
+        };
         let step = admit(
             platform,
             frame,
@@ -363,7 +371,7 @@ impl Session {
         let mut go = super::rejudge::again(frame, snapshot, rules, self.asking);
         let performed = if drives {
             let given = (limits, stop_key, person);
-            drive::perform(platform, window, &step, given, sleep, &mut go)
+            drive::perform(platform, window, (&step, typed_in), given, sleep, &mut go)
         } else {
             let (on, again) = ((self.window, self.desktop), &mut go);
             let posting = super::own_post::Posting {

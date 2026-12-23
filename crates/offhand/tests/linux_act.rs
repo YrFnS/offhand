@@ -95,7 +95,12 @@ struct Read {
     elements: Vec<Value>,
 }
 
+/// The window titled `title`, read. `gtk3-demo` opens it as a dialog of its
+/// own window, and a dialog is not listed: what says so is taken off it.
 fn observe(title: &str) -> Option<Read> {
+    let mut xprop = Command::new("xprop");
+    xprop.args(["-name", title, "-remove", "WM_TRANSIENT_FOR"]);
+    xprop.output().ok()?;
     let printed = offhand(&["observe", "--title", title, "--json"]).ok()?;
     let printed = json(&printed);
     let data = &printed["data"];

@@ -18,19 +18,48 @@ pub(super) struct Aim {
     pub owned: Option<WindowHandle>,
 }
 
+/// Whether `of`, whose rectangle is `bounds`, is what shows at the point of
+/// `aim`, or a menu or a list it has open, which may reach beyond it. A
+/// platform that cannot say which window shows leaves the rectangle to
+/// decide alone.
+fn shows(
+    platform: &mut dyn Platform,
+    (of, bounds): (WindowHandle, Bounds),
+    aim: &Aim,
+) -> Result<bool, Error> {
+    let shown = match platform.shows_at(of, aim.x, aim.y) {
+        Err(cannot_say) if cannot_say.code == ErrorCode::Unsupported => true,
+        answer => answer?,
+    };
+    Ok(shown && bounds.holds(aim.x, aim.y) || platform.popup_at(of, aim.x, aim.y)?)
+}
+
+/// `stale_ref` unless `of` still has the keyboard, the one of `window` and
+/// the windows it owns that had it when the element the keys go to was
+/// judged. A dialog that opens or closes takes the keyboard elsewhere, to
+/// an element no check has read.
+pub(super) fn same_keyboard(
+    platform: &mut dyn Platform,
+    window: WindowHandle,
+    of: WindowHandle,
+) -> Result<(), Error> {
+    if platform.keyboard_in(window)? == of {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::StaleRef,
+        "a dialog of the session's window opened or closed and the keyboard moved with it, so \
+         the rest of the line was not posted; observe again",
+    ))
+}
+
 /// `refused` unless `of`, a window the session's window owns, holds the
 /// point of `aim` and is what shows there: the pointer goes to an element
-/// of a menu or a dialog only where a click lands on that very window. A
-/// platform that cannot say which window shows leaves its rectangle to
-/// decide alone. `stale_ref` once the window is no longer owned.
+/// of a menu or a dialog only where a click lands on that very window.
+/// `stale_ref` once the window is no longer owned.
 fn held(platform: &mut dyn Platform, of: WindowHandle, aim: &Aim) -> Result<(), Error> {
     let bounds = platform.window(of, None)?.bounds;
-    let shows = match platform.shows_at(of, aim.x, aim.y) {
-        Ok(shows) => shows,
-        Err(cannot_say) if cannot_say.code == ErrorCode::Unsupported => true,
-        Err(error) => return Err(error),
-    };
-    if bounds.holds(aim.x, aim.y) && shows {
+    if shows(platform, (of, bounds), aim)? {
         return Ok(());
     }
     Err(Error::new(
@@ -80,7 +109,9 @@ fn behind(platform: &mut dyn Platform, window: WindowHandle) -> Error {
 /// `aims` lies outside it. `Ok` is its rectangle as listed. An aim at an
 /// element of a window it owns is held to that window instead (`held`):
 /// the session's window still has to be the one in front, which a
-/// platform says of it while a window it owns has the keyboard.
+/// platform says of it while a window it owns has the keyboard. While it
+/// owns one, an aim at an element of its own is `refused` where another
+/// window shows.
 ///
 /// A window's left and top edges are inside it; its right and bottom
 /// edges, at `x + width` and `y + height`, are not. So a window with no
@@ -103,25 +134,37 @@ pub(super) fn check(
     if !now.focused {
         return Err(behind(platform, window));
     }
-    let within = |start: i32, size: u32, at: i32| {
-        let start = i64::from(start);
-        (start..start + i64::from(size)).contains(&i64::from(at))
-    };
     let bounds = now.bounds;
     for aim in aims {
         if let Some(of) = aim.owned {
             held(platform, of, aim)?;
         }
     }
-    let inside = |aim: &&Aim| {
-        aim.owned.is_some()
-            || within(bounds.x, bounds.width, aim.x) && within(bounds.y, bounds.height, aim.y)
-    };
-    match aims.iter().find(|aim| !inside(aim)) {
-        Some(aim) => Err(Error::new(
-            ErrorCode::Refused,
-            format!("#{} lies outside the session's window", aim.id),
-        )),
-        None => Ok(bounds),
+    let own: Vec<&Aim> = aims.iter().filter(|aim| aim.owned.is_none()).collect();
+    for aim in &own {
+        if !bounds.holds(aim.x, aim.y) && !platform.popup_at(window, aim.x, aim.y)? {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                format!("#{} lies outside the session's window", aim.id),
+            ));
+        }
     }
+    // A click on what a dialog covers would land on the dialog, on an
+    // element no check has read.
+    if own.is_empty() || platform.owned(window)?.is_empty() {
+        return Ok(bounds);
+    }
+    for aim in own {
+        if !shows(platform, (window, bounds), aim)? {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                format!(
+                    "#{} is behind another window, which may be a dialog or a menu of the \
+                     session's window: act on that one first",
+                    aim.id
+                ),
+            ));
+        }
+    }
+    Ok(bounds)
 }

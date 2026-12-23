@@ -22,7 +22,9 @@ use crate::safety;
 pub(super) fn perform(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
-    step: &Step<'_>,
+    // The step, and for keys the window that had the keyboard when the
+    // element they go to was judged (`Platform::keyboard_in`).
+    (step, mut typed_in): (&Step<'_>, Option<WindowHandle>),
     (limits, stop_key, person): (&Limits, &mut StopKey, &mut Pause),
     sleep: &mut dyn FnMut(Duration),
     again: &mut dyn FnMut(&mut dyn Platform, &Command) -> Result<(), Error>,
@@ -157,10 +159,17 @@ pub(super) fn perform(
     // an event that waits its turn and is looked at as any is.
     let window = window.ok_or_else(super::own_desktop::no_window)?;
     let keys = matches!(step, Step::Type { .. } | Step::Key { .. });
-    let events = travel::lay_out(platform, window, person.pointer_speed(), events);
+    // The way to a dialog's element would leave the window, so that is a jump.
+    let speed = if aims.iter().any(|aim| aim.owned.is_some()) {
+        0
+    } else {
+        person.pointer_speed()
+    };
+    let events = travel::lay_out(platform, window, speed, events);
     let mut held = Held::new(platform);
     events.iter().enumerate().try_for_each(|(index, timed)| {
         if let Some((_, rest, said)) = before.iter().find(|(at, ..)| *at == index) {
+            typed_in = Some(held.platform().keyboard_in(window)?);
             again(held.platform(), rest).map_err(|error| {
                 Error::new(
                     error.code,
@@ -182,6 +191,10 @@ pub(super) fn perform(
         // each event, above and here; hand `front` the points if that costs.
         point::check(held.platform(), window, &points)?;
         let event = &timed.event;
+        // A key that opens a dialog as it goes down is let go there.
+        if let Some(of) = typed_in.filter(|_| !matches!(event, InputEvent::KeyUp(_))) {
+            front::same_keyboard(held.platform(), window, of)?;
+        }
         if let (true, InputEvent::PointerMove { x, y }) = (timed.on_the_way, event) {
             travel::inside(bounds, *x, *y)?;
             travel::shows(held.platform(), window, *x, *y)?;

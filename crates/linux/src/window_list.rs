@@ -54,8 +54,7 @@ pub(crate) fn made(desktop: &Desktop) -> Result<Vec<(Window, Maker)>, Error> {
              (_NET_CLIENT_LIST), and offhand lists the windows through it",
         ));
     };
-    let active = desktop.property(desktop.root, atoms._NET_ACTIVE_WINDOW, 1)?;
-    let active = active.as_ref().and_then(first_number);
+    let active = active(desktop)?;
     let (question, own) = (question_mark(desktop)?, process::read(std::process::id()).1);
     let mut found = Vec::new();
     for id in clients.value32().into_iter().flatten() {
@@ -69,6 +68,27 @@ pub(crate) fn made(desktop: &Desktop) -> Result<Vec<(Window, Maker)>, Error> {
         }
     }
     Ok(found)
+}
+
+/// The window the window manager says has the keyboard.
+pub(crate) fn active(desktop: &Desktop) -> Result<Option<Id>, Error> {
+    let active = desktop.property(desktop.root, desktop.atoms._NET_ACTIVE_WINDOW, 1)?;
+    Ok(active.as_ref().and_then(first_number))
+}
+
+/// The window that `id` says it is a dialog of (`WM_TRANSIENT_FOR`, ICCCM).
+pub(crate) fn dialog_of(desktop: &Desktop, id: Id) -> Result<Option<Id>, Error> {
+    let of = desktop.property(id, AtomEnum::WM_TRANSIENT_FOR.into(), 1)?;
+    Ok(of.as_ref().and_then(first_number))
+}
+
+/// The managed windows from the one at the back to the one in front, or
+/// none where the window manager does not say.
+pub(crate) fn stacked(desktop: &Desktop) -> Result<Vec<Id>, Error> {
+    let stack = desktop.atoms._NET_CLIENT_LIST_STACKING;
+    let stack = desktop.property(desktop.root, stack, u32::MAX)?;
+    let ids = stack.as_ref().and_then(GetPropertyReply::value32);
+    Ok(ids.map(Iterator::collect).unwrap_or_default())
 }
 
 /// The atom of the mark of a question window (`dialog::MARK`), or None

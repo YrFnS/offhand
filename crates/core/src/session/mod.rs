@@ -71,6 +71,8 @@ mod clock_tests;
 #[cfg(test)]
 mod confirm_tests;
 #[cfg(test)]
+mod dialog_tests;
+#[cfg(test)]
 mod drive_tests;
 #[cfg(test)]
 mod fixtures;

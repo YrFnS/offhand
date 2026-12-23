@@ -64,7 +64,8 @@
 //! The state is read from the window: minimized while ICCCM's `WM_STATE`
 //! holds `IconicState`, maximized while `_NET_WM_STATE` holds both
 //! maximized atoms (one of them alone is neither), in front while
-//! `_NET_ACTIVE_WINDOW` on the root names it. The rectangle is the one the
+//! `_NET_ACTIVE_WINDOW` on the root names it or a dialog of it (`leads`).
+//! The rectangle is the one the
 //! list of windows gives. Openbox marks a shaded window, one rolled up
 //! into its title bar, Iconic as well, so it reads as minimized:
 //! `window restore` of it is `refused`, `window minimize` answers with
@@ -91,7 +92,7 @@ use x11rb::protocol::xproto::{
     Window as Id,
 };
 
-use crate::platform::gone;
+use crate::platform::{gone, leads};
 use crate::stacking;
 use crate::window_request::{
     Atoms, Framed, Manager, Request, STEADY, Sent, elsewhere, framed, manager, request, sent,
@@ -134,7 +135,10 @@ fn read(desktop: &Desktop, atoms: &Atoms, id: Id) -> Result<Option<Placed>, Erro
     Ok(Some(Placed {
         state: state(wm_state, &ewmh, atoms),
         bounds: looked.inner,
-        front: active == Some(id),
+        front: match active {
+            Some(active) => active == id || leads(desktop, active, id)?,
+            None => false,
+        },
     }))
 }
 

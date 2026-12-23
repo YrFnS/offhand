@@ -47,3 +47,8 @@ pub(crate) fn judge(listed: Option<Owner>, now: Seen) -> Verdict {
         Seen::Owned(_) => Verdict::Gone,
     }
 }
+
+/// True when both are of a process that is known, and it is one process.
+pub(crate) fn same_maker(one: Seen, other: Seen) -> bool {
+    matches!((one, other), (Seen::Owned(one), Seen::Owned(other)) if one == other)
+}

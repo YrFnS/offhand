@@ -21,6 +21,13 @@ impl LinuxPlatform {
         point_shows::shows(&self.desktop, id, x, y)
     }
 
+    /// What `Platform::popup_at` answers.
+    pub(super) fn popup(&self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+        self.admit(window)?;
+        let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
+        point_shows::popup(&self.desktop, id, x, y)
+    }
+
     /// The element of `window` at the point, from its app, or None: where
     /// another window is on top, nothing is asked of any app; where the
     /// point is outside what the app draws in (the window manager's title

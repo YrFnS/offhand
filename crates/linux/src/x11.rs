@@ -29,6 +29,7 @@ x11rb::atom_manager! {
         AT_SPI_BUS,
         _NET_ACTIVE_WINDOW,
         _NET_CLIENT_LIST,
+        _NET_CLIENT_LIST_STACKING,
         _NET_FRAME_EXTENTS,
         UTF8_STRING,
         _NET_WM_NAME,
