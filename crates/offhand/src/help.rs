@@ -156,9 +156,10 @@ Options for run:
 Options for mcp:
   --mode <name>                      How the server's one session acts, for its whole life,
                                      as for act (default: from the config, else dry-run).
-                                     status says whether auto may use real input. The first
-                                     window its observe tool chooses stays its window until
-                                     one act opens another and names what is in it
+                                     status says whether auto may use real input. An observe
+                                     that names another window goes to it and one that names
+                                     the first goes back: limits.session_windows in the config
+                                     bounds how many windows it has, and status lists them
   --desktop <person|own|both>        Where the session works, as for act. The agent's
                                      own desktop lasts as long as the server: act opens an
                                      app there with snapshot 0 and answers with its window.

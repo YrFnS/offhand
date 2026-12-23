@@ -10,28 +10,27 @@ moment.
 
 ## First run
 
-Before your first use run `offhand doctor`. It prints a line per check, `ok`,
-`problem` or `unknown`, with what to do under each that is not `ok`: give
-those fixes to the person, do not work around them. What works differs by
-system and release: `doctor` says what does here.
+Run `offhand doctor` before all else. It prints a line per check, `ok`,
+`problem` or `unknown`, and what to do about each that is not `ok`: give that
+to the person, do not work around it. What works differs by system and
+release: `doctor` says.
 
 ## The loop
 
 1. Look. `observe` reads one window into a snapshot: a line that names the
    window, then one per element.
-2. Act. Send command lines that name elements by number, as in `click #2`.
-   The first line that fails or is refused stops the batch and drops the
-   rest.
+2. Act. Send lines that name elements by number, as `click #2`. The first
+   that fails or is refused stops the batch and drops the rest.
 3. Look again. Only the next snapshot shows what a line did, so read it
-   before you build on it. The MCP tool `act` ends its answer with that
-   snapshot, taken once the window is still: go on from its number.
+   before you build on it. Over MCP `act` ends its answer with that snapshot,
+   taken once the window is still: go on from its number.
 
 An element line reads `#4 field "To"="sam@example.com" focused set focus`:
-number, role, name, value, state words like `disabled`, and last the
+number, role, name, value, state words like `disabled`, then the
 commands it lists, here `set` and `focus`.
 
-Numbers belong to one snapshot. An older one, or one whose element is no
-longer what was listed, is `stale_ref`: observe again for new numbers.
+Numbers belong to one snapshot of one window. An older one, or one whose
+element is no longer what was listed, is `stale_ref`: observe again.
 
 A menu the window has open, or a dialog its app opened from it, is read with
 the window: its elements come first, under a line like
@@ -58,16 +57,19 @@ what to do from the person you work for.
 
 **The MCP server**, when your harness offers the tools `observe`, `act`,
 `status`, `stop`, `resume` and `unpause`. Prefer it: it keeps one session with
-its window and snapshot. The person adds it to the harness
-(`offhand mcp --print-config` prints the entry) and chooses its mode, for its
-whole life. `status` says the mode, window and snapshot number.
+its windows and snapshot. The person adds it to the harness
+(`offhand mcp --print-config` prints the entry) and chooses its mode, for
+good. `status` says the mode, windows and snapshot number.
 
 - `observe` takes one of `window` (a handle), `app` (the app's whole name)
-  or `title` (part of its title). The first window it reads stays the
-  session's until one `act` opens another and names what is in it.
-  It answers `snapshot` and a number, which `act` takes as `snapshot`, with
-  the lines as `commands`, one per line. With `text`, on the CLI `--text`,
-  `act` answers with only the elements that hold it.
+  or `title` (part of it). It answers `snapshot` and a number, which
+  `act` takes as `snapshot`, with the lines as `commands`, one per line. With
+  `text`, on the CLI `--text`, `act` answers with only the elements that hold
+  it.
+- An `observe` that names another window, also one `open` brought, goes to it;
+  one that names the first goes back. So a value read in one app is set in
+  another. `act` runs only in the window read last. You have at most
+  `limits.session_windows`.
 - `observe` with `screenshot` true adds a picture of the window, and unasked
   when it offers few elements. A target `640,400` is a pixel of the latest
   picture, counted from its top left. Use a point only where no element
@@ -83,24 +85,22 @@ offhand act --mode background --title "Notepad" --snapshot e1050e61a767bad3 'set
 ```
 
 Name the window, by `--title`, `--app` or its handle from `offhand windows`:
-with none, `observe` reads the one with the keyboard, maybe your own
-terminal. The first line `offhand observe` prints is `snapshot` and a mark
-for `--snapshot` with the same window: when that reads otherwise by then, no
-line runs: `stale_ref`.
+with none it is the one with the keyboard, maybe your own terminal. The first
+line `offhand observe` prints is `snapshot` and a mark, for `--snapshot` with
+the same window: once that reads otherwise no line runs: `stale_ref`.
 With `--json` a command prints one JSON object: `ok`, `command`, and `data`
 or an `error` with its `code` and `message`. `offhand act --stdin` reads the
-lines from standard input, which keeps typed text out of the process list.
-The CLI sends no picture, so a point runs only through the server.
+lines from standard input, to keep typed text out of the process list.
+The CLI sends no picture, so a point needs the server.
 
-`offhand run "task"` is not for you: it is offhand's own loop, with the
-person's model.
+Leave `offhand run "task"`: it is offhand's own loop, on the person's model.
 
 ## Modes
 
 - **dry-run**, the default: the lines are checked and nothing is done.
   `offhand act` with no `--mode` reads no screen and prints `allow` or
   `confirm` for each line.
-- **background**: accessibility actions on one window, behind the window the
+- **background**: accessibility actions on one window, behind the one the
   person is using. Their pointer, keyboard focus and clipboard stay theirs.
   It runs a plain `click` on an element that lists `click`, `scroll` on one
   that lists `scroll`, `set`, the six commands from `toggle` to `select`, and
@@ -108,9 +108,9 @@ person's model.
   `type`, `key`, `open`, a point, and any other click. The agent's own
   desktop runs some: see below.
 - **drive**: the person's real mouse and keyboard, on their desktop. Use it
-  only when they asked for it or agreed. A line runs only while the session's
-  window is in front: `window front` or `open` brings it there. When that is
-  `refused` too, ask the person to. `type` and `key` go to the element with
+  only when they asked for it or agreed. A line runs only while its window
+  is in front: `window front` or `open` brings it there. When that is `refused`
+  too, ask the person to. `type` and `key` go to the element with
   the keyboard focus in that window: put it there with `focus #4`.
 - **auto**: a line runs as in background, or by drive's rules where that
   would be `needs_drive`; the answer says which. The person can be asked once
@@ -135,7 +135,7 @@ window of the person's: ask them for `both`.
 ## The agent's own desktop
 
 `--desktop own` is a background session on a desktop of its own, which the
-person's screen is never switched to. It starts empty, and its apps end with
+person's screen never switches to. It starts empty, and its apps end with
 the session. Your first `open` shows it to the person in a watch window on
 theirs, unless they turned that off; `status` says if it is not. It is no
 sandbox: its apps run in the person's session and share its clipboard.
@@ -229,7 +229,7 @@ name than the one you opened, and after a web address.
   read as asked, and makes an earlier picture stale for a point: `observe`
   again.
 - `toggle #8` flips a box, `check #8` and `uncheck #8` leave it as the word
-  says. All need an element that lists `toggle`.
+  says. All need one that lists `toggle`.
 - `expand #9` and `collapse #9` need one that lists `expand`, `select #10` one
   that lists `select`.
 
@@ -246,8 +246,8 @@ name than the one you opened, and after a web address.
   by another. Tell the person what you wanted to do and wait.
 - **The stop key** is the person's: Esc twice, unless they set another. They
   can stop you from outside too. Then `observe` and `act` are `refused`, and
-  no tool lifts that: only the person restarting the server does. Say that
-  you were stopped, and stop. The tools `stop` and `resume` are your own
+  no tool lifts that: only the person restarting the server does. Say so, and
+  stop. The tools `stop` and `resume` are your own
   stop, and `resume` lifts no other. Never stop another agent, as
   `offhand stop 2` does, unless the person asked.
 - **A pause**: in drive mode the person's own mouse or keyboard ends the
@@ -268,16 +268,16 @@ A failed tool call answers the code, a colon and what happened. A stopped
 batch names the line, then its code. The CLI gives the code of a command that
 failed as a whole only with `--json`.
 
-- `invalid_args`: an option or an argument is unknown or missing, or no
+- `invalid_args`: an option or argument is unknown or missing, or no
   single window fits. Nothing ran; the message says how.
 - `invalid_command`: a line does not parse, is over a limit, or names a
-  pixel the picture does not have. Mend the line.
+  pixel that is not in the picture. Mend the line.
 - `invalid_config`: the config file does not load. `offhand doctor` names
   the key. It is the person's to mend: tell them.
-- `io`: the system or the app failed or did not answer in time. Observe
+- `io`: the system or the app failed or gave no answer in time. Observe
   again, try once more, then run `offhand doctor` and tell the person.
-- `needs_confirm`: the person did not say yes, or could not be asked. The
-  line did not run. Tell them and wait.
+- `needs_confirm`: no yes came, or nobody could be asked, so the line did not
+  run. Tell the person and wait.
 - `needs_drive`: the line takes real input: see Modes. On the agent's own
   desktop no mode does it: use another line or tell the person.
 - `permission_missing`: the system blocks offhand's input. Tell the person the
@@ -285,9 +285,9 @@ failed as a whole only with `--json`.
 - `refused`: the line may not run now: the element is disabled, the window is
   not in front or worked by another agent (use another), the keys have no
   target or one that takes no text, the watch window is not shown, or the
-  session is stopped, paused or out of lines. The message says which. Never
-  go around a stop, a pause or a watch window that is off.
-- `stale_ref`: the number, snapshot, mark, picture or window is no longer
-  current. Observe again, with `screenshot` for a point.
-- `unsupported`: this system, desktop or element cannot do it. Choose an
-  element that lists the command, another command, or tell the person.
+  session is stopped, paused or out of lines or windows. The message says
+  which. Never go around a stop, a pause or a watch window that is off.
+- `stale_ref`: the number, snapshot, mark, picture or window is not the
+  current one. Observe the one you mean, with `screenshot` for a point.
+- `unsupported`: this system, desktop or element cannot do it. Take an element
+  that lists the command, another command, or tell the person.

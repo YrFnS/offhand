@@ -9,7 +9,7 @@ pub const DESKTOPS: [&str; 2] = ["own", "person"];
 const OBSERVE: &str = " This server works on two desktops: the person's, with the windows they \
     have open, and the agent's own, which starts empty and which their screen does not show. It \
     looks on both, and the answer says on which the window is. When both have one it is the \
-    agent's own, and `desktop` reads the other. Each desktop has its own window, as said above; \
+    agent's own, and `desktop` reads the other. Each desktop has its own windows, as said above; \
     a later call that names none is for the window of the call before it.";
 
 const ACT: &str = " The number of the snapshot says which desktop the lines go to. An app the \
