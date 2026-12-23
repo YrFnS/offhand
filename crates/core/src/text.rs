@@ -100,19 +100,32 @@ pub fn shorten(text: &str, max_chars: usize) -> String {
 /// could end the quote, end the line or hide written as an escape the
 /// command lexer reads.
 pub fn quote(text: &str, max_chars: usize) -> String {
+    quote_shown(&shorten(text, max_chars), usize::MAX)
+}
+
+/// `text` as `quote` writes it, but cut so that no more than `max_shown`
+/// characters stand between the quotes, escapes counted at full length and
+/// never cut in two. So text written to be long in escapes is no longer
+/// than any other.
+pub fn quote_shown(text: &str, max_shown: usize) -> String {
     let mut quoted = String::from('"');
-    for c in shorten(text, max_chars).chars() {
-        match c {
-            '"' => quoted.push_str("\\\""),
-            '\\' => quoted.push_str("\\\\"),
-            '\n' => quoted.push_str("\\n"),
-            '\r' => quoted.push_str("\\r"),
-            '\t' => quoted.push_str("\\t"),
-            other if is_unprintable(other) || is_invisible(other) => {
-                quoted.push_str(&escape(other));
-            }
-            other => quoted.push(other),
-        }
+    let mut left = max_shown;
+    for c in text.chars() {
+        let piece = match c {
+            '"' => "\\\"".to_owned(),
+            '\\' => "\\\\".to_owned(),
+            '\n' => "\\n".to_owned(),
+            '\r' => "\\r".to_owned(),
+            '\t' => "\\t".to_owned(),
+            other if is_unprintable(other) || is_invisible(other) => escape(other),
+            other => other.to_string(),
+        };
+        let Some(rest) = left.checked_sub(piece.chars().count()) else {
+            quoted.push('…');
+            break;
+        };
+        left = rest;
+        quoted.push_str(&piece);
     }
     quoted.push('"');
     quoted

@@ -63,7 +63,8 @@ fn a_longer_risk_word_asks_for_a_longer_question() {
 /// writes itself (what a `type`, `open` or `confirm` line holds, a `key`
 /// line of many presses) has no longest form and is cut at the setting. A
 /// name from the screen is as long as the gate repeats it: printable ones,
-/// and ones of characters the gate writes as escapes.
+/// and ones of characters the gate writes as escapes, a quotation mark and
+/// a backslash among them.
 fn longest_question_texts(config: &Config, word: &str) -> (usize, usize) {
     let longest_key = "ctrl+shift+alt+meta+backspace";
     let mut config = config.clone();
@@ -77,6 +78,8 @@ fn longest_question_texts(config: &Config, word: &str) -> (usize, usize) {
             &format!("{}\u{7}{} {word}", "x".repeat(57), "x".repeat(200)),
             false,
         ),
+        named(&format!("{word} {}", "\"".repeat(200)), false),
+        named(&format!("{word} {}", "\\".repeat(200)), false),
         named(&"y".repeat(200), false),
         named(&"\u{7}".repeat(200), false),
     ];

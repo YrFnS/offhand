@@ -109,9 +109,13 @@ pub(crate) fn paint(
         for run in line.chunk_by(|a, b| ours(*a) == ours(*b)) {
             if ours(run[0]) {
                 for (at, unit) in run.iter().enumerate() {
-                    // A mark goes on the letter that follows it here.
-                    let letter = run.get(at + 1).filter(|_| face.width(*unit) == 0);
-                    let right = letter.and_then(|letter| arabic::place(*unit, *letter));
+                    // A mark goes on the letter that follows it here, past
+                    // the mark that is on it already.
+                    let marks = run[at..].iter().take_while(|unit| face.width(**unit) == 0);
+                    let mut marks: Vec<u16> = marks.copied().collect();
+                    marks.reverse();
+                    let letter = run.get(at + marks.len());
+                    let right = letter.and_then(|letter| arabic::place(*letter, &marks));
                     let dots = dots(*unit, x + right.unwrap_or(0), y);
                     _ = conn.poly_point(CoordMode::ORIGIN, window, gc, &dots);
                     x += face.width(*unit);
