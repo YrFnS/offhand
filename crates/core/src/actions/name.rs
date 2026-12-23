@@ -77,6 +77,12 @@ impl NamedLine {
         &self.line
     }
 
+    /// The name of the element the line acts on, and of the one a drag ends
+    /// on, where it gives one.
+    pub const fn names(&self) -> &[Option<Name>; 2] {
+        &self.names
+    }
+
     /// The elements the line gives by number all the same: a drag can start
     /// at one and end at a name.
     pub fn numbers(&self) -> Vec<u32> {
