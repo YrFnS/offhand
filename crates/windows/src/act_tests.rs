@@ -7,9 +7,9 @@ use windows::Win32::UI::Accessibility::{
     ToggleState_Off, UIA_E_ELEMENTNOTAVAILABLE, UIA_E_ELEMENTNOTENABLED, UIA_E_INVALIDOPERATION,
     UIA_E_NOTSUPPORTED, UIA_E_TIMEOUT,
 };
-use windows::core::{Error, HRESULT};
+use windows::core::{BSTR, Error, HRESULT};
 
-use crate::act::{Failed, Press, may_act, press, scroll_calls};
+use crate::act::{Failed, Press, may_act, press, scroll_calls, string};
 use crate::mapping::Properties;
 
 fn code_of(os: u32) -> Option<ErrorCode> {
@@ -242,4 +242,15 @@ fn any_other_failure_stays_the_systems_own() {
     assert_eq!(code_of(UIA_E_TIMEOUT), None);
     assert_eq!(code_of(E_ACCESSDENIED.0 as u32), None);
     assert_eq!(code_of(E_FAIL.0 as u32), None);
+}
+
+#[test]
+fn an_empty_text_is_a_string_and_no_null_pointer() {
+    assert!(BSTR::from("").into_raw().is_null());
+    for text in ["", "Row 12"] {
+        let sent = string(text).into_raw();
+        assert!(!sent.is_null(), "{text:?}");
+        // SAFETY: the pointer is the one `into_raw` gave up just above.
+        assert_eq!(unsafe { BSTR::from_raw(sent) }, text);
+    }
 }

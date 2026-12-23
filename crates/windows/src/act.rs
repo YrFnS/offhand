@@ -34,7 +34,7 @@ use std::iter::{RepeatN, repeat_n};
 use offhand_core::actions::Direction;
 use offhand_core::error::ErrorCode;
 use offhand_core::platform::ElementAction;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, SysAllocStringLen};
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
     IUIAutomationScrollPattern, IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern,
@@ -294,7 +294,7 @@ pub(crate) fn perform(
                 until_modal::run(window, value, move |value| {
                     // SAFETY: `value` is a live COM object and the string
                     // outlives the call.
-                    let set = || unsafe { value.SetValue(&BSTR::from(text)) };
+                    let set = || unsafe { value.SetValue(&string(&text)) };
                     match classic {
                         Some(classic) => classic.act(set),
                         None => set(),
@@ -356,6 +356,16 @@ fn select(
         }
     })?;
     done.map_or(Ok(()), |classic| classic.taken(window))
+}
+
+/// `text` for a provider. `BSTR::from("")` is a null pointer, which a field
+/// of Windows Forms refuses, so an empty text is a string with nothing in it.
+pub(crate) fn string(text: &str) -> BSTR {
+    if text.is_empty() {
+        // SAFETY: the call copies the no characters it is given.
+        return unsafe { SysAllocStringLen(Some(&[])) };
+    }
+    BSTR::from(text)
 }
 
 /// The pattern `id` of `element`, which the refresh fetched with it.
