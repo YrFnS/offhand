@@ -2,10 +2,10 @@
 //!
 //! An agent claims the window a batch is about to act on, and holds the
 //! claim for as long as its session has that window, also while it works
-//! another of its own. The claim is a lock on one file
-//! for each window handle, so two that ask at once get one yes, and the
-//! claim of a process that died is free. The windows a claimed window owns,
-//! its menus and dialogs, go with it.
+//! another of its own. The claim is a lock on one file for each window
+//! handle, so two that ask at once get one yes, and the claim of a process
+//! that died is free. The windows a claimed window owns, its menus and
+//! dialogs, go with it.
 //!
 //! These files are made, removed and looked through only by who holds the
 //! `door`, a lock taken for the moment it needs: a file that is removed
@@ -211,12 +211,12 @@ impl Seat {
     }
 
     /// Claims `window` for this session, for as long as it lasts, or until
-    /// it says that it has others and not this one (`windows`). `refused` while another agent works it, or
-    /// works the window it goes with, and another error when that cannot be told:
-    /// in both cases the caller runs nothing on it, and what the session
-    /// worked before stays its own. `owned` is asked only
-    /// when another agent works some window. `display` is what
-    /// `Platform::display_number` answers.
+    /// it says that it has others and not this one (`windows`). `refused`
+    /// while another agent works it, or works the window it goes with, and
+    /// another error when that cannot be told: in both cases the caller runs
+    /// nothing on it, and what the session worked before stays its own.
+    /// `owned` is asked only when another agent works some window. `display`
+    /// is what `Platform::display_number` answers.
     pub fn claim(
         &self,
         display: Option<u16>,

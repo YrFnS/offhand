@@ -293,8 +293,9 @@ impl Holder {
 
     /// `status`, after the bound session has looked at its stop key, so a
     /// stop the person made while no call was in progress is reported, and
-    /// has let go of windows that closed. It reads no screen either. When the key cannot be watched, the last
-    /// line says so after what it says anyway.
+    /// has let go of windows that closed. It reads no screen either. When
+    /// the key cannot be watched, the last line says so after what it says
+    /// anyway.
     pub fn status_after_look(&mut self, platform: &mut dyn Platform) -> String {
         self.look_for_watch(platform);
         let mut unwatched = None;
