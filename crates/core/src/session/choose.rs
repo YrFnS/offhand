@@ -48,14 +48,18 @@ const NAME_CHARS: usize = 60;
 pub(super) type Act<'a> =
     dyn FnMut(&mut dyn Platform, &Step<'_>, Option<WindowHandle>) -> Result<(), Error> + 'a;
 
-/// `needs_drive` for a `set` on such a list in background mode. `admit`
-/// asks this before the gate: nobody approves a line that cannot run.
+/// `needs_drive` for a `set` on such a list in background mode, and what
+/// `fill` says of one on a field. `admit` asks this before the gate: nobody
+/// approves a line that cannot run.
 pub(super) fn offered(
     mode: Mode,
     command: &Command,
     element: Option<&Element>,
 ) -> Result<(), Error> {
     match (mode, command, element) {
+        (_, Command::Set { value, .. }, Some(field)) if field.capabilities.typed => {
+            super::fill::offered(mode, value, field)
+        }
         (Mode::Background, Command::Set { .. }, Some(list)) if list.lists_when_open() => {
             Err(Error::new(
                 ErrorCode::NeedsDrive,
@@ -72,11 +76,8 @@ pub(super) fn offered(
 
 /// What `set` with the text `value` comes to on the element of `spot`.
 pub(super) fn step(spot: Spot, value: &str) -> Result<Step<'_>, Error> {
-    if spot.element.lists_when_open() {
-        return Ok(Step::Choose {
-            on: spot,
-            name: value,
-        });
+    if spot.element.capabilities.typed || spot.element.lists_when_open() {
+        return Ok(Step::SetByHand { on: spot, value });
     }
     let action = ElementAction::SetValue(value.to_owned());
     admit::act(&spot, |can| can.set_value, action, "be set")

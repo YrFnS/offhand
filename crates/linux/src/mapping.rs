@@ -184,6 +184,17 @@ impl Facts {
         self.role == ENTRY || (self.role == COMBO_BOX && self.has(EDITABLE))
     }
 
+    /// Whether the keyboard writes into it and no call of the bus does.
+    fn takes_typing(&self) -> bool {
+        let field = self.password() || (self.text && self.is_field());
+        field && self.has(EDITABLE) && self.takes_focus() && !self.sets()
+    }
+
+    /// Whether a call of the bus sets what it holds.
+    fn sets(&self) -> bool {
+        self.writes_text() || self.writes_number() || self.options
+    }
+
     /// Whether the element says it makes its children as they are asked
     /// for, as a table does: it may have more than can be listed.
     pub(crate) fn manages_descendants(&self) -> bool {
@@ -275,9 +286,10 @@ impl Facts {
         Capabilities {
             press: self.press_action().is_some() || toggle || select,
             focus: self.takes_focus(),
-            set_value: self.writes_text() || self.writes_number() || self.options,
+            set_value: self.sets(),
             chosen: self.options,
             option_or_text: false,
+            typed: self.takes_typing(),
             // AT-SPI has no interface that scrolls an element's content.
             scroll: false,
             toggle,

@@ -53,13 +53,17 @@ pub(super) fn perform(
     };
     let events = match step {
         Step::Act { handle, action } => return platform.act(*handle, action),
-        Step::Choose { on, name } => {
+        Step::SetByHand { on, value } => {
             let window = window.ok_or_else(super::own_desktop::no_window)?;
             let mut act = |platform: &mut dyn Platform, step: &Step<'_>, of| {
                 let person = (limits, &mut *stop_key, &mut *person);
                 perform(platform, Some(window), (step, of), person, sleep, again)
             };
-            return super::choose::perform(platform, window, (on, name), &mut act);
+            return if on.element.capabilities.typed {
+                super::fill::perform(platform, window, (on, value), &mut act)
+            } else {
+                super::choose::perform(platform, window, (on, value), &mut act)
+            };
         }
         // Accessibility actions and reads, as in background mode.
         Step::Check { on, checked } => {

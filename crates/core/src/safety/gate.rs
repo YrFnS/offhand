@@ -44,7 +44,10 @@ pub fn check(
         Command::Type { text } => element.and_then(|element| risky_typing(text, element, rules)),
         Command::Set { value, .. } => element.and_then(|element| {
             let secret = secret_field(element).map(str::to_owned);
-            secret.or_else(|| chosen(value, element, rules))
+            let chosen = || chosen(value, element, rules);
+            secret
+                .or_else(chosen)
+                .or_else(|| typed(value, element, rules))
         }),
         // What these do to the element, a press on it does as well.
         Command::State { element: id, .. } => press(Target::Element(*id), element, rules),
@@ -151,6 +154,29 @@ fn chosen(value: &str, element: &Element, rules: &RiskRules) -> Option<String> {
     chooses
         .then(|| risky_label(element, rules).or_else(|| risky_name(value, rules)))
         .flatten()
+}
+
+/// The keys `set` presses in a field that only the keyboard writes, before
+/// it types `text`: they select what the field holds, and for an empty text
+/// delete it.
+pub(crate) fn clears(text: &str) -> Vec<KeyPress> {
+    let keys: &[&str] = if text.is_empty() {
+        &["ctrl+a", "delete"]
+    } else {
+        &["ctrl+a"]
+    };
+    let press = |key: &&str| KeyPress::parse(key).expect("both are keys of the grammar");
+    keys.iter().map(press).collect()
+}
+
+/// On a field that only the keyboard writes, `set` is a `key` and a `type`
+/// line in one, so it is judged as both.
+fn typed(text: &str, element: &Element, rules: &RiskRules) -> Option<String> {
+    if !element.capabilities.typed {
+        return None;
+    }
+    let keys = risky_keys(&clears(text), Some(element), rules);
+    keys.or_else(|| risky_typing(text, element, rules))
 }
 
 /// Typed text presses the focused control when it holds a space or a new
