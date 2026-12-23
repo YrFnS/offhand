@@ -39,6 +39,8 @@ pub(crate) struct Properties {
     pub setting: Setting,
     /// The Scroll pattern is available and can scroll along an axis.
     pub scrollable: bool,
+    /// How far down it is scrolled (`percent`), when it scrolls that way.
+    pub scrolled: Option<u8>,
 }
 
 /// What setting the value of an element does.
@@ -60,6 +62,22 @@ pub(crate) enum Setting {
     /// that name is chosen and its app told (`classic`); one that can be
     /// typed in takes any other text as well.
     OptionOrText,
+    /// The element is a list with more rows than it shows, and the row of
+    /// that name is brought on screen and chosen (`platform::reach`).
+    Row,
+}
+
+impl Setting {
+    /// The same, but for an element whose value cannot be set and that
+    /// `finds_rows`: it goes on under what it shows, and its app finds a
+    /// row by its name (the ItemContainer pattern).
+    pub(crate) fn or_row(self, finds_rows: bool) -> Self {
+        if finds_rows && self == Self::Nothing {
+            Self::Row
+        } else {
+            self
+        }
+    }
 }
 
 /// The `FrameworkId` of what a Chromium-family browser draws.
@@ -141,7 +159,25 @@ pub(crate) fn state(properties: &Properties) -> State {
         checked: properties.toggle.and_then(checked),
         expanded: properties.expand_collapse.and_then(expanded),
         selected: properties.selected,
-        scrolled: None,
+        scrolled: properties.scrolled,
+    }
+}
+
+/// How far down an element is scrolled, from what its Scroll pattern says:
+/// 0 only at the top and 100 only at the end, so that neither is said of a
+/// list that goes on that way. None for a number that is no percentage, as
+/// the -1 of an element that does not scroll.
+pub(crate) fn percent(down: f64) -> Option<u8> {
+    // The app divided to get the number, so its end may be just short.
+    const END: f64 = 100.0 - 1e-6;
+    if !(0.0..=100.0).contains(&down) {
+        None
+    } else if down == 0.0 {
+        Some(0)
+    } else if down >= END {
+        Some(100)
+    } else {
+        Some(down.round().clamp(1.0, 99.0) as u8)
     }
 }
 
@@ -164,7 +200,7 @@ pub(crate) fn value_may_be_read(properties: &Properties) -> bool {
 
 /// The `FrameworkId` of the system's own window controls, rich-edit fields
 /// among them (read from the field of Character Map, class `RICHEDIT50W`).
-const SYSTEM_CONTROLS: &str = "Win32";
+pub(crate) const SYSTEM_CONTROLS: &str = "Win32";
 
 /// A value as its content. A rich-edit field answers the Value pattern
 /// with its whole story, and every story ends in a paragraph mark, one
@@ -201,7 +237,7 @@ pub(crate) fn capabilities(properties: &Properties) -> Capabilities {
         press: properties.invoke || properties.toggle.is_some() || properties.selected.is_some(),
         focus: properties.keyboard_focusable,
         set_value: properties.setting != Setting::Nothing,
-        chosen: properties.setting == Setting::Option,
+        chosen: matches!(properties.setting, Setting::Option | Setting::Row),
         option_or_text: properties.setting == Setting::OptionOrText,
         scroll: properties.scrollable,
         toggle: properties.toggle.is_some(),

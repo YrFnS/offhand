@@ -1,19 +1,17 @@
 //! The `Platform` implementation for Windows.
 
-use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, WindowChange};
 use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
-    Answer, ElementAction, ElementHandle, InputEvent, Menu, PersonInput, PersonWatch, Placed,
-    Platform, Posted, RawElement, Window, WindowHandle,
+    Answer, CaptureTarget, Captured, ElementAction, ElementHandle, InputEvent, Menu, PersonInput,
+    PersonWatch, Placed, Platform, Posted, RawElement, Window, WindowHandle,
 };
-use windows::Win32::Foundation::HWND;
 
 use crate::com::ComApartment;
-use crate::listed::{Listed, Seen, Verdict};
+use crate::listed::{Listed, Seen};
 use crate::own_desktop::OwnDesktop;
 use crate::person::InputWatch;
 use crate::tree::TreeReader;
@@ -25,12 +23,16 @@ mod choose;
 mod choose_tests;
 mod errors;
 use errors::{unknown, unlisted};
+mod handle;
+use handle::{hwnd, now, number};
 pub(crate) mod menu;
 #[cfg(test)]
 mod menu_tests;
 mod owned;
 #[cfg(test)]
 mod owned_tests;
+mod reach;
+mod whole;
 
 /// Windows, read and acted on through UI Automation. It belongs to the
 /// thread that made it.
@@ -140,68 +142,6 @@ impl WindowsPlatform {
     pub fn acts_behind(&self) -> bool {
         self.reader.auto_set_focus_off()
     }
-
-    /// Fails unless `window` is still the window that was listed under
-    /// its handle, and is not offhand's own. One opening of the window's
-    /// process answers both.
-    ///
-    /// offhand's own window, in this process or another, is refused: the
-    /// only one offhand makes is the question to the person at the machine,
-    /// and a caller that could read it or act on it could answer it.
-    fn listed_still(&self, window: HWND) -> Result<(), Error> {
-        let maker = window_list::maker(window);
-        if maker.ours() {
-            return Err(Error::new(
-                ErrorCode::Refused,
-                "the window is offhand's own, and offhand neither reads its own windows nor acts \
-                 on them",
-            ));
-        }
-        let handle = number(window);
-        match self.listed.judge(handle, maker.seen()) {
-            Verdict::Same => Ok(()),
-            Verdict::Gone => Err(Error::new(
-                ErrorCode::StaleRef,
-                format!("no window has the handle {handle}; list the windows again"),
-            )),
-            Verdict::Unknown => Err(Error::new(
-                ErrorCode::Io,
-                format!(
-                    "Windows will not say which process made the window {handle}, so nothing \
-                     shows that it is still the window that was listed"
-                ),
-            )),
-        }
-    }
-}
-
-fn hwnd(window: WindowHandle) -> HWND {
-    HWND(window.0 as usize as *mut c_void)
-}
-
-#[cfg(test)]
-impl WindowsPlatform {
-    /// What Windows does when it gives the handle of a closed window to a
-    /// new one, which no test can make it do: from here on the window that
-    /// has `window`'s number was made by another process than the one
-    /// remembered, a later one with the same id.
-    pub(crate) fn hand_to_another(&mut self, window: WindowHandle) {
-        let Seen::Owned(mut owner) = now(window.0) else {
-            panic!("the window is there, and Windows says who made it");
-        };
-        owner.started -= 1;
-        self.listed.relist([(window.0, owner)], now);
-    }
-}
-
-/// The number a window handle is given out as.
-fn number(window: HWND) -> u64 {
-    window.0 as usize as u64
-}
-
-/// What Windows says right now of the window with the handle `handle`.
-fn now(handle: u64) -> Seen {
-    window_list::maker(hwnd(WindowHandle(handle))).seen()
 }
 
 impl Platform for WindowsPlatform {
@@ -308,11 +248,7 @@ impl Platform for WindowsPlatform {
         Ok(Vec::new())
     }
 
-    fn capture(
-        &mut self,
-        target: offhand_core::platform::CaptureTarget,
-    ) -> Result<offhand_core::platform::Captured, Error> {
-        use offhand_core::platform::CaptureTarget;
+    fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
         match target {
             // offhand's own window is refused here too, like every read.
             CaptureTarget::Window(window) => {
@@ -368,6 +304,10 @@ impl Platform for WindowsPlatform {
         }
         let at = self.reader.at(window, x, y);
         at.map_err(|error| self.read_error(&error))
+    }
+
+    fn text(&mut self, element: ElementHandle, most: usize) -> Result<Option<String>, Error> {
+        self.whole_text(element, most)
     }
 
     fn shown_to_person(&mut self) -> bool {

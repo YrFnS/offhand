@@ -31,7 +31,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::{HRESULT, Result};
 
-use super::{Kept, TreeReader, element, held, left_out};
+use super::{Kept, TreeReader, columns, element, held, left_out};
 use crate::cache;
 use crate::until_modal::timed_out;
 use crate::{combo_list, window_list};
@@ -113,7 +113,7 @@ impl TreeReader {
         // SAFETY: both are live COM objects; a handle that names no window
         // makes the call fail, not misbehave.
         let window = unsafe { self.automation.ElementFromHandleBuildCache(hwnd, &place) }?;
-        let root = self.part(&window, &mut parts, false)?;
+        let root = self.part(&window, &mut parts, (hwnd, false))?;
         let first = *next_handle;
         *next_handle += parts.live.len() as u64;
         self.handles.keep(hwnd, first, parts.live);
@@ -171,12 +171,13 @@ impl TreeReader {
         }
     }
 
-    /// `node`, which was read with `places`, and everything below it.
+    /// `node`, which was read with `places`, and everything below it. `above`
+    /// is the nearest window above it.
     fn part(
         &self,
         node: &IUIAutomationElement,
         parts: &mut Parts<'_>,
-        inside_password: bool,
+        (above, inside_password): (HWND, bool),
     ) -> Result<RawElement> {
         if Instant::now() >= parts.until {
             return Err(HRESULT(UIA_E_TIMEOUT as i32).into());
@@ -186,7 +187,9 @@ impl TreeReader {
             // SAFETY: both are live COM objects, which is all the call needs.
             let tree = unsafe { node.BuildUpdatedCache(&self.tree_request) }?;
             let mut holdings = held::of_window(node, &tree, &self.holdings_request)?;
-            let (given, live) = (parts.given, &mut parts.live);
+            let ((first, skip), live) = (parts.given, &mut parts.live);
+            let list = columns::List::new(above, self.timeout);
+            let given = (first, skip, &list);
             return element(&tree, &mut holdings, given, live, inside_password);
         }
         let own = cache::number(node, UIA_NativeWindowHandlePropertyId)?;
@@ -209,8 +212,13 @@ impl TreeReader {
             element: now,
             password,
         });
+        let window = match own {
+            0 => above,
+            own => HWND(own as isize as *mut _),
+        };
         for child in below.iter().filter(|child| !left_out(child, skip)) {
-            read.children.push(self.part(child, parts, password)?);
+            read.children
+                .push(self.part(child, parts, (window, password))?);
         }
         Ok(read)
     }

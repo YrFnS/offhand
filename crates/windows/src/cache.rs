@@ -43,6 +43,10 @@ pub(crate) fn number(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) 
     i32::try_from(&variant(element, property)?)
 }
 
+pub(crate) fn real(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> Result<f64> {
+    f64::try_from(&variant(element, property)?)
+}
+
 /// None when the property holds no string.
 pub(crate) fn text(
     element: &IUIAutomationElement,
@@ -91,11 +95,11 @@ pub(crate) fn children(element: &IUIAutomationElement) -> Result<Vec<IUIAutomati
     elements(unsafe { element.GetCachedChildren() })
 }
 
-/// The element UI Automation returned. Success with no element is how it
-/// reports that there is none.
-pub(crate) fn found(element: Result<IUIAutomationElement>) -> Result<Option<IUIAutomationElement>> {
-    match element {
-        Ok(element) => Ok(Some(element)),
+/// The element, or the pattern of one, that UI Automation returned.
+/// Success with nothing returned is how it reports that there is none.
+pub(crate) fn found<T>(returned: Result<T>) -> Result<Option<T>> {
+    match returned {
+        Ok(returned) => Ok(Some(returned)),
         Err(error) if error.code().is_ok() => Ok(None),
         Err(error) => Err(error),
     }

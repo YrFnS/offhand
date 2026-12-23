@@ -51,6 +51,8 @@ mod listed;
 mod listed_tests;
 mod mapping;
 #[cfg(test)]
+mod mapping_list_tests;
+#[cfg(test)]
 mod mapping_tests;
 mod modifiers;
 #[cfg(test)]

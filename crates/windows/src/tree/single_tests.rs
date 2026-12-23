@@ -56,9 +56,9 @@ fn a_row_of_a_report_list_holds_its_columns_in_a_snapshot_and_alone() {
     let mut found = Vec::new();
     rows(&root, &mut found);
 
-    // The header of the second column, a colon, then the cell. A row whose
+    // The text of the second column, with no element of its own. A row whose
     // second cell is empty holds nothing, and the list has one such.
-    let columns = |row: &RawElement| row.value.as_deref().is_some_and(|held| held.contains(": "));
+    let columns = |row: &RawElement| row.children.is_empty() && row.value.is_some();
     assert!(columns(found[0]), "the first row: {:?}", found[0]);
     for row in &found {
         let alone = platform.element(row.handle).expect("the row reads alone");

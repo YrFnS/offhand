@@ -3,12 +3,12 @@
 //! value the Value pattern gives, and for a row of a list the text of its
 //! columns.
 //!
-//! A list view of the system's controls in report mode gives a row no
-//! child, in the control view or in the raw one, and no Value pattern: the
-//! row is one element whose name is its first column. Its other columns are
-//! in its description and nowhere else, each as its header, a colon and
-//! its text (read from System Information on Windows 11, class
-//! `SysListView32`: the row "System Type" is described as
+//! A list view of the system's controls in report mode gives a row no Value
+//! pattern: the row is one element whose name is its first column. Its other
+//! columns are texts below it (see `columns`), but where UI Automation reads
+//! the list through MSAA they are in its description and nowhere else, each
+//! as its header, a colon and its text (read from System Information on
+//! Windows 11, class `SysListView32`: the row "System Type" is described as
 //! `Value: x64-based PC`). So a row that has no value of its own holds its
 //! description. Which element is a row is told from its control type, never
 //! from the name of an app, and no other element's description is asked
@@ -38,14 +38,15 @@ pub(super) const PROPERTIES: [UIA_PROPERTY_ID; 3] = [
 ];
 
 /// The control types of a row: an item of a list, and an item of a grid.
-const ROWS: [UIA_CONTROLTYPE_ID; 2] = [UIA_ListItemControlTypeId, UIA_DataItemControlTypeId];
+pub(super) const ROWS: [UIA_CONTROLTYPE_ID; 2] =
+    [UIA_ListItemControlTypeId, UIA_DataItemControlTypeId];
 
 /// What the query answered for one element.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Held {
     /// What the Value pattern answered, of an element that has the pattern.
     pub value: Option<String>,
-    /// The element's description.
+    /// The element's description, or the columns of a row (`columns`).
     pub described: Option<String>,
 }
 
