@@ -8,7 +8,8 @@
 //! And a list with columns of the system's own controls, longer than one
 //! request can read with all it has, beside a long rich text: at the default
 //! limits the window is read, and a row either has its columns or says that
-//! they were not read.
+//! they were not read. The same holds for a list that gets rows while it is
+//! read: no row has the columns of another one.
 //!
 //! The app is a WPF window (`own_wpf`). Nothing of it comes to the person's
 //! desktop, and nothing posts input: every line goes through accessibility.
@@ -29,6 +30,7 @@ use offhand_core::desktop::Desktop;
 use offhand_core::error::ErrorCode;
 use offhand_core::modes::Mode;
 use offhand_core::perception::{Element, Filter, Role, Snapshot};
+use offhand_core::platform::Platform;
 use offhand_core::safety::RiskRules;
 use offhand_core::session::Session;
 use offhand_windows::WindowsPlatform;
@@ -39,7 +41,8 @@ use own_desk::{in_front, same_front, wait_for};
 /// two equal strings for one item; and two that get another name while they
 /// are brought on screen: "Plum" when the list makes its element, and "Pear"
 /// when that is then scrolled into view, which is the last thing done before
-/// a row is chosen. No name may match a risk rule: offhand would ask about
+/// a row is chosen. "Kiwi" and "Fig" get a second row of their name on top at
+/// those same two moments. No name may match a risk rule: offhand would ask about
 /// it on the person's desktop.
 const SCRIPT: &str = "$list = New-Object Windows.Controls.ListBox -Property @{ Height=300 }; \
     foreach ($n in 1..500) { [void]$list.Items.Add('Row ' + $n) }; \
@@ -53,6 +56,14 @@ const SCRIPT: &str = "$list = New-Object Windows.Controls.ListBox -Property @{ H
     $pear.Add_RequestBringIntoView({ \
         if ($pear.Tag) { $pear.Content = 'Grape' }; $pear.Tag = 1 }); \
     [void]$list.Items.Add($pear); \
+    foreach ($n in 'Fig','Kiwi') { \
+        $one = New-Object Windows.Controls.ListBoxItem -Property @{ Content=$n }; \
+        $one.Add_RequestBringIntoView({ param($one) \
+            if (-not $one.Tag) { $one.Tag = 1; \
+                $list.Items.Insert(0, (New-Object Windows.Controls.ListBoxItem \
+                    -Property @{ Content=$one.Content })) } }); \
+        if ($n -eq 'Kiwi') { $list.Items.Insert(100, $one) } \
+        else { [void]$list.Items.Add($one) } }; \
     [void]$panel.Children.Add($list)";
 
 /// A background session on the window, and what it last read.
@@ -152,6 +163,13 @@ fn a_row_no_snapshot_holds_is_brought_on_screen_by_its_name() {
         assert!(message.contains("another name"), "{message}");
         assert!(!desk.chosen(now), "{name}: {}", desk.text);
     }
+    // Nor when a second row of the name comes while the first is shown.
+    for name in ["Fig", "Kiwi"] {
+        let (code, message) = desk.set(name).expect_err("nothing is chosen");
+        assert_eq!(code, ErrorCode::StaleRef);
+        assert!(message.contains("more than one"), "{name}: {message}");
+        assert!(!desk.chosen(name), "{name}: {}", desk.text);
+    }
     // Up again, to a row whose element the app kept from before.
     assert_eq!(desk.set("Row 2"), Ok(()));
     assert!(desk.chosen("Row 2"), "{}", desk.text);
@@ -212,5 +230,77 @@ fn a_long_list_with_columns_is_read_at_the_default_limits() {
     assert_eq!(told, unread > 0);
     println!("RAN: read in {took:?}, {unread} of 1500 rows without their columns");
     drop(job);
+    same_front(front);
+}
+
+/// A list of three columns with `rows` rows, that gets one more on top every
+/// `millis`: every row then has another place, by which the list knows it.
+fn grows(rows: u32, millis: u32) -> String {
+    format!(
+        "Add-Type -AssemblyName System.Windows.Forms, WindowsFormsIntegration; \
+        $list = New-Object Windows.Forms.ListView -Property @{{ View='Details' }}; \
+        foreach ($c in 'Name','Size','Kind') {{ [void]$list.Columns.Add($c, 80) }}; \
+        $script:n = 0; \
+        function Put {{ $script:n++; \
+            $row = [string[]]('Row','size','kind' | ForEach-Object {{ $_ + $script:n }}); \
+            [void]$list.Items.Insert(0, (New-Object Windows.Forms.ListViewItem (,$row))) }}; \
+        foreach ($i in 1..{rows}) {{ Put }}; \
+        [void]$panel.Children.Add((New-Object Windows.Forms.Integration.WindowsFormsHost \
+            -Property @{{ Height=400; Child=$list }})); \
+        $timer = New-Object Windows.Forms.Timer -Property @{{ Interval={millis} }}; \
+        $timer.Add_Tick({{ Put }}); $timer.Start()"
+    )
+}
+
+/// What the row `name` of such a list holds.
+fn columns_of(name: &str) -> String {
+    let n = name.trim_start_matches("Row");
+    format!("size{n} | kind{n}")
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn a_row_never_has_the_columns_of_another_one() {
+    let front = in_front();
+    let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(10))
+        .expect("Windows makes a desktop and UI Automation starts");
+    // One that changes all the time, and a longer one that does now and then.
+    for (rows, every) in [(40, 100), (300, 1000)] {
+        let job = Job::new();
+        let window = own_wpf::show(&mut platform, &job, &grows(rows, every));
+        let is_row = |e: &&Element| e.role == Role::ListItem && e.name.starts_with("Row");
+        wait_for(|| {
+            let read = Snapshot::read(&mut platform, window).expect("the window is read");
+            (read.elements().iter().filter(is_row).count() >= rows as usize).then_some(())
+        })
+        .expect("the list fills");
+        let (mut all, mut unread, mut wrong) = (Vec::new(), 0, 0);
+        for _ in 0..8 {
+            let read = Snapshot::read(&mut platform, window).expect("the window is read");
+            let listed: Vec<_> = read.elements().iter().filter(is_row).collect();
+            for row in &listed {
+                if row.state.columns_unread {
+                    unread += 1;
+                } else if row.value != Some(columns_of(&row.name)) {
+                    wrong += 1;
+                }
+            }
+            all.push(listed.len());
+            // Nor has one that is read alone.
+            for row in listed.iter().take(20) {
+                let handle = read.handle(row.id).expect("it was listed");
+                match platform.element(handle) {
+                    Ok(now) => assert_eq!(now.value, Some(columns_of(&now.name))),
+                    Err(error) => assert_eq!(error.code, ErrorCode::StaleRef),
+                }
+            }
+        }
+        println!("RAN: one more every {every} ms, {all:?} rows: {unread} unread, {wrong} wrong");
+        assert!(all.first() < all.last(), "the list grows");
+        assert_eq!(wrong, 0, "rows with the columns of another one");
+        let all: usize = all.iter().sum();
+        assert!(unread * 4 < all, "{unread} of {all} without their columns");
+        drop(job);
+    }
     same_front(front);
 }

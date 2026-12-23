@@ -218,7 +218,11 @@ impl TreeReader {
                 .map_or_else(HWND::default, |(_, window)| window);
             let list = columns::List::new(window, self.timeout);
             let held_there = || Ok(held.unwrap_or_default());
-            held = Some(columns::of_row(node, held_there, &request, &list)?);
+            let (name, there) = columns::of_row(node, held_there, &request, &list)?;
+            if name != columns::named(node)? {
+                return Err(columns::gone());
+            }
+            held = Some(there);
         }
         alone(node, &properties, handle, held)
     }

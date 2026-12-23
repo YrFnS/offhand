@@ -16,7 +16,8 @@
 //! has `limits.request_millis` for. So the request for the tree leaves out
 //! those off screen (`off_screen`), and each row is then asked for its own,
 //! those on screen first, for as long as one request may take. A row that it
-//! did not come to says so (`State::columns_unread`).
+//! did not come to, or that is not to be told from another one in a list that
+//! changed meanwhile (`moved`), says so (`State::columns_unread`).
 //!
 //! The texts come in the order on screen, also after a person dragged the
 //! columns into another, and one of a column that is hidden, which is one
@@ -45,9 +46,10 @@ use windows::Win32::UI::Accessibility::{
     UIA_IsGridItemPatternAvailablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
     UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_TextControlTypeId,
 };
-use windows::core::{HRESULT, Result};
+use windows::core::{Error, HRESULT, Result};
 
 use super::held::{self, Held, Holdings, ROWS};
+use super::moved::{Asked, whose};
 use super::{TreeReader, left_out, properties};
 use crate::cache;
 use crate::classic::{Column, Control};
@@ -167,16 +169,17 @@ pub(super) fn leave_out(below: &mut Vec<IUIAutomationElement>) -> Result<()> {
     Ok(())
 }
 
-/// What the row `node` of `list` holds, from one request to its app, which
-/// is `request`. `held` gives what the query for it answers, which is what it
-/// holds when no column is a text in it. A column that is a password is told
-/// as an empty one.
+/// The name of the row `node` of `list` and what it holds, from one request
+/// to its app, which is `request`. The name is another one than in the cache
+/// of `node` when another row is at its place by now (see `moved`). `held`
+/// gives what the query for it answers, which is what it holds when no column
+/// is a text in it. A column that is a password is told as an empty one.
 pub(super) fn of_row(
     node: &IUIAutomationElement,
     held: impl FnOnce() -> Result<Held>,
     request: &IUIAutomationCacheRequest,
     list: &List,
-) -> Result<Held> {
+) -> Result<(String, Held)> {
     // SAFETY: both are live COM objects, which is all the call needs.
     let row = unsafe { node.BuildUpdatedCache(request) }?;
     let (mut texts, mut secret) = (Vec::new(), false);
@@ -188,15 +191,31 @@ pub(super) fn of_row(
             texts.push(text.transpose()?.flatten().unwrap_or_default());
         }
     }
+    let name = named(&row)?;
     if texts.is_empty() {
-        return Ok(beside(held()?, secret));
+        let held = beside(held()?, secret);
+        // It is no part of the answer that has the name.
+        if held != Held::default() && name != named(node)? {
+            return Err(gone());
+        }
+        return Ok((name, held));
     }
-    let name = cache::text(&row, UIA_NamePropertyId)?.unwrap_or_default();
     let columns = list.columns(texts.len());
-    Ok(Held {
+    let held = Held {
         described: Some(joined(&name, texts, columns)),
         value: None,
-    })
+    };
+    Ok((name, held))
+}
+
+/// The name of `row`, from its cache.
+pub(super) fn named(row: &IUIAutomationElement) -> Result<String> {
+    Ok(cache::text(row, UIA_NamePropertyId)?.unwrap_or_default())
+}
+
+/// What the app answers for an element that is no longer there.
+pub(super) fn gone() -> Error {
+    HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32).into()
 }
 
 /// The rows of a window whose columns are texts in them, by runtime id, each
@@ -277,7 +296,17 @@ impl TreeReader {
         };
         let end = Instant::now() + self.timeout;
         let read = shown_first(ask.rows, || Instant::now() < end, read);
-        Ok(read.into_iter().map(|(row, held)| (row.id, held)).collect())
+        let (mut ids, mut rows) = (Vec::new(), Vec::new());
+        for (row, answer) in read {
+            let name = named(&row.node)?;
+            ids.push(row.id);
+            rows.push(Asked {
+                list: row.list.window.0,
+                name,
+                answer,
+            });
+        }
+        Ok(ids.into_iter().zip(whose(&rows)).collect())
     }
 }
 

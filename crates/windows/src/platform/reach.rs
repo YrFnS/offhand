@@ -37,6 +37,9 @@ const LOOK: Duration = Duration::from_millis(20);
 const RENAMED: &str =
     "the row had another name once it was on screen, and nothing was chosen; observe again";
 
+const TWINS: &str = "the list has more than one row of this name, and nothing was chosen; \
+                     `scroll` it and `select` the one you mean by its number";
+
 const fn stale(why: &'static str) -> Failed {
     Failed::Element(ErrorCode::StaleRef, why)
 }
@@ -83,10 +86,7 @@ impl WindowsPlatform {
             ));
         };
         if find(Some(&row))?.is_some() {
-            return Err(stale(
-                "the list has more than one row of this name, and nothing was chosen; `scroll` \
-                 it and `select` the one you mean by its number",
-            ));
+            return Err(stale(TWINS));
         }
         // SAFETY: `row` is a live COM object. A row that is on screen has
         // no such pattern, and nothing to bring.
@@ -137,8 +137,16 @@ impl WindowsPlatform {
                 Err(error) => return Err(error.into()),
             }
         };
-        // Showing a row can change it, and a list can give its element to
-        // another row.
+        // Showing a row takes time, in which a second one of the name can
+        // come, above it or below.
+        if let Some(first) = find(None)?
+            && find(Some(&first))?.is_some()
+        {
+            return Err(stale(TWINS));
+        }
+        // It can change the row too, and a list can give its element to
+        // another one.
+        let row = self.reader.refresh(&row)?;
         if cache::text(&row, UIA_NamePropertyId)?.as_deref() != Some(name) {
             return Err(stale(RENAMED));
         }

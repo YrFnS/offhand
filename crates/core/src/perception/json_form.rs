@@ -15,7 +15,7 @@ impl View<'_> {
     /// many of those it dropped are off screen; otherwise there is no such
     /// key.
     /// `columns_unread` says of how many rows of the snapshot, printed or
-    /// not, the columns were not read in time; with none there is no such key.
+    /// not, the columns were not read; with none there is no such key.
     /// A snapshot that holds what windows its window owns has `owned` too
     /// (see `owned`); any other has no such key.
     pub fn to_json(&self) -> Value {

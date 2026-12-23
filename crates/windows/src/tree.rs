@@ -38,6 +38,9 @@ mod long_tests;
 mod look;
 #[cfg(test)]
 mod look_tests;
+mod moved;
+#[cfg(test)]
+mod moved_tests;
 mod open_list;
 #[cfg(test)]
 mod open_list_tests;
