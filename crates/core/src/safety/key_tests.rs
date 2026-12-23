@@ -56,6 +56,50 @@ fn a_key_that_makes_a_character_into_a_password_field_needs_approval() {
 }
 
 #[test]
+fn enter_and_space_press_a_button_whatever_key_is_held() {
+    let named = |name: &str, role: Role| {
+        let mut on = element(name, false);
+        on.role = role;
+        on
+    };
+    let (send, save) = (
+        named("Send", Role::Button),
+        named("Save draft", Role::Button),
+    );
+    for line in [
+        "key enter",
+        "key shift+enter",
+        "key shift+space",
+        "key ctrl+space",
+        "key ctrl+shift+enter",
+        "key ctrl+shift+space",
+        "key alt+enter",
+        "key alt+shift+enter",
+        "key alt+space",
+    ] {
+        assert!(asks(line, &send), "{line}");
+        assert!(!asks(line, &save), "{line}");
+    }
+    assert!(!asks("key shift+tab", &send));
+    // In a text they are a line break and a space.
+    for role in [Role::TextField, Role::Document] {
+        let text = named("Send a message", role);
+        for line in [
+            "key shift+enter",
+            "key alt+enter",
+            "key shift+space",
+            "key ctrl+space",
+        ] {
+            assert!(!asks(line, &text), "{line} in a {role:?}");
+        }
+        // Enter with Ctrl sends in many apps, and Shift beside it no less.
+        for line in ["key enter", "key ctrl+shift+enter", "key meta+shift+enter"] {
+            assert!(asks(line, &text), "{line} in a {role:?}");
+        }
+    }
+}
+
+#[test]
 fn set_on_a_field_only_the_keyboard_writes_is_judged_as_the_keys_it_is() {
     let field = |name: &str, typed: bool| {
         let mut field = element(name, false);
