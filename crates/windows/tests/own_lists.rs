@@ -198,3 +198,41 @@ fn no_other_option_is_chosen_when_the_list_changes_as_it_closes() {
         assert_eq!(now.value.as_deref(), Some(""), "styles {styles}");
     }
 }
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn a_list_that_gets_its_options_as_it_opens_is_opened_for_them() {
+    let late = (Role::ComboBox, "Late");
+    for styles in [false, true] {
+        let mut form = Form::start(styles);
+        // On the person's desktop, in background mode, it stays closed. Such
+        // a platform is not told that this thread is on another.
+        let mut persons = WindowsPlatform::new(Duration::from_secs(3)).expect("it starts");
+        persons.windows().expect("it lists the windows here");
+        let root = persons.snapshot(form.window).expect("the window is read");
+        let pears = ElementAction::SetValue("Pears".to_owned());
+        let refused = persons.act(find(&root, late.0, late.1).handle, &pears);
+        let refused = refused.expect_err("nothing is chosen").message;
+        assert!(refused.contains("drive mode"), "{refused}");
+        assert_eq!(form.heard(), "", "styles {styles}");
+
+        for wrong in ["Cherries", "pears"] {
+            let before = form.heard();
+            let refused = form.set(late, wrong).expect_err("no option has the name");
+            assert!(refused.contains("no option of exactly this name"));
+            let news = form.heard()[before.len()..].to_owned();
+            assert_eq!(news, " Late=opened Late=closed", "{wrong}, styles {styles}");
+            let now = find(&form.read(), late.0, late.1);
+            assert_eq!(now.value.as_deref(), Some(""), "{wrong}, styles {styles}");
+        }
+
+        let mut form = Form::start(styles);
+        assert_eq!(form.set(late, "Pears"), Ok(()), "styles {styles}");
+        let told = " Late=opened Late=closed Late=Pears";
+        assert_eq!(form.heard(), told, "styles {styles}");
+        let root = form.read();
+        let now = find(&root, late.0, late.1);
+        assert_eq!(now.value.as_deref(), Some("Pears"), "styles {styles}");
+        assert_eq!(options(&root), [""; 0], "styles {styles}");
+    }
+}

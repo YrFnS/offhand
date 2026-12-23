@@ -10,12 +10,12 @@ use windows::Win32::UI::Accessibility::{
     UIA_E_ELEMENTNOTAVAILABLE, UIA_E_INVALIDOPERATION, UIA_E_TIMEOUT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CB_ERR, CB_FINDSTRINGEXACT, CB_GETCURSEL, CB_SETCURSEL, CB_SHOWDROPDOWN, CBN_SELCHANGE,
-    CBN_SELENDOK, CBS_DROPDOWNLIST, CBS_HASSTRINGS, CBS_OWNERDRAWFIXED, CBS_OWNERDRAWVARIABLE,
-    GA_PARENT, GWL_STYLE, GetAncestor, GetDlgCtrlID, GetWindowLongW, LB_ERR, LB_GETCURSEL,
-    LB_GETSEL, LB_GETSELCOUNT, LB_SETCURSEL, LB_SETSEL, LBN_SELCHANGE, LBS_EXTENDEDSEL,
-    LBS_MULTIPLESEL, LBS_NOTIFY, OBJID_QUERYCLASSNAMEIDX, RealGetWindowClassW, SMTO_ABORTIFHUNG,
-    SendMessageTimeoutW, WM_COMMAND, WM_GETOBJECT, WM_GETTEXT,
+    CB_ERR, CB_FINDSTRINGEXACT, CB_GETCURSEL, CB_GETDROPPEDSTATE, CB_SETCURSEL, CB_SHOWDROPDOWN,
+    CBN_SELCHANGE, CBN_SELENDOK, CBS_DROPDOWNLIST, CBS_HASSTRINGS, CBS_OWNERDRAWFIXED,
+    CBS_OWNERDRAWVARIABLE, GA_PARENT, GWL_STYLE, GetAncestor, GetDlgCtrlID, GetWindowLongW, LB_ERR,
+    LB_GETCURSEL, LB_GETSEL, LB_GETSELCOUNT, LB_SETCURSEL, LB_SETSEL, LBN_SELCHANGE,
+    LBS_EXTENDEDSEL, LBS_MULTIPLESEL, LBS_NOTIFY, OBJID_QUERYCLASSNAMEIDX, RealGetWindowClassW,
+    SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_COMMAND, WM_GETOBJECT, WM_GETTEXT,
 };
 use windows::core::{Error, HRESULT, HSTRING, Result};
 
@@ -266,6 +266,24 @@ impl Control {
             Some(index) => self.choose(index, true).map(|()| true),
             None => Ok(false),
         }
+    }
+
+    /// `choose_named` in the options the app puts in as the list opens. The
+    /// list is closed again before that: one of version 6 is left with an
+    /// option that was only looked at while it was open.
+    // shortcut: options that come later than the app's answer to the opening,
+    // or go as the list closes, are not found; wait and look in the open list
+    // when an app that does so is met.
+    pub(super) fn choose_opened(self, name: &HSTRING) -> Result<bool> {
+        let opened = self.send(CB_SHOWDROPDOWN, 1, 0);
+        let closed = self.send(CB_SHOWDROPDOWN, 0, 0);
+        opened.and(closed)?;
+        self.choose_named(name)
+    }
+
+    /// Whether the list of a combo box is open.
+    pub(super) fn is_open(self) -> Result<bool> {
+        Ok(self.send(CB_GETDROPPEDSTATE, 0, 0)? != 0)
     }
 
     /// Turns a combo box to its first option called `name`, letter for

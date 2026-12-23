@@ -26,9 +26,11 @@
 //! - an option of a combo box by `CB_SETCURSEL`, and then `CBN_SELENDOK`
 //!   and `CBN_SELCHANGE`, in the order an arrow key gives them. The one
 //!   `set` names is the one of that name letter for letter, though Windows
-//!   finds it in any case ("CB_FINDSTRINGEXACT message"). Text of its own,
-//!   which UI Automation sets, is followed by `CBN_EDITUPDATE` and
-//!   `CBN_EDITCHANGE`.
+//!   finds it in any case ("CB_FINDSTRINGEXACT message"). An app can put
+//!   the options in as the list opens (`CBN_DROPDOWN`), so for one that is
+//!   not there the list is opened and closed and looked through again. Text
+//!   of its own, which UI Automation sets, is followed by `CBN_EDITUPDATE`
+//!   and `CBN_EDITCHANGE`.
 //!
 //! None of these moved the pointer, took the focus or brought a window to
 //! the front: the calls that do were counted inside the app and not made.
@@ -82,7 +84,14 @@ const BUTTON_TAB: &str = "this tab is drawn as a button, and its app hears only 
 /// offhand's own, which has the bit that Windows sets in none of its codes.
 pub(crate) const NO_SUCH_OPTION: u32 = 0xA004_0001;
 pub(crate) const NO_OPTION: &str = "the list has no option of exactly this name, and nothing was \
-                                    chosen; open it to see its options";
+                                    chosen; `click` the button in it to see its options";
+/// The same of a list that may not be opened here.
+pub(crate) const NOT_OPENED: u32 = 0xA004_0002;
+pub(crate) const CLOSED: &str = "the closed list has no option of exactly this name, and nothing \
+                                 was chosen. One that gets its options only as it opens is not \
+                                 opened in background mode on the person's desktop, where it can \
+                                 take their mouse and keyboard: check the name, or do this line in \
+                                 drive mode or on the agent's own desktop";
 const KEPT: &str = "the app did not leave the tab it shows, as when something on it is to be \
                     finished first; look at the window";
 
@@ -96,9 +105,10 @@ pub(crate) enum Classic {
     /// Choose the option at this place of the combo box, and close its
     /// list or not.
     Option(Control, usize, bool),
-    /// Choose the option of this name of the combo box. In one that can be
-    /// typed in, a name that no option has is `Text`.
-    Named(Control, HSTRING),
+    /// Choose the option of this name of the combo box, whose list may be
+    /// opened to look for it there or not. In one that can be typed in, a
+    /// name that no option has is `Text`.
+    Named(Control, HSTRING, bool),
     /// UI Automation sets the text, and the combo box's app is told.
     Text(Control),
     /// UI Automation selects the item, and its control tells the app.
@@ -112,13 +122,20 @@ impl Classic {
             Self::Tab(tabs, index) => tabs.turn(index),
             Self::Item(list, index, click) => list.pick(index, click),
             Self::Option(combo, index, closes) => combo.choose(index, closes),
-            Self::Named(combo, name) => {
+            Self::Named(combo, name, opens) => {
+                let none = |code: u32| Err(Error::from_hresult(HRESULT(code as i32)));
                 if combo.choose_named(&name)? {
                     Ok(())
-                } else if combo.fixed() {
-                    Err(Error::from_hresult(HRESULT(NO_SUCH_OPTION as i32)))
-                } else {
+                } else if !combo.fixed() {
                     Self::Text(combo).act(uia)
+                } else if combo.is_open()? {
+                    none(NO_SUCH_OPTION)
+                } else if !opens {
+                    none(NOT_OPENED)
+                } else if combo.choose_opened(&name)? {
+                    Ok(())
+                } else {
+                    none(NO_SUCH_OPTION)
                 }
             }
             Self::Text(combo) => {
@@ -186,12 +203,15 @@ pub(crate) fn by(role: UIA_CONTROLTYPE_ID, kind: Kind, own_provider: bool) -> By
 
 /// What `action` on `element`, as it was just read, does in place of UI
 /// Automation's call; None for one that is UI Automation's to do. Fails
-/// for one that nothing but the mouse or the keyboard does.
+/// for one that nothing but the mouse or the keyboard does. `opens` is
+/// whether the list of a combo box may be opened: an open one can take the
+/// mouse and the keyboard.
 pub(crate) fn of(
     reader: &TreeReader,
     element: &IUIAutomationElement,
     action: &ElementAction,
     wait: Duration,
+    opens: bool,
 ) -> result::Result<Option<Classic>, Failed> {
     let role = UIA_CONTROLTYPE_ID(cache::number(element, UIA_ControlTypePropertyId)?);
     let own = cache::number(element, UIA_NativeWindowHandlePropertyId).unwrap_or(0);
@@ -203,7 +223,7 @@ pub(crate) fn of(
         UIA_HeaderItemControlTypeId,
     ];
     match action {
-        ElementAction::SetValue(text) => Ok(field(Control::new(own, wait), role, text)?),
+        ElementAction::SetValue(text) => Ok(field(Control::new(own, wait), role, text, opens)?),
         ElementAction::Press | ElementAction::Select | ElementAction::Toggle
             if own.is_invalid() && items.contains(&role) =>
         {
@@ -272,7 +292,12 @@ fn item(
 
 /// `of` for a value set on the control `own`: a combo box, or the field
 /// inside one.
-fn field(own: Control, role: UIA_CONTROLTYPE_ID, text: &str) -> Result<Option<Classic>> {
+fn field(
+    own: Control,
+    role: UIA_CONTROLTYPE_ID,
+    text: &str,
+    opens: bool,
+) -> Result<Option<Classic>> {
     if role == UIA_EditControlTypeId {
         let combo = own.parent();
         return Ok((combo.kind()? == Some(Kind::Combo)).then_some(Classic::Text(combo)));
@@ -280,5 +305,5 @@ fn field(own: Control, role: UIA_CONTROLTYPE_ID, text: &str) -> Result<Option<Cl
     // One that its app draws, and that keeps no names, cannot be searched.
     let searched =
         role == UIA_ComboBoxControlTypeId && own.kind()? == Some(Kind::Combo) && own.names();
-    Ok(searched.then(|| Classic::Named(own, HSTRING::from(text))))
+    Ok(searched.then(|| Classic::Named(own, HSTRING::from(text), opens)))
 }
