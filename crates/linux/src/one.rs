@@ -126,6 +126,7 @@ pub(crate) fn raw(one: &mut Read, handle: ElementHandle, children: Vec<RawElemen
     let value = one.value.take_if(|text| !named(text));
     RawElement {
         handle,
+        identity: Some(RawElement::identity_of(&one.node)),
         role: mapping::role(one.facts.role),
         name: take(&mut one.name),
         value: value.or(take(&mut one.facts.option)),
