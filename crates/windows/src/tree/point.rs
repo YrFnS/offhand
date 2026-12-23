@@ -1,5 +1,5 @@
-//! Reads the element that is at a screen point. No such read changes
-//! anything on screen.
+//! Reads what is at a screen point: the element, and whether the wheel
+//! would choose something there. No such read changes anything on screen.
 //!
 //! Chromium, which draws Chrome, Edge and the apps built on it, answers at
 //! once from its last look at the page, and asks the page meanwhile: its
@@ -18,8 +18,9 @@ use std::time::{Duration, Instant};
 use offhand_core::platform::RawElement;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationCacheRequest, IUIAutomationElement, UIA_ControlTypePropertyId,
-    UIA_EditControlTypeId, UIA_FrameworkIdPropertyId, UIA_TextControlTypeId,
+    IUIAutomationCacheRequest, IUIAutomationElement, UIA_ComboBoxControlTypeId,
+    UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_FrameworkIdPropertyId,
+    UIA_ListControlTypeId, UIA_TextControlTypeId,
 };
 use windows::core::Result;
 
@@ -114,6 +115,30 @@ impl TreeReader {
         let mut properties = properties(&node)?;
         properties.password |= inside_password;
         alone(&node, &properties, UNKEPT, None).map(Some)
+    }
+
+    /// Whether the wheel at the screen point (`x`, `y`) would choose
+    /// another option of a list that is closed: a combo box is there, or a
+    /// part of one, but for the list it has open. Chromium's choose nothing
+    /// by the wheel, which an Edge showed.
+    pub(crate) fn wheel_chooses(&self, x: i32, y: i32) -> Result<bool> {
+        let place = self.place_request()?;
+        let mut node = self.asked(POINT { x, y }, &place)?;
+        // SAFETY: `automation` is a live COM object, which is all the call needs.
+        let walker = unsafe { self.automation.RawViewWalker() }?;
+        while let Some(element) = node {
+            let kind = cache::number(&element, UIA_ControlTypePropertyId)?;
+            if kind == UIA_ListControlTypeId.0 || chromium(&element)? {
+                return Ok(false);
+            }
+            if kind == UIA_ComboBoxControlTypeId.0 {
+                return Ok(true);
+            }
+            // SAFETY: all three are live COM objects, which is all the call needs.
+            let above = unsafe { walker.GetParentElementBuildCache(&element, &place) };
+            node = cache::found(above)?;
+        }
+        Ok(false)
     }
 
     /// What is at `point` right now, as soon as the app's answer can be

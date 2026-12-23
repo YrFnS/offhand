@@ -313,7 +313,8 @@ pub trait Platform {
     ///
     /// The mouse goes to the innermost window of `window` at its point (the
     /// moves and release of a drag, to the one that took its press), and is
-    /// `refused` where another top-level window shows there. Text and a key go to the
+    /// `refused` where another top-level window shows there, as is the wheel
+    /// over a closed list, which it would choose from. Text and a key go to the
     /// window that is the element `to` itself. An element that is drawn by its
     /// parent has no window of its own: its keys go to `window` only where the
     /// platform can show that they reach it, which is where it asks the element
