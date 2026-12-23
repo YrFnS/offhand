@@ -336,6 +336,15 @@ fn an_empty_folder_that_was_there_before_is_not_taken() {
     assert_eq!(error.code, ErrorCode::InvalidConfig);
 }
 
+/// Offhand empties a folder it marked, and all that is inside goes with it.
+#[test]
+fn a_folder_inside_one_offhand_marked_is_refused() {
+    let folder = scratch("inside-marked");
+    fs::write(folder.join(MARK), "").expect("a file is written");
+    let said = refused_folder(&folder.join("work").join("deeper"));
+    assert!(said.contains("inside a browser's own profile"), "{said}");
+}
+
 #[test]
 fn a_browsers_own_profile_folder_is_refused_and_so_is_any_folder_inside_it() {
     let theirs = browsers_own("theirs");
