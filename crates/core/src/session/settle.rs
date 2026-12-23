@@ -52,7 +52,9 @@ impl Session {
     /// still names what it named, and the element the last `focus` line
     /// named on the agent's own desktop stays the one typed text goes to.
     /// In a window that changed, that element may be another one that looks
-    /// the same, a row further down for one, so it is forgotten.
+    /// the same, a row further down for one, so it is forgotten. A window
+    /// where the OS says that such a row took another's place has changed,
+    /// though it reads as before (see `Snapshot::changed_places`).
     pub fn settle(&mut self, platform: &mut dyn Platform) -> Result<Settled<'_>, Error> {
         // The element typed text goes to is one of the live reading, which
         // must number it as the snapshot does that it is held against below.
@@ -60,7 +62,11 @@ impl Session {
         let (before, number) = (self.snapshot.take(), self.number);
         let (picture, reshaped) = (self.picture.take(), self.reshaped);
         let read = self.read_at_rest(platform, before.clone());
-        let same = reads_as(before.as_ref(), self.snapshot.as_ref());
+        // Two rows that read alike and changed places are other elements
+        // under the same numbers.
+        let moved = |now: &Snapshot| before.as_ref().is_some_and(|was| now.changed_places(was));
+        let same = reads_as(before.as_ref(), self.snapshot.as_ref())
+            && !self.snapshot.as_ref().is_some_and(moved);
         // However often it was read, a caller is told of one snapshot.
         self.number = number + u64::from(read.is_ok() && !same);
         if read.is_err() {
