@@ -106,3 +106,11 @@ pub struct Element {
     pub bounds: Option<Bounds>,
     pub capabilities: Capabilities,
 }
+
+impl Element {
+    /// Whether it is a drop-down list whose options no accessibility action
+    /// chooses: they are known only while it is open, and a click opens it.
+    pub fn lists_when_open(&self) -> bool {
+        self.role == Role::ComboBox && !self.capabilities.set_value
+    }
+}

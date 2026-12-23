@@ -55,6 +55,11 @@ pub(super) enum Step<'a> {
         handle: ElementHandle,
         action: ElementAction,
     },
+    /// `set` on a list that is opened first, in drive mode (see `choose`).
+    Choose {
+        on: Spot,
+        name: &'a str,
+    },
     /// `check` or `uncheck` on a box that reads otherwise: toggles, and a
     /// look at the box after each, until it is `checked` (see `state`).
     Check {
@@ -258,6 +263,7 @@ pub(super) fn admit<'a>(
     super::window::offered(frame.desktop, command)?;
     own_input::seen_by_person(platform, frame.desktop, command, element)?;
     super::menu::admits(platform, frame, snapshot, command, element)?;
+    super::choose::offered(frame.mode, command, element)?;
 
     // 3. The safety gate, then the person at the machine when it asks for
     // them. A yes covers this line, this once, and what they were shown:
@@ -342,12 +348,7 @@ pub(super) fn admit<'a>(
         },
         Command::Type { text } => Step::Type { text, on },
         Command::Key { presses } => Step::Key { presses, on },
-        Command::Set { element, value } => act(
-            &spot(*element),
-            |can| can.set_value,
-            ElementAction::SetValue(value.clone()),
-            "be set",
-        )?,
+        Command::Set { element, value } => super::choose::step(spot(*element), value)?,
         Command::Focus { element } => act(
             &spot(*element),
             |can| can.focus,
@@ -379,7 +380,7 @@ pub(super) fn enabled(element: &Element) -> Result<(), Error> {
     Err(Error::new(ErrorCode::Refused, format!("#{id} is disabled")))
 }
 
-fn act<'a>(
+pub(super) fn act<'a>(
     spot: &Spot,
     capable: fn(&Capabilities) -> bool,
     action: ElementAction,
