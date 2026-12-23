@@ -17,8 +17,9 @@ use crate::cache;
 use crate::classic::Control;
 
 /// The most UTF-16 units of a text that UI Automation gives as the value of
-/// a control it reads through MSAA (Windows 11, a text box and a rich text
-/// box of Windows Forms with 176,427).
+/// a text box it reads through MSAA (Windows 11, a text box and a rich text
+/// box of Windows Forms with 176,427). A control that says its value by
+/// itself can have more: one of Windows Forms gave 10,008.
 const VALUE_UNITS: usize = 4095;
 
 impl WindowsPlatform {
@@ -54,19 +55,7 @@ impl WindowsPlatform {
         let Some((value, text)) = self.of_window(live, units).map_err(failed)? else {
             return Ok(None);
         };
-        // A unit that is half a character ends as a replacement for one, and
-        // the value of a rich text box has one of the two that end a line.
-        let start = |text: &str| text.replace("\r\n", "\r");
-        if start(&text).starts_with(start(&value).trim_end_matches('\u{fffd}')) {
-            Ok(Some(text))
-        } else if value.encode_utf16().count() < VALUE_UNITS {
-            Ok(None)
-        } else {
-            Err(Error::new(
-                ErrorCode::Unsupported,
-                "the app gives only the start of this text",
-            ))
-        }
+        whole_of(&value, text)
     }
 
     /// The value of a field that is a window of its own, and the text of
@@ -87,6 +76,24 @@ impl WindowsPlatform {
         };
         let window = Control::new(HWND(window as isize as *mut _), self.timeout);
         Ok(Some((value, window.text(units)?)))
+    }
+}
+
+/// The `text` of a window whose element has the `value`, when that is the
+/// start of it. None when the value is another text, and is whole.
+pub(super) fn whole_of(value: &str, text: String) -> Result<Option<String>, Error> {
+    // A unit that is half a character ends as a replacement for one, and
+    // the value of a rich text box has one of the two that end a line.
+    let start = |text: &str| text.replace("\r\n", "\r");
+    if start(&text).starts_with(start(value).trim_end_matches('\u{fffd}')) {
+        Ok(Some(text))
+    } else if value.encode_utf16().count() != VALUE_UNITS {
+        Ok(None)
+    } else {
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "the app gives only the start of this text",
+        ))
     }
 }
 

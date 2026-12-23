@@ -33,6 +33,8 @@ mod owned;
 mod owned_tests;
 mod reach;
 mod whole;
+#[cfg(test)]
+mod whole_tests;
 
 /// Windows, read and acted on through UI Automation. It belongs to the
 /// thread that made it.
