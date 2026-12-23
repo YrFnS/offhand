@@ -6,7 +6,7 @@ use std::iter;
 
 use super::drive;
 use super::fresh;
-use super::menu;
+use super::menu::{self, Sends};
 use super::own_desktop::no_window;
 use super::own_input::plain;
 use super::point::Place;
@@ -212,7 +212,7 @@ pub(super) fn mouse(
 ) -> Result<(), Error> {
     let ((x, y), window) = aim(platform, window, on)?;
     shown(platform)?;
-    menu::clear(platform, window, false)?;
+    menu::clear(platform, window, Sends::Pointer)?;
     lands(platform, window, on, (x, y), rules)?;
     platform.post(window, &what(x, y))
 }
@@ -264,7 +264,7 @@ pub(super) fn text(
                 stop_key.check(platform)?;
             }
             shown(platform)?;
-            menu::clear(platform, window, true)?;
+            menu::clear(platform, window, Sends::Keys)?;
             page(platform, window, to, posting.rules)?;
             let text = part.iter().collect();
             platform.post(window, &Posted::Text { to, text })
@@ -299,7 +299,7 @@ pub(super) fn keys(
             stop_key.check(platform)?;
         }
         let posted = shown(platform)
-            .and_then(|()| menu::clear(platform, window, true))
+            .and_then(|()| menu::clear(platform, window, Sends::key(key)))
             .and_then(|()| page(platform, window, to, rules))
             .and_then(|()| platform.post(window, &Posted::Key { to, key }));
         posted.map_err(|error| after(index, all, "keys", error))?;

@@ -7,7 +7,7 @@ use super::admit::Step;
 use super::fresh::Spot;
 use super::front::{self, Aim};
 use super::held::Held;
-use super::menu;
+use super::menu::{self, Sends};
 use super::pause::Pause;
 use super::point::{self, Place};
 use super::state;
@@ -193,7 +193,22 @@ pub(super) fn perform(
         // And so does their own mouse or keyboard.
         person.check(held.platform())?;
         let bounds = front::check(held.platform(), window, &aims)?;
-        let (in_windows, sent) = (aims.iter().map(|aim| aim.owned), (!points.is_empty(), keys));
+        let sends = keys.then(|| match &timed.event {
+            InputEvent::KeyDown(InputKey::Key(key)) | InputEvent::KeyUp(InputKey::Key(key)) => {
+                Sends::key(*key)
+            }
+            InputEvent::KeyDown(InputKey::Modifier(_))
+            | InputEvent::KeyUp(InputKey::Modifier(_))
+            | InputEvent::Text(_)
+            | InputEvent::PointerMove { .. }
+            | InputEvent::ButtonDown(_)
+            | InputEvent::ButtonUp(_)
+            | InputEvent::Wheel { .. } => Sends::Keys,
+        });
+        let (in_windows, sent) = (
+            aims.iter().map(|aim| aim.owned),
+            (!points.is_empty(), sends),
+        );
         menu::drive(held.platform(), window, in_windows, sent)?;
         // shortcut: a line that names a point lists the windows twice for
         // each event, above and here; hand `front` the points if that costs.

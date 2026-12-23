@@ -13,7 +13,7 @@
 
 use std::time::Duration;
 
-use super::menu;
+use super::menu::{self, Sends};
 use super::own_post::{aim, lands, shown};
 use super::point::Place;
 use super::stop_key::StopKey;
@@ -73,7 +73,7 @@ pub(super) fn drag(
     let (end, _) = aim(platform, Some(window), to)?;
     let clear = |platform: &mut dyn Platform| {
         shown(platform)?;
-        menu::clear(platform, window, true)?;
+        menu::clear(platform, window, Sends::Drag)?;
         travel::shows(platform, window, end.0, end.1)
     };
     let moves = way(start, end, SPEED).into_iter();

@@ -26,6 +26,15 @@
 //!
 //! So the root of a menu's window reads as expanded and offers a collapse,
 //! which is that one message to its owner.
+//!
+//! An app can also draw a menu itself, as Windows Forms, WPF and Chromium
+//! do, and then Windows says nothing of one. On Windows Forms a key posted
+//! to a text field still went to the menu, Down and Enter chose from it and
+//! a letter chose the item with that access key; on Edge a Down key moved
+//! the highlight of the browser's menu. Such a menu is a window the listed
+//! one owns (`owned`), with no title bar, that holds an element UI
+//! Automation calls a menu: the root on Windows Forms, a part further down
+//! on the two others. A click on the window behind it went where it was sent.
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Role;
@@ -99,7 +108,10 @@ impl WindowsPlatform {
                 ),
             )
         })?;
-        Ok(told(is_menu(window), thread.flags.0))
+        match told(is_menu(window), thread.flags.0) {
+            Menu::Closed if self.draws_a_menu(window)? => Ok(Menu::Keys),
+            answer @ (Menu::Closed | Menu::Itself | Menu::Over | Menu::Keys) => Ok(answer),
+        }
     }
 
     /// What `Platform::act` does. A collapse of the root of a menu's

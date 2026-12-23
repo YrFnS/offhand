@@ -34,7 +34,8 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{RawElement, WindowHandle};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GW_OWNER, GetAncestor, GetForegroundWindow, GetWindow,
+    GA_ROOT, GW_OWNER, GWL_STYLE, GetAncestor, GetForegroundWindow, GetWindow, GetWindowLongW,
+    WINDOW_STYLE, WS_CAPTION,
 };
 
 use super::menu::thread_of;
@@ -170,6 +171,25 @@ impl WindowsPlatform {
         // SAFETY: the call takes no argument.
         let front = unsafe { GetForegroundWindow() };
         Ok(WindowHandle(number(has_keyboard(window, front, above))))
+    }
+
+    /// True when the listed window that `window` is, or that owns it, owns
+    /// a menu its app draws itself (`menu`), which may be `window`. Only a
+    /// window with no title bar is asked whether it holds one: that of a
+    /// dialog is a menu to UI Automation.
+    pub(super) fn draws_a_menu(&self, window: HWND) -> Result<bool, Error> {
+        let listed = self.given.0.get(&number(window));
+        let listed = listed.map_or(window, |owner| hwnd(WindowHandle(*owner)));
+        let all = window_list::top_level(self.listed_desktop());
+        let all = all.map_err(|error| unlisted(&error))?;
+        // SAFETY: the call takes the handle by value, and answers 0 for one
+        // that names no window.
+        let style = |at| WINDOW_STYLE(unsafe { GetWindowLongW(at, GWL_STYLE) } as u32);
+        let bare = |at: &HWND| !style(*at).contains(WS_CAPTION);
+        // One that will not say may be a menu, and one that closed is none.
+        let unsaid = |at: &HWND| window_list::shown(*at);
+        let menu = |at: &HWND| (self.reader.holds_a_menu(*at)).unwrap_or_else(|_| unsaid(at));
+        Ok((all.iter().filter(|at| bare(at) && owns(listed, **at))).any(menu))
     }
 
     /// True when `owned` gave the handle of `window` out and the window

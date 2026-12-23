@@ -13,7 +13,11 @@
 //!    `refused` unless the element it names is in a window that is itself
 //!    an open menu. A point names no element, so it is refused too, and so
 //!    is a posted drag, whose release a menu takes for a choice.
-//! 3. An accessibility action is not refused: it acts on the element it
+//! 3. A menu that the app draws itself, as Windows Forms and Chromium do,
+//!    takes the keys and no click (`Menu::Keys`), so 1 holds and 2 does
+//!    not. `key escape` runs: it closes such a menu and chooses nothing,
+//!    and that menu offers no `collapse`.
+//! 4. An accessibility action is not refused: it acts on the element it
 //!    names, which is the one the gate judged. On Windows, with a menu
 //!    open, `set` filled a field, `toggle` ticked a box and a press closed
 //!    a pane, and the menu stayed as it was. `collapse` on the menu's
@@ -26,7 +30,7 @@
 
 use super::own_input;
 use super::point::Frame;
-use crate::actions::{Command, Target};
+use crate::actions::{Command, Key, NamedKey, Target};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -41,31 +45,72 @@ const OPEN: &str = "a menu is open, and an open menu takes every key and every c
      menu's elements come first. `collapse` on its first line, the one with the role `menu`, \
      closes it and chooses nothing";
 
-/// `refused` when a menu would take what `window` is about to be sent. A
-/// menu's own window may be sent a click; keys and a posted drag (`none`)
-/// go to no window while a menu is open. Asked of the platform right now.
-pub(super) fn clear(
-    platform: &mut dyn Platform,
-    window: WindowHandle,
-    none: bool,
-) -> Result<(), Error> {
-    match (platform.menu(window)?, none) {
-        (Menu::Closed, true | false) | (Menu::Itself, false) => Ok(()),
-        (Menu::Itself, true) | (Menu::Over, true | false) => {
-            Err(Error::new(ErrorCode::Refused, OPEN))
+/// The same for a menu that the app draws itself.
+const DRAWN: &str = "a menu is open that the app draws itself, and it takes every key of its app, \
+     whatever element a line names: until it is closed, of `type` and `key` only `key escape` \
+     runs, which closes it and chooses nothing. Nothing was posted and nobody was asked. \
+     Observe again: the menu's elements come first, and a `click` on one of them chooses it";
+
+/// What a window is about to be sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sends {
+    Keys,
+    /// The Escape key alone.
+    Escape,
+    /// A posted drag.
+    Drag,
+    /// A click, the wheel, or whatever else the pointer does.
+    Pointer,
+}
+
+impl Sends {
+    /// A press of `key`.
+    pub(super) const fn key(key: Key) -> Self {
+        match key {
+            Key::Named(NamedKey::Escape) => Self::Escape,
+            Key::Named(_) | Key::Char(_) => Self::Keys,
         }
     }
 }
 
-/// What a line sends that a menu would take: keys (true), or the pointer
-/// to each of these targets. None for a line that sends neither.
-fn sends(command: &Command) -> Option<(bool, Vec<Target>)> {
+/// `refused` when a menu would take what `window` is about to be sent. A
+/// menu's own window may be sent a click; keys and a posted drag go to no
+/// window while a menu is open, but for what a menu that the app draws
+/// itself leaves alone. Asked of the platform right now.
+pub(super) fn clear(
+    platform: &mut dyn Platform,
+    window: WindowHandle,
+    sends: Sends,
+) -> Result<(), Error> {
+    let open = match (platform.menu(window)?, sends) {
+        (Menu::Closed, _)
+        | (Menu::Itself, Sends::Pointer)
+        | (Menu::Keys, Sends::Escape | Sends::Drag | Sends::Pointer) => return Ok(()),
+        (Menu::Itself, Sends::Keys | Sends::Escape | Sends::Drag) | (Menu::Over, _) => OPEN,
+        (Menu::Keys, Sends::Keys) => DRAWN,
+    };
+    Err(Error::new(ErrorCode::Refused, open))
+}
+
+/// What a line sends that a menu would take, and the targets the pointer
+/// goes to. None for a line that sends neither keys nor the pointer. Of a
+/// `key` line the first key counts: each is held to `clear` as it is sent.
+fn sends(command: &Command) -> Option<(Sends, Vec<Target>)> {
     match command {
         Command::Named(named) => sends(named.line()),
-        Command::Type { .. } | Command::Key { .. } => Some((true, Vec::new())),
-        Command::Click { target, .. } | Command::Move { target } => Some((false, vec![*target])),
-        Command::Drag { from, to } => Some((false, vec![*from, *to])),
-        Command::Scroll { target, .. } => Some((false, target.iter().copied().collect())),
+        Command::Type { .. } => Some((Sends::Keys, Vec::new())),
+        Command::Key { presses } => {
+            let plain = presses
+                .first()
+                .filter(|first| first.combo.modifiers.is_empty());
+            let first = plain.map_or(Sends::Keys, |first| Sends::key(first.combo.key));
+            Some((first, Vec::new()))
+        }
+        Command::Click { target, .. } | Command::Move { target } => {
+            Some((Sends::Pointer, vec![*target]))
+        }
+        Command::Drag { from, to } => Some((Sends::Drag, vec![*from, *to])),
+        Command::Scroll { target, .. } => Some((Sends::Pointer, target.iter().copied().collect())),
         Command::Set { .. }
         | Command::Focus { .. }
         | Command::State { .. }
@@ -94,37 +139,41 @@ pub(super) fn admits(
         }
         (Desktop::Person | Desktop::Own, Mode::Drive | Mode::DryRun) => true,
     };
-    let (Some(session), Some((keys, targets)), true) = (frame.window, sends(command), sent) else {
+    let (Some(session), Some((sends, targets)), true) = (frame.window, sends(command), sent) else {
         return Ok(());
     };
     // The window an element is in: one the session's window owns, or it.
     let of = |id: u32| snapshot.and_then(|snapshot| snapshot.owned(id));
     let window = |id: Option<u32>| id.and_then(of).map_or(session, |(owned, _)| owned);
-    if keys {
-        return clear(platform, window(frame.typing), true);
+    if matches!(sends, Sends::Keys | Sends::Escape) {
+        return clear(platform, window(frame.typing), sends);
     }
-    let drags = frame.mode == Mode::Background && matches!(command, Command::Drag { .. });
+    // In drive mode a drag is what a hand does with the pointer.
+    let sends = match frame.mode {
+        Mode::Background => sends,
+        Mode::Drive | Mode::DryRun => Sends::Pointer,
+    };
     targets.iter().try_for_each(|target| {
         let id = match target {
             Target::Element(id) => Some(*id),
             Target::Point { .. } => None,
         };
-        clear(platform, window(id), drags)
+        clear(platform, window(id), sends)
     })
 }
 
-/// `clear`, before one event of a drive line: for its keys, or for the
+/// `clear`, before one event of a drive line: for its `keys`, or for the
 /// pointer on its way to each of `aims`, the windows the line's elements
 /// are in (None for the session's own), and to a point when `points`.
 pub(super) fn drive(
     platform: &mut dyn Platform,
     session: WindowHandle,
     aims: impl Iterator<Item = Option<WindowHandle>>,
-    (points, keys): (bool, bool),
+    (points, keys): (bool, Option<Sends>),
 ) -> Result<(), Error> {
-    if keys || points {
-        clear(platform, session, keys)?;
+    if let Some(sends) = keys.or(points.then_some(Sends::Pointer)) {
+        clear(platform, session, sends)?;
     }
     aims.into_iter()
-        .try_for_each(|owned| clear(platform, owned.unwrap_or(session), false))
+        .try_for_each(|owned| clear(platform, owned.unwrap_or(session), Sends::Pointer))
 }

@@ -6,8 +6,8 @@ use offhand_core::platform::{ElementHandle, RawElement};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_Full, IUIAutomationCacheRequest, IUIAutomationElement, TreeScope_Element,
-    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_FrameworkIdPropertyId,
-    UIA_IsPasswordPropertyId, UIA_ListItemControlTypeId, UIA_NamePropertyId,
+    TreeScope_Subtree, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_FrameworkIdPropertyId,
+    UIA_IsPasswordPropertyId, UIA_ListItemControlTypeId, UIA_MenuControlTypeId, UIA_NamePropertyId,
     UIA_NativeWindowHandlePropertyId,
 };
 use windows::core::Result;
@@ -99,6 +99,19 @@ impl TreeReader {
         };
         let window = cache::number(&above, handle)?;
         Ok(Some((above, HWND(window as isize as *mut _))))
+    }
+
+    /// Whether the window `hwnd` is a menu to UI Automation, or holds one.
+    pub(crate) fn holds_a_menu(&self, hwnd: HWND) -> Result<bool> {
+        let (kind, menu) = (UIA_ControlTypePropertyId, UIA_MenuControlTypeId.0.into());
+        // SAFETY: `automation` is a live COM object, and the variant
+        // outlives the call.
+        let menu = unsafe { self.automation.CreatePropertyCondition(kind, &menu) }?;
+        // SAFETY: as above, and the window's handle goes by value.
+        let root = unsafe { self.automation.ElementFromHandle(hwnd) }?;
+        // SAFETY: both are live COM objects, which is all the call needs.
+        let found = unsafe { root.FindFirst(TreeScope_Subtree, &menu) };
+        Ok(cache::found(found)?.is_some())
     }
 
     /// A request for what `inside` reads of an element, and `point`.
