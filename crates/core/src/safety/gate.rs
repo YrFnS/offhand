@@ -2,8 +2,8 @@
 
 use super::card::secret_field;
 use super::rules::RiskRules;
-use crate::actions::{Command, Key, KeyPress, NamedKey, Target};
-use crate::perception::Element;
+use crate::actions::{Command, Key, KeyPress, Name, NamedKey, Target};
+use crate::perception::{Capabilities, Element, Role, State};
 use crate::text::{printable, quote_shown};
 
 /// The most characters of a control's label a reason repeats.
@@ -31,8 +31,13 @@ pub fn check(
 ) -> Decision {
     let reason = match command {
         // A session gives the element a number first. A dry run with no
-        // screen does not, and judges what the line does.
-        Command::Named(named) => return check(named.line(), element, end, rules),
+        // screen does not, and judges what the line itself says of it.
+        Command::Named(named) => {
+            let [on, last] = named.names();
+            let (on, last) = (on.as_ref().map(called), last.as_ref().map(called));
+            let (element, end) = (element.or(on.as_ref()), end.or(last.as_ref()));
+            return check(named.line(), element, end, rules);
+        }
         Command::Confirm { question } => Some(printable(question)),
         Command::Click { target, .. } => press(*target, element, rules),
         Command::Drag { from, to } => drag((*from, element), (*to, end), rules),
@@ -60,6 +65,25 @@ pub fn check(
         | Command::WaitFor { .. } => None,
     };
     reason.map_or(Decision::Allow, Decision::Confirm)
+}
+
+/// An element a line calls `name` and nobody has looked up. Unless the line
+/// gives a role that says otherwise it may be a list `set` chooses from.
+fn called(name: &Name) -> Element {
+    let role = name.role.unwrap_or(Role::Other);
+    Element {
+        id: 0,
+        depth: 0,
+        role,
+        name: name.text.clone(),
+        value: None,
+        state: State::default(),
+        bounds: None,
+        capabilities: Capabilities {
+            option_or_text: matches!(role, Role::ComboBox | Role::List | Role::Other),
+            ..Capabilities::default()
+        },
+    }
 }
 
 /// Why a press of a mouse button on `target` is asked about, where

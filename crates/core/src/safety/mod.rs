@@ -21,4 +21,6 @@ mod key_tests;
 #[cfg(test)]
 mod label_tests;
 #[cfg(test)]
+mod named_tests;
+#[cfg(test)]
 mod words_tests;
