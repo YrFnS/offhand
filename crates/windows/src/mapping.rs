@@ -241,6 +241,9 @@ pub(crate) fn capabilities(properties: &Properties) -> Capabilities {
         set_value: properties.setting != Setting::Nothing,
         chosen: matches!(properties.setting, Setting::Option | Setting::Row),
         option_or_text: properties.setting == Setting::OptionOrText,
+        // UI Automation writes a browser's fields too (`setting`), and no
+        // field was met that says it takes typing alone.
+        typed: false,
         scroll: properties.scrollable,
         toggle: properties.toggle.is_some(),
         // A leaf node has the pattern and nothing to expand.

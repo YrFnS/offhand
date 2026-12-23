@@ -35,6 +35,7 @@ mod change;
 mod choose;
 mod clock;
 mod drive;
+mod fill;
 mod fresh;
 mod front;
 mod held;
@@ -93,6 +94,8 @@ mod dialog_tests;
 mod drawn_menu_tests;
 #[cfg(test)]
 mod drive_tests;
+#[cfg(test)]
+mod fill_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]

@@ -9,6 +9,7 @@ const NONE: Capabilities = Capabilities {
     set_value: false,
     chosen: false,
     option_or_text: false,
+    typed: false,
     scroll: false,
     toggle: false,
     expand: false,

@@ -56,10 +56,10 @@ pub(super) enum Step<'a> {
         handle: ElementHandle,
         action: ElementAction,
     },
-    /// `set` on a list that is opened first, in drive mode (see `choose`).
-    Choose {
+    /// `set` as a person does it, in drive mode (see `choose` and `fill`).
+    SetByHand {
         on: Spot,
-        name: &'a str,
+        value: &'a str,
     },
     /// `check` or `uncheck` on a box that reads otherwise: toggles, and a
     /// look at the box after each, until it is `checked` (see `state`).

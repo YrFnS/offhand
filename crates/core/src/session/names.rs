@@ -297,7 +297,7 @@ fn takes(line: &Command, element: &Element, ends: bool) -> Option<Fit> {
         Command::Move { .. } | Command::Drag { .. } => {
             pointed().or(element.bounds.map(|_| Fit::Place))
         }
-        Command::Set { .. } => listed(can.set_value || element.lists_when_open()),
+        Command::Set { .. } => listed(can.set_value || can.typed || element.lists_when_open()),
         Command::Focus { .. } => listed(can.focus),
         Command::State { verb, .. } => listed(state::offered(element, *verb).is_ok()),
         Command::Named(named) => takes(named.line(), element, ends),

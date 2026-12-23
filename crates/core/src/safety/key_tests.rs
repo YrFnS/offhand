@@ -55,6 +55,34 @@ fn a_key_that_makes_a_character_into_a_password_field_needs_approval() {
     assert!(!asks("key a", &element("Name", false)));
 }
 
+#[test]
+fn set_on_a_field_only_the_keyboard_writes_is_judged_as_the_keys_it_is() {
+    let field = |name: &str, typed: bool| {
+        let mut field = element(name, false);
+        field.capabilities.typed = typed;
+        field
+    };
+    let rules = RiskRules::new(
+        &["send".to_owned()],
+        &["ctrl+a".to_owned(), "delete".to_owned()],
+        &[],
+    );
+    let (listed, usual) = (rules.unwrap(), Config::default().risk_rules().unwrap());
+    for (name, line, rules, asked) in [
+        ("Send to", r#"set #1 "Sam Ali""#, &usual, true),
+        ("Send to", r#"set #1 "Sam""#, &usual, false),
+        ("To", r#"set #1 "Sam Ali""#, &usual, false),
+        ("To", r#"set #1 """#, &usual, false),
+        // The person listed a key that it presses.
+        ("To", r#"set #1 "Sam""#, &listed, true),
+    ] {
+        let line = parse_line(line).unwrap();
+        let says = |typed| check(&line, Some(&field(name, typed)), None, rules);
+        assert_eq!(matches!(says(true), Decision::Confirm(_)), asked, "{line}");
+        assert_eq!(says(false), Decision::Allow, "{line}");
+    }
+}
+
 fn asks(line: &str, element: &Element) -> bool {
     matches!(decide(line, element), Decision::Confirm(_))
 }

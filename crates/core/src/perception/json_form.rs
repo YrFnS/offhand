@@ -70,9 +70,10 @@ fn element_json(element: &Element, most: Most) -> Value {
         press,
         focus,
         set_value,
-        // The command that does it is `set` either way.
+        // The command that does it is `set` in all three cases.
         chosen: _,
         option_or_text: _,
+        typed: _,
         scroll,
         toggle,
         expand,

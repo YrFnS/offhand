@@ -41,6 +41,7 @@ fn a_disabled_element_lists_no_command() {
         set_value: true,
         chosen: true,
         option_or_text: true,
+        typed: true,
         scroll: true,
         toggle: true,
         expand: true,
