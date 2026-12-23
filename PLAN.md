@@ -696,14 +696,22 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
         the browser's own drag and drop, and a Windows Forms control that
         asks whether the button is down reads that it is not. offhand cannot
         tell: only the next look shows it.
+      - An app hears every move of a drag and can act on one with the button
+        still down. What lies on the way is judged by nobody, and neither is
+        what comes over the end after the press until the moves have reached
+        it. A drag that is cut short takes the pointer back to its start and
+        lets the button go off the screen 100 ms later, since an app can drop
+        on what the last move was over: one that sees the way back later than
+        that still drops where the drag had got to.
       - A right click on a Windows Forms tree view opened no menu: the
         control asks where the real pointer is.
       - What a posted click lands on is judged by one element's name, the
         innermost there. A harmless one that is not part of what the line
         names passes, and so does what an app puts there after the last
         look: a page that covers its button more than 100 ms after the first
-        click of a double click, or that moves in the moment between the
-        look and the post.
+        click of a double click, or a button that slides under the point in
+        the moment between the look and the post. That cannot be ruled out
+        for a message that is only queued.
       - A page whose script holds Chromium for more than about 200 ms at a
         time can still give an old answer that looks settled.
       - A double click takes Chromium about 400 ms between its two clicks,
@@ -1125,6 +1133,9 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
   - Not measured: a pointer move to the first pixel of the desktop, swapped
     mouse buttons, the right and middle buttons, the horizontal wheel,
     drag, key combinations with Ctrl, Alt or the logo key.
+  - On Windows a notch of the wheel is not sent where it would choose from a
+    closed list, which each notch asks UI Automation first. No real wheel was
+    turned over one. On Linux nothing asks.
   - A wheel line can succeed with no effect: Character Map's grid ignored
     the wheel while its font list took it. Through `offhand mcp` in drive
     mode, `scroll #2 down 3` over the grid ran, and no change was seen in

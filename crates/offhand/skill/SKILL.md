@@ -150,8 +150,7 @@ plain keys, clicks, the wheel and drags to the window.
   background tab is `refused`. The address bar, other controls, developer
   tools, own pages and a file it shows are `unsupported`: `open "https://..."`
   goes to an address.
-- Text after a tab or a line break in a `type` line is judged again: it may be
-  asked about or `refused`.
+- Text after a tab or a line break in a `type` line is judged again.
 - A `click` on an element that lists none, `click #4 right`, `middle` or
   `double`, and `drag #3 #9` are posted at its middle, and `refused` when a
   thing named with a risk word is there: name that. A point takes a `click` or
@@ -163,8 +162,9 @@ plain keys, clicks, the wheel and drags to the window.
   person. With it off or lost they are `refused`: do not turn it on or look
   for a way round, tell the person. `set`, and a `click` on an element that
   lists `click`, need none: prefer `set` for a whole value.
-- No app answers a posted line, and some want the real mouse: only the next
-  snapshot shows what it did. Read a typed text back before you use it.
+- No app answers a posted line, and some, as a browser's own drag and drop,
+  want the real mouse: only the next snapshot shows what it did. Read a typed
+  text back before you use it.
 - `move`, a `scroll` with no target, a `drag` between two windows, and a key
   or a click with a modifier are `needs_drive`, and no mode runs them:
   drive mode is for the person's desktop.
