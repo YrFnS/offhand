@@ -24,10 +24,12 @@ use crate::person::InputWatch;
 use crate::tree;
 
 /// How long a list may take to show its options once it is open, how long a
-/// page to close one itself once an option is chosen, how long a slider to
-/// show its new value, and the wait between two looks.
+/// page to close one itself once an option is chosen, how long a list that
+/// was told to close to read as closed (71 to 94 ms in Edge), how long a
+/// slider to show its new value, and the wait between two looks.
 const OPENS: Duration = Duration::from_secs(2);
 const CLOSES: Duration = Duration::from_millis(100);
+const CLOSED: Duration = Duration::from_millis(500);
 const SLIDES: Duration = Duration::from_millis(500);
 const LOOK: Duration = Duration::from_millis(20);
 
@@ -41,6 +43,25 @@ pub(super) fn setting(element: &IUIAutomationElement) -> Setting {
 /// take the mouse and the keyboard, as an open list can.
 pub(super) const fn may_open(own: Option<&OwnDesktop>, watch: Option<&InputWatch>) -> bool {
     own.is_some() || watch.is_some()
+}
+
+/// Closes a list by `collapse` when it is not `closed` by itself after
+/// `wait`, and lets it show that, so that the next read has it closed.
+pub(super) fn close(closed: impl Fn() -> bool, wait: Duration, collapse: impl FnOnce()) {
+    let within = |wait| {
+        let until = Instant::now() + wait;
+        while !closed() {
+            if Instant::now() >= until {
+                return false;
+            }
+            sleep(LOOK);
+        }
+        true
+    };
+    if !within(wait) {
+        collapse();
+        within(CLOSED);
+    }
 }
 
 impl WindowsPlatform {
@@ -81,14 +102,10 @@ impl WindowsPlatform {
             let now = now.and_then(|list| tree::properties(&list));
             now.is_ok_and(|list| list.expand_collapse != open)
         };
-        let until = Instant::now() + if chosen.is_ok() { CLOSES } else { LOOK };
-        while !closed() {
-            if Instant::now() >= until {
-                _ = self.perform(list, window, &ElementAction::Collapse);
-                break;
-            }
-            sleep(LOOK);
-        }
+        let wait = if chosen.is_ok() { CLOSES } else { LOOK };
+        close(closed, wait, || {
+            _ = self.perform(list, window, &ElementAction::Collapse);
+        });
         chosen
     }
 
