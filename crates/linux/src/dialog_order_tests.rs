@@ -64,18 +64,45 @@ fn an_escape_is_one_word_and_keeps_its_order() {
     // stays with its currency.
     let paid = "PAY 100 usd FOR 5 iqd";
     let shown = "iqd 5 ROF usd 100 YAP";
-    for escape in ["\\u{2713}", "\\u{5c}u{200f}"] {
+    for escape in ["\\u{2713}", "\\u{200f}", "\\n", "\\\""] {
         assert_eq!(
             line(&format!("\"{escape} {paid}\" x")),
             format!("\"{shown} {escape}\" x")
         );
     }
-    // What only looks like an escape is a name like another.
-    assert_eq!(line("\"\\u{5c}u{AB}\""), "\"\\u{5c}u{BA}\"");
+    // What only looks like an escape is a name like another: here an
+    // escaped backslash and the words after it.
+    assert_eq!(line("\"\\\\u{202e} AB\""), "\"\\\\u{202e} BA\"");
+}
+
+#[test]
+fn a_name_is_one_stretch_whatever_it_holds() {
+    // "Delete 'no' keep", whose parts must not be read the other way.
+    assert_eq!(
+        line(r#"button "DELETE \"NO\" KEEP""#),
+        r#"button "PEEK \"ON\" ETELED""#
+    );
+    assert_eq!(
+        line(r#""DELETE \"NO\" KEEP" matches; "SEND""#),
+        r#""PEEK \"ON\" ETELED" matches; "DNES""#
+    );
+    // Inside a name that starts in Latin, the Arabic part is one too.
+    assert_eq!(
+        line(r#""save AB \"CD\" EF now""#),
+        r#""save FE \"DC\" BA now""#
+    );
+    // A name that ends in a backslash ends where it does.
+    assert_eq!(
+        line(r#"button "AB\\" matches "CD""#),
+        r#"button "\\BA" matches "DC""#
+    );
+    assert_eq!(line(r#""AB\\\" CD""#), r#""DC \"\\BA""#);
 }
 
 #[test]
 fn the_first_words_of_a_name_stay_on_the_first_line() {
     assert_eq!(lines("\"ABC DEF GHI\"", 8), ["\"CBA ", "IHG FED\""]);
     assert_eq!(lines("\"ABCDEF\" x", 4), ["\"CBA", "FED\"", " x"]);
+    // An escape is never cut in two.
+    assert_eq!(lines(r#""ABC\"DE""#, 5), [r#""CBA"#, r#"ED\"""#]);
 }

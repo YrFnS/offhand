@@ -13,13 +13,14 @@
 //! is Arabic with a glyph of ours and what `plain` names, and the rest is
 //! escaped: a mark, a space or a symbol outside Latin-1 is shown as its
 //! escape even where the font has a glyph, because it may draw blank or on
-//! top of its neighbour. A backslash is escaped too, so a `\` on screen always
-//! begins an escape.
+//! top of its neighbour. The escapes the core wrote, `\"` and `\\` among them,
+//! are drawn as they are, and a backslash that begins none is escaped, so a
+//! `\` on screen always begins an escape.
 
 use std::ops::RangeInclusive;
 
 use crate::dialog_arabic::{characters, unit};
-use crate::dialog_order::{drawn, levels};
+use crate::dialog_order::{drawn, escape, pieces};
 
 /// Characters that are not drawn as themselves whatever the font has: they
 /// show nothing, or they change how the text around them runs.
@@ -77,9 +78,16 @@ pub(crate) fn units(text: &str, covers: &dyn Fn(char) -> bool) -> Vec<Vec<u16>> 
             let line = characters(line);
             let (mut drawn, mut at) = (Vec::new(), 0);
             while let Some(&ch) = line.get(at) {
-                if let Some((unit, stands_for)) = unit(&line, at, drawn.last().copied()) {
+                if let Some((unit, stands_for)) = unit(&line, at, &drawn) {
                     drawn.push(unit);
                     at += stands_for;
+                    continue;
+                }
+                let escaped = escape(&line[at..]);
+                if escaped > 0 {
+                    let own = line[at..at + escaped].iter();
+                    drawn.extend(own.map(|part| u16::try_from(u32::from(*part)).unwrap_or(0x3f)));
+                    at += escaped;
                     continue;
                 }
                 at += 1;
@@ -99,34 +107,34 @@ pub(crate) fn units(text: &str, covers: &dyn Fn(char) -> bool) -> Vec<Vec<u16>> 
 }
 
 /// `lines` cut so that none is wider than `most` by `width`, at the last
-/// space that fits, or in the middle of a word that has none, and each in
-/// the order it is drawn in from left to right.
+/// space that fits, or in the middle of a word that has none but never of an
+/// escape, and each in the order it is drawn in from left to right.
 pub(crate) fn wrap(lines: Vec<Vec<u16>>, width: &dyn Fn(u16) -> i32, most: i32) -> Vec<Vec<u16>> {
     let mut wrapped = Vec::new();
     for line in lines {
-        let levels = levels(&line);
-        let (mut rest, mut rest_levels) = (line.as_slice(), levels.as_slice());
+        let pieces = pieces(&line);
+        let mut rest = pieces.as_slice();
         loop {
             let (mut used, mut cut, mut space) = (0, rest.len(), None);
-            for (at, unit) in rest.iter().enumerate() {
-                used += width(*unit);
-                // At least one unit goes on every line.
+            for (at, (units, _)) in rest.iter().enumerate() {
+                used += units.iter().map(|unit| width(*unit)).sum::<i32>();
+                // At least one piece goes on every line.
                 if used > most && at > 0 {
                     cut = at;
                     break;
                 }
-                if *unit == 0x20 {
+                if *units == [0x20] {
                     space = Some(at);
                 }
             }
             if cut == rest.len() {
-                wrapped.push(drawn(rest, rest_levels));
+                wrapped.push(drawn(rest));
                 break;
             }
             // Break after the last space that fits, if there is one.
             let at = space.map_or(cut, |at| at + 1);
-            wrapped.push(drawn(&rest[..at], &rest_levels[..at]));
-            (rest, rest_levels) = (&rest[at..], &rest_levels[at..]);
+            wrapped.push(drawn(&rest[..at]));
+            rest = &rest[at..];
         }
     }
     wrapped

@@ -5,15 +5,15 @@
 //! text with no embeddings: its W, N, I and L rules by name below. offhand's
 //! own words run from left to right and a quotation mark ends a stretch, so
 //! what a name holds is ordered inside its own quotation marks and moves
-//! nothing outside them. A stretch runs the way its first letter does. The
-//! characters that ask for another order never get here: `dialog_text`
-//! shows them as escapes, and an escape is one word from left to right.
+//! nothing outside them. A stretch runs the way its first letter does.
 //!
-//! shortcut: a quotation mark inside a name ends a stretch too, so the
-//! parts of such a name follow each other from left to right, and text that
-//! stands in no quotation marks, as the words of a `confirm` line do, runs
-//! as offhand's own beside it. To do better, the question must come here
-//! with its names marked, not as one text.
+//! The core writes a quotation mark or a backslash inside a name as an
+//! escape, `\"` or `\\` (`text::quote_shown`), so one that stands alone is
+//! always offhand's own. The characters that ask for another order never get
+//! here either: the core or `dialog_text` shows them as escapes. An escape
+//! is one thing that is no letter, as UAX #9 has it for an object set in the
+//! text (U+FFFC): it follows the words around it, and is itself read from
+//! left to right.
 
 use Class::{Arabic, European, Left, Other, Right, Separator, Sign, Terminator};
 
@@ -52,11 +52,23 @@ fn class(unit: u16) -> Class {
     }
 }
 
-/// The level of each unit of a whole line, before it is cut to fit: an
-/// even one runs from left to right, an odd one from right to left.
-pub(crate) fn levels(line: &[u16]) -> Vec<u8> {
-    let mut levels = Vec::with_capacity(line.len());
-    for stretch in line.split_inclusive(|unit| *unit == QUOTE) {
+/// A unit, or all those of one escape, and the level it is at: an even one
+/// runs from left to right, an odd one from right to left.
+pub(crate) type Piece<'a> = (&'a [u16], u8);
+
+/// The pieces of a whole line, before it is cut to fit.
+pub(crate) fn pieces(line: &[u16]) -> Vec<Piece<'_>> {
+    const OBJECT: u16 = 0xfffc;
+    let (mut pieces, mut signs, mut rest) = (Vec::new(), Vec::new(), line);
+    while let Some(first) = rest.first() {
+        let escaped = escape(rest);
+        signs.push(if escaped == 0 { *first } else { OBJECT });
+        let (piece, after) = rest.split_at(escaped.max(1));
+        pieces.push((piece, 0));
+        rest = after;
+    }
+    let mut levels = Vec::with_capacity(signs.len());
+    for stretch in signs.split_inclusive(|sign| *sign == QUOTE) {
         let (inside, quote) = match stretch {
             [inside @ .., QUOTE] => (inside, true),
             _ => (stretch, false),
@@ -64,24 +76,42 @@ pub(crate) fn levels(line: &[u16]) -> Vec<u8> {
         levels.extend(within(inside));
         levels.extend(quote.then_some(0));
     }
-    levels
+    for (piece, level) in pieces.iter_mut().zip(levels) {
+        piece.1 = level;
+    }
+    pieces
+}
+
+/// How many characters the escape has that `text` starts with, 0 for none:
+/// one of those the core writes in a quoted text, or `\u{...}`.
+pub(crate) fn escape<T: Copy + Into<u32>>(text: &[T]) -> usize {
+    let at = |at: usize| {
+        let one = text.get(at).and_then(|one| char::from_u32((*one).into()));
+        one.unwrap_or('\0')
+    };
+    match (at(0), at(1), at(2)) {
+        ('\\', '"' | '\\' | 'n' | 'r' | 't', _) => 2,
+        ('\\', 'u', '{') => {
+            // The most digits a character has.
+            let digits = (3..9).take_while(|one| at(*one).is_ascii_hexdigit());
+            let end = 3 + digits.count();
+            if end > 3 && at(end) == '}' {
+                end + 1
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
 }
 
 fn within(units: &[u16]) -> Vec<u8> {
     let mut classes: Vec<Class> = units.iter().map(|unit| class(*unit)).collect();
-    let (mut base, mut at) = (None, 0);
-    while at < units.len() {
-        let escaped = escape(&units[at..]);
-        classes[at..at + escaped].fill(Left);
-        // An escape is no letter: an icon or a mark of direction before an
-        // Arabic name does not make it run from left to right.
-        let letter = char::from_u32(units[at].into()).is_some_and(char::is_alphabetic);
-        if escaped == 0 && (classes[at] == Right || classes[at] == Left && letter) {
-            base = base.or(Some(classes[at]));
-        }
-        at += escaped.max(1);
-    }
-    let base = base.unwrap_or(Left);
+    // P2 and P3. A digit of another script is Left here and no letter.
+    let letter = |unit: u16| char::from_u32(unit.into()).is_some_and(char::is_alphabetic);
+    let mut firsts = classes.iter().zip(units);
+    let base = firsts.find(|(class, unit)| **class == Right || **class == Left && letter(**unit));
+    let base = base.map_or(Left, |(class, _)| *class);
     numbers(&mut classes, base);
     brackets(units, &mut classes, base);
     // N1 and N2: what is between two sides that run alike runs with them.
@@ -107,32 +137,6 @@ fn within(units: &[u16]) -> Vec<u8> {
             }
         })
         .collect()
-}
-
-/// How many units the escape that `units` starts with has, 0 for none. The
-/// core writes an escape of its own for what hides or reorders, and its
-/// backslash is an escape here: `\u{5c}u{202e}` is one.
-fn escape(units: &[u16]) -> usize {
-    const START: [u16; 2] = [b'u' as u16, b'{' as u16];
-    const BACKSLASH: u16 = b'\\' as u16;
-    let digit =
-        |unit: &&u16| char::from_u32((**unit).into()).is_some_and(|c| c.is_ascii_hexdigit());
-    let code = |units: &[u16]| {
-        let rest = units.strip_prefix(&START)?;
-        let digits = rest.iter().take_while(digit).count();
-        (rest.get(digits) == Some(&u16::from(b'}'))).then_some(digits + 3)
-    };
-    let Some(first) = units.strip_prefix(&[BACKSLASH]).and_then(code) else {
-        return 0;
-    };
-    let (own, rest) = units.split_at(first + 1);
-    let backslash = own.iter().copied().eq("\\u{5c}".encode_utf16());
-    own.len()
-        + if backslash {
-            code(rest).unwrap_or(0)
-        } else {
-            0
-        }
 }
 
 /// The way a unit runs for its neighbours: a number counts as right to left.
@@ -217,26 +221,34 @@ fn brackets(units: &[u16], classes: &mut [Class], base: Class) {
     }
 }
 
-/// A line of `units` that fits the window, in the order it is drawn in,
-/// from its `levels`.
-pub(crate) fn drawn(units: &[u16], levels: &[u8]) -> Vec<u16> {
-    let mut cells: Vec<(u16, u8)> = units.iter().copied().zip(levels.iter().copied()).collect();
+/// The units of `pieces`, a line that fits the window, in the order they
+/// are drawn in.
+pub(crate) fn drawn(pieces: &[Piece]) -> Vec<u16> {
+    let mut pieces = pieces.to_vec();
     // L1: the spaces a line ends in stay at its end.
-    for cell in cells.iter_mut().rev().take_while(|cell| cell.0 == 0x20) {
-        cell.1 = 0;
+    for piece in pieces
+        .iter_mut()
+        .rev()
+        .take_while(|(units, _)| *units == [0x20])
+    {
+        piece.1 = 0;
     }
     // L2.
     for least in [2, 1] {
-        for run in cells.chunk_by_mut(|a, b| (a.1 >= least) == (b.1 >= least)) {
+        for run in pieces.chunk_by_mut(|a, b| (a.1 >= least) == (b.1 >= least)) {
             if run[0].1 >= least {
                 run.reverse();
             }
         }
     }
-    cells
-        .into_iter()
-        .map(|(unit, level)| if level == 1 { mirrored(unit) } else { unit })
-        .collect()
+    let mut drawn = Vec::new();
+    for piece in pieces {
+        match piece {
+            ([unit], 1) => drawn.push(mirrored(*unit)),
+            (units, _) => drawn.extend(units),
+        }
+    }
+    drawn
 }
 
 /// L4: a bracket among text from right to left faces the other way.

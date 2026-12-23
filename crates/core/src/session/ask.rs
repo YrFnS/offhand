@@ -8,7 +8,7 @@ use crate::error::{Error, ErrorCode};
 use crate::perception::Element;
 use crate::platform::{Answer, Platform};
 use crate::safety::{RiskRules, types_character};
-use crate::text::{shorten, visible};
+use crate::text::{printable, quote, quote_shown, shorten, visible};
 
 /// How a session asks.
 #[derive(Debug, Clone, Copy)]
@@ -32,7 +32,9 @@ impl Asking {
 /// come first, so nothing can push them out of view. The command, the
 /// element's name and the reason come from the caller and the screen: each
 /// is made printable, so it stays on its own line, and is cut to
-/// `asking.chars`. Text on its way into a password field, or a field for the
+/// `asking.chars`. A name, or a text of the caller's, stands in quotation
+/// marks that nothing in it can end: a window that draws text from right to
+/// left orders it by them (`dialog_order` in the Linux crate). Text on its way into a password field, or a field for the
 /// details of a payment card, is not shown, only how long it is: the screen
 /// may be in view of others, and the person approves that it is typed, not
 /// what it says. `end` is the element a drag ends on, which the person
@@ -58,12 +60,35 @@ pub(super) fn question(
     );
     for (what, element) in [("Element", element), ("Where the drag ends", end)] {
         if let Some(element) = element {
-            let name = quoted(&element.name);
-            words.push_str(&format!("{what}: {} \"{name}\"\n", element.role.word()));
+            let name = quote_shown(&element.name, asking.chars);
+            words.push_str(&format!("{what}: {} {name}\n", element.role.word()));
         }
     }
-    words.push_str(&format!("Reason: {}", quoted(reason)));
+    words.push_str(&format!("Reason: {}", quoted(&why(command, reason))));
     words
+}
+
+/// The gate's `reason`, with the text of the caller's that it repeats as it
+/// is, or in backticks, in quotation marks as every name is.
+fn why(command: &Command, reason: &str) -> String {
+    match command {
+        Command::Confirm { question } => quote(question, usize::MAX),
+        Command::Open { what } => {
+            let bare = format!("`{}`", printable(what));
+            reason.replacen(&bare, &quote(what, usize::MAX), 1)
+        }
+        Command::Click { .. }
+        | Command::Move { .. }
+        | Command::Drag { .. }
+        | Command::Scroll { .. }
+        | Command::Type { .. }
+        | Command::Set { .. }
+        | Command::Key { .. }
+        | Command::Focus { .. }
+        | Command::State { .. }
+        | Command::Window { .. }
+        | Command::Wait { .. } => reason.to_owned(),
+    }
 }
 
 /// The command as the caller wrote it, without its text when `element`,

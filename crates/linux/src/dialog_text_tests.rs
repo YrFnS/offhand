@@ -28,6 +28,36 @@ fn arabic_is_drawn_joined_and_from_the_right() {
 }
 
 #[test]
+fn a_quoted_word_inside_a_name_stays_in_its_place() {
+    // "Delete 'no' keep", as the core writes it.
+    let lines = wrap(units(r#"button "احذف \"لا\" تحفظ""#, &latin), &|_| 1, 80);
+    let (delete, keep) = (
+        "\u{fed1}\u{feac}\u{fea3}\u{fe8d}",
+        "\u{fec6}\u{fed4}\u{fea4}\u{fe97}",
+    );
+    assert_eq!(
+        shown(&lines[0]),
+        format!(r#"button "{keep} \"{}\" {delete}""#, "\u{fefb}")
+    );
+}
+
+#[test]
+fn an_escape_of_the_core_is_drawn_as_it_is() {
+    let same = |text: &str| assert_eq!(shown(&units(text, &latin)[0]), text);
+    same(r#"button "C:\\new \"x\" \n\r\t \u{202e}\u{10ffff}""#);
+    // One that is cut short, or is none, has its backslash escaped.
+    for (text, drawn) in [
+        ("a\\", r"a\u{5c}"),
+        (r"\u{20", r"\u{5c}u{20"),
+        (r"\u{}", r"\u{5c}u{}"),
+        (r"\u{1234567}", r"\u{5c}u{1234567}"),
+        (r"\\\u{5d0}", r"\\\u{5d0}"),
+    ] {
+        assert_eq!(shown(&units(text, &latin)[0]), drawn, "{text}");
+    }
+}
+
+#[test]
 fn what_hides_or_reorders_among_arabic_letters_is_an_escape() {
     // The overrides, embeddings, isolates and marks of direction, what
     // joins or parts letters unseen, the presentation forms, a ligature, a

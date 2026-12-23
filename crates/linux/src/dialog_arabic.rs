@@ -77,6 +77,9 @@ const AFTER_LAM: [(char, u16); 4] = [
     ('\u{627}', 0xfefb),
 ];
 
+/// The sign that doubles a letter, the one that another may stand with.
+const SHADDA: u16 = 0x651;
+
 /// The stroke that lengthens a word: it joins on both sides.
 const TATWEEL: char = '\u{640}';
 
@@ -108,43 +111,63 @@ pub(crate) fn rows(unit: u16) -> Option<[u16; ROWS]> {
     Some(rows)
 }
 
-/// How many pixels to the right `mark` is drawn on `letter`, so that no ink
-/// of the two meets and none leaves the glyph's own columns. None where
-/// there is no such place, or no letter.
-pub(crate) fn place(mark: u16, letter: u16) -> Option<i32> {
-    if letter < 0xfb50 {
+/// How many pixels to the right the last of `marks` is drawn on `letter`,
+/// which carries the others already, so that no ink meets and none leaves
+/// the glyph's own columns. None where there is no such place, no letter,
+/// or more on it than one sign, or a shadda and one other.
+pub(crate) fn place(letter: u16, marks: &[u16]) -> Option<i32> {
+    let written = match marks {
+        [_] => true,
+        [one, other] => (*one == SHADDA) != (*other == SHADDA),
+        _ => false,
+    };
+    if letter < 0xfb50 || !written {
         return None;
     }
-    let (mark, letter) = (rows(mark)?, rows(letter)?);
-    let outside = u16::MAX >> WIDTH;
-    (0..WIDTH).find(|right| {
-        let mut both = mark.iter().zip(&letter);
-        both.all(|(mark, letter)| (mark >> right) & (letter | outside) == 0)
-    })
+    let (mut ink, mut last) = (rows(letter)?, None);
+    for mark in marks {
+        let mark = rows(*mark)?;
+        let outside = u16::MAX >> WIDTH;
+        let right = (0..WIDTH).find(|right| {
+            let mut both = mark.iter().zip(&ink);
+            both.all(|(mark, ink)| (mark >> right) & (ink | outside) == 0)
+        })?;
+        for (ink, mark) in ink.iter_mut().zip(mark) {
+            *ink |= mark >> right;
+        }
+        last = Some(right);
+    }
+    last
 }
 
-/// The characters of `line`. A mark between a lam and its alef goes behind
-/// the alef, since the two are one shape and carry it together.
+/// The characters of `line`. The marks between a lam and its alef go behind
+/// the alef, since the two are one shape and carry them together.
 pub(crate) fn characters(line: &str) -> Vec<char> {
     let mut all: Vec<char> = line.chars().collect();
-    for at in 2..all.len() {
-        let [lam, mark, alef] = [all[at - 2], all[at - 1], all[at]];
-        if lam == LAM && code(mark).is_some_and(is_mark) && with_lam(alef).is_some() {
-            all.swap(at - 1, at);
+    for after in 1..all.len() {
+        if all[after - 1] != LAM {
+            continue;
+        }
+        let mark = |ch: &&char| code(**ch).is_some_and(is_mark);
+        let alef = after + all[after..].iter().take_while(mark).count();
+        if all.get(alef).is_some_and(|ch| with_lam(*ch).is_some()) {
+            all[after..=alef].rotate_right(1);
         }
     }
     all
 }
 
-/// The unit to draw for the character of `line` at `at`, after the unit
-/// `last`, and how many characters it stands for. None for a character
+/// The unit to draw for the character of `line` at `at`, after the units
+/// `drawn` so far, and how many characters it stands for. None for a character
 /// that is not drawn here: it is no Arabic, or it is a mark that would not
 /// be seen whole, because it follows no letter or the letter leaves it no
 /// place.
-pub(crate) fn unit(line: &[char], at: usize, last: Option<u16>) -> Option<(u16, usize)> {
+pub(crate) fn unit(line: &[char], at: usize, drawn: &[u16]) -> Option<(u16, usize)> {
     let (ch, code) = (line[at], code(line[at])?);
     if is_mark(code) {
-        return place(code, last?).map(|_| (code, 1));
+        let letter = drawn.iter().rposition(|unit| !is_mark(*unit))?;
+        let marks = [&drawn[letter + 1..], &[code]].concat();
+        return place(drawn[letter], &marks).map(|_| (code, 1));
     }
     let Some((first, count)) = forms(ch) else {
         let sign = (0x600..=0x6ff).contains(&code) && rows(code).is_some();
@@ -175,11 +198,14 @@ fn with_lam(alef: char) -> Option<u16> {
     Some(found.1)
 }
 
-/// How many forms the first letter of `beside` has, past one mark: 4 joins
+/// How many forms the first letter of `beside` has, past its marks: 4 joins
 /// on both sides, 2 only the letter before it. 0 where no letter is there.
 fn joining<'a>(beside: impl Iterator<Item = &'a char>) -> u16 {
     let mut beside = beside.copied().peekable();
-    beside.next_if(|ch| code(*ch).is_some_and(is_mark));
+    while beside
+        .next_if(|ch| code(*ch).is_some_and(is_mark))
+        .is_some()
+    {}
     match beside.next() {
         Some(TATWEEL) => 4,
         Some(ch) => forms(ch).map_or(0, |(_, count)| count),

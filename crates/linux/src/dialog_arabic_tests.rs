@@ -8,7 +8,7 @@ fn units(text: &str) -> Vec<u16> {
     let line = characters(text);
     let (mut units, mut at) = (Vec::new(), 0);
     while at < line.len() {
-        let (unit, stands_for) = unit(&line, at, units.last().copied()).unwrap_or((0, 1));
+        let (unit, stands_for) = unit(&line, at, &units).unwrap_or((0, 1));
         units.push(unit);
         at += stands_for;
     }
@@ -36,6 +36,8 @@ fn a_lam_and_its_alef_are_one_shape() {
     // With the mark written before the alef or after it.
     assert_eq!(units("لًا"), [0xfefb, 0x64b]);
     assert_eq!(units("لاً"), [0xfefb, 0x64b]);
+    // With two, the second of which it has no place for.
+    assert_eq!(units("بل\u{64e}\u{651}ا"), [0xfe91, 0xfefc, 0x64e, 0]);
 }
 
 #[test]
@@ -53,15 +55,31 @@ fn a_mark_shares_the_place_of_its_letter_or_is_not_drawn() {
     assert_eq!((width(0x64b), width(0xfe8e)), (0, 10));
     // It moves aside for the ink of its letter.
     assert_eq!(
-        (place(0x64b, 0xfe8e), place(0x64b, 0xfefb)),
+        (place(0xfe8e, &[0x64b]), place(0xfefb, &[0x64b])),
         (Some(0), Some(2))
     );
-    // A second mark on a letter, a mark on none, and one the letter leaves
-    // no place.
+    // A second mark that no letter is written with, a mark on none, and one
+    // the letter leaves no place.
     assert_eq!(units("بًً"), [0xfe8f, 0x64b, 0]);
+    assert_eq!(units("ب\u{651}\u{64e}\u{64f}"), [0xfe8f, 0x651, 0x64e, 0]);
     assert_eq!(units("ً"), [0]);
     assert_eq!(units("1ً"), [0, 0]);
     assert_eq!(units("آً"), [0xfe81, 0]);
+}
+
+#[test]
+fn letters_stay_joined_past_two_marks() {
+    // "Registered", with its vowels, and the shadda first or second.
+    let start = [0xfee3, 0x64f, 0xfeb4, 0x64e, 0xfea0];
+    for (marks, both) in [
+        ("\u{651}\u{64e}", [0x651, 0x64e]),
+        ("\u{64e}\u{651}", [0x64e, 0x651]),
+    ] {
+        let word = units(&format!("م\u{64f}س\u{64e}ج{marks}ل"));
+        assert_eq!(word, [&start[..], &both, &[0xfede]].concat());
+    }
+    // One that leaves the second no place parts nothing either.
+    assert_eq!(units("ب\u{651}\u{64c}ب"), [0xfe91, 0x651, 0, 0xfe90]);
 }
 
 #[test]
@@ -79,7 +97,8 @@ fn whatever_is_drawn_here_has_ink_of_its_own() {
         ] {
             let line = characters(&text);
             let at = line.iter().position(|one| *one == ch).expect("it is there");
-            let Some((unit, _)) = unit(&line, at, (at > 0).then_some(0xfe91)) else {
+            let before: &[u16] = if at > 0 { &[0xfe91] } else { &[] };
+            let Some((unit, _)) = unit(&line, at, before) else {
                 continue;
             };
             assert!((0x600..0x700).contains(&code), "{ch:?} is no Arabic letter");
@@ -100,7 +119,7 @@ fn a_mark_is_seen_whole_on_every_letter_it_is_drawn_on() {
     let mut placed = 0;
     for letter in 0xfb50..=0xfefc {
         for mark in 0x64b..=0x652 {
-            let Some(right) = place(mark, letter) else {
+            let Some(right) = place(letter, &[mark]) else {
                 continue;
             };
             let (mark, letter) = (rows(mark).expect("a mark"), rows(letter).expect("a letter"));
