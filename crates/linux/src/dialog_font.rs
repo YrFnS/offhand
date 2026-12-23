@@ -4,14 +4,20 @@
 //! ISO 10646 (Unicode), preferring a height of 13 pixels, is used for the
 //! Basic Multilingual Plane; with none, the built-in `fixed`, which covers
 //! Latin-1. Which characters the font has is read from its own metrics:
-//! a character the font lacks has all-zero metrics.
+//! a character the font lacks has all-zero metrics. Arabic is drawn from
+//! letters of our own instead (`dialog_arabic`), and is measured here too.
 
 use offhand_core::error::{Error, ErrorCode};
 use x11rb::protocol::xproto::{ConnectionExt as _, Font, QueryFontReply};
 
+use crate::dialog_arabic::{self as arabic, ours};
 use crate::x11::{Desktop, lost};
 
-pub(crate) struct Face(QueryFontReply);
+pub(crate) struct Face {
+    font: QueryFontReply,
+    /// Whether the lines are tall enough for Arabic.
+    arabic: bool,
+}
 
 impl Face {
     /// Opens the font under the id `font` and reads its metrics.
@@ -42,13 +48,21 @@ impl Face {
                 })?;
         }
         let metrics = conn.query_font(font).map_err(lost)?.reply().map_err(lost)?;
-        Ok(Self(metrics))
+        Ok(Self {
+            font: metrics,
+            arabic: false,
+        })
+    }
+
+    /// Makes every line tall enough for Arabic if one of `lines` holds any.
+    pub(crate) fn make_room(&mut self, lines: &[Vec<u16>]) {
+        self.arabic = lines.iter().flatten().any(|unit| ours(*unit));
     }
 
     /// The glyph of `ch`, as the font's table: None where the font has
     /// none.
     fn glyph(&self, ch: u16) -> Option<Option<&x11rb::protocol::xproto::Charinfo>> {
-        let font = &self.0;
+        let font = &self.font;
         let (high, low) = ((ch >> 8) as u8, ch as u8);
         let single = font.min_byte1 == 0 && font.max_byte1 == 0;
         let (high, low) = if single {
@@ -98,24 +112,29 @@ impl Face {
 
     /// How far the pen moves after the glyph of `unit`.
     pub(crate) fn width(&self, unit: u16) -> i32 {
+        if ours(unit) {
+            return arabic::width(unit);
+        }
         let width = match self.glyph(unit) {
             Some(Some(info)) => info.character_width,
-            Some(None) | None => self.0.max_bounds.character_width,
+            Some(None) | None => self.font.max_bounds.character_width,
         };
         i32::from(width)
     }
 
     /// The widest a glyph is.
     pub(crate) fn cell(&self) -> i32 {
-        i32::from(self.0.max_bounds.character_width).max(1)
+        i32::from(self.font.max_bounds.character_width).max(1)
     }
 
     pub(crate) fn ascent(&self) -> i32 {
-        i32::from(self.0.font_ascent)
+        let least = if self.arabic { arabic::ASCENT } else { 0 };
+        i32::from(self.font.font_ascent).max(least)
     }
 
     pub(crate) fn descent(&self) -> i32 {
-        i32::from(self.0.font_descent)
+        let least = if self.arabic { arabic::DESCENT } else { 0 };
+        i32::from(self.font.font_descent).max(least)
     }
 
     /// The distance between two lines.

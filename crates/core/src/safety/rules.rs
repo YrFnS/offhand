@@ -12,9 +12,9 @@ const AND: char = 'و';
 
 /// Built-in words and phrases, by where in a control's name they count.
 pub(crate) struct NameWords {
-    /// What a reason calls each of them; None for the word itself. The
-    /// window that asks on Linux draws no Arabic letter, and a short name
-    /// leaves room in a question for the rest of it.
+    /// What a reason calls each of them; None for the word itself. A reason
+    /// is in English, as offhand's other words are, and a short name leaves
+    /// room in a question for the rest of it.
     pub shown: Option<&'static str>,
     /// Anywhere.
     pub within: &'static [&'static str],

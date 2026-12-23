@@ -14,6 +14,7 @@ use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask,
 
 use crate::LinuxPlatform;
 use crate::capture_tests::done;
+use crate::dialog_arabic;
 use crate::dialog_font::Face;
 use crate::dialog_live_support::{
     Asked, Wm, ask, dialog, focus, ink, placed, reach, sent_click, top, typing_window, unmanaged,
@@ -196,9 +197,9 @@ fn what_the_font_lacks_is_drawn_as_an_escape_and_no_control_character_is_sent() 
     let _turn = turn();
     let own = reach();
     unmanaged(&own);
-    // Arabic, an emoji, a right-to-left override, a control character and
+    // Hebrew, an emoji, a right-to-left override, a control character and
     // a tab, with plain letters at both ends.
-    let question = "ab \u{627}\u{1F600}\u{202E}\u{7}\tz";
+    let question = "ab \u{5d0}\u{1F600}\u{202E}\u{7}\tz";
     let wait = Duration::from_millis(2500);
     let asked = ask(question, wait);
     let window = wait_for(|| dialog(&own)).expect("the question window opens");
@@ -211,7 +212,7 @@ fn what_the_font_lacks_is_drawn_as_an_escape_and_no_control_character_is_sent() 
         .iter()
         .filter_map(|u| char::from_u32((*u).into()))
         .collect();
-    assert_eq!(text, "ab \\u{627}\\u{1f600}\\u{202e}\\u{7}\\u{9}z");
+    assert_eq!(text, "ab \\u{5d0}\\u{1f600}\\u{202e}\\u{7}\\u{9}z");
     assert!(
         drawn[0].iter().all(|unit| (0x20..0x7f).contains(unit)),
         "{:?}",
@@ -235,8 +236,37 @@ fn what_the_font_lacks_is_drawn_as_an_escape_and_no_control_character_is_sent() 
     );
     timed_out(asked, wait);
     println!(
-        "RAN: Arabic, an emoji, an override and two control characters drawn as {across} px of \
+        "RAN: Hebrew, an emoji, an override and two control characters drawn as {across} px of \
          escapes (this server's font has U+03BB: {})",
         face.covers('\u{3bb}')
     );
+}
+
+#[test]
+#[ignore = "starts a question window on the X display with no window manager"]
+fn an_arabic_name_is_drawn_joined_and_from_the_right() {
+    let _turn = turn();
+    let own = reach();
+    unmanaged(&own);
+    let wait = Duration::from_millis(1500);
+    let asked = ask("حذف\nab", wait);
+    let window = wait_for(|| dialog(&own)).expect("the question window opens");
+    let rows = ink(&own, window);
+    // From the left: feh alone, thal joined to the letter before it, and
+    // hah joined to the one after it, each pixel of them.
+    for (glyph, left) in [0xfed1, 0xfeac, 0xfea3].into_iter().zip([0, 10, 20]) {
+        let wanted = dialog_arabic::rows(glyph).expect("a glyph");
+        for (row, wanted) in rows[usize::try_from(PAD).expect("a row")..]
+            .iter()
+            .zip(wanted)
+        {
+            let from = usize::try_from(PAD).expect("a column") + left;
+            let seen = row[from..from + 10]
+                .iter()
+                .fold(0, |bits, dark| bits << 1 | u16::from(*dark));
+            assert_eq!(seen << 6, wanted, "{glyph:x}");
+        }
+    }
+    timed_out(asked, wait);
+    println!("RAN: an Arabic name was drawn joined and from the right, read back from its pixels");
 }

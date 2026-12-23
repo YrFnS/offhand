@@ -1,0 +1,12 @@
+offhand
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes data copied from another project:
+
+X.Org font-misc-misc, the font 10x20 (Misc Fixed) by Markus Kuhn and others
+  https://gitlab.freedesktop.org/xorg/font/misc-misc, 10x20.bdf at commit
+  dbb841ba7079d84be87343c78f6c139157d532a3
+  License: public domain. The file says: "Public domain font.  Share and
+  enjoy."
+  Files: crates/linux/src/arabic_10x20.hex, the glyphs of 176 Arabic
+  characters, unchanged but for the layout of the file.

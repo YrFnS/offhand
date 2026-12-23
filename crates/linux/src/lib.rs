@@ -70,6 +70,9 @@ mod desktop_entry;
 #[cfg(test)]
 mod desktop_entry_tests;
 mod dialog;
+mod dialog_arabic;
+#[cfg(test)]
+mod dialog_arabic_tests;
 mod dialog_font;
 mod dialog_judge;
 #[cfg(test)]
@@ -78,6 +81,9 @@ mod dialog_live_device;
 mod dialog_live_support;
 #[cfg(test)]
 mod dialog_live_tests;
+mod dialog_order;
+#[cfg(test)]
+mod dialog_order_tests;
 mod dialog_paint;
 #[cfg(test)]
 mod dialog_person_tests;

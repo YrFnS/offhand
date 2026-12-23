@@ -156,12 +156,13 @@ pub(crate) fn ask(question: &str, wait: Duration, request: Duration) -> Result<A
         delete,
     };
     let (face, lines) = {
-        let face = Face::open(&shown.own, font)?;
+        let mut face = Face::open(&shown.own, font)?;
         let lines = wrap(
             units(question, &|ch| face.covers(ch)),
             &|unit| face.width(unit),
             face.cell() * COLUMNS,
         );
+        face.make_room(&lines);
         (face, lines)
     };
     let place = monitor(&shown.own);

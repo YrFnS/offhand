@@ -124,8 +124,8 @@ because the agent that offhand serves can edit the config file.
 Code copied from another project keeps its license header and gets a `NOTICE`
 entry naming the project, license and files. Sources we may copy from:
 agent-desktop (Apache-2.0), DeskDive (MIT OR Apache-2.0), Freefall (MIT),
-Glide (MIT). From PandaDive take ideas only; its license adds an attribution
-requirement.
+Glide (MIT), and the Arabic letters of X.Org's 10x20 font (public domain).
+From PandaDive take ideas only; its license adds an attribution requirement.
 
 ## Gates
 

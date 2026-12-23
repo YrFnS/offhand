@@ -14,10 +14,38 @@ fn latin(ch: char) -> bool {
 
 #[test]
 fn what_the_font_lacks_is_shown_as_an_escape() {
-    // Arabic (a script run the other way), an emoji (beyond two bytes),
+    // Hebrew (a script run the other way), an emoji (beyond two bytes),
     // a right-to-left override, and a letter the font has.
-    let lines = units("a\u{627}\u{1F600}\u{202E}z \u{e9}", &latin);
-    assert_eq!(shown(&lines[0]), "a\\u{627}\\u{1f600}\\u{202e}z \u{e9}");
+    let lines = units("a\u{5d0}\u{1F600}\u{202E}z \u{e9}", &latin);
+    assert_eq!(shown(&lines[0]), "a\\u{5d0}\\u{1f600}\\u{202e}z \u{e9}");
+}
+
+#[test]
+fn arabic_is_drawn_joined_and_from_the_right() {
+    // With a font that has no letter of it.
+    let lines = wrap(units("button \"حذف\"", &latin), &|_| 1, 80);
+    assert_eq!(shown(&lines[0]), "button \"\u{fed1}\u{feac}\u{fea3}\"");
+}
+
+#[test]
+fn what_hides_or_reorders_among_arabic_letters_is_an_escape() {
+    // The overrides, embeddings, isolates and marks of direction, what
+    // joins or parts letters unseen, the presentation forms, a ligature, a
+    // sign that goes round a number, letters with no glyph of ours, and
+    // Hebrew, with a font that covers everything.
+    let unseen = [0x61c, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0xfeff, 0xad];
+    let turning = (0x202a..=0x202e).chain(0x2066..=0x2069);
+    let others = [
+        0xfe8d, 0xfe91, 0xfb56, 0xfdf2, 0x600, 0x6dd, 0x670, 0x6d5, 0x5d0,
+    ];
+    for code in unseen.into_iter().chain(turning).chain(others) {
+        let ch = char::from_u32(code).expect("a character");
+        let lines = wrap(units(&format!("\"ب{ch}ب\" x"), &|_| true), &|_| 1, 80);
+        assert_eq!(
+            shown(&lines[0]),
+            format!("\"\u{fe8f}\\u{{{code:x}}}\u{fe8f}\" x"),
+        );
+    }
 }
 
 #[test]
