@@ -43,6 +43,9 @@ mod page_tests;
 mod point;
 #[cfg(test)]
 mod point_tests;
+mod rich_text;
+#[cfg(test)]
+mod rich_text_tests;
 mod single;
 #[cfg(test)]
 mod single_tests;

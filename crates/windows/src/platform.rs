@@ -51,7 +51,7 @@ mod whole;
 /// and `element` reads. The counter starts at 1: the element `focused`
 /// returns carries the handle 0, which names no element kept.
 pub struct WindowsPlatform {
-    reader: TreeReader,
+    pub(crate) reader: TreeReader,
     next_handle: u64,
     timeout: Duration,
     listed: Listed,

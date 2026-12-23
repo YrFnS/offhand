@@ -28,9 +28,9 @@ use own_desk::{in_front, same_front, wait_for};
 /// 300 lines, the first with a character of two UTF-16 units, in a document
 /// and in a field; then a group with a password field in it, and one with a
 /// field that takes a card's number a moment after the window shows. Last a
-/// text box of Windows Forms with twice the lines: it has no Text pattern,
-/// and the Value pattern gives the first 4,095 units of its text and no word
-/// of the rest.
+/// text box and a rich text box of Windows Forms, each with twice the lines:
+/// they have no Text pattern, and the Value pattern gives the first 4,095
+/// units of their text and no word of the rest.
 const SCRIPT: &str = "$lines = [char]::ConvertFromUtf32(0x1F600) + \
     ((1..300 | ForEach-Object { 'Line ' + $_ }) -join [Environment]::NewLine); \
     $rich = New-Object Windows.Controls.RichTextBox -Property @{ Height=100 }; \
@@ -48,12 +48,13 @@ const SCRIPT: &str = "$lines = [char]::ConvertFromUtf32(0x1F600) + \
     $field.Add_TextChanged({ [Windows.Automation.AutomationProperties]::SetName($card, \
         'Card number') }); \
     Add-Type -AssemblyName System.Windows.Forms, WindowsFormsIntegration; \
-    $older = New-Object Windows.Forms.TextBox \
-        -Property @{ Multiline=$true; MaxLength=0; AccessibleName='Older'; \
-            Text=$lines + [Environment]::NewLine + $lines }; \
-    $host1 = New-Object Windows.Forms.Integration.WindowsFormsHost \
-        -Property @{ Height=60; Child=$older }; \
-    [void]$panel.Children.Add($host1)";
+    foreach ($kind in 'TextBox', 'RichTextBox') { \
+        $older = New-Object Windows.Forms.$kind \
+            -Property @{ Multiline=$true; MaxLength=0; AccessibleName='Older ' + $kind; \
+                Text=$lines + [Environment]::NewLine + $lines }; \
+        $around = New-Object Windows.Forms.Integration.WindowsFormsHost \
+            -Property @{ Height=60; Child=$older }; \
+        [void]$panel.Children.Add($around) }";
 
 /// The text of `element` put together from pieces of 700 characters.
 fn whole(platform: &mut WindowsPlatform, snapshot: &Snapshot, element: &Element) -> String {
@@ -85,8 +86,8 @@ fn a_long_text_is_read_whole_and_a_password_never() {
     let window = own_wpf::show(&mut platform, &job, SCRIPT);
     let snapshot = wait_for(|| {
         let read = Snapshot::read(&mut platform, window).expect("the window is read");
-        let filled = |e: &Element| e.name == "Older" && e.value.is_some();
-        read.elements().iter().any(filled).then_some(read)
+        let filled = |e: &&Element| e.name.starts_with("Older ") && e.value.is_some();
+        (read.elements().iter().filter(filled).count() == 2).then_some(read)
     })
     .expect("the window fills");
     let elements = snapshot.elements();
@@ -106,11 +107,13 @@ fn a_long_text_is_read_whole_and_a_password_never() {
         .expect("the window has a field");
     assert_eq!(whole(&mut platform, &snapshot, field), expected);
 
-    let older = elements.iter().find(|e| e.name == "Older");
-    let older = older.expect("the window has the older text box");
     let twice = format!("{expected}\r\n{expected}");
     assert!(twice.encode_utf16().count() > 4095);
-    assert_eq!(whole(&mut platform, &snapshot, older), twice);
+    for name in ["Older TextBox", "Older RichTextBox"] {
+        let older = elements.iter().find(|e| e.name == name);
+        let older = older.expect("the window has the older text boxes");
+        assert_eq!(whole(&mut platform, &snapshot, older), twice, "{name}");
+    }
 
     // The platform refuses by itself, whatever core has ruled out already.
     let secret = elements.iter().find(|e| e.state.password);
