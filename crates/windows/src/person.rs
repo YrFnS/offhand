@@ -121,8 +121,13 @@ pub(crate) enum Verdict {
 }
 
 /// Runs `press`, a press through UI Automation, whose own click is not the
-/// person's.
-pub(crate) fn pressing<T>(press: impl FnOnce() -> T) -> T {
+/// person's. One on a desktop of the agent's own is not `on_persons`: no
+/// hook here sees its click, and the switch is one for the whole process,
+/// so it would excuse what is injected on the person's desktop meanwhile.
+pub(crate) fn pressing<T>(on_persons: bool, press: impl FnOnce() -> T) -> T {
+    if !on_persons {
+        return press();
+    }
     PRESSING.store(true, Ordering::Relaxed);
     let pressed = press();
     PRESSING.store(false, Ordering::Relaxed);

@@ -208,7 +208,8 @@ impl Platform for WindowsPlatform {
 
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
         if matches!(action, ElementAction::Press) {
-            return crate::person::pressing(|| self.act_on(element, action));
+            let on_persons = self.own.is_none();
+            return crate::person::pressing(on_persons, || self.act_on(element, action));
         }
         self.act_on(element, action)
     }
