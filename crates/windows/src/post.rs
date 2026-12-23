@@ -70,7 +70,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::tree::TreeReader;
 
 mod click;
-pub(crate) use click::is_menu;
+pub(crate) use click::{is_menu, is_wpf};
 #[cfg(test)]
 mod click_tests;
 mod drawn;

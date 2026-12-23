@@ -27,15 +27,27 @@ use offhand_core::error::{Error, ErrorCode};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GetAncestor, GetClientRect, GetMenu, GetMenuBarInfo, GetMenuItemCount, GetMenuStringW,
-    HMENU, MENUBARINFO, MF_BYPOSITION, MenuItemFromPoint, OBJID_CLIENT, SC_KEYMENU, WM_SYSCOMMAND,
-    WindowFromPoint,
+    GA_ROOT, GetAncestor, GetClassNameW, GetClientRect, GetMenu, GetMenuBarInfo, GetMenuItemCount,
+    GetMenuStringW, HMENU, MENUBARINFO, MF_BYPOSITION, MenuItemFromPoint, OBJID_CLIENT, SC_KEYMENU,
+    WM_SYSCOMMAND, WindowFromPoint,
 };
 
 use super::{Message, clicked, error, place, shows};
 
 /// The most UTF-16 units read of one menu bar item's label.
 const LABEL_UNITS: usize = 256;
+
+/// How the class of every window that WPF draws begins.
+const WPF: &str = "HwndWrapper[";
+
+/// True for a window that WPF draws, by the class it registers for each.
+pub(crate) fn is_wpf(window: HWND) -> bool {
+    let mut class = [0; WPF.len() + 1];
+    // SAFETY: the call fills no more than the array it is handed, and
+    // answers 0 for a handle that names no window.
+    let read = unsafe { GetClassNameW(window, &mut class) };
+    String::from_utf16_lossy(&class[..read as usize]) == WPF
+}
 
 /// The window that takes a click at the screen point (`x`, `y`), which
 /// must be `window` or inside it, and the messages of the click.

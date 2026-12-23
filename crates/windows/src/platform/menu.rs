@@ -38,7 +38,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::choose;
 use super::errors::unknown;
-use super::owned::above;
 use super::{WindowsPlatform, number};
 use crate::mapping::Setting;
 use crate::post::is_menu;
@@ -58,9 +57,10 @@ pub(crate) const fn told(itself: bool, flags: u32) -> Menu {
     }
 }
 
-/// The flags of the thread that made `window`, as Windows has them right
-/// now. None when Windows names no such thread or will not say.
-pub(crate) fn flags(window: HWND) -> Option<u32> {
+/// What Windows says right now of the thread that made `window`: the flags
+/// of a menu's loop, the window a menu is open for, and the one that has
+/// captured the mouse. None when it names no such thread or will not say.
+pub(crate) fn thread_of(window: HWND) -> Option<GUITHREADINFO> {
     let mut info = GUITHREADINFO {
         cbSize: size_of::<GUITHREADINFO>() as u32,
         ..Default::default()
@@ -72,7 +72,7 @@ pub(crate) fn flags(window: HWND) -> Option<u32> {
         let thread = GetWindowThreadProcessId(window, None);
         thread != 0 && GetGUIThreadInfo(thread, &raw mut info).is_ok()
     };
-    read.then_some(info.flags.0)
+    read.then_some(info)
 }
 
 /// `read`, an element of the menu's window and what is below it, as a
@@ -89,7 +89,7 @@ impl WindowsPlatform {
     /// is `io`: nothing then shows where a key or a click would go.
     pub(super) fn menu_of(&self, window: HWND) -> Result<Menu, Error> {
         self.admit(window)?;
-        let flags = flags(window).ok_or_else(|| {
+        let thread = thread_of(window).ok_or_else(|| {
             Error::new(
                 ErrorCode::Io,
                 format!(
@@ -99,7 +99,7 @@ impl WindowsPlatform {
                 ),
             )
         })?;
-        Ok(told(is_menu(window), flags))
+        Ok(told(is_menu(window), thread.flags.0))
     }
 
     /// What `Platform::act` does. A collapse of the root of a menu's
@@ -139,7 +139,8 @@ impl WindowsPlatform {
 
 /// Ends the menu whose window is `menu`, with nothing chosen.
 fn close(menu: HWND) -> Result<(), Error> {
-    let owner = above(menu);
+    // For a right click that is the control clicked, and not its window.
+    let owner = thread_of(menu).unwrap_or_default().hwndMenuOwner;
     // SAFETY: the call takes its arguments by value; a handle that names
     // no window makes it fail.
     let posted = unsafe { PostMessageW(Some(owner), WM_CANCELMODE, WPARAM(0), LPARAM(0)) };

@@ -13,7 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-use super::menu::{closable, flags, told};
+use super::menu::{closable, thread_of, told};
 use crate::post::is_menu;
 
 /// `GUI_CARETBLINKING` and `GUI_INMOVESIZE`: a thread with a caret, and
@@ -54,14 +54,14 @@ fn windows_says_that_a_thread_with_no_menu_open_is_in_none() {
         )
     };
     let window = made.expect("Windows makes a window that is not shown");
-    let read = flags(window).expect("Windows says how this thread is");
-    assert_eq!(told(is_menu(window), read), Menu::Closed);
+    let read = thread_of(window).expect("Windows says how this thread is");
+    assert_eq!(told(is_menu(window), read.flags.0), Menu::Closed);
     // SAFETY: a window this thread made, destroyed once.
     unsafe { DestroyWindow(window) }.expect("the window is this thread's");
     // Of a handle that names no window Windows says nothing, which is no
     // answer that no menu is open.
-    assert_eq!(flags(window), None);
-    assert_eq!(flags(HWND(std::ptr::null_mut::<c_void>())), None);
+    assert!(thread_of(window).is_none());
+    assert!(thread_of(HWND(std::ptr::null_mut::<c_void>())).is_none());
 }
 
 #[test]

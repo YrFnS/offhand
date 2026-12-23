@@ -4,7 +4,9 @@
 //! The rule: a window is owned by a listed window when it is a top-level
 //! window that shows, made by the process that made the listed one, and
 //! its owners, as Windows reports each (`GW_OWNER`), lead to the listed
-//! window. Nothing else decides: no class, no title, no program.
+//! window. A menu an app pops up for a right click has no such owner, and
+//! Windows says which window it is open for (`above`). Nothing else
+//! decides: no title, no program.
 //!
 //! What it takes in and leaves out was read on the agent's own desktop:
 //!
@@ -35,8 +37,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GW_OWNER, GetAncestor, GetForegroundWindow, GetWindow,
 };
 
+use super::menu::thread_of;
 use super::{WindowsPlatform, hwnd, number, unlisted};
 use crate::listed::Seen;
+use crate::post::{is_menu, is_wpf};
 use crate::window_list;
 
 /// How many owners up from a window its owner is looked for. A dialog of
@@ -70,10 +74,24 @@ pub(crate) fn same_maker(one: Seen, other: Seen) -> bool {
     matches!((one, other), (Seen::Owned(one), Seen::Owned(other)) if one == other)
 }
 
-/// The owner of `window`, or a null handle.
+/// The owner of `window`, or a null handle. A menu that an app pops up
+/// itself, as for a right click, has none. A classic one is owned by the
+/// window that holds the one Windows says it is open for, and one of WPF,
+/// which takes the mouse while it is open, by its thread's active window.
 pub(crate) fn above(window: HWND) -> HWND {
     // SAFETY: a handle that names no window makes the call fail.
-    unsafe { GetWindow(window, GW_OWNER) }.unwrap_or_default()
+    let owner = unsafe { GetWindow(window, GW_OWNER) }.unwrap_or_default();
+    if !owner.is_invalid() || !(is_menu(window) || is_wpf(window)) {
+        return owner;
+    }
+    let thread = thread_of(window).unwrap_or_default();
+    let opened_for = if thread.hwndCapture == window {
+        thread.hwndActive
+    } else {
+        thread.hwndMenuOwner
+    };
+    // SAFETY: a handle that names no window makes the call return null.
+    unsafe { GetAncestor(opened_for, GA_ROOT) }
 }
 
 /// The rule of this module, asked of Windows right now. The process is
@@ -171,7 +189,7 @@ impl WindowsPlatform {
     /// offers the collapse that closes it (`menu`). Said of every read, a
     /// snapshot's and the one before a line acts.
     pub(super) fn as_there(&self, window: HWND, mut read: RawElement) -> RawElement {
-        if crate::post::is_menu(window) {
+        if is_menu(window) {
             if self.own.is_some() {
                 without_press(&mut read);
             }
