@@ -85,7 +85,8 @@ impl Session {
         match self.window {
             // The look before the first line refuses a stopped session.
             Some(window) if batch.iter().any(on_the_window) && !seat.stop_asked() => {
-                let claimed = seat.claim(window, &mut |of| platform.owned(of));
+                let display = platform.display_number();
+                let claimed = seat.claim(display, window, &mut |of| platform.owned(of));
                 self.kept_off = claimed.is_err();
                 claimed
             }

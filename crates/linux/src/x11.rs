@@ -125,8 +125,9 @@ pub(crate) struct Desktop {
     conn: RustConnection<Local>,
     pub(crate) root: Window,
     pub(crate) atoms: Atoms,
-    /// What `DISPLAY` named.
+    /// What `DISPLAY` named, and the number in it.
     display: String,
+    pub(crate) number: u16,
 }
 
 impl Desktop {
@@ -209,6 +210,7 @@ impl Desktop {
             root,
             atoms,
             display: display.to_owned(),
+            number: named.number,
         })
     }
 

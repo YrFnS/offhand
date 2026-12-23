@@ -273,7 +273,7 @@ fn the_list_is_for_the_person_alone() {
     let scratch = Scratch::new("rights");
     let agent = scratch.agent("a", Mode::Background, Desktop::Own);
     agent
-        .claim(WindowHandle(103), &mut |_| Ok(Vec::new()))
+        .claim(None, WindowHandle(103), &mut |_| Ok(Vec::new()))
         .unwrap();
     halt(&scratch.halt(None)).unwrap();
     assert_eq!(for_others(&scratch.list()), 0);

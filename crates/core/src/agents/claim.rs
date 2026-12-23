@@ -38,9 +38,17 @@ use crate::text::{printable, quote};
 /// or a few.
 const AT_THE_DOOR: Duration = Duration::from_secs(1);
 
+/// A window as the files name it: `window-103`, or `window-7-103` for the
+/// window 103 of the display 7, where each display numbers its own.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Numbered {
+    display: Option<u16>,
+    window: WindowHandle,
+}
+
 /// The window an agent works.
 pub(super) struct Claim {
-    window: WindowHandle,
+    window: Numbered,
     /// Locked for as long as the claim holds.
     _lock: File,
 }
@@ -56,8 +64,10 @@ struct Owner {
 type Owned<'a> = &'a mut dyn FnMut(WindowHandle) -> Result<Vec<WindowHandle>, Error>;
 
 /// The lock file of `window`, and the one that says whose the lock is.
-fn paths(folder: &Path, window: WindowHandle) -> (PathBuf, PathBuf) {
-    let file = |kind: &str| folder.join(format!("window-{}.{kind}", window.0));
+fn paths(folder: &Path, window: Numbered) -> (PathBuf, PathBuf) {
+    let display = window.display.map(|display| format!("{display}-"));
+    let (display, window) = (display.unwrap_or_default(), window.window.0);
+    let file = |kind: &str| folder.join(format!("window-{display}{window}.{kind}"));
     (file("lock"), file("json"))
 }
 
@@ -93,7 +103,7 @@ pub(super) fn door(files: &Files) -> Result<File, Error> {
 }
 
 /// Removes the files of `window`, at the door.
-fn erase(folder: &Path, window: WindowHandle) -> Result<(), Error> {
+fn erase(folder: &Path, window: Numbered) -> Result<(), Error> {
     let (lock, owner) = paths(folder, window);
     for path in [owner, lock] {
         remove(&path).map_err(|error| failed("removing", &path, &error))?;
@@ -102,7 +112,7 @@ fn erase(folder: &Path, window: WindowHandle) -> Result<(), Error> {
 }
 
 /// The agent whose claim `window` is, as the list has it.
-fn holder(folder: &Path, window: WindowHandle) -> Option<Entry> {
+fn holder(folder: &Path, window: Numbered) -> Option<Entry> {
     let text = patiently(|| fs::read(paths(folder, window).1)).ok()?;
     let owner: Owner = serde_json::from_slice(&text).ok()?;
     entry::read(folder, owner.number).filter(|entry| entry.token == owner.token)
@@ -118,7 +128,7 @@ fn is_done(folder: &Path, agent: &Entry) -> bool {
 }
 
 /// The lock of `window`, at the door. None while an agent works it.
-fn take(files: &Files, window: WindowHandle) -> Result<Option<File>, Error> {
+fn take(files: &Files, window: Numbered) -> Result<Option<File>, Error> {
     let folder = files.folder();
     let (path, _) = paths(folder, window);
     let lock = locked(files, &path)?;
@@ -130,15 +140,20 @@ fn take(files: &Files, window: WindowHandle) -> Result<Option<File>, Error> {
     locked(files, &path)
 }
 
-/// The windows but `window` that agents work, at the door. What agents
-/// that are gone left of theirs is removed. Any program may put a file
+/// The windows of the display of `window`, but itself, that agents work, at
+/// the door. What agents that are gone left of any window is removed. Any program may put a file
 /// here, so one that goes wrong costs its own window and no other.
-fn others(files: &Files, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+fn others(files: &Files, window: Numbered) -> Result<Vec<WindowHandle>, Error> {
     let folder = files.folder();
     let names = entry::names(folder).map_err(|error| failed("reading", folder, &error))?;
     let handle = |name: &str| {
-        let handle = name.strip_prefix("window-")?.strip_suffix(".lock")?;
-        handle.parse().ok().map(WindowHandle)
+        let name = name.strip_prefix("window-")?.strip_suffix(".lock")?;
+        let (display, window) = match name.split_once('-') {
+            Some((display, window)) => (Some(display.parse().ok()?), window),
+            None => (None, name),
+        };
+        let window = WindowHandle(window.parse().ok()?);
+        Some(Numbered { display, window })
     };
     let mut worked = Vec::new();
     for other in names.iter().filter_map(|name| handle(name)) {
@@ -151,7 +166,8 @@ fn others(files: &Files, window: WindowHandle) -> Result<Vec<WindowHandle>, Erro
             // A directory is nobody's lock. A file that cannot be opened
             // may be somebody's.
             Err(_) if paths(folder, other).0.is_dir() => {}
-            Ok(None) | Err(_) => worked.push(other),
+            Ok(None) | Err(_) if other.display == window.display => worked.push(other.window),
+            Ok(None) | Err(_) => {}
         }
     }
     Ok(worked)
@@ -184,22 +200,36 @@ impl Seat {
     /// Whether this agent works `window`.
     pub fn holds(&self, window: WindowHandle) -> bool {
         let claim = self.0.claim.borrow();
-        claim.as_ref().is_some_and(|claim| claim.window == window)
+        claim
+            .as_ref()
+            .is_some_and(|claim| claim.window.window == window)
     }
 
     /// Claims `window` for this agent, for as long as its session lasts or
     /// until it claims another. `refused` while another agent works it, or
     /// works the window it goes with, and another error when that cannot be told:
     /// in both cases the caller runs nothing on it. `owned` is asked only
-    /// when another agent works some window.
-    pub fn claim(&self, window: WindowHandle, owned: Owned<'_>) -> Result<(), Error> {
+    /// when another agent works some window. `display` is what
+    /// `Platform::display_number` answers.
+    pub fn claim(
+        &self,
+        display: Option<u16>,
+        window: WindowHandle,
+        owned: Owned<'_>,
+    ) -> Result<(), Error> {
         if self.holds(window) {
             return Ok(());
         }
-        match self.taken(window, owned) {
+        match self.taken(Numbered { display, window }, owned) {
             Ok(None) => Ok(()),
             Ok(Some(other)) => {
-                let refusal = self.refusal(window, other);
+                let refusal = self.refusal(
+                    window,
+                    Numbered {
+                        display,
+                        window: other,
+                    },
+                );
                 self.0.release();
                 Err(refusal)
             }
@@ -215,14 +245,14 @@ impl Seat {
 
     /// Takes `window`, or names the window another agent works that keeps
     /// it from being taken: itself, or the one it goes with.
-    fn taken(&self, window: WindowHandle, owned: Owned<'_>) -> Result<Option<WindowHandle>, Error> {
+    fn taken(&self, window: Numbered, owned: Owned<'_>) -> Result<Option<WindowHandle>, Error> {
         let held = &self.0;
         let files = held.files()?;
         let door = door(files)?;
         // A session is one window: the one it worked before is free.
         held.let_go();
         let Some(lock) = take(files, window)? else {
-            return Ok(Some(window));
+            return Ok(Some(window.window));
         };
         let me = {
             let entry = held.entry.borrow();
@@ -243,20 +273,20 @@ impl Seat {
         // Not at the door: a platform may take its time. Of two agents that
         // claim windows of which one owns the other, the later sees the
         // earlier here.
-        goes_with(window, others, owned)
+        goes_with(window.window, others, owned)
     }
 
     /// Why `window` is not to be worked: an agent works `other`.
-    fn refusal(&self, window: WindowHandle, other: WindowHandle) -> Error {
+    fn refusal(&self, window: WindowHandle, other: Numbered) -> Error {
         let named = self.0.entry.borrow().window.as_ref().map(|named| {
             let quoted = |text: &str| quote(text, usize::MAX);
             format!(" {} {}", quoted(&named.app), quoted(&named.title))
         });
         let named = named.unwrap_or_default();
-        let with = if other == window {
+        let with = if other.window == window {
             String::new()
         } else {
-            format!(" goes with the window {}, which", other.0)
+            format!(" goes with the window {}, which", other.window.0)
         };
         let holder = (self.0.files().ok()).and_then(|files| holder(files.folder(), other));
         let (agent, whom) = holder.map_or_else(
