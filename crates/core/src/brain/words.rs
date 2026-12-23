@@ -23,6 +23,8 @@ which is element 7, its role, its name, its value, its state, and the commands i
 Reply with command lines, one per line, and nothing after them. These are the commands:
   click #7            press an element; `click #7 double`, `click #7 right`
   set #7 \"text\"       put text into a field, or choose the option so named of a combobox
+                      The keyboard stays where it was: for a `key enter` in the field, send
+                      `focus #7` between the two
   focus #7            give a field the keyboard
   type \"text\"         type into the field that has the keyboard
   key enter           press keys: `key ctrl+a`, `key tab*3`

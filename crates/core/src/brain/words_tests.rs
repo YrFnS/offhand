@@ -197,3 +197,16 @@ fn the_rules_say_how_a_note_is_written_and_how_much_of_it_is_kept() {
         assert!(rules.contains(&kept), "{rules}");
     }
 }
+
+#[test]
+fn the_rules_say_that_set_leaves_the_keyboard_where_it_was() {
+    for desktop in [Desktop::Person, Desktop::Own] {
+        let rules = instructions(desktop, &Run::default(), None);
+        let (_, after) = rules.split_once("\n  set #7 ").expect("the line of `set`");
+        let (set, _) = after
+            .split_once("\n  focus #7 ")
+            .expect("the line after it");
+        assert!(set.contains("The keyboard stays where it was"), "{set}");
+        assert!(set.contains("`focus #7` between"), "{set}");
+    }
+}
