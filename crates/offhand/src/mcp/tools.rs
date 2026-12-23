@@ -27,8 +27,9 @@ pub fn list() -> Value {
             "description": "Read one window as a numbered list of its elements, one per line: \
                 `#id role \"name\"=\"value\"`, its state, then the commands it accepts. Choose the \
                 window with one of `window`, `app` or `title`; with none it is the window that \
-                has the keyboard. The first window chosen is this server's window for good, unless \
-                `act` says another agent works it, and later calls need no choice. Returns the snapshot number `act` takes. When the \
+                has the keyboard. The first window chosen stays this server's window, unless \
+                `act` says another agent works it, until one `act` opens another and names what \
+                is in it; later calls need no choice. Returns the snapshot number `act` takes. When the \
                 window exposes few elements, or with `screenshot`, a picture of that window \
                 follows as a PNG image, after one line that gives its size, the place on screen \
                 it shows and the scale between the two; when no picture can be taken, that line \
@@ -67,8 +68,14 @@ pub fn list() -> Value {
                 as `click button \"Save\"`. The name is looked up when its line runs, so it may be \
                 of what the lines before it brought: a menu, a dialog, or the window of an app \
                 opened in the same call, which only names reach. A name that fits no element, or \
-                several, does nothing and is answered with the ones like it. `wait \"text\"` goes \
+                several, does nothing and is answered with the ones like it, and a window, a \
+                page, a list or a group that lists no `click` is clicked by number only. \
+                `wait \"text\"` goes \
                 on once the window shows the text, and `wait \"text\" gone` once it does not. \
+                Put it after a line that opens a dialog, with a text only the dialog has: until \
+                the dialog is there, a name such as `OK` is the window's own. In drive mode a \
+                name after `open` is `stale_ref` when the app's program has another name than \
+                the one opened, and after a web address. \
                 The answer ends with the window as the lines left \
                 it, once it has stopped changing, under the snapshot number the next `act` \
                 takes: go on from there with no `observe` and no `wait`. Of a long window it \

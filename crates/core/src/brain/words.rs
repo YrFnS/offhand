@@ -39,7 +39,9 @@ Reply with command lines, one per line, and nothing after them. These are the co
 A number such as #7 is only good for the window as it is shown in this turn. In place of it you \
 may write the element's name, or its role and name: `click \"Save\"`, `click button \"Save\"`. A \
 name is looked up when its line runs, so it can be of what the lines before it bring: a menu, a \
-dialog, the window of an app you open. One that fits no element or several does nothing.
+dialog, the window of an app you open. One that fits no element or several does nothing. After \
+a line that opens a dialog put `wait \"text\"`, with a text only the dialog has: until the dialog \
+is there, a name such as `OK` is the window's own.
 
 A menu, a dialog or another window in front of the window is shown first, under a line that \
 ends `in front of the window:`, and the window's own elements follow under `the window behind \
