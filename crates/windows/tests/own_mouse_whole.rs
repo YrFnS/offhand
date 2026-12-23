@@ -28,7 +28,8 @@ use own_mouse_desk::{Desk, stand_in};
 /// "Once" of one that does not. "Holder" has a "Send" button in its middle.
 /// "Open box" shows a window of the form's with a control "Gone", which
 /// hides that window as the button goes down on it, and "Open dialog" a
-/// modal one. "Strip" has a menu of the kind Windows Forms draws itself.
+/// modal one. "Strip" has a menu of the kind Windows Forms draws itself, and
+/// "Field" is for text.
 const SCRIPT: &str = r#"Add-Type -AssemblyName System.Windows.Forms;
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition '
 using System.Windows.Forms;
@@ -80,7 +81,8 @@ $right.Add_MouseWheel({ [Raw]::Note('right' + $right.TopIndex) });
 $pane = put (New-Object Windows.Forms.Panel) 'Pane' 230 220 150 100; $pane.AutoScroll = $true;
 $tall = put (New-Object Windows.Forms.Label) $null 0 0 100 600; $tall.Text = 'Tall';
 $pane.Controls.Add($tall);
-$form.Controls.AddRange(@((put (New-Object Raw) 'Raw' 10 10 180 80),
+$field = put (New-Object Windows.Forms.TextBox) 'Field' 10 335 150 25;
+$form.Controls.AddRange(@($field, (put (New-Object Raw) 'Raw' 10 10 180 80),
     (put (New-Object Once) 'Once' 200 10 180 80), $holder, $opens, $asks, $strip, $left, $right,
     $pane, $told));
 [void]$form.ShowDialog()"#;
@@ -178,6 +180,17 @@ fn what_a_click_lands_on_is_judged(desk: &mut Desk) {
 
 fn a_menu_that_windows_forms_draws_is_chosen_from_and_closed(desk: &mut Desk) {
     let open = |desk: &Desk| desk.text.starts_with("menu in front of the window:");
+    desk.does("click {Strip} right", open);
+    // It takes the keys, whichever element they were sent for.
+    let drawn = "a menu is open that the app draws itself";
+    for lines in [
+        "focus {Left}\nkey down enter",
+        "focus {DropDown}\nkey down enter",
+        "focus {Field}\ntype \"r\"",
+    ] {
+        refuses(desk, lines, drawn);
+    }
+    desk.does("focus {Field}\nkey escape", |desk| !open(desk));
     desk.does("click {Strip} right", open);
     desk.does("focus {DropDown}\nkey escape", |desk| !open(desk));
     desk.does("click {Strip} right", open);

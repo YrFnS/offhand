@@ -4,7 +4,7 @@
 //!
 //! An owned window scripted as a menu takes what every other window is
 //! sent for as long as it is there (`Platform::menu`), as the menu of a
-//! real app does. The fake has one app.
+//! real app does, or only the keys (`set_drawn_menu`). The fake has one app.
 
 use super::FakePlatform;
 use crate::platform::{Menu, RawElement, Window, WindowHandle};
@@ -14,6 +14,8 @@ use crate::platform::{Menu, RawElement, Window, WindowHandle};
 #[derive(Debug, Default)]
 pub(super) struct Menus {
     open: Vec<WindowHandle>,
+    /// Those that the app draws itself.
+    drawn: Vec<WindowHandle>,
     late: usize,
 }
 
@@ -34,6 +36,12 @@ impl FakePlatform {
         self.set_owned(owner, window, tree);
     }
 
+    /// As `set_owned`, for an open menu that the app draws itself.
+    pub fn set_drawn_menu(&mut self, owner: WindowHandle, window: Window, tree: RawElement) {
+        self.menus.drawn.push(window.handle);
+        self.set_owned(owner, window, tree);
+    }
+
     /// Scripts a menu that is about to open: the next `asks` answers of
     /// `Platform::menu` say that none is open, whatever is scripted.
     pub const fn open_menus_after(&mut self, asks: usize) {
@@ -48,7 +56,9 @@ impl FakePlatform {
             return Menu::Closed;
         }
         let there = |menu: &&WindowHandle| self.tree(**menu).is_ok();
-        if self.menus.open.iter().find(there).is_none() {
+        if self.menus.drawn.iter().any(|menu| there(&menu)) {
+            Menu::Keys
+        } else if self.menus.open.iter().find(there).is_none() {
             Menu::Closed
         } else if self.menus.open.contains(&window) {
             Menu::Itself

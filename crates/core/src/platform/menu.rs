@@ -16,4 +16,8 @@ pub enum Menu {
     /// A menu is open that takes what the window is sent, in the place of
     /// the element it was meant for.
     Over,
+    /// A menu is open that the app draws and runs itself, in a window that
+    /// may be this one. It takes the keys of the app as the others do, and
+    /// Escape closes it. A click goes where it was sent.
+    Keys,
 }

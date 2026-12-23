@@ -14,7 +14,7 @@ use crate::perception::{Bounds, Role};
 use crate::platform::fake::{FakePlatform, Received};
 use crate::platform::{Answer, ElementAction, InputEvent, RawElement, Window, WindowHandle};
 
-const MENU: WindowHandle = WindowHandle(8);
+pub(super) const MENU: WindowHandle = WindowHandle(8);
 
 fn node(id: u64, role: Role, name: &str, bounds: (i32, i32, u32, u32)) -> RawElement {
     let mut node = RawElement::new(handle(id), role, name);
@@ -38,7 +38,7 @@ fn node(id: u64, role: Role, name: &str, bounds: (i32, i32, u32, u32)) -> RawEle
 ///
 /// With it open the fixture window's own elements are #4 to #11: "Save
 /// draft" is #5, "Send" #6, the field "To" #7 and "Password" #11.
-fn menu() -> RawElement {
+pub(super) fn menu() -> RawElement {
     let contents = node(31, Role::MenuItem, "Contents", (300, 50, 200, 25));
     let delete = node(32, Role::MenuItem, "Delete all", (300, 75, 200, 25));
     let mut root = node(30, Role::Menu, "Mail", (300, 50, 200, 50));
@@ -47,7 +47,7 @@ fn menu() -> RawElement {
     root
 }
 
-fn menu_window() -> Window {
+pub(super) fn menu_window() -> Window {
     Window {
         handle: MENU,
         title: String::new(),
@@ -59,7 +59,7 @@ fn menu_window() -> Window {
 
 /// The fixture window with "Send" as a button that offers no press, so a
 /// click on it is posted, and its name is a risk word.
-fn behind() -> RawElement {
+pub(super) fn behind() -> RawElement {
     tree_with("Send", |send| send.capabilities.press = false)
 }
 
@@ -73,7 +73,7 @@ fn with_menu() -> FakePlatform {
 /// Observes in `mode`, lets `change` happen to the screen, then runs
 /// `lines`: on the agent's own desktop in background mode, and on the
 /// person's in the two others.
-fn run_after(
+pub(super) fn run_after(
     mode: Mode,
     fake: &mut FakePlatform,
     change: impl FnOnce(&mut FakePlatform),
@@ -90,7 +90,7 @@ fn run_after(
     (stop_code(&ran), said.unwrap_or_default())
 }
 
-fn run(fake: &mut FakePlatform, lines: &str) -> Option<ErrorCode> {
+pub(super) fn run(fake: &mut FakePlatform, lines: &str) -> Option<ErrorCode> {
     run_after(Mode::Background, fake, |_| {}, lines).0
 }
 

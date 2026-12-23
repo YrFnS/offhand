@@ -88,6 +88,8 @@ mod confirm_tests;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
+mod drawn_menu_tests;
+#[cfg(test)]
 mod drive_tests;
 #[cfg(test)]
 mod fixtures;
