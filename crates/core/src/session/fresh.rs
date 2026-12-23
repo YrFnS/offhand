@@ -27,6 +27,17 @@ pub(super) fn named(
     snapshot: Option<&Snapshot>,
     id: u32,
 ) -> Result<Spot, Error> {
+    read_as(platform, snapshot, id, still)
+}
+
+/// `named`, with `same` to say whether the element read now is the one the
+/// snapshot listed.
+pub(super) fn read_as(
+    platform: &mut dyn Platform,
+    snapshot: Option<&Snapshot>,
+    id: u32,
+    same: impl FnOnce(&Element, &RawElement) -> Result<(), Error>,
+) -> Result<Spot, Error> {
     let listed = snapshot.and_then(|snapshot| Some((snapshot.element(id)?, snapshot.handle(id)?)));
     let (seen, handle) = listed.ok_or_else(|| {
         Error::new(
@@ -50,7 +61,7 @@ pub(super) fn named(
             error
         }
     })?;
-    still(seen, &now)?;
+    same(seen, &now)?;
     Ok(Spot {
         element: Element::read(id, seen.depth, now),
         handle,
@@ -78,7 +89,7 @@ pub(super) fn there(platform: &mut dyn Platform, spot: &Spot) -> Result<(), Erro
     Err(stale(spot.element.id, "is no longer where it was"))
 }
 
-fn stale(id: u32, what: &str) -> Error {
+pub(super) fn stale(id: u32, what: &str) -> Error {
     Error::new(ErrorCode::StaleRef, format!("#{id} {what}; observe again"))
 }
 

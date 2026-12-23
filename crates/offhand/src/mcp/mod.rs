@@ -33,7 +33,7 @@ mod read_only_tests;
 #[cfg(test)]
 mod serve_tests;
 #[cfg(test)]
-mod test_client;
+pub mod test_client;
 #[cfg(test)]
 mod tools_tests;
 #[cfg(test)]

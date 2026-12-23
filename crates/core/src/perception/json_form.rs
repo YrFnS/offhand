@@ -3,9 +3,9 @@
 
 use serde_json::{Value, json};
 
+use super::cut::Most;
 use super::element::{Bounds, Capabilities, Element, State};
 use super::view::View;
-use crate::text::shorten;
 
 impl View<'_> {
     /// `elements`, each with its `depth` in the snapshot, then `total` (how
@@ -20,7 +20,7 @@ impl View<'_> {
         let elements: Vec<Value> = self
             .elements
             .iter()
-            .map(|element| element_json(element, self.name_chars(element), self.text_chars))
+            .map(|element| element_json(element, self.most))
             .collect();
         let mut form = json!({
             "elements": elements,
@@ -39,13 +39,14 @@ impl View<'_> {
 
 /// Every struct is taken apart by field, so a new field stops the build
 /// here.
-fn element_json(element: &Element, name_chars: usize, value_chars: usize) -> Value {
+fn element_json(element: &Element, most: Most) -> Value {
     let Element {
         id,
         depth,
         role,
-        name,
-        value,
+        // `most` cuts the two.
+        name: _,
+        value: _,
         state,
         bounds,
         capabilities,
@@ -57,6 +58,7 @@ fn element_json(element: &Element, name_chars: usize, value_chars: usize) -> Val
         checked,
         expanded,
         selected,
+        scrolled,
     } = state;
     let Capabilities {
         press,
@@ -79,12 +81,12 @@ fn element_json(element: &Element, name_chars: usize, value_chars: usize) -> Val
         } = bounds;
         json!({ "x": x, "y": y, "width": width, "height": height })
     });
-    json!({
+    let mut form = json!({
         "id": id,
         "depth": depth,
         "role": role.word(),
-        "name": shorten(name, name_chars),
-        "value": value.as_deref().map(|value| shorten(value, value_chars)),
+        "name": most.name(element),
+        "value": most.value(element),
         "state": {
             "enabled": enabled,
             "focused": focused,
@@ -103,5 +105,10 @@ fn element_json(element: &Element, name_chars: usize, value_chars: usize) -> Val
             "expand": expand,
             "select": select,
         },
-    })
+    });
+    // Only where there is something to say: every element pays for a key.
+    if let Some(percent) = scrolled {
+        form["state"]["scrolled"] = (*percent).into();
+    }
+    form
 }

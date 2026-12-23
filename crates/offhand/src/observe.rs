@@ -13,6 +13,10 @@ use serde_json::{Value, json};
 use crate::args::{ObserveArgs, Pick};
 use crate::{screenshot, window_form};
 
+pub mod whole;
+#[cfg(test)]
+mod whole_tests;
+
 /// What `offhand observe` prints.
 pub struct Observed {
     pub text: String,
@@ -47,10 +51,18 @@ pub fn run(
     config: &Config,
     platform: &mut dyn Platform,
 ) -> Result<Observed, Error> {
+    let text_of = whole::asked(&args.filter)?;
     let window = choose(&args.pick, platform.windows()?, &COMMAND_LINE)?;
     // As a session reads it, with the windows it owns: `act` checks the mark.
     let snapshot = Snapshot::read(platform, window.handle)?;
-    let (text, mut data) = print(&window, &snapshot, &args.filter, &config.limits)?;
+    let limits = &config.limits;
+    let (text, mut data) = match text_of {
+        Some(place) => {
+            let rest = whole::rest(platform, &snapshot, place, limits)?;
+            whole::print(&window, &rest, limits)
+        }
+        None => print(&window, &snapshot, &args.filter, limits)?,
+    };
     let mark = snapshot.mark(window.handle);
     let mut text = format!("snapshot {mark}\n{text}");
     data["mark"] = mark.into();

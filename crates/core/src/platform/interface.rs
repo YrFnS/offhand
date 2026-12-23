@@ -113,6 +113,18 @@ pub trait Platform {
     /// `stale_ref` when the element is gone.
     fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error>;
 
+    /// The text the app shows in one element, uncut but for its length: at
+    /// least its first `most` characters where it has so many. None when
+    /// the app gives the element no such text beside its name and value. It
+    /// only reads. It is `refused` when the element or one inside it
+    /// `hides_its_text` right now; core asks for none inside such a one.
+    ///
+    /// The body here is that of a platform that asks no app for it.
+    fn text(&mut self, element: ElementHandle, most: usize) -> Result<Option<String>, Error> {
+        let _ = (element, most);
+        Ok(None)
+    }
+
     /// Performs an accessibility action on one element. It leaves the
     /// pointer, the focused window and the clipboard as they were; when the
     /// OS cannot do the action without touching one of them, it fails with
@@ -224,21 +236,8 @@ pub trait Platform {
     /// Watches the mouse and the keyboard for input that offhand did not
     /// post: the person's own, or another program's, which no platform
     /// tells from theirs. Core runs the watch while a drive batch posts
-    /// input and at no other time.
-    ///
-    /// `Start` begins a watch and `End` ends it; `Look` changes nothing.
-    /// Each returns what the watch that runs after the call has seen, and
-    /// None when none runs. A press of a key or a button and a turn of the
-    /// wheel count as input, and a move of the pointer when `Start` says
-    /// so. A release does not: its press was counted, or was made before
-    /// the watch looked. What `input` posts is never reported, and neither
-    /// is what the person does while `confirm` shows them a question, which
-    /// is their answer to it: when `confirm` returns, a running watch has
-    /// forgotten what it saw, and looks from that moment.
-    ///
-    /// The watch keeps the moment of the latest such input and nothing
-    /// else: never which key, where the pointer was or what was typed. It
-    /// holds back or changes nothing of what the person does.
+    /// input and at no other time. What counts as input, and what the watch
+    /// may keep of it, is said at `PersonWatch`.
     ///
     /// A platform that cannot tell its own input from the person's returns
     /// None from `Start` too, and core then pauses for nobody. One that

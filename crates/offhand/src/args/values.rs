@@ -44,6 +44,15 @@ pub(super) fn element(text: &str) -> Result<u32, Error> {
     })
 }
 
+/// A place in an element's text, counted in characters from 0.
+pub(super) fn place(text: &str) -> Result<usize, Error> {
+    text.parse().map_err(|_| {
+        invalid(format!(
+            "--from needs the number of a character, 0 for the first, not `{text}`"
+        ))
+    })
+}
+
 pub fn role(word: &str) -> Result<Role, Error> {
     Role::parse(word).ok_or_else(|| {
         let words: Vec<&str> = Role::ALL.iter().map(|role| role.word()).collect();

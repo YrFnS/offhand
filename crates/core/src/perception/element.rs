@@ -20,6 +20,11 @@ pub struct State {
     pub expanded: Option<bool>,
     /// None for an element that cannot be selected.
     pub selected: Option<bool>,
+    /// How far down the element is scrolled, in percent: 0 is its top and
+    /// 100 its end, and below 100 it goes on under what it shows. None for
+    /// an element that does not scroll up and down, and where the app or
+    /// the platform does not say.
+    pub scrolled: Option<u8>,
 }
 
 impl Default for State {
@@ -32,6 +37,7 @@ impl Default for State {
             checked: None,
             expanded: None,
             selected: None,
+            scrolled: None,
         }
     }
 }
@@ -67,8 +73,9 @@ pub struct Capabilities {
     pub press: bool,
     pub focus: bool,
     pub set_value: bool,
-    /// The value set is the name of an option, which is then chosen, as a
-    /// click on it does: the element is a closed list and takes no text.
+    /// The value set is the name of an option or a row, which is then
+    /// chosen, as a click on it does: the element is a closed list, or one
+    /// that goes on under what it shows, and takes no text.
     pub chosen: bool,
     /// The value set can be the name of an option, which is then chosen, or
     /// any other text: a combo box that does not say it takes options alone.

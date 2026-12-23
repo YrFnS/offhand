@@ -1,5 +1,8 @@
 //! What offhand knows about the screen.
 
+mod cut;
+#[cfg(test)]
+mod cut_tests;
 mod element;
 mod json_form;
 mod mark;
@@ -13,7 +16,11 @@ mod text_form;
 mod view;
 #[cfg(test)]
 mod view_tests;
+mod whole;
+#[cfg(test)]
+mod whole_tests;
 
+pub use cut::BETWEEN_COLUMNS;
 pub use element::{Bounds, Capabilities, Element, State};
 pub use picture::{Picture, base64};
 pub use role::Role;
@@ -21,3 +28,5 @@ pub use screenshot::{Screenshot, Shown};
 pub use since::after;
 pub use snapshot::Snapshot;
 pub use view::{Filter, View};
+pub use whole::Piece;
+pub(crate) use whole::{grew, secret, text_of};

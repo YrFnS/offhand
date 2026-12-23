@@ -59,7 +59,7 @@ fn the_defaults_are_the_golden_file() {
     };
     assert_eq!(named("actions"), Some(1));
     assert_eq!(named("drive"), Some(7));
-    assert_eq!(named("limits"), Some(19));
+    assert_eq!(named("limits"), Some(20));
     assert_eq!(named("safety"), Some(10));
     assert_eq!(named("web"), Some(2));
 }

@@ -40,6 +40,7 @@ stdin_bytes = 4000000
 snapshot_elements = 500
 snapshot_text_chars = 80
 snapshot_plain_text_chars = 300
+text_piece_chars = 4000
 wait_millis = 10000
 name_millis = 2000
 key_repeats = 50

@@ -63,6 +63,7 @@ impl Session {
         (self.window, self.snapshot, self.picture) = (None, None, None);
         (self.later, self.typing) = (None, None);
         (self.reshaped, self.unmoved) = (false, false);
+        self.pieces = super::piece::Pieces::default();
     }
 }
 
