@@ -95,12 +95,17 @@ impl NamedLine {
     }
 
     /// The line with a number in the place of each name, which `find`
-    /// gives. The first that finds none ends it.
-    pub fn numbered<E>(&self, mut find: impl FnMut(&Name) -> Result<u32, E>) -> Result<Command, E> {
+    /// gives, told whether it is the one a drag ends on. The first that
+    /// finds none ends it.
+    pub fn numbered<E>(
+        &self,
+        mut find: impl FnMut(&Name, bool) -> Result<u32, E>,
+    ) -> Result<Command, E> {
         let mut line = Command::clone(&self.line);
-        for (element, name) in line.elements().into_iter().zip(&self.names) {
+        let names = self.names.iter().zip([false, true]);
+        for (element, (name, ends)) in line.elements().into_iter().zip(names) {
             if let (Some(element), Some(name)) = (element, name) {
-                *element = find(name)?;
+                *element = find(name, ends)?;
             }
         }
         Ok(line)
