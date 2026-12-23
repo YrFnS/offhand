@@ -56,6 +56,10 @@ pub(crate) enum Setting {
     /// The element is a closed list, and the option of that name is chosen
     /// (`platform::choose`).
     Option,
+    /// The element is a combo box of an app that is no browser. An option of
+    /// that name is chosen and its app told (`classic`); one that can be
+    /// typed in takes any other text as well.
+    OptionOrText,
 }
 
 /// The `FrameworkId` of what a Chromium-family browser draws.
@@ -81,6 +85,8 @@ pub(crate) fn setting(
 ) -> Setting {
     if read_only != Some(false) {
         Setting::Nothing
+    } else if framework != CHROMIUM && control_type == UIA_ComboBoxControlTypeId {
+        Setting::OptionOrText
     } else if framework != CHROMIUM || text {
         Setting::Text
     } else if control_type == UIA_SliderControlTypeId {
@@ -194,7 +200,7 @@ pub(crate) fn capabilities(properties: &Properties) -> Capabilities {
         press: properties.invoke || properties.toggle.is_some() || properties.selected.is_some(),
         focus: properties.keyboard_focusable,
         set_value: properties.setting != Setting::Nothing,
-        chosen: properties.setting == Setting::Option,
+        chosen: matches!(properties.setting, Setting::Option | Setting::OptionOrText),
         scroll: properties.scrollable,
         toggle: properties.toggle.is_some(),
         // A leaf node has the pattern and nothing to expand.
