@@ -130,7 +130,9 @@ impl WindowsPlatform {
         // Nothing was asked of the element while this is not answered.
         let fresh = (self.reader.refresh(live)).map_err(|error| self.read_error(&error))?;
         // An item of a list goes by its place, and `live` holds the name the
-        // action was allowed for: another item can be there since.
+        // action was allowed for. Core compares the two too, but its last
+        // look is before this one: a list that changes in between has another
+        // item there, whose name would be taken for the one that was meant.
         let is_item = cache::number(&fresh, UIA_ControlTypePropertyId)
             .is_ok_and(|role| role == UIA_ListItemControlTypeId.0);
         let name = |item| cache::text(item, UIA_NamePropertyId).ok();
