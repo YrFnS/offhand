@@ -7,7 +7,8 @@
 //! controls, and what is done about each:
 //! - It put its options in again, the same or others, and what was chosen
 //!   went with the old ones, with no word to the app. When nothing else is
-//!   chosen, the old choice is put back.
+//!   chosen, the old choice is put back. An app that chose another option
+//!   then, as Windows Forms does when its data is set again, keeps that.
 //! - It took longer than the wait. A message that is waited for no more is
 //!   handled all the same, so the list opened later and stayed open. The
 //!   message that closes it is left for the app to find.
@@ -69,7 +70,7 @@ impl Control {
     /// `choose_named` in the options the app puts in as the list opens. The
     /// list is closed again before that: one of version 6 is left with an
     /// option that was only looked at while it was open. When nothing is
-    /// chosen, what was chosen before is again.
+    /// chosen, not by the app either, what was chosen before is again.
     // shortcut: options that come later than the app's answer to the opening,
     // or go as the list closes, are not found; wait and look in the open list
     // when an app that does so is met.
@@ -116,19 +117,24 @@ impl Control {
         Err(late)
     }
 
-    /// Turns a fixed combo box back to what it showed, `old` at `place`,
-    /// with no word to its app, which was told of no other choice. When the
-    /// app has another option there now, that is the first called `old`.
-    /// False when there is none: the choice is then what the app left.
+    /// Turns a fixed combo box that has lost its choice back to what it
+    /// showed, `old` at `place`, with no word to its app, which was told of
+    /// no other choice. When the app has another option there now, that is
+    /// the first called `old`. False when the box does not show `old` then.
     fn put_back(self, place: isize, old: &HSTRING) -> Result<bool> {
-        let left = self.send(CB_GETCURSEL, 0, 0)?;
-        if left != place {
-            self.send(CB_SETCURSEL, place as usize, 0)?;
+        // Windows keeps a choice on its option when others come or go before
+        // it. So this is the old one, or one the app made and knows of.
+        if self.send(CB_GETCURSEL, 0, 0)? >= 0 {
+            return self.reads(old);
         }
-        if place < 0 || self.reads(old)? || self.seek(old)?.is_some() {
+        if place < 0 {
             return Ok(true);
         }
-        self.send(CB_SETCURSEL, left as usize, 0)?;
+        self.send(CB_SETCURSEL, place as usize, 0)?;
+        if self.reads(old)? || self.seek(old)?.is_some() {
+            return Ok(true);
+        }
+        self.send(CB_SETCURSEL, usize::MAX, 0)?;
         Ok(false)
     }
 }

@@ -32,12 +32,12 @@ function Add-List($name, $on, $left, $top) {
     # Names that a control may show otherwise than they are.
     'Odd' {
       $arabic = -join [char[]](0x062A, 0x0641, 0x0627, 0x062D)
-      $list.Items.AddRange([object[]](' Pears ', 'R&D', "a`tb", ('Row 12 ' * 90), $arabic, '', 'Plums'))
+      $list.Items.AddRange([object[]](' Pears ', 'R&D', "a`tb", ('Row 12 ' * 90), $arabic, '', 'Plums', ('Half ' + [char]0xD83D)))
     }
     'Refill' { $list.Items.AddRange($twins); $list.SelectedIndex = 1 }
     default { $list.Items.AddRange($fruit) }
   }
-  if ($name -in 'Gone', 'Box') { $list.SelectedIndex = 1 }
+  if ($name -in 'Gone', 'Box', 'Bound') { $list.SelectedIndex = 1 }
   $list.Add_DropDown({ param($of)
     $script:told.Text += ' ' + $of.AccessibleName + '=opened'
     switch ($of.AccessibleName) {
@@ -45,6 +45,9 @@ function Add-List($name, $on, $left, $top) {
       # What many apps do: the same options again, and the choice is lost.
       'Refill' { Set-Options $of $twins }
       'Gone' { Set-Options $of $other }
+      # Its data is set again, here in the other order: Windows Forms then
+      # chooses the first option itself, and the app hears of that.
+      'Bound' { $turned = [object[]]$of.Items; [array]::Reverse($turned); $of.DataSource = $turned }
       'Hang' { [Threading.Thread]::Sleep(6000); Set-Options $of $fruit }
       'Box' {
         $box = New-Object Windows.Forms.Form
@@ -69,7 +72,7 @@ function Add-List($name, $on, $left, $top) {
   $script:lists[$name] = $list
 }
 
-$names = 'Fruit', 'Tree', 'Late', 'Swap', 'Refill', 'Gone', 'Odd'
+$names = 'Fruit', 'Tree', 'Late', 'Swap', 'Refill', 'Gone', 'Bound', 'Odd'
 if ($What -eq 'busy') { $names = 'Hang', 'Box', 'Mid' }
 $y = 10
 foreach ($name in $names) { Add-List $name $form 20 $y; $y += 40 }

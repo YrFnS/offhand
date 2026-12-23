@@ -101,7 +101,10 @@ fn no_other_option_is_chosen_when_the_list_changed_since_it_was_read() {
         form.press_button_of("Fruit");
         let root = form.read();
         let pears = find(&root, Role::ListItem, "Pears").handle;
-        // The app puts its options in another order.
+        // What core does last before it acts: the option is still there.
+        let looked = form.platform.element(pears).expect("the option is read");
+        assert_eq!(looked.name, "Pears");
+        // Only then the app puts its options in another order.
         let turn = ElementAction::SetValue("turn".to_owned());
         let turned = form.act_on(find(&root, NOTE.0, NOTE.1).handle, &turn);
         turned.expect("the field takes a text");
@@ -119,13 +122,13 @@ fn no_other_option_is_chosen_when_the_list_changed_since_it_was_read() {
 fn an_option_is_chosen_whatever_its_name_looks_like() {
     for styles in [false, true] {
         let mut form = Form::start(styles, "lists");
-        for at in 0..7 {
+        for at in 0..8 {
             form.press_button_of("Odd");
             let list = find(&form.read(), Role::ComboBox, "Odd");
             let is_option = |element: &&&RawElement| element.role == Role::ListItem;
             let (parts, name) = (all(&list), &options(&list)[at]);
             let option = parts.iter().filter(is_option).nth(at);
-            let option = option.expect("the list has seven").handle;
+            let option = option.expect("the list has eight").handle;
             let done = form.act_on(option, &ElementAction::Press);
             assert_eq!(done, Ok(()), "{name:?}, styles {styles}");
             assert_eq!(&form.shows("Odd"), name, "styles {styles}");
@@ -209,8 +212,28 @@ fn after_a_refusal_the_old_choice_stands_again() {
         // It puts in others, and the old choice is not among them.
         let refused = form.set((Role::ComboBox, "Gone"), "Cherries");
         let refused = refused.expect_err("no option has the name");
-        assert!(refused.contains("was chosen before"), "{refused}");
+        assert!(refused.contains("no longer shows"), "{refused}");
         assert_eq!(form.shows("Gone"), "", "styles {styles}");
+    }
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn a_choice_the_app_made_as_its_list_opened_is_left() {
+    for styles in [false, true] {
+        let mut form = Form::start(styles, "lists");
+        // First "Pears" is chosen, the second option, and the app chooses
+        // the first; then that one is, and it chooses another at its place.
+        for chosen in ["Plums", "Apples"] {
+            let news = form.news(|form| {
+                let refused = form.set((Role::ComboBox, "Bound"), "Cherries");
+                let refused = refused.expect_err("no option has the name");
+                assert!(refused.contains("no longer shows"), "{refused}");
+            });
+            let last = format!(" Bound={chosen} Bound=closed");
+            assert!(news.ends_with(&last), "{news:?}, styles {styles}");
+            assert_eq!(form.shows("Bound"), chosen, "styles {styles}");
+        }
     }
 }
 
