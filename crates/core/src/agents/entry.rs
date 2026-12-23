@@ -6,7 +6,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::files::{Files, patiently, patiently_until, remove};
 use crate::desktop::Desktops;
@@ -65,14 +65,29 @@ pub struct Entry {
     pub client: String,
     pub mode: Mode,
     pub desktop: Desktops,
-    /// The window it is bound to. None before it has one.
+    /// The window it works on. None before it has one.
     pub window: Option<Named>,
-    /// The second window of an agent on both desktops.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub other_window: Option<Named>,
+    /// The others it has, on either desktop. An older offhand wrote the one
+    /// of the second desktop alone, as `other_window`.
+    #[serde(default, alias = "other_window", deserialize_with = "one_or_several")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub other_windows: Vec<Named>,
     pub state: State,
     /// When it started, in seconds since 1970 (UTC).
     pub started: u64,
+}
+
+fn one_or_several<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Named>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Windows {
+        One(Named),
+        Several(Vec<Named>),
+    }
+    Ok(match Windows::deserialize(from)? {
+        Windows::One(window) => vec![window],
+        Windows::Several(windows) => windows,
+    })
 }
 
 /// The file that agent `number` holds locked while it lives.
@@ -110,12 +125,24 @@ impl Entry {
         stop_path(folder, self.number, self.token).exists()
     }
 
+    /// It as the file holds it, which is never more than is read of one:
+    /// the last of its windows are left out when their titles are too long.
+    fn text(&self) -> serde_json::Result<Vec<u8>> {
+        let mut entry = self.clone();
+        loop {
+            let text = serde_json::to_vec(&entry)?;
+            if text.len() as u64 <= BYTES || entry.other_windows.pop().is_none() {
+                return Ok(text);
+            }
+        }
+    }
+
     /// Writes it whole into a file beside, and swaps that in, trying until
     /// `until`. When that fails the old one stays as it was.
     pub(super) fn write(&self, files: &Files, until: Instant) -> io::Result<()> {
         let folder = files.folder();
         let new = folder.join(format!("{}.new", self.number));
-        let written = serde_json::to_vec(self)
+        let written = (self.text())
             .map_err(io::Error::from)
             .and_then(|text| files.write(&new, &text, until))
             .and_then(|()| patiently_until(until, || fs::rename(&new, path(folder, self.number))));

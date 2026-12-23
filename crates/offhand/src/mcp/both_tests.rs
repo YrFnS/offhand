@@ -199,7 +199,7 @@ fn both_have_one_count_of_lines_and_one_place_in_the_list() {
             assert_eq!(listed[0][key], said, "{listed:?}");
         }
         assert_eq!(listed[0]["window"]["title"], MAIL_TITLE);
-        assert_eq!(listed[0]["other_window"]["title"], "Mine");
+        assert_eq!(listed[0]["other_windows"][0]["title"], "Mine");
         let (line, _) = server.folder.show();
         assert!(line.ends_with(" window \"mail\" \"Mine\"\n"), "{line}");
         // One line was the `open`.

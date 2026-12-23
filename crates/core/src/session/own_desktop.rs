@@ -56,7 +56,7 @@ impl Session {
     pub fn bind_to(&mut self, window: &Window) -> Result<(), Error> {
         self.bind(window.handle)?;
         if let Some(seat) = &self.stop_key.seat {
-            seat.window(Some(window));
+            seat.windows(&[window]);
         }
         Ok(())
     }

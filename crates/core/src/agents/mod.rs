@@ -18,7 +18,7 @@
 //! of the display before that of the window where each display has its own.
 //!
 //! A server on both desktops is one agent with a session on each: one
-//! number, one stop, and a window for each of the two (see
+//! number, one stop, and windows of their own for each of the two (see
 //! `Seat::beside`).
 //!
 //! An entry whose lock is free is of a dead process: `list` leaves it out
@@ -55,6 +55,8 @@ mod list_tests;
 mod race_tests;
 #[cfg(test)]
 mod seat_tests;
+#[cfg(test)]
+mod several_tests;
 #[cfg(test)]
 mod unlisted_tests;
 

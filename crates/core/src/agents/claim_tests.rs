@@ -28,7 +28,7 @@ fn a_window_another_agent_works_is_refused_by_its_name() {
     let (first, second) = (folder.agent("a"), folder.agent("claude-code\n"));
     claim(&second, NOTES).unwrap();
     claim(&second, NOTES).unwrap();
-    first.window(Some(&window(103, "notepad", "no\"tes.txt")));
+    first.windows(&[&window(103, "notepad", "no\"tes.txt")]);
     assert_eq!(
         refused(claim(&first, NOTES)),
         "the window 103 \"notepad\" \"no\\\"tes.txt\" is being worked by agent 2 \

@@ -52,7 +52,7 @@ fn the_list_says_what_an_agent_is_and_does() {
     assert_eq!((new.window, new.state), (None, State::Ready));
     assert!(new.started > 1_700_000_000, "seconds since 1970");
     seat.client("claude-code");
-    seat.window(Some(&window(103, "notepad", "notes.txt")));
+    seat.windows(&[&window(103, "notepad", "notes.txt")]);
     seat.working().unwrap();
     let now = only(&folder);
     assert_eq!(
@@ -65,7 +65,7 @@ fn the_list_says_what_an_agent_is_and_does() {
     };
     assert_eq!((now.window, now.token), (Some(named), new.token));
     seat.rests(State::Paused);
-    seat.window(None);
+    seat.windows(&[]);
     let now = only(&folder);
     assert_eq!((now.window, now.state), (None, State::Paused));
 }
@@ -75,7 +75,7 @@ fn a_client_and_a_window_fill_no_more_than_their_line() {
     let folder = Folder::new("bounded");
     let long = "x".repeat(1_000_000);
     let seat = folder.agent(&long);
-    seat.window(Some(&window(1, &long, &format!("a\n\u{202e}{long}"))));
+    seat.windows(&[&window(1, &long, &format!("a\n\u{202e}{long}"))]);
     let entry = only(&folder);
     let named = entry.window.unwrap();
     for text in [&entry.client, &named.app, &named.title] {

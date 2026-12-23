@@ -1,16 +1,28 @@
-//! Lines that move under the pointer, and the line of an agent on both
-//! desktops.
+//! Lines that move under the pointer, and the line of an agent with more
+//! windows than one.
 
 use super::*;
 
 #[test]
 fn an_agent_on_both_desktops_is_one_line_with_both_apps() {
     let both = agent(2, "ready").replace("own", "both");
-    let other = r#""other_window":{"app":"mail","title":"Inbox"},"state""#;
+    let other = r#""other_windows":[{"app":"mail","title":"Inbox"}],"state""#;
     let window = window(&both.replace(r#""state""#, other));
     let said = "Agent 2, claude-code, ready, charmap, mail, on your desktop and its own hidden \
                 one, running for 2 h 1 min";
     assert_eq!(labels(&window, AccessibleRole::ListItem), [said]);
+}
+
+#[test]
+fn a_line_names_the_app_of_every_window_and_the_title_of_an_only_one() {
+    let others =
+        r#""other_windows":[{"app":"mail","title":"Inbox"},{"app":"paint","title":""}],"state""#;
+    let window = window(&agent(2, "ready").replace(r#""state""#, others));
+    let line = window.get_agents().row_data(0).unwrap();
+    assert_eq!((&*line.app, &*line.title), ("charmap, mail, paint", ""));
+    show(&window, &agent(2, "ready"));
+    let line = window.get_agents().row_data(0).unwrap();
+    assert_eq!((&*line.app, &*line.title), ("charmap", "Character Map"));
 }
 
 #[test]
