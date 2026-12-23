@@ -80,6 +80,35 @@ impl Role {
         }
     }
 
+    /// Whether an element of this role is there for the ones inside it, so
+    /// that the pointer in its middle is on one of those and not on what its
+    /// name says. `Other` is one: a toolbar, a table and a tree have no role
+    /// of their own here.
+    pub const fn holds_others(self) -> bool {
+        match self {
+            Self::Window
+            | Self::Dialog
+            | Self::Document
+            | Self::Group
+            | Self::List
+            | Self::Menu
+            | Self::Other => true,
+            Self::Button
+            | Self::Link
+            | Self::TextField
+            | Self::CheckBox
+            | Self::RadioButton
+            | Self::ComboBox
+            | Self::ListItem
+            | Self::MenuItem
+            | Self::Tab
+            | Self::TreeItem
+            | Self::Slider
+            | Self::Text
+            | Self::Image => false,
+        }
+    }
+
     /// The role `word` names.
     pub fn parse(word: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|role| role.word() == word)

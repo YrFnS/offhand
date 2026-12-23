@@ -10,16 +10,29 @@
 //! Which element a name is:
 //!
 //! 1. Its name is the line's letter for letter, or as a snapshot prints it,
-//!    cut and marked. When no such element takes the line's command, case,
-//!    an access-key mark (`&`) and a trailing `…`, `...` or `:` are let go
-//!    of on both sides. A role in front of the name must be the element's.
+//!    cut and marked. When no such control takes the line's command, case,
+//!    an access-key mark (`&`), a trailing `…`, `...` or `:` and the kind of
+//!    space are let go of on both sides. A role in front of the name must be
+//!    the element's.
 //! 2. It takes the command, as its line in a snapshot lists it. A click and
 //!    a scroll also reach an element that lists some other command, when
 //!    none of the name lists this one. An item of a menu takes a click and a
 //!    drop-down list a `set`, listed or not, as they do by number. A label
 //!    that takes nothing never counts.
-//! 3. It is the only one. With two the line is refused, whatever else tells
-//!    them apart, one of them disabled for one: the caller says which.
+//! 3. It is no title. A window, a page, a list and the like are there for
+//!    what is inside them (`Role::holds_others`), and the pointer in the
+//!    middle of one is on something else, which the line does not name and
+//!    the gate would not judge. So a click takes one only when it lists
+//!    `click`, no drag starts at one, and none ends at a window, a dialog or
+//!    a document; a number still does all of that. And one never hides a
+//!    control: when a control of the name takes the command too, however its
+//!    name is spelled, it is the control, or both when this one takes the
+//!    command as well as that.
+//! 4. It is the only one. With two the line is refused, whatever else tells
+//!    them apart, one of them disabled for one: the caller says which. That
+//!    holds for a dialog's button and one of its name in the window behind,
+//!    which is disabled: a caller that did not know the dialog would come
+//!    means the one it was shown.
 //!
 //! An app can still be drawing what the line names, so with none the window
 //! is read again for `limits.name_millis`. A dry run looks once: it did
@@ -35,7 +48,7 @@ use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Element, Role, Snapshot};
 use crate::platform::Platform;
-use crate::text::{fold, quote, shorten};
+use crate::text::{fold, quote, shorten, unmarked};
 
 /// The most elements a refused name lists, and the most characters of the
 /// name and of the value of each: an error is cut at 500.
@@ -126,16 +139,17 @@ impl Session {
         };
         let chars = self.limits.snapshot_text_chars;
         let mut absent = None;
-        let found = self.look_until(platform, most, |now| {
-            match named.numbered(|name| the_one(now, named.line(), name, chars)) {
-                Ok(line) => Some(Ok(line)),
-                Err(Miss::Several(error)) => Some(Err(error)),
-                Err(Miss::Absent(error)) => {
-                    absent = Some(error);
-                    None
-                }
+        let seen = |now: &Snapshot| match named
+            .numbered(|name, ends| the_one(now, named.line(), (name, ends), chars))
+        {
+            Ok(line) => Some(Ok(line)),
+            Err(Miss::Several(error)) => Some(Err(error)),
+            Err(Miss::Absent(error)) => {
+                absent = Some(error);
+                None
             }
-        })?;
+        };
+        let found = self.look_until(platform, most, seen)?;
         let looked = match self.mode {
             Mode::DryRun => "a dry run looks once, and brings up nothing itself".to_owned(),
             Mode::Background | Mode::Drive => format!("looked for {most} ms"),
@@ -148,9 +162,15 @@ impl Session {
     }
 }
 
-/// The number of the one element of `snapshot` that `name` is, for `line`.
+/// The number of the one element of `snapshot` that `name` is, for `line`,
+/// which `ends` there when it is a drag and the name its second one.
 /// `chars` is how much of a name a snapshot prints.
-fn the_one(snapshot: &Snapshot, line: &Command, name: &Name, chars: usize) -> Result<u32, Miss> {
+fn the_one(
+    snapshot: &Snapshot,
+    line: &Command,
+    (name, ends): (&Name, bool),
+    chars: usize,
+) -> Result<u32, Miss> {
     let of_role = |element: &&Element| name.role.is_none_or(|role| element.role == role);
     let wanted = plain(&name.text);
     let cut = name.text.ends_with('…');
@@ -165,18 +185,23 @@ fn the_one(snapshot: &Snapshot, line: &Command, name: &Name, chars: usize) -> Re
     let verb = verb.split(' ').next().unwrap_or_default();
     let role = name.role.map(|role| format!("{} ", role.word()));
     let said = role.unwrap_or_default() + &quote(&name.text, LISTED_CHARS);
-    for called in [
-        all().filter(exact).collect::<Vec<_>>(),
-        all().filter(loose).collect(),
-    ] {
-        let best = called
-            .iter()
-            .filter_map(|element| takes(line, element))
-            .min();
-        if best.is_none() {
-            continue;
-        }
-        let able = |element: &Element| takes(line, element) == best;
+    let fit = |element: &Element| takes(line, element, ends);
+    // What scrolls is a holder as a rule, so there it is one that lists it.
+    let scrolls = matches!(line, Command::Scroll { .. });
+    let control = |element: &Element| {
+        let holds = element.role.holds_others();
+        fit(element).filter(|fit| if scrolls { *fit == Fit::Listed } else { !holds })
+    };
+    let mut called: Vec<_> = all().filter(exact).collect();
+    if !called.iter().any(|element| control(element).is_some()) {
+        called = all().filter(|one| exact(one) || loose(one)).collect();
+    }
+    let best = (called.iter().filter_map(|element| control(element)))
+        .filter(|fit| *fit != Fit::Place)
+        .min()
+        .or_else(|| called.iter().filter_map(|element| fit(element)).min());
+    if let Some(best) = best {
+        let able = |element: &Element| fit(element).is_some_and(|fit| fit <= best);
         // An app may take the command from a control while it is disabled,
         // as a field then takes no text: one is known by its role.
         let twin = |element: &Element| {
@@ -193,14 +218,21 @@ fn the_one(snapshot: &Snapshot, line: &Command, name: &Name, chars: usize) -> Re
                 &format!("{said} is disabled, so it takes no `{verb}`"),
                 &able,
             ))),
-            [_, _, ..] => Err(Miss::Several(refused(
-                &format!(
-                    "{said} is the name of {} elements that take `{verb}`, so the line did \
-                     nothing; put the role in front of the name, or use the number",
-                    able.len()
-                ),
-                &able,
-            ))),
+            [first, others @ ..] => {
+                let advice = if others.iter().all(|other| other.role == first.role) {
+                    "they have one role, so use the number of the one you mean"
+                } else {
+                    "put the role in front of the name, or use the number"
+                };
+                Err(Miss::Several(refused(
+                    &format!(
+                        "{said} is the name of {} elements that take `{verb}`, so the line did \
+                         nothing; {advice}",
+                        able.len()
+                    ),
+                    &able,
+                )))
+            }
         };
     }
     // What the caller may have meant: a longer or a shorter name, or one
@@ -217,27 +249,40 @@ fn the_one(snapshot: &Snapshot, line: &Command, name: &Name, chars: usize) -> Re
     )))
 }
 
-/// How well `element` takes `line`: 0 when its line in a snapshot lists the
-/// command or its role is enough, 1 when only the pointer does it, on an
-/// element that lists some other, and 2 for a place the pointer can go to.
-/// None when it takes it in no way.
-fn takes(line: &Command, element: &Element) -> Option<u8> {
+/// How well an element takes a line, the best first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Fit {
+    /// Its line in a snapshot lists the command, or its role is enough.
+    Listed,
+    /// Only the pointer does it, on an element that lists some other.
+    Pointed,
+    /// It is a place the pointer can go to.
+    Place,
+}
+
+/// How `element` takes `line`, None when it does in no way. `ends` is true
+/// for the element a drag is let go on.
+fn takes(line: &Command, element: &Element, ends: bool) -> Option<Fit> {
     let can = element.capabilities;
-    let pointed = |listed: bool| {
-        if listed {
-            Some(0)
-        } else {
-            can.any().then_some(1)
-        }
-    };
+    let listed = |listed: bool| listed.then_some(Fit::Listed);
+    let pointed = || can.any().then_some(Fit::Pointed);
+    let holds = element.role.holds_others();
+    let titled = matches!(element.role, Role::Window | Role::Dialog | Role::Document);
     match line {
-        Command::Click { .. } => pointed(can.press || element.role == Role::MenuItem),
-        Command::Scroll { .. } => pointed(can.scroll),
-        Command::Move { .. } | Command::Drag { .. } => pointed(false).or(element.bounds.map(|_| 2)),
-        Command::Set { .. } => (can.set_value || element.lists_when_open()).then_some(0),
-        Command::Focus { .. } => can.focus.then_some(0),
-        Command::State { verb, .. } => state::offered(element, *verb).ok().map(|()| 0),
-        Command::Named(named) => takes(named.line(), element),
+        Command::Click { .. } if holds => listed(can.press),
+        Command::Click { .. } => {
+            listed(can.press || element.role == Role::MenuItem).or_else(pointed)
+        }
+        Command::Scroll { .. } => listed(can.scroll).or_else(pointed),
+        // Things are dropped into a list or a group, and into no title.
+        Command::Drag { .. } if titled || holds && !ends => None,
+        Command::Move { .. } | Command::Drag { .. } => {
+            pointed().or(element.bounds.map(|_| Fit::Place))
+        }
+        Command::Set { .. } => listed(can.set_value || element.lists_when_open()),
+        Command::Focus { .. } => listed(can.focus),
+        Command::State { verb, .. } => listed(state::offered(element, *verb).is_ok()),
+        Command::Named(named) => takes(named.line(), element, ends),
         Command::Type { .. }
         | Command::Key { .. }
         | Command::Window { .. }
@@ -249,20 +294,9 @@ fn takes(line: &Command, element: &Element) -> Option<u8> {
 }
 
 /// `name` without what two spellings of one label differ in: case, the mark
-/// of an access key, and what an app puts after a label.
+/// of an access key, what an app puts after a label, and which space it is.
 fn plain(name: &str) -> String {
-    let mut text = String::with_capacity(name.len());
-    let mut chars = name.chars().peekable();
-    while let Some(c) = chars.next() {
-        match chars.peek() {
-            // `&&` is how a label writes one `&`.
-            Some(&next) if c == '&' && !next.is_whitespace() => {
-                text.push(next);
-                chars.next();
-            }
-            Some(_) | None => text.push(c),
-        }
-    }
+    let text = unmarked(name).replace(char::is_whitespace, " ");
     let mut rest = text.trim();
     while let Some(shorter) = ["…", "...", ":"]
         .iter()

@@ -115,8 +115,8 @@ fn a_name_two_elements_have_is_refused_with_both() {
     assert_eq!(
         said,
         "\"Save draft\" is the name of 2 elements that take `click`, so the line did nothing; \
-         put the role in front of the name, or use the number: #2 button \"Save draft\" click; \
-         #5 button \"Save draft\" click"
+         they have one role, so use the number of the one you mean: #2 button \"Save draft\" \
+         click; #5 button \"Save draft\" click"
     );
 }
 
