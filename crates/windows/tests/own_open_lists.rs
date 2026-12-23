@@ -19,7 +19,7 @@ mod own_forms;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use offhand_core::perception::Role;
+use offhand_core::perception::{BETWEEN_COLUMNS, Role};
 use offhand_core::platform::{Platform, RawElement};
 use own_desk::{all, find, wait_for};
 use own_forms::{Form, WAIT, listed, options, show};
@@ -77,6 +77,30 @@ fn a_window_of_its_own_handle_is_left_out_of_a_read_in_parts() {
     let open = form.read();
     assert_eq!(options(&open).len(), 3, "the list is still open");
     assert!(!titled(&open));
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn the_columns_of_a_list_read_the_same_while_another_list_is_open() {
+    let mut form = Form::start(false, "rows");
+    let rows = |root: &RawElement| {
+        let rows = all(root).into_iter();
+        let rows = rows.filter(|e| e.role == Role::ListItem && e.name.starts_with("Order "));
+        rows.map(|e| (e.name.clone(), e.value.clone()))
+            .collect::<Vec<_>>()
+    };
+    let expected: Vec<_> = (1..=40)
+        .map(|n| {
+            let columns = [format!("City {n}"), format!("{n}.50")].join(BETWEEN_COLUMNS);
+            (format!("Order {n}"), Some(columns))
+        })
+        .collect();
+    assert_eq!(rows(&form.read()), expected, "those off screen too");
+    form.press_button_of("Fruit");
+    let open = form.read();
+    assert_eq!(options(&find(&open, Role::ComboBox, "Fruit")).len(), 3);
+    assert_eq!(form.platform.moved(form.window), Ok(None), "read in parts");
+    assert_eq!(rows(&open), expected);
 }
 
 #[test]

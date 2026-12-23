@@ -1,7 +1,7 @@
 # A window of Windows Forms with drop-down lists. $Styles is "on" for version 6
 # of the controls and "off" for version 5. $What is "lists", "aside", which
-# adds a window it owns and a list in its password field, or "busy", whose
-# lists hold their app up.
+# adds a window it owns and a list in its password field, "rows", which adds
+# a list with columns, or "busy", whose lists hold their app up.
 param([string]$Styles, [string]$What, [string]$Title = 'stand-in')
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 if ($Styles -eq 'on') { [Windows.Forms.Application]::EnableVisualStyles() }
@@ -94,6 +94,17 @@ foreach ($name in 'Note', 'Secret') {
       if ($of.Text -eq 'places') { $script:told.Text += ' Refill@' + $lists['Refill'].SelectedIndex } })
   }
   $form.Controls.Add($field)
+}
+if ($What -eq 'rows') {
+  $rows = New-Object Windows.Forms.ListView
+  $rows.View = 'Details'
+  $rows.SetBounds(320, 200, 300, 120)
+  foreach ($head in 'Order', 'City', 'Sum') { [void]$rows.Columns.Add($head, 80) }
+  foreach ($n in 1..40) {
+    [void]$rows.Items.Add((New-Object Windows.Forms.ListViewItem (, [string[]]("Order $n", "City $n", "$n.50"))))
+  }
+  $form.Controls.Add($rows)
+  $rows.BringToFront()
 }
 if ($What -eq 'aside') {
   $aside = New-Object Windows.Forms.Form
