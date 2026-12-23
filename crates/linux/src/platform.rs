@@ -30,6 +30,9 @@ use crate::{
 };
 use x11rb::protocol::xproto::ConnectionExt as _;
 
+mod drop_down;
+#[cfg(test)]
+mod drop_down_tests;
 mod errors;
 mod owned;
 #[cfg(test)]

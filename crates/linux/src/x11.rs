@@ -34,6 +34,8 @@ x11rb::atom_manager! {
         UTF8_STRING,
         _NET_WM_NAME,
         _NET_WM_PID,
+        _NET_WM_WINDOW_TYPE,
+        _NET_WM_WINDOW_TYPE_COMBO,
     }
 }
 

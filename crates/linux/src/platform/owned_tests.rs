@@ -25,7 +25,7 @@ fn the_owner_is_at_the_end_of_the_owners_and_a_ring_has_none() {
     assert_eq!(found, [None, Some(0), Some(0), None, None, None]);
 }
 
-fn dialog_of(own: &Desktop, window: Id, of: Id) {
+pub(super) fn dialog_of(own: &Desktop, window: Id, of: Id) {
     let (property, kind) = (AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW);
     let conn = own.conn();
     done(conn.change_property32(PropMode::REPLACE, window, property, kind, &[of]));
@@ -33,7 +33,7 @@ fn dialog_of(own: &Desktop, window: Id, of: Id) {
 
 /// A window of the test's own at 100,100 that no window manager manages, as
 /// a menu is, naming `of` as the window it is of.
-fn popup_of(own: &Desktop, of: Id) -> Id {
+pub(super) fn popup_of(own: &Desktop, of: Id) -> Id {
     let (window, look) = (made(own, 0), ChangeWindowAttributesAux::new());
     let unmanaged = look.override_redirect(1);
     done(own.conn().change_window_attributes(window, &unmanaged));

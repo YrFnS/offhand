@@ -8,6 +8,7 @@ const fn slot(id: u32, mapped: bool, x: i32, y: i32, width: u32, height: u32) ->
     Slot {
         id,
         mapped,
+        popup: false,
         place: Bounds {
             x,
             y,
@@ -78,6 +79,7 @@ fn a_border_alone_over_the_point_covers_it_and_one_ending_a_pixel_short_does_not
     let stack = [Slot {
         id: 7,
         mapped: true,
+        popup: false,
         place,
     }];
     // The border, with the inner rectangle clear of the point.
