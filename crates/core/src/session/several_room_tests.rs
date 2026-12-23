@@ -6,8 +6,10 @@ use std::time::Duration;
 use super::Session;
 use super::fixtures::{WINDOW, batch, handle, show, stop_code, tree, window};
 use super::opening_tests::{only, unbound};
+use super::owned_tests::{dialog, dialog_window};
 use super::several_tests::{PRESS, TABLE, desk, has, rows, several, stale, table, turn};
 use crate::agents::fixtures::Folder;
+use crate::desktop::Desktop;
 use crate::error::ErrorCode;
 use crate::modes::Mode;
 use crate::platform::fake::{FakePlatform, Received};
@@ -125,6 +127,32 @@ fn a_window_of_another_agent_is_not_taken_over_by_turning_to_it() {
     let third = turn(&mut session, &mut one, &window());
     assert!(!session.kept_off());
     session.run(&mut one, third, &batch("click #2")).unwrap();
+}
+
+#[test]
+fn a_dialog_that_one_window_owns_is_worked_from_that_window_alone() {
+    let mut fake = desk();
+    let confirm = Window {
+        handle: WindowHandle(9),
+        ..dialog_window()
+    };
+    fake.set_owned(WINDOW, confirm, dialog());
+    fake.set_shown(true);
+    let session = several(Mode::Background, 8).on_desktop(Desktop::Own);
+    let mut session = session.unwrap();
+    // #4 is "Cancel" in the dialog, and a field of the other window.
+    let first = session.observe(&mut fake).unwrap().0;
+    let second = turn(&mut session, &mut fake, &table());
+    stale(&mut session, &mut fake, first, "click #4");
+    let ran = session.run(&mut fake, second, &batch("click \"Cancel\""));
+    assert_eq!(stop_code(&ran.unwrap()), Some(ErrorCode::StaleRef));
+    assert!(fake.received().is_empty());
+    // Back at its window it is read and judged as it was.
+    let third = turn(&mut session, &mut fake, &window());
+    let ran = session.run(&mut fake, third, &batch("click #4\nclick #3"));
+    let ran = ran.unwrap();
+    assert_eq!((ran.done, fake.received().len()), (1, 1));
+    assert_eq!(stop_code(&ran), Some(ErrorCode::NeedsConfirm), "\"Delete\"");
 }
 
 /// A desktop of the agent's own on which `open` brings the fixture window
