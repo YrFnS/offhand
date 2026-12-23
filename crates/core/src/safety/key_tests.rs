@@ -83,6 +83,18 @@ fn set_on_a_field_only_the_keyboard_writes_is_judged_as_the_keys_it_is() {
     }
 }
 
+#[test]
+fn set_on_a_list_that_is_typed_into_is_judged_by_the_option_too() {
+    let mut list = element("Action", false);
+    list.capabilities.typed = true;
+    // In a field that is no list the word chooses nothing.
+    for (role, asked) in [(Role::ComboBox, true), (Role::TextField, false)] {
+        list.role = role;
+        assert_eq!(asks(r#"set #1 "Delete""#, &list), asked, "{role:?}");
+        assert!(!asks(r#"set #1 "Sam""#, &list), "{role:?}");
+    }
+}
+
 fn asks(line: &str, element: &Element) -> bool {
     matches!(decide(line, element), Decision::Confirm(_))
 }
