@@ -25,7 +25,7 @@ impl Element {
     /// can tell that it is still to be filled. A field that is called a
     /// password is one, whatever its app marks it as.
     pub(crate) fn read(id: u32, depth: u32, mut node: RawElement) -> Self {
-        node.state.password |= called_password(node.role, &node.name);
+        node.state.password |= called_password(node.role, &node.name, node.capabilities);
         let card = takes_card_details(node.role, &node.name, node.capabilities);
         let shown = |value: &String| !node.state.password && (!card || value.is_empty());
         Self {
@@ -44,8 +44,8 @@ impl Element {
 impl Snapshot {
     /// Numbers `root` and everything below it from 1, parents before
     /// children, without the values `Element::read` drops, and without what
-    /// some toolkits list inside a payment card's field: its text as an
-    /// element, or a field of its own with the value.
+    /// some toolkits list inside a field for a password or a payment card:
+    /// its text as an element, or a field of its own with the value.
     pub fn from_tree(root: RawElement) -> Self {
         let mut snapshot = Self {
             elements: Vec::new(),
@@ -59,7 +59,7 @@ impl Snapshot {
     /// Numbers `root` and everything below it, on from the last element
     /// numbered. Its root is at depth 0, whatever came before it.
     pub(super) fn number(&mut self, root: RawElement) {
-        // With each element, the role of the card's field it is inside.
+        // With each element, the role of the secret field it is inside.
         let mut pending = vec![(root, 0, None)];
         while let Some((mut node, depth, within)) = pending.pop() {
             let id = u32::try_from(self.elements.len() + 1)
@@ -72,9 +72,10 @@ impl Snapshot {
                 }
             }
             let card = takes_card_details(node.role, &node.name, node.capabilities);
-            let within = within.or(card.then_some(node.role));
             self.handles.push(node.handle);
-            self.elements.push(Element::read(id, depth, node));
+            let element = Element::read(id, depth, node);
+            let within = within.or((card || element.state.password).then_some(element.role));
+            self.elements.push(element);
             // What is no field by its role may hold a message as well.
             let field = within.is_some_and(|role| role != Role::Other);
             let listed = |child: &RawElement| !field || child.role != Role::Text;
