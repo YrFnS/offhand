@@ -210,14 +210,14 @@ pub fn moves_keyboard(typed: char) -> bool {
     matches!(typed, '\t' | '\n' | '\r')
 }
 
-/// True when the press acts on the focused control, as Enter and Space with
-/// nothing held do.
+/// True when the press acts on the focused control, as Enter and Space do.
+/// A key held with them makes no difference: which ones keep a button from
+/// being pressed differs by toolkit, and Qt looks at none.
 fn activates(press: &KeyPress) -> bool {
-    press.combo.modifiers.is_empty()
-        && matches!(
-            press.combo.key,
-            Key::Named(NamedKey::Enter | NamedKey::Space)
-        )
+    matches!(
+        press.combo.key,
+        Key::Named(NamedKey::Enter | NamedKey::Space)
+    )
 }
 
 /// True when `presses[index]` makes a character or activates the focused
@@ -257,8 +257,19 @@ fn risky_keys(
         {
             return Some(reason.to_owned());
         }
+        // With a key held these are a line break and a space in a text, but
+        // Enter with Ctrl or Meta sends in many apps. The role does not say
+        // that a web page's field has one line, where Shift+Enter sends the
+        // form.
+        let held = press.combo.modifiers;
+        let sends = press.combo.key == Key::Named(NamedKey::Enter) && (held.ctrl || held.meta);
+        let writes = |element: &Element| {
+            !held.is_empty() && !sends && matches!(element.role, Role::TextField | Role::Document)
+        };
         if activates(press) {
-            return focused.and_then(|element| risky_label(element, rules));
+            return focused
+                .filter(|element| !writes(element))
+                .and_then(|element| risky_label(element, rules));
         }
         None
     })

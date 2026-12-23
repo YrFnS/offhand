@@ -226,6 +226,7 @@ fn a_dry_run_does_not_say_text_after_a_mover_would_run_unasked() {
     for line in [
         "key tab a",
         "key enter shift+a",
+        "key tab shift+enter",
         "type \"a\\tb\"",
         "type \"a\\nb\"",
     ] {
@@ -253,7 +254,13 @@ fn password_named(name: &str) -> RawElement {
 
 #[test]
 fn a_press_that_activates_what_the_keyboard_reached_is_judged_on_it() {
-    for line in ["key tab enter", "key tab space", "key tab shift+tab enter"] {
+    for line in [
+        "key tab enter",
+        "key tab space",
+        "key tab shift+tab enter",
+        "key tab shift+enter",
+        "key tab shift+space",
+    ] {
         let mut screen = Moves::to(tree_focused_on("Send"));
         let stop = run(Mode::Drive, &mut screen, line).stopped.expect(line);
         assert_eq!(stop.error.code, ErrorCode::NeedsConfirm, "{line}");
