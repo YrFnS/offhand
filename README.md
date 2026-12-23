@@ -157,11 +157,12 @@ On a desktop of its own each agent also has a browser of its own, and one of
 them has the sign-ins that are kept. The first agent to open a web page gets
 the profile folder `browser` in `%LOCALAPPDATA%\offhand`: what it signs in to
 stays there for the next agent that gets it. Any other agent at work meanwhile
-gets an empty profile, signed in nowhere, and what it stores is deleted when
-its session ends or, if it was killed, once another agent opens a browser.
-Under `[browser]` in the config file `profile` names another folder,
-`keep_profile = false` deletes what is in the first one too, and
-`max_profiles` (8) is how many agents can have a browser at once.
+gets an empty profile folder, signed in nowhere. What is in that folder is
+deleted when its session ends or, if it was killed, once another agent opens a
+browser; a file saved anywhere else is not. Under `[browser]` in the config
+file `profile` names another folder, `keep_profile = false` deletes what is in
+the first one too, and `max_profiles` (8) is how many agents can have a browser
+at once.
 
 ## Teach your agent
 
