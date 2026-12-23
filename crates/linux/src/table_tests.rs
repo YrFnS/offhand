@@ -24,6 +24,8 @@ const CELL: (i32, i32) = (80, 20);
 /// Where the table is: ten rows and four columns of it.
 const PLACE: (i32, i32, i32, i32) = (100, 50, 320, 200);
 const FOCUSED: u64 = 1 << 12;
+/// The row whose cells say they are joined over all there is.
+const ODD: i32 = 900_000;
 
 /// What the cell at `row` and `column` holds: every second row is empty.
 fn text(row: i32, column: i32) -> String {
@@ -32,6 +34,11 @@ fn text(row: i32, column: i32) -> String {
     } else {
         String::new()
     }
+}
+
+/// Over how many rows and columns a cell of `row` says it is joined.
+const fn odd(row: i32) -> i32 {
+    if row == ODD { i32::MAX } else { 1 }
 }
 
 /// What the cell at `/cell/row/column` answers.
@@ -56,6 +63,9 @@ fn cell(call: &Message, path: &str) -> Option<Message> {
         ("GetText", _) => back(call, &text(row, column)),
         ("Get", "Name") => back(call, &Variant::from(format!("R{row}C{column}"))),
         ("Get", "Position") => back(call, &Variant::from((row, column))),
+        // Row 2 is joined with the five below.
+        ("Get", "RowSpan") => back(call, &Variant::from(if row == 2 { 6 } else { odd(row) })),
+        ("Get", "ColumnSpan") => back(call, &Variant::from(odd(row))),
         _ => refuse(call, "org.freedesktop.DBus.Error.UnknownMethod"),
     }
 }
@@ -70,12 +80,18 @@ fn scrolled((down, across): (i32, i32)) -> Option<(i32, i32)> {
 
 /// An app whose window holds the table, which has in view what `sees` says.
 fn app(test: &str, sees: Sees) -> Fake {
+    sized(test, i32::MAX, sees)
+}
+
+/// Such an app, whose table says it has `count` cells and lists one.
+fn sized(test: &str, count: i32, sees: Sees) -> Fake {
     let table = Thing {
         path: "/table",
         role: 55,
         states: SHOWN | 1 << 31,
         offers: &["Component", "Table"],
         extents: PLACE,
+        children: &["/cell/9/9"],
         ..Thing::default()
     };
     let frame = Thing {
@@ -117,7 +133,7 @@ fn app(test: &str, sees: Sees) -> Fake {
                 let (row, column) = body.deserialize::<(i32, i32)>().ok()?;
                 give(row, column)
             }
-            ("Get", "ChildCount") if path == "/table" => back(call, &Variant::from(i32::MAX)),
+            ("Get", "ChildCount") if path == "/table" => back(call, &Variant::from(count)),
             ("Get", "NRows") => back(call, &Variant::from(ROWS)),
             ("Get", "NColumns") => back(call, &Variant::from(COLUMNS)),
             _ => says(&things, call),
@@ -166,6 +182,9 @@ fn a_big_table_stops_at_the_count_with_whole_rows_and_one_with_no_cell_in_view_i
     let unseen = tree(&app("big-table-unseen", |_| None), 50_000);
     assert_eq!(flat(&unseen).len(), 2);
     assert_eq!(flat(&unseen)[1].value, None);
+    // One that is not too big to list is listed, wherever its cells are.
+    let listed = tree(&sized("big-table-listed", 3000, |_| None), 50_000);
+    assert_eq!(flat(&listed)[2].name, "R9C9");
 }
 
 #[test]
@@ -180,11 +199,24 @@ fn rows_that_stay_while_the_others_scroll_are_read_and_not_the_rows_between() {
     let part = "rows 1, 502-510 of 1000000, columns 1-3, 2147483647 of 100";
     assert_eq!(all[1].value.as_deref(), Some(part));
     assert_eq!(all[2].name, "R0C0");
+    let part = |test: &str, sees: Sees| {
+        let tree = self::tree(&app(test, sees), 50_000);
+        flat(&tree)[1].value.clone().expect("the part in view")
+    };
+    // Scrolled by a little, and by one row alone.
+    let sees: Sees = |(down, across)| Some((if down == 0 { 0 } else { 20 + down }, across));
+    let little = "rows 1, 22-30 of 1000000, columns 1-4 of 100";
+    assert_eq!(part("big-table-little", sees), little);
+    let sees: Sees = |(down, across)| Some((if down == 0 { 0 } else { 1 + down }, across));
+    assert!(part("big-table-one", sees).starts_with("rows 1, 3-11 of"));
     // A cell joined over rows 3 to 8 is met at the first of them.
     let sees: Sees = |(down, across)| Some((if down < 8 { down.min(2) } else { down }, across));
-    let tree = self::tree(&app("big-table-joined", sees), 50_000);
-    let part = "rows 1-10 of 1000000, columns 1-4 of 100";
-    assert_eq!(flat(&tree)[1].value.as_deref(), Some(part));
+    let joined = "rows 1-10 of 1000000, columns 1-4 of 100";
+    assert_eq!(part("big-table-joined", sees), joined);
+    // Nothing is in the middle of the view.
+    let sees: Sees = |(down, across)| (down < 3).then_some((60 + down, across));
+    let short = "rows 61-63 of 1000000, columns 1-4 of 100";
+    assert_eq!(part("big-table-short", sees), short);
 }
 
 #[test]
@@ -197,19 +229,30 @@ fn the_cell_that_has_the_keyboard_is_found_in_a_big_table() {
 }
 
 #[test]
-fn a_table_of_any_size_is_asked_for_a_bounded_number_of_points() {
+fn a_table_that_says_anything_of_itself_is_asked_a_bounded_number_of_things() {
     let fake = app("big-table-points", |_| None);
     let mut bus = Bus::open(&fake.door(), LIMIT).expect("the bus");
     let view = Bounds {
-        x: 0,
-        y: 0,
+        x: i32::MAX - 5,
+        y: i32::MAX - 5,
         width: 2_000_000,
         height: 2_000_000,
     };
-    // The first trip is the points; this one says how many and sends none.
-    let count: Trip = |_, asked| Err(Error::new(ErrorCode::Io, asked.len().to_string()));
+    // The points down meet nothing, and those across are counted.
+    let count: Trip = |_, asked| match asked.len() {
+        500 => Ok(Vec::new()),
+        many => Err(Error::new(ErrorCode::Io, many.to_string())),
+    };
     let said = shown(&mut bus, &node("/table"), view, 50_000, count).err();
-    assert_eq!(said.expect("no trip was made").message, "1001");
+    assert_eq!(said.expect("no trip was made").message, "501");
+
+    // Each cell says it is joined over two billion rows and columns.
+    let fake = app("big-table-odd", |(_, across)| Some((ODD, across)));
+    tree(&fake, 1000);
+    let calls = fake.calls();
+    let asked = |what: &str| calls.iter().filter(|call| call.ends_with(what)).count();
+    assert_eq!(asked("GetColumnHeader"), 500);
+    assert_eq!(asked("GetAccessibleAt"), 500);
 }
 
 #[test]
