@@ -118,10 +118,11 @@ impl Holder {
 
     /// Reads the window `pick` names into a new snapshot and returns its
     /// number, its text form and its JSON form. The window of the first
-    /// `observe` that works is the session's window from then on: naming
-    /// another is `refused`, and naming none reads that window again. Once
-    /// that window is gone every `observe` is `stale_ref`, also when a new
-    /// window has its handle.
+    /// `observe` that works is the session's window from then on, or the one
+    /// that lines of `act` opened and looked in since: naming another is
+    /// `refused`, and naming none reads that window again. Once that window
+    /// is gone every `observe` is `stale_ref`, also when a new window has
+    /// its handle.
     pub fn observe(
         &mut self,
         platform: &mut dyn Platform,
@@ -260,10 +261,7 @@ impl Holder {
         let Some(bound) = &mut self.bound else {
             return self.act_unbound(platform, snapshot, &batch);
         };
-        let mut result = bound.session.run(platform, snapshot, &batch);
-        bound.on_trial &= !(result.as_ref()).is_ok_and(|ran| after::used_window(&batch, ran));
-        // Another agent has this window, so the caller may choose another.
-        bound.on_trial |= bound.session.kept_off();
+        let mut result = bound.run(platform, snapshot, &batch, self.own.desktop);
         if bound.session.stopped() {
             self.stopped = Some(Stopped::Person);
         } else if bound.session.paused() {

@@ -305,7 +305,10 @@ fn run_keyed<'p, M: Model>(
         &mut session,
         platform,
         model,
-        &mut |platform| own_window(&args.pick, platform),
+        &mut |platform, windows| match desktop {
+            Desktop::Person => choose(&args.pick, windows, &COMMAND_LINE),
+            Desktop::Own => own_window(&args.pick, platform, windows),
+        },
         &mut |step| {
             if let Some(out) = out.as_deref_mut() {
                 show(out, &print::step_text(mode, steps.len() + 1, &step));

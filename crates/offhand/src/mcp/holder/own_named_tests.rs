@@ -2,6 +2,8 @@
 //! app that name started is listed under another: its program's. And lines
 //! that name what is in the window of an app they open.
 
+use std::time::Duration;
+
 use offhand_core::config::Config;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Filter;
@@ -11,7 +13,7 @@ use offhand_core::platform::{ElementAction, ElementHandle};
 use super::Holder;
 use super::own_tests::{holder, machine};
 use crate::args::Pick;
-use crate::test_desktop::{bare, window};
+use crate::test_desktop::{bare, mail_to_open, window};
 
 /// A server on a machine where the app called `name` is listed as `app`,
 /// after an `act` has opened it.
@@ -72,7 +74,7 @@ fn an_opened_app_with_no_window_yet_or_several_binds_none() {
 
 #[test]
 fn one_act_opens_an_app_and_works_in_its_window_by_name() {
-    let (mut platform, mut holder) = (machine(), holder(&Config::default()));
+    let (mut platform, mut holder) = (mail_to_open(), holder(&Config::default()));
     let lines = "open \"Mail\"\nwait \"2 messages\"\nclick \"hello from ana\"";
     let ran = holder.act(&mut platform, 0, lines).unwrap();
     assert_eq!((ran.done, ran.stopped.clone()), (3, None));
@@ -92,7 +94,7 @@ fn one_act_opens_an_app_and_works_in_its_window_by_name() {
 
 #[test]
 fn a_window_only_waited_in_may_still_be_changed_for_another() {
-    let (mut platform, mut holder) = (machine(), holder(&Config::default()));
+    let (mut platform, mut holder) = (mail_to_open(), holder(&Config::default()));
     let ran = holder.act(&mut platform, 0, "open \"Mail\"\nwait \"2 messages\"");
     assert_eq!(ran.unwrap().stopped, None);
     platform.set_window(window(105, "paint", "Paint"), bare("Paint"));
@@ -110,7 +112,8 @@ fn an_app_that_shows_no_window_stops_the_line_that_names_what_is_in_it() {
     let ran = holder.act(&mut platform, 0, lines).unwrap();
     let stop = ran.stopped.unwrap();
     assert_eq!((ran.done, stop.line), (1, 2));
-    let said = "no window belongs to the app `Slow App`; the windows on";
+    let said = "no window that `open \"Slow App\"` brought can be told from the others, so \
+                nothing after that line was done; the windows there: 101 ";
     assert!(
         stop.error.message.starts_with(said),
         "{}",
@@ -118,4 +121,44 @@ fn an_app_that_shows_no_window_stops_the_line_that_names_what_is_in_it() {
     );
     assert!(platform.received().is_empty());
     assert!(holder.status().contains("\nwindow none\n"));
+}
+
+#[test]
+fn an_act_after_an_open_alone_does_not_look_in_the_window_from_before_it() {
+    // With the window added to the answer, and with that turned off.
+    for chars in [0, Config::default().limits.act_window_chars] {
+        let mut config = Config::default();
+        config.limits.settle_quiet_millis = 1;
+        config.limits.settle_most_millis = 50;
+        config.limits.act_window_chars = chars;
+        let (mut platform, mut holder) = (mail_to_open(), holder(&config));
+        platform.set_installed(&["Mail", "Paint"]);
+        let brought = window(105, "paint", "Paint");
+        platform.brings("Paint", Duration::ZERO, brought, bare("Paint"));
+        let lines = "open \"Mail\"\nclick \"hello from ana\"";
+        let ran = holder.act(&mut platform, 0, lines).unwrap();
+        assert_eq!((ran.done, ran.stopped.clone()), (2, None));
+        let mail = Pick::App("mail".to_owned());
+        let read = holder.observe(&mut platform, &mail, &Filter::default());
+        let (number, ..) = read.unwrap();
+
+        let ran = holder.act(&mut platform, number, "open \"Paint\"").unwrap();
+        assert_eq!((ran.done, ran.stopped.clone()), (1, None));
+        let after = holder.after(&mut platform, &ran, None);
+        let press = "click \"hello from ana\"";
+        if chars == 0 {
+            // Nobody was shown anything, so the name may mean either.
+            assert_eq!(after, None);
+            let refused = holder.act(&mut platform, number, press).unwrap_err();
+            assert_eq!(refused.code, ErrorCode::StaleRef);
+            assert_eq!(platform.received().len(), 1);
+        } else {
+            let after = after.unwrap();
+            let aside = "this is window 103 \"mail\"";
+            assert!(after.contains(aside), "{after}");
+            assert!(after.contains("not one that `open` brought"), "{after}");
+            let ran = holder.act(&mut platform, number, press).unwrap();
+            assert_eq!((ran.done, ran.stopped), (1, None));
+        }
+    }
 }

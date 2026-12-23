@@ -198,7 +198,7 @@ fn a_window_there_before_the_run_brings_its_apps_note_from_the_first_turn() {
         app: Some("Notepad"),
     };
     let mut model = Told::new(&["fail \"not here\""]);
-    let mut never = |_: &mut dyn Platform| -> Result<Window, Error> {
+    let mut never = |_: &dyn Platform, _: Vec<Window>| -> Result<Window, Error> {
         panic!("a session with a window is given none")
     };
     let mut steps: Vec<Step> = Vec::new();
@@ -230,7 +230,7 @@ fn on_the_agents_own_desktop_the_note_comes_once_the_window_does() {
         app: None,
     };
     let mut model = Told::new(&["open \"Mail\"\nwait 100", "done \"open\""]);
-    let mut only = |platform: &mut dyn Platform| match platform.windows()?.as_slice() {
+    let mut only = |_: &dyn Platform, windows: Vec<Window>| match windows.as_slice() {
         [only] => Ok(only.clone()),
         _ => Err(Error::new(ErrorCode::StaleRef, "no window yet")),
     };

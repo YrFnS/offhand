@@ -58,8 +58,8 @@ use crate::actions::Command;
 use crate::config::{Limits, Run};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::platform::{Platform, Window};
-use crate::session::{BatchResult, Session};
+use crate::platform::Platform;
+use crate::session::{BatchResult, ChooseWindow, Session};
 
 /// A task and the settings that bound it.
 #[derive(Debug, Clone, Copy)]
@@ -165,8 +165,9 @@ enum Last {
 ///
 /// `session` is lent as its caller made it: its mode, its desktop, its
 /// rules and its limits are what they were, and stay so. While it has no
-/// window, `window` is asked for one before each look, and the session
-/// takes the first it gives, for good.
+/// window, `window` is asked for one of those there are before each look,
+/// and the session takes the first it gives. It is asked too which window
+/// an `open` line brought (see `run_opening`).
 ///
 /// The model is shown offhand's rules with each turn, and after them the
 /// person's notes of `run`: the instructions for every task, and the note
@@ -178,7 +179,7 @@ pub fn run(
     session: &mut Session,
     platform: &mut dyn Platform,
     model: &mut dyn Model,
-    window: &mut dyn FnMut(&mut dyn Platform) -> Result<Window, Error>,
+    window: &mut ChooseWindow<'_>,
     told: &mut dyn FnMut(Step),
 ) -> Ended {
     // What the model is told of its last reply, and the window it was
@@ -311,8 +312,8 @@ pub fn run(
                 unusable = 0;
                 noted.add(steps, &notes);
                 let sent = session.now();
-                let mut brought = |platform: &mut dyn Platform| {
-                    let given = window(platform)?;
+                let mut brought = |platform: &dyn Platform, windows| {
+                    let given = window(platform, windows)?;
                     app = Some(given.app.clone());
                     Ok(given)
                 };

@@ -18,7 +18,7 @@
 //!    none of the name lists this one. A label that takes nothing never
 //!    counts.
 //! 3. It is the only one. With two the line is refused, whatever else tells
-//!    them apart: the caller says which.
+//!    them apart, one of them disabled for one: the caller says which.
 //!
 //! An app can still be drawing what the line names, so with none the window
 //! is read again for `limits.name_millis`. A dry run looks once: it did
@@ -104,14 +104,13 @@ impl Session {
         } else {
             Cow::Borrowed(command)
         };
-        if let Some(id) = numbers(command).first()
-            && !self.numbers_hold()
-        {
+        if let Some(id) = numbers(command).iter().find(|id| !self.holds(**id)) {
             return Err(Error::new(
                 ErrorCode::StaleRef,
                 format!(
                     "a line before this one read the window again, and it reads otherwise than \
-                     the snapshot #{id} is of; call the element by its name, or observe again"
+                     the snapshot #{id} is of, or another element can have its place now; call \
+                     the element by its name, or observe again"
                 ),
             ));
         }
@@ -178,12 +177,10 @@ fn the_one(snapshot: &Snapshot, line: &Command, name: &Name, chars: usize) -> Re
         }
         let mut able = called;
         able.retain(|element| takes(line, element) == best);
-        let ready: Vec<_> = (able.iter().copied())
-            .filter(|element| element.state.enabled)
-            .collect();
-        return match ready.as_slice() {
-            [one] => Ok(one.id),
-            [] => Err(Miss::Absent(refused(
+        return match able.as_slice() {
+            [one] if one.state.enabled => Ok(one.id),
+            // It may be enabled a moment later.
+            [_] | [] => Err(Miss::Absent(refused(
                 &format!("{said} is disabled, so it takes no `{verb}`"),
                 &able,
             ))),
@@ -191,9 +188,9 @@ fn the_one(snapshot: &Snapshot, line: &Command, name: &Name, chars: usize) -> Re
                 &format!(
                     "{said} is the name of {} elements that take `{verb}`, so the line did \
                      nothing; put the role in front of the name, or use the number",
-                    ready.len()
+                    able.len()
                 ),
-                &ready,
+                &able,
             ))),
         };
     }

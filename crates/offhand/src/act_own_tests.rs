@@ -11,7 +11,7 @@ use offhand_core::platform::{ElementAction, ElementHandle, OpenTarget, Platform}
 
 use crate::act::{Outcome, run_on};
 use crate::args::{Cli, parse};
-use crate::test_desktop::desktop;
+use crate::test_desktop::{desktop, mail_to_open};
 
 /// Runs `offhand act` with `options` and the config file `config` of the
 /// test fixtures. `screen` gives the platform, as `main` does, and hears
@@ -351,7 +351,7 @@ fn the_result_of_a_run_says_when_the_person_was_not_shown_the_desktop() {
 
 #[test]
 fn lines_that_name_their_elements_run_in_the_app_and_a_text_is_answered() {
-    let mut platform = machine();
+    let mut platform = mail_to_open();
     let lines = [
         "open \"Mail\"",
         "wait \"2 messages\"",

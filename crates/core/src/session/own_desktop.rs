@@ -33,7 +33,8 @@ impl Session {
     }
 
     /// Gives a session that has no window its window. `refused` for one
-    /// that has: a session is one window from then on.
+    /// that has: a session is one window from then on, until lines of its
+    /// own open another and name what is in it (see `run_opening`).
     pub fn bind(&mut self, window: WindowHandle) -> Result<(), Error> {
         if self.bound() {
             return Err(Error::new(
@@ -60,7 +61,8 @@ impl Session {
     /// another. What the session has counted and seen of the person stays.
     pub fn unbind(&mut self) {
         (self.window, self.snapshot, self.picture) = (None, None, None);
-        (self.later, self.typing, self.reshaped) = (None, None, false);
+        (self.later, self.typing) = (None, None);
+        (self.reshaped, self.unmoved) = (false, false);
     }
 }
 

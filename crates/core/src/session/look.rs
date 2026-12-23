@@ -4,11 +4,11 @@
 //!
 //! Such a reading ends the life of the handles the caller's numbers stand
 //! on (`Platform::snapshot`), so the session keeps it beside the snapshot
-//! the caller was shown, as `later`, and acts through its handles. The
-//! numbers are good after it as long as every element has the role and the
-//! name it had, which is what a mark compares (`Snapshot::mark`), and stale
-//! from then on otherwise.
+//! the caller was shown, as `later`, and acts through its handles. A number
+//! is good after it as long as it is known to be the same element's (see
+//! `same_element`), and stale otherwise.
 
+use std::ops::Range;
 use std::time::Duration;
 
 use super::batch::Session;
@@ -37,10 +37,10 @@ impl Session {
         self.later.as_ref().or(self.snapshot.as_ref())
     }
 
-    /// Whether the numbers of the snapshot the caller was shown name the
-    /// same elements in the live reading.
-    pub(super) fn numbers_hold(&self) -> bool {
-        self.later.is_none() || same_numbers(self.snapshot.as_ref(), self.later.as_ref())
+    /// Whether `#id` of the snapshot the caller was shown is the same
+    /// element in the live reading.
+    pub(super) fn holds(&self, id: u32) -> bool {
+        self.later.is_none() || same_element(self.snapshot.as_ref(), self.later.as_ref(), id)
     }
 
     /// Reads the window into `later`. The element typed text goes to is one
@@ -53,8 +53,8 @@ impl Session {
         // is `stale_ref` from then on.
         let before = self.later.take();
         let now = Snapshot::read(platform, window)?;
-        let same = same_numbers(before.as_ref().or(self.snapshot.as_ref()), Some(&now));
-        self.typing = typing.filter(|_| same);
+        let before = before.as_ref().or(self.snapshot.as_ref());
+        self.typing = typing.filter(|id| same_element(before, Some(&now), *id));
         self.later = Some(now);
         Ok(())
     }
@@ -75,12 +75,15 @@ impl Session {
         mut seen: impl FnMut(&Snapshot) -> Option<T>,
     ) -> Result<Option<T>, Error> {
         let until = self.now() + Duration::from_millis(most.into());
+        let until = self.opening.until.take().unwrap_or(until);
         loop {
             let started = self.now();
             let read = self.read_later(platform);
             if let Err(gone) = &read
                 && gone.code == ErrorCode::StaleRef
             {
+                // Another window of its app may take its place (`brought`).
+                self.opening.gone = Some(until);
                 return Err(gone.clone());
             }
             let found = self.later.as_ref().and_then(&mut seen);
@@ -159,12 +162,66 @@ impl Session {
     }
 }
 
-/// Whether every element has the same number, role and name in both.
-fn same_numbers(one: Option<&Snapshot>, other: Option<&Snapshot>) -> bool {
+/// Whether `#id` is one and the same element in both readings, for certain:
+///
+/// 1. Every element has the role and the name it had, which is what a mark
+///    compares (`Snapshot::mark`).
+/// 2. The OS says nothing else (see `RawElement::identity`).
+/// 3. It is the only one of its role and name. When another is there, the
+///    two can have changed places, as rows do that are sorted. Then the OS
+///    must say that it is the same, and since an app may number its rows by
+///    their places, its row must hold what it held too.
+fn same_element(one: Option<&Snapshot>, other: Option<&Snapshot>, id: u32) -> bool {
     let (Some(one), Some(other)) = (one, other) else {
         return false;
     };
-    let named = |element: &Element| (element.role, element.name.clone());
+    let identities = (one.identity(id), other.identity(id));
     let (one, other) = (one.elements(), other.elements());
-    one.len() == other.len() && one.iter().map(named).eq(other.iter().map(named))
+    let named = |element: &Element| (element.role, element.name.clone());
+    let alike = one.len() == other.len() && one.iter().map(named).eq(other.iter().map(named));
+    let Some(at) = one.iter().position(|element| element.id == id) else {
+        return false;
+    };
+    let told_apart = matches!(identities, (Some(was), Some(is)) if was != is);
+    if !alike || told_apart {
+        return false;
+    }
+    let twin = |place: usize| {
+        let found = &one[place];
+        place != at && found.role == one[at].role && found.name == one[at].name
+    };
+    if !(0..one.len()).any(twin) {
+        return true;
+    }
+    let held = |element: &Element| {
+        let state = element.state;
+        let chosen = (state.checked, state.selected, state.expanded);
+        (element.value.clone(), chosen)
+    };
+    let row = row(one, at, twin);
+    matches!(identities, (Some(_), Some(_)))
+        && one[row.clone()]
+            .iter()
+            .map(held)
+            .eq(other[row].iter().map(held))
+}
+
+/// The row of the element at `at`: the most there is around it with no
+/// `twin` of it inside.
+fn row(all: &[Element], at: usize, twin: impl Fn(usize) -> bool) -> Range<usize> {
+    let below = |top: usize| {
+        let inside = all[top + 1..].iter();
+        let inside = inside.take_while(|element| element.depth > all[top].depth);
+        top..top + 1 + inside.count()
+    };
+    let (mut row, mut top) = (at..at + 1, Some(at));
+    while let Some(next) = top {
+        let around = below(next);
+        if around.clone().any(&twin) {
+            break;
+        }
+        row = around;
+        top = (0..next).rfind(|&place| all[place].depth < all[next].depth);
+    }
+    row
 }

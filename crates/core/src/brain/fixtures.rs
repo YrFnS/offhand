@@ -198,7 +198,7 @@ pub(super) fn run_in(
         app: None,
     };
     let mut steps = Vec::new();
-    let mut given = |_: &mut dyn Platform| -> Result<Window, Error> { Ok(window()) };
+    let mut given = |_: &dyn Platform, _: Vec<Window>| -> Result<_, Error> { Ok(window()) };
     let ended = run(&task, session, fake, model, &mut given, &mut |step| {
         steps.push(step);
     });

@@ -13,7 +13,7 @@ use super::input::{InputEvent, InputKey};
 use super::interface::Platform;
 use super::listing::{App, Display};
 use super::menu::Menu;
-use super::open::{OpenTarget, pick};
+use super::open::{OpenTarget, Started, pick};
 use super::person::{PersonInput, PersonWatch};
 use super::post::Posted;
 use super::tree::{ElementHandle, RawElement};
@@ -77,7 +77,7 @@ pub struct FakePlatform {
     displays: Vec<Display>,
     /// The names `open` finds apps under, running or not.
     installed: Vec<String>,
-    programs: Vec<(String, String)>, // see `set_program`
+    starts: machine::Starts,
     folders: Vec<String>,
     opened: Vec<OpenTarget>,
     /// How many calls go through before the one that fails, and its error.
@@ -345,12 +345,12 @@ impl Platform for FakePlatform {
                 OpenTarget::App(self.installed[pick(&self.installed, name, names)?].clone())
             }
         };
-        self.opened.push(opened);
+        self.start(opened);
         Ok(())
     }
 
-    fn opened_as(&self, name: &str) -> Option<String> {
-        self.program_of(name)
+    fn started(&self, name: Option<&str>) -> Option<Started> {
+        self.started_by(name)
     }
 
     fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {

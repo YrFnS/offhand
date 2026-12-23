@@ -47,12 +47,14 @@ pub(super) fn named(pick: &Pick, mode: Mode, desktop: Desktop) -> Result<(), Err
     Err(Error::new(ErrorCode::InvalidArgs, message))
 }
 
-/// The window a session on the agent's own desktop takes once that desktop
-/// has one: the one `pick` names there, or with no name the only one. The
-/// model chooses none: its `open` line opened an app, and this is asked
-/// before each look until it answers.
-pub(super) fn own_window(pick: &Pick, platform: &mut dyn Platform) -> Result<Window, Error> {
-    let windows = platform.windows()?;
+/// The one of `windows` that a session on the agent's own desktop takes:
+/// the one `pick` names, or with no name the only one. The model chooses
+/// none: its `open` line opened an app.
+pub(super) fn own_window(
+    pick: &Pick,
+    platform: &dyn Platform,
+    windows: Vec<Window>,
+) -> Result<Window, Error> {
     match pick {
         Pick::Keyboard => match windows.as_slice() {
             [only] => Ok(only.clone()),

@@ -4,10 +4,9 @@
 use super::task::Check;
 use super::words;
 use crate::config::Limits;
-use crate::error::Error;
 use crate::perception::Filter;
-use crate::platform::{Platform, Window};
-use crate::session::Session;
+use crate::platform::Platform;
+use crate::session::{ChooseWindow, Session};
 
 /// One look at the session's window.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,14 +46,15 @@ impl Look {
 pub(super) fn look(
     session: &mut Session,
     platform: &mut dyn Platform,
-    window: &mut dyn FnMut(&mut dyn Platform) -> Result<Window, Error>,
+    window: &mut ChooseWindow<'_>,
     limits: &Limits,
     number: &mut u64,
     app: &mut Option<String>,
     settle: bool,
 ) -> Look {
     if !session.bound() {
-        let given = window(platform).and_then(|given| {
+        let given = platform.windows().and_then(|windows| {
+            let given = window(platform, windows)?;
             session.bind_to(&given)?;
             Ok(given.app)
         });

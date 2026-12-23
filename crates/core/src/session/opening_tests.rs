@@ -14,11 +14,11 @@ use crate::platform::{ElementAction, Platform, Window};
 fn machine(after: u64) -> FakePlatform {
     let mut fake = FakePlatform::new();
     fake.set_installed(&["Mail"]);
-    fake.set_window_after(millis(after), window(), tree());
+    fake.brings("Mail", millis(after), window(), tree());
     fake
 }
 
-fn unbound(fake: &FakePlatform) -> Session {
+pub(super) fn unbound(fake: &FakePlatform) -> Session {
     let actions = Actions {
         scroll_amount: SCROLL,
     };
@@ -27,14 +27,21 @@ fn unbound(fake: &FakePlatform) -> Session {
     session.with_pause(fake.sleeper()).with_clock(fake.clock())
 }
 
-/// The first window there is.
-fn first(platform: &mut dyn Platform) -> Result<Window, Error> {
-    let none = || Error::new(ErrorCode::InvalidArgs, "no window belongs to `Mail`");
-    platform.windows()?.into_iter().next().ok_or_else(none)
+/// The only one of `windows`, as the server takes it.
+pub(super) fn only(_: &dyn Platform, windows: Vec<Window>) -> Result<Window, Error> {
+    match windows.as_slice() {
+        [only] => Ok(only.clone()),
+        [] => panic!("nobody is asked to choose from no window"),
+        [_, _, ..] => Err(Error::new(ErrorCode::InvalidArgs, "which one?")),
+    }
 }
 
-fn run(session: &mut Session, fake: &mut FakePlatform, lines: &str) -> Result<BatchResult, Error> {
-    session.run_opening(fake, 0, &batch(lines), &mut first)
+pub(super) fn run(
+    session: &mut Session,
+    fake: &mut FakePlatform,
+    lines: &str,
+) -> Result<BatchResult, Error> {
+    session.run_opening(fake, 0, &batch(lines), &mut only)
 }
 
 #[test]
@@ -77,7 +84,11 @@ fn a_window_that_does_not_come_stops_the_line_that_needs_it() {
     let ran = run(&mut session, &mut fake, lines).unwrap();
     let stop = ran.stopped.unwrap();
     assert_eq!((ran.done, stop.line, ran.dropped), (1, 2, 1));
-    assert_eq!(stop.error.message, "no window belongs to `Mail`");
+    assert_eq!(
+        stop.error.message,
+        "no window that `open \"Mail\"` brought can be told from the others, so nothing after \
+         that line was done; there is no window yet"
+    );
     assert_eq!(fake.slept(), millis(1500));
     assert!(ran.began && !session.bound());
 }
@@ -120,7 +131,7 @@ fn nothing_to_do_in_a_window_that_was_just_opened_is_still_news() {
     let mut boxed = tree();
     boxed.children[0].capabilities.toggle = true;
     boxed.children[0].state.checked = Some(true);
-    fake.set_window_after(millis(0), window(), boxed);
+    fake.brings("Mail", millis(0), window(), boxed);
     let ran = run(
         &mut session,
         &mut fake,
@@ -131,11 +142,11 @@ fn nothing_to_do_in_a_window_that_was_just_opened_is_still_news() {
 }
 
 #[test]
-fn a_session_that_has_its_window_keeps_it() {
-    let mut fake = machine(0);
+fn a_session_that_has_its_window_keeps_it_while_its_lines_open_nothing() {
+    let mut fake = super::fixtures::fake();
     let mut session = unbound(&fake);
     session.bind(WINDOW).unwrap();
-    let mut other = |_: &mut dyn Platform| panic!("the session has its window");
+    let mut other = |_: &dyn Platform, _: Vec<_>| panic!("the session has its window");
     let lines = batch(r#"click "Save draft""#);
     let ran = session.run_opening(&mut fake, 0, &lines, &mut other);
     assert_eq!(ran.unwrap().stopped, None);

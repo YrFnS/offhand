@@ -59,8 +59,7 @@ pub struct Session {
     /// The number of the current snapshot; 0 before the first one.
     pub(super) number: u64,
     pub(super) snapshot: Option<Snapshot>,
-    /// The last reading a line made since, whose handles are then the good
-    /// ones (see `names`).
+    /// The last reading a line made since, whose handles are then good.
     pub(super) later: Option<Snapshot>,
     /// What the picture sent with the current snapshot showed, which is
     /// what a point is a pixel of (see `point`). No pixel of it is kept.
@@ -73,6 +72,7 @@ pub struct Session {
     /// Whether the last batch looked for a change and saw none, and named
     /// no element that such a look leaves out.
     pub(super) unmoved: bool,
+    pub(super) opening: super::brought::Opening,
     /// How many lines the session has taken up, whatever became of them.
     lines: usize,
     asking: Asking,
@@ -122,6 +122,7 @@ impl Session {
             reshaped: false,
             typing: None,
             unmoved: false,
+            opening: super::brought::Opening::default(),
             lines: 0,
             asking: Asking::from_settings(&Safety::default()),
             stop_key: StopKey::from_settings(&Safety::default()),
@@ -159,9 +160,9 @@ impl Session {
         self
     }
 
-    /// Reads the window's tree, and those of the windows it owns, into a
-    /// new current snapshot and returns it with its number; the first is 1.
-    /// Refs to an older one are stale from here on, and a failure leaves none.
+    /// Reads the window's tree, and those of the windows it owns, into a new
+    /// current snapshot and gives it with its number, from 1 on. Refs to an
+    /// older one are stale from here on, and a failure leaves none.
     ///
     /// `refused`, with nothing read, once the person at the machine has
     /// stopped the session.
@@ -178,13 +179,14 @@ impl Session {
         (self.later, self.reshaped) = (None, false);
         let read = Snapshot::read(platform, self.window.ok_or_else(own_desktop::no_window)?)?;
         self.number += 1;
+        self.opening.unseen = false;
         let snapshot: &Snapshot = self.snapshot.insert(read);
         Ok((self.number, snapshot))
     }
 
-    /// Runs `batch` in order against snapshot number `snapshot`; pass 0
-    /// before the first `observe` and with no window. The first line that fails or is refused
-    /// stops the batch and drops the rest. So does the person at the
+    /// Runs `batch` in order against snapshot number `snapshot`, 0 before the
+    /// first `observe` and with no window. The first line that fails or is
+    /// refused stops the batch and drops the rest. So does the person at the
     /// machine, with the stop key: the line about to run is `refused`, and
     /// so is a drive line it cuts short, which does not count as done.
     ///
@@ -193,7 +195,8 @@ impl Session {
     /// number and no snapshot is current, or when one names a point and the
     /// current snapshot came with no picture (see `pictured`); and with
     /// `refused` once the person has stopped the session, and while another
-    /// agent works the window a line acts on (see `shared`).
+    /// agent works the window a line acts on (see `shared`). A line that
+    /// calls its element by name needs no snapshot (see `names`).
     ///
     /// In background and drive mode, when a line that acts has run, it
     /// then looks at the window again for a change, as `limits` bounds it
@@ -376,8 +379,7 @@ impl Session {
         self.reshaping(&step);
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let (limits, person, window) = (&self.limits, &mut self.person, self.window);
-        let live = self.later.as_ref().or(self.snapshot.as_ref());
-        let (snapshot, rules) = (live, &self.rules);
+        let (snapshot, rules) = (self.later.as_ref().or(self.snapshot.as_ref()), &self.rules);
         let mut go = super::rejudge::again(frame, snapshot, rules, self.asking);
         let performed = if drives {
             let given = (limits, stop_key, person);
