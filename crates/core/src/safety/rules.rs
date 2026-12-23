@@ -2,7 +2,6 @@
 
 use crate::actions::KeyCombo;
 use crate::error::{Error, ErrorCode};
-use crate::perception::{Element, Role};
 use crate::platform::OpenTarget;
 use crate::text::is_invisible;
 
@@ -38,21 +37,21 @@ type Entry = (String, String);
 
 /// What the gate looks for in a control's name: the lists of `NameWords`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-struct Names {
+pub(super) struct Names {
     within: Vec<Entry>,
     first: Vec<Entry>,
     alone: Vec<Entry>,
 }
 
 impl Names {
-    fn add(&mut self, words: &NameWords) {
+    pub(super) fn add(&mut self, words: &NameWords) {
         self.within.extend(entries(words.within, words.shown));
         self.first.extend(entries(words.first, words.shown));
         self.alone.extend(entries(words.alone, words.shown));
     }
 
     /// What a reason calls the entry that `name` has, as whole words.
-    fn find(&self, name: &str) -> Option<&str> {
+    pub(super) fn find(&self, name: &str) -> Option<&str> {
         let spaced = format!(" {} ", normalize(name));
         let joined = |word: &str| spaced.contains(&format!(" {AND}{word} "));
         let after = |word: &str| spaced.strip_prefix(&format!(" {word} "));
@@ -92,7 +91,6 @@ fn begins_with_amount(rest: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RiskRules {
     risky: Names,
-    card: Names,
     keys: Vec<KeyCombo>,
     schemes: Vec<String>,
 }
@@ -123,22 +121,15 @@ impl RiskRules {
                 within: entries(words, None).collect(),
                 ..Names::default()
             },
-            card: Names::default(),
             keys,
             schemes,
         })
     }
 
     /// These rules, and the built-in ones no setting lists: `risky` words
-    /// make a control risky to press, and `card` words name a field for the
-    /// details of a payment card. `meanings` says what a reason calls a word
-    /// of these rules.
-    pub(crate) fn built_in(
-        mut self,
-        risky: &[NameWords],
-        card: &NameWords,
-        meanings: &[(&str, &str)],
-    ) -> Self {
+    /// make a control risky to press, and `meanings` says what a reason
+    /// calls a word of these rules.
+    pub(crate) fn built_in(mut self, risky: &[NameWords], meanings: &[(&str, &str)]) -> Self {
         for (word, meaning) in meanings {
             let word = normalize(word);
             for (own, shown) in &mut self.risky.within {
@@ -152,7 +143,6 @@ impl RiskRules {
         risky.iter().for_each(|words| names.add(words));
         names.within.append(&mut self.risky.within);
         self.risky = names;
-        self.card.add(card);
         self
     }
 
@@ -180,42 +170,6 @@ impl RiskRules {
     /// whole words.
     pub fn risky_word(&self, label: &str) -> Option<&str> {
         self.risky.find(label)
-    }
-
-    /// Why text for `element` is asked about whatever it says, and hidden
-    /// from the question. A password field is one the app marks as such. A
-    /// field for a payment card is known by its name alone, so it must be a
-    /// control that text goes into: a document or a button may be called
-    /// the same.
-    pub(crate) fn secret_field(&self, element: &Element) -> Option<&'static str> {
-        let takes_text = !element.capabilities.chosen
-            && match element.role {
-                Role::TextField | Role::ComboBox | Role::Other => true,
-                Role::Button
-                | Role::Link
-                | Role::CheckBox
-                | Role::RadioButton
-                | Role::List
-                | Role::ListItem
-                | Role::Menu
-                | Role::MenuItem
-                | Role::Tab
-                | Role::TreeItem
-                | Role::Slider
-                | Role::Window
-                | Role::Dialog
-                | Role::Group
-                | Role::Text
-                | Role::Image
-                | Role::Document => false,
-            };
-        if element.state.password {
-            Some("types into a password field")
-        } else if takes_text && self.card.find(&element.name).is_some() {
-            Some("types into a field for card details")
-        } else {
-            None
-        }
     }
 
     pub fn risky_key(&self, combo: &KeyCombo) -> bool {

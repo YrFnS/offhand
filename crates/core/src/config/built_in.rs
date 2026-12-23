@@ -195,56 +195,6 @@ pub(super) const RISKY: &[NameWords] = &[
     },
 ];
 
-/// The words that name a field for the number or the security code of a
-/// payment card. Typing there always needs approval, as typing a password
-/// does. An identity, insurance or patient card has a number too, so "card
-/// number" counts only where a name begins with it.
-pub(super) const CARD: NameWords = NameWords {
-    shown: None,
-    within: &[
-        "credit card number",
-        "credit card no",
-        "debit card number",
-        "debit card no",
-        "payment card number",
-        "bank card number",
-        "credit or debit card",
-        "your card number",
-        "enter card number",
-        "the card number",
-        "new card number",
-        "cardnumber",
-        "card verification",
-        "security code",
-        "cvv",
-        "cvv2",
-        "ccv",
-        "cvn",
-        "cvc2",
-        "cvc code",
-        "cvc number",
-        "card cvc",
-        "رقم بطاقة الائتمان",
-        "رقم بطاقة ائتمان",
-        "رقم البطاقة الائتمانية",
-        "رقم البطاقة البنكية",
-        "رقم بطاقة الدفع",
-        "رقم بطاقة الخصم",
-        "رقم بطاقة مدى",
-        "رقم بطاقة كي كارد",
-        "رقم بطاقة فيزا",
-        "رقم بطاقة الماستر كارد",
-        "رقم بطاقتك",
-        "رمز الأمان",
-        "رمز التحقق من البطاقة",
-        "رمز CVC",
-    ],
-    first: &["card number", "card no"],
-    // With another word a CVC is a catheter, and the Arabic is the number of
-    // an identity card.
-    alone: &["cvc", "csc", "رقم البطاقة", "أدخل رقم البطاقة"],
-};
-
 /// The English part of `default_words`.
 const DEFAULT_WORDS: [&str; 12] = [
     "unsubscribe",

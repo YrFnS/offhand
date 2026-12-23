@@ -2,7 +2,9 @@
 
 use super::element::Element;
 use super::owned::Layer;
+use super::role::Role;
 use crate::platform::{ElementHandle, RawElement};
+use crate::safety::{only_a_number, takes_card_details};
 
 /// One window's elements in tree order, with the handle behind each id.
 /// The elements of the windows it owns come before its own (see `owned`).
@@ -16,9 +18,32 @@ pub struct Snapshot {
     pub(super) layers: Vec<Layer>,
 }
 
+impl Element {
+    /// `node` as a snapshot lists it, under `id` at `depth`. A platform
+    /// crate cannot leak a password or the details of a payment card: they
+    /// are dropped here. That a card's field is empty is kept, so a caller
+    /// can tell that it is still to be filled.
+    pub(crate) fn read(id: u32, depth: u32, node: RawElement) -> Self {
+        let card = takes_card_details(node.role, &node.name, node.capabilities);
+        let shown = |value: &String| !node.state.password && (!card || value.is_empty());
+        Self {
+            id,
+            depth,
+            role: node.role,
+            name: node.name,
+            value: node.value.filter(shown),
+            state: node.state,
+            bounds: node.bounds,
+            capabilities: node.capabilities,
+        }
+    }
+}
+
 impl Snapshot {
     /// Numbers `root` and everything below it from 1, parents before
-    /// children, and drops the value of every password field.
+    /// children, without the values `Element::read` drops, and without what
+    /// some toolkits list inside a payment card's field: its text as an
+    /// element, or a field of its own with the value.
     pub fn from_tree(root: RawElement) -> Self {
         let mut snapshot = Self {
             elements: Vec::new(),
@@ -32,29 +57,28 @@ impl Snapshot {
     /// Numbers `root` and everything below it, on from the last element
     /// numbered. Its root is at depth 0, whatever came before it.
     pub(super) fn number(&mut self, root: RawElement) {
-        let mut pending = vec![(root, 0)];
-        while let Some((node, depth)) = pending.pop() {
+        // With each element, the role of the card's field it is inside.
+        let mut pending = vec![(root, 0, None)];
+        while let Some((mut node, depth, within)) = pending.pop() {
             let id = u32::try_from(self.elements.len() + 1)
                 .expect("a tree held in memory has fewer than four billion elements");
+            let children = std::mem::take(&mut node.children);
+            if within.is_some() {
+                node.value = node.value.filter(String::is_empty);
+                if only_a_number(&node.name) {
+                    node.name.clear();
+                }
+            }
+            let card = takes_card_details(node.role, &node.name, node.capabilities);
+            let within = within.or(card.then_some(node.role));
             self.handles.push(node.handle);
-            self.elements.push(Element {
-                id,
-                depth,
-                role: node.role,
-                name: node.name,
-                // A platform crate cannot leak a password: it is dropped here.
-                value: node.value.filter(|_| !node.state.password),
-                state: node.state,
-                bounds: node.bounds,
-                capabilities: node.capabilities,
-            });
+            self.elements.push(Element::read(id, depth, node));
+            // What is no field by its role may hold a message as well.
+            let field = within.is_some_and(|role| role != Role::Other);
+            let listed = |child: &RawElement| !field || child.role != Role::Text;
             // Reversed, so the first child is popped first.
-            pending.extend(
-                node.children
-                    .into_iter()
-                    .rev()
-                    .map(|child| (child, depth + 1)),
-            );
+            let children = children.into_iter().rev().filter(listed);
+            pending.extend(children.map(|child| (child, depth + 1, within)));
         }
     }
 

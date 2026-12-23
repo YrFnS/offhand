@@ -28,7 +28,7 @@ fn reason_shown(config: &Config, line: &str, name: &str, ends: bool) -> String {
         panic!("{line} on {name:?} should be asked about");
     };
     let asking = Asking::from_settings(&config.safety);
-    let words = question(&command, Some(&button), end, &reason, &rules, asking);
+    let words = question(&command, Some(&button), end, &reason, asking);
     let shown = words.lines().last().unwrap();
     assert!(shown.starts_with("Reason: "), "{shown}");
     shown.to_owned()

@@ -1,5 +1,6 @@
 //! Decides whether one command may run without asking a person.
 
+use super::card::secret_field;
 use super::rules::RiskRules;
 use crate::actions::{Command, Key, KeyPress, NamedKey, Target};
 use crate::perception::Element;
@@ -34,7 +35,7 @@ pub fn check(
         Command::Drag { from, to } => drag((*from, element), (*to, end), rules),
         Command::Type { text } => element.and_then(|element| risky_typing(text, element, rules)),
         Command::Set { value, .. } => element.and_then(|element| {
-            let secret = rules.secret_field(element).map(str::to_owned);
+            let secret = secret_field(element).map(str::to_owned);
             secret.or_else(|| chosen(value, element, rules))
         }),
         // What these do to the element, a press on it does as well.
@@ -126,7 +127,7 @@ fn chosen(value: &str, element: &Element, rules: &RiskRules) -> Option<String> {
 /// Typed text presses the focused control when it holds a space or a new
 /// line, exactly as the Space and Enter keys do.
 fn risky_typing(text: &str, focused: &Element, rules: &RiskRules) -> Option<String> {
-    let secret = rules.secret_field(focused).map(str::to_owned);
+    let secret = secret_field(focused).map(str::to_owned);
     secret.or_else(|| {
         text.contains(char::is_whitespace)
             .then(|| risky_label(focused, rules))
@@ -195,7 +196,7 @@ fn risky_keys(
         }
         if let Some(reason) = focused
             .filter(|_| types_character(press))
-            .and_then(|element| rules.secret_field(element))
+            .and_then(secret_field)
         {
             return Some(reason.to_owned());
         }

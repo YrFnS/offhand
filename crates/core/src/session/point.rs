@@ -20,13 +20,14 @@
 //! it, and again before each event drive mode posts.
 
 use super::Session;
-use super::fresh::{self, Spot};
+use super::fresh::Spot;
 use crate::actions::{Command, Target};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::perception::{Bounds, Element, Shown};
+use crate::perception::{Bounds, Element, Role, Shown};
 use crate::platform::{Platform, WindowHandle};
+use crate::safety::only_a_number;
 
 /// The session's window, what the picture it last sent of it showed, and
 /// the mode and the desktop the session acts on it in.
@@ -210,8 +211,16 @@ impl Points {
         if presses(command) {
             for at in &at {
                 // An error is no answer, and no answer is asked about.
-                let read = platform.element_at(window, at.x, at.y);
-                under.push(read.ok().flatten().map(|raw| fresh::element(0, 0, raw)));
+                let mut read = platform.element_at(window, at.x, at.y).ok().flatten();
+                // It may be the text of a card's field, which the reason
+                // for a stop would repeat, and nothing here says so.
+                if let Some(raw) = &mut read
+                    && raw.role == Role::Text
+                    && only_a_number(&raw.name)
+                {
+                    raw.name.clear();
+                }
+                under.push(read.map(|raw| Element::read(0, 0, raw)));
             }
         }
         Ok(Self { at, under })

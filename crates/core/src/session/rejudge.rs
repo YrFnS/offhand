@@ -43,13 +43,7 @@ fn rejudge(
         return Ok(());
     };
     if let Decision::Confirm(reason) = safety::check(rest, Some(&element), None, rules) {
-        ask::approval(
-            platform,
-            (asking, rules),
-            rest,
-            (Some(&element), None),
-            &reason,
-        )?;
+        ask::approval(platform, asking, rest, (Some(&element), None), &reason)?;
         let Some(now) = read(platform)? else {
             return Ok(());
         };
