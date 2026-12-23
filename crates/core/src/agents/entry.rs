@@ -1,12 +1,14 @@
 //! What an agent says of itself in the list, and the files that hold it.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
-use super::{patiently, remove};
+use super::files::{Files, patiently, patiently_until, remove};
 use crate::desktop::Desktop;
 use crate::modes::Mode;
 
@@ -79,34 +81,46 @@ fn path(folder: &Path, number: u32) -> PathBuf {
     folder.join(format!("{number}.json"))
 }
 
-impl Entry {
-    /// The file whose being there asks this session to stop.
-    pub(super) fn stop_path(&self, folder: &Path) -> PathBuf {
-        folder.join(format!("{}.{:x}.stop", self.number, self.token))
-    }
+/// The file whose name tells who asks agent `number` to stop its `token`.
+pub(super) fn token_path(folder: &Path, number: u32, token: u64) -> PathBuf {
+    folder.join(format!("{number}.{token:x}.agent"))
+}
 
+/// The file whose being there asks that one session to stop.
+pub(super) fn stop_path(folder: &Path, number: u32, token: u64) -> PathBuf {
+    folder.join(format!("{number}.{token:x}.stop"))
+}
+
+/// The tokens the files of agent `number` name: one, unless some other
+/// program put more there.
+pub(super) fn tokens(folder: &Path, number: u32) -> io::Result<Vec<u64>> {
+    let token = |name: &String| {
+        let name = name.strip_prefix(&format!("{number}."))?;
+        u64::from_str_radix(name.strip_suffix(".agent")?, 16).ok()
+    };
+    Ok(names(folder)?.iter().filter_map(token).collect())
+}
+
+impl Entry {
     /// Whether it was asked to stop.
     pub(super) fn stop_asked(&self, folder: &Path) -> bool {
-        self.stop_path(folder).exists()
+        stop_path(folder, self.number, self.token).exists()
     }
 
-    /// Writes it whole into a file beside, and swaps that in. When that
-    /// fails the old one is removed, so that the list says nothing of this
-    /// agent rather than something that is no longer so. True when it is
-    /// in the list; an error when the old one is still there.
-    pub(super) fn write(&self, folder: &Path) -> io::Result<bool> {
-        let (new, path) = (
-            folder.join(format!("{}.new", self.number)),
-            path(folder, self.number),
-        );
+    /// Writes it whole into a file beside, and swaps that in, trying until
+    /// `until`. When that fails the old one stays as it was.
+    pub(super) fn write(&self, files: &Files, until: Instant) -> io::Result<()> {
+        let folder = files.folder();
+        let new = folder.join(format!("{}.new", self.number));
         let written = serde_json::to_vec(self)
             .map_err(io::Error::from)
-            .and_then(|text| patiently(|| fs::write(&new, &text)))
-            .and_then(|()| patiently(|| fs::rename(&new, &path)));
-        match written {
-            Ok(()) => Ok(true),
-            Err(_) => remove(&path).map(|()| false),
+            .and_then(|text| files.write(&new, &text, until))
+            .and_then(|()| patiently_until(until, || fs::rename(&new, path(folder, self.number))));
+        if written.is_err() {
+            // It may hold a title. `clear` removes what stays here.
+            _ = remove(&new);
         }
+        written
     }
 }
 
@@ -122,34 +136,35 @@ pub(super) fn read(folder: &Path, number: u32) -> Option<Entry> {
     (entry.number == number).then_some(entry)
 }
 
-/// The numbers the list has an entry for, of the living and the dead,
-/// lowest first.
-pub(super) fn numbers(folder: &Path) -> io::Result<Vec<u32>> {
-    let mut numbers: Vec<u32> = names(folder)?
-        .iter()
-        .filter_map(|name| name.strip_suffix(".json")?.parse().ok())
-        .collect();
-    numbers.sort_unstable();
-    Ok(numbers)
+/// The numbers that an agent has or had, lowest first. A lock is enough:
+/// an agent whose entry is gone or broken is one all the same.
+pub(super) fn numbers(folder: &Path) -> io::Result<BTreeSet<u32>> {
+    let number = |name: &String| name.strip_suffix(".lock")?.parse().ok();
+    Ok(names(folder)?.iter().filter_map(number).collect())
 }
 
-/// The names of the files in `folder`.
+/// The names of the files in `folder`. One that is no text is none of the
+/// list's.
 pub(super) fn names(folder: &Path) -> io::Result<Vec<String>> {
-    let files = fs::read_dir(folder)?.flatten();
-    Ok(files
-        .filter_map(|file| file.file_name().into_string().ok())
-        .collect())
+    let mut names = Vec::new();
+    for file in fs::read_dir(folder)? {
+        names.extend(file?.file_name().into_string().ok());
+    }
+    Ok(names)
 }
 
-/// Removes what earlier agents with this number left. Only who holds the
-/// number's lock may: then all of it is of processes that ended.
+/// Removes what earlier agents with this number left, but for the lock.
+/// Only who holds that lock may: then all of it is of processes that ended.
 pub(super) fn clear(folder: &Path, number: u32) -> io::Result<()> {
-    remove(&path(folder, number))?;
     let own = format!("{number}.");
-    for name in names(folder)? {
-        if name.starts_with(&own) && name.ends_with(".stop") {
-            remove(&folder.join(name))?;
-        }
+    let left = |name: &String| {
+        name.strip_prefix(&own).is_some_and(|kind| {
+            matches!(kind, "json" | "new") || kind.ends_with(".stop") || kind.ends_with(".agent")
+        })
+    };
+    let mut cleared = Ok(());
+    for name in names(folder)?.iter().filter(|name| left(name)) {
+        cleared = remove(&folder.join(name)).and(cleared);
     }
-    Ok(())
+    cleared
 }

@@ -2,12 +2,14 @@
 //! own, and a lock is of the open file and not of the process, so they
 //! stand to each other as processes do.
 
+use std::fs::{self, File};
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
 use super::State;
+use super::claim::door;
 use super::fixtures::Folder;
 use super::list::stop;
 use crate::platform::WindowHandle;
@@ -38,6 +40,72 @@ fn of_agents_that_claim_a_window_at_once_one_gets_it() {
     }
 }
 
+/// Claims `WINDOW` by hand up to the worst moment: the lock file is open
+/// and not locked yet. There another agent does `meanwhile`, which removes
+/// the files of that window when it does not wait at the door. Then this
+/// claim goes on, and says whether it got the lock, which it returns.
+fn claim_across(folder: &Folder, meanwhile: impl FnOnce() + Send) -> Option<File> {
+    let files = folder.files();
+    let path = folder.path().join(format!("window-{}.lock", WINDOW.0));
+    thread::scope(|scope| {
+        let door = door(&files).unwrap();
+        let lock = files.lock(&path).unwrap();
+        let other = scope.spawn(meanwhile);
+        // Time for the other to be done, if nothing holds it up.
+        thread::sleep(Duration::from_millis(150));
+        let got = lock.try_lock().is_ok();
+        drop(door);
+        other.join().unwrap();
+        got.then_some(lock)
+    })
+}
+
+/// Whether one more agent of `folder` gets `WINDOW`.
+fn is_free(folder: &Folder) -> bool {
+    let seat = folder.agent("late");
+    seat.claim(WINDOW, &mut |_| Ok(Vec::new())).is_ok()
+}
+
+#[test]
+fn a_claim_and_a_release_at_once_leave_the_window_to_one() {
+    let folder = Folder::new("release");
+    let (claimed, go) = (Barrier::new(2), Barrier::new(2));
+    thread::scope(|scope| {
+        let leaves = scope.spawn(|| {
+            let seat = folder.agent("leaves");
+            let had_it = seat.claim(WINDOW, &mut |_| Ok(Vec::new())).is_ok();
+            claimed.wait();
+            go.wait();
+            drop(seat);
+            had_it
+        });
+        claimed.wait();
+        let got = claim_across(&folder, || {
+            go.wait();
+            assert!(leaves.join().unwrap());
+        });
+        // It was not free yet, and else nobody else would get it now.
+        assert_eq!(is_free(&folder), got.is_none());
+    });
+}
+
+#[test]
+fn a_claim_and_the_removal_of_a_dead_agents_files_at_once_leave_the_window_to_one() {
+    let folder = Folder::new("leftover");
+    for kind in ["lock", "json"] {
+        let name = format!("window-{}.{kind}", WINDOW.0);
+        fs::write(folder.path().join(name), "").unwrap();
+    }
+    let got = claim_across(&folder, || {
+        // A claim removes what is left of every other window.
+        let seat = folder.agent("clears");
+        let other = WindowHandle(WINDOW.0 + 1);
+        seat.claim(other, &mut |_| Ok(Vec::new())).unwrap();
+    });
+    assert!(got.is_some(), "a dead agent's claim is free");
+    assert!(!is_free(&folder), "two agents have the window");
+}
+
 #[test]
 fn the_window_of_an_agent_that_is_stopped_is_taken_only_once_it_acts_no_more() {
     let folder = Folder::new("takeover");
@@ -66,7 +134,7 @@ fn the_window_of_an_agent_that_is_stopped_is_taken_only_once_it_acts_no_more() {
             scope.spawn(|| {
                 start.wait();
                 let seat = folder.agent("next");
-                stop(folder.path(), Some(1)).unwrap();
+                stop(&folder.files(), Some(1)).unwrap();
                 for _ in 0..200 {
                     if seat.claim(WINDOW, &mut |_| Ok(Vec::new())).is_ok() {
                         for _ in 0..20 {

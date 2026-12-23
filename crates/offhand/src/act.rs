@@ -21,7 +21,7 @@ use offhand_core::session::{BatchResult, Screen, Session};
 use offhand_core::text::printable;
 use serde_json::{Value, json};
 
-use crate::agents::join_or_say;
+use crate::agents::seat;
 use crate::args::{ActArgs, Pick};
 use crate::config_file;
 use crate::observe::{COMMAND_LINE, choose};
@@ -133,7 +133,7 @@ pub fn run_on<'p>(
     let session = Session::unbound(mode, rules, limits, config.actions.clone())
         .with_confirmation(&config.safety)
         .with_person(&config.drive)
-        .with_seat(join_or_say(&config, "act", mode, desktop))
+        .with_seat(seat(&config, "act", mode, desktop))
         .on_desktop(desktop)?;
     let mut session = match desktop {
         Desktop::Person => session,

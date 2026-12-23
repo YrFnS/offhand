@@ -12,8 +12,9 @@ use crate::error::{Error, ErrorCode};
 pub struct Agents {
     /// The folder of the list. Agents see each other, keep off each
     /// other's windows and can be stopped with `offhand stop` only when
-    /// they share it. A relative path is taken from `.offhand` in the home
-    /// folder. Not empty.
+    /// they share it, and a session that cannot use it runs no line that
+    /// acts. A relative path is taken from `.offhand` in the home folder.
+    /// Not empty.
     pub folder: PathBuf,
 }
 
@@ -54,7 +55,11 @@ impl Agents {
         }
         Err(Error::new(
             ErrorCode::Io,
-            "agents.folder is a relative path, and the system names no home folder to take it from",
+            format!(
+                "agents.folder is the relative path {}, and the system names no home folder to \
+                 take it from",
+                self.folder.display()
+            ),
         ))
     }
 }

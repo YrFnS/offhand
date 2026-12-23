@@ -25,7 +25,7 @@ impl Holder {
     /// for here, so one that was asked for between two calls refuses the
     /// next one. It outranks the caller's own, which `resume` lifts.
     pub(super) fn stopped(&self) -> Option<Stopped> {
-        if self.place.seat().is_some_and(Seat::stop_asked) {
+        if self.seat.as_ref().is_some_and(Seat::stop_asked) {
             return Some(Stopped::Outside);
         }
         self.stopped

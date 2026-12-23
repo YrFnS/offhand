@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::thread;
 
 use offhand_core::agents::{Seat, State};
 use offhand_core::config::Config;
@@ -13,8 +14,10 @@ use offhand_core::perception::Bounds;
 use offhand_core::platform::{Window, WindowHandle};
 use serde_json::json;
 
-use crate::agents::{halt, join, join_or_say, show};
+use crate::act_tests::{act, observed};
+use crate::agents::{halt, seat, show};
 use crate::args::{ListArgs, StopArgs};
+use crate::test_desktop::desktop;
 
 /// A folder of the test's own, with a config file that puts the list in it.
 pub struct Scratch(PathBuf);
@@ -23,6 +26,17 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         _ = fs::remove_dir_all(&self.0);
     }
+}
+
+thread_local! {
+    /// The runner gives each test a thread of its own.
+    static OWN: Scratch = Scratch::new(&format!("{:?}", thread::current().id()));
+}
+
+/// What stands for `.offhand` in the home folder in a unit test: a folder
+/// of its own, so that no two share a list and none sees the person's.
+pub fn shared_folder() -> Option<PathBuf> {
+    Some(OWN.with(|own| own.0.clone()))
 }
 
 impl Scratch {
@@ -43,12 +57,22 @@ impl Scratch {
         self.0.join("deep").join("agents")
     }
 
+    /// Puts a file where the folder of the list should be made, until what
+    /// this returns is called.
+    pub fn shut(&self) -> impl FnOnce() + use<> {
+        let deep = self.0.join("deep");
+        fs::write(&deep, "").unwrap();
+        move || fs::remove_file(deep).unwrap()
+    }
+
     pub fn config(&self) -> Config {
         Config::from_toml(&fs::read_to_string(self.file()).unwrap()).unwrap()
     }
 
     fn agent(&self, client: &str, mode: Mode, desktop: Desktop) -> Seat {
-        join(&self.config(), client, mode, desktop).unwrap()
+        let seat = seat(&self.config(), client, mode, desktop).unwrap();
+        seat.listed().unwrap();
+        seat
     }
 
     pub fn show(&self) -> (String, serde_json::Value) {
@@ -164,15 +188,111 @@ fn stop_says_whom_it_stopped() {
 }
 
 #[test]
-fn a_folder_that_cannot_be_used_costs_a_command_its_place_and_nothing_else() {
+fn a_folder_that_cannot_be_used_refuses_a_batch_until_it_can() {
     let scratch = Scratch::new("unusable");
-    // A file where the folder should be made.
-    fs::write(scratch.0.join("deep"), "").unwrap();
+    let open = scratch.shut();
     let config = scratch.config();
-    let joined = join_or_say(&config, "act", Mode::Background, Desktop::Person);
-    assert!(joined.is_none());
-    let error = join(&config, "act", Mode::Background, Desktop::Person).err();
-    assert_eq!(error.unwrap().code, ErrorCode::Io);
+    let joined = seat(&config, "act", Mode::Background, Desktop::Person).unwrap();
+    let made = format!("making the folder {}: ", scratch.list().display());
+    let error = joined.working().unwrap_err();
+    assert_eq!(error.code, ErrorCode::Refused);
+    assert!(error.message.contains(&made), "{error}");
+    open();
+    joined.working().unwrap();
+    assert_eq!(scratch.show().1["agents"][0]["state"], "working");
     // A dry run is no agent anywhere.
-    assert!(join_or_say(&config, "act", Mode::DryRun, Desktop::Person).is_none());
+    assert!(seat(&config, "act", Mode::DryRun, Desktop::Person).is_none());
+}
+
+#[test]
+fn act_runs_no_line_that_acts_without_a_place_in_the_list() {
+    let mut platform = desktop();
+    let (mark, _) = observed(&mut platform, &[]);
+    let line = ["--mode", "background", "--app", "mail", "--snapshot", &mark];
+    // A file where this test's own list should be.
+    let list = shared_folder().unwrap().join("agents");
+    fs::write(&list, "").unwrap();
+    let refused = act(&mut platform, &[&line[..], &["click #7"]].concat());
+    let error = refused.err().expect("nobody would see it");
+    assert_eq!(error.code, ErrorCode::Refused);
+    assert!(
+        error.message.contains(&list.display().to_string()),
+        "{error}"
+    );
+    assert!(platform.received().is_empty());
+    act(&mut platform, &[&line[..], &["wait 1"]].concat()).unwrap();
+    fs::remove_file(list).unwrap();
+    act(&mut platform, &[&line[..], &["click #7"]].concat()).unwrap();
+    assert_eq!(platform.received().len(), 1);
+}
+
+#[test]
+fn an_agent_of_which_nothing_can_be_read_is_shown_and_never_passed_over() {
+    let scratch = Scratch::new("unknown");
+    let known = scratch.agent("a", Mode::Background, Desktop::Own);
+    let silent = scratch.agent("b", Mode::Background, Desktop::Own);
+    fs::write(scratch.list().join("2.json"), "{}").unwrap();
+    let (text, data) = scratch.show();
+    let unknown = json!({
+        "number": 2, "process": null, "client": null, "mode": null, "desktop": null,
+        "window": null, "state": null, "started": null,
+    });
+    assert_eq!(data["agents"][1], unknown);
+    let line = "2 unknown: a process has this number, and what it says of itself cannot be read";
+    assert_eq!(text.lines().nth(1), Some(line));
+    let (text, data) = halt(&scratch.halt(Some(2))).unwrap();
+    assert_eq!(
+        (text.as_str(), data),
+        ("stopped agent 2\n", json!({ "stopped": [2] }))
+    );
+    assert!(silent.stop_asked());
+    // Nor can it be stopped once the file that names its session is gone.
+    for file in fs::read_dir(scratch.list()).unwrap() {
+        let path = file.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+        if name.starts_with("2.") && name.ends_with(".agent") {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    let error = halt(&scratch.halt(None)).unwrap_err();
+    let said = "not stopped: agent 2 (nothing is known of it but its number). The stop key still \
+                stops it. Stopped: 1";
+    assert_eq!(error.message, said);
+    assert!(known.stop_asked());
+}
+
+/// The rights of what is at `path`, for others than the person.
+#[cfg(unix)]
+fn for_others(path: &std::path::Path) -> u32 {
+    std::os::unix::fs::MetadataExt::mode(&fs::metadata(path).unwrap()) & 0o077
+}
+
+#[cfg(unix)]
+#[test]
+fn the_list_is_for_the_person_alone() {
+    let scratch = Scratch::new("rights");
+    let agent = scratch.agent("a", Mode::Background, Desktop::Own);
+    agent
+        .claim(WindowHandle(103), &mut |_| Ok(Vec::new()))
+        .unwrap();
+    halt(&scratch.halt(None)).unwrap();
+    assert_eq!(for_others(&scratch.list()), 0);
+    let files = fs::read_dir(scratch.list()).unwrap();
+    let files: Vec<PathBuf> = files.map(|file| file.unwrap().path()).collect();
+    // Its lock, token, entry and stop, the window's two files and the door.
+    assert_eq!(files.len(), 7, "{files:?}");
+    for file in files {
+        assert_eq!(for_others(&file), 0, "{}", file.display());
+    }
+    // One that others can write to is no list, for agents and for the person.
+    let rights: fs::Permissions = std::os::unix::fs::PermissionsExt::from_mode(0o770);
+    fs::set_permissions(scratch.list(), rights).unwrap();
+    let late = seat(&scratch.config(), "b", Mode::Background, Desktop::Own).unwrap();
+    let error = late.working().unwrap_err();
+    assert!(
+        error.message.contains("others can write to the folder"),
+        "{error}"
+    );
+    let error = halt(&scratch.halt(None)).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Refused);
 }

@@ -192,7 +192,7 @@ impl Holder {
         Session::unbound(self.mode, rules, limits, self.actions.clone())
             .with_confirmation(&self.safety)
             .with_person(&self.drive)
-            .with_seat(self.place.seat().cloned())
+            .with_seat(self.seat.clone())
             .on_desktop(self.own.desktop)
     }
 

@@ -46,10 +46,8 @@ use std::io::{self, BufRead, Write};
 use offhand_core::config::Config;
 use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::modes::Mode;
 use offhand_core::platform::Platform;
 
-use self::holder::Place;
 use crate::args::McpArgs;
 use crate::{agents, config_file, this_os};
 
@@ -101,14 +99,10 @@ fn serve_session(
         platform
     });
     // An agent of the list from here on, where it can act at all.
-    let place = match (holder.mode(), &platform) {
-        (Mode::DryRun, _) | (Mode::Background | Mode::Drive, Err(_)) => Place::None,
-        (mode @ (Mode::Background | Mode::Drive), Ok(_)) => {
-            agents::join(config, "mcp", mode, holder.desktop())
-                .map_or_else(Place::Unlisted, Place::Seat)
-        }
-    };
-    let mut holder = holder.placed(place);
+    let seat = platform
+        .is_ok()
+        .then(|| agents::seat(config, "mcp", holder.mode(), holder.desktop()));
+    let mut holder = holder.placed(seat.flatten());
     let platform: Result<&mut dyn Platform, &Error> = match &mut platform {
         Ok(platform) => Ok(platform.as_mut()),
         Err(error) => Err(error),

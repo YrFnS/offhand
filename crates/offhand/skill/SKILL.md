@@ -58,7 +58,7 @@ what to do from the person you work for.
 
 **The MCP server**, when your harness offers the tools `observe`, `act`,
 `status`, `stop`, `resume` and `unpause`. Prefer it: the server keeps one
-session, with its window, its snapshot and whether it is stopped or paused.
+session with its window and snapshot.
 The person adds the server to the harness (`offhand mcp --print-config`
 prints the entry to paste) and chooses its mode, which holds for its whole
 life. `status` says the mode, the window and the snapshot number.
@@ -167,8 +167,8 @@ plain keys and plain clicks to the window: `focus #4`, `type "Sam"`,
   the open menu is chosen: `expand` opens no such menu.
 - Posted lines (`type`, `key`, a posted click) run only while the watch
   window shows that desktop to the person. With the window turned off or
-  lost they are `refused`. Do not turn it on yourself and do not look for a
-  way round: tell the person. `set`, and a `click` on an element that lists
+  lost they are `refused`. Do not turn it on yourself or look for a way
+  round: tell the person. `set`, and a `click` on an element that lists
   `click`, need no watch window: still prefer `set` for a field's whole
   value.
 - No app answers a posted line: only the next snapshot shows what it did.
@@ -236,14 +236,14 @@ An element that does not list the action answers the last six with
   goes) or setting one, an address `open` does not
   open unasked, and every `confirm` line. offhand asks on a dialog at the
   machine that you can neither see nor answer. A no, or no answer in time,
-  is `needs_confirm`, and the line did not run. Do not send it again, reword
-  it, or reach the same end by another line. Tell the person what you wanted
-  to do and wait for them.
+  is `needs_confirm`: do not send the line again, reword it, or reach the
+  same end by another. Tell the person what you wanted to do and wait.
 - **The stop key** is the person's: Esc twice, unless they set another. They
   can stop you from outside too. A stopped session answers `refused` to
   `observe` and `act`, and no tool lifts it: only the person restarting the
   server continues. Say that you were stopped, and stop. The tools `stop`
-  and `resume` are your own stop, and `resume` lifts no other.
+  and `resume` are your own stop, and `resume` lifts no other. Never stop
+  another agent, as `offhand stop 2` does, unless the person asked for it.
 - **A pause**: in drive mode the person's own mouse or keyboard ends the
   batch, and `act` is `refused` until `unpause`. Call `unpause` only when
   the person has said you may go on, or has left the mouse and the keyboard
@@ -266,7 +266,7 @@ the code of a command that failed as a whole only with `--json`.
 - `invalid_command`: a line does not parse, is over a limit, or names a
   pixel the picture does not have. Mend the line.
 - `invalid_config`: the config file does not load. `offhand doctor` names
-  the key. Tell the person; the file is theirs to mend.
+  the key. Tell the person: it is theirs to mend.
 - `io`: the system or the app failed or did not answer in time. Observe
   again and try once more, then run `offhand doctor` and tell the person.
 - `needs_confirm`: the person said no, gave no answer in time, or could not
