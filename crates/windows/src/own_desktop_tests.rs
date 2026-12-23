@@ -23,7 +23,7 @@ use offhand_core::safety::RiskRules;
 use offhand_core::session::Session;
 use windows::Win32::Foundation::{HANDLE, HWND};
 use windows::Win32::System::StationsAndDesktops::{
-    GetThreadDesktop, GetUserObjectInformationW, UOI_NAME,
+    DESKTOP_HOOKCONTROL, GetThreadDesktop, GetUserObjectInformationW, UOI_NAME,
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
@@ -31,7 +31,7 @@ use windows::core::w;
 
 use crate::WindowsPlatform;
 use crate::act::{Failed, alone};
-use crate::own_desktop::{let_go, posts};
+use crate::own_desktop::{RIGHTS, let_go, posts};
 use crate::watch::Watch;
 
 /// Held by each test that makes a desktop. One at a time: with a platform
@@ -91,6 +91,15 @@ fn every_action_but_focus_may_run_there_once_auto_set_focus_is_off() {
         assert_eq!(code, ErrorCode::Unsupported);
         assert!(why.contains("the agent's own desktop"), "{why}");
     }
+}
+
+/// Without the right to hook, UI Automation reads a tree through MSAA, and
+/// no row of it can be expanded. The live test is `tests/own_tree.rs`.
+#[test]
+fn the_desktop_may_be_hooked_and_no_more_is_asked_for_than_is_used() {
+    assert_ne!(RIGHTS & DESKTOP_HOOKCONTROL.0, 0);
+    // To read its windows, to make one, to hook one and to list them.
+    assert_eq!(RIGHTS, 0x0001 | 0x0002 | 0x0008 | 0x0040);
 }
 
 /// Input posted from a platform on the agent's own desktop would land on

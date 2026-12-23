@@ -91,8 +91,13 @@ fn nothing_is_said_of_a_window_that_only_a_read_in_parts_shows() {
     let said = wait_for(|| form.platform.moved(form.window).ok());
     assert_eq!(said, Some(None));
     form.press_button_of("Fruit");
-    form.read();
-    assert_eq!(form.platform.moved(form.window), Ok(Some(false)));
+    // The press can be done a moment before the list is off the screen, and
+    // a read made then is one in parts still.
+    let said = wait_for(|| {
+        form.read();
+        form.platform.moved(form.window).transpose()
+    });
+    assert_eq!(said, Some(Ok(false)));
 }
 
 #[test]
