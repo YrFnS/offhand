@@ -32,13 +32,14 @@ Reply with command lines, one per line, and nothing after them. These are the co
   toggle #7           also check, uncheck, expand, collapse, select
   open \"name\"         start an app by its whole name, as its Start menu or launcher has it
   open \"https://...\"  show a web address, `http` or `https`, in a browser
-  wait \"text\"         go on once the window shows the text; `wait \"text\" gone` once it does not.
-                      Last only for what comes late: you are shown the window once it is still
+  wait 500            wait, in milliseconds; seldom needed, since you are shown the window
+                      once it has stopped changing
+  wait \"text\"         go on once the window shows the text; `wait \"text\" gone`, once it does not
   confirm \"question\"  ask the person at the machine a yes or no question
 A number such as #7 is only good for the window as it is shown in this turn. In place of it you \
 may write the element's name, or its role and name: `click \"Save\"`, `click button \"Save\"`. A \
 name is looked up when its line runs, so it can be of what the lines before it bring: a menu, a \
-dialog, the window of an app you open.
+dialog, the window of an app you open. One that fits no element or several does nothing.
 
 A menu, a dialog or another window in front of the window is shown first, under a line that \
 ends `in front of the window:`, and the window's own elements follow under `the window behind \

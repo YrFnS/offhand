@@ -67,7 +67,8 @@ life. `status` says the mode, the window and the snapshot number.
   app) or `title` (a part of the window's title). The first window it reads
   is the session's window for good: another window needs another server. It
   answers `snapshot` and a number, which `act` takes as `snapshot`, with the
-  lines as `commands`, one per line.
+  lines as `commands`, one per line. With `text`, on the CLI
+  `--text`, `act` answers with only the elements that hold it.
 - `observe` with `screenshot` set to true adds a picture of the window, and
   adds one unasked when the window offers few elements. A target written
   `640,400` is a pixel of the latest picture, counted from its top left. Use
@@ -94,10 +95,8 @@ lines from standard input, which keeps typed text out of the process list.
 The CLI sends no picture, so a batch that names a point runs only through
 the server.
 
-`offhand run "task" --script <file>` is no route for you: it is offhand's own
-loop, and its model is that file of replies written by hand, or without the
-file the CLI harness or the model endpoint the person named in the config
-file.
+`offhand run "task"` is no route for you: it is offhand's own loop, with a
+model that the person named in the config file.
 
 ## Modes
 
@@ -135,12 +134,12 @@ is not. It is no sandbox: the apps run in the person's own session and
 share its clipboard.
 
 It needs a server started as `offhand mcp --mode background --desktop own`:
-one run of `offhand act` makes that desktop and ends it. Call `act` with
+one run of `offhand act` makes that desktop and ends it, so its lines name
+their elements. Call `act` with
 `snapshot` 0 and a line such as `open "Character Map"`: it answers with the
 app's window. `open` starts an app by its name there, or shows an `http` or
 `https` address in its own browser, not the person's; its sign-ins may not
-last: `open "https://example.com/"`. A folder, a file or any other address
-is `unsupported`.
+last. A folder, a file or any other address is `unsupported`.
 
 That desktop has no pointer and no keyboard, so background mode posts text,
 plain keys and plain clicks to the window: `focus #4`, `type "Sam"`,
@@ -148,8 +147,8 @@ plain keys and plain clicks to the window: `focus #4`, `type "Sam"`,
 
 - `focus #4` hands the keyboard to nothing: it names the element that the
   `type` and `key` lines after it go to, until the next `observe` or a batch
-  that changed the window. With none named they are `refused`, and the
-  message says so; with a menu open too.
+  that changed the window. With none named, or a menu open, they are
+  `refused`.
 - A character goes only to a text field or a combo box that lists `set`:
   that is `type`, and a `key` that is a letter, a digit or punctuation. Any
   other target is `refused`. A key with a name, such as `enter`, `tab` or an
@@ -162,25 +161,27 @@ plain keys and plain clicks to the window: `focus #4`, `type "Sam"`,
 - Text after a tab or a line break in a `type` line is judged again before
   it is typed, and may then be asked about or `refused`.
 - A plain `click` on an element that lists no `click` is posted at its
-  middle, and `click 640,400` at that pixel of the latest picture. That is
-  how an item of a classic menu bar opens its menu there, and how an item of
-  the open menu is chosen: `expand` opens no such menu.
+  middle, and `click 640,400` at that pixel of the latest picture. That
+  opens a menu of a classic menu bar there and chooses an item of it:
+  `expand` opens no such menu.
 - Posted lines (`type`, `key`, a posted click) run only while the watch
   window shows that desktop to the person. With the window turned off or
   lost they are `refused`. Do not turn it on yourself or look for a way
   round: tell the person. `set`, and a `click` on an element that lists
-  `click`, need no watch window: still prefer `set` for a field's whole
-  value.
+  `click`, need no watch window.
 - No app answers a posted line: only the next snapshot shows what it did.
   Read a typed text back before you press anything that uses it.
 - `move`, `drag`, a key or a click with a modifier, and a double, right or
-  middle click are `needs_drive` there, and no mode runs them there: drive
-  mode works on the person's desktop only.
+  middle click are `needs_drive` there, and no mode runs them there.
 
 ## Command lines
 
 One command per line. `#12` is element 12 of the current snapshot. Text is
-in double quotes, with `\n`, `\t`, `\"` and `\\` inside it.
+in double quotes, with `\n`, `\t`, `\"` and `\\` inside it. In place of a
+number a line takes a name, or a role and a name: `click "Save"`,
+`click button "Save"`. It is looked up when the line runs, in the window an
+`open` line before it brought. A name that fits none or several is
+`stale_ref`, which lists those like it.
 
 - `click #12` presses the element. After the target may come `double`,
   `right` or `middle`, and modifier keys: `click #12 double`,
@@ -201,7 +202,8 @@ in double quotes, with `\n`, `\t`, `\"` and `\\` inside it.
   `open "https://example.com"` an address. A text with a slash in it is a
   folder. It opens no file. On Windows it also takes the program name of an
   app the Start menu lists, as `open "charmap"`, and starts no other.
-- `wait 500` waits 500 ms.
+- `wait 500` waits 500 ms, `wait "Ready"` until the window shows that text,
+  `wait "Loading" gone` until it does not.
 - `confirm "Send the email to Sam?"` asks the person at the machine, and the
   batch goes on only after a yes.
 - `window move 100,80` puts the top left of the session's window at that
@@ -211,20 +213,18 @@ in double quotes, with `\n`, `\t`, `\"` and `\\` inside it.
   the agent's own desktop: on the person's desktop they are `needs_drive`.
   On the person's desktop `window maximize` runs only while the window is
   in front, and `window restore` of a minimized window is `refused` where
-  the window may come back in front: the answer names `window front`,
-  which brings it back there. `window front` brings the window in front
-  of the others, in drive mode only. It asks the system once; only when
-  the setting `drive.front_tap` is on does a refusal also press and let
-  go of Ctrl, which the app in front takes, before it asks again. Each is
-  `refused` when the window then does not read as asked, and a picture
-  from before one of the five is stale for a point: `observe` again.
+  the window may come back in front: use `window front`, which brings it
+  there, in drive mode only. It asks the system once; with the setting
+  `drive.front_tap` on it may press Ctrl, which the app in front takes,
+  and ask again. Each is `refused` when the window then does not read as
+  asked, and a picture from before one of the five is stale for a point:
+  `observe` again.
 - `toggle #8` flips a box. `check #8` and `uncheck #8` leave it as the word
-  says. All three are for an element that lists `toggle`.
-- `expand #9` and `collapse #9` are for an element that lists `expand`.
-- `select #10` is for an element that lists `select`.
+  says. All three need an element that lists `toggle`.
+- `expand #9` and `collapse #9` need one that lists `expand`.
+- `select #10` needs one that lists `select`.
 
-An element that does not list the action answers the last six with
-`unsupported`.
+The last six are `unsupported` on any other element.
 
 ## Safety
 

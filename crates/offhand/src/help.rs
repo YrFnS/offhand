@@ -98,13 +98,21 @@ Options for act:
                                      the MCP server's observe returned. This command sends no
                                      picture, so background and drive refuse a point here
                                      The command ends with 1 when a line stopped the batch
+  --text <text>                      Print the elements whose name or value contains this text
+                                     once the lines ran, or that none does
+                                     A line may name its element in place of #id, as in
+                                     `click \"Save\"` or `click button \"Save\"`: the name is
+                                     looked up when the line runs, and one that fits none or
+                                     several does nothing
   --desktop <person|own>             Where background mode works (default: default_desktop
                                      in the config, else person): on the person's desktop, or
                                      on the agent's own, which their screen never shows. The
                                      agent's own is made for this run, empty, and ends with
                                      it, and so do the apps on it. So the first lines `open`
                                      an app, --app or --title names its window for the lines
-                                     after them, and --window and --snapshot are refused.
+                                     after them, and --window and --snapshot are refused. A
+                                     line that names its element, or waits for a text, works
+                                     in the window the last `open` before it brought.
                                      Nothing holds the keyboard there: `focus #N` names the
                                      text field that the `type` and `key` lines after it go
                                      to, and only while the watch window shows that desktop.
