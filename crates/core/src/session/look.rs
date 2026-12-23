@@ -46,7 +46,7 @@ impl Session {
     /// Reads the window into `later`. The element typed text goes to is one
     /// of the reading before, so it is forgotten when its number may not be
     /// that element's any more.
-    fn read_later(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
+    pub(super) fn read_later(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
         let window = self.window.ok_or_else(no_window)?;
         let typing = self.typing.take();
         // A read that fails ends the old handles too: a line that has one
@@ -122,14 +122,19 @@ impl Session {
     }
 
     /// Sleeps `time` as a `wait` line does: the person's stop ends it, and
-    /// in drive mode their own input.
-    fn rest_watched(&mut self, platform: &mut dyn Platform, time: Duration) -> Result<(), Error> {
+    /// while a drive batch runs their own input. A paused session runs none,
+    /// and may still be read.
+    pub(super) fn rest_watched(
+        &mut self,
+        platform: &mut dyn Platform,
+        time: Duration,
+    ) -> Result<(), Error> {
         match self.mode {
-            Mode::DryRun | Mode::Background => self.rest(platform, time),
-            Mode::Drive => {
+            Mode::Drive if !self.paused() => {
                 let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
                 self.person.wait(platform, stop_key, time, sleep)
             }
+            Mode::DryRun | Mode::Background | Mode::Drive => self.rest(platform, time),
         }
     }
 

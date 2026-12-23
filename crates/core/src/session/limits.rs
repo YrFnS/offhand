@@ -1,8 +1,17 @@
 //! How much one line may ask for.
 
+use super::batch::Session;
 use crate::actions::Command;
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
+
+impl Session {
+    /// Whether the session has taken up every line `limits.session_lines`
+    /// allows: from then on each line is `refused`, and it still observes.
+    pub const fn used_up(&self) -> bool {
+        self.lines >= self.limits.session_lines
+    }
+}
 
 /// Stops a line that asks for more than its setting allows, with the code
 /// a batch of too many lines gets.

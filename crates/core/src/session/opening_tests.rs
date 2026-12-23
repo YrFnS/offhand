@@ -58,7 +58,8 @@ fn a_line_names_an_element_of_the_app_opened_before_it() {
         Received::Action(handle(4), set),
     ];
     assert_eq!(fake.received(), wanted);
-    assert_eq!(fake.slept(), millis(600));
+    // Each name comes after a line that acted: one rest of 150 ms before it.
+    assert_eq!(fake.slept(), millis(600 + 2 * 150));
     // It is the session's window from then on.
     assert_eq!(session.observe(&mut fake).unwrap().0, 1);
 }

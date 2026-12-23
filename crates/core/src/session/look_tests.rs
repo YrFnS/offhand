@@ -1,9 +1,12 @@
 //! `wait "text"`: the window read until a text is there, or is not.
 
-use super::fixtures::{batch, fake, fake_with, handle, show, tree, tree_with, window};
+use super::fixtures::{
+    batch, fake, fake_with, handle, session_with, show, tree, tree_with, window,
+};
 use super::names_tests::{millis, timed};
 use super::stop_key_tests::{is_stopped_at, moments, quiet};
 use super::{BatchResult, Screen};
+use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::{FakePlatform, Received};
@@ -123,6 +126,66 @@ fn the_persons_stop_ends_it_within_a_tenth_of_a_second() {
         // Four looks went by before the press, at most one sleep each.
         assert!(fake.slept() - before <= millis(400), "{:?}", fake.slept());
         assert!(session.stopped());
+    }
+}
+
+/// `tree()` in which "Save draft" is another button than before, as in a
+/// dialog that came in front.
+fn covered() -> RawElement {
+    let mut root = tree();
+    root.children[0].name = "Covered".to_owned();
+    let mut save = tree().children[0].clone();
+    save.handle = handle(90);
+    root.children.push(save);
+    root
+}
+
+#[test]
+fn a_name_after_a_line_that_acted_is_looked_up_once_the_window_rests() {
+    let pressed = |id| Received::Action(handle(id), ElementAction::Press);
+    let reached = |after: u64, lines: &str| {
+        let mut fake = fake();
+        let mut session = timed(Mode::Background, &fake);
+        let number = session.observe(&mut fake).unwrap().0;
+        fake.set_window_after(millis(after), window(), covered());
+        let ran = session.run(&mut fake, number, &batch(lines)).unwrap();
+        assert_eq!(ran.stopped, None, "{lines}");
+        (fake.received().last().cloned(), fake.slept())
+    };
+    let lines = "set \"To\" \"x\"\nclick \"Save draft\"";
+    // Reads at 0, 150 and 300 ms, of which the last two are the same.
+    assert_eq!(reached(100, lines), (Some(pressed(90)), millis(300)));
+    // Later than that no rest tells, and a text that only it has does.
+    assert_eq!(reached(400, lines).0, Some(pressed(2)));
+    let lines = "set \"To\" \"x\"\nwait \"covered\"\nclick \"Save draft\"";
+    assert_eq!(reached(400, lines).0, Some(pressed(90)));
+}
+
+#[test]
+fn the_rest_before_a_name_costs_one_quiet_time_and_a_number_costs_none() {
+    for (lines, slept) in [
+        ("click #2\nclick #2\nclick #2", 0),
+        ("click #2\nclick \"Save draft\"", 150),
+        // One rest for each line that acted, and none for a `wait`.
+        ("click #2\nwait \"unread\"\nclick \"Save draft\"", 150),
+        (
+            "click \"Save draft\"\nset \"To\" \"a\"\nclick \"Save draft\"",
+            300,
+        ),
+        ("wait \"unread\"\nclick \"Save draft\"", 0),
+    ] {
+        let mut fake = fake();
+        // One look for a change after the batch, which rests for none.
+        let limits = Limits {
+            change_looks: 1,
+            ..Limits::default()
+        };
+        let session = session_with(Mode::Background, limits).with_pause(fake.sleeper());
+        let mut session = session.with_clock(fake.clock());
+        let number = session.observe(&mut fake).unwrap().0;
+        let ran = session.run(&mut fake, number, &batch(lines)).unwrap();
+        assert_eq!(ran.stopped, None, "{lines}");
+        assert_eq!(fake.slept(), millis(slept), "{lines}");
     }
 }
 

@@ -62,7 +62,9 @@ impl Session {
         let (before, number) = (self.snapshot.take(), self.number);
         let (picture, reshaped) = (self.picture.take(), self.reshaped);
         let unseen = self.opening.unseen;
-        let read = self.read_at_rest(platform, before.clone());
+        let observe =
+            |this: &mut Self, platform: &mut dyn Platform| this.observe(platform).map(|_| ());
+        let read = self.read_at_rest(platform, before.clone(), observe);
         self.opening.unseen = unseen;
         // Two rows that read alike and changed places are other elements
         // under the same numbers.
@@ -95,6 +97,7 @@ impl Session {
     pub fn settle_on_screen(&mut self, platform: &mut dyn Platform) -> Result<Settled<'_>, Error> {
         // Asked only when a change is not to be expected: it costs a look.
         if std::mem::take(&mut self.unmoved) && self.moved(platform) == Some(false) {
+            self.stirred = false;
             return Ok(Settled {
                 number: self.number,
                 snapshot: self.snapshot.as_ref().ok_or_else(no_window)?,
@@ -106,26 +109,38 @@ impl Session {
         self.settle(platform)
     }
 
-    /// Reads the window until a read lists what the one before it did,
-    /// `last` to begin with, or until a look at what is on screen of a long
-    /// one shows what the read before it did. A read that fails is tried again as long as there is time:
-    /// a window can be unreadable while one page takes another's place. One
-    /// that is gone is gone.
+    /// Reads the window into `later` once it has come to rest, for a line
+    /// that calls its element by name after one that acted: what that one
+    /// brings can still be on its way, a dialog with an "OK" of its own for
+    /// one, while the window behind has an "OK" too. Two reads are the same
+    /// a quiet time apart then, as for `settle`. Something that comes later
+    /// than that is not waited for, and only the caller knows of it.
+    pub(super) fn later_at_rest(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
+        self.stirred = false;
+        self.read_at_rest(platform, None, Self::read_later)
+    }
+
+    /// Calls `read` until it lists what the one before it did, `last` to
+    /// begin with, or until a look at what is on screen of a long window
+    /// shows what the read before it did. A read that fails is tried again
+    /// as long as there is time: a window can be unreadable while one page
+    /// takes another's place. One that is gone is gone.
     fn read_at_rest(
         &mut self,
         platform: &mut dyn Platform,
         mut last: Option<Snapshot>,
+        read: fn(&mut Self, &mut dyn Platform) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let quiet = millis(self.limits.settle_quiet_millis);
         let most = millis((self.limits.settle_most_millis).min(self.limits.wait_millis));
         let until = self.now().saturating_add(most);
         loop {
-            let read = self.observe(platform).map(|_| ());
+            let read = read(self, platform);
             let gone = |error: &Error| error.code == ErrorCode::StaleRef;
             if quiet.is_zero() || self.stopped() || read.as_ref().is_err_and(gone) {
                 return read;
             }
-            if read.is_ok() && reads_as(last.as_ref(), self.snapshot.as_ref()) {
+            if read.is_ok() && reads_as(last.as_ref(), self.live()) {
                 return read;
             }
             if self.now() >= until {
@@ -135,7 +150,7 @@ impl Session {
                 Some(false) => return read,
                 // The next read can take long enough for another change.
                 Some(true) => last = None,
-                None => last = self.snapshot.take(),
+                None => last = self.live().filter(|_| read.is_ok()).cloned(),
             }
         }
     }
@@ -156,7 +171,7 @@ impl Session {
             if left.is_zero() {
                 return Ok(Some(moved));
             }
-            self.rest(platform, quiet.min(left))?;
+            self.rest_watched(platform, quiet.min(left))?;
             match self.moved(platform) {
                 Some(true) => moved = true,
                 Some(false) => return Ok(Some(moved)),

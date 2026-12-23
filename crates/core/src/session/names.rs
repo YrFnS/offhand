@@ -35,10 +35,13 @@
 //!    means the one it was shown.
 //!
 //! An app can still be drawing what the line names, so with none the window
-//! is read again for `limits.name_millis`. A dry run looks once: it did
-//! nothing that could bring the element.
+//! is read again for `limits.name_millis`. After a line that acted it is
+//! looked up once the window rests (see `later_at_rest`), since that line
+//! may bring another of the name. A dry run looks once: it did nothing that
+//! could bring the element.
 
 use std::borrow::Cow;
+use std::time::Duration;
 
 use super::batch::Session;
 use super::own_desktop::no_window;
@@ -139,7 +142,7 @@ impl Session {
         };
         let chars = self.limits.snapshot_text_chars;
         let mut absent = None;
-        let seen = |now: &Snapshot| match named
+        let mut seen = |now: &Snapshot| match named
             .numbered(|name, ends| the_one(now, named.line(), (name, ends), chars))
         {
             Ok(line) => Some(Ok(line)),
@@ -149,7 +152,22 @@ impl Session {
                 None
             }
         };
-        let found = self.look_until(platform, most, seen)?;
+        let mut found = None;
+        if self.stirred {
+            // The rest takes of the time the look has.
+            let until = self.now() + Duration::from_millis(most.into());
+            self.opening.until.get_or_insert(until);
+            match self.later_at_rest(platform) {
+                Ok(()) => found = self.live().and_then(&mut seen),
+                Err(stopped) if stopped.code == ErrorCode::Refused => return Err(stopped),
+                // The look below tries again, or says that it is gone.
+                Err(_) => {}
+            }
+        }
+        if found.is_none() {
+            found = self.look_until(platform, most, seen)?;
+        }
+        self.opening.until = None;
         let looked = match self.mode {
             Mode::DryRun => "a dry run looks once, and brings up nothing itself".to_owned(),
             Mode::Background | Mode::Drive => format!("looked for {most} ms"),
