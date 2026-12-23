@@ -15,7 +15,7 @@ use crate::platform::{
     Answer, ElementAction, InputEvent, Posted, RawElement, Window, WindowHandle,
 };
 
-const DIALOG: WindowHandle = WindowHandle(8);
+pub(super) const DIALOG: WindowHandle = WindowHandle(8);
 
 fn node(id: u64, role: Role, name: &str, bounds: (i32, i32, u32, u32)) -> RawElement {
     let mut node = RawElement::new(handle(id), role, name);
@@ -40,7 +40,7 @@ fn node(id: u64, role: Role, name: &str, bounds: (i32, i32, u32, u32)) -> RawEle
 /// ```
 ///
 /// With it open the fixture window's own elements are #6 to #13.
-fn dialog() -> RawElement {
+pub(super) fn dialog() -> RawElement {
     let delete = node(22, Role::Button, "Delete", (700, 640, 100, 20));
     let mut cancel = node(23, Role::Button, "Cancel", (800, 640, 100, 20));
     cancel.capabilities.press = true;
@@ -52,7 +52,7 @@ fn dialog() -> RawElement {
     root
 }
 
-fn dialog_window() -> Window {
+pub(super) fn dialog_window() -> Window {
     Window {
         handle: DIALOG,
         title: "Confirm".to_owned(),
@@ -279,6 +279,20 @@ fn drive_mode_holds_a_click_on_a_dialogs_element_to_the_dialog() {
         height: 100,
     }]);
     assert_eq!(drive(&mut fake, "click #4"), Some(ErrorCode::Refused));
+    assert!(fake.received().is_empty());
+
+    // Nor does an element of the window that the dialog covers: the click
+    // would land on the dialog. "Save draft" is at 140,210.
+    let mut fake = with_dialog();
+    assert_eq!(drive(&mut fake, "click #7"), None);
+    let mut fake = with_dialog();
+    fake.set_covers(&[Bounds {
+        x: 100,
+        y: 200,
+        width: 100,
+        height: 100,
+    }]);
+    assert_eq!(drive(&mut fake, "click #7"), Some(ErrorCode::Refused));
     assert!(fake.received().is_empty());
 
     // And none once the session's window is not the one in front.

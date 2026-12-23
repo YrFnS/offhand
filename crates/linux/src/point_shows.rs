@@ -29,9 +29,14 @@ use offhand_core::error::Error;
 use offhand_core::perception::Bounds;
 use x11rb::protocol::xproto::{ConnectionExt as _, MapState, Window as Id};
 
+use crate::listed::same_maker;
 use crate::platform::gone;
 use crate::stacking::overlap;
+use crate::window_list;
 use crate::x11::{Desktop, lost, there};
+
+/// How many menus deep one is looked for.
+const POPUPS: usize = 8;
 
 /// One child of the root window as the server has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +137,28 @@ fn top_of(desktop: &Desktop, id: Id) -> Result<Id, Error> {
 /// a window reaches beyond the screen, a click does not.
 pub(crate) fn on_screen(width: u16, height: u16, x: i32, y: i32) -> bool {
     (0..i32::from(width)).contains(&x) && (0..i32::from(height)).contains(&y)
+}
+
+/// Whether a menu or a drop-down list of the window `id` shows at (`x`,
+/// `y`) now: one the window manager does not manage, of the process of `id`,
+/// that names in `WM_TRANSIENT_FOR` `id` or another such window of `id`, as
+/// the menu a submenu is of.
+pub(crate) fn popup(desktop: &Desktop, id: Id, x: i32, y: i32) -> Result<bool, Error> {
+    let top = top_at(&stack(desktop)?, x, y);
+    let mut at = top;
+    for _ in 0..POPUPS {
+        let Some(popup) = at else { break };
+        let kind = desktop.conn().get_window_attributes(popup).map_err(lost)?;
+        if !there(kind.reply())?.is_some_and(|kind| kind.override_redirect) {
+            break;
+        }
+        at = window_list::dialog_of(desktop, popup)?;
+        if at == Some(id) {
+            let made = window_list::seen(desktop, popup)?;
+            return Ok(same_maker(made, window_list::seen(desktop, id)?));
+        }
+    }
+    Ok(false)
 }
 
 /// Whether the window `id` is the one that shows at (`x`, `y`) now.

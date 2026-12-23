@@ -29,8 +29,10 @@ use std::time::{Duration, Instant};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Role;
 use offhand_core::platform::{App, Platform, Window, WindowHandle};
+use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
 
-use crate::LinuxPlatform;
+use crate::x11::Desktop;
+use crate::{LinuxPlatform, window_list};
 
 pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
 const DEMO: &str = "gtk3-demo";
@@ -104,10 +106,31 @@ pub(crate) fn settled(
     let mut last: Option<Window> = None;
     wait_for(|| {
         let now = platform.windows().ok()?.into_iter().find(&pick);
+        if now.is_none() {
+            on_its_own(platform, &pick);
+        }
         let agree = now.is_some() && now == last;
         last = now;
         agree.then(|| last.clone()).flatten()
     })
+}
+
+/// `gtk3-demo` opens a demo as a dialog of its own window, and a dialog is
+/// not listed. One that `pick` picks is made a window like any other: what
+/// says that it is a dialog is taken off it.
+fn on_its_own(platform: &mut LinuxPlatform, pick: impl Fn(&Window) -> bool) {
+    let own = Desktop::open(PATIENCE).expect("a connection of the test's own");
+    for main in platform.windows().unwrap_or_default() {
+        for dialog in platform.owned(main.handle).unwrap_or_default() {
+            let id = u32::try_from(dialog.0).expect("an X id");
+            let read = window_list::read(&own, id).ok().flatten();
+            if read.is_some_and(|(window, _)| pick(&window)) {
+                let of = AtomEnum::WM_TRANSIENT_FOR;
+                let removed = own.conn().delete_property(id, of.into());
+                removed.expect("asked").check().expect("removed");
+            }
+        }
+    }
 }
 
 pub(crate) fn platform() -> LinuxPlatform {

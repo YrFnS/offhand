@@ -39,6 +39,9 @@ use crate::error::Error;
 /// - `refused`: the window or element belongs to offhand itself, which it
 ///   neither lists, reads nor acts on, so no caller can answer `confirm`;
 /// - `io`: any other OS failure.
+///
+/// A method with a body here is one that a platform may leave out: the
+/// body is that of a platform with nothing to say or to do for it.
 pub trait Platform {
     /// Every open top-level window.
     fn windows(&mut self) -> Result<Vec<Window>, Error>;
@@ -65,19 +68,29 @@ pub trait Platform {
     /// `window` still owns that very window, and `stale_ref` after. Until
     /// it is asked again, `snapshot` leaves what these windows hold out of
     /// the tree of `window`.
-    ///
-    /// The body here is that of a platform that names none.
     fn owned(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
         let _ = window;
         Ok(Vec::new())
+    }
+
+    /// Which of `window` and the windows it owns has the keyboard right now:
+    /// `window` while none of those has it, and where a platform cannot tell.
+    fn keyboard_in(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
+        Ok(window)
+    }
+
+    /// Whether what shows at the screen point is a menu or a drop-down list
+    /// that `window` has open, where `owned` names no such windows: their
+    /// elements are in the tree of `window`, and `shows_at` is false there.
+    fn popup_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+        let _ = (window, x, y);
+        Ok(false)
     }
 
     /// What an open menu does right now to what `window` is sent, a listed
     /// window or one `owned` named: see `Menu`. It only looks. Core asks
     /// before each key and click it sends. On `Menu::Itself`, `collapse`
     /// on the window's root closes the menu and chooses nothing.
-    ///
-    /// The body here is that of a platform that knows of no menu.
     fn menu(&mut self, window: WindowHandle) -> Result<Menu, Error> {
         let _ = window;
         Ok(Menu::Closed)
@@ -106,8 +119,6 @@ pub trait Platform {
     /// `InputEvent::PointerMove` would send it to. It only looks. Drive
     /// mode starts an eased travel there (see `drive.pointer_speed`);
     /// where it cannot say, the pointer jumps as it does with no easing.
-    ///
-    /// The body here is that of a platform that cannot say.
     fn pointer(&mut self) -> Result<(i32, i32), Error> {
         cannot("say where the pointer is")
     }
@@ -145,8 +156,6 @@ pub trait Platform {
     /// It fails with `unsupported` when the OS will not give the pixels:
     /// the window is minimised, or its app keeps its content out of
     /// captures. A display number that names no display is `stale_ref`.
-    ///
-    /// The body here is that of a platform that captures nothing.
     fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
         let _ = target;
         cannot("take a picture of the screen")
@@ -191,8 +200,6 @@ pub trait Platform {
     /// setting `limits.open_names`: the names are read and matched here,
     /// and core is never given them. A file that is not a folder is
     /// `unsupported`, and is not opened.
-    ///
-    /// The body here is that of a platform that opens nothing.
     fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
         let _ = (target, names);
         cannot("open apps, folders or addresses")
@@ -202,8 +209,6 @@ pub trait Platform {
     /// agent's own desktop when it was asked for `name`, in any case: an
     /// app is often called otherwise than its program. None when `open`
     /// started nothing by that name, or the same app by another name too.
-    ///
-    /// The body here is that of a platform that remembers none.
     fn opened_as(&self, name: &str) -> Option<String> {
         let _ = name;
         None
@@ -232,8 +237,6 @@ pub trait Platform {
     /// None from `Start` too, and core then pauses for nobody. One that
     /// can, and whose watch does not start or no longer runs, fails with
     /// `io`.
-    ///
-    /// The body here is that of a platform that cannot tell.
     fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
         let _ = watch;
         Ok(None)
@@ -282,8 +285,6 @@ pub trait Platform {
     ///
     /// It does not say that nothing covers that window, or that the person
     /// looks at it.
-    ///
-    /// The body here is that of a platform that shows the person nothing.
     fn shown_to_person(&mut self) -> bool {
         false
     }
@@ -291,8 +292,6 @@ pub trait Platform {
     /// Shows the person the agent's own desktop from now on, in the window
     /// `shown_to_person` speaks of, as `watch` says. It returns once that
     /// window is there to be seen, or with why it is not.
-    ///
-    /// The body here is that of a platform with no such desktop.
     fn show_to_person(&mut self, watch: &Watch) -> Result<(), Error> {
         let _ = watch;
         cannot("show the person a desktop of the agent's own")
@@ -320,8 +319,6 @@ pub trait Platform {
     /// It returns when the OS has queued the messages. The app has not
     /// said that it took them, and no OS call asks it: only a later read
     /// of the window shows what they did.
-    ///
-    /// The body here is that of a platform that posts no messages.
     fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
         let _ = (window, what);
         cannot("post input to one window")
@@ -337,8 +334,6 @@ pub trait Platform {
     /// developer tools, a file. Keys posted to those can change the
     /// browser or run script in the page beside them, so core posts none
     /// for a page whose address `open` would not go to unasked.
-    ///
-    /// The body here is that of a platform that posts no messages.
     fn page(
         &mut self,
         window: WindowHandle,

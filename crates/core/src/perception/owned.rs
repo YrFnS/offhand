@@ -95,13 +95,19 @@ pub(super) struct Layer {
 impl Snapshot {
     /// The snapshot of `window` with the windows it owns right now: each
     /// one `Platform::owned` names is read, then `window` itself. One that
-    /// is gone by the time it is read, as a menu can be, is left out.
+    /// is gone by the time it is read, as a menu can be, is left out. One
+    /// the platform refuses to read is a dialog with nothing in it.
     pub fn read(platform: &mut dyn Platform, window: WindowHandle) -> Result<Self, Error> {
         let mut owned = Vec::new();
         for handle in platform.owned(window)? {
             match platform.snapshot(handle) {
                 Ok(tree) => owned.push((handle, tree)),
                 Err(gone) if gone.code == ErrorCode::StaleRef => {}
+                Err(refused) if refused.code == ErrorCode::Refused => {
+                    let mut unread = RawElement::new(ElementHandle(0), Role::Dialog, "");
+                    unread.state.enabled = false;
+                    owned.push((handle, unread));
+                }
                 Err(error) => return Err(error),
             }
         }
