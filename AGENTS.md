@@ -37,6 +37,9 @@ and no hosted service. The brain is the user's own harness or API key.
   what was not run) goes in the pull request that makes the claim. The status
   paragraph at the top of `PLAN.md` is brought up to date at a release, not by
   each pull request.
+- A claim that compares offhand with another tool, on speed, cost or right
+  answers, needs a run of `benchmarks/` that is committed there with what
+  offhand lost.
 - Fix behaviour through accessibility roles and capabilities, so the fix holds
   for every app. A branch keyed on one app's name, window title or layout is a
   bug.
@@ -97,6 +100,10 @@ Safety outranks speed and binary size.
   that only a person at the machine can give. An MCP caller cannot confirm.
 - Esc twice stops everything and releases held keys and buttons. The user's
   own mouse or keyboard input pauses the session.
+- Of several agents on one computer, a window belongs to the first that acts
+  on it, until its session ends or is stopped. An agent that is not in their
+  list reads and does not act. A session that `offhand stop` ended stays
+  ended, whatever the agent does.
 - On a desktop of its own, background mode posts input only while the user is
   shown that desktop: a setting can turn the view off, and posted input goes
   with it.
@@ -125,7 +132,8 @@ requirement.
 Before every commit: `cargo fmt --all --check`,
 `cargo clippy --workspace --all-targets --locked -- -D warnings` and
 `cargo test --workspace --locked`. New logic (a parser, a gate rule, a
-protocol message) ships with its test.
+protocol message) ships with its test. `benchmarks/` has tests of its own,
+which CI does not run: run them before a change there (its `README.md`).
 
 CI runs the same three on Windows, Linux and macOS, plus `cargo deny check`
 (the dependency policy in `deny.toml`) and `scripts/check-commits.sh` (the Git
@@ -135,7 +143,8 @@ green.
 
 ## Git
 
-- Conventional commits, one focused change each. Branches are `feat/<slug>`,
-  `fix/<slug>` or `chore/<slug>`.
+- Conventional commits, one focused change each. Branches are `<type>/<slug>`,
+  with a commit type that `scripts/check-commits.sh` takes, such as
+  `feat/<slug>` or `docs/<slug>`.
 - Commits and pull requests carry no AI attribution: no `Co-Authored-By`
   trailer naming a model, no "Generated with" line.
