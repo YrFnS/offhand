@@ -55,9 +55,20 @@ pub fn refuse(code: i64, message: impl Into<String>) -> Refusal {
 /// A line longer than `MESSAGE_BYTES`.
 struct TooLong;
 
+/// A request, which is owed one reply.
+pub struct Request {
+    pub id: Value,
+    pub method: String,
+    pub params: Map<String, Value>,
+}
+
+/// The screen a request is answered from, or why this machine has none to
+/// offer.
+pub type Screen<'a> = Result<&'a mut dyn Platform, &'a Error>;
+
 /// Answers the messages on `input` one at a time, each with at most one
 /// line on `output`, until `input` ends. Nothing a message holds ends the
-/// loop. `platform` is the screen, or why this machine has none to offer.
+/// loop.
 pub fn serve(
     input: &mut dyn BufRead,
     output: &mut dyn Write,
@@ -65,32 +76,51 @@ pub fn serve(
     holder: &mut Holder,
 ) -> io::Result<()> {
     let mut initialized = false;
+    while let Some(request) = next(input)? {
+        let reply = request.map_or_else(
+            |reply| reply,
+            |request| respond(request, &mut initialized, holder, lent(&mut platform)),
+        );
+        write(output, &reply)?;
+    }
+    Ok(())
+}
+
+/// `platform`, for one use of it.
+fn lent<'a>(platform: &'a mut Result<&mut dyn Platform, &Error>) -> Screen<'a> {
+    match platform {
+        Ok(platform) => Ok(&mut **platform),
+        Err(error) => Err(*error),
+    }
+}
+
+/// Writes one message. `Value` prints as one line: JSON escapes a new line
+/// in a string.
+pub fn write(output: &mut dyn Write, message: &Value) -> io::Result<()> {
+    writeln!(output, "{message}")?;
+    output.flush()
+}
+
+/// The next request on `input`, or the reply to a message that is none and
+/// is answered all the same. None when the input has ended.
+pub fn next(input: &mut dyn BufRead) -> io::Result<Option<Result<Request, Value>>> {
     while let Some(line) = read_line(input)? {
-        let reply = match line {
-            Ok(line) => {
-                // Lent anew for each message.
-                let platform: Result<&mut dyn Platform, &Error> = match &mut platform {
-                    Ok(platform) => Ok(&mut **platform),
-                    Err(error) => Err(*error),
-                };
-                answer(&line, &mut initialized, holder, platform)
-            }
+        let read = match line {
+            Ok(line) => read(&line),
             // The id was not read, so the error carries none.
-            Err(TooLong) => Some(failure(
+            Err(TooLong) => Some(Err(failure(
                 None,
                 refuse(
                     INVALID_REQUEST,
                     format!("a message may hold at most {MESSAGE_BYTES} bytes"),
                 ),
-            )),
+            ))),
         };
-        if let Some(reply) = reply {
-            // `Value` prints as one line: JSON escapes a new line in a string.
-            writeln!(output, "{reply}")?;
-            output.flush()?;
+        if read.is_some() {
+            return Ok(read);
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// The next line without its line break. None when the input has ended.
@@ -113,67 +143,58 @@ fn read_line(input: &mut dyn BufRead) -> io::Result<Option<Result<Vec<u8>, TooLo
     Ok(Some(Ok(line)))
 }
 
-/// The reply to one message. None for a notification, for a response and
-/// for a blank line: none of them is answered.
-fn answer(
-    line: &[u8],
-    initialized: &mut bool,
-    holder: &mut Holder,
-    mut platform: Result<&mut dyn Platform, &Error>,
-) -> Option<Value> {
+/// The request in one message, or the reply to one that is no request.
+/// None for a notification, for a response and for a blank line: none of
+/// them is answered.
+fn read(line: &[u8]) -> Option<Result<Request, Value>> {
     if line.iter().all(u8::is_ascii_whitespace) {
         return None;
     }
+    let refused = |id, code, message| Some(Err(failure(id, refuse(code, message))));
     let parsed = std::str::from_utf8(line)
         .ok()
         .and_then(|text| serde_json::from_str(text).ok());
     let Some(message) = parsed else {
-        return Some(failure(
-            None,
-            refuse(PARSE_ERROR, "the message is not JSON in UTF-8"),
-        ));
+        return refused(None, PARSE_ERROR, "the message is not JSON in UTF-8");
     };
     let Value::Object(mut message) = message else {
-        return Some(failure(
-            None,
-            refuse(INVALID_REQUEST, "a message is one JSON object"),
-        ));
+        return refused(None, INVALID_REQUEST, "a message is one JSON object");
     };
     let id = match message.remove("id") {
         None => None,
         Some(id) if id.is_string() || id.is_number() => Some(id),
-        Some(_) => {
-            return Some(failure(
-                None,
-                refuse(INVALID_REQUEST, "`id` must be a string or a number"),
-            ));
-        }
+        Some(_) => return refused(None, INVALID_REQUEST, "`id` must be a string or a number"),
     };
     if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
-        return Some(failure(
-            id,
-            refuse(INVALID_REQUEST, "`jsonrpc` must be \"2.0\""),
-        ));
+        return refused(id, INVALID_REQUEST, "`jsonrpc` must be \"2.0\"");
     }
     let Some(Value::String(method)) = message.remove("method") else {
         // A response answers a request, and this server sends none.
         let response = message.contains_key("result") || message.contains_key("error");
         return (!response)
-            .then(|| failure(id, refuse(INVALID_REQUEST, "`method` must be a string")));
+            .then(|| refused(id, INVALID_REQUEST, "`method` must be a string"))
+            .flatten();
     };
     // A message with no id is a notification, which is never answered.
     let id = id?;
+    let params = match message.remove("params") {
+        None => Map::new(),
+        Some(Value::Object(params)) => params,
+        Some(_) => return refused(Some(id), INVALID_PARAMS, "`params` must be an object"),
+    };
+    Some(Ok(Request { id, method, params }))
+}
+
+/// The reply to one request.
+pub fn respond(
+    request: Request,
+    initialized: &mut bool,
+    holder: &mut Holder,
+    mut platform: Screen<'_>,
+) -> Value {
+    let Request { id, method, params } = request;
     // Lent to the request, and after it to the picture its reply is owed.
-    let lent: Result<&mut dyn Platform, &Error> = match &mut platform {
-        Ok(platform) => Ok(&mut **platform),
-        Err(error) => Err(*error),
-    };
-    let result = match message.remove("params") {
-        None => request(&method, Map::new(), initialized, holder, lent),
-        Some(Value::Object(params)) => request(&method, params, initialized, holder, lent),
-        Some(_) => Err(refuse(INVALID_PARAMS, "`params` must be an object")),
-    };
-    Some(match result {
+    match result(&method, params, initialized, holder, lent(&mut platform)) {
         Ok(result) => {
             let mut reply = json!({ "jsonrpc": "2.0", "id": id, "result": result });
             // Last, so that the picture gets what the whole reply leaves.
@@ -181,19 +202,19 @@ fn answer(
             reply
         }
         Err(refusal) => failure(Some(id), refusal),
-    })
+    }
 }
 
 /// The result of one request. How it opens says which revision answers it:
 /// `initialize` is the handshake of the older ones whatever else it holds,
 /// and the protocol version in `_meta` is the mark of 2026-07-28. Of the
 /// rest, only `ping` is answered before `initialize`.
-fn request(
+fn result(
     method: &str,
     params: Map<String, Value>,
     initialized: &mut bool,
     holder: &mut Holder,
-    platform: Result<&mut dyn Platform, &Error>,
+    platform: Screen<'_>,
 ) -> Result<Value, Refusal> {
     if method != "initialize" && modern::marks(&params) {
         return modern::request(method, params, holder, platform);
@@ -298,7 +319,7 @@ pub fn named(name: &str) -> String {
 }
 
 /// An error response. `id` is None when the request's id could not be read.
-fn failure(id: Option<Value>, refusal: Refusal) -> Value {
+pub fn failure(id: Option<Value>, refusal: Refusal) -> Value {
     let mut error = Map::new();
     error.insert("code".to_owned(), refusal.code.into());
     error.insert("message".to_owned(), refusal.message.into());

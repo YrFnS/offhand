@@ -16,7 +16,7 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::perception::{Filter, after};
 use offhand_core::platform::{Platform, Window};
-use offhand_core::session::{BatchResult, Screen, Session, needs_no_window};
+use offhand_core::session::{BatchResult, Screen, needs_no_window};
 
 use super::own::{SEVERAL, only};
 use super::{Bound, Holder};
@@ -51,10 +51,6 @@ impl Holder {
             return None;
         }
         let read = self.read_after(platform, text);
-        let session = self.bound.as_ref().map(|bound| &bound.session);
-        if (session.or(self.own.opening.as_ref())).is_some_and(Session::stopped) {
-            self.stopped = Some(super::Stopped::Person);
-        }
         if read.is_err() && self.bound.as_ref().is_some_and(|bound| bound.on_trial) {
             self.unbind();
         }

@@ -1,6 +1,7 @@
 //! Command-line argument parsing.
 
 mod bench;
+mod mcp;
 mod replay;
 mod run;
 #[cfg(test)]
@@ -19,6 +20,7 @@ use offhand_core::perception::Filter;
 use offhand_core::platform::WindowHandle;
 
 pub use self::bench::BenchArgs;
+pub use self::mcp::McpArgs;
 pub use self::replay::ReplayArgs;
 pub use self::run::RunArgs;
 pub use self::stop::StopArgs;
@@ -43,6 +45,8 @@ pub enum Cli {
     McpOn(Desktop, McpArgs),
     /// `mcp` with `--no-watch`, and the desktop it names, if any.
     McpNoWatch(Option<Desktop>, McpArgs),
+    /// `mcp` with `--desktop both`, and whether it had `--no-watch`.
+    McpBoth(bool, McpArgs),
     Observe(ObserveArgs),
     Replay(ReplayArgs),
     Run(RunArgs),
@@ -55,13 +59,14 @@ pub enum Cli {
 }
 
 impl Cli {
-    /// What an `act` or `mcp` line said of where it runs: the desktop
+    /// What an `act` or `mcp` line said of where it runs: the one desktop
     /// `--desktop` named, if it named one, and whether `--no-watch` was
     /// given. Neither for any other command, which takes neither option.
     pub const fn place(&self) -> (Option<Desktop>, bool) {
         match self {
             Self::ActOn(desktop, _) | Self::McpOn(desktop, _) => (Some(*desktop), false),
             Self::ActNoWatch(desktop, _) | Self::McpNoWatch(desktop, _) => (*desktop, true),
+            Self::McpBoth(no_watch, _) => (None, *no_watch),
             Self::Act(_)
             | Self::Agents(_)
             | Self::Apps(_)
@@ -96,17 +101,6 @@ pub struct ActArgs {
     pub text: Option<String>,
     pub config: Option<PathBuf>,
     pub json: bool,
-}
-
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct McpArgs {
-    /// How the server's one session acts, for its whole life.
-    pub mode: Option<Mode>,
-    pub config: Option<PathBuf>,
-    /// Print the entry each harness needs to start this server, and stop.
-    pub print_config: bool,
-    /// Serve only the tools that change nothing.
-    pub read_only: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -153,7 +147,7 @@ pub struct ScreenshotArgs {
 
 /// Which window `observe` reads, `screenshot` captures, `bench` measures
 /// and `act` acts on.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub enum Pick {
     /// The window that has the keyboard.
     #[default]
@@ -176,7 +170,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         "bench" => bench::parse(args),
         "displays" => list(args, Cli::Displays),
         "doctor" => doctor(args),
-        "mcp" => mcp(args),
+        "mcp" => mcp::parse(args),
         "observe" => observe(args),
         "replay" => replay::parse(args),
         "run" => run::parse(args),
@@ -230,38 +224,6 @@ fn act(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         _ if no_watch => Cli::ActNoWatch(desktop, parsed),
         Some(desktop) => Cli::ActOn(desktop, parsed),
         None => Cli::Act(parsed),
-    })
-}
-
-fn mcp(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
-    let (mut parsed, mut desktop, mut no_watch) = (McpArgs::default(), None, false);
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--help" | "-h" => return Ok(Cli::Help),
-            "--no-watch" => no_watch = true,
-            "--mode" => parsed.mode = Some(value(&mut args, "--mode")?.parse()?),
-            "--desktop" => desktop = Some(value(&mut args, "--desktop")?.parse()?),
-            "--config" => parsed.config = Some(PathBuf::from(value(&mut args, "--config")?)),
-            "--print-config" => parsed.print_config = true,
-            "--read-only" => parsed.read_only = true,
-            other => return Err(unexpected(other)),
-        }
-    }
-    let acts = match parsed.mode {
-        Some(mode @ (Mode::Background | Mode::Drive)) => Some(mode),
-        Some(Mode::DryRun) | None => None,
-    };
-    if let (true, Some(mode)) = (parsed.read_only, acts) {
-        return Err(invalid(format!(
-            "--read-only serves only the tools that change nothing, so it does not go with \
-             --mode {}; leave --mode out",
-            mode.as_str()
-        )));
-    }
-    Ok(match desktop {
-        _ if no_watch => Cli::McpNoWatch(desktop, parsed),
-        Some(desktop) => Cli::McpOn(desktop, parsed),
-        None => Cli::Mcp(parsed),
     })
 }
 

@@ -2,18 +2,18 @@
 
 use offhand_core::agents::Seat;
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::session::HALTED;
 use offhand_core::text::printable;
 
 use super::Holder;
 
-/// Why a session is stopped. `resume` lifts only the kinds its match says
-/// it may, so a new kind stops the build there.
+/// Why a session is stopped. `resume` lifts the first kind and no other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Stopped {
     /// The caller asked, with the tool `stop`.
     Caller,
-    /// The person at the machine pressed the stop key. Core's session
-    /// holds that stop too, and nothing lifts it there either.
+    /// The person at the machine pressed the stop key. Core's session saw
+    /// it, this one or the one beside it, and nothing lifts it.
     Person,
     /// The person asked for it from outside, with `offhand stop`. The place
     /// in the list holds that stop, and nothing lifts it there either.
@@ -28,7 +28,10 @@ impl Holder {
         if self.seat.as_ref().is_some_and(Seat::stop_asked) {
             return Some(Stopped::Outside);
         }
-        self.stopped
+        if self.side.stopped_by_key() {
+            return Some(Stopped::Person);
+        }
+        self.side.halted().then_some(Stopped::Caller)
     }
 
     /// What `status` says of whether the session goes on. `unwatched` is
@@ -68,29 +71,20 @@ impl Holder {
 
     /// Makes `observe` and `act` fail with `refused` until `resume`. The
     /// person's stop stays the person's: the caller's own could be lifted.
-    pub const fn stop(&mut self) {
-        match self.stopped {
-            Some(Stopped::Caller) | None => self.stopped = Some(Stopped::Caller),
-            Some(Stopped::Person | Stopped::Outside) => {}
-        }
+    pub fn stop(&mut self) {
+        self.side.halt();
     }
 
     /// Lifts the caller's own stop, and no other kind.
-    pub const fn resume(&mut self) {
-        match self.stopped {
-            Some(Stopped::Caller) | None => self.stopped = None,
-            Some(Stopped::Person | Stopped::Outside) => {}
-        }
+    pub fn resume(&mut self) {
+        self.side.lift();
     }
 
     /// An error while the session is stopped, saying by whom.
     pub fn running(&self) -> Result<(), Error> {
         match self.stopped() {
             None => Ok(()),
-            Some(Stopped::Caller) => Err(Error::new(
-                ErrorCode::Refused,
-                "the session is stopped; the tool resume lifts the stop",
-            )),
+            Some(Stopped::Caller) => Err(Error::new(ErrorCode::Refused, HALTED)),
             Some(Stopped::Person) => Err(Error::new(
                 ErrorCode::Refused,
                 "the person at the machine stopped the session with the stop key; no tool lifts \

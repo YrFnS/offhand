@@ -9,7 +9,9 @@
 use std::path::{self, PathBuf};
 use std::{env, iter};
 
+#[cfg(test)]
 use offhand_core::desktop::Desktop;
+use offhand_core::desktop::Desktops;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use serde_json::{Value, json};
@@ -59,7 +61,7 @@ const HARNESSES: [Harness; 4] = [
 /// Prints the entries for the executable that is running, with the mode,
 /// the desktop, `--no-watch`, the config file and `--read-only` as this
 /// call named them. The config file need not exist.
-pub fn run(args: &McpArgs, desktop: Option<Desktop>, no_watch: bool) -> Result<(), Error> {
+pub fn run(args: &McpArgs, desktop: Option<Desktops>, no_watch: bool) -> Result<(), Error> {
     let exe = env::current_exe().map_err(|error| io(format!("finding offhand: {error}")))?;
     let config = match &args.config {
         Some(path) => {
@@ -88,9 +90,10 @@ pub fn render(exe: &str, read_only: bool, mode: Option<Mode>, config: Option<&st
 pub fn render_on(
     exe: &str,
     read_only: bool,
-    run: (Option<Mode>, Option<Desktop>),
+    (mode, desktop): (Option<Mode>, Option<Desktop>),
     config: Option<&str>,
 ) -> String {
+    let run = (mode, desktop.map(Desktops::from));
     render_all(exe, read_only, run, false, config)
 }
 
@@ -101,7 +104,7 @@ pub fn render_on(
 pub fn render_all(
     exe: &str,
     read_only: bool,
-    (mode, desktop): (Option<Mode>, Option<Desktop>),
+    (mode, desktop): (Option<Mode>, Option<Desktops>),
     no_watch: bool,
     config: Option<&str>,
 ) -> String {
