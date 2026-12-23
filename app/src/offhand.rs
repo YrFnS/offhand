@@ -2,8 +2,9 @@
 //! length of what it says.
 
 use std::env::{self, consts::EXE_SUFFIX};
+use std::ffi::OsStr;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -21,8 +22,10 @@ const LIMIT: Duration = Duration::from_secs(5);
 /// Bytes read of what one call prints, far above any true answer.
 const LONGEST_ANSWER: u64 = 1024 * 1024;
 
-/// Characters shown of a reason: a long path and what is wrong with it.
-const LONGEST_REASON: usize = 600;
+/// Characters kept of a reason. That of a failed `offhand stop --all` names
+/// each agent, with some 100 characters of why, and no name may be cut off:
+/// this is room for 200 agents.
+const LONGEST_REASON: usize = 20_000;
 
 /// Why there is no answer. `detail` is safe to show.
 #[derive(Debug, PartialEq)]
@@ -38,6 +41,15 @@ impl Failure {
             detail: plain(detail, LONGEST_REASON),
         }
     }
+
+    /// Whether offhand ran and did not say what it did, so that a stop may
+    /// have been carried out all the same.
+    pub fn leaves_doubt(&self) -> bool {
+        match self.trouble {
+            Trouble::NoAnswer | Trouble::Silent | Trouble::Unreadable => true,
+            Trouble::NotFound | Trouble::NotStarted | Trouble::Refused => false,
+        }
+    }
 }
 
 /// What came of asking to stop one agent.
@@ -50,6 +62,8 @@ pub enum Stop {
     Ended,
     /// The number belongs to another agent now, which was left alone.
     Another,
+    /// `offhand stop` ran, and whether it stopped the agent is not known.
+    InDoubt(Failure),
 }
 
 /// The CLI, as the person named it or as it is found at each call.
@@ -93,7 +107,8 @@ impl Offhand {
 
     /// Stops the agent whose `Agent::id` is `id`. The list is read again
     /// first: `offhand stop` knows an agent by its number alone, and the
-    /// number may have passed to another one since the person saw it.
+    /// number may have passed to another one since the person saw it. After
+    /// an error the agent was not stopped.
     pub fn stop(&self, number: &str, id: &str) -> Result<Stop, Failure> {
         let agents = self.agents()?;
         if !agents.iter().any(|agent| agent.is(number, id)) {
@@ -102,7 +117,10 @@ impl Offhand {
                 .any(|agent| agent.number.to_string() == number);
             return Ok(if taken { Stop::Another } else { Stop::Ended });
         }
-        let done: Stopped = self.ask(&["stop", number])?;
+        let done: Stopped = match self.ask(&["stop", number]) {
+            Err(failure) if failure.leaves_doubt() => return Ok(Stop::InDoubt(failure)),
+            answer => answer?,
+        };
         let named = done.stopped.iter().any(|one| one.to_string() == number);
         Ok(if named {
             Stop::Stopped
@@ -127,15 +145,9 @@ impl Offhand {
                 .filter(|path| path.is_file())
                 .ok_or_else(|| Failure::new(Trouble::NotFound, &named.to_string_lossy()));
         }
-        let beside = env::current_exe()
-            .ok()
-            .and_then(|own| Some(own.parent()?.to_path_buf()));
+        let own = env::current_exe().unwrap_or_default();
         let path = env::var_os("PATH").unwrap_or_default();
-        beside
-            .into_iter()
-            .chain(env::split_paths(&path))
-            // A relative entry would depend on where the panel was started.
-            .filter(|folder| folder.is_absolute())
+        folders(&own, &path)
             .map(|folder| folder.join(format!("offhand{EXE_SUFFIX}")))
             .find(|program| program.is_file())
             .ok_or_else(|| Failure::new(Trouble::NotFound, ""))
@@ -205,6 +217,16 @@ impl Offhand {
             }
         }
     }
+}
+
+/// Where offhand is looked for: beside the program `own`, then in the folders
+/// of `path`. A relative one would depend on where the panel was started.
+fn folders(own: &Path, path: &OsStr) -> impl Iterator<Item = PathBuf> {
+    let beside = own.parent().map(Path::to_path_buf);
+    beside
+        .into_iter()
+        .chain(env::split_paths(path))
+        .filter(|folder| folder.is_absolute())
 }
 
 /// Reads `pipe` on a thread of its own, so that a program which fills one

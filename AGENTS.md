@@ -135,8 +135,13 @@ Before every commit: `cargo fmt --all --check`,
 protocol message) ships with its test. `benchmarks/` has tests of its own,
 which CI does not run: run them before a change there (its `README.md`).
 
-CI runs the same three on Windows, Linux and macOS, plus `cargo deny check`
-(the dependency policy in `deny.toml`) and `scripts/check-commits.sh` (the Git
+`app/` is a workspace of its own, which those do not reach. For a change in it,
+run there: `cargo fmt --check`,
+`cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`.
+
+CI runs the same three on Windows, Linux and macOS, those of `app/` on Windows
+and Linux, plus `cargo deny check` (the dependency policy in `deny.toml` and
+`app/deny.toml`) and `scripts/check-commits.sh` (the Git
 rules below). Its Ubuntu job also runs the tests that need an X server, on a
 virtual one (Xvfb). `main` takes changes only through a pull request with CI
 green.

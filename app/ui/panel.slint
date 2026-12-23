@@ -167,6 +167,21 @@ export component PanelWindow inherits Window {
 
     property <bool> about-shown;
 
+    // How long a person needs to see that the lines have moved.
+    property <duration> settling-time: 700ms;
+
+    // A line went away, and another agent's Stop may be under the pointer.
+    public function rows-moved() {
+        settling.running = true;
+        settling.restart();
+    }
+
+    settling := Timer {
+        interval: root.settling-time;
+        running: false;
+        triggered => { self.running = false; }
+    }
+
     title: Words.title;
     preferred-width: 880px;
     preferred-height: 440px;
@@ -268,34 +283,39 @@ export component PanelWindow inherits Window {
                     duration: Words.running;
                 }
                 Rectangle { height: 1px; background: Theme.line; }
-                rows := ScrollView {
+                Rectangle {
                     vertical-stretch: 1;
-                    content-width: self.visible-width;
-                    accessible-role: list;
-                    accessible-label: Words.heading(root.agents.length);
+                    rows := ScrollView {
+                        content-width: self.visible-width;
+                        accessible-role: list;
+                        accessible-label: Words.heading(root.agents.length);
 
-                    // Brings the row that Tab moved to into sight.
-                    function reveal(top: length, height: length) {
-                        if (top + self.content-y < 0) {
-                            self.content-y = -top;
-                        } else if (top + height + self.content-y > self.visible-height) {
-                            self.content-y = self.visible-height - top - height;
+                        // Brings the row that Tab moved to into sight.
+                        function reveal(top: length, height: length) {
+                            if (top + self.content-y < 0) {
+                                self.content-y = -top;
+                            } else if (top + height + self.content-y > self.visible-height) {
+                                self.content-y = self.visible-height - top - height;
+                            }
                         }
-                    }
 
-                    VerticalLayout {
-                        alignment: start;
-                        for agent[index] in root.agents: AgentLine {
-                            agent: agent;
-                            striped: mod(index, 2) == 1;
-                            stop => { root.stop(agent); }
-                            changed has-focus => {
-                                if (self.has-focus) {
-                                    rows.reveal(self.y, self.height);
+                        VerticalLayout {
+                            alignment: start;
+                            for agent[index] in root.agents: AgentLine {
+                                agent: agent;
+                                striped: mod(index, 2) == 1;
+                                stop => { root.stop(agent); }
+                                changed has-focus => {
+                                    if (self.has-focus) {
+                                        rows.reveal(self.y, self.height);
+                                    }
                                 }
                             }
                         }
                     }
+                    // Takes the clicks, and only those: a key and a screen
+                    // reader name the button they press.
+                    if settling.running: TouchArea { }
                 }
             }
 
@@ -306,10 +326,17 @@ export component PanelWindow inherits Window {
                     padding: 10px;
                     padding-left: Theme.edge;
                     padding-right: Theme.edge;
-                    Text {
-                        text: root.notice;
-                        wrap: word-wrap;
-                        accessible-live-region: polite;
+                    // A long one scrolls, and leaves room for the list.
+                    notice-view := ScrollView {
+                        height: min(notice-text.preferred-height, root.height / 3);
+                        content-height: notice-text.preferred-height;
+                        notice-text := Text {
+                            // Beside the scroll bar.
+                            width: notice-view.visible-width - 16px;
+                            text: root.notice;
+                            wrap: word-wrap;
+                            accessible-live-region: polite;
+                        }
                     }
                 }
             }

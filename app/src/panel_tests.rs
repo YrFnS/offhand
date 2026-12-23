@@ -11,21 +11,57 @@ use super::*;
 use crate::agents::Agents;
 use crate::offhand::tests::{self as fake, Fake};
 
+/// Agent 2, when nothing but its number can be read.
+const SILENT: &str = r#"{"number":2,"process":null,"client":null,"desktop":null,"window":null,"state":null,"started":null}"#;
+
 /// The window with no offhand behind it, showing `agents`.
 fn window(agents: &str) -> PanelWindow {
-    init_no_event_loop();
-    let window = PanelWindow::new().unwrap();
-    open(&window, Offhand::new(Some("no-such-offhand".into())));
+    let (window, _) = panel();
     show(&window, agents);
-    window.show().unwrap();
     window
 }
 
-fn show(window: &PanelWindow, agents: &str) {
+/// The same, showing nothing yet. No call to offhand ever hands its answer
+/// back, as there is no event loop.
+fn panel() -> (PanelWindow, Arc<Panel>) {
+    init_no_event_loop();
+    let window = PanelWindow::new().unwrap();
+    let panel = open(&window, Offhand::new(Some("no-such-offhand".into())));
+    window.show().unwrap();
+    (window, panel)
+}
+
+fn parsed(agents: &str) -> Vec<Agent> {
     let said: Agents = serde_json::from_str(&format!(r#"{{"agents":[{agents}]}}"#)).unwrap();
-    let rows = said.agents.iter().map(|agent| row(agent, 1_000_000));
-    update(&window.get_agents(), rows.collect());
+    said.agents
+}
+
+fn show(window: &PanelWindow, agents: &str) {
+    update(window, &parsed(agents), |agent| row(agent, 1_000_000));
     window.set_view(View::Agents);
+}
+
+fn numbers(window: &PanelWindow) -> Vec<String> {
+    let rows = window.get_agents();
+    rows.iter().map(|row| row.number.to_string()).collect()
+}
+
+/// Where the pointer is when it is on the button `label`.
+fn place(window: &PanelWindow, label: &str) -> slint::LogicalPosition {
+    let button = button(window, label);
+    let (corner, size) = (button.absolute_position(), button.size());
+    slint::LogicalPosition::new(corner.x + size.width / 2.0, corner.y + size.height / 2.0)
+}
+
+fn click(window: &PanelWindow, position: slint::LogicalPosition) {
+    let button = PointerEventButton::Left;
+    for event in [
+        WindowEvent::PointerMoved { position },
+        WindowEvent::PointerPressed { position, button },
+        WindowEvent::PointerReleased { position, button },
+    ] {
+        window.window().dispatch_event(event);
+    }
 }
 
 fn agent(number: u32, state: &str) -> String {
@@ -97,8 +133,7 @@ fn a_screen_reader_hears_each_agent_and_each_button() {
 
 #[test]
 fn an_agent_that_cannot_be_read_is_shown_and_can_be_stopped() {
-    let silent = r#"{"number":2,"process":null,"client":null,"desktop":null,"window":null,"state":null,"started":null}"#;
-    let window = window(silent);
+    let window = window(SILENT);
     assert_eq!(
         labels(&window, AccessibleRole::ListItem),
         ["Agent 2, unknown, what it says of itself cannot be read"]
@@ -146,10 +181,7 @@ fn the_keyboard_stays_with_its_agent_when_another_one_ends() {
 fn a_click_that_the_list_moves_under_stops_no_other_agent() {
     let window = window(&[agent(2, "ready"), agent(3, "ready"), agent(4, "ready")].join(","));
     let pressed = pressed(&window);
-    let stop = button(&window, "Stop agent 3, claude-code");
-    let (corner, size) = (stop.absolute_position(), stop.size());
-    let position =
-        slint::LogicalPosition::new(corner.x + size.width / 2.0, corner.y + size.height / 2.0);
+    let position = place(&window, "Stop agent 3, claude-code");
     let button = PointerEventButton::Left;
     let mouse = window.window();
     mouse.dispatch_event(WindowEvent::PointerMoved { position });
@@ -159,6 +191,100 @@ fn a_click_that_the_list_moves_under_stops_no_other_agent() {
     mock_elapsed_time(50);
     mouse.dispatch_event(WindowEvent::PointerReleased { position, button });
     assert!(!pressed.borrow().contains(&"4".into()), "{pressed:?}");
+}
+
+#[test]
+fn a_click_on_lines_that_have_just_moved_does_nothing() {
+    let lines = [2, 3, 4, 5].map(|number| agent(number, "ready"));
+    let window = window(&lines.join(","));
+    let pressed = pressed(&window);
+    let pointer = place(&window, "Stop agent 3, claude-code");
+    show(&window, &lines[1..].join(","));
+    click(&window, pointer);
+    // Each line that goes away begins the wait again.
+    mock_elapsed_time(500);
+    show(&window, &lines[2..].join(","));
+    mock_elapsed_time(500);
+    click(&window, pointer);
+    assert!(pressed.borrow().is_empty(), "{pressed:?}");
+    // What names its button needs no wait.
+    button(&window, "Stop agent 4, claude-code").invoke_accessible_default_action();
+    assert_eq!(*pressed.borrow(), ["4"]);
+    mock_elapsed_time(300);
+    click(&window, pointer);
+    assert_eq!(*pressed.borrow(), ["4", "5"]);
+}
+
+#[test]
+fn a_new_agent_comes_last_and_moves_no_other() {
+    let (window, panel) = panel();
+    let both = [agent(2, "ready"), agent(3, "ready")].join(",");
+    panel.listed(&window, Ok(parsed(&agent(3, "ready"))));
+    let pressed = pressed(&window);
+    let pointer = place(&window, "Stop agent 3, claude-code");
+    panel.listed(&window, Ok(parsed(&both)));
+    assert_eq!(numbers(&window), ["3", "2"]);
+    click(&window, pointer);
+    assert_eq!(*pressed.borrow(), ["3"]);
+    // The order outlives a list that could not be read.
+    let failure = Offhand::new(Some("no-such-offhand".into())).agents();
+    panel.listed(&window, failure);
+    assert_eq!(window.get_view(), View::Failed);
+    panel.listed(&window, Ok(parsed(&both)));
+    assert_eq!(numbers(&window), ["3", "2"]);
+}
+
+#[test]
+fn an_agent_keeps_its_line_when_its_entry_cannot_be_read() {
+    let window = window(SILENT);
+    let pressed = pressed(&window);
+    let id = || window.get_agents().row_data(0).unwrap().id;
+    // About, Stop all, Stop agent 2.
+    for _ in 0..3 {
+        press(&window, Key::Tab);
+    }
+    let known = agent(2, "ready");
+    for (says, is) in [(known.as_str(), "2/20/992700"), (SILENT, "2/20/992700")] {
+        show(&window, says);
+        assert_eq!(id(), is);
+        press(&window, Key::Return);
+    }
+    assert_eq!(*pressed.borrow(), ["2", "2"]);
+    // Another agent with the number is another line, without the keyboard.
+    show(
+        &window,
+        &known.replace(r#""process":20"#, r#""process":21"#),
+    );
+    assert_eq!(id(), "2/21/992700");
+    press(&window, Key::Return);
+    assert_eq!(pressed.borrow().len(), 2);
+}
+
+#[test]
+fn an_agent_stays_stopping_when_its_entry_cannot_be_read() {
+    let known = agent(2, "ready");
+    for (before, after) in [(known.as_str(), SILENT), (SILENT, known.as_str())] {
+        let (window, panel) = panel();
+        panel.listed(&window, Ok(parsed(before)));
+        let row = window.get_agents().row_data(0).unwrap();
+        panel.stop(row);
+        panel.listed(&window, Ok(parsed(after)));
+        let row = window.get_agents().row_data(0).unwrap();
+        assert_eq!(row.state, AgentState::Stopping, "{after}");
+    }
+}
+
+#[test]
+fn a_list_read_before_a_stop_ended_is_thrown_away() {
+    let (window, panel) = panel();
+    panel.stopped(&window, "stopped".into());
+    assert!(panel.calls().listing, "the list is read after a stop");
+    panel.stopped(&window, "stopped".into());
+    panel.listed(&window, Ok(parsed(&agent(2, "ready"))));
+    assert!(numbers(&window).is_empty());
+    assert!(panel.calls().listing, "and read again");
+    panel.listed(&window, Ok(parsed(&agent(2, "stopped"))));
+    assert_eq!(numbers(&window), ["2"]);
 }
 
 #[test]
@@ -203,39 +329,67 @@ fn escape_closes_about_and_stop_all_stays_in_reach() {
 
 /// The one test with an event loop: Slint's stand-in has one per process.
 #[test]
-fn a_press_on_stop_reaches_offhand_and_the_list_is_read_again() {
+fn a_press_on_stop_reaches_offhand_and_says_what_came_of_it() {
+    const STOPPED: &str = r#"{"data":{"stopped":[2]}}"#;
+    const FAILED: &str = r#"{"error":{"message":"not stopped: agent 2 (why). The stop key still stops it. Stopped: 1, 3"}}"#;
+    // The button, what offhand answers, and how the notice begins.
+    let mut steps = vec![
+        (
+            "Stop agent 2, codex",
+            STOPPED,
+            "Agent 2 was stopped.",
+        ),
+        (
+            "Stop agent 2, codex",
+            "cut",
+            "It is not known whether agent 2 was stopped: see its state in the list. offhand gave",
+        ),
+        (
+            "Stop all",
+            FAILED,
+            "Stop all failed. offhand says: not stopped: agent 2 (why). The stop key still stops it. Stopped: 1, 3",
+        ),
+        (
+            "Stop all",
+            "cut",
+            "It is not known which agents were stopped: see their states in the list. offhand gave",
+        ),
+        // No answer is waited for: the window closes at once.
+        ("Stop agent 2, codex", STOPPED, ""),
+    ]
+    .into_iter()
+    .peekable();
     init_integration_test_with_system_time();
-    let fake = Fake::new("pressed")
-        .says("agents.out", &fake::list(&[fake::agent(2, 20)]))
-        .says("stop.out", r#"{"data":{"stopped":[2]}}"#);
+    let fake = Fake::new("pressed").says("agents.out", &fake::list(&[fake::agent(2, 20)]));
     let window = PanelWindow::new().unwrap();
-    let panel = open(&window, fake.offhand());
-    window.show().unwrap();
-    panel.refresh();
-    let shown = window.as_weak();
-    let mut looks = 0;
+    let (shown, answers) = (window.as_weak(), fake.answers("stop.out"));
+    let (mut looks, mut pressed) = (0, false);
     let timer = Timer::default();
     timer.start(TimerMode::Repeated, Duration::from_millis(20), move || {
         let window = shown.unwrap();
         looks += 1;
-        let done = !window.get_notice().is_empty() && !panel.calls().listing;
-        if done || looks > 3000 {
-            slint::quit_event_loop().unwrap();
-        } else if window.get_agents().row_count() == 1 {
-            // Pressed at each look, and still one Stop: the rest find its
-            // button off.
-            button(&window, "Stop agent 2, codex").mock_single_click(PointerEventButton::Left);
+        assert!(looks < 3000, "still `{}`", window.get_notice());
+        let Some(&(label, answer, notice)) = steps.peek() else {
+            return slint::quit_event_loop().unwrap();
+        };
+        if pressed && window.get_notice().starts_with(notice) {
+            steps.next();
+            pressed = false;
+            return;
+        }
+        let row = window.get_agents().row_data(0);
+        if pressed || row.is_some_and(|row| row.state == AgentState::Ready) {
+            if !pressed {
+                answers(answer);
+            }
+            // Pressed at each look, and still one Stop: see the calls.
+            button(&window, label).mock_single_click(PointerEventButton::Left);
+            pressed = true;
         }
     });
-    slint::run_event_loop().unwrap();
-    assert_eq!(window.get_notice(), "Agent 2 was stopped.");
-    assert_eq!(
-        fake.calls(),
-        [
-            "agents --json",
-            "agents --json",
-            "stop 2 --json",
-            "agents --json"
-        ]
-    );
+    run_in(&window, fake.offhand()).unwrap();
+    let mut stops = fake.calls();
+    stops.retain(|call| call != "agents --json");
+    let (one, all) = ("stop 2 --json", "stop --all --json");
+    assert_eq!(stops, [one, one, all, all, one]);
 }
