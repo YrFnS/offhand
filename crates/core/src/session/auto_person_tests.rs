@@ -230,7 +230,8 @@ fn the_persons_input_pauses_real_input_and_lets_go_of_what_is_held() {
     let lines = batch("click #2\nkey ctrl+a*3\nclick #2");
     let result = session.run(&mut fake, number, &lines).unwrap();
     assert_eq!((result.done, result.dropped), (1, 1));
-    assert_eq!(result.ways, [(1, Way::Behind)]);
+    // The line that was cut short had posted input, and is named for it.
+    assert_eq!(result.ways, [(1, Way::Behind), (2, Way::Begun)]);
     let error = stopped(&result).clone();
     assert_eq!(error.code, ErrorCode::Refused);
     assert!(error.message.ends_with(REAL_INPUT_PAUSED), "{error}");
@@ -258,6 +259,7 @@ fn the_persons_input_pauses_real_input_and_lets_go_of_what_is_held() {
     let lines = batch("click #2\nclick #3 right");
     let result = session.run(&mut fake, number, &lines).unwrap();
     assert_eq!((result.done, stopped(&result)), (1, &error));
+    assert_eq!(result.ways, [(1, Way::Behind)], "nothing was posted");
     received.push(behind);
     assert_eq!(fake.received(), received);
     assert!(fake.asked().is_empty());

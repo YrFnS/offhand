@@ -214,6 +214,7 @@ pub(super) fn drive(
                 stop_key.check(held.platform())?;
                 person.check(held.platform())?;
                 held.post(&event)?;
+                person.posted = true;
             }
             drop(held);
             let now = platform.window(window, Some(change))?;

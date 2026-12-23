@@ -26,8 +26,8 @@ pub fn ways_line(result: &BatchResult) -> Option<String> {
 }
 
 /// Puts the same in `data` as `ways`, each with its `line` and its `way`:
-/// `behind`, `screen` or `real_input`. Where `ways_line` is None there is
-/// no such key.
+/// `behind`, `screen`, `real_input` or `real_input_begun`. Where `ways_line`
+/// is None there is no such key.
 pub fn add_ways(data: &mut Value, result: &BatchResult) {
     if !result.ways.is_empty() {
         let ways =

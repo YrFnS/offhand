@@ -9,7 +9,7 @@ use super::fixtures::{WINDOW, batch, stop_code};
 use super::pause_tests::{PAUSED, grace};
 use super::window::FRONT_TAP;
 use super::window_tests::{desk, observed};
-use super::{BatchResult, Session};
+use super::{BatchResult, Session, Way};
 use crate::actions::{Button, WindowChange};
 use crate::config::Drive;
 use crate::desktop::Desktop;
@@ -239,6 +239,22 @@ fn the_persons_own_input_pauses_the_line_and_the_key_is_let_go() {
         }
     }
     assert!(paused > 2 && ran > 0, "{paused} paused and {ran} ran");
+}
+
+#[test]
+fn a_refusal_after_the_key_is_named_in_auto_mode_as_begun() {
+    for (drive, ways) in [
+        (tapping(), vec![(1, Way::Begun)]),
+        (Drive::default(), vec![]),
+    ] {
+        let mut fake = behind(FrontRule::Never);
+        let (session, number) = observed(Mode::Auto, Desktop::Person, &mut fake);
+        let mut session = session.with_person(&drive);
+        let result = session.run(&mut fake, number, &batch("window front"));
+        let result = result.expect("the batch is taken");
+        assert_eq!(stop_code(&result), Some(ErrorCode::Refused));
+        assert_eq!(result.ways, ways);
+    }
 }
 
 #[test]

@@ -218,7 +218,9 @@ pub(super) fn perform(
             travel::inside(bounds, *x, *y)?;
             travel::shows(held.platform(), window, *x, *y)?;
         }
-        stop_key.posting(event, || held.post(event), sleep)
+        stop_key.posting(event, || held.post(event), sleep)?;
+        person.posted = true;
+        Ok(())
     })
 }
 
