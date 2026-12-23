@@ -325,11 +325,14 @@ impl Control {
         }
     }
 
-    /// Whether the text a combo box shows is `name`, letter for letter.
+    /// Whether the text a combo box shows is `name`, letter for letter. Half
+    /// an emoji is as good as any other: UI Automation's name has a mark of
+    /// the same length in its place.
     fn reads(self, name: &HSTRING) -> Result<bool> {
         // Room for one character more than the name has, and the zero after
         // it, so that a longer text is seen to be longer.
-        Ok(self.text(name.len() + 2)? == name[..])
+        let text = self.text(name.len() + 2)?;
+        Ok(String::from_utf16_lossy(&text) == name.to_string_lossy())
     }
 
     /// The text a combo box shows, as much of it as `room` characters hold
