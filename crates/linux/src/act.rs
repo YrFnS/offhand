@@ -317,11 +317,7 @@ fn select(bus: &mut Bus, node: &Node, selected: bool) -> Result<(), Error> {
 /// Chooses the option of the drop-down list `list` called `name`, and is
 /// done only when the list then has it.
 fn choose(bus: &mut Bus, list: &Kept, name: &str) -> Result<(), Error> {
-    let option = Kept {
-        node: combo::option(bus, &list.node, name)?,
-        password: false,
-        parent_selects: false,
-    };
+    let option = Kept::new(combo::option(bus, &list.node, name)?);
     let facts = read_facts(bus, &option)?;
     let Plan::Do(index) = plan(&facts, &ElementAction::Press, false)? else {
         return Err(unsupported("the option of this name takes no click"));
