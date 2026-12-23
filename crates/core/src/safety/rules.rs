@@ -3,7 +3,7 @@
 use crate::actions::KeyCombo;
 use crate::error::{Error, ErrorCode};
 use crate::platform::OpenTarget;
-use crate::text::is_invisible;
+use crate::text::{is_invisible, unmarked};
 
 /// The Arabic "and", which is written as one word with the word after it, as
 /// in "save and send".
@@ -167,9 +167,11 @@ impl RiskRules {
     }
 
     /// What a reason calls the risk word or phrase that `label` contains as
-    /// whole words.
+    /// whole words, with or without the mark of its access key: "S&end" is
+    /// shown as "Send", and a line may call it either.
     pub fn risky_word(&self, label: &str) -> Option<&str> {
-        self.risky.find(label)
+        let as_written = self.risky.find(label);
+        as_written.or_else(|| self.risky.find(&unmarked(label)))
     }
 
     pub fn risky_key(&self, combo: &KeyCombo) -> bool {

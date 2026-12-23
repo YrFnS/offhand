@@ -143,6 +143,8 @@ mod own_key_tests;
 #[cfg(test)]
 mod own_mouse_tests;
 #[cfg(test)]
+mod own_named_tests;
+#[cfg(test)]
 mod own_page_tests;
 #[cfg(test)]
 mod own_press_tests;
