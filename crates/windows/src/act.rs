@@ -78,6 +78,7 @@ impl From<windows::core::Error> for Failed {
             UIA_E_ELEMENTNOTAVAILABLE => Self::Element(ErrorCode::StaleRef, GONE),
             UIA_E_ELEMENTNOTENABLED => unsupported("the element is disabled"),
             classic::NO_SUCH_OPTION => unsupported(classic::NO_OPTION),
+            classic::NOT_OPENED => unsupported(classic::CLOSED),
             UIA_E_INVALIDOPERATION | UIA_E_NOTSUPPORTED => {
                 unsupported("the element does not accept this action as it is now")
             }

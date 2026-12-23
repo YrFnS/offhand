@@ -7,13 +7,15 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::{Error, HRESULT};
 
 use crate::act::{Failed, unsupported};
-use crate::classic::{By, Kind, NO_OPTION, NO_SUCH_OPTION, by};
+use crate::classic::{By, CLOSED, Kind, NO_OPTION, NO_SUCH_OPTION, NOT_OPENED, by};
 use crate::mapping::{Properties, capabilities, setting};
 
 #[test]
 fn a_name_that_no_option_has_is_said_to_be_that() {
-    let failed = Failed::from(Error::from_hresult(HRESULT(NO_SUCH_OPTION as i32)));
-    assert_eq!(failed, unsupported(NO_OPTION));
+    for (code, said) in [(NO_SUCH_OPTION, NO_OPTION), (NOT_OPENED, CLOSED)] {
+        let failed = Failed::from(Error::from_hresult(HRESULT(code as i32)));
+        assert_eq!(failed, unsupported(said));
+    }
 }
 
 /// All but `Options`.

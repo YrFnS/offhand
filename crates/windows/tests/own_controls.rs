@@ -313,9 +313,10 @@ fn the_app_hears_of_each_choice_once() {
 
     let set = |text: &str| SetValue(text.to_owned());
     let (tab, item, combo) = (Role::Tab, Role::ListItem, Role::ComboBox);
-    // The action, what the app hears of it, and part of a refusal. The
-    // numbers are LBN_SELCHANGE and CBN_SELCHANGE (1), CBN_SELENDOK (9),
-    // CBN_EDITUPDATE (6) and CBN_EDITCHANGE (5).
+    // The action, what the app hears of it, and part of a refusal: SELCHANGE
+    // (1), SELENDOK (9), EDITUPDATE (6), EDITCHANGE (5), and of a list that is
+    // opened to look for a name DROPDOWN (7), SELENDCANCEL (10), CLOSEUP (8).
+    let looked = " 6=7 6=10 6=8";
     let steps = [
         (tab, "Numbers", Press, " 1=leaves 1=shown", None),
         (tab, "Numbers", Press, "", None),
@@ -331,9 +332,9 @@ fn the_app_hears_of_each_choice_once() {
         (combo, "Fixed", set("Redder"), " 6=9 6=1", None),
         (combo, "Fixed", set("Redder"), "", None),
         // The start of a name is no name.
-        (combo, "Fixed", set("Re"), "", Some("no option")),
+        (combo, "Fixed", set("Re"), looked, Some("no option")),
         // Nor is one in another case, and the choice stays.
-        (combo, "Fixed", set("redder"), "", Some("no option")),
+        (combo, "Fixed", set("redder"), looked, Some("no option")),
         (combo, "Free", set("Elm"), " 7=9 7=1", None),
         (combo, "Free", set("Ash"), " 7=6 7=5", None),
         // There it is a text like any other.
@@ -381,12 +382,11 @@ fn the_app_hears_of_each_choice_once() {
     assert_eq!(find(&root, item, "Tea").state.selected, Some(true));
 
     // While a list is open the window is read whole, each option once.
-    let opened = platform.act(find(&root, combo, "Fixed").handle, &ElementAction::Expand);
-    assert_eq!(opened.map_err(|error| error.message), Ok(()));
+    let fixed = find(&root, combo, "Fixed").handle;
+    (platform.act(fixed, &ElementAction::Expand)).expect("the list opens");
     let root = platform.snapshot(window).expect("the window is read");
     assert_eq!(all(&root).iter().filter(|e| e.name == "Red").count(), 1);
-    let chosen = platform.act(find(&root, item, "Red").handle, &Press);
-    assert_eq!(chosen.map_err(|error| error.message), Ok(()));
+    (platform.act(find(&root, item, "Red").handle, &Press)).expect("it is chosen");
     assert!(heard(&mut platform, window).ends_with(" 6=9 6=1"));
 
     let pid = stand_in.process.id();

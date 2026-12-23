@@ -43,8 +43,10 @@ impl WindowsPlatform {
         action: &ElementAction,
     ) -> Result<(), Failed> {
         let setting_off = self.reader.auto_set_focus_off();
-        let classic = classic::of(&self.reader, element, action, self.timeout)?;
         let own = self.own.is_some();
+        // Drive mode, which watches the person's input, may take theirs.
+        let opens = own || self.person.is_some();
+        let classic = classic::of(&self.reader, element, action, self.timeout, opens)?;
         act::perform(element, window, own, action, setting_off, classic)
     }
 
