@@ -52,7 +52,7 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::JobObjects::{AssignProcessToJobObject, TerminateJobObject};
 use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, DESKTOP_CREATEWINDOW, DESKTOP_ENUMERATE,
-    DESKTOP_READOBJECTS, GetThreadDesktop, HDESK, SetThreadDesktop,
+    DESKTOP_HOOKCONTROL, DESKTOP_READOBJECTS, GetThreadDesktop, HDESK, SetThreadDesktop,
 };
 use windows::Win32::System::Threading::{
     CREATE_SUSPENDED, CreateProcessW, GetCurrentThreadId, PROCESS_INFORMATION, ResumeThread,
@@ -81,6 +81,18 @@ mod profile_turn_tests;
 mod view;
 #[cfg(test)]
 mod view_tests;
+
+/// The rights the desktop is made with, which its threads join it by.
+/// Creating needs the right to make a window there, and listing its windows
+/// the next two. The right to change the input desktop is not asked for.
+///
+/// The right to hook is for UI Automation: it reads a control of the
+/// system's own from inside its app, where it gets by a hook, and without
+/// the right it reads the control through the older MSAA instead. The rows
+/// of a tree then come as one flat list, closed branches and all, and none
+/// can be expanded (System Information, Windows 11).
+pub(crate) const RIGHTS: u32 =
+    DESKTOP_CREATEWINDOW.0 | DESKTOP_READOBJECTS.0 | DESKTOP_ENUMERATE.0 | DESKTOP_HOOKCONTROL.0;
 
 /// How many desktops this process has made, so that each has its own name.
 static MADE: AtomicU32 = AtomicU32::new(0);
@@ -148,10 +160,6 @@ impl OwnDesktop {
         let made = MADE.fetch_add(1, Ordering::Relaxed);
         let name = format!("{}{}-{made}", job::PREFIX, std::process::id());
         let job = job::make(&name)?;
-        // Creating needs the right to make a window there, and listing its
-        // windows the other two. The right to change the input desktop is
-        // not asked for.
-        let rights = DESKTOP_CREATEWINDOW.0 | DESKTOP_READOBJECTS.0 | DESKTOP_ENUMERATE.0;
         // SAFETY: the name is a string that ends in a zero and outlives the
         // call; no device, no mode and no security attributes are given,
         // which each of those arguments allows.
@@ -161,7 +169,7 @@ impl OwnDesktop {
                 PCWSTR::null(),
                 None,
                 DESKTOP_CONTROL_FLAGS(0),
-                rights,
+                RIGHTS,
                 None,
             )
         }
