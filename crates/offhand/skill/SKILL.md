@@ -189,19 +189,19 @@ in double quotes, with `\n`, `\t`, `\"` and `\\` inside it.
 - `drag #3 #9` drags from the first target to the second.
 - `scroll #20 down 5` scrolls `up`, `down`, `left` or `right`, here 5 steps.
 - `type "hello\n"` types the text where keyboard focus is.
-- `set #31 "Sam"` replaces the value of a field.
-- `key ctrl+shift+t` presses a key or a combination. `key tab*3` presses it
-  three times, and `key ctrl+a ctrl+c` is two presses. Modifiers are `ctrl`,
+- `set #31 "Sam"` replaces the value of a field, or chooses the option of
+  that name of a combobox: in drive mode also with no `set` listed.
+- `key ctrl+shift+t` presses a key or a combination. `key tab*3` is three
+  presses, and `key ctrl+a ctrl+c` two. Modifiers are `ctrl`,
   `shift`, `alt` and `meta`; keys are a letter, a digit, `enter`, `tab`,
   `esc`, `space`, `backspace`, `delete`, `home`, `end`, `pageup`,
   `pagedown`, `up`, `down`, `left`, `right` and a function key such as `f5`.
 - `focus #4` gives the element keyboard focus.
 - `open "Notepad"` opens an app by its whole name, and
   `open "https://example.com"` an address. A text with a slash in it is a
-  folder. It opens no file. On Windows it also takes the file name of the
-  program of an app the Start menu lists, as `open "charmap"` for Character
-  Map, and starts no program the Start menu does not list.
-- `wait 500` waits that many milliseconds.
+  folder. It opens no file. On Windows it also takes the program name of an
+  app the Start menu lists, as `open "charmap"`, and starts no other.
+- `wait 500` waits 500 ms.
 - `confirm "Send the email to Sam?"` asks the person at the machine, and the
   batch goes on only after a yes.
 - `window move 100,80` puts the top left of the session's window at that

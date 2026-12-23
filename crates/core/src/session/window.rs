@@ -139,6 +139,7 @@ impl Session {
             | Step::Type { .. }
             | Step::Key { .. }
             | Step::Act { .. }
+            | Step::Choose { .. }
             | Step::Check { .. }
             | Step::Already
             | Step::Open(_)

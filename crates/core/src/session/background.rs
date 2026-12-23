@@ -50,6 +50,8 @@ pub(super) fn perform(
                 |platform: &mut dyn Platform, time| stop_key.wait(platform, time, &mut *sleep);
             state::check(platform, on, *checked, limits, &mut wait)
         }
+        // `choose::offered` stopped the line before this.
+        Step::Choose { .. } => Err(needs_drive("only a click opens the list")),
         Step::Wait(time) => stop_key.wait(platform, *time, sleep),
         Step::Approved | Step::Already => Ok(()),
         Step::Window(change) => window::background(platform, (window, desktop), *change),
