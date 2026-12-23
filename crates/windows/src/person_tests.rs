@@ -11,7 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::input::{keyboard, mouse};
-use crate::person::{InputWatch, Kind, MARK, Verdict, judge, mouse_kind, note};
+use crate::person::{InputWatch, Kind, MARK, Verdict, judge, mouse_kind, note, pressing};
 use crate::person_thread_tests::alone;
 
 const KINDS: [Kind; 3] = [Kind::Act, Kind::Release, Kind::Move];
@@ -25,8 +25,22 @@ fn an_injected_event_with_the_mark_is_offhands_own_whatever_its_kind() {
     }
 }
 
+/// UI Automation performs the press of a list item by a click of its own
+/// (`classic`), which must not pass for the person's.
+#[test]
+fn an_injected_click_during_a_press_does_not_count_and_the_persons_own_does() {
+    let _alone = alone();
+    let click = |injected| judge(injected, 0, Kind::Act, true);
+    assert_eq!(pressing(|| click(true)), Verdict::Ignored);
+    assert_eq!(pressing(|| click(false)), Verdict::Person);
+    let own = pressing(|| judge(true, MARK, Kind::Act, true));
+    assert_eq!(own, Verdict::Own);
+    assert_eq!(click(true), Verdict::Person, "the press is over");
+}
+
 #[test]
 fn an_event_without_the_mark_is_not_offhands() {
+    let _alone = alone();
     // The person's own, another program's, and one that carries the number
     // without Windows saying it was injected.
     for (injected, extra) in [(false, 0), (true, 0), (true, MARK + 1), (false, MARK)] {

@@ -52,7 +52,7 @@ pub(super) fn perform(
         Ok::<_, Error>(InputEvent::PointerMove { x, y })
     };
     let events = match step {
-        Step::Act { handle, action } => return platform.act(*handle, action),
+        Step::Act { handle, action } => return platform.act_in_drive(*handle, action),
         Step::SetByHand { on, value } => {
             let window = window.ok_or_else(super::own_desktop::no_window)?;
             let mut act = |platform: &mut dyn Platform, step: &Step<'_>, of| {

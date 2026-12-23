@@ -93,6 +93,10 @@ impl Platform for Watched {
         self.platform.act(element, action)
     }
 
+    fn act_in_drive(&mut self, on: ElementHandle, action: &ElementAction) -> Result<(), Error> {
+        self.platform.act_in_drive(on, action)
+    }
+
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
         if matches!(event, InputEvent::KeyDown(_)) {
             let listed = self.platform.windows()?;

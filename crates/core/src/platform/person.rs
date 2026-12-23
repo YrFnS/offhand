@@ -10,10 +10,11 @@ use std::time::Instant;
 /// None when none runs. A press of a key or a button and a turn of the
 /// wheel count as input, and a move of the pointer when `Start` says
 /// so. A release does not: its press was counted, or was made before
-/// the watch looked. What `input` posts is never reported, and neither
-/// is what the person does while `confirm` shows them a question, which
-/// is their answer to it: when `confirm` returns, a running watch has
-/// forgotten what it saw, and looks from that moment.
+/// the watch looked. What `input` posts is never reported, nor a click the
+/// system makes itself for a press `act` asks it for. Neither is what the
+/// person does while `confirm` shows them a question, which is their answer
+/// to it: when `confirm` returns, a running watch has forgotten what it
+/// saw, and looks from that moment.
 ///
 /// The watch keeps the moment of the latest such input and nothing
 /// else: never which key, where the pointer was or what was typed. It

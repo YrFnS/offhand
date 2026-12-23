@@ -27,6 +27,19 @@ pub(super) fn without_children(node: &RawElement) -> RawElement {
 }
 
 impl FakePlatform {
+    pub(super) fn tree(&self, window: WindowHandle) -> Result<&RawElement, Error> {
+        self.scripted
+            .iter()
+            .find(|(scripted, _)| scripted.handle == window)
+            .map(|(_, tree)| tree)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::StaleRef,
+                    format!("no window has the handle {}", window.0),
+                )
+            })
+    }
+
     /// Makes this a desktop that can say which window shows at a point, as
     /// a new fake cannot: a scripted window shows at each point of its
     /// rectangle that none of `covers` holds. Each of them is a window that

@@ -118,8 +118,6 @@ pub trait Platform {
     /// the app gives the element no such text beside its name and value. It
     /// only reads. It is `refused` when the element or one inside it
     /// `hides_its_text` right now; core asks for none inside such a one.
-    ///
-    /// The body here is that of a platform that asks no app for it.
     fn text(&mut self, element: ElementHandle, most: usize) -> Result<Option<String>, Error> {
         let _ = (element, most);
         Ok(None)
@@ -130,6 +128,14 @@ pub trait Platform {
     /// OS cannot do the action without touching one of them, it fails with
     /// `unsupported` and does nothing.
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error>;
+
+    /// `act` for a line of drive mode, which may also open a closed list to
+    /// look for an option in it: an open one can take the person's mouse
+    /// and keyboard. Core asks for this in no other mode, whether a watch
+    /// for the person's input runs or not.
+    fn act_in_drive(&mut self, on: ElementHandle, action: &ElementAction) -> Result<(), Error> {
+        self.act(on, action)
+    }
 
     /// Posts one raw input event to the desktop.
     fn input(&mut self, event: &InputEvent) -> Result<(), Error>;
@@ -235,9 +241,10 @@ pub trait Platform {
 
     /// Watches the mouse and the keyboard for input that offhand did not
     /// post: the person's own, or another program's, which no platform
-    /// tells from theirs. Core runs the watch while a drive batch posts
-    /// input and at no other time. What counts as input, and what the watch
-    /// may keep of it, is said at `PersonWatch`.
+    /// tells from theirs. Core runs the watch while a drive batch runs, in
+    /// an auto batch from its first line of real input on, and at no other
+    /// time. What counts as input, and what the watch may keep of it, is
+    /// said at `PersonWatch`.
     ///
     /// A platform that cannot tell its own input from the person's returns
     /// None from `Start` too, and core then pauses for nobody. One that
@@ -252,9 +259,6 @@ pub trait Platform {
     /// point (`x`, `y`) right now: the one a click there goes to. False
     /// when another top-level window is on top of it there, of another
     /// app or of its own, and when no window is there. It only looks.
-    ///
-    /// The body here is that of a platform that cannot say which window
-    /// shows at a point.
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
         let _ = (window, x, y);
         cannot("say which window shows at a point")
@@ -269,9 +273,6 @@ pub trait Platform {
     /// it from another that takes its place by its bounds, and never acts
     /// through the handle it carries, so a platform need not read its value,
     /// and never reads a password field's.
-    ///
-    /// The body here is that of a platform that cannot say what is at a
-    /// point.
     fn element_at(
         &mut self,
         window: WindowHandle,
@@ -376,9 +377,6 @@ pub trait Platform {
     /// in front. `Front` takes the front and the keyboard, so core asks for
     /// it in drive mode only. On the agent's own desktop nothing is in front,
     /// and a platform made for it answers `Front` with `unsupported`.
-    ///
-    /// The body here is that of a platform that says nothing of how a
-    /// window is placed and changes none.
     fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
         let _ = (window, to);
         cannot("move, resize, minimize, maximize or restore a window, or bring it to the front")

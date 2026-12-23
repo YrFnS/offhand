@@ -380,6 +380,7 @@ fn the_loop_calls_nothing_that_lifts_a_stop_or_changes_a_session() {
         "Session::",
         ".confirm(",
         ".act(",
+        ".act_in_drive(",
         ".input(",
         ".post(",
         ".open(",

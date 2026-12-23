@@ -1,5 +1,5 @@
-//! The watch on the person's own mouse and keyboard, while a drive batch
-//! posts input.
+//! The watch on the person's own mouse and keyboard, while a batch may post
+//! input.
 //!
 //! A small thread asks the X server for the raw input events (XInput 2.1)
 //! of every master device: one for each press of a key, each press of a
