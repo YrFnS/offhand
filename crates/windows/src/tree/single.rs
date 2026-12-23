@@ -1,13 +1,14 @@
 //! Reads one element as it is right now, without its children: the one
-//! behind a handle, the one that holds keyboard focus, or the one at a
-//! screen point. No such read changes anything on screen.
+//! behind a handle, or the one that holds keyboard focus. `point` has the
+//! one at a screen point. No such read changes anything on screen.
 
 use offhand_core::platform::{ElementHandle, RawElement};
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_Full, IUIAutomationCacheRequest, IUIAutomationElement, TreeScope_Element,
-    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_IsPasswordPropertyId,
-    UIA_ListItemControlTypeId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
+    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_FrameworkIdPropertyId,
+    UIA_IsPasswordPropertyId, UIA_ListItemControlTypeId, UIA_NamePropertyId,
+    UIA_NativeWindowHandlePropertyId,
 };
 use windows::core::Result;
 
@@ -15,10 +16,10 @@ use super::held::{self, Held};
 use super::{TreeReader, alone, properties};
 use crate::cache::{self, request};
 
-/// The handle of the element `focused` or `at` returns. The counter that
+/// The handle of the element `focused` or `at` (`point`) returns. The counter that
 /// numbers a snapshot's elements starts above it, so it names no element
 /// kept.
-const UNKEPT: ElementHandle = ElementHandle(0);
+pub(super) const UNKEPT: ElementHandle = ElementHandle(0);
 
 impl TreeReader {
     /// The element behind `handle` as it is now, in two requests to its
@@ -53,45 +54,6 @@ impl TreeReader {
         };
         self.single(&self.refresh(&focused)?, UNKEPT, inside_password)
             .map(Some)
-    }
-
-    /// The element at the screen point (`x`, `y`), when it is inside the
-    /// window `hwnd`; None when nothing is there, or what is there is of
-    /// another window. The point is in the pixels this thread's DPI
-    /// awareness makes Windows use.
-    ///
-    /// One request finds what is at the point, and one more the element a
-    /// snapshot would list for it: a part that only the raw view has, such
-    /// as the text drawn inside a button, stands for the control it is
-    /// part of. Then, as for `focused`, one request for each element above
-    /// it says whether it is of `hwnd` and inside a password field, and of
-    /// an element outside `hwnd` nothing else is asked. Inside it, one
-    /// more request reads the element. Its value is never asked for,
-    /// whatever it is: the safety gate judges a role, a name and a state.
-    pub(crate) fn at(&self, hwnd: HWND, x: i32, y: i32) -> Result<Option<RawElement>> {
-        let place = self.place_request()?;
-        // SAFETY: both are live COM objects, and the point goes by value.
-        let found = unsafe {
-            self.automation
-                .ElementFromPointBuildCache(POINT { x, y }, &place)
-        };
-        let Some(found) = cache::found(found)? else {
-            return Ok(None);
-        };
-        // SAFETY: `automation` is a live COM object, which is all the call needs.
-        let controls = unsafe { self.automation.ControlViewWalker() }?;
-        // SAFETY: all three are live COM objects, which is all the call needs.
-        let listed = unsafe { controls.NormalizeElementBuildCache(&found, &place) };
-        let Some(found) = cache::found(listed)? else {
-            return Ok(None);
-        };
-        let Some(inside_password) = self.inside(&found, hwnd, &place)? else {
-            return Ok(None);
-        };
-        let node = self.refresh(&found)?;
-        let mut properties = properties(&node)?;
-        properties.password |= inside_password;
-        alone(&node, &properties, UNKEPT, None).map(Some)
     }
 
     /// The options an open list holds now, in groups or not, each with its
@@ -139,9 +101,14 @@ impl TreeReader {
         Ok(Some((above, HWND(window as isize as *mut _))))
     }
 
-    /// A request for what `inside` reads of an element.
-    fn place_request(&self) -> Result<IUIAutomationCacheRequest> {
-        let place = [UIA_IsPasswordPropertyId, UIA_NativeWindowHandlePropertyId];
+    /// A request for what `inside` reads of an element, and `point`.
+    pub(super) fn place_request(&self) -> Result<IUIAutomationCacheRequest> {
+        let place = [
+            UIA_IsPasswordPropertyId,
+            UIA_NativeWindowHandlePropertyId,
+            UIA_ControlTypePropertyId,
+            UIA_FrameworkIdPropertyId,
+        ];
         request(&self.automation, &place, AutomationElementMode_Full)
     }
 
@@ -150,7 +117,7 @@ impl TreeReader {
     /// None when it is of another window: the window is known by its
     /// handle, never by a name. One request for each element above it, up
     /// to the desktop when it is of another window.
-    fn inside(
+    pub(super) fn inside(
         &self,
         element: &IUIAutomationElement,
         hwnd: HWND,

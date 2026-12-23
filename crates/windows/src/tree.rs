@@ -42,6 +42,9 @@ mod look_tests;
 mod page;
 #[cfg(test)]
 mod page_tests;
+mod point;
+#[cfg(test)]
+mod point_tests;
 mod single;
 #[cfg(test)]
 mod single_tests;
@@ -192,8 +195,7 @@ impl TreeReader {
         self.page_reads = page_reads;
     }
 
-    /// Asks for the desktop's root element and lets it go: nothing of it
-    /// is read.
+    /// Asks for the desktop's root element, and reads nothing of it.
     pub(crate) fn desktop(&self) -> Result<()> {
         // SAFETY: `automation` is a live COM object, which is all the call needs.
         unsafe { self.automation.GetRootElement() }.map(drop)
@@ -246,10 +248,9 @@ impl TreeReader {
         let mut reads = 1;
         // Nothing in this loop looks at the stop key, so the config bounds
         // its reads, and their pauses together to what one request may
-        // take. With the defaults it ends after at most 18 250 ms: six
-        // reads that each take the whole 3000 ms of `limits.request_millis`
-        // and five pauses of 50 ms. The two other requests of `read` make
-        // that 24 250 ms for one snapshot.
+        // take. With the defaults it ends after at most 18 250 ms: six reads
+        // of 3000 ms each (`limits.request_millis`) and five pauses of 50 ms.
+        // One snapshot takes two requests more, so at most 24 250 ms.
         loop {
             // SAFETY: both are live COM objects, which is all the call needs.
             let tree = unsafe { window.BuildUpdatedCache(&self.tree_request) }?;
