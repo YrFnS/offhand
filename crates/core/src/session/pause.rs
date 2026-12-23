@@ -17,8 +17,9 @@
 //! watched. A platform that cannot tell its own input from the person's
 //! pauses for nobody, and no result says that it looked.
 //!
-//! In auto mode only the lines that run as drive mode's do are paused, and
-//! the watch runs for them alone (see `auto`).
+//! In auto mode the watch starts with the first line of a batch that takes
+//! real input and goes on to the end of the batch, and a pause leaves the
+//! lines that cannot reach the person's mouse or keyboard (see `auto`).
 //!
 //! The grace time excuses a hand that is still moving after something
 //! only the person did: the request that started the session's first
@@ -49,9 +50,10 @@ const PAUSED: &str = "input that offhand did not post was seen: the person at th
 /// The same of an auto session.
 const REAL_INPUT_PAUSED: &str = "input that offhand did not post was seen: the person at the \
                                  machine used their own mouse or keyboard, or another program \
-                                 posted input. The session posts no real input, and opens and \
-                                 brings forward no window, until the person says it may go on; a \
-                                 line that needs neither still runs";
+                                 posted input. Until the person says it may go on, the session \
+                                 posts no real input, opens and brings forward no window, moves no \
+                                 keyboard focus, and does nothing to its window while that is in \
+                                 front; any other line still runs";
 
 /// A watch that should run and does not: a session that cannot see the
 /// person take the mouse does not post input beside them.
@@ -238,14 +240,6 @@ impl Pause {
         self.check(platform)
     }
 
-    /// Ends the watch of an auto batch, if one runs, before a line acts
-    /// behind: what it saw until then counts.
-    pub fn leaves(&mut self, platform: &mut dyn Platform) {
-        self.last_look(platform);
-        // Nothing more can be done about a watch that will not end.
-        let _ = platform.person_input(PersonWatch::End);
-    }
-
     /// An auto line is over, so a watch that starts from here on has no
     /// grace time: nothing the person did begins it.
     pub const fn went_on(&mut self) {
@@ -279,7 +273,7 @@ impl Pause {
     /// the session as any does. It fails no line: the lines that ran stay
     /// reported as run, and the pause refuses the next batch. A session
     /// that is paused by now has nothing to learn from it, and does not
-    /// look.
+    /// look. An auto line that acts behind takes this look before it.
     pub fn last_look(&mut self, platform: &mut dyn Platform) {
         if !self.paused {
             // A watch that broke by now has no more to say, and the batch

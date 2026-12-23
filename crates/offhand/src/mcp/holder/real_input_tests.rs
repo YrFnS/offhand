@@ -141,7 +141,7 @@ fn act_says_how_each_line_ran_and_a_refused_line_says_what_to_do() {
 }
 
 #[test]
-fn a_pause_holds_real_input_alone_and_only_its_refusals_name_unpause() {
+fn a_pause_says_what_it_holds_and_only_its_refusals_name_unpause() {
     const ADVICE: &str = "the tool unpause lifts the pause";
     let mut platform = desktop();
     // They take the mouse before the first line posts.
@@ -150,7 +150,7 @@ fn a_pause_holds_real_input_alone_and_only_its_refusals_name_unpause() {
         observe_mail(),
         act(1, "type \"hi\""),
         ("status", json!({})),
-        act(1, "click #7"),
+        act(1, "wait 5\nclick #7"),
         act(1, "click #99"),
         act(1, "type \"hi\""),
         ("unpause", json!({})),
@@ -159,12 +159,14 @@ fn a_pause_holds_real_input_alone_and_only_its_refusals_name_unpause() {
     let config = config(Allow::Always);
     let out = calls_on(Ok(&mut platform), Mode::Auto, &config, &script);
     assert!(out[1].1 && out[1].0.contains(ADVICE), "{out:?}");
-    let paused = "\nreal input is paused by the person's own mouse or keyboard, or by input \
-                  another program posted, and a line that needs none still runs; unpause lifts \
-                  the pause when the person says so";
+    let paused = "\npaused by the person's own mouse or keyboard, or by input another program \
+                  posted: no real input, no focus and no line on the window while it is in \
+                  front, and any other line still runs; unpause lifts it when the person says so";
     assert!(out[2].0.ends_with(paused), "{out:?}");
-    let ran = "ran 1 line\nbehind: line 1\n";
-    assert!(!out[3].1 && out[3].0.starts_with(ran), "{out:?}");
+    // The window is in front: nothing is done to it, and a wait goes on.
+    let ran = "ran 1 line\nline 2 stopped the batch: refused: ";
+    assert!(out[3].1 && out[3].0.starts_with(ran), "{out:?}");
+    assert!(out[3].0.contains(ADVICE), "{out:?}");
     // A line that stopped for a reason of its own does not name the tool.
     assert!(out[4].1 && !out[4].0.contains(ADVICE), "{out:?}");
     assert!(out[5].1 && out[5].0.contains(ADVICE), "{out:?}");
