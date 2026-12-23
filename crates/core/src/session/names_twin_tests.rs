@@ -113,6 +113,25 @@ fn refused(fake: &mut FakePlatform, mode: Mode, line: &str) -> String {
 }
 
 #[test]
+fn a_disabled_twin_is_not_passed_over() {
+    let twin = tree_with("Archive", |archive| archive.name = "Save draft".to_owned());
+    let line = r#"click "Save draft""#;
+    let said = refused(&mut fake_with(twin), Mode::Background, line);
+    assert!(said.contains("the name of 2 elements"), "{said}");
+    assert!(said.contains("#2 button \"Save draft\" click; #5 button \"Save draft\" disabled"));
+
+    // A disabled field that takes no text now lists no `set`.
+    let twin = tree_with("Password", |field| {
+        field.name = "To".to_owned();
+        field.state.enabled = false;
+        (field.state.password, field.capabilities.set_value) = (false, false);
+    });
+    let line = r#"set "To" "sam""#;
+    let said = refused(&mut fake_with(twin), Mode::Background, line);
+    assert!(said.contains("#4 field \"To\"") && said.contains("; #8 field \"To\" disabled"));
+}
+
+#[test]
 fn each_end_of_a_drag_is_the_only_element_of_its_name() {
     let two = rows([row(20, "Apples", None), row(30, "Pears", None)]);
     for line in [r#"drag "Save draft" "Open""#, r#"drag "Open" "Inbox""#] {

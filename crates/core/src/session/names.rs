@@ -15,8 +15,9 @@
 //!    of on both sides. A role in front of the name must be the element's.
 //! 2. It takes the command, as its line in a snapshot lists it. A click and
 //!    a scroll also reach an element that lists some other command, when
-//!    none of the name lists this one. A label that takes nothing never
-//!    counts.
+//!    none of the name lists this one. An item of a menu takes a click and a
+//!    drop-down list a `set`, listed or not, as they do by number. A label
+//!    that takes nothing never counts.
 //! 3. It is the only one. With two the line is refused, whatever else tells
 //!    them apart, one of them disabled for one: the caller says which.
 //!
@@ -32,7 +33,7 @@ use super::state;
 use crate::actions::{Command, Name, NamedLine, Target};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::perception::{Element, Snapshot};
+use crate::perception::{Element, Role, Snapshot};
 use crate::platform::Platform;
 use crate::text::{fold, quote, shorten};
 
@@ -175,8 +176,16 @@ fn the_one(snapshot: &Snapshot, line: &Command, name: &Name, chars: usize) -> Re
         if best.is_none() {
             continue;
         }
-        let mut able = called;
-        able.retain(|element| takes(line, element) == best);
+        let able = |element: &Element| takes(line, element) == best;
+        // An app may take the command from a control while it is disabled,
+        // as a field then takes no text: one is known by its role.
+        let twin = |element: &Element| {
+            let role = |other: &&Element| other.role == element.role && able(other);
+            !element.state.enabled && called.iter().any(role)
+        };
+        let able: Vec<_> = (called.iter().copied())
+            .filter(|element| able(element) || twin(element))
+            .collect();
         return match able.as_slice() {
             [one] if one.state.enabled => Ok(one.id),
             // It may be enabled a moment later.
@@ -209,9 +218,9 @@ fn the_one(snapshot: &Snapshot, line: &Command, name: &Name, chars: usize) -> Re
 }
 
 /// How well `element` takes `line`: 0 when its line in a snapshot lists the
-/// command, 1 when only the pointer does it, on an element that lists some
-/// other, and 2 for a place the pointer can go to. None when it takes it in
-/// no way.
+/// command or its role is enough, 1 when only the pointer does it, on an
+/// element that lists some other, and 2 for a place the pointer can go to.
+/// None when it takes it in no way.
 fn takes(line: &Command, element: &Element) -> Option<u8> {
     let can = element.capabilities;
     let pointed = |listed: bool| {
@@ -222,10 +231,10 @@ fn takes(line: &Command, element: &Element) -> Option<u8> {
         }
     };
     match line {
-        Command::Click { .. } => pointed(can.press),
+        Command::Click { .. } => pointed(can.press || element.role == Role::MenuItem),
         Command::Scroll { .. } => pointed(can.scroll),
         Command::Move { .. } | Command::Drag { .. } => pointed(false).or(element.bounds.map(|_| 2)),
-        Command::Set { .. } => can.set_value.then_some(0),
+        Command::Set { .. } => (can.set_value || element.lists_when_open()).then_some(0),
         Command::Focus { .. } => can.focus.then_some(0),
         Command::State { verb, .. } => state::offered(element, *verb).ok().map(|()| 0),
         Command::Named(named) => takes(named.line(), element),

@@ -206,6 +206,10 @@ fn an_option_is_clicked_in_the_list_a_click_opened() {
     assert_eq!((result.done, stop_code(&result)), (2, None));
     assert_eq!((screen.chosen, screen.clicks), (vec!["b"], 3));
     assert_eq!(screen.keys, []);
+    // By its name, though it lists no `set`.
+    let mut screen = Screen::new(&LETTERS);
+    let result = run(&mut screen, Mode::Drive, r#"set combobox "To" "b""#);
+    assert_eq!((stop_code(&result), screen.chosen), (None, vec!["b"]));
 }
 
 #[test]
