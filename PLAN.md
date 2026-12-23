@@ -700,7 +700,7 @@ Mascot, hosted-service client, bundled model, auto-updater, sandboxes.
         still down. What lies on the way is judged by nobody, and neither is
         what comes over the end after the press until the moves have reached
         it. A drag that is cut short takes the pointer back to its start and
-        lets the button go off the screen 100 ms later, since an app can drop
+        lets the button go off the screen 500 ms later, since an app can drop
         on what the last move was over: one that sees the way back later than
         that still drops where the drag had got to.
       - A right click on a Windows Forms tree view opened no menu: the

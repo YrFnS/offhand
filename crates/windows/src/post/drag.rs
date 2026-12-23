@@ -13,7 +13,8 @@
 //! over, wherever the button comes up. Some work that out a moment after the
 //! move, as a page does that waits for its next frame, so the button comes
 //! up `CATCHES_UP` later: with both posted at once such a page dropped on
-//! what was at the end, 5 times of 5.
+//! what was at the end, 5 times of 5. After 100 ms a page busy for 150 of
+//! every 170 ms still did, 8 times of 12, and after 500 ms none did.
 
 use std::cell::Cell;
 use std::thread::sleep;
@@ -35,7 +36,7 @@ use crate::platform::menu::{thread_of, told};
 /// up.
 // shortcut: a constant, and an app that takes longer drops where the drag
 // had got to; make it a setting when one is met.
-const CATCHES_UP: Duration = Duration::from_millis(100);
+const CATCHES_UP: Duration = Duration::from_millis(500);
 
 /// The window a drag's button went down in and the thread that made it,
 /// which tells it from a later window with the same handle.
