@@ -70,6 +70,12 @@ const OTHER: &str = r##"<!doctype html>
 /// computer's own address, to this computer alone, until the test's
 /// process ends. Gives the address of `PAGE`.
 pub fn serve() -> String {
+    serve_titled("offhand page keys")
+}
+
+/// `serve`, with `title` in the place of the title of `PAGE`.
+pub fn serve_titled(title: &str) -> String {
+    let titled = PAGE.replace("offhand page keys", title);
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port of this computer is free");
     let port = listener.local_addr().expect("the port is known").port();
     std::thread::spawn(move || {
@@ -83,7 +89,7 @@ pub fn serve() -> String {
             let page = if asked.contains(" /other ") {
                 OTHER
             } else {
-                PAGE
+                &titled
             };
             let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n";
             let length = page.len();
