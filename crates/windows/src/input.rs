@@ -60,8 +60,13 @@ impl Desktop {
 
 /// Posts `event`. `pause` is the wait after each character of a `Text`,
 /// the last one too: core sends a text one character to an event, and the
-/// wait has to separate those as well.
+/// wait has to separate those as well. A character or a key is `refused`
+/// while a modifier is down that is not offhand's own (`modifiers`).
 pub(crate) fn post(event: &InputEvent, pause: Duration) -> Result<(), Error> {
+    crate::modifiers::posting(event, || unguarded(event, pause))
+}
+
+fn unguarded(event: &InputEvent, pause: Duration) -> Result<(), Error> {
     match event {
         InputEvent::PointerMove { x, y } => send(&[mouse(pointer(*x, *y, Desktop::now())?)]),
         InputEvent::ButtonDown(button) => send(&[mouse(pressed(*button, true, swapped()))]),
