@@ -28,9 +28,9 @@ fn press(id: u64) -> Received {
 
 /// A fake with a person who says yes, and whose screen is `next` from the
 /// moment they have answered.
-struct Changing {
-    fake: FakePlatform,
-    next: Option<RawElement>,
+pub(super) struct Changing {
+    pub fake: FakePlatform,
+    pub next: Option<RawElement>,
 }
 
 impl Changing {

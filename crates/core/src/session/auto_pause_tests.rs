@@ -4,10 +4,11 @@
 use std::time::Duration;
 
 use super::auto_person_tests::{REAL, REAL_INPUT_PAUSED, START, put, stopped};
-use super::fixtures::{batch, fake, fake_with, tree_with};
+use super::confirm_tests::Changing;
+use super::fixtures::{batch, fake, fake_with, tree, tree_with};
 use super::pause_tests::{grace, observed};
 use crate::modes::Mode;
-use crate::platform::PersonWatch;
+use crate::platform::{Answer, PersonWatch};
 
 /// With the window in front, the person's keys go to whatever a line gives
 /// the keyboard to. Behind it, only `focus` could give it to anything.
@@ -47,6 +48,24 @@ fn a_pause_keeps_every_line_off_the_window_the_person_may_be_typing_in() {
     }
 }
 
+/// The person can bring it forward while a question about the line is open.
+#[test]
+fn a_pause_also_keeps_a_line_off_a_window_that_came_in_front_during_its_question() {
+    let mut fake = fake();
+    let (mut session, number) = observed(Mode::Auto, &mut fake, &grace(0));
+    fake.person().acts_after(1, Duration::ZERO);
+    session.run(&mut fake, number, &batch(REAL)).unwrap();
+    put(&mut fake, false, tree());
+    fake.answer(Answer::Yes);
+    let next = Some(tree());
+    let mut screen = Changing { fake, next };
+    let send = batch("click #3");
+    let result = session.run(&mut screen, number, &send).unwrap();
+    assert!(session.held_by_pause(stopped(&result)));
+    assert_eq!(screen.fake.asked().len(), 1);
+    assert!(screen.fake.received().is_empty());
+}
+
 #[test]
 fn the_watch_starts_with_real_input_and_goes_on_while_a_line_acts_behind() {
     let mut fake = fake();
@@ -72,9 +91,9 @@ fn the_watch_starts_with_real_input_and_goes_on_while_a_line_acts_behind() {
 #[test]
 fn input_during_a_line_behind_pauses_the_real_input_after_it() {
     // One look finds no watch. Two before the click and one before each of
-    // its three events see nothing. The next is the one before the line
-    // behind, and the one after that is the next line's.
-    for (looks, done) in [(2 + 3, 1), (2 + 3 + 1, 2)] {
+    // its three events see nothing. The next two are those before the line
+    // behind and its act, and the one after them is the next line's.
+    for (looks, done) in [(2 + 3, 1), (2 + 3 + 1, 1), (2 + 3 + 2, 2)] {
         let mut fake = fake();
         let (mut session, number) = observed(Mode::Auto, &mut fake, &grace(0));
         fake.person().acts_after(looks, Duration::ZERO);

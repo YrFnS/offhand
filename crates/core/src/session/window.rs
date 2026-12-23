@@ -213,8 +213,8 @@ pub(super) fn drive(
             for event in [InputEvent::KeyDown(FRONT_TAP), InputEvent::KeyUp(FRONT_TAP)] {
                 stop_key.check(held.platform())?;
                 person.check(held.platform())?;
-                held.post(&event)?;
                 person.posted = true;
+                held.post(&event)?;
             }
             drop(held);
             let now = platform.window(window, Some(change))?;
@@ -229,10 +229,23 @@ pub(super) fn drive(
     }
 }
 
-/// Looks at the window, refuses what is not to be asked on `desktop`, asks
-/// the platform for `change`, and returns what the window read as
-/// afterwards.
+/// Asks the platform for `change`, when it is one to ask on `desktop`, and
+/// returns what the window read as afterwards.
 fn request(
+    platform: &mut dyn Platform,
+    on: (WindowHandle, Desktop),
+    change: WindowChange,
+) -> Result<Placed, Error> {
+    let was = askable(platform, on, change)?;
+    if was.front && matches!(change, WindowChange::Front) {
+        return Ok(was);
+    }
+    platform.window(on.0, Some(change))
+}
+
+/// Looks at the window and refuses what is not to be asked of it on
+/// `desktop`. Changes nothing.
+pub(super) fn askable(
     platform: &mut dyn Platform,
     (window, desktop): (WindowHandle, Desktop),
     change: WindowChange,
@@ -259,7 +272,7 @@ fn request(
     };
     let normal = was.state == WindowState::Normal;
     match change {
-        WindowChange::Front if was.front => return Ok(was),
+        WindowChange::Front if was.front => {}
         WindowChange::Front => folded(minimized && !fronts, "brought to the front")?,
         WindowChange::Move { x, y } => {
             folded(!normal, "moved")?;
@@ -290,7 +303,7 @@ fn request(
         }
         WindowChange::Minimize | WindowChange::Restore => {}
     }
-    platform.window(window, Some(change))
+    Ok(was)
 }
 
 /// `refused` for `window maximize` on the person's desktop while the

@@ -218,9 +218,9 @@ pub(super) fn perform(
             travel::inside(bounds, *x, *y)?;
             travel::shows(held.platform(), window, *x, *y)?;
         }
-        stop_key.posting(event, || held.post(event), sleep)?;
+        // Before it goes out: one that fails can have reached the app.
         person.posted = true;
-        Ok(())
+        stop_key.posting(event, || held.post(event), sleep)
     })
 }
 
