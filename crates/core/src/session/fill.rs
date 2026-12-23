@@ -11,17 +11,25 @@
 //! and only the field the gate judged gets the key. The field's own word is
 //! not asked for: Chromium's give it while the address bar has the keyboard.
 //! An app reads its keys in its own time, and one it has not read yet has
-//! moved nothing, so the next key waits until the field shows the last.
+//! moved nothing. So the field has to show each character before the next
+//! is typed, and the line ends where it does not (`may_have_read`). The key
+//! that selects shows nothing in the text, so only the first character
+//! tells that the app reads its keys.
 //!
 //! At the end the field must read as the text. One that is a secret is
-//! never read, and that line is done once its keys are typed.
+//! never read: each of its keys gets a fixed time, less than half a second,
+//! and the line is done once they are typed. A page that is busy for
+//! longer, and then gives the keyboard to another field, gets the rest of
+//! the secret there, where it may stand in plain sight.
 
 use std::time::Duration;
 
 use super::admit::Step;
 use super::choose::Act;
 use super::fresh::Spot;
-use super::front;
+use super::{front, limits};
+use crate::actions::Command;
+use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::Element;
@@ -29,15 +37,20 @@ use crate::platform::{ElementAction, Platform, WindowHandle};
 use crate::safety;
 
 /// How often the field is looked at until it shows a key, and the pause
-/// between two looks. A key it shows nothing of, as those of a password,
-/// costs all of them.
+/// between two looks. The key that selects, and each of a secret, costs all
+/// of them.
 // shortcut: each character costs a few reads of the window, so a text of
 // thousands takes minutes; read less often once a field is known to need it.
 const LOOKS: usize = 15;
 const PAUSE: Step<'_> = Step::Wait(Duration::from_millis(20));
 
 /// Whether `set` with `text` can run on such a field.
-pub(super) fn offered(mode: Mode, text: &str, field: &Element) -> Result<(), Error> {
+pub(super) fn offered(
+    mode: Mode,
+    text: &str,
+    field: &Element,
+    limits: &Limits,
+) -> Result<(), Error> {
     let id = field.id;
     if mode == Mode::Background {
         return Err(Error::new(
@@ -54,7 +67,9 @@ pub(super) fn offered(mode: Mode, text: &str, field: &Element) -> Result<(), Err
             ),
         ));
     }
-    Ok(())
+    let text = text.to_owned();
+    limits::check(&Command::Type { text }, limits)
+        .map_err(|error| error.context(format!("#{id} takes text from the keyboard only")))
 }
 
 /// Replaces the text of the field `on` with `text`.
@@ -71,31 +86,58 @@ pub(super) fn perform(
     };
     act(platform, &focus, None)?;
     let keyboard = platform.keyboard_in(window)?;
+    // Sends one key, and gives what the field held before it and after.
     let mut send = |platform: &mut dyn Platform, step: &Step<'_>| {
         let before = has_keyboard(platform, window, on)?;
         act(platform, step, Some(keyboard))?;
-        look(platform, on, act, |now| now != before.as_deref()).map(drop)
+        let now = look(platform, on, act, |now| now != before.as_deref())?;
+        Ok::<_, Error>((before, now))
     };
+    let mut old = None;
     for press in safety::clears(text) {
         let presses = &[press];
-        send(platform, &Step::Key { presses, on: None })?;
+        (_, old) = send(platform, &Step::Key { presses, on: None })?;
     }
+    let mut so_far = String::new();
     for typed in text.chars() {
+        so_far.push(typed);
         let text = &typed.to_string();
-        send(platform, &Step::Type { text, on: None })?;
+        let (before, now) = send(platform, &Step::Type { text, on: None })?;
+        let unread = |now: &str| !may_have_read(now, old.as_deref(), &so_far);
+        if now == before && now.as_deref().is_some_and(unread) {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                format!(
+                    "#{} did not show the last key in time, so nothing more was typed: the page \
+                     is busy, or cuts or leaves out what is typed there. It may hold a part of \
+                     the text, now or in a moment; observe again",
+                    on.element.id
+                ),
+            ));
+        }
     }
-    let done = |now: Option<&str>| now.is_none_or(|now| now == text);
+    let secret = safety::secret_field(&on.element).is_some();
+    let done = |now: Option<&str>| now.map_or(secret, |now| now == text);
     if done(look(platform, on, act, done)?.as_deref()) {
         return Ok(());
     }
     Err(Error::new(
         ErrorCode::Unsupported,
         format!(
-            "the text was typed, and #{} does not read as that text: the page may have cut or \
-             changed it, or kept what was there; observe again",
+            "the text was typed, and #{} does not read as that text: the page may have changed \
+             it, or kept what was there; observe again",
             on.element.id
         ),
     ))
+}
+
+/// Whether a field that a key changed nothing of may have read it: it holds
+/// what was typed `so_far`, or more that the page put there itself, as the
+/// next `/` of a date. The `old` text may begin with the same characters,
+/// and tells nothing. In these cases nothing tells a busy page from one that
+/// goes on, so it gets the next key: the first that differs ends the line.
+fn may_have_read(now: &str, old: Option<&str>, so_far: &str) -> bool {
+    now == so_far || (now.starts_with(so_far) && old != Some(now))
 }
 
 /// What the field `on` holds, or `stale_ref` unless it is the element of
@@ -147,10 +189,19 @@ fn look(
 }
 
 /// The identity of the field and what it holds now, which is None for one
-/// that is a secret.
+/// that is a secret, and for no other.
 fn read(platform: &mut dyn Platform, on: &Spot) -> Result<(Option<u64>, Option<String>), Error> {
     let now = platform.element(on.handle)?;
     let told = now.identity;
     let now = Element::read(on.element.id, on.element.depth, now);
+    if now.value.is_none() && safety::secret_field(&now).is_none() {
+        return Err(Error::new(
+            ErrorCode::Unsupported,
+            format!(
+                "#{} does not say what it holds, so nothing tells whether it takes what is typed",
+                now.id
+            ),
+        ));
+    }
     Ok((told, now.value))
 }

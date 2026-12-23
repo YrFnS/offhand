@@ -22,6 +22,7 @@ use super::drive::middle;
 use super::fresh::Spot;
 use super::point::Place;
 use crate::actions::{Button, Command, KeyPress, Modifiers};
+use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Element, Role, Snapshot};
@@ -55,10 +56,11 @@ pub(super) fn offered(
     mode: Mode,
     command: &Command,
     element: Option<&Element>,
+    limits: &Limits,
 ) -> Result<(), Error> {
     match (mode, command, element) {
         (_, Command::Set { value, .. }, Some(field)) if field.capabilities.typed => {
-            super::fill::offered(mode, value, field)
+            super::fill::offered(mode, value, field, limits)
         }
         (Mode::Background, Command::Set { .. }, Some(list)) if list.lists_when_open() => {
             Err(Error::new(

@@ -355,7 +355,7 @@ impl Session {
             self.live(),
             command,
             &self.rules,
-            self.actions.scroll_amount,
+            (self.actions.scroll_amount, &self.limits),
             match self.mode {
                 Mode::DryRun => None,
                 Mode::Background | Mode::Drive => Some(self.asking),

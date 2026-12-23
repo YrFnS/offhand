@@ -9,6 +9,7 @@ use super::point::{Frame, Place, Points};
 use super::state;
 use super::{background, own_input, own_mouse};
 use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target, WindowChange};
+use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Bounds, Capabilities, Element, Role, Snapshot};
@@ -204,16 +205,17 @@ pub(super) fn focused(
 /// Checks one line against the screen as it is now and the risk rules.
 /// `frame` is the session's window and the picture a point is a pixel of,
 /// `snapshot` says which elements the line's ids name, and `scroll_amount`
-/// is what a `scroll` with no amount turns the wheel by. `asking` is how
-/// the person at the machine is asked about a line the gate stops; None,
-/// in a dry run, asks nobody and stops the line there.
+/// is what a `scroll` with no amount turns the wheel by. `limits` are for
+/// what only the element tells of a line. `asking` is how the person at the
+/// machine is asked about a line the gate stops; None, in a dry run, asks
+/// nobody and stops the line there.
 pub(super) fn admit<'a>(
     platform: &mut dyn Platform,
     frame: Frame,
     snapshot: Option<&Snapshot>,
     command: &'a Command,
     rules: &RiskRules,
-    scroll_amount: u32,
+    (scroll_amount, limits): (u32, &Limits),
     asking: Option<Asking>,
 ) -> Result<Step<'a>, Error> {
     // 1. Every element the line acts on is read again, and judged below as
@@ -240,7 +242,7 @@ pub(super) fn admit<'a>(
     super::window::offered(frame.desktop, command)?;
     own_input::seen_by_person(platform, frame.desktop, command, element)?;
     super::menu::admits(platform, frame, snapshot, command, element)?;
-    super::choose::offered(frame.mode, command, element)?;
+    super::choose::offered(frame.mode, command, element, limits)?;
 
     // 3. The safety gate, then the person at the machine when it asks for
     // them. A yes covers this line, this once, and what they were shown:
