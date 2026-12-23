@@ -268,7 +268,8 @@ pub fn profile_text(profile: &Path) -> Result<(), Error> {
 ///   `keep_profile = false` would empty of what they put there later. One
 ///   the caller made must hold nothing but `MARK`.
 /// - one inside a browser's profile folder: a folder above it holds the
-///   file a browser keeps at the top of its own.
+///   file a browser keeps at the top of its own, or `MARK`. Offhand empties
+///   some of the folders it marked, with all that is inside.
 ///
 /// A platform asks this of the folder's real path before it starts a
 /// browser. Nothing asks it when the config is loaded.
@@ -296,7 +297,7 @@ pub fn own_folder(folder: &Path, made: bool) -> Result<(), Error> {
     let above = folder.ancestors().skip(1);
     if above
         .into_iter()
-        .any(|above| above.join(BROWSER_DATA).is_file())
+        .any(|above| above.join(BROWSER_DATA).is_file() || above.join(MARK).is_file())
     {
         return Err(refused("which is inside a browser's own profile folder"));
     }
