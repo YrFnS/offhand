@@ -86,7 +86,7 @@ fn a_capability_is_a_promise_that_the_action_can_be_planned() {
     let row = &kinds[6];
     assert_eq!(
         plan(row, &ElementAction::Press, true),
-        Ok(Plan::Select(false))
+        Ok(Plan::Select(false, None))
     );
 }
 

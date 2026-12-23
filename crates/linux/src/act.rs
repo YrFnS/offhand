@@ -5,12 +5,12 @@
 //!
 //! | action | call | GTK 3 elements it was seen to work on |
 //! | --- | --- | --- |
-//! | `Press` | `Action.DoAction` of `click` or `press`; else the toggle's; else the selection's | button, link button, menu item, check box, radio button, toggle button, switch, list row, tab |
+//! | `Press` | `Action.DoAction` of `click` or `press`, or of the name Chromium has for it (`Facts::press_action`); else the toggle's; else the selection's | button, link button, menu item, check box, radio button, toggle button, switch, list row, tab |
 //! | `Focus` | `Component.GrabFocus` | entry, password entry, radio button |
 //! | `SetValue` | `EditableText.SetTextContents`; else `Value.CurrentValue`; on a drop-down list `Action.DoAction` of the option of that name (`combo`) | entry, password entry, spin button, scale; combo box with a menu |
 //! | `Toggle` | `Action.DoAction` of `toggle`, or of `click`, `press` or `activate` where the role makes that a toggle | check box, toggle button, switch, expander (a radio button is only chosen: `Press`) |
 //! | `Expand`, `Collapse` | `Action.DoAction` of `expand or contract`, or of `activate` on a toggle button, unless the element already is as asked | expander, tree row |
-//! | `Select` | `Selection.ClearSelection` then `SelectChild` of the parent, with the element's index | list row, tab, tree row |
+//! | `Select` | `Selection.ClearSelection` then `SelectChild` of the parent, with the element's index (`select`) | list row, tab, tree row |
 //! | `Scroll` | none: AT-SPI has no call that scrolls content | |
 //!
 //! Never done: a combo box, a menu bar's item and a menu button with a menu
@@ -37,6 +37,9 @@
 //! longer. An app that does not answer a call ends it with `io`, and the
 //! action may or may not have happened: nothing says which.
 
+use std::thread::sleep;
+use std::time::Duration;
+
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::ElementAction;
 
@@ -45,17 +48,18 @@ use crate::bus::{Answer, Bus, read};
 use crate::combo;
 use crate::gone::{APP_GONE, vanished};
 use crate::mapping::Facts;
+use crate::select::select;
 use crate::tree::{Kept, read_facts};
 
-const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 const COMPONENT: &str = "org.a11y.atspi.Component";
 const EDITABLE_TEXT: &str = "org.a11y.atspi.EditableText";
-const SELECTION: &str = "org.a11y.atspi.Selection";
 const VALUE: &str = "org.a11y.atspi.Value";
 const PROPERTIES: &str = crate::bus::PROPERTIES;
 
-/// The path an app gives for the parent of an element that has none.
-const NO_PARENT: &str = "/org/a11y/atspi/null";
+/// How often a list is asked whether it has what it was told to choose,
+/// and the pause between two times.
+pub(crate) const LOOKS: u32 = 10;
+pub(crate) const PAUSE: Duration = Duration::from_millis(50);
 
 /// The names of the errors an app answers an unknown object with.
 const NOT_THERE: [&str; 1] = ["org.freedesktop.DBus.Error.UnknownObject"];
@@ -76,11 +80,12 @@ pub(crate) enum Plan {
     /// The option of this name: its own `Action.DoAction` of `click`.
     Option(String),
     /// The parent's `Selection`: clear it, then `SelectChild` with the
-    /// element's index. The flag is whether the element reads as selected.
-    Select(bool),
+    /// element's index. The flag is whether the element reads as selected,
+    /// the number that of its own click, for a parent that does not do it.
+    Select(bool, Option<i32>),
 }
 
-fn unsupported(why: impl Into<String>) -> Error {
+pub(crate) fn unsupported(why: impl Into<String>) -> Error {
     Error::new(ErrorCode::Unsupported, why)
 }
 
@@ -111,7 +116,7 @@ pub(crate) fn plan(facts: &Facts, action: &ElementAction, active: bool) -> Resul
     match action {
         ElementAction::Press => match facts.press_action().or_else(|| facts.toggle_action()) {
             Some(index) => Ok(Plan::Do(number(index))),
-            None if facts.selectable() => Ok(Plan::Select(state.selected == Some(true))),
+            None if facts.selectable() => Ok(Plan::Select(state.selected == Some(true), None)),
             None => Err(unsupported(
                 "the element offers no click or press action, and cannot be toggled or \
                  selected",
@@ -180,14 +185,21 @@ pub(crate) fn plan(facts: &Facts, action: &ElementAction, active: bool) -> Resul
             "the element cannot be selected: it is not selectable, or its parent offers no \
              Selection interface",
         )),
-        ElementAction::Select => Ok(Plan::Select(state.selected == Some(true))),
+        ElementAction::Select => {
+            let selected = state.selected == Some(true);
+            match facts.select_action().filter(|_| !facts.parent_selects) {
+                Some(_) if selected => Ok(Plan::Already),
+                Some(index) => Ok(Plan::Do(number(index))),
+                None => Ok(Plan::Select(selected, facts.press_action().map(number))),
+            }
+        }
     }
 }
 
 /// The error for what an app answered a call with, for a refusal: the
 /// element or its app gone is `stale_ref`, an interface or a method it
 /// lacks is `unsupported`, anything else `io`.
-fn refused(answer: &Answer) -> Option<Error> {
+pub(crate) fn refused(answer: &Answer) -> Option<Error> {
     let refusal = answer.as_ref().err()?;
     let name = refusal.name.as_str();
     let words = &refusal.words;
@@ -215,7 +227,7 @@ fn send(bus: &mut Bus, call: zbus::message::Message) -> Result<Answer, Error> {
 }
 
 /// The call of an interface of `node`.
-fn call<B: serde::Serialize + zbus::wire::DynamicType>(
+pub(crate) fn call<B: serde::Serialize + zbus::wire::DynamicType>(
     bus: &mut Bus,
     node: &Node,
     (interface, member): (&str, &str),
@@ -227,7 +239,7 @@ fn call<B: serde::Serialize + zbus::wire::DynamicType>(
 
 /// Whether an answer says the app did what was asked: it answers a call
 /// of these interfaces with whether it did. A refusal is its own error.
-fn done(answer: &Answer) -> Result<(), Error> {
+pub(crate) fn done(answer: &Answer) -> Result<(), Error> {
     if let Some(error) = refused(answer) {
         return Err(error);
     }
@@ -238,79 +250,6 @@ fn done(answer: &Answer) -> Result<(), Error> {
             ErrorCode::Io,
             "the app answered in a form offhand cannot read",
         )),
-    }
-}
-
-/// How many children the `Selection` interface of `parent` says are selected.
-fn selected_in(bus: &mut Bus, parent: &Node) -> Result<i32, Error> {
-    let property = (SELECTION, "NSelectedChildren");
-    let said = call(bus, parent, (PROPERTIES, "Get"), &property)?;
-    if let Some(error) = refused(&said) {
-        return Err(error);
-    }
-    crate::atspi::held(&said).ok_or_else(|| unsupported("the parent does not say what is selected"))
-}
-
-/// Makes the element `node` the only selected child of its parent, which
-/// is asked of the app now, with the element's number among its children.
-/// `SelectChild` adds to the selection in a list of multiple mode, so the
-/// selection is cleared first; a group that is never empty, as a
-/// notebook's tabs are, answers false to that and replaces on select. An
-/// element that reads as `selected` and is the only one costs no call.
-///
-/// Two calls can half do it: when the clear is done and the select is not,
-/// the group is left with nothing selected, and the error says so; and a
-/// group that keeps others selected after both is `unsupported`, naming
-/// that the element was selected and the others stay.
-fn select(bus: &mut Bus, node: &Node, selected: bool) -> Result<(), Error> {
-    let property = (ACCESSIBLE, "Parent");
-    let parent = call(bus, node, (PROPERTIES, "Get"), &property)?;
-    if let Some(error) = refused(&parent) {
-        return Err(error);
-    }
-    let parent: Option<(String, zbus::wire::OwnedObjectPath)> = crate::atspi::held(&parent);
-    let Some((app, path)) = parent.filter(|(_, path)| path.as_str() != NO_PARENT) else {
-        return Err(unsupported(
-            "the element has no parent that could select it",
-        ));
-    };
-    let index = call(bus, node, (ACCESSIBLE, "GetIndexInParent"), &())?;
-    if let Some(error) = refused(&index) {
-        return Err(error);
-    }
-    let Some(index) = read::<i32>(&index).filter(|index| *index >= 0) else {
-        return Err(unsupported(
-            "the element is no child of its parent, as the app tells it",
-        ));
-    };
-    let parent = Node {
-        app,
-        path: path.as_str().to_owned(),
-    };
-    let before = selected_in(bus, &parent)?;
-    if selected && before == 1 {
-        return Ok(());
-    }
-    let cleared = call(bus, &parent, (SELECTION, "ClearSelection"), &())?;
-    if let Some(error) = refused(&cleared) {
-        return Err(error);
-    }
-    let emptied = read::<bool>(&cleared) == Some(true) && before > 0;
-    done(&call(bus, &parent, (SELECTION, "SelectChild"), &index)?).map_err(|error| {
-        if emptied {
-            error.context(
-                "the other selected children were deselected, and this one was not selected",
-            )
-        } else {
-            error
-        }
-    })?;
-    match selected_in(bus, &parent)? {
-        1 => Ok(()),
-        now => Err(unsupported(format!(
-            "the element was selected, but {} others stay selected: the group keeps more than one",
-            now - 1
-        ))),
     }
 }
 
@@ -327,8 +266,14 @@ fn choose(bus: &mut Bus, list: &Kept, name: &str) -> Result<(), Error> {
         error.context("the option was sent a click, and may be chosen: observe the window again")
     };
     done(&call(bus, &option.node, (ACTION, "DoAction"), &index).map_err(unsure)?)?;
-    if read_facts(bus, list).map_err(unsure)?.option.as_deref() == Some(name) {
-        return Ok(());
+    // A browser answers before its page has done it.
+    for look in 0..LOOKS {
+        if look > 0 {
+            sleep(PAUSE);
+        }
+        if read_facts(bus, list).map_err(unsure)?.option.as_deref() == Some(name) {
+            return Ok(());
+        }
     }
     Err(unsupported(
         "the option was clicked, and the list does not have it now; observe the window again",
@@ -363,6 +308,6 @@ pub(crate) fn perform(
             )?;
             refused(&said).map_or(Ok(()), Err)
         }
-        Plan::Select(selected) => select(bus, node, selected),
+        Plan::Select(selected, own) => select(bus, node, selected, own),
     }
 }

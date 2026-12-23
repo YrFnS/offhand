@@ -20,6 +20,7 @@ pub(crate) const RADIO_BUTTON: u32 = 44;
 pub(crate) const RADIO_MENU_ITEM: u32 = 45;
 pub(crate) const PANEL: u32 = 39;
 const SEPARATOR: u32 = 50;
+const ENTRY: u32 = 79;
 const TABLE_CELL: u32 = 56;
 pub(crate) const TOGGLE_BUTTON: u32 = 62;
 const LEVEL_BAR: u32 = 103;
@@ -31,7 +32,7 @@ const ROLES: [(u32, Role); 53] = [
     (TOGGLE_BUTTON, Role::Button),
     (129, Role::Button), // a button that opens a menu
     (88, Role::Link),
-    (79, Role::TextField), // entry
+    (ENTRY, Role::TextField),
     (61, Role::TextField), // text
     (PASSWORD_TEXT, Role::TextField),
     (CHECK_BOX, Role::CheckBox),
@@ -140,7 +141,7 @@ pub(crate) struct Facts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Held {
     /// The text it holds: it offers the EditableText interface, or is a
-    /// cell that offers the Text interface.
+    /// cell or a field that offers the Text interface.
     Text,
     /// The number it stands at: it offers the Value interface.
     Number,
@@ -176,6 +177,12 @@ impl Facts {
         self.role == TABLE_CELL
     }
 
+    /// A field of a web page, or a list that can be typed into. Chromium
+    /// offers no EditableText on one, and gives what it holds as Text.
+    fn is_field(&self) -> bool {
+        self.role == ENTRY || (self.role == COMBO_BOX && self.has(EDITABLE))
+    }
+
     /// Whether the element says it makes its children as they are asked
     /// for, as a table does: it may have more than can be listed.
     pub(crate) fn manages_descendants(&self) -> bool {
@@ -204,7 +211,7 @@ impl Facts {
     pub(crate) fn held(&self) -> Held {
         if self.password() {
             Held::Nothing
-        } else if self.editable_text || (self.text && self.is_cell()) {
+        } else if self.editable_text || (self.text && (self.is_cell() || self.is_field())) {
             Held::Text
         } else if self.holds_number() {
             Held::Number
@@ -217,8 +224,12 @@ impl Facts {
         State {
             // `sensitive` is the state for "the person can use it". A box
             // that is mixed is sensitive and not `enabled`, which says that
-            // what it shows stands for the app's state.
-            enabled: self.has(SENSITIVE) || self.has(ENABLED),
+            // what it shows stands for the app's state. Chromium says
+            // neither of a field that can be read, copied and clicked and
+            // only not written.
+            enabled: self.has(SENSITIVE)
+                || self.has(ENABLED)
+                || (self.is_field() && self.has(READ_ONLY)),
             focused: self.has(FOCUSED),
             password: self.password(),
             // Mixed is neither.
