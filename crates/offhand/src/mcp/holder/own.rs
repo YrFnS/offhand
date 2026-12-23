@@ -32,6 +32,9 @@ pub(super) struct Own {
     /// Whether the latest batch had an `open` line and no window came with
     /// it so far, for `after` to look for one.
     pub(super) opened: bool,
+    /// The names of what `open` lines started on the agent's own desktop
+    /// (see `beside`).
+    pub(super) opens: Vec<String>,
     /// What `status` says of a session that is not on the desktop asked
     /// for (see `Desktop::set_aside`).
     aside: Option<&'static str>,
@@ -183,7 +186,10 @@ impl Holder {
         platform: &dyn Platform,
         windows: Vec<Window>,
     ) -> Result<Window, Error> {
-        let none = (self.own).none_fits(&windows, self.limits.snapshot_text_chars);
+        let none = (self.starts(pick, &windows)).map_or_else(
+            || (self.own).none_fits(&windows, self.limits.snapshot_text_chars),
+            str::to_owned,
+        );
         let missed = !names_one(pick, platform, &windows);
         let none = self.none_elsewhere() + self.out_of_reach(pick, missed) + &none;
         let advice = Advice {

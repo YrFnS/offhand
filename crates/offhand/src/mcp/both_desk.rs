@@ -131,7 +131,9 @@ impl Platform for Desk {
     }
 
     fn started(&self, name: Option<&str>) -> Option<Started> {
-        self.fake.started(name)
+        // As on Windows, where no app is called by an address.
+        let address = name.is_some_and(|name| name.contains("://"));
+        self.fake.started(name).filter(|_| !address)
     }
 
     fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
@@ -146,7 +148,8 @@ impl Platform for Desk {
 
 /// The agent's own desktop: empty, with an app `Mail` to open. Its window
 /// has the button #2 "Go", the button #3 "Send" and the field #4 "To". The
-/// app `Notepad` opens there too and shows no window.
+/// app `Notepad`, whose windows would be listed as `npp`, opens there too
+/// and shows none, and so does the browser of an address, `edge`.
 fn agents_own() -> FakePlatform {
     let node = |handle, role, name: &str, press| {
         let mut node = RawElement::new(ElementHandle(handle), role, name);
@@ -165,6 +168,8 @@ fn agents_own() -> FakePlatform {
     ];
     let mut own = FakePlatform::new();
     own.set_installed(&["Mail", "Notepad"]);
+    own.set_program("Notepad", "npp");
+    own.set_program("https://example.com", "edge");
     own.brings("Mail", Duration::ZERO, window(203, "mail", "Mine"), tree);
     own
 }
