@@ -64,13 +64,11 @@ pub fn used(explicit: Option<&Path>) -> Option<PathBuf> {
 /// (or `~/.config/...`) elsewhere.
 fn default_path() -> Option<PathBuf> {
     let folder = if cfg!(windows) {
-        env::var_os("APPDATA").map(PathBuf::from)
+        folder_in("APPDATA")
     } else if cfg!(target_os = "macos") {
         home().map(|home| home.join("Library").join("Application Support"))
     } else {
-        env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| home().map(|home| home.join(".config")))
+        folder_in("XDG_CONFIG_HOME").or_else(|| home().map(|home| home.join(".config")))
     };
     folder.map(|folder| folder.join("offhand").join("config.toml"))
 }
@@ -81,17 +79,24 @@ fn default_path() -> Option<PathBuf> {
 /// `~/.local/share/...`) elsewhere. None when the OS names no such place.
 fn data_folder() -> Option<PathBuf> {
     let folder = if cfg!(windows) {
-        env::var_os("LOCALAPPDATA").map(PathBuf::from)
+        folder_in("LOCALAPPDATA")
     } else if cfg!(target_os = "macos") {
         home().map(|home| home.join("Library").join("Application Support"))
     } else {
-        env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| home().map(|home| home.join(".local").join("share")))
+        folder_in("XDG_DATA_HOME").or_else(|| home().map(|home| home.join(".local").join("share")))
     };
     folder.map(|folder| folder.join("offhand"))
 }
 
 fn home() -> Option<PathBuf> {
-    env::var_os("HOME").map(PathBuf::from)
+    folder_in("HOME")
+}
+
+/// The folder `variable` names. An empty value or a relative path counts as
+/// not set, as the XDG Base Directory specification has it: either would
+/// lead into the folder offhand was started in, whose files may be anyone's.
+fn folder_in(variable: &str) -> Option<PathBuf> {
+    env::var_os(variable)
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
 }
