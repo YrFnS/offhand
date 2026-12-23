@@ -1,5 +1,6 @@
 //! The `Platform` implementation for Windows.
 
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, WindowChange};
@@ -100,6 +101,12 @@ impl WindowsPlatform {
                 format!("UI Automation did not start: {}", error.message()),
             )
         };
+        // When two threads of a process start UI Automation at the same
+        // moment, the start can fail with "Unspecified error" on one or
+        // both (5 of 10 runs of `own_two`), so one waits for the other. No
+        // app is asked anything here that could hold it up.
+        static STARTING: Mutex<()> = Mutex::new(());
+        let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
         let apartment = ComApartment::new().map_err(start)?;
         Ok(Self {
             reader: TreeReader::new(timeout).map_err(start)?,
