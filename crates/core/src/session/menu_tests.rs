@@ -200,6 +200,36 @@ fn a_click_on_an_item_of_the_menu_is_judged_by_its_name_and_posted_to_the_menu()
     assert_eq!(fake.posted(), [(MENU, Posted::Click { x: 400, y: 87 })]);
 }
 
+#[test]
+fn a_name_reaches_an_item_of_the_open_menu_as_its_number_does() {
+    for (named, numbered) in [
+        (r#"click "Contents""#, "click #2"),
+        (r#"click menuitem "Delete all""#, "click #3"),
+        ("focus \"To\"\ntype \"hi\"", "focus #7\ntype \"hi\""),
+        (r#"collapse menu "Mail""#, "collapse #1"),
+    ] {
+        for answer in [Answer::Yes, Answer::No] {
+            let outcome = |lines: &str| {
+                let mut fake = with_menu();
+                fake.answer(answer);
+                let ran = run_after(Mode::Background, &mut fake, |_| {}, lines);
+                let reached = (fake.posted().to_vec(), fake.received().to_vec());
+                (ran, reached, fake.asked().to_vec())
+            };
+            assert_eq!(outcome(named), outcome(numbered), "{named} {answer:?}");
+        }
+    }
+    // A menu that opened since the caller looked is looked in too.
+    let mut fake = fake_with(behind());
+    let opens = |fake: &mut FakePlatform| fake.set_menu(WINDOW, menu_window(), menu());
+    let line = r#"click "contents""#;
+    assert_eq!(
+        run_after(Mode::Background, &mut fake, opens, line),
+        (None, String::new())
+    );
+    assert_eq!(fake.posted(), [(MENU, Posted::Click { x: 400, y: 62 })]);
+}
+
 /// How many of the calls a fake can fail the line `click #2` makes before
 /// its click is posted, the post among them.
 fn calls_to_post(screen: impl Fn() -> FakePlatform) -> usize {
