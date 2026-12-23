@@ -6,11 +6,13 @@ use crate::actions::{Button, Direction, Key};
 
 /// One thing posted to a window as messages of its own. Each is whole,
 /// with nothing held down after it, but for the parts of a drag: core
-/// follows each `DragPart::Press` with a `DragPart::Release`.
+/// follows each `DragPart::Press` with a `DragPart::Release` or a
+/// `DragPart::LetGo`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Posted {
-    /// A press and a release of a mouse button at a screen point, and
-    /// both once more for a double click.
+    /// A press and a release of a mouse button at a screen point. `double`
+    /// marks the second click of a double click: the first was posted just
+    /// before, with the same button at the same point.
     Click {
         x: i32,
         y: i32,
@@ -35,11 +37,14 @@ pub enum Posted {
 }
 
 /// The parts of a drag, in their order: one press, any number of moves,
-/// one release. The moves and the release go to the window that has the
+/// one release or, in its place, one that drops on nothing. The moves and the release go to the window that has the
 /// mouse since the press, wherever their points are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DragPart {
     Press,
     Move,
     Release,
+    /// The button comes up at a point that no display shows, whatever point
+    /// it is posted with: the end of a drag that is not to drop anything.
+    LetGo,
 }

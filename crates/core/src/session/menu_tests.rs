@@ -155,7 +155,8 @@ fn the_same_lines_run_once_the_menu_is_gone() {
         fake.answer(Answer::Yes);
         let (code, said) = run_after(Mode::Background, &mut fake, closes, lines);
         assert_eq!(code, None, "{lines}: {said}");
-        assert_eq!(fake.posted().len(), 1, "{lines}");
+        let posts = if lines.ends_with("double") { 2 } else { 1 };
+        assert_eq!(fake.posted().len(), posts, "{lines}");
         assert_eq!(fake.posted()[0].0, WINDOW, "{lines}");
     }
 }

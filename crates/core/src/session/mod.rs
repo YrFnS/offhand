@@ -46,6 +46,7 @@ mod opening;
 mod own_desktop;
 mod own_drag;
 mod own_input;
+mod own_mouse;
 mod own_post;
 mod pause;
 mod point;

@@ -1,8 +1,10 @@
 //! `drag` on the agent's own desktop: judged at both ends, posted in
 //! steps, and the button let go however it ends.
 
-use super::fixtures::{WINDOW, batch, fake, fake_with, tree_with};
+use super::fixtures::{WINDOW, batch, fake, fake_with, show, tree_with};
 use super::own_input_tests::{observed, posted, run, untouched};
+use super::own_mouse_tests::holding;
+use super::point_fixtures::{Change, Desk};
 use super::stop_key_tests::{moments, quiet};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
@@ -23,15 +25,19 @@ fn parts(fake: &FakePlatform) -> Vec<(DragPart, (i32, i32))> {
 }
 
 /// Holds that the button went down once, first, and up once, last, where
-/// the drag had got to. Gives that point.
-fn let_go(fake: &FakePlatform) -> (i32, i32) {
+/// the drag had got to: with `end`, the release that drops there or the one
+/// that drops on nothing. Gives that point.
+fn ended(fake: &FakePlatform, end: DragPart) -> (i32, i32) {
     let parts = parts(fake);
-    let of = |wanted| parts.iter().filter(|(part, _)| *part == wanted).count();
-    assert_eq!((of(DragPart::Press), of(DragPart::Release)), (1, 1));
+    let ends = [DragPart::Release, DragPart::LetGo];
+    let up = parts.iter().filter(|(part, _)| ends.contains(part)).count();
+    let down = parts.iter().filter(|(part, _)| *part == DragPart::Press);
+    assert_eq!((down.count(), up), (1, 1));
     assert_eq!(parts[0].0, DragPart::Press);
-    let [.., (_, before), (DragPart::Release, at)] = parts[..] else {
+    let [.., (_, before), (last, at)] = parts[..] else {
         panic!("the button is still down: {parts:?}");
     };
+    assert_eq!(last, end, "{parts:?}");
     assert_eq!(before, at, "the button goes up where the pointer was");
     at
 }
@@ -47,7 +53,7 @@ fn a_drag_is_posted_in_steps_from_the_first_place_to_the_second() {
         let mut fake = fake();
         assert_eq!(run(&mut fake, line), None, "{line}");
         assert_eq!(parts(&fake)[0], (DragPart::Press, from), "{line}");
-        assert_eq!(let_go(&fake), to, "{line}");
+        assert_eq!(ended(&fake, DragPart::Release), to, "{line}");
         assert!(parts(&fake).len() > 4, "{line} jumped");
         assert!(fake.received().is_empty() && fake.asked().is_empty());
     }
@@ -62,7 +68,7 @@ fn both_ends_are_judged_with_one_question() {
         assert!(untouched(&fake), "{line}");
         fake.answer(Answer::Yes);
         assert_eq!(run(&mut fake, line), None, "{line}");
-        let_go(&fake);
+        ended(&fake, DragPart::Release);
     }
     // "Archive" is disabled: nothing is dragged from it or to it.
     for line in ["drag #5 #2", "drag #2 #5"] {
@@ -83,13 +89,13 @@ fn cut_short(cut: impl FnOnce(&mut FakePlatform)) -> (FakePlatform, Error) {
 }
 
 #[test]
-fn a_drag_cut_short_lets_the_button_go_where_it_had_got_to() {
+fn a_drag_cut_short_lets_the_button_go_and_drops_nothing() {
     // The person is no longer shown the desktop after a few steps.
     let (fake, error) = cut_short(|fake| fake.lose_shown_after(5));
-    let (x, y) = let_go(&fake);
+    let (x, y) = ended(&fake, DragPart::LetGo);
     assert_ne!((x, y), (-390, 10), "it had not come to its end");
     assert_eq!(error.code, ErrorCode::Refused);
-    let said = format!("let go at the screen point {x},{y}: ");
+    let said = format!("cut short at the screen point {x},{y}, and the button was let go");
     assert!(error.message.contains(&said), "{error}");
 }
 
@@ -107,11 +113,16 @@ fn a_platform_that_fails_anywhere_in_a_drag_leaves_no_button_down() {
             .first()
             .is_some_and(|first| first.0 == DragPart::Press);
         if went_down {
-            let_go(&fake);
             pressed += 1;
         }
         // What fails after the drag is the look at the window.
-        whole += usize::from(ran.unwrap().stopped.is_none());
+        let ran_whole = ran.unwrap().stopped.is_none();
+        whole += usize::from(ran_whole);
+        if ran_whole {
+            ended(&fake, DragPart::Release);
+        } else if went_down {
+            ended(&fake, DragPart::LetGo);
+        }
     }
     assert!(
         pressed > whole && whole > 0,
@@ -132,7 +143,34 @@ fn the_stop_key_ends_a_drag_between_two_steps_and_the_button_goes_up() {
     assert!(stop.error.message.contains("stop key"), "{stop:?}");
     assert!(session.stopped());
     assert_eq!(parts(&fake).len(), 4, "a press, two moves and the release");
-    let_go(&fake);
+    ended(&fake, DragPart::LetGo);
+}
+
+/// The app can answer the press with something else at the end.
+#[test]
+fn the_end_is_judged_again_before_the_button_goes_up_on_it() {
+    // "To" by its number, and at a pixel.
+    for line in ["drag #2 #4", "drag 540,210 600,115"] {
+        let run = |answers: Change| {
+            let mut desk = Desk::new();
+            let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut desk.fake);
+            desk.answers = Some(answers);
+            let ran = session.run(&mut desk, number, &batch(line)).unwrap();
+            assert!(desk.fake.asked().is_empty(), "{line}");
+            (desk.fake, ran.stopped.map(|stop| stop.error))
+        };
+        let (fake, stopped) = run(|fake| show(fake, holding("To", "Delete here", (200, 115))));
+        let error = stopped.unwrap_or_else(|| panic!("{line} ran"));
+        assert_eq!(error.code, ErrorCode::Refused, "{line}: {error}");
+        for said in ["nothing was dropped", "button \"Delete here\""] {
+            assert!(error.message.contains(said), "{line}: {error}");
+        }
+        assert_eq!(ended(&fake, DragPart::LetGo), (200, 115), "{line}");
+
+        let (fake, stopped) = run(|fake| show(fake, holding("To", "Apples", (200, 115))));
+        assert_eq!(stopped, None, "{line}");
+        assert_eq!(ended(&fake, DragPart::Release), (200, 115), "{line}");
+    }
 }
 
 #[test]

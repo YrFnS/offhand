@@ -59,11 +59,12 @@ impl super::Session {
     }
 }
 
-/// Where a line acts: an element as it was read just now, or a point.
+/// Where a line acts: an element as it was read just now, or a point, with
+/// the name of the element that the gate judged there, if there was one.
 #[derive(Debug, Clone)]
 pub(super) enum Place {
     Element(Spot),
-    Point(At),
+    Point(At, Option<String>),
 }
 
 /// A pixel a line names, and the screen point it is.
@@ -236,10 +237,11 @@ impl Points {
         Ok(Self { at, under })
     }
 
-    /// Where the pixel `x,y` of the line is on screen.
-    pub fn place(&self, x: u32, y: u32) -> At {
+    /// Where the pixel `x,y` of the line is on screen, and what is there.
+    pub fn place(&self, x: u32, y: u32) -> Place {
         let read = self.at.iter().find(|at| at.pixel == (x, y));
-        *read.expect("`read` placed every point the line names")
+        let at = read.expect("`read` placed every point the line names");
+        Place::Point(*at, self.under(x, y).map(|under| under.name.clone()))
     }
 
     /// The element at the pixel `x,y`, when the line presses a mouse

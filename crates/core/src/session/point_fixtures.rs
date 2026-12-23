@@ -76,6 +76,8 @@ pub(super) struct Desk {
     pub asked_at: usize,
     /// What happens while the app says what is at a point.
     pub meanwhile: Option<Change>,
+    /// What the app does with each thing posted to it.
+    pub answers: Option<Change>,
 }
 
 impl Desk {
@@ -87,6 +89,7 @@ impl Desk {
             next: None,
             asked_at: 0,
             meanwhile: None,
+            answers: None,
         }
     }
 }
@@ -144,7 +147,11 @@ impl Platform for Desk {
     }
 
     fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
-        self.fake.post(window, what)
+        self.fake.post(window, what)?;
+        if let Some(happens) = self.answers {
+            happens(&mut self.fake);
+        }
+        Ok(())
     }
 
     fn element_at(

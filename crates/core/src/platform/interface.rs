@@ -264,12 +264,12 @@ pub trait Platform {
     /// The element of `window` that is at the screen point (`x`, `y`)
     /// right now, without its children: what a click there would land on,
     /// as far as the OS says. None when no element of `window` is there:
-    /// nothing is, or what is there belongs to another window. The text of
-    /// a text field stands for the field: what it says is not what it does.
-    /// It only looks. Core judges the element by its role, its name and its state,
-    /// tells it from another that takes its place by its bounds, and never
-    /// acts through the handle it carries, so a platform need not read its
-    /// value, and never reads a password field's.
+    /// nothing is, or what is there belongs to another window. The text of a
+    /// text field stands for the field: what it says is not what it does. It
+    /// only looks. Core judges the element by its role, name and state, tells
+    /// it from another that takes its place by its bounds, and never acts
+    /// through the handle it carries, so a platform need not read its value,
+    /// and never reads a password field's.
     ///
     /// The body here is that of a platform that cannot say what is at a
     /// point.
@@ -313,20 +313,19 @@ pub trait Platform {
     ///
     /// The mouse goes to the innermost window of `window` at its point (the
     /// moves and release of a drag, to the one that took its press), and is
-    /// `refused` where another top-level window shows there. Text and a key go
-    /// to the window that is the element `to` itself. An element that is drawn
-    /// by its parent has no window of its own: its keys go to `window` only
-    /// where the platform can show that they reach it, which is where it asks
-    /// the element to take the keyboard inside that window before each call and
-    /// reads that it has it. `refused` when the element does not read so, and
-    /// `unsupported` where nothing shows where such a key goes, as is a
-    /// character or a key the OS has no message for; in each case nothing of
-    /// the call was posted. Core asks `page` first, and posts for an element of
-    /// a page only when its address is one `open` goes to unasked.
+    /// `refused` where another top-level window shows there. Text and a key go to the
+    /// window that is the element `to` itself. An element that is drawn by its
+    /// parent has no window of its own: its keys go to `window` only where the
+    /// platform can show that they reach it, which is where it asks the element
+    /// to take the keyboard in that window before each call and reads that it
+    /// has it. `refused` when the element does not read so, and `unsupported`
+    /// where nothing shows where such a key goes, as is a character or a key
+    /// the OS has no message for; nothing of the call was posted then. Core
+    /// asks `page` first, and posts for an element of a page only when its
+    /// address is one `open` goes to unasked.
     ///
-    /// It returns when the OS has queued the messages. The app has not
-    /// said that it took them, and no OS call asks it: only a later read
-    /// of the window shows what they did.
+    /// It returns when the OS has queued the messages. The app has not said
+    /// that it took them: only a later read of the window shows what they did.
     fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
         let _ = (window, what);
         cannot("post input to one window")

@@ -78,7 +78,7 @@ pub fn own_platform() -> WindowsPlatform {
 impl Desk {
     pub fn new(platform: WindowsPlatform, window: WindowHandle) -> Self {
         let (front, watched) = (in_front(), watch());
-        let risky = ["send".to_owned()];
+        let risky = ["send", "delete", "pay"].map(str::to_owned);
         let rules = RiskRules::new(&risky, &[], &[]).expect("a word is a valid rule");
         let (limits, actions) = (Limits::default(), Actions::default());
         let mut session = Session::unbound(Mode::Background, rules, limits, actions)

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use super::admit::Step;
 use super::own_drag;
+use super::own_mouse;
 use super::own_post::{self, HOLDS_A_KEY, Posting};
 use super::point::Place;
 use super::stop_key::StopKey;
@@ -57,21 +58,19 @@ pub(super) fn perform(
         Step::Approved | Step::Already => Ok(()),
         Step::Window(change) => window::background(platform, (window, desktop), *change),
         Step::Scroll {
-            on: Some(on @ Place::Point(_)),
+            on: Some(on @ Place::Point(..)),
             direction,
             amount,
         } => match desktop {
             // An accessibility action acts on an element, and a point names
             // none.
             Desktop::Person => Err(needs_drive("only the pointer reaches a point")),
-            Desktop::Own => {
-                own_post::mouse(platform, window, on, posting.rules, |x, y| Posted::Wheel {
-                    x,
-                    y,
-                    direction: *direction,
-                    amount: *amount,
-                })
-            }
+            Desktop::Own => own_mouse::wheel(platform, window, on, |x, y| Posted::Wheel {
+                x,
+                y,
+                direction: *direction,
+                amount: *amount,
+            }),
         },
         Step::Click {
             on,
@@ -90,14 +89,10 @@ pub(super) fn perform(
                 // There the click the element offers no action for is
                 // posted to its window, and so is one on a point.
                 (Desktop::Own, on) => {
-                    own_post::mouse(platform, window, on, posting.rules, |x, y| Posted::Click {
-                        x,
-                        y,
-                        button: *button,
-                        double: *double,
-                    })
+                    let click = (*button, *double);
+                    own_mouse::click(platform, window, on, click, posting.rules, stop_key, sleep)
                 }
-                (Desktop::Person, Place::Point(_)) => {
+                (Desktop::Person, Place::Point(..)) => {
                     Err(needs_drive("only the pointer reaches a point"))
                 }
                 (Desktop::Person, Place::Element(_)) if !plain => {

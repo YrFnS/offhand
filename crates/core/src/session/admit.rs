@@ -7,7 +7,7 @@ use super::fresh::{self, Spot};
 use super::names::named_elements;
 use super::point::{Frame, Place, Points};
 use super::state;
-use super::{background, own_input, own_post};
+use super::{background, own_input, own_mouse};
 use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target, WindowChange};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -258,7 +258,7 @@ pub(super) fn admit<'a>(
             let Some(asking) = asking else {
                 return Err(Error::new(ErrorCode::NeedsConfirm, reason));
             };
-            own_post::would_land(platform, frame, command, &seen.named, rules)?;
+            own_mouse::would_land(platform, frame, command, &seen.named, rules)?;
             ask::approval(platform, asking, command, (element, end), &reason)?;
             let now = see(platform, frame, snapshot, command, rules)?;
             if approved_for(&now, command) != approved_for(&seen, command) {
@@ -296,7 +296,7 @@ pub(super) fn admit<'a>(
     };
     let place = |target: &Target| match target {
         Target::Element(id) => Place::Element(spot(*id)),
-        Target::Point { x, y } => Place::Point(points.place(*x, *y)),
+        Target::Point { x, y } => points.place(*x, *y),
     };
     Ok(match command {
         Command::Click {

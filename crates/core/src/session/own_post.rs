@@ -1,30 +1,22 @@
-//! Each post of a `type`, a `key` or a click line on the agent's own
-//! desktop, and what comes before every one of them. `own_input` has the
-//! rules, and its numbers are the ones named here.
+//! Each post of a `type` or a `key` line on the agent's own desktop, and
+//! what comes before every one of them. `own_input` has the rules, and its
+//! numbers are the ones named here; `own_mouse` has the clicks.
 
 use std::iter;
 
-use super::drive;
-use super::fresh::{self, Spot};
 use super::menu::{self, Sends};
 use super::own_desktop::no_window;
-use super::own_input::{plain, posted};
-use super::point::{Frame, Place};
+use super::own_input::plain;
 use super::stop_key::StopKey;
 use crate::actions::{Command, KeyPress};
 use crate::error::{Error, ErrorCode};
-use crate::modes::Mode;
 use crate::perception::Snapshot;
 use crate::platform::{ElementHandle, Platform, Posted, WindowHandle};
 use crate::safety::{self, RiskRules};
-use crate::text::quote_shown;
 
 /// How many characters of a `type` line go to the platform in one call.
 // shortcut: a constant; make it a setting when an app needs another size.
 const CHUNK: usize = 100;
-
-/// The most characters of a name on the screen that a refusal repeats.
-const NAME_CHARS: usize = 60;
 
 /// Why a click with a modifier is not posted.
 pub(super) const HOLDS_A_KEY: &str = "a click posted to a window cannot hold a modifier key down";
@@ -129,129 +121,13 @@ pub(super) fn no_page(
 
 /// `error`, for a line that stopped part way, with how much of it was
 /// posted before: `sent` of its `all` `things`.
-fn after(sent: usize, all: usize, things: &str, error: Error) -> Error {
+pub(super) fn after(sent: usize, all: usize, things: &str, error: Error) -> Error {
     if sent == 0 {
         return error;
     }
     let message = &error.message;
     let told = format!("the first {sent} of the {all} {things} were posted, and then: {message}");
     Error::new(error.code, told)
-}
-
-/// The screen point the mouse goes to at `on`, and the window it is posted
-/// to: the pixel and `window`, the session's, or the middle of the element
-/// and the window that holds it, which may be one the session's owns.
-pub(super) fn aim(
-    platform: &mut dyn Platform,
-    window: Option<WindowHandle>,
-    on: &Place,
-) -> Result<((i32, i32), WindowHandle), Error> {
-    let (at, window) = match on {
-        Place::Point(at) => ((at.x, at.y), window),
-        Place::Element(spot) => {
-            let aim = drive::middle(spot)?;
-            // An item of a menu, or a control of a dialog: read once more,
-            // so the click goes where that very element is right now.
-            if spot.window.is_some() {
-                fresh::there(platform, spot)?;
-            }
-            ((aim.x, aim.y), spot.window.or(window))
-        }
-    };
-    Ok((at, window.ok_or_else(no_window)?))
-}
-
-/// `refused` when a press at `at`, the middle of the element of `on`, would
-/// land on an element named with a risk word that is not the one the gate
-/// judged: the middle of a group can be a button, and a message goes to what
-/// is there. The platform is asked for one element, the innermost it names
-/// at the point, and only its name is held to `rules`: a harmless one that
-/// is not a part of the element of `on` passes, and so does whatever comes
-/// there after the answer. Where the platform names none it may be anything.
-/// A pixel was judged by what is at it (`point`).
-pub(super) fn lands(
-    platform: &mut dyn Platform,
-    window: WindowHandle,
-    on: &Place,
-    at: (i32, i32),
-    rules: &RiskRules,
-) -> Result<(), Error> {
-    let Place::Element(spot) = on else {
-        return Ok(());
-    };
-    let id = spot.element.id;
-    let there = platform.element_at(window, at.0, at.1).ok().flatten();
-    let what = match &there {
-        None if matches!(platform.shows_at(window, at.0, at.1), Ok(false)) => {
-            return Err(Error::new(
-                ErrorCode::Refused,
-                format!(
-                    "another window shows over the middle of #{id}, so the button would go down \
-                     there and nothing was posted. Observe again: a menu, a bubble or a dialog of \
-                     the app comes first in the snapshot. Close it, or name a pixel of #{id} that \
-                     it does not cover"
-                ),
-            ));
-        }
-        None => "nothing says what is".to_owned(),
-        Some(there) if there.name == spot.element.name => return Ok(()),
-        Some(there) => match rules.risky_word(&there.name) {
-            None => return Ok(()),
-            Some(word) => format!(
-                "{} {}, which matches the risk word `{word}`, is",
-                there.role.word(),
-                quote_shown(&there.name, NAME_CHARS)
-            ),
-        },
-    };
-    Err(Error::new(
-        ErrorCode::Refused,
-        format!(
-            "{what} at the middle of #{id}, where the button would go down, so nothing was \
-             posted. Name the element that is meant, or a pixel of #{id} beside it"
-        ),
-    ))
-}
-
-/// `lands`, for each of `named`, the elements that `command` names, when it
-/// posts a press on them. Asked before the person is, who would say yes to
-/// a line that cannot run, or to another element than the one pressed.
-pub(super) fn would_land(
-    platform: &mut dyn Platform,
-    frame: Frame,
-    command: &Command,
-    named: &[Spot],
-    rules: &RiskRules,
-) -> Result<(), Error> {
-    let first = named.first().map(|spot| &spot.element);
-    if frame.mode != Mode::Background || !posted(frame.desktop, command, first) {
-        return Ok(());
-    }
-    named.iter().try_for_each(|spot| {
-        let on = Place::Element(spot.clone());
-        let (at, window) = aim(platform, frame.window, &on)?;
-        lands(platform, window, &on, at, rules)
-    })
-}
-
-/// Posts the click or the turn of the wheel that `what` makes of the
-/// screen point of `on` (`aim`). A platform posts one only where the
-/// window it is handed shows. None is posted for an element behind an open
-/// menu (`menu`), nor on another than the line names (`lands`).
-pub(super) fn mouse(
-    platform: &mut dyn Platform,
-    window: Option<WindowHandle>,
-    on: &Place,
-    rules: &RiskRules,
-    what: impl FnOnce(i32, i32) -> Posted,
-) -> Result<(), Error> {
-    let ((x, y), window) = aim(platform, window, on)?;
-    // An app can take its time to say what is there, and the watch window
-    // can close or a menu open meanwhile.
-    lands(platform, window, on, (x, y), rules)?;
-    shown(platform)?;
-    menu::clear(platform, window, Sends::Pointer)?;
-    platform.post(window, &what(x, y))
 }
 
 /// The parts a text is posted in, each with a new ask of the platform:
