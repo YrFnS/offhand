@@ -123,7 +123,7 @@ impl WindowsPlatform {
         name: &str,
     ) -> Result<(), Failed> {
         let look = || {
-            let options = self.reader.options(list)?;
+            let options = self.reader.options(window, list)?;
             let option = options.iter().find(|(option, _)| option == name);
             let option = option.map(|(_, option)| self.reader.refresh(option));
             windows::core::Result::Ok((!options.is_empty(), option.transpose()?))

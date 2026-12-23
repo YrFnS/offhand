@@ -21,8 +21,7 @@ use super::view::View;
 use crate::text::quote;
 
 impl View<'_> {
-    /// One line per element, then one line saying what the cap left out,
-    /// when it did.
+    /// One line per element, then what `left_out` says.
     pub fn to_text(&self) -> String {
         let (mut text, mut part) = (String::new(), None);
         for (indent, element) in self.indented() {
@@ -36,9 +35,20 @@ impl View<'_> {
         text
     }
 
-    /// The line that says what the cap left out, or nothing when it left
-    /// nothing out.
+    /// The line that says what the cap left out and the one that says that
+    /// columns were not read, each only when there is something to say.
     pub(super) fn left_out(&self) -> String {
+        let unread = match self.columns_unread() {
+            0 => String::new(),
+            rows => format!(
+                "rows whose columns were not read in time, so that no search by text finds what \
+                 is in them: {rows}; scroll, or read one by within and from 0\n"
+            ),
+        };
+        self.cut_off() + &unread
+    }
+
+    fn cut_off(&self) -> String {
         let Some(id) = self.cut_after() else {
             return String::new();
         };
@@ -114,7 +124,7 @@ pub(super) fn line(text: &mut String, indent: usize, element: &Element, most: Mo
 /// Every state and command word, each with whether the element prints it.
 /// Both structs are taken apart by field, so a new field stops the build
 /// here.
-fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 15] {
+fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 16] {
     let State {
         enabled,
         focused,
@@ -124,6 +134,7 @@ fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 15]
         selected,
         // No word of its own: it follows `scroll` (`line`).
         scrolled: _,
+        columns_unread,
     } = state;
     let Capabilities {
         press,
@@ -146,6 +157,7 @@ fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 15]
         (expanded == Some(true), "expanded"),
         (expanded == Some(false), "collapsed"),
         (selected == Some(true), "selected"),
+        (columns_unread, "columns-unread"),
         // A disabled element accepts no command.
         (enabled && press, "click"),
         (enabled && set_value, "set"),

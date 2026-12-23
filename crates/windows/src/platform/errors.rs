@@ -64,7 +64,8 @@ impl WindowsPlatform {
     pub(super) fn io_error(&self, error: &windows::core::Error, could_not: &str) -> Error {
         let message = if until_modal::timed_out(error) {
             format!(
-                "the window's app did not answer within {} ms; it may be busy or hung",
+                "the window's app did not answer in time (`limits.request_millis` is {}); it may \
+                 be busy or hung",
                 self.timeout.as_millis()
             )
         } else if error.code() == E_ACCESSDENIED {

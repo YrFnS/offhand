@@ -238,6 +238,7 @@ impl Facts {
             selected: (self.has(SELECTABLE) || self.has(SELECTED)).then(|| self.has(SELECTED)),
             // AT-SPI says nothing of it.
             scrolled: None,
+            columns_unread: false,
         }
     }
 

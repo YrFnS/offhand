@@ -160,6 +160,8 @@ pub(crate) fn state(properties: &Properties) -> State {
         expanded: properties.expand_collapse.and_then(expanded),
         selected: properties.selected,
         scrolled: properties.scrolled,
+        // `tree` says so of a row whose columns it did not come to.
+        columns_unread: false,
     }
 }
 

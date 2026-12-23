@@ -74,13 +74,13 @@ impl WindowsPlatform {
     /// `timeout` is the longest one request to an app may take, so a hung
     /// app fails a snapshot, a read or an action instead of hanging it. A
     /// snapshot makes a few requests, and more when a window hosts other
-    /// processes or is a browser's whose page is still to come
-    /// (`set_page_reads`); an action makes two, and a scroll one more for
-    /// each step after the first; a read of one element makes two; a read
-    /// of the focused element makes one for it and one for each element
-    /// above it, then two when it is inside the window asked about; a read
-    /// of the element at a point makes the same but for the last, which
-    /// is one.
+    /// processes, is a browser's whose page is still to come
+    /// (`set_page_reads`) or has rows with columns, one for each row for
+    /// as long as `timeout`; an action makes two, and a scroll one more for
+    /// each step after the first; a read of one element makes two; one of
+    /// the focused element makes one for it and one for each element above
+    /// it, then two when it is inside the window asked about; one of the
+    /// element at a point makes the same but for the last, which is one.
     ///
     /// It also makes the process per-monitor DPI aware (version 2) when
     /// nothing has set an awareness yet, so that window bounds and element

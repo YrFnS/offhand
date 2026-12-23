@@ -57,6 +57,44 @@ fn a_disabled_element_lists_no_command() {
     assert_eq!(text(root), "#1 checkbox \"Remember me\" disabled\n");
 }
 
+/// A caller that searches a list by text is told of the rows whose columns
+/// were not read, also when none of them is printed.
+#[test]
+fn rows_whose_columns_were_not_read_are_told() {
+    let window = |unread: bool| {
+        let row = |id: u64, name: &str| RawElement::new(ElementHandle(id), Role::ListItem, name);
+        let (mut one, mut two) = (row(2, "one"), row(3, "two"));
+        one.value = Some("Text".to_owned());
+        two.state.columns_unread = unread;
+        let mut root = RawElement::new(ElementHandle(1), Role::Window, "Files");
+        root.children = vec![one, two];
+        Snapshot::from_tree(root)
+    };
+    let forms = |unread: bool, text: Option<&str>| {
+        let filter = Filter {
+            text: text.map(str::to_owned),
+            ..Filter::default()
+        };
+        let snapshot = window(unread);
+        let view = snapshot.view(&filter, &Limits::default());
+        let view = view.expect("no subtree is named");
+        (view.to_text(), view.to_json())
+    };
+    let note = "rows whose columns were not read in time, so that no search by text finds what \
+                is in them: 1; scroll, or read one by within and from 0\n";
+    let (text, json) = forms(true, None);
+    let lines = "#1 window \"Files\"\n #2 listitem \"one\"=\"Text\"\n #3 listitem \"two\"";
+    assert_eq!(text, format!("{lines} columns-unread\n{note}"));
+    assert_eq!(json["columns_unread"], 1);
+    assert_eq!(json["elements"][2]["state"]["columns_unread"], true);
+    assert_eq!(json["elements"][1]["state"].get("columns_unread"), None);
+    assert_eq!(forms(true, Some("Image")).0, note);
+
+    let (text, json) = forms(false, None);
+    assert_eq!(text, format!("{lines}\n"));
+    assert_eq!(json.get("columns_unread"), None);
+}
+
 /// Where a list says how far down it is, the caller sees that it goes on.
 /// Every other element prints as it did, in both forms.
 #[test]

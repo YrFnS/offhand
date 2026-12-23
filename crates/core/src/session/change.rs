@@ -176,7 +176,13 @@ fn differs(platform: &mut dyn Platform, snapshot: &Snapshot, most: usize) -> Res
             Err(gone) if gone.code == ErrorCode::StaleRef => return Ok(true),
             Err(error) => return Err(error),
         };
-        if Element::read(listed.id, listed.depth, now) != *listed {
+        let mut now = Element::read(listed.id, listed.depth, now);
+        if listed.state.columns_unread {
+            // Read alone it has them, and nothing says that they changed.
+            now.value.clone_from(&listed.value);
+            now.state.columns_unread = true;
+        }
+        if now != *listed {
             return Ok(true);
         }
     }

@@ -25,6 +25,9 @@ pub struct State {
     /// an element that does not scroll up and down, and where the app or
     /// the platform does not say.
     pub scrolled: Option<u8>,
+    /// True for a row of a list whose other columns, which are its value,
+    /// were not read in the time a snapshot has for them.
+    pub columns_unread: bool,
 }
 
 impl Default for State {
@@ -38,6 +41,7 @@ impl Default for State {
             expanded: None,
             selected: None,
             scrolled: None,
+            columns_unread: false,
         }
     }
 }

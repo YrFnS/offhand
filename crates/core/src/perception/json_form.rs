@@ -14,6 +14,8 @@ impl View<'_> {
     /// When the cap kept what is on screen first, `outside_view` says how
     /// many of those it dropped are off screen; otherwise there is no such
     /// key.
+    /// `columns_unread` says of how many rows of the snapshot, printed or
+    /// not, the columns were not read in time; with none there is no such key.
     /// A snapshot that holds what windows its window owns has `owned` too
     /// (see `owned`); any other has no such key.
     pub fn to_json(&self) -> Value {
@@ -29,6 +31,9 @@ impl View<'_> {
         });
         if let Some(outside) = self.outside {
             form["outside_view"] = outside.into();
+        }
+        if self.columns_unread() > 0 {
+            form["columns_unread"] = self.columns_unread().into();
         }
         if let Some(owned) = self.owned_json() {
             form["owned"] = owned;
@@ -59,6 +64,7 @@ fn element_json(element: &Element, most: Most) -> Value {
         expanded,
         selected,
         scrolled,
+        columns_unread,
     } = state;
     let Capabilities {
         press,
@@ -109,6 +115,9 @@ fn element_json(element: &Element, most: Most) -> Value {
     // Only where there is something to say: every element pays for a key.
     if let Some(percent) = scrolled {
         form["state"]["scrolled"] = (*percent).into();
+    }
+    if *columns_unread {
+        form["state"]["columns_unread"] = true.into();
     }
     form
 }

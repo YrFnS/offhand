@@ -109,7 +109,11 @@ pub struct Limits {
     /// The most lines one session may take up in its life. At least 1.
     pub session_lines: usize,
     /// The longest one request to an app may take, in milliseconds, so a
-    /// hung app fails a call instead of hanging it. At least 1.
+    /// hung app fails a call instead of hanging it. A snapshot has the same
+    /// time once more for the columns of the rows of its lists, and says
+    /// which rows it did not come to. On the agent's own desktop an app that
+    /// answers has 15 times as long for a request about a whole window. At
+    /// least 1.
     pub request_millis: u32,
     /// The most times a batch that acted looks at its window again for a
     /// change, before it reports that it saw none. 0 looks not at all. At

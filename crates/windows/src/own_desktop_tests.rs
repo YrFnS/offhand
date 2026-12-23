@@ -31,7 +31,8 @@ use windows::core::w;
 
 use crate::WindowsPlatform;
 use crate::act::{Failed, alone};
-use crate::own_desktop::{RIGHTS, let_go, posts};
+use crate::own_desktop::start::let_go;
+use crate::own_desktop::{RIGHTS, posts};
 use crate::watch::Watch;
 
 /// Held by each test that makes a desktop. One at a time: with a platform

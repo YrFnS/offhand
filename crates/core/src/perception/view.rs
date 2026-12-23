@@ -203,6 +203,13 @@ impl<'a> View<'a> {
         self.total
     }
 
+    /// How many rows of the snapshot, printed or not, have columns that were
+    /// not read: a filter by text could not find what is in them.
+    pub(super) fn columns_unread(&self) -> usize {
+        let unread = |element: &&Element| element.state.columns_unread;
+        self.all.iter().filter(unread).count()
+    }
+
     /// The id of the last element printed when the cap dropped the rest,
     /// or 0 when it dropped all of them. None when nothing was dropped.
     pub fn cut_after(&self) -> Option<u32> {

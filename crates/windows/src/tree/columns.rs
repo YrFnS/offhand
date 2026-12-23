@@ -8,9 +8,15 @@
 //! takes a command its row does not, and listed one by one they made a list
 //! of two columns three times as many lines. So the row's value is the text
 //! of the other columns, as a person sees them from left to right, and the
-//! texts are not listed. A row with anything else in it, such as the field
-//! its name is edited in or a text that is a password, keeps all that is in
-//! it.
+//! texts are not listed. Anything else in a row, such as the field its name
+//! is edited in or a text that is a password, is.
+//!
+//! Those texts are most of what a list has: 300 rows of six columns took a
+//! read of the window from 0.8 s to 2 s, all in one request, which an app
+//! has `limits.request_millis` for. So the request for the tree leaves out
+//! those off screen (`off_screen`), and each row is then asked for its own,
+//! those on screen first, for as long as one request may take. A row that it
+//! did not come to says so (`State::columns_unread`).
 //!
 //! The texts come in the order on screen, also after a person dragged the
 //! columns into another, and one of a column that is hidden, which is one
@@ -25,24 +31,29 @@
 //! holds them (see `held`).
 
 use std::cell::OnceCell;
-use std::time::Duration;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use offhand_core::perception::BETWEEN_COLUMNS;
 use windows::Win32::Foundation::HWND;
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    AutomationElementMode_None, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement,
-    TreeScope_Subtree, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_FrameworkIdPropertyId,
-    UIA_IsPasswordPropertyId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
-    UIA_PROPERTY_ID, UIA_TextControlTypeId,
+    AutomationElementMode_None, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition,
+    IUIAutomationElement, TreeScope_Subtree, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId,
+    UIA_E_ELEMENTNOTAVAILABLE, UIA_FrameworkIdPropertyId, UIA_GridColumnCountPropertyId,
+    UIA_IsGridItemPatternAvailablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
+    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_TextControlTypeId,
 };
-use windows::core::Result;
+use windows::core::{HRESULT, Result};
 
-use super::held::{Held, ROWS};
+use super::held::{self, Held, Holdings, ROWS};
+use super::{TreeReader, left_out, properties};
 use crate::cache;
 use crate::classic::{Column, Control};
 use crate::mapping::{Properties, SYSTEM_CONTROLS};
 
-/// What `told` reads of a row and of what is below it.
+/// What `of_row` reads of a row and of what is below it.
 const PROPERTIES: [UIA_PROPERTY_ID; 4] = [
     UIA_ControlTypePropertyId,
     UIA_FrameworkIdPropertyId,
@@ -90,7 +101,30 @@ impl List {
     }
 }
 
-/// A request for a row with what is below it, as `told` reads it. No value
+/// Matches a column of a row that is off screen. A password is none, so that
+/// the tree has it as the password it is.
+pub(super) fn off_screen(automation: &IUIAutomation2) -> Result<IUIAutomationCondition> {
+    let is = |property, wanted: VARIANT| {
+        // SAFETY: `automation` is a live COM object and the variant outlives the call.
+        unsafe { automation.CreatePropertyCondition(property, &wanted) }
+    };
+    let [system, forms] = LISTS.map(|framework| is(UIA_FrameworkIdPropertyId, framework.into()));
+    // SAFETY: all three are live COM objects, which is all the call needs.
+    let framework = unsafe { automation.CreateOrCondition(&system?, &forms?) }?;
+    let mut column = is(UIA_ControlTypePropertyId, UIA_TextControlTypeId.0.into())?;
+    for also in [
+        is(UIA_IsGridItemPatternAvailablePropertyId, true.into())?,
+        framework,
+        is(UIA_IsOffscreenPropertyId, true.into())?,
+        is(UIA_IsPasswordPropertyId, false.into())?,
+    ] {
+        // SAFETY: all three are live COM objects, which is all the call needs.
+        column = unsafe { automation.CreateAndCondition(&column, &also) }?;
+    }
+    Ok(column)
+}
+
+/// A request for a row with what is below it, as `of_row` reads it. No value
 /// is asked for: something in a row can be a password field.
 pub(super) fn request(automation: &IUIAutomation2) -> Result<IUIAutomationCacheRequest> {
     let request = cache::request(automation, &PROPERTIES, AutomationElementMode_None)?;
@@ -116,42 +150,192 @@ pub(super) fn may_be_below(node: &IUIAutomationElement, properties: &Properties)
     Ok(LISTS.contains(&framework.as_deref().unwrap_or_default()))
 }
 
-/// What `node` holds and the elements below it to list, from its cache,
-/// which holds `PROPERTIES` and what is below it. `held` is what the query
-/// for it answered, and `list` the row's list. The columns of a row become
-/// what it holds.
-pub(super) fn told(
-    node: &IUIAutomationElement,
-    properties: &Properties,
-    held: Option<Held>,
-    list: &List,
-) -> Result<(Option<Held>, Vec<IUIAutomationElement>)> {
-    let below = cache::children(node)?;
-    if below.is_empty() || !may_be_below(node, properties)? {
-        return Ok((held, below));
-    }
-    let (mut texts, mut secret) = (Vec::new(), false);
-    for child in &below {
-        let is_text = cache::number(child, UIA_ControlTypePropertyId)? == UIA_TextControlTypeId.0;
-        secret |= cache::flag(child, UIA_IsPasswordPropertyId)?;
-        if is_text && !secret && cache::children(child)?.is_empty() {
-            texts.push(cache::text(child, UIA_NamePropertyId)?.unwrap_or_default());
-        }
-    }
-    if secret || texts.len() < below.len() {
-        return Ok((held.map(|held| beside(held, secret)), below));
-    }
-    let name = cache::text(node, UIA_NamePropertyId)?.unwrap_or_default();
-    let columns = list.columns(texts.len());
-    let held = Held {
-        described: Some(joined(&name, texts, columns)),
-        ..held.unwrap_or_default()
-    };
-    Ok((Some(held), Vec::new()))
+/// Whether `node`, something in a row, is one of its columns, from its cache.
+fn is_column(node: &IUIAutomationElement) -> Result<bool> {
+    let is_text = cache::number(node, UIA_ControlTypePropertyId)? == UIA_TextControlTypeId.0;
+    Ok(is_text && cache::children(node)?.is_empty())
 }
 
-/// What a row that keeps what is in it holds. Its description says the text
-/// of every column, so with a `secret` among them it is left out.
+/// Leaves of what is in a row what is not told as its value.
+pub(super) fn leave_out(below: &mut Vec<IUIAutomationElement>) -> Result<()> {
+    let told = |node: &IUIAutomationElement| {
+        Result::Ok(is_column(node)? && !cache::flag(node, UIA_IsPasswordPropertyId)?)
+    };
+    let told: Vec<bool> = below.iter().map(told).collect::<Result<_>>()?;
+    let mut told = told.into_iter();
+    below.retain(|_| told.next() != Some(true));
+    Ok(())
+}
+
+/// What the row `node` of `list` holds, from one request to its app, which
+/// is `request`. `held` gives what the query for it answers, which is what it
+/// holds when no column is a text in it. A column that is a password is told
+/// as an empty one.
+pub(super) fn of_row(
+    node: &IUIAutomationElement,
+    held: impl FnOnce() -> Result<Held>,
+    request: &IUIAutomationCacheRequest,
+    list: &List,
+) -> Result<Held> {
+    // SAFETY: both are live COM objects, which is all the call needs.
+    let row = unsafe { node.BuildUpdatedCache(request) }?;
+    let (mut texts, mut secret) = (Vec::new(), false);
+    for child in cache::children(&row)? {
+        let hides = cache::flag(&child, UIA_IsPasswordPropertyId)?;
+        secret |= hides;
+        if is_column(&child)? {
+            let text = (!hides).then(|| cache::text(&child, UIA_NamePropertyId));
+            texts.push(text.transpose()?.flatten().unwrap_or_default());
+        }
+    }
+    if texts.is_empty() {
+        return Ok(beside(held()?, secret));
+    }
+    let name = cache::text(&row, UIA_NamePropertyId)?.unwrap_or_default();
+    let columns = list.columns(texts.len());
+    Ok(Held {
+        described: Some(joined(&name, texts, columns)),
+        value: None,
+    })
+}
+
+/// The rows of a window whose columns are texts in them, by runtime id, each
+/// with what it holds. None for one whose columns were not read.
+pub(super) type Rows = HashMap<Vec<i32>, Option<Held>>;
+
+/// What the elements of a window are asked for after its tree is read.
+#[derive(Default)]
+pub(super) struct ToAsk {
+    /// The rows whose columns may be texts, each with whether it is on screen.
+    rows: Vec<(bool, Row)>,
+    /// The other elements that may hold something (`held::asked`).
+    others: Vec<IUIAutomationElement>,
+}
+
+/// A row to ask for its columns.
+struct Row {
+    node: IUIAutomationElement,
+    id: Vec<i32>,
+    list: Rc<List>,
+}
+
+impl TreeReader {
+    /// What there is to ask of `tree`, the whole tree of the window `hwnd`,
+    /// but for what is in the windows `skip` names: no request to its app.
+    pub(super) fn to_ask(
+        &self,
+        hwnd: HWND,
+        tree: &IUIAutomationElement,
+        skip: &[HWND],
+    ) -> Result<ToAsk> {
+        let mut ask = ToAsk::default();
+        let list = Rc::new(List::new(hwnd, self.timeout));
+        gather(tree, (skip, &list, false, false), &mut ask)?;
+        Ok(ask)
+    }
+
+    /// What the elements of `window` hold: one request for all of them. It
+    /// passes every column of every row, so where such rows are most of what
+    /// is to `ask`, each other element is asked alone, and `columns` asks
+    /// the rows.
+    pub(super) fn holdings(
+        &self,
+        (hwnd, window): (HWND, &IUIAutomationElement),
+        tree: &IUIAutomationElement,
+        ask: &ToAsk,
+    ) -> Result<Holdings> {
+        if ask.rows.len() <= ask.others.len() {
+            let all = || held::of_window(window, tree, &self.holdings_request);
+            return self.for_long(hwnd, all);
+        }
+        let mut holdings = Holdings::new();
+        for node in &ask.others {
+            let held = match self.held(node) {
+                // It went since the tree was read.
+                Err(gone) if gone.code() == HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32) => None,
+                held => held?,
+            };
+            holdings.extend(cache::runtime_id(node)?.zip(held));
+        }
+        Ok(holdings)
+    }
+
+    /// Reads the columns of the rows to `ask`: one request for each, of
+    /// which the last starts before `timeout` is over. `holdings` is what
+    /// the elements hold otherwise.
+    pub(super) fn columns(&self, ask: ToAsk, holdings: &Holdings) -> Result<Rows> {
+        if ask.rows.is_empty() {
+            return Ok(Rows::new());
+        }
+        let request = request(&self.automation)?;
+        let read = |row: &Row| {
+            let held = || match holdings.get(&row.id) {
+                Some(held) => Ok(held.clone()),
+                None => Ok(self.held(&row.node)?.unwrap_or_default()),
+            };
+            of_row(&row.node, held, &request, &row.list).ok()
+        };
+        let end = Instant::now() + self.timeout;
+        let read = shown_first(ask.rows, || Instant::now() < end, read);
+        Ok(read.into_iter().map(|(row, held)| (row.id, held)).collect())
+    }
+}
+
+/// Puts what there is to ask of `node` and below it into `ask`, from their
+/// cache. `list` is the nearest window above, `grid` whether something above
+/// has several columns, and `hides` whether `node` is in a password field.
+fn gather(
+    node: &IUIAutomationElement,
+    (skip, list, grid, hides): (&[HWND], &Rc<List>, bool, bool),
+    ask: &mut ToAsk,
+) -> Result<()> {
+    let below = cache::children(node)?;
+    let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
+    let mut properties = properties(node)?;
+    properties.password |= hides;
+    if held::asked(control_type, &properties) {
+        let mut has_columns = grid;
+        for child in &below {
+            has_columns |= is_column(child)?;
+        }
+        if has_columns
+            && may_be_below(node, &properties)?
+            && let Some(id) = cache::runtime_id(node)?
+        {
+            let (node, list) = (node.clone(), Rc::clone(list));
+            let shown = !cache::flag(&node, UIA_IsOffscreenPropertyId)?;
+            ask.rows.push((shown, Row { node, id, list }));
+        } else {
+            ask.others.push(node.clone());
+        }
+    }
+    let own = list.below(node)?.map(Rc::new);
+    let list = own.as_ref().unwrap_or(list);
+    let grid = grid || cache::number(node, UIA_GridColumnCountPropertyId)? > 1;
+    for child in below.iter().filter(|child| !left_out(child, skip)) {
+        gather(child, (skip, list, grid, properties.password), ask)?;
+    }
+    Ok(())
+}
+
+/// Each of `rows` with what `read` gives of it, those on screen first, for
+/// as long as `in_time` holds. None for one it did not come to, and for one
+/// that `read` fails for, as one that is gone by now.
+pub(super) fn shown_first<T, H>(
+    rows: Vec<(bool, T)>,
+    in_time: impl Fn() -> bool,
+    read: impl Fn(&T) -> Option<H>,
+) -> Vec<(T, Option<H>)> {
+    let (shown, others): (Vec<_>, Vec<_>) = rows.into_iter().partition(|(shown, _)| *shown);
+    let read = |(_, row)| {
+        let held = in_time().then(|| read(&row)).flatten();
+        (row, held)
+    };
+    shown.into_iter().chain(others).map(read).collect()
+}
+
+/// What a row holds whose columns are no texts in it. Its description says
+/// the text of every column, so with a `secret` among them it is left out.
 pub(super) fn beside(held: Held, secret: bool) -> Held {
     let described = held.described.filter(|_| !secret);
     Held { described, ..held }

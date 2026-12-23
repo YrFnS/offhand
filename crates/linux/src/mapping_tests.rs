@@ -58,6 +58,7 @@ const PLAIN: State = State {
     expanded: None,
     selected: None,
     scrolled: None,
+    columns_unread: false,
 };
 
 #[test]
