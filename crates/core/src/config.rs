@@ -271,7 +271,7 @@ impl Safety {
 impl Default for Safety {
     fn default() -> Self {
         Self {
-            risk_words: built_in::DEFAULT_WORDS.map(str::to_owned).to_vec(),
+            risk_words: built_in::default_words(),
             risk_keys: built_in::DEFAULT_KEYS.map(str::to_owned).to_vec(),
             open_schemes: ["http", "https"].map(str::to_owned).to_vec(),
             confirm_millis: 30_000,
@@ -382,10 +382,12 @@ impl Config {
     /// them those `[safety]` adds.
     pub fn risk_rules(&self) -> Result<RiskRules, Error> {
         let safety = &self.safety;
-        RiskRules::new(
-            &built_in::with(&built_in::FIXED_WORDS, &safety.risk_words),
+        let rules = RiskRules::new(
+            &safety.risk_words,
             &built_in::with(&built_in::FIXED_KEYS, &safety.risk_keys),
             &safety.open_schemes,
-        )
+        )?;
+        let (risky, card) = (built_in::RISKY, &built_in::CARD);
+        Ok(rules.built_in(risky, card, &built_in::DEFAULT_ARABIC))
     }
 }

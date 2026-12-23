@@ -229,15 +229,15 @@ An element that does not list the action answers the last six with
 ## Safety
 
 - **Some lines wait for the person's yes**: a click or a key on something
-  that sends, pays, deletes, closes or quits, a shortcut such as `alt+f4`,
-  typing into a password field (a `key` that makes a
-  character counts, and so does text that a tab or line break takes there; a
-  dry run ends `confirm` for such a line, as it cannot see where the keyboard
-  goes) or setting one, an address `open` does not
-  open unasked, and every `confirm` line. offhand asks on a dialog at the
-  machine that you can neither see nor answer. A no, or no answer in time,
-  is `needs_confirm`: do not send the line again, reword it, or reach the
-  same end by another. Tell the person what you wanted to do and wait.
+  that sends, pays, deletes, closes or quits, a shortcut like `alt+f4`,
+  typing into a password or payment card field (a `key` that makes a
+  character counts, as does text a tab or line break takes there; a dry run
+  ends `confirm` for such a line, as it cannot see where the keyboard goes)
+  or setting one, an address `open` does not open unasked, and every
+  `confirm` line. offhand asks on a dialog at the machine that you can
+  neither see nor answer. A no, or no answer in time, is `needs_confirm`: do
+  not send the line again, reword it, or reach the same end by another. Tell
+  the person what you wanted to do and wait.
 - **The stop key** is the person's: Esc twice, unless they set another. They
   can stop you from outside too. A stopped session answers `refused` to
   `observe` and `act`, and no tool lifts it: only the person restarting the

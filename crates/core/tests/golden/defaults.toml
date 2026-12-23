@@ -65,10 +65,59 @@ instructions = ""
 [run.app_notes]
 
 [safety]
-# Beside the words below, these always count and no setting removes them:
-# send, post, publish, submit, pay, buy, purchase, checkout, check out,
-# place order, order now, subscribe, transfer, withdraw, delete, remove,
-# erase, discard, empty.
+# Beside the words below, the built-in ones always count and no setting
+# removes them. The question to the person names some by one English word.
+# Anywhere in a name: send, post, publish, submit, pay, buy, purchase,
+# checkout, check out, place order, order now, subscribe, renew, donate,
+# top up, topup, add funds, bid now, place bid, transfer, withdraw,
+# delete, remove, erase, discard, empty.
+# Where a name says nothing else but an amount: payment.
+# Anywhere in a name, named `pay`: place an order, place your order,
+# confirm order, complete order, make payment, make a payment, confirm
+# payment, complete payment, proceed to payment, continue to payment, go
+# to payment, place a bid, place your bid, ادفع, سدد, اشتر, اشتري, اطلب
+# الآن, اشترك, إلى الدفع, المتابعة للدفع, متابعة للدفع, انتقل للدفع,
+# الانتقال للدفع, انقر للدفع, المتابعة بالدفع, قم بالدفع, المتابعة
+# للسداد, متابعة للسداد.
+# Where a name begins with it, named `pay`: دفع, سداد, شراء, تجديد,
+# الدفع الآن, متابعة الدفع, إتمام الدفع, إكمال الدفع, أكمل الدفع, إجراء
+# الدفع, تنفيذ الدفع, تأكيد الدفع, إتمام السداد, تأكيد السداد, إتمام
+# الشراء, أكمل الشراء, تأكيد الشراء, إتمام الطلب, إكمال الطلب, أكمل
+# الطلب, تأكيد الطلب, تأكيد الاشتراك, تبرع الآن, إكمال التبرع, شحن رصيد,
+# شحن الرصيد, تعبئة رصيد, تعبئة الرصيد.
+# Where a name says nothing else but an amount, named `pay`: الدفع,
+# السداد, الشراء, اشتراك.
+# Where a name begins with it, named `transfer`: تحويل الآن, تحويل مبلغ,
+# تحويل المبلغ, تحويل الأموال, تحويل رصيد, تحويل الرصيد, إتمام التحويل,
+# تأكيد التحويل, سحب الرصيد, سحب المبلغ, سحب الأموال, تأكيد السحب.
+# Where a name says nothing else but an amount, named `transfer`: تحويل.
+# Anywhere in a name, named `send`: إرسال, أرسل, إعادة الإرسال, تأكيد
+# الإرسال.
+# Where a name says nothing else but an amount, named `send`: الإرسال.
+# Anywhere in a name, named `publish`: انشر.
+# Where a name begins with it, named `publish`: نشر, تأكيد النشر.
+# Anywhere in a name, named `submit`: تقديم طلب, تقديم الطلب, تسجيل قيود
+# اليومية, الموافقة كشف الرواتب.
+# Where a name says nothing else but an amount, named `submit`: تسجيل.
+# Anywhere in a name, named `delete`: حذف, احذف, تأكيد الحذف, إزالة,
+# أزل, تأكيد الإزالة, محو, مسح الكل, امسح الكل, مسح البيانات, إفراغ,
+# تفريغ السلة, تجاهل التغييرات.
+# Where a name begins with it, named `delete`: الحذف, الإزالة.
+# Where a name says nothing else but an amount, named `delete`: يمسح,
+# تجاهل.
+# Text for a field named with one of these always asks.
+# Anywhere in a name: credit card number, credit card no, debit card
+# number, debit card no, payment card number, bank card number, credit
+# or debit card, your card number, enter card number, the card number,
+# new card number, cardnumber, card verification, security code, cvv,
+# cvv2, ccv, cvn, cvc2, cvc code, cvc number, card cvc, رقم بطاقة
+# الائتمان, رقم بطاقة ائتمان, رقم البطاقة الائتمانية, رقم البطاقة
+# البنكية, رقم بطاقة الدفع, رقم بطاقة الخصم, رقم بطاقة مدى, رقم بطاقة كي
+# كارد, رقم بطاقة فيزا, رقم بطاقة الماستر كارد, رقم بطاقتك, رمز الأمان,
+# رمز التحقق من البطاقة, رمز CVC.
+# Where a name begins with it: card number, card no.
+# Where a name says nothing else but an amount: cvc, csc, رقم البطاقة,
+# أدخل رقم البطاقة.
 risk_words = [
     "unsubscribe",
     "uninstall",
@@ -82,6 +131,18 @@ risk_words = [
     "logout",
     "shut down",
     "restart",
+    "تقديم",
+    "إلغاء الاشتراك",
+    "إلغاء التثبيت",
+    "خروج",
+    "الخروج",
+    "إغلاق",
+    "أغلق",
+    "إيقاف التشغيل",
+    "إعادة التشغيل",
+    "إعادة تشغيل",
+    "أعد التشغيل",
+    "أعد تشغيل",
 ]
 # Beside the shortcuts below, these always count and no setting removes
 # them: shift+delete, ctrl+enter, meta+enter.

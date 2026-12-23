@@ -33,8 +33,10 @@ pub fn check(
         Command::Click { target, .. } => press(*target, element, rules),
         Command::Drag { from, to } => drag((*from, element), (*to, end), rules),
         Command::Type { text } => element.and_then(|element| risky_typing(text, element, rules)),
-        Command::Set { value, .. } => element
-            .and_then(|element| password_field(element).or_else(|| chosen(value, element, rules))),
+        Command::Set { value, .. } => element.and_then(|element| {
+            let secret = rules.secret_field(element).map(str::to_owned);
+            secret.or_else(|| chosen(value, element, rules))
+        }),
         // What these do to the element, a press on it does as well.
         Command::State { element: id, .. } => press(Target::Element(*id), element, rules),
         Command::Key { presses } => risky_keys(presses, element, rules),
@@ -135,17 +137,11 @@ fn chosen(value: &str, element: &Element, rules: &RiskRules) -> Option<String> {
         .flatten()
 }
 
-fn password_field(element: &Element) -> Option<String> {
-    element
-        .state
-        .password
-        .then(|| "types into a password field".to_owned())
-}
-
 /// Typed text presses the focused control when it holds a space or a new
 /// line, exactly as the Space and Enter keys do.
 fn risky_typing(text: &str, focused: &Element, rules: &RiskRules) -> Option<String> {
-    password_field(focused).or_else(|| {
+    let secret = rules.secret_field(focused).map(str::to_owned);
+    secret.or_else(|| {
         text.contains(char::is_whitespace)
             .then(|| risky_label(focused, rules))
             .flatten()
@@ -213,9 +209,9 @@ fn risky_keys(
         }
         if let Some(reason) = focused
             .filter(|_| types_character(press))
-            .and_then(password_field)
+            .and_then(|element| rules.secret_field(element))
         {
-            return Some(reason);
+            return Some(reason.to_owned());
         }
         if activates(press) {
             return focused.and_then(|element| risky_label(element, rules));
