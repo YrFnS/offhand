@@ -5,7 +5,7 @@
 use super::confirm_tests::run_as_the_screen_becomes;
 use super::fixtures::{batch, fake, fake_with, handle, run, show, stop_code, tree, tree_with};
 use super::names_tests::{millis, timed};
-use crate::error::ErrorCode;
+use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::Role;
 use crate::platform::fake::{FakePlatform, Received};
@@ -99,6 +99,47 @@ fn a_number_whose_element_the_os_tells_from_the_one_before_is_stale() {
     before.children[1].name = "Post".to_owned();
     let (code, reached) = number_after_a_name(before, now, 3);
     assert_eq!((code, reached), (Some(ErrorCode::StaleRef), vec![]));
+}
+
+/// Shows `before`, then `now` between two calls, with the look that follows
+/// a batch: whether the number of before stands, and what its #11 reaches.
+fn number_after_a_call(before: RawElement, now: RawElement) -> (bool, Vec<Received>) {
+    let mut fake = fake_with(before);
+    let mut session = timed(Mode::Background, &fake);
+    let number = session.observe(&mut fake).unwrap().0;
+    show(&mut fake, now);
+    let same = session.settle(&mut fake).unwrap().same;
+    let ran = session.run(&mut fake, number, &batch("click #11"));
+    let stale = |error: Error| assert_eq!(error.code, ErrorCode::StaleRef);
+    ran.map_or_else(stale, |ran| assert_eq!(ran.stopped, None));
+    (same, fake.received().to_vec())
+}
+
+#[test]
+fn two_alike_rows_that_swap_between_two_calls_end_the_number() {
+    let alike = |first, second| rows([row(20, "Apples", first), row(30, "Apples", second)]);
+    let swapped = |first, second| rows([row(30, "Apples", second), row(20, "Apples", first)]);
+    let (one, two) = (Some(100), Some(200));
+    assert_eq!(
+        number_after_a_call(alike(one, two), swapped(one, two)),
+        (false, vec![])
+    );
+    // They stayed where they were.
+    assert_eq!(
+        number_after_a_call(alike(one, two), alike(one, two)),
+        (true, vec![pressed(22)])
+    );
+    // Nobody can tell: the OS says nothing, and the window reads as before.
+    let known = number_after_a_call(alike(None, None), alike(None, None));
+    assert_eq!(known, (true, vec![pressed(22)]));
+    // An app that builds a button anew has not moved it: it is the only
+    // one of its name.
+    let anew = |told| {
+        let mut root = alike(one, two);
+        root.children[0].identity = Some(told);
+        root
+    };
+    assert!(number_after_a_call(anew(1), anew(2)).0);
 }
 
 /// The message `line` stops with at once, with nothing done.

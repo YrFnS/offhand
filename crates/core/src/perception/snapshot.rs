@@ -1,5 +1,7 @@
 //! A numbered list of one window's elements, built from a platform's tree.
 
+use std::collections::HashSet;
+
 use super::element::Element;
 use super::owned::Layer;
 use super::role::Role;
@@ -105,6 +107,28 @@ impl Snapshot {
     pub(crate) fn identity(&self, id: u32) -> Option<u64> {
         *self.identities.get(index(id)?)?
     }
+
+    /// Whether the OS says that an element with others of its role and name
+    /// is another one than `before`, which lists the same, has in its place.
+    /// Two of them may have changed places, and nothing they list shows it.
+    /// An only one that is another is the same to a caller: an app builds
+    /// its controls anew.
+    pub(crate) fn changed_places(&self, before: &Self) -> bool {
+        let ids = self.identities.iter().zip(&before.identities);
+        let told_apart: HashSet<_> = (self.elements.iter().zip(ids))
+            .filter(|(_, ids)| matches!(ids, (Some(now), Some(was)) if now != was))
+            .map(|(element, _)| named(element))
+            .collect();
+        let mut seen = HashSet::new();
+        (self.elements.iter().map(named))
+            .filter(|name| told_apart.contains(name))
+            .any(|name| !seen.insert(name))
+    }
+}
+
+/// What tells an element from another to a caller, without its number.
+fn named(element: &Element) -> (&str, &str) {
+    (element.role.word(), &element.name)
 }
 
 fn index(id: u32) -> Option<usize> {
