@@ -87,6 +87,13 @@ impl Session {
         self.opening.unseen
     }
 
+    /// Says that the caller was shown the session's window with what it is
+    /// called, as `observe` does, so that a name may be looked for there
+    /// again. `settle` does not say it: what it reads may be told in part.
+    pub(crate) const fn window_shown(&mut self) {
+        self.opening.unseen = false;
+    }
+
     /// The windows there are before an `open` line, to tell its own from.
     pub(super) fn before_open(
         &mut self,

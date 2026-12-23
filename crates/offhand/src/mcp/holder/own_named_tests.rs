@@ -8,7 +8,7 @@ use offhand_core::config::Config;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Filter;
 use offhand_core::platform::fake::{FakePlatform, Received};
-use offhand_core::platform::{ElementAction, ElementHandle};
+use offhand_core::platform::{ElementAction, ElementHandle, Platform, WindowHandle};
 
 use super::Holder;
 use super::own_tests::{holder, machine};
@@ -125,8 +125,17 @@ fn an_app_that_shows_no_window_stops_the_line_that_names_what_is_in_it() {
 
 #[test]
 fn an_act_after_an_open_alone_does_not_look_in_the_window_from_before_it() {
-    // With the window added to the answer, and with that turned off.
-    for chars in [0, Config::default().limits.act_window_chars] {
+    // With the window added to the answer, and with that turned off; with
+    // the elements of a text alone; and when the old window changed, too.
+    let chars = Config::default().limits.act_window_chars;
+    for (chars, text, changes) in [
+        (0, None, false),
+        (chars, None, false),
+        (chars, Some("ana"), false),
+        (chars, Some("nowhere"), false),
+        (chars, None, true),
+        (chars, Some("ana"), true),
+    ] {
         let mut config = Config::default();
         config.limits.settle_quiet_millis = 1;
         config.limits.settle_most_millis = 50;
@@ -144,21 +153,27 @@ fn an_act_after_an_open_alone_does_not_look_in_the_window_from_before_it() {
 
         let ran = holder.act(&mut platform, number, "open \"Paint\"").unwrap();
         assert_eq!((ran.done, ran.stopped.clone()), (1, None));
-        let after = holder.after(&mut platform, &ran, None);
-        let press = "click \"hello from ana\"";
-        if chars == 0 {
-            // Nobody was shown anything, so the name may mean either.
-            assert_eq!(after, None);
-            let refused = holder.act(&mut platform, number, press).unwrap_err();
-            assert_eq!(refused.code, ErrorCode::StaleRef);
-            assert_eq!(platform.received().len(), 1);
-        } else {
-            let after = after.unwrap();
-            let aside = "this is window 103 \"mail\"";
-            assert!(after.contains(aside), "{after}");
-            assert!(after.contains("not one that `open` brought"), "{after}");
-            let ran = holder.act(&mut platform, number, press).unwrap();
-            assert_eq!((ran.done, ran.stopped), (1, None));
+        if changes {
+            let mut now = platform.snapshot(WindowHandle(103)).unwrap();
+            now.children[0].name = "1 message".to_owned();
+            platform.set_window(window(103, "mail", "Mail"), now);
         }
+        let after = holder.after(&mut platform, &ran, text);
+        // Every answer says that this is the old window.
+        let said = ["this is window 103 \"mail\"", "not one that `open` brought"];
+        let told = (after.as_ref()).is_some_and(|after| said.iter().all(|it| after.contains(it)));
+        assert_eq!(told, chars > 0, "{text:?} {changes}: {after:?}");
+        let number = number + u64::from(changes);
+
+        // And the name may mean either, until `observe` was asked for one.
+        let press = "click \"hello from ana\"";
+        let refused = holder.act(&mut platform, number, press).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::StaleRef);
+        assert!(refused.message.starts_with("an `open` line ran since"));
+        assert_eq!(platform.received().len(), 1);
+        let read = holder.observe(&mut platform, &mail, &Filter::default());
+        let ran = holder.act(&mut platform, read.unwrap().0, press).unwrap();
+        assert_eq!((ran.done, ran.stopped), (1, None));
+        assert_eq!(platform.received().len(), 2);
     }
 }

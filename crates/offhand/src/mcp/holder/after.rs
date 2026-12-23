@@ -15,7 +15,7 @@ use offhand_core::actions::Command;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::perception::{Filter, after};
-use offhand_core::platform::Platform;
+use offhand_core::platform::{Platform, Window};
 use offhand_core::session::{BatchResult, Screen, Session, needs_no_window};
 
 use super::own::{SEVERAL, only};
@@ -93,10 +93,22 @@ impl Holder {
             .filter(|view| !view.elements().is_empty())
             .map(|view| view.to_text());
         let missed = text.is_some() && asked.is_none();
+        // Whatever else is answered: nobody may take it for the window that
+        // `open` brought. A name is refused here until `observe` too.
+        let aside = |window: &Window| {
+            let window = window_form::text(window, self.limits.snapshot_text_chars);
+            let said = format!(
+                "this is window {window}, not one that `open` brought: name what is in that one \
+                 in the same act as its `open` line, and observe before a name of this one"
+            );
+            unseen.then_some(said)
+        };
         if settled.same {
+            let aside = aside(&bound.window).map(|said| format!("; {said}"));
+            let aside = aside.unwrap_or_default();
             if let Some(asked) = asked {
                 let asked = asked.trim_end();
-                return Ok(Some(format!("snapshot {was} still holds\n{asked}")));
+                return Ok(Some(format!("snapshot {was} still holds{aside}\n{asked}")));
             }
             let what = if settled.on_screen_only {
                 "what is on screen, password fields aside, reads as before; observe reads the rest"
@@ -104,15 +116,6 @@ impl Holder {
                 "no element holds the text, and the window reads as before"
             } else {
                 "the window reads as before"
-            };
-            let aside = if unseen {
-                let window = window_form::text(&bound.window, self.limits.snapshot_text_chars);
-                format!(
-                    "; this is window {window}, not one that `open` brought: name what is in \
-                     that one in the same act as its `open` line"
-                )
-            } else {
-                String::new()
             };
             return Ok(Some(format!("snapshot {was} still holds: {what}{aside}")));
         }
@@ -142,10 +145,12 @@ impl Holder {
         } else {
             ""
         };
+        let aside = aside(&bound.window).map(|said| said + "\n");
         let answer = format!(
-            "snapshot {}\nwindow {}\n{missed}{shown}",
+            "snapshot {}\nwindow {}\n{}{missed}{shown}",
             settled.number,
             window_form::text(&bound.window, self.limits.snapshot_text_chars),
+            aside.unwrap_or_default(),
         );
         Ok(Some(answer.trim_end().to_owned()))
     }
