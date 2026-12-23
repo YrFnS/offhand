@@ -14,7 +14,8 @@
 //!   agent 2 has another token, and is not stopped by it;
 //!
 //! and for the window with the handle 103, which an agent works,
-//! `window-103.lock` and `window-103.json` (see `claim`).
+//! `window-103.lock` and `window-103.json` (see `claim`), with the number
+//! of the display before that of the window where each display has its own.
 //!
 //! An entry whose lock is free is of a dead process: `list` leaves it out
 //! and removes it, and the next agent takes its number.

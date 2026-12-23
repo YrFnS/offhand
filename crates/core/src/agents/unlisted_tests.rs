@@ -31,7 +31,7 @@ fn assert_refused(told: Result<(), Error>, failed: &str) {
 }
 
 fn claim(seat: &Seat, window: WindowHandle) -> Result<(), Error> {
-    seat.claim(window, &mut |_| Ok(Vec::new()))
+    seat.claim(None, window, &mut |_| Ok(Vec::new()))
 }
 
 /// Something in the way of the file `name`, that no program can write over.
@@ -144,7 +144,7 @@ fn a_bad_name_in_the_folder_costs_its_own_window_and_no_other() {
     let (dialog, other) = (WindowHandle(7), WindowHandle(9));
     // The window 7 is a dialog of the notes window.
     let claim = |window| {
-        seat.claim(window, &mut |of| {
+        seat.claim(None, window, &mut |of| {
             Ok(if of == NOTES {
                 vec![dialog]
             } else {

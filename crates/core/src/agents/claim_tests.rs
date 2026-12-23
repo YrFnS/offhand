@@ -12,7 +12,7 @@ const MAIL: WindowHandle = WindowHandle(104);
 
 /// A claim on a desktop where no window owns another.
 fn claim(seat: &Seat, window: WindowHandle) -> Result<(), Error> {
-    seat.claim(window, &mut |_| Ok(Vec::new()))
+    seat.claim(None, window, &mut |_| Ok(Vec::new()))
 }
 
 /// The message of a claim that was refused.
@@ -47,6 +47,34 @@ fn a_window_another_agent_works_is_refused_by_its_name() {
 }
 
 #[test]
+fn a_window_of_another_display_with_the_same_number_is_another_window() {
+    let folder = Folder::new("displays");
+    let [first, second, third] = ["a", "b", "c"].map(|name| folder.agent(name));
+    // Asked of this display's windows alone.
+    let mut owned = |of: WindowHandle| match of {
+        NOTES => Ok(Vec::new()),
+        other => panic!("{other:?} is of the other display"),
+    };
+    first.claim(Some(0), NOTES, &mut owned).unwrap();
+    second.claim(Some(7), NOTES, &mut owned).unwrap();
+    assert!(first.holds(NOTES) && second.holds(NOTES));
+    let refusal = refused(third.claim(Some(7), NOTES, &mut owned));
+    assert!(refusal.contains("worked by agent 2 (b)"), "{refusal}");
+    // What an agent that is gone left on another display goes too.
+    fs::write(folder.path().join("window-9-55.lock"), "").unwrap();
+    third.claim(Some(3), NOTES, &mut owned).unwrap();
+    let names = folder.names();
+    assert!(!names.contains(&"window-9-55.lock".to_owned()));
+    for name in [
+        "window-0-103.lock",
+        "window-7-103.lock",
+        "window-3-103.json",
+    ] {
+        assert!(names.contains(&name.to_owned()), "{name}: {names:?}");
+    }
+}
+
+#[test]
 fn the_windows_a_claimed_window_owns_go_with_it() {
     let folder = Folder::new("owned");
     let (first, second) = (folder.agent("a"), folder.agent("b"));
@@ -56,21 +84,21 @@ fn the_windows_a_claimed_window_owns_go_with_it() {
         MAIL => Ok(Vec::new()),
         _ => Err(Error::new(ErrorCode::StaleRef, "gone")),
     };
-    first.claim(NOTES, &mut owned).unwrap();
+    first.claim(None, NOTES, &mut owned).unwrap();
     assert_eq!(
-        refused(second.claim(MAIL, &mut owned)),
+        refused(second.claim(None, MAIL, &mut owned)),
         "the window 104 goes with the window 103, which is being worked by agent 1 (a); nothing \
          was run. It is free once agent 1 ends or the person stops it; a session that can choose \
          its window may work another"
     );
     // The other way round as well, and one that is gone owns nothing.
-    first.claim(WindowHandle(9), &mut owned).unwrap();
-    second.claim(MAIL, &mut owned).unwrap();
-    assert!(refused(first.claim(NOTES, &mut owned)).starts_with("the window 103 goes with"));
+    first.claim(None, WindowHandle(9), &mut owned).unwrap();
+    second.claim(None, MAIL, &mut owned).unwrap();
+    assert!(refused(first.claim(None, NOTES, &mut owned)).starts_with("the window 103 goes with"));
     assert!(!first.holds(NOTES));
     // Who owns what cannot be told: not taken.
     let mut broken = |_: WindowHandle| Err(Error::new(ErrorCode::Io, "no answer"));
-    let error = first.claim(NOTES, &mut broken).unwrap_err();
+    let error = first.claim(None, NOTES, &mut broken).unwrap_err();
     assert_eq!(
         error.message,
         "nothing was run, since it cannot be told whether another agent works this window: no \
@@ -79,7 +107,7 @@ fn the_windows_a_claimed_window_owns_go_with_it() {
     assert!(!first.holds(NOTES));
     drop(second);
     first
-        .claim(NOTES, &mut broken)
+        .claim(None, NOTES, &mut broken)
         .expect("nobody else is there to ask about");
 }
 

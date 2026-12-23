@@ -27,7 +27,9 @@ fn agent(folder: &Folder, mode: Mode, fake: &mut FakePlatform) -> (Session, u64)
 
 /// Whether one more agent of `folder` gets the fixture window.
 fn is_free(folder: &Folder) -> bool {
-    let claimed = folder.agent("b").claim(WINDOW, &mut |_| Ok(Vec::new()));
+    let claimed = folder
+        .agent("b")
+        .claim(None, WINDOW, &mut |_| Ok(Vec::new()));
     claimed.is_ok()
 }
 
@@ -122,7 +124,7 @@ fn a_dry_run_claims_nothing_and_says_nothing() {
     // Nor does it ask: another agent has the window.
     folder
         .agent("b")
-        .claim(WINDOW, &mut |_| Ok(Vec::new()))
+        .claim(None, WINDOW, &mut |_| Ok(Vec::new()))
         .unwrap();
     dry.run(&mut fake, number, &batch("click #2")).unwrap();
 }

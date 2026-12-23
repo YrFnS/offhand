@@ -87,6 +87,13 @@ pub trait Platform {
         Ok(false)
     }
 
+    /// The number of the display these windows are on, where a computer may
+    /// have several and one handle names a window on each. None where it
+    /// names one window of the whole computer.
+    fn display_number(&mut self) -> Option<u16> {
+        None
+    }
+
     /// What an open menu does right now to what `window` is sent, a listed
     /// window or one `owned` named: see `Menu`. It only looks. Core asks
     /// before each key and click it sends. On `Menu::Itself`, `collapse`
@@ -385,10 +392,7 @@ pub trait Platform {
     /// `Front` of a minimized window. It says what the desktop does and
     /// asks nothing of it.
     ///
-    /// The body here is that of a platform that has not said: its restore
-    /// is taken for one that may take the front, so no minimized window is
-    /// brought back unchecked. A system whose restore activates nothing
-    /// says so itself, as Windows does.
+    /// A platform that has not said is taken for one that may.
     fn restore_takes_front(&mut self) -> bool {
         true
     }

@@ -159,6 +159,10 @@ impl Platform for LinuxPlatform {
         self.popup(window, x, y)
     }
 
+    fn display_number(&mut self) -> Option<u16> {
+        Some(self.desktop.number)
+    }
+
     /// The window's elements, read from its app over the accessibility
     /// bus (AT-SPI). Which of the app's frames the window is, and when
     /// that is refused, is the rule of `frame`.
