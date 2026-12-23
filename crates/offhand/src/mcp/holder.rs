@@ -1,7 +1,7 @@
 //! The one session an MCP server holds for its whole life: one mode, the
-//! window the first `observe` that worked bound it to, and whether it is
-//! stopped: by the caller, or for good by the person at the machine, whose
-//! stop key core's session watches from the `observe` that binds it. In
+//! windows that `observe` and `act` gave it (see `several`), and whether it
+//! is stopped: by the caller, or for good by the person at the machine,
+//! whose stop key core's session watches from the first of them on. In
 //! drive mode the person's own mouse or keyboard pauses it, and in auto
 //! mode its real input, which core's session holds and `unpause` lifts.
 
@@ -18,8 +18,7 @@ use serde_json::Value;
 
 use super::{read_only, unpause};
 use crate::args::Pick;
-use crate::observe::{print, whole};
-use crate::window_form;
+use crate::observe::whole;
 
 mod after;
 #[cfg(test)]
@@ -38,23 +37,25 @@ mod place_tests;
 mod real_input;
 #[cfg(test)]
 mod real_input_tests;
+mod several;
+#[cfg(test)]
+mod several_tests;
 mod stopped;
 
 pub use beside::{Other, other};
 
-/// The window a session is bound to and the core session that acts on it.
+/// The core session once it was given a window, which has its windows and
+/// the number of its latest snapshot. It has no current window when that
+/// one closed.
 struct Bound {
-    /// As the latest `observe` listed it.
-    window: Window,
     session: Session,
-    /// The number of the latest snapshot.
-    number: u64,
     /// Whether that snapshot says too little, so that a picture is due.
     sparse: bool,
-    /// Whether `act` chose the window and no line ran on it yet (`after`),
-    /// or another agent works it: the next `observe` may name another.
+    /// Whether `act` chose the current window and no line ran on it yet
+    /// (`after`), or another agent works it: with one window alone, only
+    /// then may the next `observe` name another.
     on_trial: bool,
-    /// Whether the session was made for this window (see `unbind`).
+    /// Whether the session was made for its first window (see `unbind`).
     new: bool,
 }
 
@@ -126,13 +127,13 @@ impl Holder {
     }
 
     /// Reads the window `pick` names into a new snapshot and returns its
-    /// number, its text form and its JSON form. The window of the first
-    /// `observe` that works is the session's window from then on, or the one
-    /// that lines of `act` opened and looked in since: naming another is
-    /// `refused`, and naming none reads that window again. Once that window
-    /// is gone every `observe` is `stale_ref`, also when a new window has
-    /// its handle. With `from` it is a piece of one element's text, and the
-    /// snapshot stays the current one.
+    /// number, its text form and its JSON form. That window is the current
+    /// one from then on, until another is named, or until lines of `act`
+    /// open one and look in it. Naming none reads the current one again, and
+    /// is `stale_ref` once that is gone, also when a new window has its
+    /// handle. One more than `limits.session_windows` allows is `refused`.
+    /// With `from` it is a piece of the text of one element of the current
+    /// window, and the snapshot stays the current one.
     pub fn observe(
         &mut self,
         platform: &mut dyn Platform,
@@ -141,9 +142,8 @@ impl Holder {
     ) -> Result<(u64, String, Value), Error> {
         self.running()?;
         let text_of = whole::asked(filter)?;
-        self.end_trial(platform, pick);
-        let bound_to = self.bound.as_ref().map(|bound| bound.window.handle);
-        self.still_there(platform)?;
+        self.let_go_of_closed(platform, pick)?;
+        let bound_to = self.bound.as_ref().and_then(Bound::handle);
         let again;
         let pick = match (pick, bound_to) {
             (Pick::Keyboard, Some(handle)) => {
@@ -154,17 +154,6 @@ impl Holder {
         };
         let windows = platform.windows()?;
         let window = self.choose(pick, platform, windows)?;
-        if let Some(bound) = &self.bound
-            && bound.window.handle != window.handle
-        {
-            return Err(Error::new(
-                ErrorCode::Refused,
-                format!(
-                    "this session is bound to the window {}; another window needs another offhand mcp server",
-                    window_form::text(&bound.window, self.limits.snapshot_text_chars)
-                ),
-            ));
-        }
         match text_of {
             Some(place) => self.piece(platform, &window, place),
             None => self.read(platform, &window, filter),
@@ -185,47 +174,16 @@ impl Holder {
                 "the window was not read yet, so the number names nothing; observe it first",
             ));
         };
+        if bound.handle() != Some(window.handle) {
+            return Err(Error::new(
+                ErrorCode::StaleRef,
+                "the number is of another window than the one named here; observe this one \
+                 without `from` first",
+            ));
+        }
         let piece = bound.session.text(platform, id, from)?;
         let (text, data) = whole::print(window, &piece, &self.limits);
-        Ok((bound.number, text, data))
-    }
-
-    /// The part of `observe` that follows the choice of `window`. A first
-    /// read that fails binds nothing, so the next `observe` chooses anew.
-    /// Apart from `observe` so that a test can fail the read alone.
-    pub(super) fn read(
-        &mut self,
-        platform: &mut dyn Platform,
-        window: &Window,
-        filter: &Filter,
-    ) -> Result<(u64, String, Value), Error> {
-        let first = self.bound.is_none();
-        // `status` reads no screen, so the window it names says nothing of
-        // the keyboard.
-        let listed = Window {
-            focused: false,
-            ..window.clone()
-        };
-        if first {
-            self.bound = Some(self.bind(&listed)?);
-        }
-        let Some(bound) = &mut self.bound else {
-            return Err(own::no_window());
-        };
-        bound.window = listed;
-        let read = match bound.session.observe(platform) {
-            Ok((number, snapshot)) => {
-                bound.number = number;
-                bound.sparse = snapshot.says_too_little(self.screenshot.few_elements);
-                print(window, snapshot, filter, &self.limits)
-                    .map(|(text, data)| (number, text, data))
-            }
-            Err(error) => Err(error),
-        };
-        if first && read.is_err() {
-            self.unbind();
-        }
-        read
+        Ok((bound.session.number(), text, data))
     }
 
     /// Notes whether the reply to the `observe` that just worked is owed a
@@ -241,8 +199,8 @@ impl Holder {
     }
 
     /// A picture of the session's window whose base64 text holds at most
-    /// `room` bytes. It is of the window the session is bound to and of
-    /// nothing else on screen, and it is made in memory. No pixel of it is
+    /// `room` bytes. It is of the session's current window and of nothing
+    /// else on screen, and it is made in memory. No pixel of it is
     /// kept: the session is told its size and the rectangle of the screen
     /// it shows, which is what a point in `act` is a pixel of until the
     /// next `observe`. A picture that fails tells it nothing.
@@ -254,7 +212,8 @@ impl Holder {
                 "no window is bound; observe first",
             ));
         };
-        let captured = platform.capture(CaptureTarget::Window(bound.window.handle))?;
+        let window = bound.handle().ok_or_else(own::no_window)?;
+        let captured = platform.capture(CaptureTarget::Window(window))?;
         let picture = Picture::fitting(&captured, self.screenshot.side_pixels, room)?;
         bound.session.pictured(picture.shot.shown());
         Ok(picture)
@@ -280,7 +239,7 @@ impl Holder {
         let mut result = match &mut self.bound {
             // With no window yet there are only the lines that open an app.
             None => self.act_unbound(platform, snapshot, &batch),
-            Some(bound) => bound.run(platform, snapshot, &batch, self.own.desktop),
+            Some(bound) => bound.run(platform, snapshot, &batch, &mut self.own),
         };
         if let Ok(ran) = &result {
             let ran = &batch[..ran.done.min(batch.len())];
@@ -319,9 +278,10 @@ impl Holder {
         bound.session.resume(platform)
     }
 
-    /// Four lines: the mode and the desktop, the bound window, the current
+    /// Four lines: the mode and the desktop, the current window, the latest
     /// snapshot number, and whether the session is stopped or paused, and
-    /// before the last its number in the list of agents, once it acts. A
+    /// before the last its number in the list of agents, once it acts. Each
+    /// other window of the session has a line after the current one's. A
     /// session that is not on the desktop asked for says so in a line
     /// after the first (see `Desktop::set_aside`), and one in auto mode
     /// whether it may use real input. It reads no screen and
@@ -332,14 +292,15 @@ impl Holder {
     }
 
     /// `status`, after the bound session has looked at its stop key, so a
-    /// stop the person made while no call was in progress is reported. It
-    /// reads no screen either. When the key cannot be watched, the last
+    /// stop the person made while no call was in progress is reported, and
+    /// has let go of windows that closed. It reads no screen either. When the key cannot be watched, the last
     /// line says so after what it says anyway.
     pub fn status_after_look(&mut self, platform: &mut dyn Platform) -> String {
         self.look_for_watch(platform);
         let mut unwatched = None;
         if let Some(bound) = &mut self.bound {
             unwatched = bound.session.may_act(platform).err();
+            bound.session.let_go_of_closed(platform);
         }
         // The caller's own stop is said as what it is, and is no key that
         // cannot be watched.
@@ -348,14 +309,10 @@ impl Holder {
     }
 
     fn report(&self, unwatched: Option<&Error>) -> String {
-        let (window, snapshot) = self.bound.as_ref().map_or_else(
-            || ("none".to_owned(), "none".to_owned()),
-            |bound| {
-                (
-                    window_form::text(&bound.window, self.limits.snapshot_text_chars),
-                    bound.number.to_string(),
-                )
-            },
+        let window = self.windows();
+        let snapshot = self.bound.as_ref().map_or_else(
+            || "none".to_owned(),
+            |bound| bound.session.number().to_string(),
         );
         format!(
             "mode {}{}{}\n{}{}window {window}\nsnapshot {snapshot}\n{}{}",

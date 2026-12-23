@@ -76,7 +76,8 @@ fn an_open_answers_with_the_window_it_brought_and_the_next_act_needs_no_observe(
 
 #[test]
 fn the_window_an_open_brought_may_be_changed_for_another_until_a_line_ran_on_it() {
-    let (mut holder, mut platform, _) = opened(&limits(|_| {}));
+    let one = limits(|limits| limits.session_windows = 1);
+    let (mut holder, mut platform, _) = opened(&one);
     platform.set_window(window(105, "paint", "Paint"), bare("Paint"));
     // The caller names the same one, and then another.
     assert_eq!(observe(&mut holder, &mut platform, "mail"), Ok(2));
@@ -86,7 +87,7 @@ fn the_window_an_open_brought_may_be_changed_for_another_until_a_line_ran_on_it(
     let bound = observe(&mut holder, &mut platform, "mail");
     assert_eq!(bound, Err(ErrorCode::Refused));
 
-    let (mut holder, mut platform, _) = opened(&limits(|_| {}));
+    let (mut holder, mut platform, _) = opened(&one);
     platform.set_window(window(105, "paint", "Paint"), bare("Paint"));
     act(&mut holder, &mut platform, 1, "click #7");
     let bound = observe(&mut holder, &mut platform, "paint");

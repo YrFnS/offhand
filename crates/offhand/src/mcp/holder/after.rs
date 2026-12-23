@@ -8,8 +8,9 @@
 //! window yet. The one it opened is then the session's, as if `observe` had
 //! chosen it, but only on trial: a program can show a window that goes
 //! again before its real one comes, and the caller did not choose it. So
-//! the next `observe` may still name another, until a line ran on it. A
-//! `wait` or an `open` line is not one.
+//! the next `observe` may still name another, also where a session has one
+//! window alone, until a line ran on it. A `wait` or an `open` line is not
+//! one.
 
 use offhand_core::actions::Command;
 use offhand_core::error::{Error, ErrorCode};
@@ -20,7 +21,6 @@ use offhand_core::session::{BatchResult, Screen, needs_no_window};
 
 use super::own::{SEVERAL, only};
 use super::{Bound, Holder};
-use crate::args::Pick;
 use crate::mcp::tools::coded;
 use crate::window_form;
 
@@ -64,21 +64,22 @@ impl Holder {
         platform: &mut dyn Platform,
         text: Option<&str>,
     ) -> Result<Option<String>, Error> {
-        if self.bound.is_none() {
-            self.bound = self.opened_window(platform)?;
-        }
+        self.take_opened(platform)?;
         let chars = self.limits.act_window_chars;
-        let Some(bound) = &mut self.bound else {
+        let bound = self.bound.as_mut();
+        let Some((mut window, bound)) =
+            bound.and_then(|bound| Some((bound.session.current()?.clone(), bound)))
+        else {
             let said = "no window was read, so nobody looked for the text";
             return Ok(text.map(|_| said.to_owned()));
         };
-        let (was, unseen) = (bound.number, bound.session.opened_unseen());
+        let session = &bound.session;
+        let (was, unseen) = (session.number(), session.opened_unseen());
         let settled = match text {
             // What it holds off screen is asked for too, as it is now.
             Some(_) => bound.session.settle(platform)?,
             None => bound.session.settle_on_screen(platform)?,
         };
-        bound.number = settled.number;
         let asked = Filter {
             text: text.map(str::to_owned),
             ..Filter::default()
@@ -93,14 +94,19 @@ impl Holder {
         // `open` brought. A name is refused here until `observe` too.
         let aside = |window: &Window| {
             let window = window_form::text(window, self.limits.snapshot_text_chars);
+            let that_one = if self.limits.session_windows > 1 {
+                "observe that one, or name what is in it"
+            } else {
+                "name what is in that one"
+            };
             let said = format!(
-                "this is window {window}, not one that the last `open` brought: name what is in \
-                 that one in the same act as its `open` line, and observe before a name of this one"
+                "this is window {window}, not one that the last `open` brought: {that_one} in \
+                 the same act as its `open` line, and observe before a name of this one"
             );
             unseen.then_some(said)
         };
         if settled.same {
-            let aside = aside(&bound.window).map(|said| format!("; {said}"));
+            let aside = aside(&window).map(|said| format!("; {said}"));
             let aside = aside.unwrap_or_default();
             if let Some(asked) = asked {
                 let asked = asked.trim_end();
@@ -124,7 +130,7 @@ impl Holder {
         let mut parts = settled.snapshot.elements().iter();
         let own = parts.rfind(|element| element.depth == 0);
         if let Some(root) = own.filter(|root| !root.name.is_empty()) {
-            bound.window.title.clone_from(&root.name);
+            window.title.clone_from(&root.name);
         }
         let all = Filter::default();
         let now = settled.snapshot.view(&all, &self.limits)?;
@@ -141,70 +147,50 @@ impl Holder {
         } else {
             ""
         };
-        let aside = aside(&bound.window).map(|said| said + "\n");
+        let aside = aside(&window).map(|said| said + "\n");
         let answer = format!(
             "snapshot {}\nwindow {}\n{}{missed}{shown}",
             settled.number,
-            window_form::text(&bound.window, self.limits.snapshot_text_chars),
+            window_form::text(&window, self.limits.snapshot_text_chars),
             aside.unwrap_or_default(),
         );
+        bound.session.names(window);
         Ok(Some(answer.trim_end().to_owned()))
     }
 
-    /// The session, given the window its last `open` line brought, on the
-    /// agent's own desktop and on trial. None when there is none that can
-    /// be told: `observe` names them.
-    fn opened_window(&mut self, platform: &mut dyn Platform) -> Result<Option<Bound>, Error> {
+    /// Gives a session with no current window the one its last `open` line
+    /// brought, on the agent's own desktop and on trial. When there is none
+    /// that can be told it has none still: `observe` names them.
+    fn take_opened(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
         // Only a session on the agent's own desktop notes one.
         if !std::mem::take(&mut self.own.opened) {
-            return Ok(None);
+            return Ok(());
         }
-        let mut session = self.session()?;
-        let mut found = None;
-        let taken = session.take_opened(platform, &mut |_, windows| {
-            let window = only(&windows, SEVERAL)?;
-            found = Some(window.clone());
-            Ok(window)
-        });
-        if let Some(window) = found {
-            return Ok(Some(Bound {
-                window,
-                session,
-                number: 0,
-                sparse: false,
-                on_trial: true,
-                new: false,
-            }));
-        }
-        self.own.opening = Some(session);
+        let mut choose = |_: &dyn Platform, windows: Vec<_>| only(&windows, SEVERAL);
+        let taken = if let Some(bound) = &mut self.bound {
+            let taken = bound.session.take_opened(platform, &mut choose);
+            bound.on_trial |= taken.is_ok();
+            taken
+        } else {
+            let mut session = self.session()?;
+            let taken = session.take_opened(platform, &mut choose);
+            if taken.is_ok() {
+                self.bound = Some(Bound {
+                    session,
+                    sparse: false,
+                    on_trial: true,
+                    new: false,
+                });
+            } else {
+                self.own.opening = Some(session);
+            }
+            taken
+        };
         match taken {
             Err(error) if !matches!(error.code, ErrorCode::StaleRef | ErrorCode::InvalidArgs) => {
                 Err(error)
             }
-            Err(_) | Ok(()) => Ok(None),
-        }
-    }
-
-    /// Lets go of a window the session has only on trial, when `pick` asks
-    /// for another or it is gone: `observe` then chooses anew.
-    pub(super) fn end_trial(&mut self, platform: &mut dyn Platform, pick: &Pick) {
-        let Some(handle) = (self.bound.as_ref())
-            .filter(|bound| bound.on_trial)
-            .map(|bound| bound.window.handle)
-        else {
-            return;
-        };
-        let gone =
-            matches!(platform.focused(handle), Err(error) if error.code == ErrorCode::StaleRef);
-        let same = match pick {
-            Pick::Keyboard => true,
-            Pick::Handle(named) => *named == handle,
-            Pick::App(_) | Pick::Title(_) => (platform.windows())
-                .and_then(|windows| self.choose(pick, platform, windows))
-                .is_ok_and(|chosen| chosen.handle == handle),
-        };
-        if gone || !same {
-            self.unbind();
+            Err(_) | Ok(()) => Ok(()),
         }
     }
 }

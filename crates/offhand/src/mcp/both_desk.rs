@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use offhand_core::actions::Key;
+use offhand_core::actions::{Key, WindowChange};
 use offhand_core::config::Config;
 use offhand_core::desktop::Desktop;
 use offhand_core::error::Error;
@@ -18,7 +18,7 @@ use offhand_core::modes::Mode;
 use offhand_core::perception::{Capabilities, Role};
 use offhand_core::platform::fake::FakePlatform;
 use offhand_core::platform::{
-    Answer, ElementAction, ElementHandle, InputEvent, OpenTarget, PersonInput, PersonWatch,
+    Answer, ElementAction, ElementHandle, InputEvent, OpenTarget, PersonInput, PersonWatch, Placed,
     Platform, Posted, RawElement, Started, Window, WindowHandle,
 };
 use serde_json::{Value, json};
@@ -93,6 +93,10 @@ impl Platform for Desk {
 
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
         self.fake.focused(window)
+    }
+
+    fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
+        self.fake.window(window, to)
     }
 
     fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {

@@ -4,7 +4,7 @@
 
 use offhand_core::actions::Command;
 use offhand_core::desktop::Desktop;
-use offhand_core::error::{Error, ErrorCode};
+use offhand_core::error::Error;
 use offhand_core::platform::{Platform, Window};
 use offhand_core::session::Side;
 use offhand_core::text::fold;
@@ -100,12 +100,7 @@ impl Holder {
     pub fn has(&mut self, platform: &mut dyn Platform, pick: &Pick) -> Result<bool, Error> {
         self.look(platform);
         self.running()?;
-        if let Err(gone) = self.still_there(platform) {
-            if !self.bound.as_ref().is_some_and(|bound| bound.on_trial) {
-                return Err(gone);
-            }
-            self.unbind();
-        }
+        self.let_go_of_closed(platform, pick)?;
         let windows = platform.windows()?;
         if self.own.opened(pick) {
             return Ok(true);
@@ -127,20 +122,6 @@ impl Holder {
              still be starting: observe again, or with `desktop` `person` to read the person's \
              desktop",
         )
-    }
-
-    /// The error of a session whose window is gone. Asked before the
-    /// windows are listed: a list is a new truth for every handle in it, so
-    /// a new window that got the bound one's handle would pass for it from
-    /// then on. What else the platform answers does not matter here.
-    pub(super) fn still_there(&self, platform: &mut dyn Platform) -> Result<(), Error> {
-        let Some(bound) = &self.bound else {
-            return Ok(());
-        };
-        match platform.focused(bound.window.handle) {
-            Err(gone) if gone.code == ErrorCode::StaleRef => Err(gone),
-            Err(_) | Ok(_) => Ok(()),
-        }
     }
 
     /// Looks at the stop key, so that a press made while no call ran is

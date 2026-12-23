@@ -36,13 +36,14 @@ impl Holder {
         }
     }
 
-    /// Tells the list, after a call, the window and what the session does
+    /// Tells the list, after a call, the windows and what the session does
     /// until the next one.
     pub fn tell(&self) {
         let Some(seat) = &self.seat else {
             return;
         };
-        seat.windows(self.bound.as_ref().map(|bound| &bound.window).as_slice());
+        let windows = self.bound.as_ref().map(|bound| bound.session.windows());
+        seat.windows(&windows.unwrap_or_default());
         seat.rests(match self.stopped() {
             Some(Stopped::Person | Stopped::Outside) => State::Stopped,
             Some(Stopped::Caller) => State::Paused,

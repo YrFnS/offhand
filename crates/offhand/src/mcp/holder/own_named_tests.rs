@@ -16,6 +16,7 @@ use offhand_core::platform::{ElementAction, ElementHandle, Platform, WindowHandl
 use super::Holder;
 use super::own_tests::{holder, machine};
 use crate::args::Pick;
+use crate::mcp::test_client::one_window;
 use crate::test_desktop::{bare, mail_to_open, window};
 
 /// A server on a machine where the app called `name` is listed as `app`,
@@ -109,7 +110,7 @@ fn an_opened_app_with_no_window_yet_or_several_binds_none() {
 
 #[test]
 fn one_act_opens_an_app_and_works_in_its_window_by_name() {
-    let (mut platform, mut holder) = (mail_to_open(), holder(&Config::default()));
+    let (mut platform, mut holder) = (mail_to_open(), holder(&one_window()));
     let lines = "open \"Mail\"\nwait \"2 messages\"\nclick \"hello from ana\"";
     let ran = holder.act(&mut platform, 0, lines).unwrap();
     assert_eq!((ran.done, ran.stopped.clone()), (3, None));
