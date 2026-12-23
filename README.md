@@ -146,7 +146,8 @@ whether the real mouse and keyboard may be used: `"always"` (the default),
 `"ask"`, which asks you once in each session, or `"never"`. It is read when a
 session starts. It never approves a step that sends, deletes, pays or signs
 in: those still ask you each time. An agent that can edit the config file can
-change it; if that worries you, use `background`, which never uses them.
+change it, and the default mode too; if that worries you, start offhand with
+`--mode background`, which never uses them whatever the file says.
 
 ## Your desktop and the agent's own
 
