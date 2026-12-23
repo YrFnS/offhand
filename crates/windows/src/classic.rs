@@ -92,12 +92,11 @@ pub(crate) const CLOSED: &str = "the closed list has no option of exactly this n
                                  opened in background mode on the person's desktop, where it can \
                                  take their mouse and keyboard: check the name, or do this line in \
                                  drive mode or on the agent's own desktop";
-/// The same of a list that lost its choice as it opened.
+/// The same of a list that shows another choice, or none, since it opened.
 pub(crate) const CHOICE_LOST: u32 = 0xA004_0003;
-pub(crate) const LOST: &str = "the list has no option of exactly this name, and nothing was \
-                               chosen. Its app put other options in as the list opened, and the \
-                               one that was chosen before is not among them: look at what the \
-                               list shows now";
+pub(crate) const LOST: &str = "the list has no option of exactly this name, and offhand chose \
+                               none. But its app changed the list as it opened, and it no longer \
+                               shows what it showed before: look at what it shows now";
 const BOXED: &str = "a box of its app came up before an option was chosen, and nothing was chosen: \
                      look at the window and answer the box first";
 const KEPT: &str = "the app did not leave the tab it shows, as when something on it is to be \
