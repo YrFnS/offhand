@@ -85,6 +85,19 @@ pub fn fold(text: &str) -> String {
     text.to_uppercase().to_lowercase()
 }
 
+/// The label `text` without the mark of its access key: "S&end" is shown as
+/// "Send". `&&` is how a label writes one `&`, and one before a space is
+/// no mark.
+pub fn unmarked(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let marked = chars.next_if(|next| c == '&' && !next.is_whitespace());
+        shown.push(marked.unwrap_or(c));
+    }
+    shown
+}
+
 /// `text` cut to `max_chars` characters, with a mark when it was longer.
 pub fn shorten(text: &str, max_chars: usize) -> String {
     let mut chars = text.chars();

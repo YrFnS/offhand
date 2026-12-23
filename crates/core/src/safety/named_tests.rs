@@ -27,6 +27,13 @@ fn a_name_that_holds_a_risk_word_is_asked_about() {
         r#"drag "Delete all" "Inbox""#,
         r#"drag "Inbox" "Delete all""#,
         r#"drag #4 "Delete all""#,
+        // A real run finds these under the name without the mark.
+        r#"click "S&end""#,
+        r#"click button "&Delete""#,
+        r#"drag "Inbox" "S&end""#,
+        r#"set combobox "Action" "S&end""#,
+        // And these are two words with the mark and one without it.
+        r#"click "Print&Send""#,
     ] {
         let why = reason(line).unwrap_or_else(|| panic!("{line} is let through"));
         assert!(why.contains("matches the risk word"), "{line}: {why}");
