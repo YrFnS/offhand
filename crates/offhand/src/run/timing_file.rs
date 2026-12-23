@@ -11,6 +11,7 @@ use offhand_core::config::TimingLog;
 use offhand_core::desktop::Desktop;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
+use offhand_core::session::RealInput;
 use offhand_core::text::printable;
 use serde_json::Value;
 
@@ -64,10 +65,18 @@ impl TimingFile {
         }))
     }
 
-    /// `model` is the run's model, one of `step_log::MODELS`.
-    pub fn start(&mut self, mode: Mode, desktop: Desktop, model: &'static str) {
+    /// `model` is the run's model, one of `step_log::MODELS`, and `real` is
+    /// whether an auto run may use real input.
+    pub fn start(
+        &mut self,
+        mode: Mode,
+        desktop: Desktop,
+        model: &'static str,
+        real: Option<&RealInput>,
+    ) {
         let mut record = step_log::start(&self.run, mode, desktop);
         record["model"] = model.into();
+        step_log::add_real_input(&mut record, real.map(RealInput::word));
         self.write(&record);
     }
 
@@ -77,8 +86,10 @@ impl TimingFile {
         self.write(&record);
     }
 
-    pub fn end(&mut self, ended: &Ended, steps: usize) {
-        let record = step_log::end(&self.run, ended, steps);
+    /// `real` is as in `start`, once the person may have been asked.
+    pub fn end(&mut self, ended: &Ended, steps: usize, real: Option<&RealInput>) {
+        let mut record = step_log::end(&self.run, ended, steps);
+        step_log::add_real_input(&mut record, real.map(RealInput::word));
         self.write(&record);
     }
 

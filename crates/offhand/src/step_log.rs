@@ -20,6 +20,10 @@
 //! - `end`: the `state` a run's `--json` ends with, how many `steps` it
 //!   took, and `last_look_us`, the look no step used.
 //!
+//! In auto mode on the person's desktop, and nowhere else, `start` and
+//! `end` hold `real_input` too: whether the run might use the person's
+//! mouse and keyboard then, as `allowed`, `asked` or `refused`.
+//!
 //! A key whose part did not happen is null: absent, never zero. No record
 //! holds a text of the screen, the model, the task or the lines: no name,
 //! no value, no reason, no typed text. Only numbers, and words from the
@@ -110,6 +114,14 @@ pub fn start(run: &str, mode: Mode, desktop: Desktop) -> Value {
         "desktop": desktop.as_str(),
         "model": MODEL,
     })
+}
+
+/// Puts `word`, one of `RealInput::WORDS`, in the start or the end record
+/// of an auto run, which alone has one.
+pub fn add_real_input(record: &mut Value, word: Option<&'static str>) {
+    if let Some(word) = word {
+        record["real_input"] = word.into();
+    }
 }
 
 /// The record of step `number` of `run`.

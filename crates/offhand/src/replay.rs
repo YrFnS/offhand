@@ -17,6 +17,7 @@ use offhand_core::error::{Error, ErrorCode};
 use serde_json::{Value, json};
 
 use crate::args::ReplayArgs;
+use crate::step_log::add_real_input;
 use crate::step_log::read::{self, EndRecord, Kind, Start, StepRecord};
 
 /// The most bytes one line of a log may hold. A record `step_log` writes
@@ -182,11 +183,12 @@ impl Run {
         let _ = match &self.start {
             Some(start) => writeln!(
                 text,
-                "run {}: {} on {}, model {}",
+                "run {}: {} on {}, model {}{}",
                 self.run,
                 start.mode.as_str(),
                 start.desktop.named(),
-                start.model
+                start.model,
+                real_input(start.real_input)
             ),
             None => writeln!(text, "run {}: no start record", self.run),
         };
@@ -196,10 +198,11 @@ impl Run {
         let _ = match &self.end {
             Some(end) => writeln!(
                 text,
-                "  end {} after {} steps, last look {}",
+                "  end {} after {} steps, last look {}{}",
                 end.state,
                 end.steps,
-                millis(end.last_look)
+                millis(end.last_look),
+                real_input(end.real_input)
             ),
             None => writeln!(text, "  no end record"),
         };
@@ -207,16 +210,29 @@ impl Run {
 
     fn to_json(&self) -> Value {
         let start = self.start.as_ref();
-        let end = self.end.as_ref().map(
-            |end| json!({ "state": end.state, "steps": end.steps, "last_look_us": end.last_look }),
-        );
-        json!({
+        let end = self.end.as_ref().map(|end| {
+            let mut data = json!({
+                "state": end.state,
+                "steps": end.steps,
+                "last_look_us": end.last_look,
+            });
+            add_real_input(&mut data, end.real_input);
+            data
+        });
+        let mut data = json!({
             "run": self.run,
             "mode": start.map(|start| start.mode.as_str()),
             "desktop": start.map(|start| start.desktop.as_str()),
             "model": start.map(|start| start.model),
             "steps": self.steps.iter().map(step_json).collect::<Vec<_>>(),
             "end": end,
-        })
+        });
+        add_real_input(&mut data, start.and_then(|start| start.real_input));
+        data
     }
+}
+
+/// Whether an auto run might use real input, after the rest of its line.
+fn real_input(word: Option<&str>) -> String {
+    word.map_or_else(String::new, |word| format!(", real input {word}"))
 }

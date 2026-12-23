@@ -60,6 +60,8 @@ mod timing_file;
 mod window;
 
 #[cfg(test)]
+mod auto_tests;
+#[cfg(test)]
 mod claude_tests;
 #[cfg(test)]
 mod codex_inert_tests;
@@ -298,7 +300,7 @@ fn run_keyed<'p, M: Model>(
     }
     let mut steps = Vec::new();
     if let Some(log) = &mut log {
-        log.start(mode, desktop, by);
+        log.start(mode, desktop, by, session.real_input());
     }
     let ended = brain::run(
         &task,
@@ -320,7 +322,7 @@ fn run_keyed<'p, M: Model>(
         },
     );
     if let Some(log) = &mut log {
-        log.end(&ended, steps.len());
+        log.end(&ended, steps.len(), session.real_input());
         if let Some(failed) = log.failed() {
             eprintln!("offhand: {failed}");
         }

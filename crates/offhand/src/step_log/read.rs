@@ -9,6 +9,7 @@ use std::str::FromStr;
 use offhand_core::desktop::Desktop;
 use offhand_core::error::ErrorCode;
 use offhand_core::modes::Mode;
+use offhand_core::session::RealInput;
 use serde_json::{Map, Value};
 
 use super::{FORMAT, MODELS};
@@ -95,6 +96,8 @@ pub struct Start {
     pub mode: Mode,
     pub desktop: Desktop,
     pub model: &'static str,
+    /// Whether an auto run might use real input as it started.
+    pub real_input: Option<&'static str>,
 }
 
 /// One step: what became of its reply, and its times.
@@ -116,6 +119,8 @@ pub struct EndRecord {
     pub state: &'static str,
     pub steps: u64,
     pub last_look: Option<u64>,
+    /// The same as it ended.
+    pub real_input: Option<&'static str>,
 }
 
 /// The times of one step, in microseconds; None for a part that did not
@@ -161,6 +166,7 @@ pub fn parse(line: &str) -> Result<Record, String> {
                 mode: fields.parsed("mode")?,
                 desktop: fields.parsed("desktop")?,
                 model: fields.word("model", &MODELS)?,
+                real_input: fields.real_input()?,
             })
         }
         "step" => Kind::Step(step(&mut fields)?),
@@ -168,6 +174,7 @@ pub fn parse(line: &str) -> Result<Record, String> {
             state: fields.word("state", &STATES)?,
             steps: fields.number("steps")?,
             last_look: fields.maybe_number("last_look_us")?,
+            real_input: fields.real_input()?,
         }),
         _ => return Err("`record` is not start, step or end".to_owned()),
     };
@@ -263,6 +270,14 @@ impl Fields {
         }
         let word = known(value.as_str(), words).map(Some);
         word.ok_or_else(|| format!("`{key}` is neither null nor one of its words"))
+    }
+
+    /// The one key a record may leave out: only an auto run has it.
+    fn real_input(&mut self) -> Result<Option<&'static str>, String> {
+        let there = self.0.contains_key("real_input");
+        there
+            .then(|| self.word("real_input", &RealInput::WORDS))
+            .transpose()
     }
 
     fn parsed<T: FromStr>(&mut self, key: &str) -> Result<T, String> {
