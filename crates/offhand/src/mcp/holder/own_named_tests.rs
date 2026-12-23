@@ -160,7 +160,11 @@ fn an_act_after_an_open_alone_does_not_look_in_the_window_from_before_it() {
         }
         let after = holder.after(&mut platform, &ran, text);
         // Every answer says that this is the old window.
-        let said = ["this is window 103 \"mail\"", "not one that `open` brought"];
+        // An `open` before that one may well have brought it.
+        let said = [
+            "this is window 103 \"mail\"",
+            "not one that the last `open` brought",
+        ];
         let told = (after.as_ref()).is_some_and(|after| said.iter().all(|it| after.contains(it)));
         assert_eq!(told, chars > 0, "{text:?} {changes}: {after:?}");
         let number = number + u64::from(changes);

@@ -98,8 +98,8 @@ impl Holder {
         let aside = |window: &Window| {
             let window = window_form::text(window, self.limits.snapshot_text_chars);
             let said = format!(
-                "this is window {window}, not one that `open` brought: name what is in that one \
-                 in the same act as its `open` line, and observe before a name of this one"
+                "this is window {window}, not one that the last `open` brought: name what is in \
+                 that one in the same act as its `open` line, and observe before a name of this one"
             );
             unseen.then_some(said)
         };
