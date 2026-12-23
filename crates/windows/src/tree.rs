@@ -1,6 +1,7 @@
 //! Reads one window's element tree through UI Automation, in three requests
-//! however many elements the window has, and keeps the live element behind
-//! each handle it gives out. `single` reads one element on its own, and
+//! however many elements the window has and one more for each row of a list
+//! that has columns (`columns`), and keeps the live element behind each
+//! handle it gives out. `single` reads one element on its own, and
 //! `held` says what an element holds. A browser's window whose page is not
 //! in the tree yet is read again, one more request each time (see `page`).
 
@@ -31,6 +32,9 @@ mod columns_tests;
 mod held;
 #[cfg(test)]
 mod held_tests;
+mod long;
+#[cfg(test)]
+mod long_tests;
 mod look;
 #[cfg(test)]
 mod look_tests;
@@ -78,10 +82,13 @@ pub(crate) struct TreeReader {
     automation: IUIAutomation2,
     /// How long an app may take over one request or message.
     timeout: Duration,
+    /// How long it may take over a request for all of a window (`long`).
+    long: Duration,
     /// True when `automation` reports its `AutoSetFocus` setting off, which
     /// `new` asks for. `act::may_act` reads it.
     auto_set_focus_off: bool,
-    /// Fetches a whole subtree of the control view with `TREE_PROPERTIES`.
+    /// Fetches a whole subtree of the control view with `TREE_PROPERTIES`,
+    /// without the columns `columns::off_screen` matches.
     tree_request: IUIAutomationCacheRequest,
     /// Fetches `held::PROPERTIES` of one element.
     held_request: IUIAutomationCacheRequest,
@@ -130,8 +137,13 @@ impl TreeReader {
         let tree_request = request(&automation, &TREE_PROPERTIES, AutomationElementMode_Full)?;
         // SAFETY: `automation` is a live COM object, which is all the call needs.
         let control_view = unsafe { automation.ControlViewCondition() }?;
+        let off_screen = columns::off_screen(&automation)?;
         // SAFETY: both are live COM objects, which is all the call needs.
-        unsafe { tree_request.SetTreeFilter(&control_view) }?;
+        let others = unsafe { automation.CreateNotCondition(&off_screen) }?;
+        // SAFETY: both are live COM objects, which is all the call needs.
+        let listed = unsafe { automation.CreateAndCondition(&control_view, &others) }?;
+        // SAFETY: both are live COM objects, which is all the call needs.
+        unsafe { tree_request.SetTreeFilter(&listed) }?;
         // SAFETY: `tree_request` is a live COM object, which is all the call needs.
         unsafe { tree_request.SetTreeScope(TreeScope_Subtree) }?;
 
@@ -157,6 +169,7 @@ impl TreeReader {
             shown_request: look::request(&automation, &control_view)?,
             automation,
             timeout,
+            long: timeout,
             auto_set_focus_off,
             tree_request,
             element_request,
@@ -183,7 +196,9 @@ impl TreeReader {
     /// What the elements hold (`held`) comes from a second request, whose
     /// tree has only the elements that may hold something and are not
     /// password fields, so a password's value is never asked for. The two
-    /// answers are joined by runtime id.
+    /// answers are joined by runtime id. The columns of the rows of a list
+    /// are asked for last (`columns`), and where such rows are most of the
+    /// window, that second request is one for each of the few others.
     ///
     /// Each of `skip` is a window that `hwnd` owns and that is read on its
     /// own (`platform::owned`): UI Automation hands an owned window's
@@ -202,14 +217,16 @@ impl TreeReader {
         // SAFETY: `automation` is a live COM object; a handle that names no
         // window makes the call fail, not misbehave.
         let window = unsafe { self.automation.ElementFromHandle(hwnd) }?;
-        let tree = self.tree(&window, page)?;
-        let mut holdings = held::of_window(&window, &tree, &self.holdings_request)?;
+        let tree = self.for_long(hwnd, || self.tree(&window, page))?;
+        let ask = self.to_ask(hwnd, &tree, skip)?;
+        let mut holdings = self.holdings((hwnd, &window), &tree, &ask)?;
         let shown = look::of_tree(&tree, &holdings, skip)?;
         self.shown.extend(shown.map(|shown| (hwnd, shown)));
+        let mut rows = self.columns(ask, &holdings)?;
         let first = *next_handle;
         let mut live = Vec::new();
-        let list = columns::List::new(hwnd, self.timeout);
-        let root = element(&tree, &mut holdings, (first, skip, &list), &mut live, false)?;
+        let held = (&mut holdings, &mut rows);
+        let root = element(&tree, held, (first, skip), &mut live, false)?;
         *next_handle += live.len() as u64;
         self.handles.keep(hwnd, first, live);
         Ok(root)
@@ -226,7 +243,11 @@ impl TreeReader {
         // its reads, and their pauses together to what one request may
         // take. With the defaults it ends after at most 18 250 ms: six reads
         // of 3000 ms each (`limits.request_millis`) and five pauses of 50 ms.
-        // One snapshot takes two requests more, so at most 24 250 ms.
+        // One snapshot takes two requests more, so at most 24 250 ms, and
+        // the columns of its rows, for which it has 3000 ms and the last
+        // request it starts in them, 30 250 ms. On offhand's own desktop the
+        // eight requests before the columns may each take 15 times as long
+        // (`long`), and that only from an app that hangs after it answered.
         loop {
             // SAFETY: both are live COM objects, which is all the call needs.
             let tree = unsafe { window.BuildUpdatedCache(&self.tree_request) }?;
@@ -274,11 +295,10 @@ fn left_out(node: &IUIAutomationElement, skip: &[HWND]) -> bool {
 /// A child that is one of the windows `skip` names is left out with all
 /// below it. `inside_password` is true below a password field: whatever
 /// sits inside one is treated as one too, so no part of it keeps a value.
-/// `list` is the nearest window above.
 fn element(
     node: &IUIAutomationElement,
-    holdings: &mut Holdings,
-    (first, skip, list): (u64, &[HWND], &columns::List),
+    (holdings, rows): (&mut Holdings, &mut columns::Rows),
+    (first, skip): (u64, &[HWND]),
     live: &mut Vec<Kept>,
     inside_password: bool,
 ) -> Result<RawElement> {
@@ -293,32 +313,29 @@ fn element(
     // `holdings`; `alone` leaves out what is inside one.
     let id = cache::runtime_id(node)?;
     let identity = id.as_ref().map(RawElement::identity_of);
-    let held = id.and_then(|id| holdings.remove(&id));
-    let (held, below) = columns::told(node, &properties, held, list)?;
-    let own = if below.is_empty() {
-        None
-    } else {
-        list.below(node)?
-    };
-    let list = own.as_ref().unwrap_or(list);
+    let held = id.as_ref().and_then(|id| holdings.remove(id));
+    let row = id.and_then(|id| rows.remove(&id));
+    let mut below = cache::children(node)?;
+    if row.is_some() {
+        columns::leave_out(&mut below)?;
+    }
+    let columns_unread = matches!(row, Some(None));
+    let held = row.unwrap_or(held);
     let children = below
         .iter()
         .filter(|child| !left_out(child, skip))
         .map(|child| {
-            element(
-                child,
-                holdings,
-                (first, skip, list),
-                live,
-                properties.password,
-            )
+            let held = (&mut *holdings, &mut *rows);
+            element(child, held, (first, skip), live, properties.password)
         })
         .collect::<Result<_>>()?;
-    Ok(RawElement {
+    let mut element = RawElement {
         identity,
         children,
         ..alone(node, &properties, handle, held)?
-    })
+    };
+    element.state.columns_unread = columns_unread;
+    Ok(element)
 }
 
 /// `node` without its children. `properties` are its own, after the caller

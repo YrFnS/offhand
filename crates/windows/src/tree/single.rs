@@ -61,14 +61,16 @@ impl TreeReader {
             .map(Some)
     }
 
-    /// The options an open list holds now, in groups or not, each with its
-    /// name. None are listed while it is closed.
+    /// The options an open list of `window` holds now, in groups or not,
+    /// each with its name. None are listed while it is closed.
     pub(crate) fn options(
         &self,
+        window: HWND,
         list: &IUIAutomationElement,
     ) -> Result<Vec<(String, IUIAutomationElement)>> {
         // SAFETY: both are live COM objects, which is all the call needs.
-        let read = unsafe { list.BuildUpdatedCache(&self.tree_request) }?;
+        let read = || unsafe { list.BuildUpdatedCache(&self.tree_request) };
+        let read = self.for_long(window, read)?;
         let (mut options, mut left) = (Vec::new(), cache::children(&read)?);
         while let Some(node) = left.pop() {
             left.extend(cache::children(&node)?);
@@ -83,10 +85,14 @@ impl TreeReader {
         Ok(options)
     }
 
-    /// The fields in `element` as they are right now, itself among them:
-    /// what may take a text, and what is for a password. One request to the
-    /// app, and no value is asked for.
-    pub(crate) fn fields(&self, element: &IUIAutomationElement) -> Result<Vec<RawElement>> {
+    /// The fields in `element` of `window` as they are right now, itself
+    /// among them: what may take a text, and what is for a password. One
+    /// request to the app, and no value is asked for.
+    pub(crate) fn fields(
+        &self,
+        window: HWND,
+        element: &IUIAutomationElement,
+    ) -> Result<Vec<RawElement>> {
         let is = |property, wanted: VARIANT| {
             // SAFETY: `automation` is a live COM object and the variant
             // outlives the call.
@@ -105,10 +111,12 @@ impl TreeReader {
             field = unsafe { self.automation.CreateOrCondition(&field, &is_kind) }?;
         }
         // SAFETY: all three are live COM objects, which is all the call needs.
-        let found =
-            unsafe { element.FindAllBuildCache(TreeScope_Subtree, &field, &self.element_request) };
+        let find = || unsafe {
+            element.FindAllBuildCache(TreeScope_Subtree, &field, &self.element_request)
+        };
+        let found = self.for_long(window, || cache::elements(find()))?;
         let read = |node: &IUIAutomationElement| alone(node, &properties(node)?, UNKEPT, None);
-        cache::elements(found)?.iter().map(read).collect()
+        found.iter().map(read).collect()
     }
 
     /// The nearest element above `element` that is a window, and which
@@ -205,13 +213,12 @@ impl TreeReader {
         }
         if columns::may_be_below(node, &properties)? {
             let request = columns::request(&self.automation)?;
-            // SAFETY: both are live COM objects, which is all the call needs.
-            let row = unsafe { node.BuildUpdatedCache(&request) }?;
             let window = self
                 .window_above(node)?
                 .map_or_else(HWND::default, |(_, window)| window);
             let list = columns::List::new(window, self.timeout);
-            (held, _) = columns::told(&row, &properties, held, &list)?;
+            let held_there = || Ok(held.unwrap_or_default());
+            held = Some(columns::of_row(node, held_there, &request, &list)?);
         }
         alone(node, &properties, handle, held)
     }
@@ -223,7 +230,7 @@ impl TreeReader {
 
     /// What `node` holds, from a request the OS answers only when the
     /// element is not a password field at that moment, as in a snapshot.
-    fn held(&self, node: &IUIAutomationElement) -> Result<Option<Held>> {
+    pub(super) fn held(&self, node: &IUIAutomationElement) -> Result<Option<Held>> {
         // SAFETY: all three are live COM objects, which is all the call needs.
         let holding = unsafe {
             node.FindFirstBuildCache(TreeScope_Element, &self.may_hold, &self.held_request)

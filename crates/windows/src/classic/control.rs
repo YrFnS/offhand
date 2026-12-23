@@ -13,7 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GA_PARENT, GWL_STYLE, GetAncestor, GetDlgCtrlID, GetWindowLongW, LB_ERR, LB_GETCURSEL,
     LB_GETSEL, LB_GETSELCOUNT, LB_SETCURSEL, LB_SETSEL, LBN_SELCHANGE, LBS_EXTENDEDSEL,
     LBS_MULTIPLESEL, LBS_NOTIFY, OBJID_QUERYCLASSNAMEIDX, RealGetWindowClassW, SMTO_ABORTIFHUNG,
-    SendMessageTimeoutW, WM_COMMAND, WM_GETOBJECT, WM_GETTEXT, WM_GETTEXTLENGTH,
+    SendMessageTimeoutW, WM_COMMAND, WM_GETOBJECT, WM_GETTEXT, WM_GETTEXTLENGTH, WM_NULL,
 };
 use windows::core::{Error, HRESULT, Result};
 
@@ -148,6 +148,11 @@ impl Control {
         } else {
             Err(HRESULT(UIA_E_TIMEOUT as i32).into())
         }
+    }
+
+    /// Asks the app for nothing, to see that it answers at all.
+    pub(crate) fn answers(self) -> Result<()> {
+        self.send(WM_NULL, 0, 0).map(drop)
     }
 
     /// Sends the parent the `WM_COMMAND` the control sends after a click.

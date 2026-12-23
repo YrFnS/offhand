@@ -1,7 +1,9 @@
 //! Tests for `columns`, over the rows of System Information on Windows 11.
 //! `single_tests` and `tests/own_tree.rs` hold the module against live lists.
 
-use super::columns::{beside, joined};
+use std::cell::Cell;
+
+use super::columns::{beside, joined, shown_first};
 use super::held::Held;
 use crate::classic::Column;
 
@@ -71,6 +73,29 @@ fn a_list_that_does_not_say_its_columns_has_them_all_told() {
     assert_eq!(of("a", &["c", "a", "b"], &[]), "c | b");
     let other = shown(&[0, 1], &[1]);
     assert_eq!(of("a", &["a", "b", "c"], &other), "b | c");
+}
+
+#[test]
+fn the_rows_on_screen_are_read_first_and_the_last_ones_only_in_time() {
+    // The rows 3 and 4 are on screen, and there is time for three of six.
+    let rows = || (0..6).map(|row| ((3..5).contains(&row), row)).collect();
+    let asked = Cell::new(0);
+    let read = |row: &i32| {
+        asked.set(asked.get() + 1);
+        (*row != 4).then_some(())
+    };
+    let told = shown_first(rows(), || asked.get() < 3, read);
+    // Row 4 was gone when it was asked.
+    let wanted = [
+        (3, Some(())),
+        (4, None),
+        (0, Some(())),
+        (1, None),
+        (2, None),
+        (5, None),
+    ];
+    assert_eq!(told, wanted);
+    assert_eq!(asked.get(), 3, "no row is asked once the time is over");
 }
 
 #[test]

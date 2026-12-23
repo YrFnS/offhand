@@ -5,6 +5,11 @@
 //! (`gate_tests`). Ignored by default; run by hand with
 //! `cargo test -p offhand-windows --test own_long_list -- --ignored --nocapture`.
 //!
+//! And a list with columns of the system's own controls, longer than one
+//! request can read with all it has, beside a long rich text: at the default
+//! limits the window is read, and a row either has its columns or says that
+//! they were not read.
+//!
 //! The app is a WPF window (`own_wpf`). Nothing of it comes to the person's
 //! desktop, and nothing posts input: every line goes through accessibility.
 
@@ -23,7 +28,7 @@ use offhand_core::config::{Actions, Limits};
 use offhand_core::desktop::Desktop;
 use offhand_core::error::ErrorCode;
 use offhand_core::modes::Mode;
-use offhand_core::perception::{Element, Filter, Role};
+use offhand_core::perception::{Element, Filter, Role, Snapshot};
 use offhand_core::safety::RiskRules;
 use offhand_core::session::Session;
 use offhand_windows::WindowsPlatform;
@@ -153,5 +158,59 @@ fn a_row_no_snapshot_holds_is_brought_on_screen_by_its_name() {
     assert!(matches!(desk.list().state.scrolled, Some(0..=1)));
     drop(job);
     drop(desk);
+    same_front(front);
+}
+
+/// 1500 rows of six columns, the last ones never on screen, one hidden and
+/// one that a person dragged to the second place, and a rich text of 200,000
+/// characters.
+const FORMS: &str = "Add-Type -AssemblyName System.Windows.Forms, WindowsFormsIntegration; \
+    function Add($control) { [void]$panel.Children.Add((New-Object \
+        Windows.Forms.Integration.WindowsFormsHost -Property @{ Height=200; Child=$control })) }; \
+    $list = New-Object Windows.Forms.ListView -Property @{ View='Details' }; \
+    foreach ($c in 'Name','Size','Kind','Place','Far','More') { [void]$list.Columns.Add($c, 80) }; \
+    $list.Columns[4].Width = 0; $list.Columns[3].DisplayIndex = 1; \
+    foreach ($n in 1..1500) { [void]$list.Items.Add((New-Object Windows.Forms.ListViewItem \
+        (,[string[]]('Row','size','kind','place','unseen','more' | ForEach-Object { $_ + $n })))) }; \
+    Add $list; \
+    Add (New-Object Windows.Forms.RichTextBox -Property @{ AccessibleName='Story'; \
+        Text='Apples, 20 letters.' * 10000 })";
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn a_long_list_with_columns_is_read_at_the_default_limits() {
+    let front = in_front();
+    let millis = Limits::default().request_millis;
+    let mut platform = WindowsPlatform::on_own_desktop(Duration::from_millis(millis.into()))
+        .expect("Windows makes a desktop and UI Automation starts");
+    let job = Job::new();
+    let window = own_wpf::show(&mut platform, &job, FORMS);
+    let is_row = |e: &&Element| e.role == Role::ListItem && e.name.starts_with("Row");
+    let (read, took) = wait_for(|| {
+        let start = Instant::now();
+        let read = Snapshot::read(&mut platform, window).expect("the window is read");
+        let rows = read.elements().iter().filter(is_row).count();
+        (rows == 1500).then_some((read, start.elapsed()))
+    })
+    .expect("the window fills");
+    let mut unread = 0;
+    for (n, row) in (1..).zip(read.elements().iter().filter(is_row)) {
+        assert_eq!(row.name, format!("Row{n}"));
+        if row.state.columns_unread {
+            unread += 1;
+            assert_eq!(row.value, None);
+        } else {
+            let columns = format!("place{n} | size{n} | kind{n} | more{n}");
+            assert_eq!(row.value, Some(columns));
+        }
+    }
+    let first = read.elements().iter().find(is_row).expect("it has rows");
+    assert!(!first.state.columns_unread, "those on screen come first");
+    let view = read.view(&Filter::default(), &Limits::default());
+    let view = view.expect("no subtree is named");
+    let told = view.to_text().contains("rows whose columns were not read");
+    assert_eq!(told, unread > 0);
+    println!("RAN: read in {took:?}, {unread} of 1500 rows without their columns");
+    drop(job);
     same_front(front);
 }

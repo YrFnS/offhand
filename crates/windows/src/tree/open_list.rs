@@ -31,13 +31,15 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::{HRESULT, Result};
 
-use super::{Kept, TreeReader, columns, element, held, left_out};
+use super::{Kept, TreeReader, element, left_out};
 use crate::cache;
 use crate::until_modal::timed_out;
 use crate::{combo_list, window_list};
 
-/// The longest a read in parts goes on asking. It makes some requests for
-/// each part, and each may take the whole of `limits.request_millis`.
+/// The longest a read in parts goes on asking, or as long as one request
+/// about a whole window has when that is longer (`long`). It makes some
+/// requests for each part, and each may take the whole of
+/// `limits.request_millis`.
 pub(super) const MOST: Duration = Duration::from_secs(10);
 
 /// More parts than a combo box has beside its list, which are its text or
@@ -77,15 +79,16 @@ impl TreeReader {
         skip: &[HWND],
         page: bool,
     ) -> Result<RawElement> {
+        let most = MOST.max(self.long);
         if let Some(open) = self.open_lists(hwnd)? {
-            return self.in_parts(hwnd, &open, next_handle, skip, MOST);
+            return self.in_parts(hwnd, &open, next_handle, skip, most);
         }
         let read = self.read(hwnd, next_handle, skip, page);
         // It fails too when a list opened while it ran.
         if read.is_err()
             && let Some(open) = self.open_lists(hwnd)?
         {
-            return self.in_parts(hwnd, &open, next_handle, skip, MOST);
+            return self.in_parts(hwnd, &open, next_handle, skip, most);
         }
         read
     }
@@ -185,12 +188,14 @@ impl TreeReader {
         let id = cache::runtime_id(node)?;
         if !id.is_some_and(|id| parts.open.above.contains(&id)) {
             // SAFETY: both are live COM objects, which is all the call needs.
-            let tree = unsafe { node.BuildUpdatedCache(&self.tree_request) }?;
-            let mut holdings = held::of_window(node, &tree, &self.holdings_request)?;
-            let ((first, skip), live) = (parts.given, &mut parts.live);
-            let list = columns::List::new(above, self.timeout);
-            let given = (first, skip, &list);
-            return element(&tree, &mut holdings, given, live, inside_password);
+            let read = || unsafe { node.BuildUpdatedCache(&self.tree_request) };
+            let tree = self.for_long(above, read)?;
+            let (given, live) = (parts.given, &mut parts.live);
+            let ask = self.to_ask(above, &tree, given.1)?;
+            let mut holdings = self.holdings((above, node), &tree, &ask)?;
+            let mut rows = self.columns(ask, &holdings)?;
+            let held = (&mut holdings, &mut rows);
+            return element(&tree, held, given, live, inside_password);
         }
         let own = cache::number(node, UIA_NativeWindowHandlePropertyId)?;
         let mut lists = parts.open.lists.iter();

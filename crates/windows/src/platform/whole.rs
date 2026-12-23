@@ -37,7 +37,7 @@ impl WindowsPlatform {
         };
         self.admit(window)?;
         let failed = |error| self.read_error(&error);
-        let fields = self.reader.fields(live).map_err(failed)?;
+        let fields = self.reader.fields(window, live).map_err(failed)?;
         if fields.iter().any(RawElement::hides_its_text) {
             return Err(Error::new(
                 ErrorCode::Refused,

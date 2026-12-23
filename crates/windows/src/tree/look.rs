@@ -122,17 +122,19 @@ impl TreeReader {
         if self.open_lists(hwnd)?.is_some() {
             return Ok(None);
         }
-        let before = self.shown.iter_mut().find(|(window, _)| *window == hwnd);
-        let Some((_, before)) = before.filter(|(_, before)| !before.is_empty()) else {
+        let looked = |(window, before): &(HWND, Vec<_>)| *window == hwnd && !before.is_empty();
+        let Some(at) = self.shown.iter().position(looked) else {
             return Ok(None);
         };
         // SAFETY: `automation` is a live COM object; a handle that names no
         // window makes the call fail, not misbehave.
         let window = unsafe { self.automation.ElementFromHandle(hwnd) }?;
         // SAFETY: both are live COM objects, which is all the call needs.
-        let tree = unsafe { window.BuildUpdatedCache(&self.shown_request) }?;
+        let read = || unsafe { window.BuildUpdatedCache(&self.shown_request) };
+        let tree = self.for_long(hwnd, read)?;
         let mut now = Vec::new();
         gather(&tree, None, skip, &mut now)?;
+        let before = &mut self.shown[at].1;
         let moved = now != *before;
         *before = now;
         Ok(Some(moved))

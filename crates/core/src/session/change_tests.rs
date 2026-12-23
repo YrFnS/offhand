@@ -126,6 +126,27 @@ fn a_look_compares_each_element_with_what_the_snapshot_listed() {
     assert!(!differs(tree_with("Password", typed)));
 }
 
+/// A snapshot has a time for the columns of all rows, and a row read alone
+/// has its own: that it has them now is no change.
+#[test]
+fn a_row_whose_columns_were_not_read_did_not_change_when_they_are() {
+    for (name, seen) in [
+        ("Archive", UNCHANGED),
+        ("Archives", Screen::Changed { looks: 1 }),
+    ] {
+        let mut fake = fake();
+        let unread = tree_with("Archive", |row| row.state.columns_unread = true);
+        fake.set_window(window(), unread);
+        let (mut session, number) = observed(Mode::Background, &mut fake, Limits::default());
+        let read = tree_with("Archive", |row| {
+            (row.name, row.value) = (name.to_owned(), Some("4 KB".to_owned()));
+        });
+        fake.set_window_after(millis(0), window(), read);
+        let result = session.run(&mut fake, number, &batch("click #2")).unwrap();
+        assert_eq!(result.screen, seen, "{name}");
+    }
+}
+
 #[test]
 fn a_look_reads_no_more_elements_than_a_snapshot_prints() {
     let limits = Limits {
