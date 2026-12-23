@@ -37,8 +37,14 @@ pub struct Seen {
     presses: Mutex<Vec<Instant>>,
     /// Reading the desktop waits while a test holds this.
     pub hangs: Mutex<()>,
+    /// A read of the desktop began, whether it waits or not.
+    pub reads: AtomicBool,
     /// The next read of the desktop breaks its session down.
     pub breaks: AtomicBool,
+    /// A question to the person waits while a test holds this.
+    pub asks: Mutex<()>,
+    /// The person says yes to every question, which nobody answers else.
+    pub yes: AtomicBool,
 }
 
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -57,6 +63,7 @@ impl Seen {
     }
 
     fn read(&self) {
+        self.reads.store(true, SeqCst);
         drop(lock(&self.hangs));
         assert!(!self.breaks.load(SeqCst), "scripted to break down");
     }
@@ -106,6 +113,10 @@ impl Platform for Desk {
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
         self.seen.note(format!("asked {question}"));
+        drop(lock(&self.seen.asks));
+        if self.seen.yes.load(SeqCst) {
+            return Ok(Answer::Yes);
+        }
         self.fake.confirm(question, wait)
     }
 
@@ -134,7 +145,8 @@ impl Platform for Desk {
 }
 
 /// The agent's own desktop: empty, with an app `Mail` to open. Its window
-/// has the button #2 "Go", the button #3 "Send" and the field #4 "To".
+/// has the button #2 "Go", the button #3 "Send" and the field #4 "To". The
+/// app `Notepad` opens there too and shows no window.
 fn agents_own() -> FakePlatform {
     let node = |handle, role, name: &str, press| {
         let mut node = RawElement::new(ElementHandle(handle), role, name);
@@ -152,7 +164,7 @@ fn agents_own() -> FakePlatform {
         node(23, Role::TextField, "To", false),
     ];
     let mut own = FakePlatform::new();
-    own.set_installed(&["Mail"]);
+    own.set_installed(&["Mail", "Notepad"]);
     own.brings("Mail", Duration::ZERO, window(203, "mail", "Mine"), tree);
     own
 }
@@ -203,9 +215,17 @@ impl Server {
         Ok((Box::new(Desk { fake, seen }), None))
     }
 
-    /// Runs `test` as the client of this server, from after its handshake
-    /// until it hangs up, and checks that the server then ends well.
+    /// `serve`, for a `test` that begins after the handshake.
     pub fn run<T>(&self, test: impl FnOnce(&mut Client) -> T) -> T {
+        self.serve(|client| {
+            client.greet();
+            test(client)
+        })
+    }
+
+    /// Runs `test` as the client of this server until it hangs up, and
+    /// checks that the server then ends well.
+    pub fn serve<T>(&self, test: impl FnOnce(&mut Client) -> T) -> T {
         let ((lines, input), (output, replies)) = (channel(), channel());
         thread::scope(|scope| {
             let server = scope.spawn(move || {
@@ -220,8 +240,6 @@ impl Server {
                 early: BTreeMap::new(),
                 sent: 0,
             };
-            client.lines.send(format!("{}\n", hello())).unwrap();
-            client.reply(0);
             let tested = test(&mut client);
             drop(client);
             assert_eq!(server.join().unwrap(), Ok(()));
@@ -266,6 +284,12 @@ pub struct Client {
 }
 
 impl Client {
+    /// The handshake.
+    pub fn greet(&mut self) {
+        self.lines.send(format!("{}\n", hello())).unwrap();
+        self.reply(0);
+    }
+
     /// Sends a request and does not wait for the reply. Returns its id.
     pub fn send(&mut self, method: &str, params: Value) -> u64 {
         self.sent += 1;

@@ -39,7 +39,11 @@ struct Own {
 #[derive(Default)]
 struct Shared {
     by_key: AtomicBool,
-    halted: AtomicBool,
+    /// How often the caller stopped it, which never goes down.
+    stops: AtomicUsize,
+    /// How many of those stops were lifted. The caller's own stop holds
+    /// while it is not all of them.
+    lifted: AtomicUsize,
     lines: AtomicUsize,
     own: Mutex<VecDeque<Own>>,
 }
@@ -50,6 +54,9 @@ struct Shared {
 pub struct Side {
     /// The desktop of one of two. None for a session that is alone.
     of_two: Option<Desktop>,
+    /// How many `stops` there had been when the call was read that this
+    /// session of two answers now, or answered last.
+    call: Arc<AtomicUsize>,
     shared: Arc<Shared>,
 }
 
@@ -60,6 +67,7 @@ impl Side {
         let shared = Arc::<Shared>::default();
         [Desktop::Person, Desktop::Own].map(|desktop| Self {
             of_two: Some(desktop),
+            call: Arc::default(),
             shared: shared.clone(),
         })
     }
@@ -93,18 +101,38 @@ impl Side {
     }
 
     /// The caller's own stop: no line runs after the one that runs now,
-    /// until `lift`.
+    /// until `lift`, and none of a call from before it ever.
     pub fn halt(&self) {
-        self.shared.halted.store(true, SeqCst);
+        self.shared.stops.fetch_add(1, SeqCst);
     }
 
-    /// Lifts the caller's own stop, and no other.
+    /// Lifts the caller's own stop, and no other. Called where `halt` is,
+    /// on one thread.
     pub fn lift(&self) {
-        self.shared.halted.store(false, SeqCst);
+        self.shared.lifted.store(self.stops(), SeqCst);
     }
 
     pub fn halted(&self) -> bool {
-        self.shared.halted.load(SeqCst)
+        self.shared.lifted.load(SeqCst) != self.stops()
+    }
+
+    /// How often the caller stopped it so far, lifted or not. Of a call
+    /// that is read now it tells later whether a stop came since.
+    pub fn stops(&self) -> usize {
+        self.shared.stops.load(SeqCst)
+    }
+
+    /// This session answers a call from here on that was read after so many
+    /// `stops`. The two sessions work while more calls are read, so one of
+    /// two has to be told for each call, or every stop counts as a later one.
+    pub fn answers(&self, stops: usize) {
+        self.call.store(stops, SeqCst);
+    }
+
+    /// Whether a stop came since the call was read that this session of two
+    /// answers. One that is alone reads no call while it answers another.
+    pub(super) fn overtaken(&self) -> bool {
+        self.of_two.is_some() && self.call.load(SeqCst) != self.stops()
     }
 
     /// Counts one line more, unless `most` were counted already.

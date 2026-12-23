@@ -21,6 +21,8 @@ mod both_desk;
 #[cfg(test)]
 mod both_silent_tests;
 #[cfg(test)]
+mod both_stop_tests;
+#[cfg(test)]
 mod both_tests;
 #[cfg(test)]
 mod holder_listed_tests;
