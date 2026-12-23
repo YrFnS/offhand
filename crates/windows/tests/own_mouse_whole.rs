@@ -29,7 +29,9 @@ use own_mouse_desk::{Desk, stand_in};
 /// "Open box" shows a window of the form's with a control "Gone", which
 /// hides that window as the button goes down on it, and "Open dialog" a
 /// modal one. "Strip" has a menu of the kind Windows Forms draws itself, and
-/// "Field" is for text.
+/// "Field" is for text. A "Send it" button comes over "Popper" as a button
+/// goes up on it, and a "Delete here" button over "Place" as one goes down
+/// on "Card", which tells whether it comes up at a point of a display.
 const SCRIPT: &str = r#"Add-Type -AssemblyName System.Windows.Forms;
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition '
 using System.Windows.Forms;
@@ -82,7 +84,16 @@ $pane = put (New-Object Windows.Forms.Panel) 'Pane' 230 220 150 100; $pane.AutoS
 $tall = put (New-Object Windows.Forms.Label) $null 0 0 100 600; $tall.Text = 'Tall';
 $pane.Controls.Add($tall);
 $field = put (New-Object Windows.Forms.TextBox) 'Field' 10 335 150 25;
-$form.Controls.AddRange(@($field, (put (New-Object Raw) 'Raw' 10 10 180 80),
+$popper = put (New-Object Windows.Forms.Panel) 'Popper' 400 220 130 50;
+$over = put (New-Object Windows.Forms.Button) $null 0 0 130 50; $over.Text = 'Send it';
+$over.Add_Click({ [Raw]::Note('SENT') });
+$popper.Add_MouseUp({ $popper.Controls.Add($over); [Raw]::Note('popped') });
+$card = put (New-Object Windows.Forms.Panel) 'Card' 400 280 130 40;
+$place = put (New-Object Windows.Forms.Panel) 'Place' 540 280 130 40;
+$bin = put (New-Object Windows.Forms.Button) $null 0 0 130 40; $bin.Text = 'Delete here';
+$card.Add_MouseDown({ $place.Controls.Add($bin); [Raw]::Note('taken') });
+$card.Add_MouseUp({ param($s, $e) [Raw]::Note($(if ($e.X -lt -9999) { 'nowhere' } else { 'DROPPED' })) });
+$form.Controls.AddRange(@($field, $popper, $card, $place, (put (New-Object Raw) 'Raw' 10 10 180 80),
     (put (New-Object Once) 'Once' 200 10 180 80), $holder, $opens, $asks, $strip, $left, $right,
     $pane, $told));
 [void]$form.ShowDialog()"#;
@@ -95,6 +106,7 @@ fn a_window_is_sent_whole_clicks_the_release_of_a_drag_and_nothing_of_a_refused_
         nothing_is_sent_while_the_person_is_not_shown_the_desktop(desk);
         each_click_is_whole(desk);
         what_a_click_lands_on_is_judged(desk);
+        what_the_first_half_of_a_line_brings_up_is_judged(desk);
         a_menu_that_windows_forms_draws_is_chosen_from_and_closed(desk);
         the_wheel_turns_what_is_under_the_point(desk);
         a_line_with_no_effect_claims_none(desk);
@@ -176,6 +188,22 @@ fn what_a_click_lands_on_is_judged(desk: &mut Desk) {
     }
     desk.platform.answer = Answer::Yes;
     sends(desk, "click {Send} right", " sentRight");
+}
+
+/// A press can change what the rest of its own line lands on.
+fn what_the_first_half_of_a_line_brings_up_is_judged(desk: &mut Desk) {
+    let asked = desk.platform.asked.len();
+    for (line, wanted, why) in [
+        ("click {Popper} double", " popped", "\"Send it\""),
+        ("drag {Card} {Place}", " taken nowhere", "\"Delete here\""),
+    ] {
+        let told = format!("{}{wanted}", desk.told());
+        let refused = desk.stops(line);
+        assert_eq!(refused.code, ErrorCode::Refused, "{line}: {refused}");
+        assert!(refused.message.contains(why), "{line}: {refused}");
+        desk.until(line, |desk| desk.told() == told);
+    }
+    assert_eq!(desk.platform.asked.len(), asked);
 }
 
 fn a_menu_that_windows_forms_draws_is_chosen_from_and_closed(desk: &mut Desk) {

@@ -9,11 +9,12 @@ use offhand_core::actions::{Button, Direction};
 use offhand_core::error::ErrorCode;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SC_KEYMENU, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCOMMAND,
+    SC_KEYMENU, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN,
+    WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_SYSCOMMAND,
 };
 
-use super::click::{clicked, clicked_twice, is_menu, is_wpf, key, opens, screen, shows, turned};
+use super::click::{clicked, clicked_again, is_menu, is_wpf, key, opens, screen, shows, turned};
 use super::receiver;
 
 /// A handle with this number. No call is made with it.
@@ -114,13 +115,14 @@ fn a_click_is_its_button_down_and_held_then_up_at_one_place() {
 #[test]
 fn the_second_press_of_a_double_click_is_named_where_a_window_asks_for_it() {
     let at = (20 << 16) | 10;
-    let (down, up) = ((WM_LBUTTONDOWN, 1, at), (WM_LBUTTONUP, 0, at));
-    let twice = (WM_LBUTTONDBLCLK, 1, at);
-    let asks = clicked_twice(at, Button::Left, true);
-    assert_eq!(asks, [down, up, twice, up]);
-    // Another window is sent two clicks, as Windows does with a mouse.
-    let asks_not = clicked_twice(at, Button::Left, false);
-    assert_eq!(asks_not, [down, up, down, up]);
+    for (button, twice, held, up) in [
+        (Button::Left, WM_LBUTTONDBLCLK, 0x01, WM_LBUTTONUP),
+        (Button::Right, WM_RBUTTONDBLCLK, 0x02, WM_RBUTTONUP),
+        (Button::Middle, WM_MBUTTONDBLCLK, 0x10, WM_MBUTTONUP),
+    ] {
+        let wanted = [(twice, held, at), (up, 0, at)];
+        assert_eq!(clicked_again(at, button), wanted, "{button:?}");
+    }
 }
 
 #[test]

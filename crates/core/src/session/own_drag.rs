@@ -2,11 +2,16 @@
 //! line starts, the pointer moves to its end in steps, and the button goes
 //! up there, each as a posted message of its own (`own_input`).
 //!
+//! The app can answer the press or a move with something else at the end, a
+//! place to drop on that is named with a risk word for one. So what is there
+//! is judged once more before the button goes up.
+//!
 //! The button is let go however the line ends: by its own last step, or by
-//! `Held` when the person stops the session, when the watch window goes,
-//! when a menu opens or another window comes over the end, on an error and
-//! on a panic. It then goes up where the drag had got to, and the app takes
-//! that as the end of the drag, as it does when a hand lets go early.
+//! `Held` when the end is no longer what was judged, when the person stops
+//! the session, when the watch window goes, when a menu opens or another
+//! window comes over the end, on an error and on a panic. It then goes up at
+//! a point that no display shows (`DragPart::LetGo`): nothing was judged
+//! where the drag had got to, and what is dropped there would act on it.
 //!
 //! None runs while a menu is open, on the menu's own items neither: a menu
 //! chooses the item a button goes up on.
@@ -14,10 +19,11 @@
 use std::time::Duration;
 
 use super::menu::{self, Sends};
-use super::own_post::{aim, lands, shown};
+use super::own_mouse::{ANSWERS, aim, lands};
+use super::own_post::shown;
 use super::point::Place;
 use super::stop_key::StopKey;
-use super::travel::{self, STEP, way};
+use super::travel::{self, way};
 use crate::error::Error;
 use crate::platform::{DragPart, Platform, Posted, WindowHandle};
 use crate::safety::RiskRules;
@@ -42,7 +48,8 @@ impl Held<'_> {
         let (x, y) = at;
         self.platform
             .post(self.window, &Posted::Drag { x, y, part })?;
-        (self.at, self.down) = (at, part != DragPart::Release);
+        let ends = matches!(part, DragPart::Release | DragPart::LetGo);
+        (self.at, self.down) = (at, !ends);
         Ok(())
     }
 }
@@ -51,7 +58,7 @@ impl Drop for Held<'_> {
     fn drop(&mut self) {
         if self.down {
             // Nothing more can be done about a release that is not taken.
-            let _ = self.post(self.at, DragPart::Release);
+            let _ = self.post(self.at, DragPart::LetGo);
         }
     }
 }
@@ -60,7 +67,8 @@ impl Drop for Held<'_> {
 /// window or both in one that it owns (`own_input::performs`). Before each
 /// step the stop key is looked at, the person must be shown the desktop,
 /// no menu may be open, and the window must show at the end. What is at
-/// each end is held to `rules` once more before the press (`lands`).
+/// each end is held to `rules` once more before the press, and what is at
+/// the end before the release too (`lands`).
 pub(super) fn drag(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
@@ -77,10 +85,11 @@ pub(super) fn drag(
         travel::shows(platform, window, end.0, end.1)
     };
     let moves = way(start, end, SPEED).into_iter();
-    let steps =
-        moves
-            .map(|(wait, at)| (wait, at, DragPart::Move))
-            .chain([(STEP, end, DragPart::Release)]);
+    let steps = moves.map(|(wait, at)| (wait, at, DragPart::Move)).chain([(
+        ANSWERS,
+        end,
+        DragPart::Release,
+    )]);
     lands(platform, window, from, start, rules)?;
     lands(platform, window, to, end, rules)?;
     // Last: the app can take its time to answer the two above.
@@ -95,12 +104,19 @@ pub(super) fn drag(
     for (wait, at, part) in steps {
         stop_key
             .wait(held.platform, wait, sleep)
+            .and_then(|()| match part {
+                DragPart::Release => lands(held.platform, window, to, end, rules),
+                DragPart::Press | DragPart::Move | DragPart::LetGo => Ok(()),
+            })
             .and_then(|()| clear(held.platform))
             .and_then(|()| held.post(at, part))
             .map_err(|error| {
                 let (x, y) = held.at;
-                let cut = "the drag was cut short, and the button was let go at the screen point";
-                Error::new(error.code, format!("{cut} {x},{y}: {}", error.message))
+                let cut = format!(
+                    "the drag was cut short at the screen point {x},{y}, and the button was let \
+                     go off the screen, so nothing was dropped: "
+                );
+                Error::new(error.code, cut + &error.message)
             })?;
     }
     Ok(())

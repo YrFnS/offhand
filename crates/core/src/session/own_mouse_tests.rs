@@ -2,7 +2,7 @@
 //! button, a double click and the wheel at a point are posted, each behind
 //! the checks a plain click has.
 
-use super::fixtures::{WINDOW, batch, fake, fake_with, handle, tree, tree_with};
+use super::fixtures::{WINDOW, batch, fake, fake_with, handle, show, tree, tree_with};
 use super::menu_tests::{menu, menu_window};
 use super::own_input_tests::{observed, posted, run, untouched};
 use super::point_fixtures::{Change, Desk};
@@ -14,13 +14,16 @@ use crate::perception::{Bounds, Role};
 use crate::platform::fake::FakePlatform;
 use crate::platform::{Answer, Posted, RawElement};
 
-const fn clicked(x: i32, y: i32, button: Button, double: bool) -> Posted {
-    Posted::Click {
-        x,
-        y,
+/// The click with `button` at 140,210, or the two of a `double` one.
+fn clicked(button: Button, double: bool) -> Vec<Posted> {
+    let click = |double| Posted::Click {
+        x: 140,
+        y: 210,
         button,
         double,
-    }
+    };
+    let second = double.then(|| click(true));
+    [click(false)].into_iter().chain(second).collect()
 }
 
 #[test]
@@ -35,8 +38,7 @@ fn each_kind_of_click_is_posted_on_an_element_and_on_a_pixel() {
         for on in ["#2", "540,210"] {
             let mut fake = fake();
             assert_eq!(run(&mut fake, &format!("click {on} {kind}")), None);
-            let wanted = clicked(140, 210, button, double);
-            assert_eq!(posted(&fake), [wanted], "{on} {kind}");
+            assert_eq!(posted(&fake), clicked(button, double), "{on} {kind}");
             assert!(fake.received().is_empty() && fake.asked().is_empty());
         }
     }
@@ -57,7 +59,8 @@ fn each_kind_of_click_is_judged_by_what_it_lands_on() {
         assert!(untouched(&fake), "{line}");
         fake.answer(Answer::Yes);
         assert_eq!(run(&mut fake, line), None, "{line}");
-        assert_eq!(posted(&fake).len(), 1, "{line}");
+        let clicks = if line.ends_with("double") { 2 } else { 1 };
+        assert_eq!(posted(&fake).len(), clicks, "{line}");
     }
     // "Archive" is disabled, and #7 has no place on screen.
     for line in ["click #5 right", "click 740,210 double", "click #7 double"] {
@@ -113,7 +116,7 @@ fn none_is_posted_while_the_person_is_not_shown_the_desktop() {
 
 /// The fixture screen with `inside` as a button in the middle of the
 /// element called `name`, whose place is `over`.
-fn holding(name: &str, inside: &str, (x, y): (i32, i32)) -> RawElement {
+pub(super) fn holding(name: &str, inside: &str, (x, y): (i32, i32)) -> RawElement {
     tree_with(name, |element| {
         let mut button = RawElement::new(handle(21), Role::Button, inside);
         button.bounds = Some(Bounds {
@@ -270,6 +273,38 @@ fn what_changes_while_the_app_says_what_is_there_stops_the_press() {
     }
 }
 
+/// The first click can put something else under the pointer.
+#[test]
+fn the_second_press_of_a_double_click_is_judged_by_what_it_lands_on() {
+    // "Save draft" by its number, which offers a press, and at a pixel.
+    for line in ["click #2 double", "click 540,210 double"] {
+        let run = |answers: Change| {
+            let mut desk = Desk::new();
+            let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut desk.fake);
+            desk.answers = Some(answers);
+            let ran = session.run(&mut desk, number, &batch(line)).unwrap();
+            assert!(desk.fake.asked().is_empty(), "{line}");
+            (ran.stopped.map(|stop| stop.error), posted(&desk.fake))
+        };
+        let (stopped, posts) = run(|fake| {
+            show(fake, holding("Save draft", "Delete all", (140, 210)));
+        });
+        let error = stopped.unwrap_or_else(|| panic!("{line} ran"));
+        assert_eq!(error.code, ErrorCode::Refused, "{line}: {error}");
+        let said = "the first 1 of the 2 clicks were posted, and then: button \"Delete all\"";
+        assert!(error.message.starts_with(said), "{line}: {error}");
+        assert_eq!(posts, clicked(Button::Left, false), "{line}");
+
+        // So does a watch window that closed, and no harmless element.
+        let (stopped, posts) = run(|fake| fake.set_shown(false));
+        assert!(stopped.is_some() && posts.len() == 1, "{line}");
+        let (stopped, posts) = run(|fake| {
+            show(fake, holding("Save draft", "Apples", (140, 210)));
+        });
+        assert_eq!((stopped, posts), (None, clicked(Button::Left, true)));
+    }
+}
+
 /// On the person's desktop only drive mode has a mouse.
 #[test]
 fn none_of_it_is_there_on_the_persons_desktop() {
@@ -301,7 +336,7 @@ fn what_an_element_has_become_is_what_the_person_is_asked_about() {
     let mut fake = fake();
     let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut fake);
     let renamed = tree_with("Save draft", |save| save.name = "Delete draft".to_owned());
-    super::fixtures::show(&mut fake, renamed);
+    show(&mut fake, renamed);
     let ran = session.run(&mut fake, number, &batch("click #2 double"));
     let code = ran.unwrap().stopped.map(|stop| stop.error.code);
     assert!(

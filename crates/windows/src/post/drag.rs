@@ -27,7 +27,7 @@ use crate::platform::menu::{thread_of, told};
 pub(crate) type Pressed = (HWND, u32);
 
 /// The thread that made `window`, 0 for a handle that names none.
-fn maker(window: HWND) -> u32 {
+pub(super) fn maker(window: HWND) -> u32 {
     // SAFETY: the call takes the handle by value, whatever it names.
     unsafe { GetWindowThreadProcessId(window, None) }
 }
@@ -50,11 +50,12 @@ pub(super) fn post(
             return Ok(());
         }
         DragPart::Move => (WM_MOUSEMOVE, LEFT_DOWN),
-        DragPart::Release => (WM_LBUTTONUP, 0),
+        DragPart::Release | DragPart::LetGo => (WM_LBUTTONUP, 0),
     };
+    let ends = message == WM_LBUTTONUP;
     let (down, thread) = pressed.get();
     let to = match taker(window, down) {
-        gone if gone.is_invalid() && part == DragPart::Release => down,
+        gone if gone.is_invalid() && ends => down,
         to => to,
     };
     let mut point = POINT { x, y };
@@ -67,22 +68,31 @@ pub(super) fn post(
             "the window a drag pressed the button in is gone; observe again",
         ));
     }
-    // A menu the press opened would take the release, at any point of its
-    // own as a choice: it is told one that no display shows.
-    let thread = thread_of(to).unwrap_or_default();
-    if part == DragPart::Release && told(false, thread.flags.0) != Menu::Closed {
-        point = POINT {
-            x: i16::MIN.into(),
-            y: i16::MIN.into(),
-        };
-    }
+    let menu = told(false, thread_of(to).unwrap_or_default().flags.0);
+    let point = told_at(part, menu, point);
     send(&[(message, button, screen(point))], |message| {
         put(window, to, message)
     })?;
-    if part == DragPart::Release {
+    if ends {
         pressed.set(Pressed::default());
     }
     Ok(())
+}
+
+/// The point the window is told for `part` at `point`, while `menu` is open
+/// in its app. A menu that the press opened would take the release, at any
+/// point of its own as a choice: it is told one that no display shows, as
+/// is every window when the drag is not to drop anything.
+pub(super) fn told_at(part: DragPart, menu: Menu, point: POINT) -> POINT {
+    match (part, menu) {
+        (DragPart::Press | DragPart::Move, _) | (DragPart::Release, Menu::Closed) => point,
+        (DragPart::Release, Menu::Itself | Menu::Over | Menu::Keys) | (DragPart::LetGo, _) => {
+            POINT {
+                x: i16::MIN.into(),
+                y: i16::MIN.into(),
+            }
+        }
+    }
 }
 
 /// The window a drag presses the button in at the screen point (`x`, `y`),

@@ -14,11 +14,11 @@
 //! or the call is `refused` and nothing is posted.
 //!
 //! - A click is its button's down and up to the innermost window at the
-//!   point, in that window's client coordinates, and a double click both
-//!   twice. A point on a window's frame (a title bar, a border) is
-//!   `unsupported`, but on an item of a classic menu bar, whose menu it
-//!   opens (see `click`). The wheel is a message for each notch, and a drag
-//!   a press, its moves and a release, each a call of its own (see `drag`).
+//!   point, in that window's client coordinates. A point on a window's frame
+//!   (a title bar, a border) is `unsupported`, but on an item of a classic
+//!   menu bar, whose menu it opens (see `click`). The wheel is a message for
+//!   each notch. The second click of a double click, and each part of a
+//!   drag, is a call of its own (see `drag`).
 //! - Text is one `WM_CHAR` for each UTF-16 unit, so a character outside
 //!   the first 65536 is two. A line break is the Enter key.
 //! - A key is `WM_KEYDOWN` and `WM_KEYUP` with the key's code. The app's
@@ -122,8 +122,15 @@ pub(crate) fn post(
     what: &Posted,
     dragging: &Cell<Pressed>,
 ) -> Result<(), Error> {
-    const OWED: DragPart = DragPart::Release;
-    if !matches!(what, Posted::Drag { part: OWED, .. }) {
+    use DragPart::{LetGo, Release};
+    let owed = matches!(
+        what,
+        Posted::Drag {
+            part: Release | LetGo,
+            ..
+        }
+    );
+    if !owed {
         admitted?;
     }
     // Laid out first: nothing is asked of an app for a call that would

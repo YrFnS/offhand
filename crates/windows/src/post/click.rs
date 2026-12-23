@@ -1,4 +1,4 @@
-//! Where a posted click goes, and as which messages: the two or four of a
+//! Where a posted click goes, and as which messages: the two of a
 //! click to the innermost window at the point, or, for a plain one on an
 //! item of a classic menu bar, the one system command that opens the
 //! item's menu. And the same of the wheel.
@@ -155,11 +155,12 @@ pub(super) fn click(
         // SAFETY: the call takes the handle by value, and answers 0 for one
         // that names no window.
         let asks = |at| unsafe { GetClassLongW(at, GCL_STYLE) } & CS_DBLCLKS.0 != 0;
-        let messages = match double {
-            false => clicked(place, button).to_vec(),
-            true => clicked_twice(place, button, asks(at)).to_vec(),
+        let messages = if double && asks(at) {
+            clicked_again(place, button)
+        } else {
+            clicked(place, button)
         };
-        return Ok((at, messages));
+        return Ok((at, messages.to_vec()));
     }
     // On the frame. A menu bar is the top-level window's own.
     if let Some(key) = Some(at)
@@ -193,17 +194,17 @@ pub(crate) const fn clicked(place: isize, button: Button) -> [Message; 2] {
     [(down, held, place), (up, 0, place)]
 }
 
-/// The four messages of a double click, where the window's class asks to be
-/// told of one (`asks`) or not: it then gets two clicks, as from a mouse.
-pub(crate) const fn clicked_twice(place: isize, button: Button, asks: bool) -> [Message; 4] {
+/// The two messages of the second click of a double click, for a window
+/// whose class asks to be told of one. Any other gets a click like the
+/// first, as from a mouse, and tells the two by the time between them.
+pub(crate) const fn clicked_again(place: isize, button: Button) -> [Message; 2] {
     let [down, up] = clicked(place, button);
     let twice = match button {
         Button::Left => WM_LBUTTONDBLCLK,
         Button::Right => WM_RBUTTONDBLCLK,
         Button::Middle => WM_MBUTTONDBLCLK,
     };
-    let second = if asks { (twice, down.1, place) } else { down };
-    [down, up, second, up]
+    [(twice, down.1, place), up]
 }
 
 /// The window that takes the wheel at the screen point (`x`, `y`), which
