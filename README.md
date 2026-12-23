@@ -59,8 +59,10 @@ screenshot only where the X server keeps a picture of it, as it does under a
 compositing manager; elsewhere offhand says that it cannot. The screenshot of
 a window whose app has not drawn, as when it hangs, can hold pixels of a
 window that was in front of it: offhand cannot tell them from the app's own.
-It has run on GTK 3 test windows on a virtual display; on a real desktop only
-`offhand doctor` and offhand's own question window have. macOS has no
+It has run on GTK 3 test windows, LibreOffice and Chromium on a virtual display;
+on a real desktop only `offhand doctor` and offhand's own question window have.
+Chromium lists a page only when it is started with
+`--force-renderer-accessibility`. macOS has no
 platform yet: there offhand shows a dry run and reads no window.
 [`PLAN.md`](PLAN.md) says what ran and what did not.
 

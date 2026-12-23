@@ -93,19 +93,11 @@ impl Facts {
             .flatten()
     }
 
-    /// The action that selects the element: Chromium has one on an option,
-    /// whose parent, when that is a group of options, selects nothing.
-    pub(crate) fn select_action(&self) -> Option<usize> {
-        self.action_named(&["select"])
-    }
-
     /// Whether the element can be made the selected one: it is selectable
-    /// and has an action that does it, or a parent that offers the Selection
-    /// interface. A menu bar's item is not: selecting it opens its menu,
-    /// with the grab.
+    /// and its parent offers the Selection interface that selects it. A menu
+    /// bar's item is not: selecting it opens its menu, with the grab.
     pub(crate) fn selectable(&self) -> bool {
-        let by = self.parent_selects || self.select_action().is_some();
-        self.has(SELECTABLE) && by && !self.opens_menu()
+        self.has(SELECTABLE) && self.parent_selects && !self.opens_menu()
     }
 
     /// Whether the element can take keyboard focus: `GrabFocus` is a call

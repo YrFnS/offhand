@@ -8,6 +8,7 @@ use offhand_core::error::{Error, ErrorCode};
 use crate::act::{LOOKS, PAUSE, call, done, refused, unsupported};
 use crate::atspi::{ACTION, Node};
 use crate::bus::{Bus, PROPERTIES, read};
+use crate::tree::{Kept, read_facts};
 
 const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 const SELECTION: &str = "org.a11y.atspi.Selection";
@@ -39,14 +40,16 @@ fn selected_in(bus: &mut Bus, parent: &Node) -> Result<i32, Error> {
 ///
 /// Chromium does it for the lists of a page and answers false for its tabs
 /// and the options of a drop-down list: there the element's `own` click
-/// selects it. It answers before the page has done either, so the group is
-/// asked until it has one, and a list that closed on the choice is done.
+/// selects it. It answers before the page has done either, and does so for
+/// a page that takes no notice, so the element is asked until it reads as
+/// selected. One that is gone by then was in a list that closed on it.
 pub(crate) fn select(
     bus: &mut Bus,
-    node: &Node,
+    kept: &Kept,
     selected: bool,
     own: Option<i32>,
 ) -> Result<(), Error> {
+    let node = &kept.node;
     let property = (ACCESSIBLE, "Parent");
     let parent = call(bus, node, (PROPERTIES, "Get"), &property)?;
     if let Some(error) = refused(&parent) {
@@ -93,22 +96,23 @@ pub(crate) fn select(
             error
         }
     })?;
-    let mut now = 0;
+    let (mut has, mut now) = (false, 0);
     for look in 0..LOOKS {
         if look > 0 {
             sleep(PAUSE);
         }
-        now = match selected_in(bus, &parent) {
+        has = match read_facts(bus, kept) {
             Err(error) if error.code == ErrorCode::StaleRef => return Ok(()),
-            said => said?,
+            facts => facts?.state().selected == Some(true),
         };
-        if now == 1 {
+        now = selected_in(bus, &parent)?;
+        if has && now == 1 {
             return Ok(());
         }
     }
-    if now == 0 {
+    if !has {
         return Err(unsupported(
-            "the app answered that it selected the element, and nothing in its group reads as \
+            "the app answered that it selected the element, and the element does not read as \
              selected; observe the window again",
         ));
     }
