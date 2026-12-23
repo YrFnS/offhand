@@ -233,3 +233,49 @@ fn a_yes_is_for_the_element_that_was_found_and_no_name_is_looked_up_after_it() {
     let (error, received) = run_as_the_screen_becomes(Mode::Background, twin, line);
     assert_eq!((error, received), (None, vec![pressed(3)]));
 }
+
+/// `tree()` whose list, #6, is called `name` and finds a row that no
+/// snapshot has by its name.
+fn list_of_many(name: &str) -> RawElement {
+    tree_with("Inbox", |list| {
+        list.name = name.to_owned();
+        (list.capabilities.set_value, list.capabilities.chosen) = (true, true);
+    })
+}
+
+#[test]
+fn a_row_no_snapshot_has_is_judged_as_the_element_of_any_line_is() {
+    // What the line stopped with, what the person was asked, and what
+    // reached the platform.
+    let ran = |list: &str, line: &str| {
+        let mut fake = fake_with(list_of_many(list));
+        let ran = run(Mode::Background, &mut fake, line);
+        let asked = fake.asked().len();
+        (stop_code(&ran), asked, fake.received().to_vec())
+    };
+    for (list, row, asks) in [
+        ("Inbox", "Row 400", false),
+        ("Inbox", "Delete all", true),
+        ("Send to", "Row 400", true),
+    ] {
+        let by_name = ran(list, &format!("set \"{list}\" \"{row}\""));
+        let set = Received::Action(handle(6), ElementAction::SetValue(row.to_owned()));
+        let expected = if asks {
+            (Some(ErrorCode::NeedsConfirm), 1, vec![])
+        } else {
+            (None, 0, vec![set])
+        };
+        assert_eq!(by_name, expected, "{list}, {row}");
+        assert_eq!(by_name, ran(list, &format!("set #6 \"{row}\"")));
+    }
+
+    // Another list of the name, or a field: neither is taken.
+    for role in [Role::List, Role::TextField] {
+        let mut twins = list_of_many("Inbox");
+        twins.children[2].name = "Inbox".to_owned();
+        twins.children[2].role = role;
+        let line = r#"set "Inbox" "Row 400""#;
+        let said = refused(&mut fake_with(twins), Mode::Background, line);
+        assert!(said.contains("the name of 2 elements"), "{said}");
+    }
+}
