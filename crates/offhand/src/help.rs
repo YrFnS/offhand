@@ -103,7 +103,8 @@ Options for act:
                                      A line may name its element in place of #id, as in
                                      `click \"Save\"` or `click button \"Save\"`: the name is
                                      looked up when the line runs, and one that fits none or
-                                     several does nothing
+                                     several does nothing. After a line that opens a dialog
+                                     put `wait \"text\"`, with a text only the dialog has
   --desktop <person|own>             Where background mode works (default: default_desktop
                                      in the config, else person): on the person's desktop, or
                                      on the agent's own, which their screen never shows. The
@@ -148,7 +149,8 @@ Options for run:
 Options for mcp:
   --mode <dry-run|background|drive>  How the server's one session acts, for its whole life
                                      (default: from the config, else dry-run). The first
-                                     window its observe tool chooses is its window for good
+                                     window its observe tool chooses stays its window until
+                                     one act opens another and names what is in it
   --desktop <person|own>             Where a background session works, as for act. The agent's
                                      own desktop lasts as long as the server: act opens an
                                      app there with snapshot 0 and answers with its window.

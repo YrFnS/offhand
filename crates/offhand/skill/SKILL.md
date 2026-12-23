@@ -5,9 +5,8 @@ description: Control desktop apps with the offhand CLI or its MCP server. It rea
 
 # offhand
 
-offhand reads one window of a desktop app as a numbered list of elements and
-acts on those elements by number. A person at the machine is asked before a
-risky action and can stop you at any moment.
+offhand reads one window of a desktop app and acts on its elements. A person
+at the machine is asked before a risky action and can stop you at any moment.
 
 ## First run
 
@@ -15,8 +14,7 @@ On a machine where you have not used offhand, run `offhand doctor`. It
 prints one line per check, `ok`, `problem` or `unknown`, with what to do
 under each line that is not `ok`. Give those fixes to the person and do not
 work around them. What offhand can do differs by system and by release:
-`doctor` says what holds here, and a command this system lacks answers
-`unsupported`.
+`doctor` says what holds here.
 
 ## The loop
 
@@ -31,12 +29,11 @@ work around them. What offhand can do differs by system and by release:
 
 An element line reads `#4 field "To"="sam@example.com" focused set focus`:
 the number, the role, the name, the value, state words such as `disabled`,
-and last the commands the element accepts, here `set` and `focus`. Below, an
-element that lists `click` is one with that word among its commands.
+and last the commands the element accepts: this one lists `set` and `focus`.
 
-Numbers belong to one snapshot. A number from an older snapshot, or one whose
-element is no longer what the snapshot listed, is answered `stale_ref`:
-observe again and take the numbers from the new snapshot.
+Numbers belong to one snapshot. One from an older snapshot, or whose element
+is no longer what the snapshot listed, is `stale_ref`: observe again and take
+the new numbers.
 
 A menu the window has open, or a dialog its app opened from it, is read with
 the window: its elements come first, under a line such as
@@ -65,18 +62,17 @@ life. `status` says the mode, the window and the snapshot number.
 
 - `observe` takes one of `window` (a handle), `app` (the whole name of the
   app) or `title` (a part of the window's title). The first window it reads
-  is the session's window for good: another window needs another server. It
-  answers `snapshot` and a number, which `act` takes as `snapshot`, with the
-  lines as `commands`, one per line. With `text`, on the CLI
-  `--text`, `act` answers with only the elements that hold it.
+  stays the session's until one `act` opens another and names what is in it.
+  It answers `snapshot` and a number, which `act` takes as `snapshot`, with
+  the lines as `commands`, one per line. With `text`, on the CLI `--text`,
+  `act` answers with only the elements that hold it.
 - `observe` with `screenshot` set to true adds a picture of the window, and
   adds one unasked when the window offers few elements. A target written
   `640,400` is a pixel of the latest picture, counted from its top left. Use
   a point only where no element covers what you need.
 
 **The CLI**, when you have a shell and no server. Every run of `offhand act`
-is a session of its own and remembers nothing, so it is told the window and
-the snapshot again:
+is a session of its own, so it is told the window and the snapshot again:
 
 ```sh
 offhand windows
@@ -87,8 +83,8 @@ offhand act --mode background --title "Notepad" --snapshot e1050e61a767bad3 'set
 Name the window, by `--title`, `--app` or its handle from `offhand windows`:
 with none, `observe` reads the one that has the keyboard, which may be your
 own terminal. The first line `offhand observe` prints is `snapshot` and a
-mark. Pass the mark to `--snapshot` with the same window: when the window no
-longer reads as the mark says, no line runs and the answer is `stale_ref`.
+mark. Pass the mark to `--snapshot` with the same window: when that reads
+otherwise by then, no line runs and the answer is `stale_ref`.
 With `--json` a command prints one JSON object: `ok`, `command`, and `data`
 or an `error` with its `code` and `message`. `offhand act --stdin` reads the
 lines from standard input, which keeps typed text out of the process list.
@@ -96,7 +92,7 @@ The CLI sends no picture, so a batch that names a point runs only through
 the server.
 
 `offhand run "task"` is no route for you: it is offhand's own loop, with a
-model that the person named in the config file.
+model the person named in the config.
 
 ## Modes
 
@@ -120,9 +116,9 @@ model that the person named in the config file.
   window, so put it there first with `focus #4`.
 
 Prefer `set` to `focus` and `type`: it writes the value with no keyboard. On
-`needs_drive`, look for a line background mode runs that does the same. When
-there is none, tell the person the step needs drive mode: `--mode drive` on
-the next CLI run, or a server restarted with it.
+`needs_drive`, when no line background mode runs does the same, tell the
+person the step needs drive mode: `--mode drive` on the next CLI run, or a
+server restarted with it.
 
 ## The agent's own desktop
 
@@ -142,8 +138,7 @@ app's window. `open` starts an app by its name there, or shows an `http` or
 last. A folder, a file or any other address is `unsupported`.
 
 That desktop has no pointer and no keyboard, so background mode posts text,
-plain keys and plain clicks to the window: `focus #4`, `type "Sam"`,
-`key enter`.
+plain keys and plain clicks to the window.
 
 - `focus #4` hands the keyboard to nothing: it names the element that the
   `type` and `key` lines after it go to, until the next `observe` or a batch
@@ -168,11 +163,12 @@ plain keys and plain clicks to the window: `focus #4`, `type "Sam"`,
   window shows that desktop to the person. With the window turned off or
   lost they are `refused`. Do not turn it on yourself or look for a way
   round: tell the person. `set`, and a `click` on an element that lists
-  `click`, need no watch window.
-- No app answers a posted line: only the next snapshot shows what it did.
-  Read a typed text back before you press anything that uses it.
+  `click`, need no watch window: prefer `set` for a whole value.
+- No app answers a posted line: read a typed text back before you press
+  anything that uses it.
 - `move`, `drag`, a key or a click with a modifier, and a double, right or
-  middle click are `needs_drive` there, and no mode runs them there.
+  middle click are `needs_drive`, and no mode runs them there: drive mode
+  works on the person's desktop only.
 
 ## Command lines
 
@@ -181,7 +177,13 @@ in double quotes, with `\n`, `\t`, `\"` and `\\` inside it. In place of a
 number a line takes a name, or a role and a name: `click "Save"`,
 `click button "Save"`. It is looked up when the line runs, in the window an
 `open` line before it brought. A name that fits none or several is
-`stale_ref`, which lists those like it.
+`stale_ref`, which lists those like it. A window, page, list or group that
+lists no `click` is clicked by number only.
+
+After a line that opens a dialog, wait for a text only the dialog has: a slow
+one is not there yet, and `OK` is then the window's own. In drive
+mode a name after `open` is `stale_ref` when the app's program has another
+name than the one you opened, and after a web address.
 
 - `click #12` presses the element. After the target may come `double`,
   `right` or `middle`, and modifier keys: `click #12 double`,
@@ -271,9 +273,8 @@ the code of a command that failed as a whole only with `--json`.
   again and try once more, then run `offhand doctor` and tell the person.
 - `needs_confirm`: the person said no, gave no answer in time, or could not
   be asked. The line did not run. Tell the person and wait.
-- `needs_drive`: background mode cannot do this line. Use a line it can do,
-  or ask the person for drive mode. On the agent's own desktop no mode does
-  it: use another line or tell the person.
+- `needs_drive`: background mode cannot do this line: see Modes. On the
+  agent's own desktop no mode does it: use another line or tell the person.
 - `permission_missing`: the system blocks offhand's input. Tell the person
   what the message says.
 - `refused`: the line may not run as things are now: the element is
@@ -282,8 +283,7 @@ the code of a command that failed as a whole only with `--json`.
   shown, or the session is stopped, paused or out of lines. The message says
   which. Never go around a stop, a pause or a watch window that is off.
 - `stale_ref`: the number, the snapshot, the mark, the picture or the window
-  is no longer current. Observe again, with `screenshot` for a point, and
-  use what that returns.
+  is no longer current. Observe again, with `screenshot` for a point.
 - `unsupported`: this system, this desktop or this element cannot do it.
   Choose an element that lists the command, another command, or tell the
   person.
