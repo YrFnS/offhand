@@ -1,0 +1,318 @@
+// The window. Its words are in words.slint, and what its buttons do is in
+// src/panel.rs.
+
+import { AboutSlint, Button, Palette, ScrollView } from "std-widgets.slint";
+import { AgentState, Trouble, Words } from "words.slint";
+
+export { AgentState, Trouble, Words }
+
+export enum View { waiting, agents, failed }
+
+export struct AgentRow {
+    // Which agent this is: its number alone can pass to another one.
+    id: string,
+    number: string,
+    // Not when offhand cannot read what it says of itself: only its number
+    // and state mean something then.
+    known: bool,
+    client: string,
+    // Both empty while it has no window.
+    app: string,
+    title: string,
+    own-desktop: bool,
+    state: AgentState,
+    seconds: int,
+}
+
+global Theme {
+    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <brush> quiet: Palette.foreground.transparentize(dark ? 0.3 : 0.35);
+    out property <brush> line: Palette.foreground.transparentize(0.88);
+    out property <brush> stripe: Palette.foreground.transparentize(0.96);
+    out property <brush> paused: dark ? #f0b849 : #b26a00;
+    out property <length> small: 12px;
+    out property <length> edge: 16px;
+}
+
+component Cell inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> heading;
+
+    Text {
+        text: root.text;
+        // The line of an agent says it all in its own label.
+        accessible-role: none;
+        vertical-alignment: center;
+        overflow: elide;
+        wrap: no-wrap;
+        color: root.heading ? Theme.quiet : Palette.foreground;
+        font-size: root.heading ? Theme.small : 1rem;
+    }
+}
+
+// The columns, once for the headings and once for each agent, so that they
+// line up.
+component Cells inherits HorizontalLayout {
+    in property <string> number;
+    in property <string> client;
+    in property <string> window;
+    in property <string> desktop;
+    in property <string> state;
+    in property <string> duration;
+    in property <bool> heading;
+    in property <brush> dot;
+
+    padding-left: Theme.edge;
+    padding-right: Theme.edge;
+    spacing: 12px;
+
+    Cell { text: root.number; heading: root.heading; width: 28px; }
+    Cell { text: root.client; heading: root.heading; width: 120px; }
+    Cell { text: root.window; heading: root.heading; min-width: 120px; horizontal-stretch: 1; }
+    Cell { text: root.desktop; heading: root.heading; width: 104px; }
+    HorizontalLayout {
+        width: 84px;
+        spacing: 8px;
+        if !root.heading: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.dot;
+            }
+        }
+        Cell { text: root.state; heading: root.heading; horizontal-stretch: 1; }
+    }
+    Cell { text: root.duration; heading: root.heading; width: 88px; }
+    VerticalLayout {
+        width: 72px;
+        alignment: center;
+        @children
+    }
+}
+
+component AgentLine inherits Rectangle {
+    in property <AgentRow> agent;
+    in property <bool> striped;
+    out property <bool> has-focus: stop-button.has-focus;
+    callback stop();
+
+    property <string> client: root.agent.known ? Words.client-name(root.agent.client) : Words.unknown-client;
+    property <string> window: root.agent.known ? Words.window-name(root.agent.app, root.agent.title) : Words.unknown-window;
+    property <string> state: Words.state-name(root.agent.state);
+    property <string> duration: root.agent.known ? Words.duration(root.agent.seconds) : "";
+
+    height: 40px;
+    background: root.striped ? Theme.stripe : transparent;
+    accessible-role: list-item;
+    accessible-label: !root.agent.known ? Words.unknown-agent(root.agent.number, root.state)
+        : Words.agent(root.agent.number, root.client, root.state, root.window, root.agent.own-desktop, Words.calm-duration(root.agent.seconds));
+
+    Cells {
+        number: root.agent.number;
+        client: root.client;
+        window: root.window;
+        desktop: root.agent.known ? Words.desktop-name(root.agent.own-desktop) : "";
+        state: root.state;
+        duration: root.duration;
+        dot: root.agent.state == AgentState.working ? Palette.accent-background
+            : root.agent.state == AgentState.paused ? Theme.paused
+            : Theme.quiet.transparentize(0.4);
+
+        stop-button := Button {
+            text: Words.stop;
+            accessible-label: Words.stop-agent(root.agent.number, root.client);
+            enabled: root.agent.state != AgentState.stopping && root.agent.state != AgentState.stopped;
+            // Off, the light Fluent button has a stronger edge than when on.
+            opacity: self.enabled ? 1 : 0.4;
+            clicked => { root.stop(); }
+        }
+    }
+}
+
+// What the window says where the list would be.
+component Message inherits VerticalLayout {
+    in property <string> text;
+    in property <string> hint;
+
+    alignment: center;
+    padding: 32px;
+    spacing: 8px;
+
+    Text {
+        text: root.text;
+        font-size: 16px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    if root.hint != "": Text {
+        text: root.hint;
+        color: Theme.quiet;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+export component PanelWindow inherits Window {
+    in property <View> view;
+    in property <[AgentRow]> agents;
+    in property <Trouble> trouble;
+    in property <string> trouble-detail;
+    in property <string> version;
+    // What the last Stop did.
+    in property <string> notice;
+    callback stop(agent: AgentRow);
+    callback stop-all();
+
+    property <bool> about-shown;
+
+    title: Words.title;
+    preferred-width: 880px;
+    preferred-height: 440px;
+    min-width: 700px;
+    min-height: 260px;
+    // The scope and no button has the first focus, so that Enter does
+    // nothing until the person has moved to a button.
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape && root.about-shown) {
+                root.about-shown = false;
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            HorizontalLayout {
+                padding: Theme.edge;
+                padding-bottom: 12px;
+                spacing: 8px;
+                Text {
+                    text: Words.heading(root.view == View.agents ? root.agents.length : 0);
+                    font-size: 18px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Button {
+                    text: root.about-shown ? Words.back : Words.about;
+                    clicked => {
+                        root.about-shown = !root.about-shown;
+                        // Escape is heard only where the focus is.
+                        if (!self.has-focus) {
+                            keys.focus();
+                        }
+                    }
+                }
+                // Open to the person also when the list cannot be read.
+                Button {
+                    text: Words.stop-all;
+                    primary: true;
+                    enabled: !(root.view == View.agents && root.agents.length == 0)
+                        && !(root.view == View.failed && root.trouble == Trouble.not-found);
+                    clicked => { root.stop-all(); }
+                }
+            }
+
+            if root.about-shown: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: Words.program(root.version);
+                    font-size: 16px;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: Words.licence;
+                    color: Theme.quiet;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    // What Slint's royalty-free licence asks for.
+                    AboutSlint { }
+                }
+            }
+
+            if !root.about-shown && root.view == View.waiting: Message {
+                vertical-stretch: 1;
+                text: Words.waiting;
+            }
+            if !root.about-shown && root.view == View.failed: Message {
+                vertical-stretch: 1;
+                text: Words.failed;
+                hint: Words.reason(root.trouble, root.trouble-detail)
+                    + (root.trouble == Trouble.not-found ? "\n" + Words.not-found-hint : "");
+            }
+            if !root.about-shown && root.view == View.agents && root.agents.length == 0: Message {
+                vertical-stretch: 1;
+                text: Words.none;
+                hint: Words.none-hint;
+            }
+
+            if !root.about-shown && root.view == View.agents && root.agents.length > 0: VerticalLayout {
+                vertical-stretch: 1;
+                Cells {
+                    height: 24px;
+                    heading: true;
+                    number: Words.number;
+                    client: Words.client;
+                    window: Words.window;
+                    desktop: Words.desktop;
+                    state: Words.state;
+                    duration: Words.running;
+                }
+                Rectangle { height: 1px; background: Theme.line; }
+                rows := ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    accessible-role: list;
+                    accessible-label: Words.heading(root.agents.length);
+
+                    // Brings the row that Tab moved to into sight.
+                    function reveal(top: length, height: length) {
+                        if (top + self.content-y < 0) {
+                            self.content-y = -top;
+                        } else if (top + height + self.content-y > self.visible-height) {
+                            self.content-y = self.visible-height - top - height;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: start;
+                        for agent[index] in root.agents: AgentLine {
+                            agent: agent;
+                            striped: mod(index, 2) == 1;
+                            stop => { root.stop(agent); }
+                            changed has-focus => {
+                                if (self.has-focus) {
+                                    rows.reveal(self.y, self.height);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.notice != "": Rectangle {
+                background: Palette.alternate-background;
+                Rectangle { y: 0; height: 1px; background: Theme.line; }
+                HorizontalLayout {
+                    padding: 10px;
+                    padding-left: Theme.edge;
+                    padding-right: Theme.edge;
+                    Text {
+                        text: root.notice;
+                        wrap: word-wrap;
+                        accessible-live-region: polite;
+                    }
+                }
+            }
+        }
+    }
+}

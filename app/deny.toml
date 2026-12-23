@@ -1,0 +1,93 @@
+# Dependency policy of the app window, checked by `cargo deny check` in this
+# folder. The bans are those of `../deny.toml`, whose comments say what each
+# is for; what differs is marked.
+
+[graph]
+# Slint's tree also names crates for phones, browsers and small systems,
+# which the window is never built for.
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]
+
+[advisories]
+# Empty on purpose, as in `../deny.toml`.
+ignore = []
+
+[licenses]
+# The list of the CLI. What Slint brings beyond it is allowed below for the
+# crate that carries it and for no other.
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
+confidence-threshold = 0.8
+exceptions = [
+    # Slint, under its royalty-free licence for desktop applications, which
+    # asks for the `AboutSlint` widget (`ui/panel.slint`, behind "About").
+    # `i-slint-compiler`, `i-slint-common`, `slint-build` and the macros run
+    # at build time.
+    { crate = "slint", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "slint-build", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "slint-macros", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "i-slint-backend-selector", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "i-slint-backend-winit", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "i-slint-common", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "i-slint-compiler", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "i-slint-core", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "i-slint-core-macros", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "i-slint-renderer-software", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    # Permissive, and each asks that its notice goes with the program.
+    # Drawing SVG images: the logo in "About".
+    { crate = "arrayref", allow = ["BSD-2-Clause"] },
+    { crate = "tiny-skia", allow = ["BSD-3-Clause"] },
+    { crate = "tiny-skia-path", allow = ["BSD-3-Clause"] },
+    # Hash maps and slots, under Slint's layout and fonts.
+    { crate = "foldhash", allow = ["Zlib"] },
+    { crate = "slotmap", allow = ["Zlib"] },
+    # Windows: the clipboard, which Slint's window backend always brings.
+    { crate = "clipboard-win", allow = ["BSL-1.0"] },
+    { crate = "error-code", allow = ["BSL-1.0"] },
+    # Linux: finds the X11 libraries at run time.
+    { crate = "libloading", allow = ["ISC"] },
+]
+
+[bans]
+deny = [
+    # HTTP clients. `ureq`, `http` and the TLS stacks have no way in here:
+    # the window sends nothing anywhere.
+    { crate = "reqwest", reason = "HTTP client; the window sends nothing over a network" },
+    { crate = "ureq", reason = "HTTP client; the window sends nothing over a network" },
+    { crate = "minreq", reason = "HTTP client on std sockets; the window sends nothing over a network" },
+    { crate = "isahc", reason = "HTTP client on libcurl; the window sends nothing over a network" },
+    { crate = "curl-sys", reason = "libcurl itself, under `curl` and isahc" },
+    { crate = "hyper", reason = "HTTP client and server, under reqwest, tonic and axum" },
+    { crate = "http", reason = "HTTP request and response types: it catches an HTTP stack not named here" },
+    # TLS stacks: only a network connection needs one.
+    { crate = "rustls", reason = "TLS stack; only a network connection needs one" },
+    { crate = "native-tls", reason = "TLS through the OS; only a network connection needs one" },
+    { crate = "openssl", reason = "OpenSSL's TLS for Rust; only a network connection needs it" },
+    { crate = "openssl-sys", reason = "OpenSSL itself, under `openssl`" },
+    { crate = "schannel", reason = "Windows's TLS; only a network connection needs it" },
+    { crate = "security-framework", reason = "macOS's TLS; only a network connection needs it here" },
+    # Sockets, the event loops that drive them, and DNS.
+    { crate = "socket2", reason = "socket setup; tokio's `net` feature, curl and tonic need it" },
+    # Differs from `../deny.toml`. On Linux Slint's window backend always
+    # brings `zbus` with `async-io`, for the desktop's light or dark setting,
+    # and the screen reader's way in uses the same; no feature of Slint
+    # leaves it out. D-Bus alone may have it. On Windows it is not built.
+    { crate = "async-io", wrappers = ["zbus", "async-process", "async-signal"], reason = "event loop, there to drive sockets; only D-Bus on Linux may" },
+    { crate = "hickory-proto", reason = "DNS protocol, under hickory-resolver" },
+    # Telemetry and crash reports.
+    { crate = "opentelemetry", reason = "telemetry API; offhand has no telemetry" },
+    { crate = "sentry-core", reason = "core of the Sentry crash and error reporter; offhand reports nothing" },
+    { crate = "minidump-writer", reason = "writes a crash dump of the process's memory, which holds screen text, for a crash reporter" },
+    # Update checks. PLAN.md, Not planned: auto-updater.
+    { crate = "self_update", reason = "downloads and replaces the binary; an auto-updater is not planned" },
+    { crate = "update-informer", reason = "asks a registry for a newer version at run time; offhand makes no update check" },
+]
+
+[[bans.features]]
+crate = "tokio"
+deny = ["net"]
+reason = "tokio's sockets; the window sends nothing over a network"
+
+[sources]
+# crates.io only: no git dependencies, no other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

@@ -142,6 +142,12 @@ Each agent runs an offhand of its own, `offhand mcp`, `offhand run` or
   `unknown`. If one cannot be stopped, `offhand stop` fails and says which,
   and the stop key still works.
 
+`offhand-panel` is a window with the same list, a Stop beside each agent and
+one for all of them. Build it with `cargo build --release` in the folder
+[`app`](app) and keep it beside `offhand`; it is in no release yet.
+
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg)](https://slint.dev)
+
 In drive mode agents share the one mouse and keyboard, and nothing makes them
 take turns. To work side by side on Windows, give each a desktop of its own in
 background mode.

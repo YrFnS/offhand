@@ -1,0 +1,53 @@
+# The app window, `offhand-panel`: a program and a workspace of its own, so
+# that the lock file, the licence list and the dependencies of the CLI in the
+# folder above stay as they are. It reaches offhand through the CLI alone.
+[workspace]
+
+[package]
+name = "offhand-panel"
+description = "A window that lists the agents working on this PC and stops them"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+repository = "https://github.com/YrFnS/offhand"
+publish = false
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# The window toolkit (PLAN.md, Decisions: App window), under its royalty-free
+# licence. `renderer-software` is the one renderer: it needs no GPU and no
+# driver. On Linux the window goes over X11, as offhand does; `accessibility`
+# is the screen reader's way in, and offhand's own.
+slint = { version = "1.19.1", default-features = false, features = [
+    "accessibility",
+    "backend-winit-x11",
+    "compat-1-18",
+    "renderer-software",
+    "std",
+] }
+
+[build-dependencies]
+# Turns `ui/*.slint` into Rust.
+slint-build = { version = "1.19.1", default-features = false, features = ["compat-1-18"] }
+
+[dev-dependencies]
+# Slint's own stand-in for a screen, so that the tests press the window's
+# buttons on a computer without one. Not semver: always slint's version.
+i-slint-backend-testing = "=1.19.1"
+
+[lints.rust]
+# Only what Slint generates from `ui` allows it for itself.
+unsafe_code = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unwrap_used = "deny"
+wildcard_enum_match_arm = "deny"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
