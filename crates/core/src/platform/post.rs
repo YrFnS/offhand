@@ -37,14 +37,16 @@ pub enum Posted {
 }
 
 /// The parts of a drag, in their order: one press, any number of moves,
-/// one release or, in its place, one that drops on nothing. The moves and the release go to the window that has the
-/// mouse since the press, wherever their points are.
+/// one release or, in its place, a letting go. A platform refuses the
+/// release where a menu has opened, and core then lets go. What follows the
+/// press goes to the window that has the mouse since, wherever its point is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DragPart {
     Press,
     Move,
     Release,
-    /// The button comes up at a point that no display shows, whatever point
-    /// it is posted with: the end of a drag that is not to drop anything.
+    /// The end of a drag that is not to drop anything: the pointer goes back
+    /// to the point it is posted with, where the button went down, and the
+    /// button then comes up at a point that no display shows.
     LetGo,
 }
