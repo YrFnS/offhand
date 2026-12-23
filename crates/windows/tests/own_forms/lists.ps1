@@ -1,6 +1,7 @@
 # A window of Windows Forms with drop-down lists. $Styles is "on" for version 6
 # of the controls and "off" for version 5. $What is "lists", "aside", which
-# adds a window it owns, or "busy", whose lists hold their app up.
+# adds a window it owns and a list in its password field, or "busy", whose
+# lists hold their app up.
 param([string]$Styles, [string]$What, [string]$Title = 'stand-in')
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 if ($Styles -eq 'on') { [Windows.Forms.Application]::EnableVisualStyles() }
@@ -81,7 +82,7 @@ foreach ($name in 'Note', 'Secret') {
   $field.SetBounds(20, $y, 280, 30)
   $y += 40
   # A list inside a password field: what it shows is as secret.
-  if ($name -eq 'Secret') { Add-List 'Within' $field 90 2 }
+  if ($name -eq 'Secret' -and $What -eq 'aside') { Add-List 'Within' $field 90 2 }
   # "turn" puts the options of a list in another order, and "places" tells
   # which of its options one shows.
   if ($name -eq 'Note') {

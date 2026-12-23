@@ -33,17 +33,19 @@ use windows::core::{HRESULT, Result};
 
 use super::{Kept, TreeReader, element, held, left_out};
 use crate::cache;
+use crate::until_modal::timed_out;
 use crate::{combo_list, window_list};
 
 /// The longest a read in parts goes on asking. It makes some requests for
 /// each part, and each may take the whole of `limits.request_millis`.
-const MOST: Duration = Duration::from_secs(10);
+pub(super) const MOST: Duration = Duration::from_secs(10);
 
 /// More parts than a combo box has beside its list, which are its text or
 /// its field and its button: a walk that goes on is lost.
 const PARTS: usize = 8;
 
 /// The open lists that no request for a whole window comes back from.
+#[derive(Default)]
 pub(super) struct Open {
     /// Each combo box with its list.
     lists: Vec<(HWND, HWND)>,
@@ -75,26 +77,28 @@ impl TreeReader {
         skip: &[HWND],
         page: bool,
     ) -> Result<RawElement> {
-        if let Some(open) = self.open_lists(hwnd) {
-            return self.in_parts(hwnd, &open, next_handle, skip);
+        if let Some(open) = self.open_lists(hwnd)? {
+            return self.in_parts(hwnd, &open, next_handle, skip, MOST);
         }
         let read = self.read(hwnd, next_handle, skip, page);
         // It fails too when a list opened while it ran.
         if read.is_err()
-            && let Some(open) = self.open_lists(hwnd)
+            && let Some(open) = self.open_lists(hwnd)?
         {
-            return self.in_parts(hwnd, &open, next_handle, skip);
+            return self.in_parts(hwnd, &open, next_handle, skip, MOST);
         }
         read
     }
 
-    /// `window`, with those of its lists that are `open`.
-    fn in_parts(
+    /// `window`, with those of its lists that are `open`. Once it has gone
+    /// on for `most` it asks for no more, and fails.
+    pub(super) fn in_parts(
         &mut self,
         hwnd: HWND,
         open: &Open,
         next_handle: &mut u64,
         skip: &[HWND],
+        most: Duration,
     ) -> Result<RawElement> {
         let ends = |window| window == hwnd || !window_list::exists(window);
         self.handles.forget(ends);
@@ -103,7 +107,7 @@ impl TreeReader {
             open,
             given: (*next_handle, skip),
             live: Vec::new(),
-            until: Instant::now() + MOST,
+            until: Instant::now() + most,
         };
         let place = self.places(TreeScope_Element)?;
         // SAFETY: both are live COM objects; a handle that names no window
@@ -118,16 +122,23 @@ impl TreeReader {
 
     /// The open lists that `hwnd` cannot be read whole with; None for nearly
     /// every window, which Windows says with no request to an app. A list
-    /// that closes meanwhile is none.
-    pub(super) fn open_lists(&self, hwnd: HWND) -> Option<Open> {
+    /// that closes meanwhile is none. Fails when the app does not answer:
+    /// the read of its window would wait for it once more.
+    pub(super) fn open_lists(&self, hwnd: HWND) -> Result<Option<Open>> {
+        // SAFETY: `automation` is a live COM object, which is all the call needs.
+        let wait = unsafe { self.automation.TransactionTimeout() }?;
         let (mut lists, mut above) = (Vec::new(), Vec::new());
-        for (combo, list) in combo_list::open(hwnd) {
-            if let Ok(Some(ids)) = self.lost(hwnd, combo, list) {
-                lists.push((combo, list));
-                above.extend(ids);
+        for (combo, list) in combo_list::open(hwnd, Duration::from_millis(wait.into()))? {
+            match self.lost(hwnd, combo, list) {
+                Ok(Some(ids)) => {
+                    lists.push((combo, list));
+                    above.extend(ids);
+                }
+                Err(error) if timed_out(&error) => return Err(error),
+                Ok(None) | Err(_) => {}
             }
         }
-        (!lists.is_empty()).then_some(Open { lists, above })
+        Ok((!lists.is_empty()).then_some(Open { lists, above }))
     }
 
     /// The runtime ids from `combo` up to the window `hwnd`, when UI

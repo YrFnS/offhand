@@ -9,13 +9,15 @@ use windows::Win32::Foundation::{
 use windows::Win32::UI::Accessibility::{
     UIA_E_ELEMENTNOTAVAILABLE, UIA_E_INVALIDOPERATION, UIA_E_TIMEOUT,
 };
+use windows::Win32::UI::Controls::COMBOBOXINFO;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CB_ERR, CB_FINDSTRINGEXACT, CB_GETCURSEL, CB_GETDROPPEDSTATE, CB_SETCURSEL, CB_SHOWDROPDOWN,
-    CBN_SELCHANGE, CBN_SELENDOK, CBS_DROPDOWNLIST, CBS_HASSTRINGS, CBS_OWNERDRAWFIXED,
-    CBS_OWNERDRAWVARIABLE, GA_PARENT, GWL_STYLE, GetAncestor, GetDlgCtrlID, GetWindowLongW, LB_ERR,
-    LB_GETCURSEL, LB_GETSEL, LB_GETSELCOUNT, LB_SETCURSEL, LB_SETSEL, LBN_SELCHANGE,
-    LBS_EXTENDEDSEL, LBS_MULTIPLESEL, LBS_NOTIFY, OBJID_QUERYCLASSNAMEIDX, RealGetWindowClassW,
-    SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_COMMAND, WM_GETOBJECT, WM_GETTEXT,
+    CB_ERR, CB_FINDSTRINGEXACT, CB_GETCOMBOBOXINFO, CB_GETCURSEL, CB_GETDROPPEDSTATE, CB_SETCURSEL,
+    CB_SHOWDROPDOWN, CBN_SELCHANGE, CBN_SELENDOK, CBS_DROPDOWNLIST, CBS_HASSTRINGS,
+    CBS_OWNERDRAWFIXED, CBS_OWNERDRAWVARIABLE, GA_PARENT, GWL_STYLE, GetAncestor, GetDlgCtrlID,
+    GetWindowLongW, LB_ERR, LB_GETCURSEL, LB_GETSEL, LB_GETSELCOUNT, LB_SETCURSEL, LB_SETSEL,
+    LBN_SELCHANGE, LBS_EXTENDEDSEL, LBS_MULTIPLESEL, LBS_NOTIFY, OBJID_QUERYCLASSNAMEIDX,
+    RealGetWindowClassW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_COMMAND, WM_GETOBJECT,
+    WM_GETTEXT,
 };
 use windows::core::{Error, HRESULT, HSTRING, Result};
 
@@ -86,7 +88,7 @@ pub(crate) struct Control {
 }
 
 impl Control {
-    pub(super) fn new(window: HWND, wait: Duration) -> Self {
+    pub(crate) fn new(window: HWND, wait: Duration) -> Self {
         Self {
             window: window.0 as isize,
             millis: u32::try_from(wait.as_millis()).unwrap_or(u32::MAX),
@@ -112,14 +114,15 @@ impl Control {
     }
 
     /// Sends a message and waits for its answer. `l` is a number, or for a
-    /// message below `WM_USER`, whose text Windows copies over, a string or
-    /// the room for one of `w` characters.
+    /// message below `WM_USER`, whose text Windows copies over, a string,
+    /// the room for one of `w` characters, or a structure that says its own
+    /// size.
     fn send(self, message: u32, w: usize, l: isize) -> Result<isize> {
         let mut answer = 0_usize;
         let (w, l) = (WPARAM(w), LPARAM(l));
-        // SAFETY: `answer` outlives the call, and so does the string or the
-        // room `l` points to, of which Windows fills `w` characters at most;
-        // a handle that names no window makes the call fail.
+        // SAFETY: `answer` outlives the call, and so does what `l` points
+        // to, of which Windows fills `w` characters at most, or the size it
+        // says; a handle that names no window makes the call fail.
         let (sent, why) = unsafe {
             let (to, flags) = (self.window(), SMTO_ABORTIFHUNG);
             let answer = Some(&raw mut answer);
@@ -164,12 +167,27 @@ impl Control {
         let class = String::from_utf16_lossy(&class[..length.min(class.len())]);
         let kind = kind(index, &class);
         // One of version 5 says that it is a list box as any other.
-        let of_a_combo = || combo_list::of(self.window()).is_some();
-        Ok(if kind == Some(Kind::List) && of_a_combo() {
+        let wait = Duration::from_millis(self.millis.into());
+        let of_a_combo = || Ok::<_, Error>(combo_list::of(self.window(), wait)?.is_some());
+        Ok(if kind == Some(Kind::List) && of_a_combo()? {
             Some(Kind::Options)
         } else {
             kind
         })
+    }
+
+    /// The list of a combo box. None for a window of any other kind, and
+    /// for one that cannot be asked. Fails for an app too slow to say.
+    pub(crate) fn list(self) -> Result<Option<HWND>> {
+        let mut info = COMBOBOXINFO {
+            cbSize: size_of::<COMBOBOXINFO>() as u32,
+            ..Default::default()
+        };
+        match self.send(CB_GETCOMBOBOXINFO, 0, &raw mut info as isize) {
+            Ok(told) => Ok((told != 0).then_some(info.hwndList)),
+            Err(error) if timed_out(&error) => Err(error),
+            Err(_) => Ok(None),
+        }
     }
 
     /// Whether a tab control draws its tabs as buttons.
