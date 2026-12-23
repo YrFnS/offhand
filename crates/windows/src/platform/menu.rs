@@ -31,8 +31,8 @@
 //! do, and then Windows says nothing of one. On Windows Forms a key posted
 //! to a text field still went to the menu, Down and Enter chose from it and
 //! a letter chose the item with that access key; on Edge a Down key moved
-//! the highlight of the browser's menu. Such a menu is a window the listed
-//! one owns (`owned`), with no title bar, that holds an element UI
+//! the highlight of the browser's menu. Such a menu is a popup the listed
+//! window owns (`owned`), with no title bar, that holds an element UI
 //! Automation calls a menu: the root on Windows Forms, a part further down
 //! on the two others. A click on the window behind it went where it was sent.
 

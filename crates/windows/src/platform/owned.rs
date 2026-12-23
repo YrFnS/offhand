@@ -35,7 +35,7 @@ use offhand_core::platform::{RawElement, WindowHandle};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GW_OWNER, GWL_STYLE, GetAncestor, GetForegroundWindow, GetWindow, GetWindowLongW,
-    WINDOW_STYLE, WS_CAPTION,
+    WINDOW_STYLE, WS_CAPTION, WS_POPUP,
 };
 
 use super::menu::thread_of;
@@ -175,8 +175,9 @@ impl WindowsPlatform {
 
     /// True when the listed window that `window` is, or that owns it, owns
     /// a menu its app draws itself (`menu`), which may be `window`. Only a
-    /// window with no title bar is asked whether it holds one: that of a
-    /// dialog is a menu to UI Automation.
+    /// popup with no title bar is asked whether it holds one: that of a
+    /// dialog is a menu to UI Automation, and so is a menu bar of WPF, which
+    /// a window of tools can hold for as long as it is open.
     pub(super) fn draws_a_menu(&self, window: HWND) -> Result<bool, Error> {
         let listed = self.given.0.get(&number(window));
         let listed = listed.map_or(window, |owner| hwnd(WindowHandle(*owner)));
@@ -185,7 +186,7 @@ impl WindowsPlatform {
         // SAFETY: the call takes the handle by value, and answers 0 for one
         // that names no window.
         let style = |at| WINDOW_STYLE(unsafe { GetWindowLongW(at, GWL_STYLE) } as u32);
-        let bare = |at: &HWND| !style(*at).contains(WS_CAPTION);
+        let bare = |at: &HWND| style(*at) & (WS_POPUP | WS_CAPTION) == WS_POPUP;
         // One that will not say may be a menu, and one that closed is none.
         let unsaid = |at: &HWND| window_list::shown(*at);
         let menu = |at: &HWND| (self.reader.holds_a_menu(*at)).unwrap_or_else(|_| unsaid(at));

@@ -71,6 +71,10 @@ fn a_wpf_window_takes_clicks_and_the_wheel_only_over_the_corner_of_the_screen() 
         desk.does("click {Button@0.5,0.5} right", |desk| {
             desk.text.contains("menuitem \"Rename\"")
         });
+        // It takes the keys, whichever element they are sent for.
+        let refused = desk.stops("focus {Button}\nkey down");
+        let drawn = "a menu is open that the app draws itself";
+        assert!(refused.message.contains(drawn), "{refused}");
         desk.does("click {Rename}", |desk| desk.told().ends_with(" renamed"));
 
         let refused = desk.stops("drag {Pad@0.1,0.5} {Pad@0.6,0.5}");
