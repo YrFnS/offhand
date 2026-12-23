@@ -5,16 +5,15 @@
 
 use std::sync::{Arc, Mutex};
 
-use offhand_core::error::ErrorCode;
+use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::ElementAction;
 use zbus::Variant;
 use zbus::wire::ObjectPath;
 
 use crate::act::perform;
-use crate::act_select_tests::Group;
-use crate::act_tests::{acting_in, did, run, things};
+use crate::act_tests::{asks_parent, run, things};
 use crate::bus::Bus;
-use crate::bus_tests::{Fake, LIMIT, back, member};
+use crate::bus_tests::{Fake, LIMIT, back, member, refuse};
 use crate::mapping::{Facts, Held};
 use crate::tree::{Kept, read_tree};
 use crate::tree_tests::{APP, ENTRY, SHOWN, Thing, flat, node, says};
@@ -124,9 +123,19 @@ fn page() -> Vec<Thing> {
             &["/basra", "/north"],
         ),
         thing("/basra", (35, "Basra"), PLAIN, &[]),
-        thing("/north", (39, "North"), PLAIN, &["/erbil", "/duhok"]),
+        thing(
+            "/north",
+            (39, "North"),
+            PLAIN,
+            &["/erbil", "/duhok", "/mosul"],
+        ),
         thing("/erbil", (35, "Erbil"), PLAIN, &[]),
         thing("/duhok", (35, "Duhok"), PLAIN, &[]),
+        // Chromium says no state at all of a disabled option.
+        Thing {
+            states: 0,
+            ..thing("/mosul", (35, "Mosul"), PLAIN, &[])
+        },
     ]
 }
 
@@ -183,8 +192,11 @@ fn a_drop_down_list_reads_as_its_option_and_takes_one_that_is_in_a_group() {
     // The page has it a moment after the app answered.
     set("Duhok").expect("the option is chosen");
     assert_eq!(city().0.as_deref(), Some("Duhok"));
-    let failed = set("North").expect_err("a group is no option");
-    assert_eq!(failed.code, ErrorCode::Unsupported);
+    for (name, why) in [("North", "no option"), ("Mosul", "disabled")] {
+        let failed = set(name).expect_err(name);
+        assert_eq!(failed.code, ErrorCode::Unsupported, "{name}");
+        assert!(failed.message.contains(why), "{name}: {failed}");
+    }
 }
 
 /// The things of `act_tests` whose `/row` is a tab of a page.
@@ -197,57 +209,62 @@ fn tabs() -> Vec<Thing> {
     things
 }
 
-#[test]
-fn a_tab_its_group_does_not_select_is_clicked() {
-    let group = |selects| {
-        Arc::new(Group {
-            selects,
-            clears: false,
-            ..Group::take(Group::of(&[1], false))
-        })
-    };
-    let (fake, done) = acting_in("web-tab", tabs(), Some(true), group(false));
-    run(&fake, "/row", &ElementAction::Select).expect("the tab is selected");
-    assert_eq!(did(&done).last().unwrap(), "DoAction /row 0");
-
-    // A group that does it is asked for no click.
-    let (fake, done) = acting_in("web-row", tabs(), Some(true), group(true));
-    run(&fake, "/row", &ElementAction::Select).expect("the row is selected");
-    assert_eq!(did(&done).last().unwrap(), "SelectChild /list 3");
+/// What `select` on a tab came to, and the calls that act: the tab is in a
+/// group that has another one selected and does not select it, as
+/// Chromium's do not. After the click the page has it at the `late`th
+/// question, never, or no longer has the tab.
+fn chosen(test: &str, late: Option<u32>, closes: bool) -> (Result<(), Error>, Vec<String>) {
+    let (things, calls) = (tabs(), Arc::new(Mutex::new(Vec::new())));
+    let (log, asked) = (calls.clone(), Mutex::new((false, 0)));
+    let fake = Fake::start(test, move |call| {
+        let path = call.header().path()?.as_str().to_owned();
+        let (mut asked, name) = (asked.lock().ok()?, member(call));
+        match (name.as_str(), path.as_str()) {
+            ("Get", "/row") if asks_parent(call) => {
+                let parent = ObjectPath::try_from("/list").ok()?;
+                back(call, &Variant::from((APP, parent)))
+            }
+            ("GetIndexInParent", _) => back(call, &3_i32),
+            ("Get", "/list") => back(call, &Variant::from(1_i32)),
+            ("ClearSelection" | "SelectChild" | "DoAction", _) => {
+                log.lock().ok()?.push(name.clone());
+                asked.0 |= name == "DoAction";
+                back(call, &(name != "SelectChild"))
+            }
+            ("GetState", "/row") if asked.0 => {
+                asked.1 += 1;
+                let has = late.is_some_and(|late| asked.1 >= late);
+                let states = SHOWN | SELECTABLE | if has { 1 << 23 } else { 0 };
+                let gone = "org.freedesktop.DBus.Error.UnknownObject";
+                if closes {
+                    return refuse(call, gone);
+                }
+                back(call, &vec![states as u32, (states >> 32) as u32])
+            }
+            _ => says(&things, call),
+        }
+    });
+    let said = run(&fake, "/row", &ElementAction::Select);
+    let calls = calls.lock().expect("the log").clone();
+    (said, calls)
 }
 
 #[test]
-fn a_list_is_waited_for_and_one_that_closed_on_the_choice_is_done() {
-    for (test, closes) in [("web-slow", false), ("web-closed", true)] {
-        let (things, asked) = (tabs(), Mutex::new((false, 0)));
-        let fake = Fake::start(test, move |call| {
-            let path = call.header().path()?.as_str().to_owned();
-            let mut asked = asked.lock().ok()?;
-            match (member(call).as_str(), path.as_str()) {
-                ("Get", "/row") => {
-                    let parent = ObjectPath::try_from("/list").ok()?;
-                    back(call, &Variant::from((APP, parent)))
-                }
-                ("GetIndexInParent", _) => back(call, &3_i32),
-                ("ClearSelection", _) => back(call, &true),
-                ("SelectChild", _) => {
-                    asked.0 = true;
-                    back(call, &true)
-                }
-                ("Get", "/list") if asked.0 && closes => {
-                    crate::bus_tests::refuse(call, "org.freedesktop.DBus.Error.UnknownObject")
-                }
-                ("Get", "/list") => {
-                    asked.1 += i32::from(asked.0);
-                    back(
-                        call,
-                        &Variant::from(i32::from(asked.1 != 1 && asked.1 != 2)),
-                    )
-                }
-                _ => says(&things, call),
-            }
-        });
-        run(&fake, "/row", &ElementAction::Select)
-            .unwrap_or_else(|error| panic!("{test}: {error}"));
-    }
+fn a_tab_its_group_does_not_select_is_clicked_and_waited_for() {
+    let (said, calls) = chosen("web-tab", Some(3), false);
+    said.expect("the tab is selected");
+    assert_eq!(calls, ["ClearSelection", "SelectChild", "DoAction"]);
+}
+
+#[test]
+fn a_page_that_takes_no_notice_of_the_click_is_not_told_as_done() {
+    let (said, _) = chosen("web-deaf", None, false);
+    let failed = said.expect_err("another tab is selected still");
+    assert!(failed.message.contains("does not read as"), "{failed}");
+}
+
+#[test]
+fn an_option_whose_list_closed_on_the_choice_is_done() {
+    let (said, _) = chosen("web-closed", None, true);
+    said.expect("the list took it and went");
 }

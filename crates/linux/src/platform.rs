@@ -34,6 +34,8 @@ mod drop_down;
 #[cfg(test)]
 mod drop_down_tests;
 mod errors;
+#[cfg(test)]
+mod focus_tests;
 mod owned;
 #[cfg(test)]
 mod owned_tests;
@@ -222,7 +224,10 @@ impl Platform for LinuxPlatform {
             .ok_or_else(|| unknown(element))?;
         let (mut bus, active) = if *action == ElementAction::Focus {
             let (mut bus, frame) = self.frame_of(WindowHandle(window))?;
-            let active = tree::read_facts(&mut bus, &Kept::new(frame))?.active();
+            // Chromium's frame says so only while something else listens on
+            // the bus, and a drop-down list's window is never the X server's.
+            let active = tree::read_facts(&mut bus, &Kept::new(frame))?.active()
+                || window_list::active(&self.desktop)?.is_some_and(|id| u64::from(id) == window);
             (bus, active)
         } else {
             self.admit(WindowHandle(window))?;

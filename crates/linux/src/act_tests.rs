@@ -169,6 +169,11 @@ pub(crate) fn acting_in(
                 return back(call, &());
             }
             "GetIndexInParent" => return back(call, &3_i32),
+            "GetState" if path == "/row" || path == "/picked" => {
+                let has = group.selected.lock().expect("the group").contains(&3);
+                let states = SHOWN | SELECTABLE | if has { SELECTED } else { 0 };
+                return back(call, &vec![states as u32, (states >> 32) as u32]);
+            }
             "Get" if (path == "/row" || path == "/picked") && asks_parent(call) => {
                 let parent = ObjectPath::try_from("/list").ok()?;
                 return back(call, &Variant::from((crate::tree_tests::APP, parent)));
@@ -181,7 +186,7 @@ pub(crate) fn acting_in(
 }
 
 /// Whether a `Get` asks for the element's parent.
-fn asks_parent(call: &Message) -> bool {
+pub(crate) fn asks_parent(call: &Message) -> bool {
     let asked = call.body().deserialize::<(String, String)>();
     asked.is_ok_and(|(_, property)| property == "Parent")
 }
@@ -220,8 +225,9 @@ fn each_action_becomes_the_call_of_the_interface_that_fits_it() {
         ("/entry", ElementAction::Focus),
         ("/entry", set("new text")),
         ("/slider", set(" 42.5 ")),
-        ("/row", ElementAction::Select),
         ("/row", ElementAction::Press),
+        // It is the selected one by then, and costs no call.
+        ("/row", ElementAction::Select),
     ] {
         run(&fake, path, &action).unwrap_or_else(|error| panic!("{path} {action:?}: {error}"));
     }
@@ -238,8 +244,6 @@ fn each_action_becomes_the_call_of_the_interface_that_fits_it() {
             "GrabFocus /entry ",
             "SetTextContents /entry new text",
             "Set /slider F64(42.5)",
-            "ClearSelection /list ",
-            "SelectChild /list 3",
             "ClearSelection /list ",
             "SelectChild /list 3",
         ]
