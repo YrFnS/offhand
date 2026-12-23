@@ -1,6 +1,6 @@
 use windows::Win32::UI::WindowsAndMessaging::{CBN_SELCHANGE, LBN_SELCHANGE};
 
-use super::control::{Kind, command, kind, signed};
+use super::control::{Kind, Turn, command, kind, signed};
 
 #[test]
 fn a_control_is_known_by_the_number_it_answers_whatever_its_class_is_called() {
@@ -47,6 +47,17 @@ fn the_no_of_a_32_bit_app_is_no_place_in_a_list() {
     for place in [0, 1, 70_000] {
         assert_eq!(signed(place), place as isize);
     }
+}
+
+#[test]
+fn a_choice_is_made_or_given_up_by_whoever_is_first() {
+    let turn = Turn::default();
+    // The caller's copy, and that of the thread that chooses.
+    assert!(turn.clone().give_up());
+    assert!(turn.begin().is_err());
+    let turn = Turn::default();
+    assert!(turn.clone().begin().is_ok());
+    assert!(!turn.give_up());
 }
 
 #[test]
