@@ -8,8 +8,9 @@ use crate::error::{Error, ErrorCode};
 impl Session {
     /// Whether the session has taken up every line `limits.session_lines`
     /// allows: from then on each line is `refused`, and it still observes.
-    pub const fn used_up(&self) -> bool {
-        self.lines >= self.limits.session_lines
+    /// Two sessions of one server have one count, whichever took a line.
+    pub fn used_up(&self) -> bool {
+        self.stop_key.side.used_up(self.limits.session_lines)
     }
 }
 

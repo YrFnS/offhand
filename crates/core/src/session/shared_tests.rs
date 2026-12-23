@@ -3,6 +3,8 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::Duration;
 
 use super::Session;
@@ -72,11 +74,11 @@ fn a_session_that_is_not_in_the_list_reads_and_does_not_act() {
     for mode in MODES.into_iter().filter(|mode| *mode != Mode::DryRun) {
         let folder = Folder::new(&format!("session-unlisted-{}", mode.as_str()));
         let (mut fake, files) = (fake(), folder.files());
-        let shut = Rc::new(Cell::new(true));
+        let shut = Arc::new(AtomicBool::new(true));
         let gate = shut.clone();
         let seat = Seat::new("a", mode, Desktop::Person, move || {
             let why = Error::new(ErrorCode::Io, "making the folder x: no");
-            if gate.get() {
+            if gate.load(SeqCst) {
                 Err(why)
             } else {
                 Ok(files.clone())
@@ -101,7 +103,7 @@ fn a_session_that_is_not_in_the_list_reads_and_does_not_act() {
         // It keeps its window: no other agent has it.
         assert!(fake.received().is_empty() && !session.kept_off());
         // The next batch tries again.
-        shut.set(false);
+        shut.store(false, SeqCst);
         session.run(&mut fake, number, &batch("click #2")).unwrap();
         assert!(!fake.received().is_empty());
         assert_eq!(states(&folder), [State::Ready]);

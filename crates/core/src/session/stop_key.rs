@@ -4,6 +4,7 @@
 
 use std::time::{Duration, Instant};
 
+use super::side::Side;
 use crate::actions::Key;
 use crate::agents::Seat;
 use crate::config::Safety;
@@ -23,31 +24,12 @@ pub(super) fn is_stop(presses: &[Instant], count: usize, within: Duration) -> bo
     })
 }
 
-/// A stretch of moments in which offhand itself was posting the stop key.
-#[derive(Clone, Copy)]
-struct Own {
-    /// Just before its first event of the key.
-    first: Instant,
-    /// The settle time after its latest.
-    last: Instant,
-    /// How many times it pressed the key in them.
-    pressed: usize,
-    /// How many presses stamped inside them were left out so far.
-    left_out: usize,
-}
-
-/// How the person stopped a session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum By {
-    /// With the stop key.
-    Key,
-    /// From outside, with `offhand stop`.
-    Outside,
-}
-
 /// What a session stopped from outside answers.
 const OUTSIDE: &str = "the person stopped this session from outside, with `offhand stop`; it runs \
                        nothing more";
+
+/// What a session its caller stopped answers.
+pub const HALTED: &str = "the session is stopped; the tool resume lifts the stop";
 
 /// One session's watch on its stop key. Once the person has stopped the
 /// session it stays stopped: nothing here lifts it.
@@ -55,6 +37,9 @@ pub(super) struct StopKey {
     /// The session's place in the list of agents, where a stop from
     /// outside is asked for. None for one that is not in it.
     pub seat: Option<Seat>,
+    /// Where a stop by the key is kept, for every session of the server,
+    /// and the moments in which offhand itself was posting the key.
+    pub side: Side,
     /// The key, or why `safety.stop_key` names none.
     key: Result<Key, Error>,
     count: usize,
@@ -64,60 +49,57 @@ pub(super) struct StopKey {
     settle: Duration,
     /// How long to sleep after each own event of the key.
     pace: Duration,
-    /// The latest moments in which offhand itself was posting the key.
-    /// None until it posts it.
-    own: Option<Own>,
     /// The latest presses that a later one could still complete, oldest
     /// first: fewer than `count`.
     recent: Vec<Instant>,
-    stopped: Option<By>,
+    /// Whether the person stopped it from outside, and not with the key.
+    outside: bool,
 }
 
 impl StopKey {
     pub fn from_settings(safety: &Safety) -> Self {
         Self {
             seat: None,
+            side: Side::default(),
             key: safety.watched_key(),
             // A loaded config holds no zero; a hand-made one might.
             count: usize::from(safety.stop_presses).max(1),
             within: Duration::from_millis(u64::from(safety.stop_millis)),
             settle: Duration::from_millis(u64::from(safety.stop_settle_millis)),
             pace: Duration::from_millis(u64::from(safety.stop_pace_millis)),
-            own: None,
             recent: Vec::new(),
-            stopped: None,
+            outside: false,
         }
     }
 
-    /// Takes the settings of another key. The place in the list stays.
+    /// Takes the settings of another key. The place in the list stays, and
+    /// what the session shares.
     pub fn set(&mut self, safety: &Safety) {
-        let seat = self.seat.take();
+        let (seat, side) = (self.seat.take(), self.side.clone());
         *self = Self {
             seat,
+            side,
             ..Self::from_settings(safety)
         };
     }
 
     /// Whether the person has stopped the session.
-    pub const fn stopped(&self) -> bool {
-        self.stopped.is_some()
-    }
-
-    /// Whether they stopped it from outside, and not with the key.
-    const fn stopped_outside(&self) -> bool {
-        matches!(self.stopped, Some(By::Outside))
+    pub fn stopped(&self) -> bool {
+        self.outside || self.side.stopped_by_key()
     }
 
     /// Looks whether a stop was asked for from outside, and asks the
     /// platform what the person pressed since the last look. `Ok` only
     /// while the session may act: `refused` once the person has stopped
-    /// it, and `refused` for as long as the key cannot be watched, because
-    /// a session nobody can stop does not act.
+    /// it, or the other session of its server; `refused` for as long as the
+    /// key cannot be watched, because a session nobody can stop does not
+    /// act; and `refused` while the caller's own stop holds, which a server
+    /// of two sessions takes while a batch runs.
     pub fn check(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
-        if self.stopped.is_none() && self.seat.as_ref().is_some_and(Seat::stop_asked) {
-            self.stopped = Some(By::Outside);
+        if !self.stopped() && self.seat.as_ref().is_some_and(Seat::stop_asked) {
+            self.outside = true;
         }
-        if self.stopped_outside() {
+        if self.outside {
             return Err(Error::new(ErrorCode::Refused, OUTSIDE));
         }
         let cannot_watch = |error: &Error| {
@@ -132,30 +114,21 @@ impl StopKey {
             )
         };
         let key = *self.key.as_ref().map_err(cannot_watch)?;
-        if self.stopped.is_none() {
-            let pressed = platform
+        if !self.side.stopped_by_key() {
+            let mut pressed = platform
                 .presses(key)
                 .map_err(|error| cannot_watch(&error))?;
-            for press in pressed {
-                // One press is left out for each one offhand posted, as
-                // `posting` noted them. Any more are the person's.
-                match &mut self.own {
-                    Some(own)
-                        if (own.first..=own.last).contains(&press)
-                            && own.left_out < own.pressed =>
-                    {
-                        own.left_out += 1;
-                    }
-                    Some(_) | None => self.recent.push(press),
-                }
-            }
+            // One press is left out for each one offhand posted, as
+            // `posting` noted them. Any more are the person's.
+            pressed.retain(|press| !self.side.leaves_out(*press));
+            self.recent.append(&mut pressed);
             if is_stop(&self.recent, self.count, self.within) {
-                self.stopped = Some(By::Key);
+                self.side.stop_by_key();
             }
             let spare = self.recent.len().saturating_sub(self.count - 1);
             self.recent.drain(..spare);
         }
-        if self.stopped.is_some() {
+        if self.side.stopped_by_key() {
             return Err(Error::new(
                 ErrorCode::Refused,
                 format!(
@@ -163,6 +136,9 @@ impl StopKey {
                      it runs nothing more"
                 ),
             ));
+        }
+        if self.side.halted() {
+            return Err(Error::new(ErrorCode::Refused, HALTED));
         }
         Ok(())
     }
@@ -175,7 +151,8 @@ impl StopKey {
     /// inside them, `check` leaves out as many as offhand posted there,
     /// and every one beyond that number is the person's. An event more
     /// than the settle time after the one before it begins new moments,
-    /// with a new count: what the old ones did not use is gone.
+    /// with a new count: what the old ones did not use is gone. The other
+    /// session of a server is told of them too (see `side`).
     ///
     /// After such an event, and after no other, it sleeps the pace through
     /// `sleep`: the key stays down, and then up, long enough for a watch
@@ -201,28 +178,15 @@ impl StopKey {
         if !down && *event != InputEvent::KeyUp(key) {
             return post();
         }
-        let now = Instant::now();
-        let mut own = match self.own {
-            Some(own) if now <= own.last => own,
-            Some(_) | None => Own {
-                first: now,
-                last: now,
-                pressed: 0,
-                left_out: 0,
-            },
-        };
+        self.side.posts(down, self.pace + self.settle);
         // Paced also when the post fails: the key may have gone out. But a
         // press whose post failed hides none: counted as the person's, it
         // can only stop the session, never keep a stop from being seen.
         let posted = post();
-        own.pressed = own
-            .pressed
-            .saturating_add(usize::from(down && posted.is_ok()));
         sleep(self.pace);
         // After the sleep, so a pace longer than the settle time does not
         // part a press from its own moments.
-        own.last = Instant::now() + self.settle;
-        self.own = Some(own);
+        self.side.posted(down && posted.is_err(), self.settle);
         posted
     }
 

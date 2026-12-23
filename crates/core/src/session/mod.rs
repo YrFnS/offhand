@@ -56,6 +56,7 @@ mod rejudge;
 mod result;
 mod settle;
 mod shared;
+mod side;
 mod state;
 mod stop_key;
 mod travel;
@@ -67,6 +68,8 @@ pub use change::Screen;
 pub use opening::{by_name, looks, needs_no_window};
 pub use result::{BatchResult, Stop};
 pub use settle::Settled;
+pub use side::Side;
+pub use stop_key::HALTED;
 
 #[cfg(test)]
 mod admit_tests;
@@ -174,6 +177,8 @@ mod settle_long_tests;
 mod settle_tests;
 #[cfg(test)]
 mod shared_tests;
+#[cfg(test)]
+mod side_tests;
 #[cfg(test)]
 mod state_check_tests;
 #[cfg(test)]
