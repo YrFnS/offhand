@@ -300,8 +300,8 @@ pub(crate) fn perform(
                 })?;
             }
             (_, Some(true)) => return Err(unsupported("the element's value is read-only")),
-            // An option is chosen by `WindowsPlatform::choose`.
-            (Setting::Nothing | Setting::Option, _) => {
+            // Chosen by `WindowsPlatform::choose`, a row by `reach`.
+            (Setting::Nothing | Setting::Option | Setting::Row, _) => {
                 return Err(unsupported("the element holds no value that can be set"));
             }
         },

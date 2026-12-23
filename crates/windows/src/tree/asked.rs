@@ -1,0 +1,97 @@
+//! What a read asks of every element, and what the answers say of one.
+
+use windows::Win32::UI::Accessibility::{
+    ExpandCollapseState, IUIAutomationElement, ToggleState, UIA_BoundingRectanglePropertyId,
+    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
+    UIA_FrameworkIdPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_IsEnabledPropertyId,
+    UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsInvokePatternAvailablePropertyId,
+    UIA_IsItemContainerPatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
+    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_IsScrollPatternAvailablePropertyId,
+    UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTextPatternAvailablePropertyId,
+    UIA_IsTogglePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId,
+    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId,
+    UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollVerticalScrollPercentPropertyId,
+    UIA_ScrollVerticallyScrollablePropertyId, UIA_SelectionItemIsSelectedPropertyId,
+    UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId,
+};
+use windows::core::Result;
+
+use crate::cache;
+use crate::mapping::{self, Properties};
+
+/// What the tree request fetches for every element. What an element holds
+/// is absent on purpose: see `TreeReader::read`. `page` reads the framework
+/// id, `left_out` the window an element is, and `look` whether it is off
+/// screen.
+pub(super) const TREE_PROPERTIES: [UIA_PROPERTY_ID; 26] = [
+    UIA_RuntimeIdPropertyId,
+    UIA_NativeWindowHandlePropertyId,
+    UIA_ControlTypePropertyId,
+    UIA_FrameworkIdPropertyId,
+    UIA_NamePropertyId,
+    UIA_BoundingRectanglePropertyId,
+    UIA_IsOffscreenPropertyId,
+    UIA_IsEnabledPropertyId,
+    UIA_HasKeyboardFocusPropertyId,
+    UIA_IsKeyboardFocusablePropertyId,
+    UIA_IsPasswordPropertyId,
+    UIA_IsInvokePatternAvailablePropertyId,
+    UIA_IsTogglePatternAvailablePropertyId,
+    UIA_ToggleToggleStatePropertyId,
+    UIA_IsExpandCollapsePatternAvailablePropertyId,
+    UIA_ExpandCollapseExpandCollapseStatePropertyId,
+    UIA_IsSelectionItemPatternAvailablePropertyId,
+    UIA_SelectionItemIsSelectedPropertyId,
+    UIA_IsValuePatternAvailablePropertyId,
+    UIA_ValueIsReadOnlyPropertyId,
+    UIA_IsTextPatternAvailablePropertyId,
+    UIA_IsScrollPatternAvailablePropertyId,
+    UIA_ScrollHorizontallyScrollablePropertyId,
+    UIA_ScrollVerticallyScrollablePropertyId,
+    UIA_ScrollVerticalScrollPercentPropertyId,
+    UIA_IsItemContainerPatternAvailablePropertyId,
+];
+
+/// What decides the state and the capabilities of `node`, from its cache,
+/// which holds `TREE_PROPERTIES`.
+pub(crate) fn properties(node: &IUIAutomationElement) -> Result<Properties> {
+    let flag = |property| cache::flag(node, property);
+    let number = |property| cache::number(node, property);
+    let value_read_only = flag(UIA_IsValuePatternAvailablePropertyId)?
+        .then(|| flag(UIA_ValueIsReadOnlyPropertyId))
+        .transpose()?;
+    let scrolls = flag(UIA_IsScrollPatternAvailablePropertyId)?;
+    let down = scrolls && flag(UIA_ScrollVerticallyScrollablePropertyId)?;
+    let setting = mapping::setting(
+        UIA_CONTROLTYPE_ID(number(UIA_ControlTypePropertyId)?),
+        &cache::text(node, UIA_FrameworkIdPropertyId)?.unwrap_or_default(),
+        value_read_only,
+        flag(UIA_IsTextPatternAvailablePropertyId)?,
+    );
+    let finds_rows = down && flag(UIA_IsItemContainerPatternAvailablePropertyId)?;
+    Ok(Properties {
+        enabled: flag(UIA_IsEnabledPropertyId)?,
+        has_keyboard_focus: flag(UIA_HasKeyboardFocusPropertyId)?,
+        keyboard_focusable: flag(UIA_IsKeyboardFocusablePropertyId)?,
+        password: flag(UIA_IsPasswordPropertyId)?,
+        invoke: flag(UIA_IsInvokePatternAvailablePropertyId)?,
+        toggle: flag(UIA_IsTogglePatternAvailablePropertyId)?
+            .then(|| number(UIA_ToggleToggleStatePropertyId).map(ToggleState))
+            .transpose()?,
+        expand_collapse: flag(UIA_IsExpandCollapsePatternAvailablePropertyId)?
+            .then(|| {
+                number(UIA_ExpandCollapseExpandCollapseStatePropertyId).map(ExpandCollapseState)
+            })
+            .transpose()?,
+        selected: flag(UIA_IsSelectionItemPatternAvailablePropertyId)?
+            .then(|| flag(UIA_SelectionItemIsSelectedPropertyId))
+            .transpose()?,
+        value_read_only,
+        setting: setting.or_row(finds_rows),
+        scrollable: down || (scrolls && flag(UIA_ScrollHorizontallyScrollablePropertyId)?),
+        scrolled: down
+            .then(|| cache::real(node, UIA_ScrollVerticalScrollPercentPropertyId))
+            .transpose()?
+            .and_then(mapping::percent),
+    })
+}

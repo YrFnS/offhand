@@ -74,7 +74,7 @@ mod control;
 mod control_tests;
 
 use control::Turn;
-pub(crate) use control::{Control, Kind};
+pub(crate) use control::{Column, Control, Kind};
 
 const HAND: &str = "this is drawn by the control it is in, which takes a click on it only from the \
                     mouse, and nothing was done; click it at its point";

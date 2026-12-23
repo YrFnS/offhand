@@ -77,7 +77,7 @@ impl Control {
     pub(in crate::classic) fn choose_opened(self, name: &HSTRING, turn: &Turn) -> Result<bool> {
         let place = self.send(CB_GETCURSEL, 0, 0)?;
         let length = usize::try_from(self.send(WM_GETTEXTLENGTH, 0, 0)?).unwrap_or(0);
-        let old = HSTRING::from_wide(&self.text(length + 1)?);
+        let old = HSTRING::from_wide(&self.units(length + 1)?);
         self.open_and_close(turn)?;
         let chosen = self.choose_named(name, turn);
         if turn.begun() || self.put_back(place, &old)? {

@@ -4,14 +4,17 @@
 
 use offhand_core::platform::{ElementHandle, RawElement};
 use windows::Win32::Foundation::HWND;
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_Full, IUIAutomationCacheRequest, IUIAutomationElement, TreeScope_Element,
-    TreeScope_Subtree, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_FrameworkIdPropertyId,
+    TreeScope_Subtree, UIA_CONTROLTYPE_ID, UIA_ComboBoxControlTypeId, UIA_ControlTypePropertyId,
+    UIA_CustomControlTypeId, UIA_EditControlTypeId, UIA_FrameworkIdPropertyId,
     UIA_IsPasswordPropertyId, UIA_ListItemControlTypeId, UIA_MenuControlTypeId, UIA_NamePropertyId,
-    UIA_NativeWindowHandlePropertyId,
+    UIA_NativeWindowHandlePropertyId, UIA_SpinnerControlTypeId,
 };
 use windows::core::Result;
 
+use super::columns;
 use super::held::{self, Held};
 use super::{TreeReader, alone, properties};
 use crate::cache::{self, request};
@@ -23,8 +26,10 @@ pub(super) const UNKEPT: ElementHandle = ElementHandle(0);
 
 impl TreeReader {
     /// The element behind `handle` as it is now, in two requests to its
-    /// app, or one when it can hold nothing to read (`held::asked`). None
-    /// when no window's latest snapshot gave that handle out.
+    /// app, or one when it can hold nothing to read (`held::asked`), and one
+    /// more for a row of the system's own list and one for that list
+    /// (`columns`). None when no window's latest snapshot gave that handle
+    /// out.
     ///
     /// An element the snapshot treated as a password field stays one,
     /// whatever its app says now.
@@ -76,6 +81,34 @@ impl TreeReader {
         // apart, and the first is the one a person sees first.
         options.reverse();
         Ok(options)
+    }
+
+    /// The fields in `element` as they are right now, itself among them:
+    /// what may take a text, and what is for a password. One request to the
+    /// app, and no value is asked for.
+    pub(crate) fn fields(&self, element: &IUIAutomationElement) -> Result<Vec<RawElement>> {
+        let is = |property, wanted: VARIANT| {
+            // SAFETY: `automation` is a live COM object and the variant
+            // outlives the call.
+            unsafe { self.automation.CreatePropertyCondition(property, &wanted) }
+        };
+        let mut field = is(UIA_IsPasswordPropertyId, true.into())?;
+        // An app's own control is `Role::Other`, which may take a text.
+        for kind in [
+            UIA_EditControlTypeId,
+            UIA_ComboBoxControlTypeId,
+            UIA_CustomControlTypeId,
+            UIA_SpinnerControlTypeId,
+        ] {
+            let is_kind = is(UIA_ControlTypePropertyId, kind.0.into())?;
+            // SAFETY: all three are live COM objects, which is all the call needs.
+            field = unsafe { self.automation.CreateOrCondition(&field, &is_kind) }?;
+        }
+        // SAFETY: all three are live COM objects, which is all the call needs.
+        let found =
+            unsafe { element.FindAllBuildCache(TreeScope_Subtree, &field, &self.element_request) };
+        let read = |node: &IUIAutomationElement| alone(node, &properties(node)?, UNKEPT, None);
+        cache::elements(found)?.iter().map(read).collect()
     }
 
     /// The nearest element above `element` that is a window, and which
@@ -166,11 +199,20 @@ impl TreeReader {
         let mut properties = properties(node)?;
         properties.password |= inside_password;
         let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
-        let held = if held::asked(control_type, &properties) {
-            self.held(node)?
-        } else {
-            None
-        };
+        let mut held = None;
+        if held::asked(control_type, &properties) {
+            held = self.held(node)?;
+        }
+        if columns::may_be_below(node, &properties)? {
+            let request = columns::request(&self.automation)?;
+            // SAFETY: both are live COM objects, which is all the call needs.
+            let row = unsafe { node.BuildUpdatedCache(&request) }?;
+            let window = self
+                .window_above(node)?
+                .map_or_else(HWND::default, |(_, window)| window);
+            let list = columns::List::new(window, self.timeout);
+            (held, _) = columns::told(&row, &properties, held, &list)?;
+        }
         alone(node, &properties, handle, held)
     }
 

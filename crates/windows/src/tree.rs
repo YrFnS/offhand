@@ -10,21 +10,12 @@ use offhand_core::platform::{ElementHandle, RawElement};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
-    AutomationElementMode_Full, AutomationElementMode_None, CUIAutomation8, ExpandCollapseState,
-    IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
-    ToggleState, TreeScope_Subtree, UIA_BoundingRectanglePropertyId, UIA_CONTROLTYPE_ID,
-    UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_ExpandCollapsePatternId, UIA_FrameworkIdPropertyId, UIA_HasKeyboardFocusPropertyId,
-    UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
-    UIA_IsInvokePatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
-    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_IsScrollPatternAvailablePropertyId,
-    UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTextPatternAvailablePropertyId,
-    UIA_IsTogglePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId,
-    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
-    UIA_RuntimeIdPropertyId, UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollPatternId,
-    UIA_ScrollVerticallyScrollablePropertyId, UIA_SelectionItemIsSelectedPropertyId,
-    UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId,
-    UIA_ValueIsReadOnlyPropertyId, UIA_ValuePatternId,
+    AutomationElementMode_Full, AutomationElementMode_None, CUIAutomation8, IUIAutomation2,
+    IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement, TreeScope_Subtree,
+    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId,
+    UIA_FrameworkIdPropertyId, UIA_InvokePatternId, UIA_NamePropertyId,
+    UIA_NativeWindowHandlePropertyId, UIA_PATTERN_ID, UIA_ScrollPatternId,
+    UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ValuePatternId,
 };
 use windows::core::Result;
 
@@ -33,6 +24,10 @@ use crate::handles::Handles;
 use crate::mapping::{self, Properties};
 use crate::window_list;
 
+mod asked;
+mod columns;
+#[cfg(test)]
+mod columns_tests;
 mod held;
 #[cfg(test)]
 mod held_tests;
@@ -52,38 +47,10 @@ mod single;
 #[cfg(test)]
 mod single_tests;
 
+use asked::TREE_PROPERTIES;
+pub(crate) use asked::properties;
 use held::{Held, Holdings};
 pub(crate) use page::PageReads;
-
-/// What the tree request fetches for every element, but not what one holds:
-/// see `TreeReader::read`. `page` reads the framework id, `left_out` the
-/// window an element is, and `look` whether it is off screen.
-const TREE_PROPERTIES: [UIA_PROPERTY_ID; 24] = [
-    UIA_RuntimeIdPropertyId,
-    UIA_NativeWindowHandlePropertyId,
-    UIA_ControlTypePropertyId,
-    UIA_FrameworkIdPropertyId,
-    UIA_NamePropertyId,
-    UIA_BoundingRectanglePropertyId,
-    UIA_IsOffscreenPropertyId,
-    UIA_IsEnabledPropertyId,
-    UIA_HasKeyboardFocusPropertyId,
-    UIA_IsKeyboardFocusablePropertyId,
-    UIA_IsPasswordPropertyId,
-    UIA_IsInvokePatternAvailablePropertyId,
-    UIA_IsTogglePatternAvailablePropertyId,
-    UIA_ToggleToggleStatePropertyId,
-    UIA_IsExpandCollapsePatternAvailablePropertyId,
-    UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_IsSelectionItemPatternAvailablePropertyId,
-    UIA_SelectionItemIsSelectedPropertyId,
-    UIA_IsValuePatternAvailablePropertyId,
-    UIA_ValueIsReadOnlyPropertyId,
-    UIA_IsTextPatternAvailablePropertyId,
-    UIA_IsScrollPatternAvailablePropertyId,
-    UIA_ScrollHorizontallyScrollablePropertyId,
-    UIA_ScrollVerticallyScrollablePropertyId,
-];
 
 /// The patterns an action goes through. Fetching a pattern reads none of
 /// its properties, so the Value pattern here asks for no value.
@@ -106,6 +73,8 @@ struct Kept {
 
 pub(crate) struct TreeReader {
     automation: IUIAutomation2,
+    /// How long an app may take over one request or message.
+    timeout: Duration,
     /// True when `automation` reports its `AutoSetFocus` setting off, which
     /// `new` asks for. `act::may_act` reads it.
     auto_set_focus_off: bool,
@@ -184,6 +153,7 @@ impl TreeReader {
             may_hold,
             shown_request: look::request(&automation, &control_view)?,
             automation,
+            timeout,
             auto_set_focus_off,
             tree_request,
             element_request,
@@ -235,7 +205,8 @@ impl TreeReader {
         self.shown.extend(shown.map(|shown| (hwnd, shown)));
         let first = *next_handle;
         let mut live = Vec::new();
-        let root = element(&tree, &mut holdings, (first, skip), &mut live, false)?;
+        let list = columns::List::new(hwnd, self.timeout);
+        let root = element(&tree, &mut holdings, (first, skip, &list), &mut live, false)?;
         *next_handle += live.len() as u64;
         self.handles.keep(hwnd, first, live);
         Ok(root)
@@ -300,10 +271,11 @@ fn left_out(node: &IUIAutomationElement, skip: &[HWND]) -> bool {
 /// A child that is one of the windows `skip` names is left out with all
 /// below it. `inside_password` is true below a password field: whatever
 /// sits inside one is treated as one too, so no part of it keeps a value.
+/// `list` is the nearest window above.
 fn element(
     node: &IUIAutomationElement,
     holdings: &mut Holdings,
-    (first, skip): (u64, &[HWND]),
+    (first, skip, list): (u64, &[HWND], &columns::List),
     live: &mut Vec<Kept>,
     inside_password: bool,
 ) -> Result<RawElement> {
@@ -319,10 +291,25 @@ fn element(
     let id = cache::runtime_id(node)?;
     let identity = id.as_ref().map(RawElement::identity_of);
     let held = id.and_then(|id| holdings.remove(&id));
-    let children = cache::children(node)?
+    let (held, below) = columns::told(node, &properties, held, list)?;
+    let own = if below.is_empty() {
+        None
+    } else {
+        list.below(node)?
+    };
+    let list = own.as_ref().unwrap_or(list);
+    let children = below
         .iter()
         .filter(|child| !left_out(child, skip))
-        .map(|child| element(child, holdings, (first, skip), live, properties.password))
+        .map(|child| {
+            element(
+                child,
+                holdings,
+                (first, skip, list),
+                live,
+                properties.password,
+            )
+        })
         .collect::<Result<_>>()?;
     Ok(RawElement {
         identity,
@@ -360,41 +347,5 @@ fn alone(
         bounds: mapping::bounds(cache::rectangle(node)?),
         capabilities: mapping::capabilities(properties),
         children: Vec::new(),
-    })
-}
-
-pub(crate) fn properties(node: &IUIAutomationElement) -> Result<Properties> {
-    let flag = |property| cache::flag(node, property);
-    let number = |property| cache::number(node, property);
-    let value_read_only = flag(UIA_IsValuePatternAvailablePropertyId)?
-        .then(|| flag(UIA_ValueIsReadOnlyPropertyId))
-        .transpose()?;
-    Ok(Properties {
-        enabled: flag(UIA_IsEnabledPropertyId)?,
-        has_keyboard_focus: flag(UIA_HasKeyboardFocusPropertyId)?,
-        keyboard_focusable: flag(UIA_IsKeyboardFocusablePropertyId)?,
-        password: flag(UIA_IsPasswordPropertyId)?,
-        invoke: flag(UIA_IsInvokePatternAvailablePropertyId)?,
-        toggle: flag(UIA_IsTogglePatternAvailablePropertyId)?
-            .then(|| number(UIA_ToggleToggleStatePropertyId).map(ToggleState))
-            .transpose()?,
-        expand_collapse: flag(UIA_IsExpandCollapsePatternAvailablePropertyId)?
-            .then(|| {
-                number(UIA_ExpandCollapseExpandCollapseStatePropertyId).map(ExpandCollapseState)
-            })
-            .transpose()?,
-        selected: flag(UIA_IsSelectionItemPatternAvailablePropertyId)?
-            .then(|| flag(UIA_SelectionItemIsSelectedPropertyId))
-            .transpose()?,
-        value_read_only,
-        setting: mapping::setting(
-            UIA_CONTROLTYPE_ID(number(UIA_ControlTypePropertyId)?),
-            &cache::text(node, UIA_FrameworkIdPropertyId)?.unwrap_or_default(),
-            value_read_only,
-            flag(UIA_IsTextPatternAvailablePropertyId)?,
-        ),
-        scrollable: flag(UIA_IsScrollPatternAvailablePropertyId)?
-            && (flag(UIA_ScrollHorizontallyScrollablePropertyId)?
-                || flag(UIA_ScrollVerticallyScrollablePropertyId)?),
     })
 }
