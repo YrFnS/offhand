@@ -64,6 +64,26 @@ fn it_ends_when_the_text_is_gone() {
 }
 
 #[test]
+fn a_text_is_not_gone_while_columns_are_not_read() {
+    let part = || tree_with("3 unread", |row| row.state.columns_unread = true);
+    let mut fake = fake_with(part());
+    let stop = error(&mut fake, r#"wait "apples" gone 200"#);
+    assert_eq!(stop.code, ErrorCode::StaleRef);
+    assert_eq!(
+        stop.message,
+        "the text \"apples\" can still be in rows whose columns were not read, after 200 ms"
+    );
+    // One that is seen is said to be there.
+    let stop = error(&mut fake, r#"wait "3 unread" gone 200"#);
+    assert!(stop.message.contains("was still there"), "{stop:?}");
+
+    let mut fake = fake_with(part());
+    fake.set_window_after(millis(300), window(), tree());
+    assert_eq!(run(&mut fake, r#"wait "apples" gone 5000"#).stopped, None);
+    assert_eq!(fake.slept(), millis(300));
+}
+
+#[test]
 fn when_time_runs_out_the_line_fails_and_the_batch_stops() {
     let mut fake = fake();
     let ran = run(&mut fake, "wait \"loaded\" 250\nclick \"Save draft\"");

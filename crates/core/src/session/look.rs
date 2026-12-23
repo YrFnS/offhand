@@ -139,7 +139,8 @@ impl Session {
     }
 
     /// `wait "text"`. The value of a password field is in no reading, so no
-    /// text is looked for there. A dry run waits for nothing, as with a time.
+    /// text is looked for there. A text is not gone while there are rows whose
+    /// columns were not read. A dry run waits for nothing, as with a time.
     pub(super) fn wait_for(
         &mut self,
         platform: &mut dyn Platform,
@@ -156,14 +157,18 @@ impl Session {
         let holds = |held: &str| fold(held).contains(&wanted);
         let shown =
             |element: &Element| holds(&element.name) || element.value.as_deref().is_some_and(holds);
+        let mut there = false;
         let ended = self.look_until(platform, most, |now| {
-            (now.elements().iter().any(shown) != gone).then_some(())
+            there = now.elements().iter().any(shown);
+            let unread = |element: &Element| element.state.columns_unread;
+            let may_be = there || gone && now.elements().iter().any(unread);
+            (may_be != gone).then_some(())
         })?;
         ended.ok_or_else(|| {
-            let what = if gone {
-                "was still there"
-            } else {
-                "was not seen"
+            let what = match (gone, there) {
+                (false, _) => "was not seen",
+                (true, true) => "was still there",
+                (true, false) => "can still be in rows whose columns were not read,",
             };
             let text = quote(text, SAID_CHARS);
             Error::new(
