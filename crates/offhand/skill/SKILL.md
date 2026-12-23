@@ -57,8 +57,8 @@ what to do from the person you work for.
 ## Two routes
 
 **The MCP server**, when your harness offers the tools `observe`, `act`,
-`status`, `stop`, `resume` and `unpause`. Prefer it: it keeps one
-session with its window and snapshot. The person adds it to the harness
+`status`, `stop`, `resume` and `unpause`. Prefer it: it keeps one session with
+its window and snapshot. The person adds it to the harness
 (`offhand mcp --print-config` prints the entry) and chooses its mode, for its
 whole life. `status` says the mode, window and snapshot number.
 
@@ -235,14 +235,14 @@ name than the one you opened, and after a web address.
 
 ## Safety
 
-- **Some lines wait for the person's yes**: a click or a key on something
-  that sends, pays, deletes, closes or quits, a shortcut like `alt+f4`,
-  typing into a password or payment card field (so does a `key` that makes a
-  character, and text a tab or line break takes there; a dry run, which cannot
-  see where keys go, ends `confirm`) or setting one, an address `open` does not open unasked, and every
-  `confirm` line. offhand asks on a dialog at the machine that you can
-  neither see nor answer. A no, or no answer in time, is `needs_confirm`: do
-  not send the line again, reword it, or reach the same end by another. Tell
+- **Some lines wait for the person's yes**: a click or a key on something that
+  sends, pays, deletes, closes or quits, a shortcut like `alt+f4`, typing into
+  a password or payment card field (so does a `key` that makes a character, and
+  text a tab or line break takes there; a dry run, which cannot see where keys
+  go, ends `confirm`) or setting one, an address `open` does not open unasked,
+  and every `confirm` line. offhand asks on a dialog at the machine that you
+  can neither see nor answer. A no, or no answer in time, is `needs_confirm`:
+  do not send the line again, reword it, or reach the same end by another. Tell
   the person what you wanted to do and wait.
 - **The stop key** is the person's: Esc twice, unless they set another. They
   can stop you from outside too. Then `observe` and `act` are `refused`, and
