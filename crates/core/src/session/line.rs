@@ -15,7 +15,7 @@ use crate::platform::Platform;
 pub(super) struct Did {
     /// Whether one got as far as acting (see `BatchResult::began`).
     pub began: bool,
-    /// How each that ran acted, in auto mode (see `BatchResult::ways`).
+    /// How each acted, in auto mode (see `BatchResult::ways`).
     pub ways: Vec<(usize, Way)>,
 }
 
@@ -24,7 +24,7 @@ impl Session {
     /// mode it runs in, the checks, then that mode. True when the checks
     /// found nothing left to do: the element already is as the line asks.
     /// `did` is told when a line that acts passed its checks, whatever
-    /// became of it then, and how it acted once it has run.
+    /// became of it then, and how it acted once it has run or was cut short.
     pub(super) fn line(
         &mut self,
         platform: &mut dyn Platform,
@@ -84,6 +84,7 @@ impl Session {
         let acts = change::acts(command) && !already;
         (did.began, self.stirred) = (did.began | acts, self.stirred | acts);
         self.reshaping(mode, &step);
+        self.person.posted = false;
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let (limits, person, window) = (&self.limits, &mut self.person, self.window);
         let (snapshot, rules) = (self.later.as_ref().or(self.snapshot.as_ref()), &self.rules);
@@ -100,10 +101,14 @@ impl Session {
             };
             background::perform(platform, &step, limits, on, stop_key, sleep, posting)
         };
-        performed?;
         if acts && self.real_input().is_some() {
-            did.ways.push((number, auto::way(mode, command)));
+            let way = match &performed {
+                Ok(()) => Some(auto::way(mode, command)),
+                Err(_) => self.person.posted.then_some(Way::Begun),
+            };
+            did.ways.extend(way.map(|way| (number, way)));
         }
+        performed?;
         self.typing = own_input::target_after(self.desktop, command, self.typing);
         Ok(already)
     }

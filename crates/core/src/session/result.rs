@@ -20,8 +20,9 @@ pub struct BatchResult {
     /// failure: a batch whose lines all ran reports them as done.
     pub screen: Screen,
     /// In auto mode, the way of each line that ran and acted, by its place
-    /// in the batch, the first being 1. Empty in every other mode, which has
-    /// one way for all of them.
+    /// in the batch, the first being 1, and of the line the batch stopped at
+    /// when that had posted input. Empty in every other mode, which has one
+    /// way for all of them.
     pub ways: Vec<(usize, Way)>,
 }
 
@@ -35,10 +36,13 @@ pub enum Way {
     Screen,
     /// With the person's real mouse or keyboard, as in drive mode.
     Real,
+    /// The same, and it stopped after some of its input went out: what that
+    /// did only the next snapshot shows.
+    Begun,
 }
 
 impl Way {
-    pub const ALL: [Self; 3] = [Self::Behind, Self::Screen, Self::Real];
+    pub const ALL: [Self; 4] = [Self::Behind, Self::Screen, Self::Real, Self::Begun];
 
     /// The way as a program is told it.
     pub const fn word(self) -> &'static str {
@@ -46,6 +50,7 @@ impl Way {
             Self::Behind => "behind",
             Self::Screen => "screen",
             Self::Real => "real_input",
+            Self::Begun => "real_input_begun",
         }
     }
 
@@ -55,6 +60,7 @@ impl Way {
             Self::Behind => "behind",
             Self::Screen => "on the person's screen",
             Self::Real => "with real input",
+            Self::Begun => "begun with real input and cut short",
         }
     }
 }

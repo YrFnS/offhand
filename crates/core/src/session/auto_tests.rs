@@ -182,6 +182,15 @@ fn a_result_says_the_way_of_each_line_that_acted() {
     );
     assert_eq!(stop_code(&result), Some(ErrorCode::NeedsConfirm));
     assert_eq!(result.ways, [(1, Way::Behind)]);
+    // Nor has one refused before its first event, after one that posted.
+    let mut fake = desk();
+    let (_, mut session) = run(Mode::Auto, &Drive::default(), &mut fake, "click #2 right");
+    let mut behind = window();
+    behind.focused = false;
+    fake.set_window(behind, tree());
+    let result = session.run(&mut fake, 1, &batch("type \"hi\"")).unwrap();
+    assert_eq!(stop_code(&result), Some(ErrorCode::Refused));
+    assert!(result.ways.is_empty(), "{:?}", result.ways);
     // Every other mode has one way for all of its lines, and says none.
     for mode in [Mode::DryRun, Mode::Background, Mode::Drive] {
         let (result, session) = run(mode, &Drive::default(), &mut desk(), "click #2");

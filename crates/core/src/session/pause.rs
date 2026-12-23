@@ -130,6 +130,8 @@ pub(super) struct Pause {
     /// `travel`), kept here as `front_tap` is: each step of the way is
     /// posted input that their own pauses.
     pointer_speed: u32,
+    /// Whether the line that runs has posted input beside the person's.
+    pub posted: bool,
 }
 
 impl Pause {
@@ -153,6 +155,7 @@ impl Pause {
             says,
             front_tap: false,
             pointer_speed: 0,
+            posted: false,
         };
         pause.drive_as(&Drive::default());
         pause.stop_as(&Safety::default());
