@@ -165,11 +165,45 @@ fn a_batch_that_names_an_older_snapshot_is_refused_and_changes_nothing() {
 
 #[test]
 #[ignore = "starts a window manager and a GTK app on the X display and speaks MCP to offhand"]
-fn the_first_observe_binds_the_window_and_a_second_window_is_refused() {
+fn one_server_works_in_two_windows_and_never_in_the_one_that_is_not_meant() {
     let mut rig = Rig::new();
     let first = rig.standin(A);
     let second = rig.standin(B);
     let mut server = rig.server("background", "empty.toml");
+
+    let a = server.observe(json!({"title": A}));
+    let b = server.observe(json!({"title": B}));
+    let reply = server.act(a.number, &format!("click #{}", a.id("button", "Press")));
+    assert!(
+        reply.failed && reply.text.contains("stale_ref"),
+        "{}",
+        reply.text
+    );
+    let line = format!("set #{} \"from A\"", b.id("field", "Notes"));
+    let reply = server.act(b.number, &line);
+    assert!(!reply.failed, "{}", reply.text);
+    second.wait_state("the text in B", |state| state["text"] == "from A");
+    first.stays("nothing in A", |state| {
+        state["press"] == 0 && state["text"] != "from A"
+    });
+
+    let a = server.observe(json!({"title": A}));
+    let reply = server.act(a.number, &format!("click #{}", a.id("button", "Press")));
+    assert!(!reply.failed, "{}", reply.text);
+    first.wait_state("a press in A", |state| state["press"] == 1);
+    second.stays("no press in B", |state| state["press"] == 0);
+    let status = server.call("status", json!({})).text;
+    assert!(status.contains("\nother window "), "{status}");
+    println!("RAN: offhand mcp: one server set a text in window B and went back to window A");
+}
+
+#[test]
+#[ignore = "starts a window manager and a GTK app on the X display and speaks MCP to offhand"]
+fn with_one_window_to_a_session_a_second_one_is_refused() {
+    let mut rig = Rig::new();
+    let first = rig.standin(A);
+    let second = rig.standin(B);
+    let mut server = rig.server("background", "one_window.toml");
 
     let seen = server.observe(json!({"title": A}));
     let refused = server.call("observe", json!({"title": B, "json": true}));
