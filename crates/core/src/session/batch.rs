@@ -1,4 +1,5 @@
-//! A session: one window, one mode, its current snapshot, and batches.
+//! A session: one window at a time, one mode, its current snapshot, and
+//! batches.
 
 use std::thread;
 use std::time::Duration;
@@ -22,7 +23,7 @@ use crate::perception::{Shown, Snapshot};
 use crate::platform::{Platform, WindowHandle};
 use crate::safety::RiskRules;
 
-/// One window driven in one mode. The caller keeps the platform and lends
+/// One window at a time driven in one mode. The caller keeps the platform and lends
 /// it to each call.
 ///
 /// In background and drive mode, a line the safety gate stops is put to
@@ -54,6 +55,8 @@ use crate::safety::RiskRules;
 pub struct Session {
     /// None for a session `unbound` made, until `bind` gives it a window.
     pub(super) window: Option<WindowHandle>,
+    /// That one and the others it may go back to (see `several`).
+    pub(super) windows: super::several::Windows,
     /// Where its apps run, which says what background mode performs.
     pub(super) desktop: Desktop,
     pub(super) mode: Mode,
@@ -117,6 +120,7 @@ impl Session {
     pub fn unbound(mode: Mode, rules: RiskRules, limits: Limits, actions: Actions) -> Self {
         Self {
             window: None,
+            windows: super::several::Windows::default(),
             desktop: Desktop::Person,
             mode,
             rules,
@@ -236,13 +240,7 @@ impl Session {
         }
         let first = snapshot == 0 && self.window.is_none();
         if snapshot != self.number && !first {
-            return Err(Error::new(
-                ErrorCode::StaleRef,
-                format!(
-                    "snapshot {snapshot} is not the current one ({}); observe again",
-                    self.number
-                ),
-            ));
+            return Err(self.not_current(snapshot));
         }
         let has_a_number = |command: &Command| !numbers(command).is_empty();
         if self.snapshot.is_none() && batch.iter().any(has_a_number) {
