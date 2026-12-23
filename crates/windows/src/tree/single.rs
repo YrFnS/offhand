@@ -116,6 +116,29 @@ impl TreeReader {
         Ok(options)
     }
 
+    /// The nearest element above `element` that is a window, and which
+    /// window: one request.
+    pub(crate) fn window_above(
+        &self,
+        element: &IUIAutomationElement,
+    ) -> Result<Option<(IUIAutomationElement, HWND)>> {
+        let place = self.place_request()?;
+        let handle = UIA_NativeWindowHandlePropertyId;
+        // SAFETY: `automation` is a live COM object and the variant outlives the call.
+        let none = unsafe { self.automation.CreatePropertyCondition(handle, &0.into()) }?;
+        // SAFETY: both are live COM objects, which is all the call needs.
+        let is_window = unsafe { self.automation.CreateNotCondition(&none) }?;
+        // SAFETY: both are live COM objects, which is all the call needs.
+        let walker = unsafe { self.automation.CreateTreeWalker(&is_window) }?;
+        // SAFETY: all three are live COM objects, which is all the call needs.
+        let above = cache::found(unsafe { walker.GetParentElementBuildCache(element, &place) })?;
+        let Some(above) = above else {
+            return Ok(None);
+        };
+        let window = cache::number(&above, handle)?;
+        Ok(Some((above, HWND(window as isize as *mut _))))
+    }
+
     /// A request for what `inside` reads of an element.
     fn place_request(&self) -> Result<IUIAutomationCacheRequest> {
         let place = [UIA_IsPasswordPropertyId, UIA_NativeWindowHandlePropertyId];

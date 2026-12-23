@@ -22,7 +22,9 @@
 //! brought the window to the front, 5 times of 5. Other frameworks were
 //! not measured. So for a window that is not in front, a press that would
 //! go through Invoke on an element that also offers SelectionItem is
-//! refused, whatever made the element.
+//! refused, whatever made the element. In front, and on the agent's own
+//! desktop, a press of such a Win32 item selects it, since its Invoke is a
+//! double click with the real mouse (`classic`).
 //!
 //! On the agent's own desktop no window is ever in front, and `alone`
 //! decides in place of `may_act`: see there what was measured.
@@ -47,6 +49,7 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::{BSTR, Interface};
 
 use crate::cache;
+use crate::classic::Classic;
 use crate::mapping::{self, Properties, Setting};
 use crate::tree;
 use crate::until_modal;
@@ -175,7 +178,8 @@ pub(crate) fn may_act(
         ElementAction::Press => match press(properties) {
             Some(Press::Invoke) if properties.selected.is_some() => Err(unsupported(
                 "pressing this element behind the front window would bring its window \
-                 forward; it can be pressed once its window is in front",
+                 forward; `select` chooses it where it is, and it can be pressed once its \
+                 window is in front",
             )),
             // None is refused by `perform`, for what the element lacks.
             Some(Press::Invoke | Press::Toggle | Press::Select) | None => Ok(()),
@@ -237,12 +241,14 @@ pub(crate) fn alone(action: &ElementAction, auto_set_focus_off: bool) -> Result<
 /// element's app is bounded by the reader's timeout; a scroll makes one per
 /// step. One that brings up a modal box ends once the box is there
 /// (`until_modal`), but for a scroll and the focus, which are waited out.
+/// `classic` is what the action does in place of UI Automation's own call.
 pub(crate) fn perform(
     element: &IUIAutomationElement,
     window: HWND,
     own: bool,
     action: &ElementAction,
     auto_set_focus_off: bool,
+    classic: Option<Classic>,
 ) -> Result<(), Failed> {
     // Read from what the refresh fetched: no call to the element's app.
     let properties = tree::properties(element)?;
@@ -255,15 +261,17 @@ pub(crate) fn perform(
     if !properties.enabled {
         return Err(unsupported("the element is disabled"));
     }
+    // An item of such a control is chosen, whatever else it offers.
+    let press = classic.map_or_else(|| press(&properties), |_| Some(Press::Select));
     match action {
-        ElementAction::Press => match press(&properties) {
+        ElementAction::Press => match press {
             Some(Press::Invoke) => {
                 let invoke: IUIAutomationInvokePattern = pattern(element, UIA_InvokePatternId)?;
                 // SAFETY: `invoke` is a live COM object, which is all the call needs.
                 until_modal::run(window, invoke, |invoke| unsafe { invoke.Invoke() })?;
             }
             Some(Press::Toggle) => toggle(element, window)?,
-            Some(Press::Select) => select(element, window)?,
+            Some(Press::Select) => select(element, window, classic)?,
             None => {
                 return Err(unsupported(
                     "the element cannot be pressed through accessibility: it offers no \
@@ -285,7 +293,11 @@ pub(crate) fn perform(
                 until_modal::run(window, value, move |value| {
                     // SAFETY: `value` is a live COM object and the string
                     // outlives the call.
-                    unsafe { value.SetValue(&BSTR::from(text)) }
+                    let set = || unsafe { value.SetValue(&BSTR::from(text)) };
+                    match classic {
+                        Some(classic) => classic.act(set),
+                        None => set(),
+                    }
                 })?;
             }
             (_, Some(true)) => return Err(unsupported("the element's value is read-only")),
@@ -310,7 +322,9 @@ pub(crate) fn perform(
         }
         ElementAction::Toggle if properties.toggle.is_some() => toggle(element, window)?,
         ElementAction::Toggle => return Err(unsupported("the element cannot be toggled")),
-        ElementAction::Select if properties.selected.is_some() => select(element, window)?,
+        ElementAction::Select if properties.selected.is_some() => {
+            select(element, window, classic)?;
+        }
         ElementAction::Select => return Err(unsupported("the element cannot be selected")),
         ElementAction::Expand => fold(element, window, &properties, true)?,
         ElementAction::Collapse => fold(element, window, &properties, false)?,
@@ -325,11 +339,21 @@ fn toggle(element: &IUIAutomationElement, window: HWND) -> Result<(), Failed> {
     Ok(done?)
 }
 
-fn select(element: &IUIAutomationElement, window: HWND) -> Result<(), Failed> {
+fn select(
+    element: &IUIAutomationElement,
+    window: HWND,
+    classic: Option<Classic>,
+) -> Result<(), Failed> {
     let item: IUIAutomationSelectionItemPattern = pattern(element, UIA_SelectionItemPatternId)?;
-    // SAFETY: `item` is a live COM object, which is all the call needs.
-    let done = until_modal::run(window, item, |item| unsafe { item.Select() });
-    Ok(done?)
+    until_modal::run(window, item, move |item| {
+        // SAFETY: `item` is a live COM object, which is all the call needs.
+        let select = || unsafe { item.Select() };
+        match classic {
+            Some(classic) => classic.act(select),
+            None => select(),
+        }
+    })?;
+    classic.map_or(Ok(()), |classic| classic.taken(window))
 }
 
 /// The pattern `id` of `element`, which the refresh fetched with it.

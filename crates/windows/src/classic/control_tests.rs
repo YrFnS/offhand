@@ -1,0 +1,49 @@
+use windows::Win32::UI::WindowsAndMessaging::{CBN_SELCHANGE, LBN_SELCHANGE};
+
+use super::control::{Kind, command, kind};
+
+#[test]
+fn a_control_is_known_by_the_number_it_answers_whatever_its_class_is_called() {
+    let forms = "WindowsForms10.SysTabControl32.app.0.34f5582_r6_ad1";
+    for (index, wanted) in [
+        (65_536, Some(Kind::List)),
+        (65_536 + 5, Some(Kind::Combo)),
+        (65_536 + 15, Some(Kind::Tab)),
+        (65_536 + 17, Some(Kind::Header)),
+        (65_536 + 19, Some(Kind::View)),
+        (65_536 + 25, Some(Kind::Tree)),
+        // A button, a track bar and an up-down control: nothing here.
+        (65_536 + 2, None),
+        (65_536 + 18, None),
+        (65_536 + 22, None),
+        // An answer that is no such number.
+        (1, None),
+        (-1, None),
+    ] {
+        assert_eq!(kind(index, forms), wanted, "{index}");
+    }
+}
+
+#[test]
+fn a_control_that_answers_no_number_is_known_by_its_real_class() {
+    assert_eq!(kind(0, "ListBox"), Some(Kind::List));
+    assert_eq!(kind(0, "ComboLBox"), Some(Kind::Options));
+    assert_eq!(kind(65_536, "ComboLBox"), Some(Kind::Options));
+    assert_eq!(kind(0, "ComboBox"), Some(Kind::Combo));
+    assert_eq!(kind(0, "SysHeader32"), Some(Kind::Header));
+    // A part of a name is no name.
+    assert_eq!(kind(0, "MyListBox"), None);
+    assert_eq!(kind(0, "Chrome_WidgetWin_1"), None);
+    assert_eq!(kind(0, ""), None);
+    // The number comes first.
+    assert_eq!(kind(65_536 + 2, "ListBox"), None);
+}
+
+#[test]
+fn the_command_to_a_parent_holds_the_notice_above_the_id_of_the_control() {
+    assert_eq!(command(4, LBN_SELCHANGE), 0x0001_0004);
+    assert_eq!(command(0x12, CBN_SELCHANGE), 0x0001_0012);
+    // An id is 16 bits there: Windows Forms gives its controls larger ones.
+    assert_eq!(command(0x0011_2E0A, LBN_SELCHANGE), 0x0001_2E0A);
+    assert_eq!(command(-1, 5), 0x0005_FFFF);
+}

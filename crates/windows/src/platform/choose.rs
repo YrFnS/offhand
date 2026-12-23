@@ -17,6 +17,7 @@ use windows::Win32::UI::Accessibility::{ExpandCollapseState_Expanded, IUIAutomat
 
 use super::WindowsPlatform;
 use crate::act::{self, Failed};
+use crate::classic;
 use crate::mapping::Setting;
 use crate::tree;
 
@@ -42,7 +43,9 @@ impl WindowsPlatform {
         action: &ElementAction,
     ) -> Result<(), Failed> {
         let setting_off = self.reader.auto_set_focus_off();
-        act::perform(element, window, self.own.is_some(), action, setting_off)
+        let classic = classic::of(&self.reader, element, action, self.timeout)?;
+        let own = self.own.is_some();
+        act::perform(element, window, own, action, setting_off, classic)
     }
 
     /// Chooses the option of `list` called `name`, letter for letter, and

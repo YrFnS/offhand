@@ -1,0 +1,56 @@
+use windows::Win32::UI::Accessibility::{
+    UIA_CheckBoxControlTypeId, UIA_HeaderItemControlTypeId, UIA_ListItemControlTypeId,
+    UIA_TabItemControlTypeId, UIA_TreeItemControlTypeId,
+};
+
+use crate::classic::{By, Kind, by};
+
+/// All but `Options`.
+const KINDS: [Kind; 6] = [
+    Kind::List,
+    Kind::Combo,
+    Kind::Tab,
+    Kind::View,
+    Kind::Header,
+    Kind::Tree,
+];
+
+#[test]
+fn an_item_is_chosen_by_what_tells_its_app() {
+    for (role, kind, wanted) in [
+        (UIA_TabItemControlTypeId, Kind::Tab, By::Tabs),
+        (UIA_ListItemControlTypeId, Kind::List, By::List),
+        (UIA_ListItemControlTypeId, Kind::Options, By::Combo),
+        // Its Select tells the app; its Invoke is a double click by mouse.
+        (UIA_ListItemControlTypeId, Kind::View, By::Select),
+        (UIA_TreeItemControlTypeId, Kind::Tree, By::Uia),
+        // Its Invoke is a click by mouse, which would move the pointer.
+        (UIA_HeaderItemControlTypeId, Kind::Header, By::Hand),
+        // The check box a list draws is set by a click by mouse.
+        (UIA_CheckBoxControlTypeId, Kind::View, By::Hand),
+        (UIA_CheckBoxControlTypeId, Kind::Tree, By::Hand),
+        // Windows Forms answers for the check boxes of its checked list box.
+        (UIA_CheckBoxControlTypeId, Kind::List, By::Uia),
+    ] {
+        assert_eq!(by(role, kind, false), wanted, "{role:?} in {kind:?}");
+    }
+}
+
+#[test]
+fn a_control_with_a_provider_of_its_own_is_left_to_it() {
+    // It told its app itself, and would be told twice.
+    let roles = [
+        UIA_TabItemControlTypeId,
+        UIA_ListItemControlTypeId,
+        UIA_CheckBoxControlTypeId,
+        UIA_TreeItemControlTypeId,
+    ];
+    for role in roles {
+        for kind in KINDS {
+            assert_eq!(by(role, kind, true), By::Uia, "{role:?} in {kind:?}");
+        }
+    }
+    // Its Select tells the app too, and its Invoke does nothing.
+    let option = by(UIA_ListItemControlTypeId, Kind::Options, true);
+    assert_eq!(option, By::Select);
+}
