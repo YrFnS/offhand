@@ -35,6 +35,7 @@ fn status(
             platform.set_shown(shown_now);
             Ok((Box::new(platform), said))
         },
+        |_, _| false,
     );
     served.expect("the server serves until its input ends");
     let output = String::from_utf8(output).expect("the replies are text");

@@ -2,10 +2,13 @@
 //! app that name started is listed under another: its program's. And lines
 //! that name what is in the window of an app they open.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use offhand_core::config::Config;
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::modes::Mode;
 use offhand_core::perception::Filter;
 use offhand_core::platform::fake::{FakePlatform, Received};
 use offhand_core::platform::{ElementAction, ElementHandle, Platform, WindowHandle};
@@ -29,6 +32,38 @@ fn opened(name: &str, app: &str) -> (FakePlatform, Holder) {
 fn observe(holder: &mut Holder, platform: &mut FakePlatform, app: &str) -> Result<String, Error> {
     let read = holder.observe(platform, &Pick::App(app.to_owned()), &Filter::default());
     read.map(|(_, text, _)| text)
+}
+
+/// What `observe` with `pick` answers on the empty desktop of an agent
+/// whose person has the app `Some App` open, and how often that was asked.
+fn missed(pick: &Pick, holder: Holder) -> (String, usize) {
+    let asked = Rc::new(Cell::new(0));
+    let count = asked.clone();
+    let mut holder = holder.that_knows(move |app| {
+        count.set(count.get() + 1);
+        app == "Some App"
+    });
+    let read = holder.observe(&mut FakePlatform::new(), pick, &Filter::default());
+    (read.unwrap_err().message, asked.get())
+}
+
+#[test]
+fn an_app_only_the_person_has_open_is_said_to_be_out_of_reach() {
+    let own = || holder(&Config::default());
+    let app = |name: &str| Pick::App(name.to_owned());
+    let (said, asked) = missed(&app("Some App"), own());
+    let hint = "no window belongs to the app `Some App`; the person has one open on their own \
+                desktop, which this server does not reach. To work in that one, ask them to \
+                start it with `--desktop both`; the agent's own desktop starts empty";
+    assert!(said.starts_with(hint), "{said}");
+    assert_eq!(asked, 1);
+    let (said, _) = missed(&app("charmap"), own());
+    assert!(!said.contains("the person has"), "{said}");
+    // Nobody asks about words of a title, nor on the person's desktop.
+    let title = Pick::Title("Some App".to_owned());
+    assert_eq!(missed(&title, own()).1, 0);
+    let persons = Holder::new(Mode::Background, &Config::default()).unwrap();
+    assert_eq!(missed(&app("Some App"), persons).1, 0);
 }
 
 #[test]

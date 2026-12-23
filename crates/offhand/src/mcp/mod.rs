@@ -79,7 +79,8 @@ pub fn run(args: &McpArgs, desktop: Option<Desktops>, no_watch: bool) -> Result<
     if on_both(args, mode, desktop, &config) {
         return both::serve(mode, &config, (input, output), make);
     }
-    serve_session(args, desktop, &config, (input, output), make)
+    let io = (input as _, output as _);
+    serve_session(args, desktop, &config, io, make, this_os::person_has)
 }
 
 /// The one desktop that `--desktop` named, if it named one. `both` is put
@@ -108,13 +109,15 @@ fn on_both(args: &McpArgs, mode: Mode, desktop: Option<Desktop>, config: &Config
 /// gives the platform for the desktop the session really has and says
 /// whether the person is shown the agent's own:
 /// `this_os::watched_from_first_open`, or a test's. What it says is told to
-/// the session, for `status` to say.
+/// the session, for `status` to say. `person_has` says whether the person
+/// has a window of an app: `this_os::person_has`, or a test's.
 fn serve_session(
     args: &McpArgs,
     desktop: Option<Desktop>,
     config: &Config,
     (input, output): (&mut dyn BufRead, &mut dyn Write),
     make: impl FnOnce(&Config, Desktop) -> both::Made,
+    person_has: impl Fn(&Config, &str) -> bool + 'static,
 ) -> Result<(), Error> {
     let mode = args.mode.unwrap_or(config.default_mode);
     let mut holder = holder::Holder::new(mode, config)?;
@@ -123,7 +126,10 @@ fn serve_session(
     }
     // The desktop of the mode the session really has: a read-only one is
     // a dry run, which no choice of desktop changes.
-    let mut holder = holder.on_desktop(desktop, config.default_desktop)?;
+    let settings = config.clone();
+    let mut holder = holder
+        .on_desktop(desktop, config.default_desktop)?
+        .that_knows(move |app| person_has(&settings, app));
     // With no platform the server still answers the protocol, and the
     // tools that need the screen say why they cannot have it.
     let mut platform = make(config, holder.desktop()).map(|(platform, shown)| {
