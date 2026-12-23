@@ -231,7 +231,7 @@ fn an_empty_list_says_only_what_was_looked_at() {
     let said = labels(&window, AccessibleRole::Text);
     for wanted in [
         "No agent is in your list.",
-        "One that you start in background or drive mode appears here, unless its config file names another agents.folder.",
+        "One that you start in background, auto or drive mode appears here, unless its config file names another agents.folder.",
     ] {
         assert!(said.contains(&wanted.into()), "{said:?}");
     }
