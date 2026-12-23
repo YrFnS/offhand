@@ -199,6 +199,13 @@ fn a_value_is_text_or_a_number_and_a_passwords_is_never_read() {
         assert_eq!(bar.held(), Held::Number);
         assert!(!bar.capabilities().set_value);
     }
+    // What LibreOffice's writer says of a toolbar's button, item and line
+    // and of its menu: a Value that is no number of theirs.
+    for item in [43, 62, 39, 50, 33] {
+        let item = facts(item, SHOWN, &["Action", "Component", "Value"]);
+        assert_eq!(item.held(), Held::Nothing);
+        assert!(!item.capabilities().set_value);
+    }
 
     let secret = facts(40, ENTRY, &edits);
     assert_eq!(secret.held(), Held::Nothing);

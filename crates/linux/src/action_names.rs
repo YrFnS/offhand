@@ -5,7 +5,8 @@
 //! the toolkit calls its actions, not what `GetActions` gives, which is
 //! translated into the language of the session; what is asked is the
 //! element's `GetName`, and the answer is kept in lower case. What a
-//! button opens (`popup`) is asked after the names, in two trips more.
+//! button opens (`popup`) is asked after the names, in two trips more, and
+//! what a drop-down list has and offers (`combo`) in two more.
 
 use offhand_core::error::Error;
 use zbus::message::Message;
@@ -48,5 +49,6 @@ pub(crate) fn fill(
         let name: String = read(&answer).unwrap_or_default();
         things[place].1.actions.push(name.to_lowercase());
     }
+    crate::combo::fill(bus, &mut things, trip)?;
     crate::popup::fill(bus, things, trip)
 }

@@ -7,7 +7,7 @@
 //! | --- | --- | --- |
 //! | `Press` | `Action.DoAction` of `click` or `press`; else the toggle's; else the selection's | button, link button, menu item, check box, radio button, toggle button, switch, list row, tab |
 //! | `Focus` | `Component.GrabFocus` | entry, password entry, radio button |
-//! | `SetValue` | `EditableText.SetTextContents`; else `Value.CurrentValue` | entry, password entry, spin button, scale |
+//! | `SetValue` | `EditableText.SetTextContents`; else `Value.CurrentValue`; on a drop-down list `Action.DoAction` of the option of that name (`combo`) | entry, password entry, spin button, scale; combo box with a menu |
 //! | `Toggle` | `Action.DoAction` of `toggle`, or of `click`, `press` or `activate` where the role makes that a toggle | check box, toggle button, switch, expander (a radio button is only chosen: `Press`) |
 //! | `Expand`, `Collapse` | `Action.DoAction` of `expand or contract`, or of `activate` on a toggle button, unless the element already is as asked | expander, tree row |
 //! | `Select` | `Selection.ClearSelection` then `SelectChild` of the parent, with the element's index | list row, tab, tree row |
@@ -42,6 +42,7 @@ use offhand_core::platform::ElementAction;
 
 use crate::atspi::{ACTION, Node};
 use crate::bus::{Answer, Bus, read};
+use crate::combo;
 use crate::gone::{APP_GONE, vanished};
 use crate::mapping::Facts;
 use crate::tree::{Kept, read_facts};
@@ -72,6 +73,8 @@ pub(crate) enum Plan {
     Text(String),
     /// The property `Value.CurrentValue`.
     Number(f64),
+    /// The option of this name: its own `Action.DoAction` of `click`.
+    Option(String),
     /// The parent's `Selection`: clear it, then `SelectChild` with the
     /// element's index. The flag is whether the element reads as selected.
     Select(bool),
@@ -130,6 +133,7 @@ pub(crate) fn plan(facts: &Facts, action: &ElementAction, active: bool) -> Resul
             "the text holds a NUL character, which a D-Bus string cannot carry, so it cannot \
              be set through accessibility",
         )),
+        ElementAction::SetValue(name) if facts.options => Ok(Plan::Option(name.clone())),
         ElementAction::SetValue(text) if facts.writes_text() => Ok(Plan::Text(text.clone())),
         ElementAction::SetValue(text) if facts.writes_number() => {
             let number = text
@@ -310,6 +314,31 @@ fn select(bus: &mut Bus, node: &Node, selected: bool) -> Result<(), Error> {
     }
 }
 
+/// Chooses the option of the drop-down list `list` called `name`, and is
+/// done only when the list then has it.
+fn choose(bus: &mut Bus, list: &Kept, name: &str) -> Result<(), Error> {
+    let option = Kept {
+        node: combo::option(bus, &list.node, name)?,
+        password: false,
+        parent_selects: false,
+    };
+    let facts = read_facts(bus, &option)?;
+    let Plan::Do(index) = plan(&facts, &ElementAction::Press, false)? else {
+        return Err(unsupported("the option of this name takes no click"));
+    };
+    // A GTK list of 3000 options gave no answer for 3 s after the click.
+    let unsure = |error: Error| {
+        error.context("the option was sent a click, and may be chosen: observe the window again")
+    };
+    done(&call(bus, &option.node, (ACTION, "DoAction"), &index).map_err(unsure)?)?;
+    if read_facts(bus, list).map_err(unsure)?.option.as_deref() == Some(name) {
+        return Ok(());
+    }
+    Err(unsupported(
+        "the option was clicked, and the list does not have it now; observe the window again",
+    ))
+}
+
 /// Performs `action` on the element `kept` stands for, as the app says it
 /// is now. `active` is whether its window is the active one, and is read
 /// for `Focus` only. `stale_ref` when the element is gone (the app has
@@ -325,6 +354,7 @@ pub(crate) fn perform(
     match plan(&facts, action, active)? {
         Plan::Already => Ok(()),
         Plan::Do(index) => done(&call(bus, node, (ACTION, "DoAction"), &index)?),
+        Plan::Option(name) => choose(bus, kept, &name),
         Plan::Focus => done(&call(bus, node, (COMPONENT, "GrabFocus"), &())?),
         Plan::Text(text) => done(&call(bus, node, (EDITABLE_TEXT, "SetTextContents"), &text)?),
         Plan::Number(number) => {

@@ -18,6 +18,8 @@ const PASSWORD_TEXT: u32 = 40;
 const PROGRESS_BAR: u32 = 42;
 const RADIO_BUTTON: u32 = 44;
 const RADIO_MENU_ITEM: u32 = 45;
+const PANEL: u32 = 39;
+const SEPARATOR: u32 = 50;
 const TOGGLE_BUTTON: u32 = 62;
 const LEVEL_BAR: u32 = 103;
 const SWITCH: u32 = 130;
@@ -56,19 +58,19 @@ const ROLES: [(u32, Role); 53] = [
     (9, Role::Dialog),  // color chooser
     (19, Role::Dialog), // file chooser
     (22, Role::Dialog), // font chooser
-    (39, Role::Group),  // panel
-    (20, Role::Group),  // filler
-    (99, Role::Group),  // grouping
-    (85, Role::Group),  // section
-    (87, Role::Group),  // form
-    (49, Role::Group),  // scroll pane
-    (53, Role::Group),  // split pane
-    (68, Role::Group),  // viewport
-    (29, Role::Text),   // label
-    (116, Role::Text),  // static
-    (73, Role::Text),   // paragraph
-    (83, Role::Text),   // heading
-    (81, Role::Text),   // caption
+    (PANEL, Role::Group),
+    (20, Role::Group), // filler
+    (99, Role::Group), // grouping
+    (85, Role::Group), // section
+    (87, Role::Group), // form
+    (49, Role::Group), // scroll pane
+    (53, Role::Group), // split pane
+    (68, Role::Group), // viewport
+    (29, Role::Text),  // label
+    (116, Role::Text), // static
+    (73, Role::Text),  // paragraph
+    (83, Role::Text),  // heading
+    (81, Role::Text),  // caption
     (27, Role::Image),
     (26, Role::Image),    // icon
     (82, Role::Document), // document frame
@@ -118,6 +120,10 @@ pub(crate) struct Facts {
     pub(crate) actions: Vec<String>,
     /// A child of the element is a menu or a menu item (`popup::fill`).
     pub(crate) menu_child: bool,
+    /// A drop-down list shows its options as the items of a menu below it
+    /// (`combo::fill`), and the name of the one it has.
+    pub(crate) options: bool,
+    pub(crate) option: Option<String>,
     /// The element it was listed under offers the Selection interface,
     /// which is what selects it.
     pub(crate) parent_selects: bool,
@@ -189,7 +195,7 @@ impl Facts {
             Held::Nothing
         } else if self.editable_text {
             Held::Text
-        } else if self.value {
+        } else if self.holds_number() {
             Held::Number
         } else {
             Held::Nothing
@@ -274,6 +280,18 @@ impl Facts {
         [MENU, MENU_ITEM, POPUP_MENU].contains(&role)
     }
 
+    /// Whether an item of this role in a drop-down list's menu is an
+    /// option: not a line between two, nor a menu of further options.
+    pub(crate) fn is_option(role: u32) -> bool {
+        role == MENU_ITEM
+    }
+
+    /// Whether the element is a drop-down list that `combo::fill` asks
+    /// about.
+    pub(crate) fn drops_down(&self) -> bool {
+        self.role == COMBO_BOX && self.selection && !self.password()
+    }
+
     /// Whether the element is a button that `popup::fill` asks about.
     pub(crate) fn may_hold_menu(&self) -> bool {
         self.action && [PUSH_BUTTON, TOGGLE_BUTTON].contains(&self.role)
@@ -311,12 +329,21 @@ impl Facts {
         self.editable_text && self.has(EDITABLE)
     }
 
+    /// Whether the element stands at a number. LibreOffice offers the Value
+    /// interface on every item of its menus and toolbars, the lines between
+    /// them too, and answers 0 or 1 for each.
+    fn holds_number(&self) -> bool {
+        let is_item = matches!(role(self.role), Role::Button | Role::Menu | Role::MenuItem)
+            || [PANEL, SEPARATOR].contains(&self.role);
+        self.value && !is_item
+    }
+
     /// Whether the element holds a number that can be replaced. A bar that
     /// shows how far something is offers the Value interface as a slider
     /// does, and nothing sets it.
     pub(crate) fn writes_number(&self) -> bool {
         let shows_only = [PROGRESS_BAR, LEVEL_BAR].contains(&self.role);
-        self.value && !shows_only && !self.has(READ_ONLY)
+        self.holds_number() && !shows_only && !self.has(READ_ONLY)
     }
 
     pub(crate) fn capabilities(&self) -> Capabilities {
@@ -324,8 +351,8 @@ impl Facts {
         Capabilities {
             press: self.press_action().is_some() || toggle || select,
             focus: self.takes_focus(),
-            set_value: self.writes_text() || self.writes_number(),
-            chosen: false,
+            set_value: self.writes_text() || self.writes_number() || self.options,
+            chosen: self.options,
             // AT-SPI has no interface that scrolls an element's content.
             scroll: false,
             toggle,

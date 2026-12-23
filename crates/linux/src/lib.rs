@@ -66,6 +66,9 @@ mod capture_own_tests;
 mod capture_race_tests;
 #[cfg(test)]
 mod capture_tests;
+mod combo;
+#[cfg(test)]
+mod combo_tests;
 mod desktop_entry;
 #[cfg(test)]
 mod desktop_entry_tests;

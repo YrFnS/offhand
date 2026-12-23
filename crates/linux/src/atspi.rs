@@ -103,6 +103,13 @@ pub(crate) fn at_point(bus: &mut Bus, node: &Node, x: i32, y: i32) -> Result<Mes
     )
 }
 
+/// The call that asks `node`, which offers the Selection interface, for
+/// the first of its children that is selected.
+pub(crate) fn selected_child(bus: &mut Bus, node: &Node) -> Result<Message, Error> {
+    let selection = "org.a11y.atspi.Selection";
+    bus.method(&node.app, &node.path, selection, "GetSelectedChild", &0_i32)
+}
+
 /// The call that asks `node` for its parent.
 pub(crate) fn parent(bus: &mut Bus, node: &Node) -> Result<Message, Error> {
     let property = (ACCESSIBLE, "Parent");
@@ -110,7 +117,7 @@ pub(crate) fn parent(bus: &mut Bus, node: &Node) -> Result<Message, Error> {
 }
 
 /// The one object an answer names, whether it is the body of a call
-/// (`at_point`) or a property (`parent`). None for a refusal and for the
+/// (`at_point`, `selected_child`) or a property (`parent`). None for a refusal and for the
 /// object an app gives in place of none.
 pub(crate) fn object(answer: &Answer, property: bool) -> Option<Node> {
     let named: Option<(String, OwnedObjectPath)> =
