@@ -118,7 +118,7 @@ person's model.
   `type` and `key` go to the element that holds keyboard focus in that
   window, so put it there first with `focus #4`.
 
-Prefer `set` to `focus` and `type`: it writes the value with no keyboard. On
+Prefer `set` to `focus` and `type`: where listed, it uses no keyboard. On
 `needs_drive`, when no line background mode runs does the same, tell the
 person the step needs drive mode: `--mode drive` on the next CLI run, or a
 server restarted with it.
