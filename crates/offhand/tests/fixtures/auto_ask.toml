@@ -1,0 +1,5 @@
+[drive]
+allow = "ask"
+
+[safety]
+confirm_millis = 3000
