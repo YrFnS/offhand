@@ -73,8 +73,8 @@ mod control;
 #[cfg(test)]
 mod control_tests;
 
-pub(crate) use control::Kind;
-use control::{Control, Turn};
+use control::Turn;
+pub(crate) use control::{Control, Kind};
 
 const HAND: &str = "this is drawn by the control it is in, which takes a click on it only from the \
                     mouse, and nothing was done; click it at its point";
@@ -309,7 +309,7 @@ fn item(
             index => index.map(|index| Classic::Tab(control, index)),
         },
         By::List => place()?.map(|index| Classic::Item(control, index, click)),
-        By::Combo => match combo_list::of(window) {
+        By::Combo => match combo_list::of(window, wait)? {
             Some(combo) => {
                 let combo = Control::new(combo, wait);
                 let name = cache::text(element, UIA_NamePropertyId)?.unwrap_or_default();

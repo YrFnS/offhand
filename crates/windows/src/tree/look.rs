@@ -119,7 +119,7 @@ impl TreeReader {
     /// `skip` show. None when nothing of it was on screen then, when it was
     /// never read, and while it takes a read in parts (`open_list`).
     pub(crate) fn moved(&mut self, hwnd: HWND, skip: &[HWND]) -> Result<Option<bool>> {
-        if self.open_lists(hwnd).is_some() {
+        if self.open_lists(hwnd)?.is_some() {
             return Ok(None);
         }
         let before = self.shown.iter_mut().find(|(window, _)| *window == hwnd);

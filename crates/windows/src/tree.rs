@@ -40,6 +40,8 @@ mod look;
 #[cfg(test)]
 mod look_tests;
 mod open_list;
+#[cfg(test)]
+mod open_list_tests;
 mod page;
 #[cfg(test)]
 mod page_tests;
