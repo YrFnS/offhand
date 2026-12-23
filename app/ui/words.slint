@@ -20,6 +20,9 @@ export enum Trouble {
 
 export enum AgentState { ready, working, paused, stopping, stopped, unknown }
 
+/// Where it works: the person's desktop, its own or both.
+export enum AgentDesktop { person, own, both }
+
 export global Words {
     out property <string> title: @tr("offhand agents");
     out property <string> stop: @tr("Stop");
@@ -64,8 +67,10 @@ export global Words {
             : @tr("{} – {}", app, title)
     }
 
-    public pure function desktop-name(own: bool) -> string {
-        own ? @tr("its own, hidden") : @tr("yours")
+    public pure function desktop-name(desktop: AgentDesktop) -> string {
+        desktop == AgentDesktop.own ? @tr("its own, hidden")
+            : desktop == AgentDesktop.both ? @tr("yours, its own")
+            : @tr("yours")
     }
 
     public pure function state-name(state: AgentState) -> string {
@@ -91,8 +96,9 @@ export global Words {
     }
 
     /// One agent in one sentence, as a screen reader says its row.
-    public pure function agent(number: string, client: string, state: string, window: string, own: bool, duration: string) -> string {
-        own ? @tr("Agent {}, {}, {}, {}, on its own hidden desktop, running for {}", number, client, state, window, duration)
+    public pure function agent(number: string, client: string, state: string, window: string, desktop: AgentDesktop, duration: string) -> string {
+        desktop == AgentDesktop.own ? @tr("Agent {}, {}, {}, {}, on its own hidden desktop, running for {}", number, client, state, window, duration)
+            : desktop == AgentDesktop.both ? @tr("Agent {}, {}, {}, {}, on your desktop and its own hidden one, running for {}", number, client, state, window, duration)
             : @tr("Agent {}, {}, {}, {}, on your desktop, running for {}", number, client, state, window, duration)
     }
 
