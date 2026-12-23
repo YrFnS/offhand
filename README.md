@@ -169,6 +169,17 @@ It is one agent: one stop, from you or from it, holds on both, and
 `limits.session_lines` counts the lines of both together. When one desktop
 hangs or cannot be made, as on Linux, the other still works.
 
+## Several windows in one task
+
+An agent that works through `offhand mcp` can take a task from one app to
+another: it looks at one window, then names the other, and names the first
+again to go back. So it can read a value in one app and set it in the next.
+It works in one window at a time, the one it looked at last, and a line meant
+for an earlier look is refused, whichever window that was. The person's stop,
+the pause and every question are for the whole session, not for one window.
+A session has at most 8 windows at a time. `session_windows` under `[limits]`
+in the config file changes that, and 1 keeps it to the first one.
+
 ## Several agents at once
 
 Each agent runs an offhand of its own, `offhand mcp`, `offhand run` or
@@ -177,8 +188,7 @@ Each agent runs an offhand of its own, `offhand mcp`, `offhand run` or
 - A window belongs to the first agent that acts on it, until its session
   ends. Another agent's lines on it are refused, and it is told who works it.
   You can use the window all the same.
-- `offhand agents` lists who is at work, on which window, or on which two for
-  an agent that has one on each desktop.
+- `offhand agents` lists who is at work, and in which windows.
 - `offhand stop 2` stops the agent with that number and `offhand stop --all`
   every one, for good, as the stop key does: nothing the agent does lifts it.
   A number passes to a later agent, so a program adds `--id` with the id from
@@ -261,7 +271,7 @@ Otherwise what it reads from the screen goes to the program that ran it.
 The files it writes are the picture you name with
 `offhand screenshot --out` or `offhand observe --screenshot`, and, while an
 agent is at work, its entry in the list of agents: the client's name, the
-mode, and the app and title of its window, but no task, no text it types and
+mode, and the app and title of its windows, but no task, no text it types and
 no command. The entry goes when the agent ends, or after a crash when the list
 is next read. No log, no cache, no history.
 The network half is
