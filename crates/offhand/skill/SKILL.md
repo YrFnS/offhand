@@ -138,9 +138,9 @@ It needs a server started as `offhand mcp --mode background --desktop own`:
 one run of `offhand act` makes that desktop and ends it. Call `act` with
 `snapshot` 0 and a line such as `open "Character Map"`: it answers with the
 app's window. `open` starts an app by its name there, or shows an `http` or
-`https` address in a browser of its own, on a profile that is not the
-person's: `open "https://example.com/"`. A folder, a file or any other
-address is `unsupported`.
+`https` address in its own browser, not the person's; its sign-ins may not
+last: `open "https://example.com/"`. A folder, a file or any other address
+is `unsupported`.
 
 That desktop has no pointer and no keyboard, so background mode posts text,
 plain keys and plain clicks to the window: `focus #4`, `type "Sam"`,

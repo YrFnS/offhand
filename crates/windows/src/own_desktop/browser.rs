@@ -20,7 +20,8 @@
 //! each such folder. This is a safety rule and no setting.
 //!
 //! The profile folder is never the person's (see `profile`). One session
-//! has it at a time, and one browser: the first this desktop started on it.
+//! has a folder at a time, the one that is kept or an empty spare, and one
+//! browser runs on it: the first this desktop started.
 //! A start that leaves nothing in the folder is not trusted to run on it,
 //! and every app of this desktop is ended.
 //!
@@ -51,8 +52,10 @@
 //!   the browser would hand to an app of the person's. Whether it asks in
 //!   its own window first was not run here, and nothing here refuses the
 //!   press that would answer yes.
-//! - A second session at the same time is refused the folder and shows no
-//!   address until it is given one of its own.
+//! - A session is not told whether it was given the folder that is kept or
+//!   an empty spare: one that finds the first folder held is a stranger to
+//!   the sites that another signed in to there. So is one that opens its
+//!   browser before the session it follows has ended.
 
 use std::path::Path;
 use std::time::Duration;
@@ -69,7 +72,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 use super::OwnDesktop;
 use crate::open::{self, on_shell_thread};
-use crate::own_open::{self, ENDED, Entry, beside};
+use crate::own_open::{self, Entry, beside};
 use crate::platform::WindowsPlatform;
 
 /// The class of the message-only window a Chromium-family browser answers
@@ -171,11 +174,7 @@ fn start(
     timeout: Duration,
 ) -> Result<(), Error> {
     known(program)?;
-    // One that is ending, as after a session that was killed, still has the
-    // profile folder: it cannot be emptied, and a browser started on it
-    // meanwhile gives up.
-    own_open::wait_for_ended(program, ENDED)?;
-    let profile = own.profile(settings)?;
+    let profile = own.profile(settings, program)?;
     if let Some(first) =
         (own.browser_program.get()).filter(|first| !first.eq_ignore_ascii_case(program))
     {
@@ -190,8 +189,6 @@ fn start(
         ));
     }
     let others = beside::not_agents(own, program, timeout)?;
-    // That look may last until another agent's browser has begun to end.
-    own_open::wait_for_ended(program, ENDED)?;
     if !others.is_empty() {
         let folder = profile.folder.clone();
         // On a thread of its own, which is on the person's desktop: a

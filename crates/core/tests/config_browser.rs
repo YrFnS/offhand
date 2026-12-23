@@ -49,6 +49,7 @@ fn the_defaults_keep_a_profile_of_offhands_own_and_the_golden_file_names_each_ke
             .map(str::to_owned)
             .to_vec(),
         profile: PathBuf::from("browser"),
+        max_profiles: 8,
         keep_profile: true,
         flags: Vec::new(),
     };
@@ -56,7 +57,7 @@ fn the_defaults_keep_a_profile_of_offhands_own_and_the_golden_file_names_each_ke
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("browser").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(4));
+    assert_eq!(named.map(toml::Table::len), Some(5));
 }
 
 #[test]
@@ -223,8 +224,29 @@ fn a_folder_spelled_so_that_windows_reads_another_is_refused_as_text() {
         said.contains("which is longer than 200 characters"),
         "{said}"
     );
-    let fits = format!("C:/{}", "a".repeat(PROFILE_CHARS - 3));
-    Config::from_toml(&format!("[browser]\nprofile = '{fits}'")).expect("it fits");
+    // The folders beside it have a number more, and the last must fit too.
+    let of = |chars: usize| format!("[browser]\nprofile = 'C:/{}'", "a".repeat(chars - 3));
+    Config::from_toml(&of(PROFILE_CHARS - 2)).expect("it fits with `-8`");
+    let said = refused(&of(PROFILE_CHARS - 1));
+    assert!(said.contains("browser.max_profiles allows"), "{said}");
+    let alone = format!("{}\nmax_profiles = 1", of(PROFILE_CHARS));
+    Config::from_toml(&alone).expect("it fits with no number");
+}
+
+#[test]
+fn a_later_sessions_folder_is_beside_the_first_with_a_number_after_its_name() {
+    let mut browser = Browser {
+        // A slash at the end, or a dot in the name, changes neither.
+        profile: PathBuf::from("D:/agent/my.profile/"),
+        ..Browser::default()
+    };
+    assert_eq!(browser.folder(1), browser.profile);
+    assert_eq!(browser.folder(2), Path::new("D:/agent/my.profile-2"));
+    assert_eq!(browser.folder(12), Path::new("D:/agent/my.profile-12"));
+    browser.profile = PathBuf::from("browser");
+    assert_eq!(browser.folder(3), Path::new("browser-3"));
+    let said = refused("[browser]\nmax_profiles = 0");
+    assert_eq!(said, "browser.max_profiles must be at least 1");
 }
 
 /// The profile folder and the flags that keep the profile signed out are
