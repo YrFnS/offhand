@@ -73,14 +73,6 @@ pub(crate) fn is_wpf(window: HWND) -> bool {
 /// unless its window shows where the pointer is, and on a desktop with no
 /// pointer it takes that to be the corner of the screen.
 pub(super) fn innermost(window: HWND, x: i32, y: i32) -> Result<HWND, Error> {
-    // SAFETY: the first call takes the point by value and returns null
-    // where no window is; a handle that names no window makes the second
-    // return null.
-    let (at, top) = unsafe {
-        let at = WindowFromPoint(POINT { x, y });
-        (at, GetAncestor(at, GA_ROOT))
-    };
-    shows(top, window, (x, y))?;
     // SAFETY: the call takes the handle by value, whatever it names.
     if !unsafe { IsWindowEnabled(window) }.as_bool() {
         return Err(error(
@@ -89,7 +81,15 @@ pub(super) fn innermost(window: HWND, x: i32, y: i32) -> Result<HWND, Error> {
              Answer that dialog first",
         ));
     }
-    // SAFETY: as for the first call above.
+    // SAFETY: the first call takes the point by value and returns null
+    // where no window is; a handle that names no window makes the second
+    // return null.
+    let (at, top) = unsafe {
+        let at = WindowFromPoint(POINT { x, y });
+        (at, GetAncestor(at, GA_ROOT))
+    };
+    shows(top, window, (x, y))?;
+    // SAFETY: as for the first of the two calls above.
     if is_wpf(at) && unsafe { WindowFromPoint(POINT::default()) } != at {
         return Err(error(
             ErrorCode::Unsupported,

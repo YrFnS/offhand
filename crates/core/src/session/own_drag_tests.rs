@@ -146,6 +146,28 @@ fn the_stop_key_ends_a_drag_between_two_steps_and_the_button_goes_up() {
     ended(&fake, DragPart::LetGo);
 }
 
+/// A window that comes over the end ends the drag at the next step.
+#[test]
+fn a_window_over_the_end_stops_a_drag_on_its_way() {
+    let (fake, error) = {
+        let mut desk = Desk::new();
+        let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut desk.fake);
+        desk.answers = Some(|fake| {
+            fake.set_covers(&[Bounds {
+                x: -400,
+                y: 0,
+                width: 30,
+                height: 30,
+            }]);
+        });
+        let ran = session.run(&mut desk, number, &batch("drag #2 10,10"));
+        let stop = ran.unwrap().stopped.expect("the end was covered");
+        (desk.fake, stop.error)
+    };
+    assert_eq!(error.code, ErrorCode::Refused, "{error}");
+    assert_eq!(ended(&fake, DragPart::LetGo), (140, 210), "{error}");
+}
+
 /// The app can answer the press with something else at the end.
 #[test]
 fn the_end_is_judged_again_before_the_button_goes_up_on_it() {

@@ -79,6 +79,8 @@ pub(crate) use click::{is_menu, is_wpf};
 mod click_tests;
 mod drag;
 pub(crate) use drag::Pressed;
+#[cfg(test)]
+mod drag_tests;
 mod drawn;
 pub(crate) use drawn::page_of;
 #[cfg(test)]
