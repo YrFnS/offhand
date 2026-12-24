@@ -210,6 +210,16 @@ pub fn moves_keyboard(typed: char) -> bool {
     matches!(typed, '\t' | '\n' | '\r')
 }
 
+/// True when a space typed into `element` is text. Anywhere else it may press
+/// what has the keyboard, and so move the keyboard for what is typed next.
+pub fn takes_spaces(element: &Element) -> bool {
+    let role = element.role;
+    // A list that takes no text opens at a space.
+    matches!(role, Role::TextField | Role::Document)
+        || (role == Role::ComboBox && !element.capabilities.chosen)
+        || element.capabilities.typed
+}
+
 /// True when the press acts on the focused control, as Enter and Space do.
 /// A key held with them makes no difference: which ones keep a button from
 /// being pressed differs by toolkit, and Qt looks at none. Each repeat acts
@@ -231,11 +241,13 @@ pub fn follows_a_mover(presses: &[KeyPress], index: usize) -> bool {
 }
 
 /// True when a line has a character that comes after a press that can move
-/// the keyboard, which a dry run cannot follow.
-pub fn types_after_a_mover(command: &Command) -> bool {
+/// the keyboard from `focused`, which a dry run cannot follow.
+pub fn types_after_a_mover(command: &Command, focused: Option<&Element>) -> bool {
     if let Command::Type { text } = command {
         let chars: Vec<char> = text.chars().collect();
-        return chars.windows(2).any(|pair| moves_keyboard(pair[0]));
+        let presses = focused.is_some_and(|element| !takes_spaces(element));
+        let moves = |typed: char| moves_keyboard(typed) || (typed == ' ' && presses);
+        return chars.windows(2).any(|pair| moves(pair[0]));
     }
     if let Command::Key { presses } = command {
         let again = |at: usize| presses[at].repeat > 1 && activates(&presses[at]);

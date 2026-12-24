@@ -16,12 +16,16 @@ use crate::platform::{
 };
 
 /// A fake whose keyboard moves, to the element `next` holds it on, when a
-/// Tab or Enter key or a typed tab or line break goes through.
+/// Tab or Enter key or a typed tab, line break or space goes through.
 pub(super) struct Moves {
     pub(super) fake: FakePlatform,
     /// Where the keyboard goes before `next`, the last of them first.
     pub(super) steps: Vec<RawElement>,
     next: Option<RawElement>,
+    /// The first click brings `next` as well.
+    pub(super) on_click: bool,
+    /// It cannot say what is at a point.
+    pub(super) blind: bool,
     /// What the screen shows once a question has been answered.
     after_answer: Option<RawElement>,
 }
@@ -32,6 +36,8 @@ impl Moves {
             fake: fake(),
             steps: Vec::new(),
             next: Some(next),
+            on_click: false,
+            blind: false,
             after_answer: None,
         }
     }
@@ -54,6 +60,18 @@ impl Platform for Moves {
         self.fake.element(element)
     }
 
+    fn element_at(
+        &mut self,
+        window: WindowHandle,
+        x: i32,
+        y: i32,
+    ) -> Result<Option<RawElement>, Error> {
+        if self.blind {
+            return Ok(None);
+        }
+        self.fake.element_at(window, x, y)
+    }
+
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
         self.fake.act(element, action)
     }
@@ -71,7 +89,8 @@ impl Platform for Moves {
         let moves = if let InputEvent::KeyUp(key) = event {
             named(key)
         } else {
-            matches!(event, InputEvent::Text(text) if text == "\t" || text == "\n")
+            matches!(event, InputEvent::Text(text) if ["\t", "\n", " "].contains(&text.as_str()))
+                || (self.on_click && matches!(event, InputEvent::ButtonUp(_)))
         };
         if moves && let Some(next) = self.steps.pop().or_else(|| self.next.take()) {
             show(&mut self.fake, next);
