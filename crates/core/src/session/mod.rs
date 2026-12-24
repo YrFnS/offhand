@@ -37,6 +37,7 @@ mod brought;
 mod change;
 mod choose;
 mod clock;
+mod double;
 mod drive;
 mod fill;
 mod fresh;
@@ -184,6 +185,8 @@ mod point_fixtures;
 mod point_press_tests;
 #[cfg(test)]
 mod point_tests;
+#[cfg(test)]
+mod press_again_tests;
 #[cfg(test)]
 mod rejudge_tests;
 #[cfg(test)]

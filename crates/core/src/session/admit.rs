@@ -46,6 +46,8 @@ pub(super) enum Step<'a> {
     Type {
         text: &'a str,
         on: Option<ElementHandle>,
+        /// A space is text there and presses nothing.
+        spaces: bool,
     },
     Key {
         presses: &'a [KeyPress],
@@ -252,7 +254,7 @@ pub(super) fn admit<'a>(
         // A dry run reads no keyboard focus again and posts nothing, so it
         // cannot see where a tab or a key would take the keyboard: it does
         // not say that text after one would run unasked.
-        Decision::Allow if asking.is_none() && safety::types_after_a_mover(command) => {
+        Decision::Allow if asking.is_none() && safety::types_after_a_mover(command, element) => {
             return Err(Error::new(ErrorCode::NeedsConfirm, AFTER_A_MOVER));
         }
         Decision::Allow => false,
@@ -281,6 +283,7 @@ pub(super) fn admit<'a>(
         points,
     } = seen;
 
+    let spaces = focused.as_ref().is_some_and(safety::takes_spaces);
     // 4. None of them is disabled.
     if focused.is_some_and(|element| !element.state.enabled) {
         return Err(Error::new(
@@ -326,7 +329,7 @@ pub(super) fn admit<'a>(
             direction: *direction,
             amount: amount.unwrap_or(scroll_amount),
         },
-        Command::Type { text } => Step::Type { text, on },
+        Command::Type { text } => Step::Type { text, on, spaces },
         Command::Key { presses } => Step::Key { presses, on },
         Command::Set { element, value } => super::choose::step(spot(*element), value)?,
         Command::Focus { element } => act(

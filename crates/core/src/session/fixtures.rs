@@ -16,7 +16,12 @@ pub(super) const MODES: [Mode; 4] = [Mode::DryRun, Mode::Background, Mode::Auto,
 /// so they show the session takes it from its settings.
 pub(super) const SCROLL: u32 = 4;
 
-fn node(id: u64, role: Role, name: &str, bounds: Option<(i32, i32, u32, u32)>) -> RawElement {
+pub(super) fn node(
+    id: u64,
+    role: Role,
+    name: &str,
+    bounds: Option<(i32, i32, u32, u32)>,
+) -> RawElement {
     let mut node = RawElement::new(handle(id), role, name);
     node.bounds = bounds.map(|(x, y, width, height)| Bounds {
         x,

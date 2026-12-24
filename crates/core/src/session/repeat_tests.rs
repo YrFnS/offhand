@@ -55,14 +55,17 @@ fn a_stop_between_repeats_counts_every_press_that_went() {
 
 /// How long `line` waits, with the keyboard on `next` after its first press.
 fn waited(next: RawElement, line: &str) -> Duration {
+    waited_on(&mut Moves::to(next), line)
+}
+
+pub(super) fn waited_on(screen: &mut Moves, line: &str) -> Duration {
     let slept = Rc::new(Cell::new(Duration::ZERO));
     let more = Rc::clone(&slept);
     let pause = move |time| more.set(more.get() + time);
     let mut session = session(Mode::Drive).with_pause(pause);
-    let mut screen = Moves::to(next);
-    let (number, _) = session.observe(&mut screen).unwrap();
+    let (number, _) = session.observe(screen).unwrap();
     let before = slept.get();
-    let ran = session.run(&mut screen, number, &batch(line)).unwrap();
+    let ran = session.run(screen, number, &batch(line)).unwrap();
     assert_eq!(ran.stopped, None, "{line}");
     slept.get() - before
 }

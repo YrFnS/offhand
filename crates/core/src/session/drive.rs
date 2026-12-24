@@ -1,9 +1,10 @@
 //! Drive mode: real pointer and keyboard input.
 
-use std::iter;
 use std::time::Duration;
+use std::{iter, mem};
 
 use super::admit::Step;
+use super::double::{self, Second};
 use super::fresh::Spot;
 use super::front::{self, Aim};
 use super::held::Held;
@@ -17,7 +18,7 @@ use crate::actions::{Button, Command, Modifiers};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::platform::{InputEvent, InputKey, Modifier, Platform, WindowHandle};
-use crate::safety;
+use crate::safety::{self, RiskRules};
 
 /// A place in a line where the keyboard may have moved: what has it by then
 /// is judged before the event there is posted.
@@ -32,6 +33,8 @@ struct Look {
     pressed: bool,
     /// The press before it is the same one, repeated.
     repeat: bool,
+    /// It comes after a typed space, which is only text in a field.
+    space: bool,
 }
 
 /// How long an app has to answer Enter or Space before what the keyboard
@@ -47,9 +50,9 @@ pub(super) fn perform(
     // The step, and for keys the window that had the keyboard when the
     // element they go to was judged (`Platform::keyboard_in`).
     (step, mut typed_in): (&Step<'_>, Option<WindowHandle>),
-    (limits, stop_key, person): (&Limits, &mut StopKey, &mut Pause),
+    (limits, rules, stop_key, person): (&Limits, &RiskRules, &mut StopKey, &mut Pause),
     sleep: &mut dyn FnMut(Duration),
-    again: &mut dyn FnMut(&mut dyn Platform, &Command) -> Result<(), Error>,
+    again: &mut dyn FnMut(&mut dyn Platform, &Command) -> Result<bool, Error>,
 ) -> Result<(), Error> {
     let mut before: Vec<Look> = Vec::new();
     // The line's checks may have asked the person and waited for them.
@@ -76,7 +79,7 @@ pub(super) fn perform(
         Step::SetByHand { on, value } => {
             let window = window.ok_or_else(super::own_desktop::no_window)?;
             let mut act = |platform: &mut dyn Platform, step: &Step<'_>, of| {
-                let person = (limits, &mut *stop_key, &mut *person);
+                let person = (limits, rules, &mut *stop_key, &mut *person);
                 perform(platform, Some(window), (step, of), person, sleep, again)
             };
             return if on.element.capabilities.typed {
@@ -139,7 +142,11 @@ pub(super) fn perform(
         // line break written as two characters is still one.
         Step::Type { text, .. } => {
             let chars: Vec<char> = text.replace("\r\n", "\n").chars().collect();
-            for at in (1..chars.len()).filter(|&at| safety::moves_keyboard(chars[at - 1])) {
+            for at in 1..chars.len() {
+                let (typed, space) = (chars[at - 1], chars[at - 1] == ' ');
+                if !space && !safety::moves_keyboard(typed) {
+                    continue;
+                }
                 let rest = Command::Type {
                     text: chars[at..].iter().collect(),
                 };
@@ -147,8 +154,9 @@ pub(super) fn perform(
                     at,
                     rest,
                     said: format!("{at} of {} characters", chars.len()),
-                    pressed: false,
+                    pressed: typed != '\t',
                     repeat: false,
+                    space,
                 });
             }
             chars
@@ -160,6 +168,8 @@ pub(super) fn perform(
             let mut events = Vec::new();
             let all: usize = presses.iter().map(|press| usize::from(press.repeat)).sum();
             let mut sent = 0;
+            // An Enter or a Space went since the last look.
+            let mut acted = false;
             for (at, press) in presses.iter().enumerate() {
                 let key = InputKey::Key(press.combo.key);
                 let tap = [InputEvent::KeyDown(key), InputEvent::KeyUp(key)];
@@ -178,12 +188,14 @@ pub(super) fn perform(
                             at: events.len(),
                             rest: Command::Key { presses: rest },
                             said: format!("{sent} of {all} presses"),
-                            pressed: part > 0 || safety::activates(&presses[at - 1]),
+                            pressed: mem::take(&mut acted),
                             repeat: part > 0,
+                            space: false,
                         });
                     }
                     events.extend(holding(press.combo.modifiers, tap.clone(), times));
                     sent += times;
+                    acted |= safety::activates(press);
                 }
             }
             events
@@ -208,9 +220,25 @@ pub(super) fn perform(
         person.pointer_speed()
     };
     let events = travel::lay_out(platform, window, speed, events);
+    let second = match (step, aims.first(), points.first()) {
+        (
+            Step::Click {
+                on, double: true, ..
+            },
+            aim,
+            at,
+        ) => {
+            let at = aim.map(|aim| (aim.x, aim.y)).or(at.map(|at| (at.x, at.y)));
+            at.map(|at| Second::before(platform, window, on, at))
+        }
+        _ => None,
+    };
+    let mut downs = 0;
+    let mut spaces = matches!(step, Step::Type { spaces: true, .. });
     let mut held = Held::new(platform);
     events.iter().enumerate().try_for_each(|(index, timed)| {
-        if let Some(look) = before.iter().find(|look| look.at == index) {
+        let look = before.iter().find(|look| look.at == index);
+        if let Some(look) = look.filter(|look| !(look.space && spaces)) {
             if look.pressed {
                 person.wait(held.platform(), stop_key, ANSWERS, sleep)?;
             }
@@ -219,13 +247,18 @@ pub(super) fn perform(
                 Some(of) if look.repeat => front::same_keyboard(held.platform(), window, of)?,
                 _ => typed_in = Some(held.platform().keyboard_in(window)?),
             }
-            again(held.platform(), &look.rest).map_err(|error| {
+            spaces = again(held.platform(), &look.rest).map_err(|error| {
                 Error::new(
                     error.code,
                     format!("{} ({} were posted)", error.message, look.said),
                 )
             })?;
             person.check(held.platform())?;
+        }
+        downs += u8::from(matches!(timed.event, InputEvent::ButtonDown(_)));
+        if let (Some(second), 2, InputEvent::ButtonDown(_)) = (&second, downs, &timed.event) {
+            person.wait(held.platform(), stop_key, double::ANSWERS, sleep)?;
+            second.check(held.platform(), rules)?;
         }
         if !timed.wait.is_zero() {
             sleep(timed.wait);

@@ -26,7 +26,7 @@ pub(super) const HOLDS_A_KEY: &str = "a click posted to a window cannot hold a m
 /// of its own (`rejudge::again`).
 pub(super) struct Posting<'a> {
     pub rules: &'a RiskRules,
-    pub again: &'a mut dyn FnMut(&mut dyn Platform, &Command) -> Result<(), Error>,
+    pub again: &'a mut dyn FnMut(&mut dyn Platform, &Command) -> Result<bool, Error>,
     /// The session's snapshot, which says what window an element is in.
     pub snapshot: Option<&'a Snapshot>,
 }

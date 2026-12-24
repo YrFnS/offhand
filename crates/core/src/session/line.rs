@@ -95,7 +95,7 @@ impl Session {
         let (snapshot, rules) = (self.later.as_ref().or(self.snapshot.as_ref()), &self.rules);
         let mut go = super::rejudge::again(frame, snapshot, rules, self.asking);
         let performed = if drives {
-            let given = (limits, stop_key, person);
+            let given = (limits, rules, stop_key, person);
             drive::perform(platform, window, (&step, typed_in), given, sleep, &mut go)
         } else {
             let (on, again) = ((self.window, self.desktop), &mut go);

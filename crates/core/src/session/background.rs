@@ -144,7 +144,9 @@ pub(super) fn perform(
         },
         // `on` is the typing target of the agent's own desktop.
         // It may be in a window the session's window owns.
-        Step::Type { text, on: Some(to) } => {
+        Step::Type {
+            text, on: Some(to), ..
+        } => {
             let window = posting.window(*to, window);
             own_post::text(platform, window, *to, text, stop_key, posting)
         }
