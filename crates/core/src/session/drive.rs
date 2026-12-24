@@ -17,7 +17,7 @@ use super::travel;
 use crate::actions::{Button, Command, Modifiers};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
-use crate::perception::{Element, Role};
+use crate::perception::{Bounds, Element, Role};
 use crate::platform::{InputEvent, InputKey, Modifier, Platform, WindowHandle};
 use crate::safety;
 
@@ -42,13 +42,17 @@ struct Look {
 const ANSWERS: Duration = Duration::from_millis(300);
 
 /// Whether a press left the keyboard in one field: it was on `before` and is
-/// on `now`. Its other repeats write there too. A document is no field: it
-/// can be a web page that goes somewhere else at each press.
+/// on `now`. The app then answers by writing, so the next press of the same
+/// key is judged with no wait. The field may have grown a line, downward or
+/// upward. A document is no field: it can be a web page that goes somewhere
+/// else at each press.
 fn stays(before: &Element, now: &Element) -> bool {
-    let place = |on: &Element| on.bounds.map(|bounds| (bounds.x, bounds.y));
-    let same = before.name == now.name && place(before) == place(now);
+    let end = |on: &Bounds| i64::from(on.y) + i64::from(on.height);
+    let places = before.bounds.zip(now.bounds);
+    let place =
+        places.is_some_and(|(was, is)| was.x == is.x && (was.y == is.y || end(&was) == end(&is)));
     let fields = [before, now].map(|on| on.role) == [Role::TextField; 2];
-    fields && same && place(now).is_some()
+    fields && before.name == now.name && place
 }
 
 pub(super) fn perform(
@@ -218,22 +222,34 @@ pub(super) fn perform(
         person.pointer_speed()
     };
     let events = travel::lay_out(platform, window, speed, events);
-    // What the last look at a repeat found, and whether the rest only write.
+    // What the last look at a repeat found, and whether presses only write.
     let (mut last, mut writes) = (None, false);
     let mut held = Held::new(platform);
     events.iter().enumerate().try_for_each(|(index, timed)| {
-        // Repeats that only write in a text are not looked at again.
-        let look = before.iter().find(|look| look.at == index);
-        if let Some(look) = look.filter(|look| !(look.repeat > 1 && writes)) {
-            if look.pressed {
+        if let Some(look) = before.iter().find(|look| look.at == index) {
+            let at_once = look.repeat > 1 && writes;
+            if look.pressed && !at_once {
                 person.wait(held.platform(), stop_key, ANSWERS, sleep)?;
             }
-            match typed_in {
-                // The same press again is not for a dialog the first opened.
-                Some(of) if look.repeat > 0 => front::same_keyboard(held.platform(), window, of)?,
-                _ => typed_in = Some(held.platform().keyboard_in(window)?),
+            let mut judge = |platform: &mut dyn Platform| {
+                match typed_in {
+                    // The same press again is not for a dialog the first opened.
+                    Some(of) if look.repeat > 0 => front::same_keyboard(platform, window, of)?,
+                    _ => typed_in = Some(platform.keyboard_in(window)?),
+                }
+                again(platform, &look.rest)
+            };
+            let mut judged = judge(held.platform());
+            // A window that is making room for the last line cannot be read.
+            if at_once
+                && judged
+                    .as_ref()
+                    .is_err_and(|error| error.code == ErrorCode::Unsupported)
+            {
+                person.wait(held.platform(), stop_key, ANSWERS, sleep)?;
+                judged = judge(held.platform());
             }
-            let on = again(held.platform(), &look.rest).map_err(|error| {
+            let on = judged.map_err(|error| {
                 Error::new(
                     error.code,
                     format!("{} ({} were posted)", error.message, look.said),
