@@ -76,13 +76,14 @@ fn claims(bus: &mut Bus, frame: &Node, most: usize) -> Result<Vec<Read>, Error> 
     if said.is_empty() {
         let pages = (0..all.len()).filter(|&at| all[at].facts.role == WEB_PAGE);
         for page in pages.collect::<Vec<_>>() {
-            said.extend(nearest(
-                bus,
-                &mut all,
-                &mut met,
-                (page..page + 1, most),
-                true,
-            )?);
+            for one in nearest(bus, &mut all, &mut met, (page..page + 1, most), true)? {
+                // The pane of a frame inside a WebKitGTK page.
+                if all[one].facts.role == SCROLL_PANE {
+                    said.extend(innermost(bus, &mut all, &mut met, (one, most))?);
+                } else {
+                    said.push(one);
+                }
+            }
         }
     }
     let all = all.into_iter().enumerate();

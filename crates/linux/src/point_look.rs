@@ -9,13 +9,14 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
-use offhand_core::error::Error;
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::perception::Role;
 use offhand_core::platform::{ElementHandle, RawElement};
 
 use crate::atspi::{self, Fact, Node};
 use crate::bus::{Bus, read};
 use crate::mapping::{PANEL, rectangle};
-use crate::point_element::{answer, holds, next};
+use crate::point_element::{DEPTH, answer, holds, next};
 use crate::tree;
 
 /// `ATSPI_ROLE_FILLER`, what a WebKitGTK view and the holder of its page are.
@@ -72,7 +73,9 @@ fn once(
     };
     // No element's handle is acted through: core never does. The containers of
     // a WebKitGTK page give no state and no place.
+    let mut last = None;
     let read = |mut line: Vec<Node>| {
+        last = line.last().cloned();
         let whole = if said { line.len() - 1 } else { 0 };
         tree::read_chain(
             &mut bus.borrow_mut(),
@@ -80,8 +83,38 @@ fn once(
             ElementHandle(0),
         )
     };
-    let there = answer(frame, at, limit, step, read)?;
+    let mut there = answer(frame, at, limit, step, read)?;
+    if let (true, Some(one), Some(node)) = (said, &there, last)
+        && one.name.is_empty()
+    {
+        there = around(&mut bus.borrow_mut(), node)?.or(there);
+    }
     Ok((there, skipped))
+}
+
+/// The nearest element around `node` that has a name, up to the page or the
+/// window: a link around a text is what a press on the text acts on.
+fn around(bus: &mut Bus, mut node: Node) -> Result<Option<RawElement>, Error> {
+    for _ in 0..DEPTH {
+        let call = atspi::parent(bus, &node)?;
+        let said = bus.answers(&[call])?;
+        let Some(parent) = said.first().and_then(|said| atspi::object(said, true)) else {
+            return Ok(None);
+        };
+        let one = match tree::read_chain(bus, vec![parent.clone()], ElementHandle(0)) {
+            Ok((one, _)) => one,
+            Err(error) if error.code == ErrorCode::StaleRef => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if matches!(one.role, Role::Document | Role::Window | Role::Dialog) {
+            return Ok(None);
+        }
+        if !one.name.is_empty() {
+            return Ok(Some(one));
+        }
+        node = parent;
+    }
+    Ok(None)
 }
 
 /// The one child of `node`, a container with no name, when it is at the point.

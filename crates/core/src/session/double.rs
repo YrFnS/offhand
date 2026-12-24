@@ -78,18 +78,19 @@ impl<'a> Second<'a> {
         now: Option<&RawElement>,
         rules: &RiskRules,
     ) -> Result<(), Error> {
-        let same = |was: &RawElement| now.is_some_and(|now| now.name == was.name);
-        if self.was.as_ref().is_some_and(same) {
-            return Ok(());
-        }
-        // The platform names nothing at the point, so the element says itself
-        // what it is by now, and whether it is still there.
-        if let (None, None, Place::Element(spot)) = (&self.was, now, self.on) {
-            let itself = platform.element(spot.handle)?;
-            if !itself
-                .bounds
-                .is_some_and(|at| at.holds(self.at.0, self.at.1))
-            {
+        // The element says itself what it is by now: the look can end at a part
+        // of it that has no name, as at the text a link is around.
+        if let Place::Element(spot) = self.on {
+            let here = |one: &RawElement| {
+                let place = one.bounds;
+                place.is_some_and(|place| place.holds(self.at.0, self.at.1))
+            };
+            let nameless = |one: Option<&RawElement>| one.is_none_or(|one| one.name.is_empty());
+            let itself = platform.element(spot.handle).ok().filter(here);
+            if itself.is_some() {
+                let there = (self.at, itself.as_ref());
+                own_mouse::lands_on(platform, self.window, self.on, there, rules)?;
+            } else if nameless(self.was.as_ref()) && nameless(now) {
                 return Err(Error::new(
                     ErrorCode::StaleRef,
                     format!(
@@ -98,8 +99,13 @@ impl<'a> Second<'a> {
                     ),
                 ));
             }
-            let there = (self.at, Some(&itself));
-            return own_mouse::lands_on(platform, self.window, self.on, there, rules);
+            if self.was.is_none() && now.is_none() {
+                return Ok(());
+            }
+        }
+        let same = |was: &RawElement| now.is_some_and(|now| now.name == was.name);
+        if self.was.as_ref().is_some_and(same) {
+            return Ok(());
         }
         own_mouse::lands_on(platform, self.window, self.on, (self.at, now), rules)
     }

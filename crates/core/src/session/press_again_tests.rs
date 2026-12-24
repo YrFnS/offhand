@@ -151,6 +151,23 @@ fn an_app_gets_time_to_answer_the_first_click_and_a_slow_look_is_part_of_it() {
     );
 }
 
+#[test]
+fn an_element_whose_part_has_no_name_says_itself_what_it_became() {
+    // The look ends at a nameless part in the middle of it, before and after.
+    let with_part = |mut root: RawElement| {
+        root.children
+            .push(node(20, Role::Text, "", Some((130, 205, 20, 10))));
+        root
+    };
+    for (name, ends) in [("Delete all", REFUSED), ("Apples", BOTH)] {
+        let next = tree_with("Save draft", named(name));
+        let mut screen = Moves::to(with_part(next));
+        show(&mut screen.fake, with_part(tree()));
+        screen.on_click = true;
+        assert_eq!(clicks(&mut screen, DOUBLE), ends, "{name}");
+    }
+}
+
 /// The window with an element of `role` called `name` on the keyboard.
 fn on(role: Role, name: &str) -> RawElement {
     tree_with("To", |to| {

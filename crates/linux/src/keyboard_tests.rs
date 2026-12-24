@@ -241,3 +241,30 @@ fn in_a_webkitgtk_view_the_innermost_that_says_so_has_the_keyboard() {
         assert_eq!(found.state.password, name == "Password", "{test}");
     }
 }
+
+#[test]
+fn in_a_frame_inside_a_webkitgtk_page_it_is_the_innermost_too() {
+    let things = vec![
+        thing("/frame", (23, ""), 0, &["/pane"]),
+        thing("/pane", (49, ""), 0, &["/page"]),
+        thing("/page", (PAGE, "Shop"), 0, &["/inner"]),
+        thing("/inner", (49, ""), FOCUSED, &["/form"]),
+        thing("/form", (PAGE, "Card"), FOCUSED, &["/secret"]),
+        thing("/secret", (PASSWORD, "Password"), FOCUSED, &[]),
+    ];
+    let found = focused(&app("keyboard-kit-frame", things)).expect("a look");
+    assert_eq!(found.expect("the field").name, "Password");
+}
+
+#[test]
+fn what_holds_no_page_keeps_the_keyboard_it_says_it_has() {
+    for role in [49, 31] {
+        let things = vec![
+            thing("/frame", (23, ""), 0, &["/holder"]),
+            thing("/holder", (role, "Holder"), FOCUSED, &["/row"]),
+            thing("/row", (32, "Row"), FOCUSED, &[]),
+        ];
+        let found = focused(&app("keyboard-holder", things)).expect("a look");
+        assert_eq!(found.expect("the holder").name, "Holder", "{role}");
+    }
+}

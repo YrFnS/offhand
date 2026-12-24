@@ -29,7 +29,7 @@ use crate::pane::{self, Place};
 use crate::stacking::overlap;
 
 /// The most levels below the frame that are followed.
-const DEPTH: usize = 64;
+pub(crate) const DEPTH: usize = 64;
 
 /// The line of elements from `frame` down to the deepest that `step` says
 /// holds the point, the frame first, within `limit` in all (an `io` error
