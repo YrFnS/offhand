@@ -380,10 +380,10 @@ impl Platform for LinuxPlatform {
         x: i32,
         y: i32,
     ) -> Result<Option<RawElement>, Error> {
-        self.element_under(window, x, y, false)
+        Ok(self.element_under(window, x, y, false)?.pop())
     }
 
-    fn said_at(&mut self, on: WindowHandle, x: i32, y: i32) -> Result<Option<RawElement>, Error> {
+    fn said_at(&mut self, on: WindowHandle, x: i32, y: i32) -> Result<Vec<RawElement>, Error> {
         self.element_under(on, x, y, true)
     }
 

@@ -26,6 +26,9 @@ pub(super) struct Moves {
     pub(super) on_click: bool,
     /// It cannot say what is at a point, before `next` is there and after.
     pub(super) blind: (bool, bool),
+    /// What is around the element at a point before `next` is there, and after.
+    pub(super) was_around: Option<RawElement>,
+    pub(super) around: Option<RawElement>,
     /// How long it takes to say so.
     pub(super) slow: Duration,
     /// What the screen shows once a question has been answered.
@@ -40,6 +43,8 @@ impl Moves {
             next: Some(next),
             on_click: false,
             blind: (false, false),
+            was_around: None,
+            around: None,
             slow: Duration::ZERO,
             after_answer: None,
         }
@@ -63,18 +68,20 @@ impl Platform for Moves {
         self.fake.element(element)
     }
 
-    fn said_at(
-        &mut self,
-        window: WindowHandle,
-        x: i32,
-        y: i32,
-    ) -> Result<Option<RawElement>, Error> {
+    fn said_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<Vec<RawElement>, Error> {
         std::thread::sleep(self.slow);
         let (before, after) = self.blind;
         if if self.next.is_some() { before } else { after } {
-            return Ok(None);
+            return Ok(Vec::new());
         }
-        self.fake.element_at(window, x, y)
+        let mut all: Vec<_> = self.fake.element_at(window, x, y)?.into_iter().collect();
+        let around = if self.next.is_some() {
+            &mut self.was_around
+        } else {
+            &mut self.around
+        };
+        all.extend(around.take());
+        Ok(all)
     }
 
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {

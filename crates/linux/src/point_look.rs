@@ -9,13 +9,13 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
-use offhand_core::error::{Error, ErrorCode};
+use offhand_core::error::Error;
 use offhand_core::perception::Role;
 use offhand_core::platform::{ElementHandle, RawElement};
 
 use crate::atspi::{self, Fact, Node};
 use crate::bus::{Bus, read};
-use crate::mapping::{PANEL, rectangle};
+use crate::mapping::{self, PANEL, rectangle};
 use crate::point_element::{DEPTH, answer, holds, next};
 use crate::tree;
 
@@ -25,9 +25,11 @@ const FILLER: u32 = 20;
 /// How long Chromium gets to ask its page what is at the point.
 const SETTLES: Duration = Duration::from_millis(100);
 
-/// The element at the point of the window whose frame is `frame`, by the look
-/// that `said` chooses. An app that skips levels is then asked twice, a `pause`
-/// apart: Chromium answers with what it knew, and only then asks its page.
+/// What is at the point of the window whose frame is `frame`, by the look that
+/// `said` chooses: the strict one gives one element at most, the other gives
+/// what is around it too (`with_around`). An app that skips levels is then
+/// asked twice, a `pause` apart: Chromium answers with what it knew, and only
+/// then asks its page.
 pub(crate) fn look(
     bus: &mut Bus,
     frame: &Node,
@@ -35,13 +37,16 @@ pub(crate) fn look(
     limit: Duration,
     said: bool,
     pause: impl FnOnce(Duration),
-) -> Result<Option<RawElement>, Error> {
-    let (there, skipped) = once(bus, frame, at, limit, said)?;
-    if !(said && skipped) {
-        return Ok(there);
+) -> Result<Vec<RawElement>, Error> {
+    let (mut there, skipped) = once(bus, frame, at, limit, said)?;
+    if said && skipped {
+        pause(SETTLES);
+        there = once(bus, frame, at, limit, said)?.0;
     }
-    pause(SETTLES);
-    once(bus, frame, at, limit, said).map(|(now, _)| now)
+    match there {
+        Some((one, node)) if said => with_around(bus, one, node),
+        there => Ok(there.into_iter().map(|(one, _)| one).collect()),
+    }
 }
 
 /// One look, and whether the app skipped levels.
@@ -51,7 +56,7 @@ fn once(
     at: (i32, i32),
     limit: Duration,
     said: bool,
-) -> Result<(Option<RawElement>, bool), Error> {
+) -> Result<(Option<(RawElement, Node)>, bool), Error> {
     // One call at a time, never two at once: the walk and the read take turns.
     let bus = RefCell::new(bus);
     let (mut moved, mut skipped) = ((0, 0), false);
@@ -83,38 +88,42 @@ fn once(
             ElementHandle(0),
         )
     };
-    let mut there = answer(frame, at, limit, step, read)?;
-    if let (true, Some(one), Some(node)) = (said, &there, last)
-        && one.name.is_empty()
-    {
-        there = around(&mut bus.borrow_mut(), node)?.or(there);
-    }
-    Ok((there, skipped))
+    let there = answer(frame, at, limit, step, read)?;
+    Ok((there.zip(last), skipped))
 }
 
-/// The nearest element around `node` that has a name, up to the page or the
-/// window: a link around a text is what a press on the text acts on.
-fn around(bus: &mut Bus, mut node: Node) -> Result<Option<RawElement>, Error> {
+/// `one`, the element at `node`, and after it all that is around it and has a
+/// name, up to the page or the window, by role and name alone: a press on a
+/// picture "Visa" acts on the link "Pay now" around it, and not every app says
+/// of an element that it is pressed. Nothing at all when one of them went away.
+fn with_around(bus: &mut Bus, one: RawElement, mut node: Node) -> Result<Vec<RawElement>, Error> {
+    let ends = |role| matches!(role, Role::Document | Role::Window | Role::Dialog);
+    let mut role = one.role;
+    let mut all = vec![one];
     for _ in 0..DEPTH {
+        if ends(role) {
+            break;
+        }
         let call = atspi::parent(bus, &node)?;
         let said = bus.answers(&[call])?;
         let Some(parent) = said.first().and_then(|said| atspi::object(said, true)) else {
-            return Ok(None);
+            break;
         };
-        let one = match tree::read_chain(bus, vec![parent.clone()], ElementHandle(0)) {
-            Ok((one, _)) => one,
-            Err(error) if error.code == ErrorCode::StaleRef => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        if matches!(one.role, Role::Document | Role::Window | Role::Dialog) {
-            return Ok(None);
-        }
-        if !one.name.is_empty() {
-            return Ok(Some(one));
-        }
         node = parent;
+        let asked = [
+            atspi::ask(bus, &node, Fact::Role)?,
+            atspi::ask(bus, &node, Fact::Name)?,
+        ];
+        let said = bus.answers(&asked)?;
+        let (Some(kind), Some(name)) = (read(&said[0]), atspi::held::<String>(&said[1])) else {
+            return Ok(Vec::new());
+        };
+        role = mapping::role(kind);
+        if !name.is_empty() && !ends(role) {
+            all.push(RawElement::new(ElementHandle(0), role, name));
+        }
     }
-    Ok(None)
+    Ok(all)
 }
 
 /// The one child of `node`, a container with no name, when it is at the point.

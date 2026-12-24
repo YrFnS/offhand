@@ -33,7 +33,8 @@ impl LinuxPlatform {
         Ok(!lists.iter().any(|open| open.list.0 == u64::from(popup)))
     }
 
-    /// The element of `window` at the point, from its app, or None: where
+    /// The element of `window` at the point, from its app, and with `said` what
+    /// is around it (`point_look`), or none: where
     /// another window is on top, nothing is asked of any app; where the
     /// point is outside what the app draws in (the window manager's title
     /// bar and frame), or the app names nothing deeper than its frame, or
@@ -44,14 +45,14 @@ impl LinuxPlatform {
         x: i32,
         y: i32,
         said: bool,
-    ) -> Result<Option<RawElement>, Error> {
+    ) -> Result<Vec<RawElement>, Error> {
         if !self.shows(window, x, y)? {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
         let drawn = window_list::read(&self.desktop, id)?.ok_or_else(|| gone(window.0))?;
         if !holds(Some(drawn.0.bounds), x, y) {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let (mut bus, frame) = self.frame_of(window)?;
         look(&mut bus, &frame, (x, y), self.request, said, sleep)
