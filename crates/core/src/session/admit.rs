@@ -46,8 +46,8 @@ pub(super) enum Step<'a> {
     Type {
         text: &'a str,
         on: Option<ElementHandle>,
-        /// A space is text there and presses nothing.
-        spaces: bool,
+        /// What has the keyboard, as it was judged.
+        judged: Option<Element>,
     },
     Key {
         presses: &'a [KeyPress],
@@ -283,9 +283,11 @@ pub(super) fn admit<'a>(
         points,
     } = seen;
 
-    let spaces = focused.as_ref().is_some_and(safety::takes_spaces);
     // 4. None of them is disabled.
-    if focused.is_some_and(|element| !element.state.enabled) {
+    if focused
+        .as_ref()
+        .is_some_and(|element| !element.state.enabled)
+    {
         return Err(Error::new(
             ErrorCode::Refused,
             "the focused element is disabled",
@@ -329,7 +331,11 @@ pub(super) fn admit<'a>(
             direction: *direction,
             amount: amount.unwrap_or(scroll_amount),
         },
-        Command::Type { text } => Step::Type { text, on, spaces },
+        Command::Type { text } => Step::Type {
+            text,
+            on,
+            judged: focused,
+        },
         Command::Key { presses } => Step::Key { presses, on },
         Command::Set { element, value } => super::choose::step(spot(*element), value)?,
         Command::Focus { element } => act(

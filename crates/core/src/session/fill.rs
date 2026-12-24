@@ -114,7 +114,7 @@ pub(super) fn perform(
             &Step::Type {
                 text: key,
                 on: None,
-                spaces: true,
+                judged: None,
             },
         )?;
         // The page put in what was left, so a key more would show nothing.

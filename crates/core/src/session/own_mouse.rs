@@ -16,7 +16,7 @@ use super::stop_key::StopKey;
 use crate::actions::{Button, Command};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::platform::{Platform, Posted, WindowHandle};
+use crate::platform::{Platform, Posted, RawElement, WindowHandle};
 use crate::safety::RiskRules;
 use crate::text::quote_shown;
 
@@ -69,6 +69,18 @@ pub(super) fn lands(
     at: (i32, i32),
     rules: &RiskRules,
 ) -> Result<(), Error> {
+    let there = platform.element_at(window, at.0, at.1).ok().flatten();
+    lands_on(platform, window, on, (at, there.as_ref()), rules)
+}
+
+/// `lands`, with `there` the element at the point.
+pub(super) fn lands_on(
+    platform: &mut dyn Platform,
+    window: WindowHandle,
+    on: &Place,
+    (at, there): ((i32, i32), Option<&RawElement>),
+    rules: &RiskRules,
+) -> Result<(), Error> {
     let (judged, place, instead) = match on {
         Place::Element(spot) => {
             let id = spot.element.id;
@@ -84,8 +96,7 @@ pub(super) fn lands(
             (judged.as_ref(), place, "what is meant".to_owned())
         }
     };
-    let there = platform.element_at(window, at.0, at.1).ok().flatten();
-    let what = match &there {
+    let what = match there {
         None if matches!(platform.shows_at(window, at.0, at.1), Ok(false)) => {
             return Err(Error::new(
                 ErrorCode::Refused,

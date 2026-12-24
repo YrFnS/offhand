@@ -264,15 +264,12 @@ pub trait Platform {
         cannot("say which window shows at a point")
     }
 
-    /// The element of `window` that is at the screen point (`x`, `y`)
-    /// right now, without its children: what a click there would land on,
-    /// as far as the OS says. None when no element of `window` is there:
-    /// nothing is, or what is there belongs to another window. The text of a
-    /// text field stands for the field: what it says is not what it does. It
-    /// only looks. Core judges the element by its role, name and state, tells
-    /// it from another that takes its place by its bounds, and never acts
-    /// through the handle it carries, so a platform need not read its value,
-    /// and never reads a password field's.
+    /// The element of `window` at the screen point (`x`, `y`) right now, with
+    /// no children: what a click there lands on, as far as the OS says. None
+    /// when none of `window` is there. The text of a text field stands for
+    /// the field. It only looks. Core judges the element by its role, name,
+    /// state and bounds, and never acts through its handle, so a platform
+    /// need not read its value, and never reads a password field's.
     fn element_at(
         &mut self,
         window: WindowHandle,
@@ -281,6 +278,12 @@ pub trait Platform {
     ) -> Result<Option<RawElement>, Error> {
         let _ = (window, x, y);
         cannot("say which element is at a point")
+    }
+
+    /// As `element_at`, with what an app says and the platform cannot prove.
+    /// It may stop a press, and never lets one through unasked.
+    fn said_at(&mut self, on: WindowHandle, x: i32, y: i32) -> Result<Option<RawElement>, Error> {
+        self.element_at(on, x, y)
     }
 
     /// Whether the person is shown the agent's own desktop right now. A

@@ -213,11 +213,7 @@ pub fn moves_keyboard(typed: char) -> bool {
 /// True when a space typed into `element` is text. Anywhere else it may press
 /// what has the keyboard, and so move the keyboard for what is typed next.
 pub fn takes_spaces(element: &Element) -> bool {
-    let role = element.role;
-    // A list that takes no text opens at a space.
-    matches!(role, Role::TextField | Role::Document)
-        || (role == Role::ComboBox && !element.capabilities.chosen)
-        || element.capabilities.typed
+    matches!(element.role, Role::TextField | Role::Document) || element.capabilities.typed
 }
 
 /// True when the press acts on the focused control, as Enter and Space do.

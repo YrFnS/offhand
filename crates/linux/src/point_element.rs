@@ -101,6 +101,14 @@ pub(crate) fn next(
     Ok(Some((child, atspi::object(&said[0], true))))
 }
 
+/// `found`, a step from `node`, for a look that only stops a press (`said_at`):
+/// an element of the same app counts as the one below. Chromium names a button
+/// of its page right away, whose parent is not the frame that was asked.
+pub(crate) fn skipped(node: &Node, (child, parent): (Node, Option<Node>)) -> (Node, Option<Node>) {
+    let own = child.app == node.app;
+    (child, if own { Some(node.clone()) } else { parent })
+}
+
 /// The one child of `node`, a panel with no name, when it shows exactly
 /// where the panel does. So is a GTK part inside a panel of LibreOffice, as
 /// its sidebar, and the panel names nothing at a point of it. An element of
