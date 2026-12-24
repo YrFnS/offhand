@@ -10,14 +10,12 @@ use super::held::Held;
 use super::menu::{self, Sends};
 use super::pause::Pause;
 use super::point::{self, Place};
-use super::rejudge::Again;
 use super::state;
 use super::stop_key::StopKey;
 use super::travel;
 use crate::actions::{Button, Command, Modifiers};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
-use crate::perception::{Bounds, Element, Role};
 use crate::platform::{InputEvent, InputKey, Modifier, Platform, WindowHandle};
 use crate::safety;
 
@@ -32,28 +30,16 @@ struct Look {
     said: String,
     /// It comes after a press that acts, which an app needs time to answer.
     pressed: bool,
-    /// How often the press there went before: 0 unless it repeats.
-    repeat: u16,
+    /// The press before it is the same one, repeated.
+    repeat: bool,
 }
 
 /// How long an app has to answer Enter or Space before what the keyboard
 /// reached is judged for the next press. No setting: 0 would let a page that
-/// is still busy name the control from before.
+/// is still busy name the control from before. Nor is it left out where a
+/// field kept the keyboard so far: a browser answers for a busy page with
+/// what it knew, and the presses would all land where the page goes next.
 const ANSWERS: Duration = Duration::from_millis(300);
-
-/// Whether a press left the keyboard in one field: it was on `before` and is
-/// on `now`. The app then answers by writing, so the next press of the same
-/// key is judged with no wait. The field may have grown a line, downward or
-/// upward. A document is no field: it can be a web page that goes somewhere
-/// else at each press.
-fn stays(before: &Element, now: &Element) -> bool {
-    let end = |on: &Bounds| i64::from(on.y) + i64::from(on.height);
-    let places = before.bounds.zip(now.bounds);
-    let place =
-        places.is_some_and(|(was, is)| was.x == is.x && (was.y == is.y || end(&was) == end(&is)));
-    let fields = [before, now].map(|on| on.role) == [Role::TextField; 2];
-    fields && before.name == now.name && place
-}
 
 pub(super) fn perform(
     platform: &mut dyn Platform,
@@ -63,7 +49,7 @@ pub(super) fn perform(
     (step, mut typed_in): (&Step<'_>, Option<WindowHandle>),
     (limits, stop_key, person): (&Limits, &mut StopKey, &mut Pause),
     sleep: &mut dyn FnMut(Duration),
-    again: &mut Again<'_>,
+    again: &mut dyn FnMut(&mut dyn Platform, &Command) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let mut before: Vec<Look> = Vec::new();
     // The line's checks may have asked the person and waited for them.
@@ -162,7 +148,7 @@ pub(super) fn perform(
                     rest,
                     said: format!("{at} of {} characters", chars.len()),
                     pressed: false,
-                    repeat: 0,
+                    repeat: false,
                 });
             }
             chars
@@ -193,7 +179,7 @@ pub(super) fn perform(
                             rest: Command::Key { presses: rest },
                             said: format!("{sent} of {all} presses"),
                             pressed: part > 0 || safety::activates(&presses[at - 1]),
-                            repeat: part,
+                            repeat: part > 0,
                         });
                     }
                     events.extend(holding(press.combo.modifiers, tap.clone(), times));
@@ -222,44 +208,23 @@ pub(super) fn perform(
         person.pointer_speed()
     };
     let events = travel::lay_out(platform, window, speed, events);
-    // What the last look at a repeat found, and whether presses only write.
-    let (mut last, mut writes) = (None, false);
     let mut held = Held::new(platform);
     events.iter().enumerate().try_for_each(|(index, timed)| {
         if let Some(look) = before.iter().find(|look| look.at == index) {
-            let at_once = look.repeat > 1 && writes;
-            if look.pressed && !at_once {
+            if look.pressed {
                 person.wait(held.platform(), stop_key, ANSWERS, sleep)?;
             }
-            let mut judge = |platform: &mut dyn Platform| {
-                match typed_in {
-                    // The same press again is not for a dialog the first opened.
-                    Some(of) if look.repeat > 0 => front::same_keyboard(platform, window, of)?,
-                    _ => typed_in = Some(platform.keyboard_in(window)?),
-                }
-                again(platform, &look.rest)
-            };
-            let mut judged = judge(held.platform());
-            // A window that is making room for the last line cannot be read.
-            if at_once
-                && judged
-                    .as_ref()
-                    .is_err_and(|error| error.code == ErrorCode::Unsupported)
-            {
-                person.wait(held.platform(), stop_key, ANSWERS, sleep)?;
-                judged = judge(held.platform());
+            match typed_in {
+                // The same press again is not for a dialog the first opened.
+                Some(of) if look.repeat => front::same_keyboard(held.platform(), window, of)?,
+                _ => typed_in = Some(held.platform().keyboard_in(window)?),
             }
-            let on = judged.map_err(|error| {
+            again(held.platform(), &look.rest).map_err(|error| {
                 Error::new(
                     error.code,
                     format!("{} ({} were posted)", error.message, look.said),
                 )
             })?;
-            let before = last.take().filter(|_| look.repeat > 1);
-            writes = before
-                .zip(on.as_ref())
-                .is_some_and(|(was, now)| stays(&was, now));
-            last = on;
             person.check(held.platform())?;
         }
         if !timed.wait.is_zero() {
