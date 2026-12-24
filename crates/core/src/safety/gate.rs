@@ -212,8 +212,9 @@ pub fn moves_keyboard(typed: char) -> bool {
 
 /// True when the press acts on the focused control, as Enter and Space do.
 /// A key held with them makes no difference: which ones keep a button from
-/// being pressed differs by toolkit, and Qt looks at none.
-fn activates(press: &KeyPress) -> bool {
+/// being pressed differs by toolkit, and Qt looks at none. Each repeat acts
+/// on what has the keyboard by then, which the one before it can have moved.
+pub fn activates(press: &KeyPress) -> bool {
     matches!(
         press.combo.key,
         Key::Named(NamedKey::Enter | NamedKey::Space)
@@ -237,7 +238,8 @@ pub fn types_after_a_mover(command: &Command) -> bool {
         return chars.windows(2).any(|pair| moves_keyboard(pair[0]));
     }
     if let Command::Key { presses } = command {
-        return (0..presses.len()).any(|at| follows_a_mover(presses, at));
+        let again = |at: usize| presses[at].repeat > 1 && activates(&presses[at]);
+        return (0..presses.len()).any(|at| again(at) || follows_a_mover(presses, at));
     }
     false
 }

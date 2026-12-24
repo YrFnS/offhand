@@ -7,6 +7,7 @@ use std::iter;
 use super::menu::{self, Sends};
 use super::own_desktop::no_window;
 use super::own_input::plain;
+use super::rejudge::Again;
 use super::stop_key::StopKey;
 use crate::actions::{Command, KeyPress};
 use crate::error::{Error, ErrorCode};
@@ -26,7 +27,7 @@ pub(super) const HOLDS_A_KEY: &str = "a click posted to a window cannot hold a m
 /// of its own (`rejudge::again`).
 pub(super) struct Posting<'a> {
     pub rules: &'a RiskRules,
-    pub again: &'a mut dyn FnMut(&mut dyn Platform, &Command) -> Result<(), Error>,
+    pub again: &'a mut Again<'a>,
     /// The session's snapshot, which says what window an element is in.
     pub snapshot: Option<&'a Snapshot>,
 }
