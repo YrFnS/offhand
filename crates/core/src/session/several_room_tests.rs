@@ -10,7 +10,7 @@ use super::owned_tests::{dialog, dialog_window};
 use super::several_tests::{PRESS, TABLE, desk, has, rows, several, stale, table, turn};
 use crate::agents::fixtures::Folder;
 use crate::desktop::Desktop;
-use crate::error::ErrorCode;
+use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::{FakePlatform, Received};
 use crate::platform::{Window, WindowHandle};
@@ -96,6 +96,12 @@ fn a_turn_that_fails_leaves_the_window_and_no_number_that_was_told() {
     assert_eq!((has(&session), session.window), (vec![7], Some(WINDOW)));
     for number in [first, second] {
         stale(&mut session, &mut fake, number, "click \"Save draft\"");
+    }
+    // Nor are those that lines sent ahead for the other window may give.
+    for ahead in second..second + 3 {
+        let lines = batch("click \"Save draft\"");
+        let ran = session.run_opening(&mut fake, ahead, &lines, &mut only);
+        assert_eq!(ran.unwrap_err().code, ErrorCode::StaleRef, "{ahead}");
     }
     let next = session.observe(&mut fake).unwrap().0;
     assert!(next > second);
@@ -213,4 +219,74 @@ fn an_app_it_opens_has_no_window_past_the_setting() {
     let ran = session.run_opening(&mut fake, 0, &batch(BOTH), &mut only);
     assert_eq!(ran.unwrap().done, 4);
     assert_eq!(has(&session), [8]);
+}
+
+/// The desktop of `desk`, where `open "Some App"` brings the second window,
+/// and a session with room for `most` that read the first.
+fn at_the_first(most: usize) -> (FakePlatform, Session, u64) {
+    let mut fake = desk();
+    fake.close(TABLE);
+    fake.set_installed(&["Some App"]);
+    let session = several(Mode::Background, most)
+        .with_pause(fake.sleeper())
+        .with_clock(fake.clock());
+    let mut session = session.on_desktop(Desktop::Own).unwrap();
+    let first = session.observe(&mut fake).unwrap().0;
+    (fake, session, first)
+}
+
+#[test]
+fn a_number_from_before_an_open_is_of_no_window_it_brought() {
+    // The look that follows may have read the window before it failed.
+    let looks = [None].into_iter().chain((0..12).map(Some));
+    let (mut told_none, click) = (0, "click \"Save draft\"");
+    for (most, look) in looks.flat_map(|look| [(1, look), (8, look)]) {
+        let (mut fake, mut session, first) = at_the_first(most);
+        fake.brings("Some App", Duration::ZERO, table(), rows());
+        let opens = batch(&format!("open \"Some App\"\n{click}"));
+        let ran = session.run_opening(&mut fake, first, &opens, &mut only);
+        assert_eq!((ran.unwrap().done, session.window), (2, Some(TABLE)));
+        if let Some(calls) = look {
+            session.limits.settle_most_millis = session.limits.settle_quiet_millis;
+            fake.fail_after(calls, Error::new(ErrorCode::Io, "no answer in time"));
+            if session.settle(&mut fake).is_ok() {
+                continue;
+            }
+        }
+        told_none += 1;
+        assert_eq!(session.number(), first, "the caller was told no other");
+        // The first window has a button of that name too.
+        let ran = session.run_opening(&mut fake, first, &batch(click), &mut only);
+        let error = ran.unwrap_err();
+        assert_eq!(error.code, ErrorCode::StaleRef);
+        assert!(error.message.contains("window, 8 \"Some App\""), "{error}");
+        assert_eq!(fake.received(), [Received::Action(handle(13), PRESS)]);
+        // Once it is read it goes on.
+        let next = session.observe(&mut fake).unwrap().0;
+        let ran = session.run_opening(&mut fake, next, &batch(click), &mut only);
+        assert_eq!(ran.unwrap().done, 1);
+    }
+    assert!(told_none > 2, "no look failed");
+}
+
+#[test]
+fn a_window_that_closes_for_the_real_one_takes_no_room() {
+    for most in [1, 2, 3] {
+        let (mut fake, mut session, first) = at_the_first(most);
+        fake.set_program("Some App", "Some App");
+        let mut splash = rows();
+        splash.children.clear();
+        fake.brings("Some App", Duration::ZERO, table(), splash);
+        fake.close_window_after(Duration::from_millis(900), TABLE);
+        let real = Window {
+            handle: WindowHandle(9),
+            ..table()
+        };
+        fake.brings("Some App", Duration::from_millis(1000), real, rows());
+        let opens = batch("open \"Some App\"\nclick \"Save draft\"");
+        let ran = session.run_opening(&mut fake, first, &opens, &mut only);
+        assert_eq!(ran.unwrap().stopped, None, "{most}");
+        let kept: &[u64] = if most == 1 { &[9] } else { &[9, 7] };
+        assert_eq!(has(&session), kept);
+    }
 }

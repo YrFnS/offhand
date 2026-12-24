@@ -175,12 +175,16 @@ impl Session {
             });
             match found {
                 Ok((window, windows)) => {
-                    if self.windows.most == 1 {
+                    // `taken_over` asks for no old one: the current one closed
+                    // then, and takes no room.
+                    if self.windows.most == 1 || old == Old::Never {
                         self.unbind();
                     }
                     self.may_have(window.handle)?;
                     self.forget();
                     self.bind_to(&window)?;
+                    // The caller read nothing of it yet; 0 is of no snapshot.
+                    self.windows.unread |= self.number != 0;
                     self.opening.unseen = false;
                     if let Some(opened) = &mut self.opening.opened {
                         opened.before.get_or_insert(windows);

@@ -195,6 +195,7 @@ impl Session {
         let read = Snapshot::read(platform, self.window.ok_or_else(own_desktop::no_window)?)?;
         self.number = self.stop_key.side.next(self.number);
         self.opening.unseen = false;
+        self.windows.unread = false;
         let snapshot: &Snapshot = self.snapshot.insert(read);
         Ok((self.number, snapshot))
     }

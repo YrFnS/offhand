@@ -61,7 +61,7 @@ impl Session {
         let typing = self.typing.take().filter(|id| self.holds(*id));
         let (before, number) = (self.snapshot.take(), self.number);
         let (picture, reshaped) = (self.picture.take(), self.reshaped);
-        let unseen = self.opening.unseen;
+        let (unseen, unread) = (self.opening.unseen, self.windows.unread);
         let observe =
             |this: &mut Self, platform: &mut dyn Platform| this.observe(platform).map(|_| ());
         let read = self.read_at_rest(platform, before.clone(), observe);
@@ -80,6 +80,7 @@ impl Session {
         if read.is_err() {
             // What a read before the failure gave has no number of its own.
             self.snapshot = None;
+            self.windows.unread = unread;
         }
         read?;
         (self.picture, self.reshaped) = (picture, reshaped);
