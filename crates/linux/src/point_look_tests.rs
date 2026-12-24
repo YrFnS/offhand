@@ -13,6 +13,15 @@ use crate::tree_tests::{APP, SHOWN, Thing, node, says};
 
 const NOTHING: &str = "/org/a11y/atspi/null";
 
+/// An element that the app says is of another app.
+const FOREIGN: &str = "/foreign";
+
+const PICTURE: u32 = 27;
+const BUTTON: u32 = 43;
+const TEXT: u32 = 73;
+const SECTION: u32 = 85;
+const LINK: u32 = 88;
+
 /// A window with a page in it, where "Next" and "Pay now" show at one place.
 /// `holder` is the role and the name of what the page is in.
 fn page(holder: (u32, &'static str), view: &'static [&'static str]) -> Vec<Thing> {
@@ -59,7 +68,9 @@ fn app(test: &str, things: Vec<Thing>, at: fn(&str, usize) -> &'static str) -> F
             "/frame" => asked.fetch_add(1, Ordering::Relaxed),
             _ => 0,
         };
-        back(call, &(APP, ObjectPath::try_from(at(path, before)).ok()?))
+        let there = at(path, before);
+        let whose = if there == FOREIGN { ":1.99" } else { APP };
+        back(call, &(whose, ObjectPath::try_from(there).ok()?))
     })
 }
 
@@ -70,7 +81,8 @@ fn looks(fake: &Fake) -> [(Option<String>, Duration); 2] {
         let mut slept = Duration::ZERO;
         let pause = |time| slept = time;
         let found = look(&mut bus, &node("/frame"), (20, 20), LIMIT, said, pause);
-        (found.expect("a look").map(|one| one.name), slept)
+        let mut found = found.expect("a look").into_iter();
+        (found.next().map(|one| one.name), slept)
     })
 }
 
@@ -106,32 +118,96 @@ fn the_page_of_a_webkitgtk_view_is_seen_for_the_second_press_alone() {
     let named = ("Delete".to_owned(), "Delete".to_owned());
     assert_eq!(holder((20, "Delete"), &["/page"]), named);
     assert_eq!(holder((20, ""), &["/page", "/form"]), view(""));
-    assert_eq!(holder((39, ""), &["/page"]).1, "Pay now");
+    // Nor does a panel its child does not fill, which the strict look steps by.
+    let mut things = page((39, ""), &["/page"]);
+    things[1].extents = (0, 0, 200, 200);
+    let [strict, said] = looks(&app("look-panel", things, at)).map(|(name, _)| name);
+    let all = (strict.as_deref(), said.as_deref());
+    assert_eq!(all, (Some(""), Some("Pay now")));
+}
+
+/// The names the looks give, the strict one first, where each of `line` is
+/// around the next and the last is at the point.
+fn around(line: &[(u32, &'static str)]) -> [Vec<String>; 2] {
+    const PATHS: [&str; 5] = ["/1", "/2", "/3", "/4", "/5"];
+    const BELOW: [&[&str]; 5] = [&["/2"], &["/3"], &["/4"], &["/5"], &[]];
+    let mut things = page((39, ""), &["/page"]);
+    things.truncate(3);
+    things[2].children = &["/1"];
+    for (at, (role, name)) in line.iter().enumerate() {
+        things.push(Thing {
+            path: PATHS[at],
+            role: *role,
+            name,
+            children: if at + 1 < line.len() { BELOW[at] } else { &[] },
+            ..page((39, ""), &[]).swap_remove(1)
+        });
+    }
+    let at: fn(&str, usize) -> &'static str = match line.len() {
+        1 => |path, _| if path == "/frame" { "/1" } else { NOTHING },
+        2 => |path, _| if path == "/frame" { "/2" } else { NOTHING },
+        3 => |path, _| if path == "/frame" { "/3" } else { NOTHING },
+        _ => |path, _| if path == "/frame" { "/4" } else { NOTHING },
+    };
+    let fake = app("look-around", things, at);
+    let mut bus = Bus::open(&fake.door(), LIMIT).expect("the bus opens");
+    [false, true].map(|said| {
+        let found = look(&mut bus, &node("/frame"), (20, 20), LIMIT, said, |_| ());
+        let found = found.expect("a look").into_iter();
+        found.map(|one| one.name).collect()
+    })
 }
 
 #[test]
-fn a_part_with_no_name_is_judged_by_the_link_around_it() {
+fn a_part_is_judged_by_all_that_is_around_it_and_has_a_name() {
+    let said = |line: &[(u32, &'static str)]| around(line)[1].join(", ");
+    assert_eq!(
+        said(&[(LINK, "Pay now"), (PICTURE, "Visa")]),
+        "Visa, Pay now"
+    );
+    // However far around it, with and without names between them.
+    let far = [
+        (LINK, "Pay now"),
+        (SECTION, ""),
+        (SECTION, "Card"),
+        (TEXT, "Visa"),
+    ];
+    assert_eq!(said(&far), "Visa, Card, Pay now");
+    let far = [(LINK, "Pay now"), (SECTION, ""), (SECTION, ""), (TEXT, "")];
+    assert_eq!(said(&far), ", Pay now");
+    let two = [(LINK, "Pay now"), (BUTTON, "Next"), (TEXT, "")];
+    assert_eq!(said(&two), ", Next, Pay now");
+    assert_eq!(said(&[(SECTION, "Card"), (TEXT, "")]), ", Card");
+    assert_eq!(said(&[(SECTION, "Card"), (TEXT, "Visa")]), "Visa, Card");
+    // Nothing past the page.
+    assert_eq!(
+        said(&[(LINK, "Pay now"), (95, "Shop"), (TEXT, "Visa")]),
+        "Visa"
+    );
+    assert_eq!(said(&[(LINK, "Pay now"), (95, "Shop")]), "Shop");
+}
+
+#[test]
+fn the_strict_look_gives_the_one_element_alone() {
+    let mut things = page((39, ""), &["/form"]);
+    things.retain(|one| one.path != "/page");
+    things[2].name = "Delete";
+    things[2].role = 88;
     let at = |path: &str, _: usize| match path {
-        "/frame" => "/text",
+        "/frame" => "/view",
+        "/view" => "/form",
+        "/form" => "/next",
         _ => NOTHING,
     };
-    let said = |link: (u32, &'static str)| {
-        let mut things = page((39, ""), &["/page"]);
-        things.retain(|one| one.path != "/pay");
-        let part = |path, (role, name), children| Thing {
-            path,
-            role,
-            name,
-            children,
-            ..page((39, ""), &[]).swap_remove(1)
-        };
-        things.push(part("/pay", link, &["/text"]));
-        things.push(part("/text", (73, ""), &[]));
-        looks(&app("look-part", things, at))[1].0.clone()
+    let fake = app("look-alone", things, at);
+    let mut bus = Bus::open(&fake.door(), LIMIT).expect("the bus opens");
+    let mut names = |said| {
+        let found = look(&mut bus, &node("/frame"), (20, 20), LIMIT, said, |_| ());
+        let found = found.expect("a look").into_iter();
+        found.map(|one| one.name).collect::<Vec<_>>()
     };
-    assert_eq!(said((88, "Pay now")), Some("Pay now".to_owned()));
-    // Nothing around it has a name, up to the page.
-    assert_eq!(said((85, "")), Some(String::new()));
+    assert_eq!(names(false), ["Next"]);
+    assert_eq!(names(true), ["Next", "Delete"]);
 }
 
 #[test]
@@ -146,4 +222,14 @@ fn the_strict_look_wants_every_element_of_the_line_to_show() {
     let fake = app("look-hidden", page((39, ""), &["/page"]), at);
     let [strict, said] = looks(&fake).map(|(name, _)| name);
     assert_eq!((strict, said), (None, Some("Pay now".to_owned())));
+}
+
+#[test]
+fn an_element_of_another_app_is_no_answer() {
+    let mut things = page((39, ""), &["/page"]);
+    things[3].children = &[FOREIGN];
+    things[5].path = FOREIGN;
+    let at = |path: &str, _: usize| if path == "/frame" { FOREIGN } else { NOTHING };
+    let [strict, said] = looks(&app("look-foreign", things, at)).map(|(name, _)| name);
+    assert_eq!((strict, said), (None, None));
 }

@@ -26,7 +26,7 @@ pub(super) struct Second<'a> {
     on: &'a Place,
     window: WindowHandle,
     at: (i32, i32),
-    was: Option<RawElement>,
+    was: Vec<RawElement>,
     /// How long the platform took to say so.
     took: Duration,
 }
@@ -44,7 +44,7 @@ impl<'a> Second<'a> {
         };
         let window = owned.unwrap_or(window);
         let began = Instant::now();
-        let was = platform.said_at(window, at.0, at.1).ok().flatten();
+        let was = platform.said_at(window, at.0, at.1).unwrap_or_default();
         let took = began.elapsed();
         Self {
             on,
@@ -67,15 +67,15 @@ impl<'a> Second<'a> {
     ) -> Result<(), Error> {
         let (x, y) = self.at;
         wait(platform, ROOM.saturating_sub(self.took).min(ANSWERS))?;
-        let now = platform.said_at(self.window, x, y).ok().flatten();
-        self.judge(platform, now.as_ref(), rules)
+        let now = platform.said_at(self.window, x, y).unwrap_or_default();
+        self.judge(platform, &now, rules)
             .map_err(|error| after(1, 2, "clicks", error))
     }
 
     fn judge(
         &self,
         platform: &mut dyn Platform,
-        now: Option<&RawElement>,
+        now: &[RawElement],
         rules: &RiskRules,
     ) -> Result<(), Error> {
         // The element says itself what it is by now: the look can end at a part
@@ -85,12 +85,12 @@ impl<'a> Second<'a> {
                 let place = one.bounds;
                 place.is_some_and(|place| place.holds(self.at.0, self.at.1))
             };
-            let nameless = |one: Option<&RawElement>| one.is_none_or(|one| one.name.is_empty());
+            let nameless = |all: &[RawElement]| all.iter().all(|one| one.name.is_empty());
             let itself = platform.element(spot.handle).ok().filter(here);
             if itself.is_some() {
                 let there = (self.at, itself.as_ref());
                 own_mouse::lands_on(platform, self.window, self.on, there, rules)?;
-            } else if nameless(self.was.as_ref()) && nameless(now) {
+            } else if nameless(&self.was) && nameless(now) {
                 return Err(Error::new(
                     ErrorCode::StaleRef,
                     format!(
@@ -99,14 +99,17 @@ impl<'a> Second<'a> {
                     ),
                 ));
             }
-            if self.was.is_none() && now.is_none() {
+            if self.was.is_empty() && now.is_empty() {
                 return Ok(());
             }
         }
-        let same = |was: &RawElement| now.is_some_and(|now| now.name == was.name);
-        if self.was.as_ref().is_some_and(same) {
-            return Ok(());
+        if now.is_empty() {
+            return own_mouse::lands_on(platform, self.window, self.on, (self.at, None), rules);
         }
-        own_mouse::lands_on(platform, self.window, self.on, (self.at, now), rules)
+        // A press on a part acts on the link or button around it as well.
+        let new = |one: &&RawElement| self.was.iter().all(|was| was.name != one.name);
+        now.iter().filter(new).try_for_each(|one| {
+            own_mouse::lands_on(platform, self.window, self.on, (self.at, Some(one)), rules)
+        })
     }
 }

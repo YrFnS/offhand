@@ -138,6 +138,42 @@ fn what_was_there_all_along_gets_both_presses() {
 }
 
 #[test]
+fn the_link_around_what_is_there_is_judged_too() {
+    // A picture "Visa" in a link, where "Save draft" was.
+    for (link, ends) in [("Delete all", REFUSED), ("Apples", BOTH)] {
+        let mut screen = clicked(named("Visa"));
+        screen.around = Some(node(21, Role::Link, link, Some((100, 200, 80, 20))));
+        assert_eq!(clicks(&mut screen, DOUBLE), ends, "{link}");
+    }
+}
+
+#[test]
+fn a_region_that_was_around_it_all_along_stops_no_press() {
+    let region = || Some(node(21, Role::Group, "Delete all", None));
+    let mut screen = clicked(named("Visa"));
+    (screen.was_around, screen.around) = (region(), region());
+    assert_eq!(clicks(&mut screen, DOUBLE), BOTH);
+}
+
+#[test]
+fn an_element_that_went_away_is_stale_only_where_nothing_has_a_name() {
+    let away = |name: &str| {
+        let mut next = tree_with("Save draft", |save| save.bounds = None);
+        next.children
+            .push(node(20, Role::Text, name, Some((100, 200, 80, 20))));
+        let mut screen = Moves::to(next);
+        screen.on_click = true;
+        screen
+    };
+    assert_eq!(clicks(&mut away("Apples"), DOUBLE), BOTH);
+    // It had no name before, and what is there now has none.
+    let mut screen = away("");
+    let unnamed = |save: &mut RawElement| save.name.clear();
+    show(&mut screen.fake, tree_with("Save draft", unnamed));
+    assert_eq!(clicks(&mut screen, DOUBLE), (Some(ErrorCode::StaleRef), 1));
+}
+
+#[test]
 fn an_app_gets_time_to_answer_the_first_click_and_a_slow_look_is_part_of_it() {
     let mut screen = clicked(named("Apples"));
     let time = waited_on(&mut screen, DOUBLE);
