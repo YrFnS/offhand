@@ -9,11 +9,6 @@ use crate::perception::{Element, Snapshot};
 use crate::platform::Platform;
 use crate::safety::{self, Decision, RiskRules};
 
-/// What `again` gives a line to call: it judges the rest of the line, and
-/// gives the element the keys go to now, when there is one.
-pub(super) type Again<'a> =
-    dyn FnMut(&mut dyn Platform, &Command) -> Result<Option<Element>, Error> + 'a;
-
 /// The call a line makes before a character that follows something that
 /// can move the keyboard: drive mode for `type` and `key`, and a session
 /// on the agent's own desktop for the text of a `type` line.
@@ -22,7 +17,7 @@ pub(super) fn again<'a>(
     snapshot: Option<&'a Snapshot>,
     rules: &'a RiskRules,
     asking: Asking,
-) -> impl FnMut(&mut dyn Platform, &Command) -> Result<Option<Element>, Error> + 'a {
+) -> impl FnMut(&mut dyn Platform, &Command) -> Result<(), Error> + 'a {
     move |platform, rest| rejudge(platform, (frame, snapshot), rules, asking, rest)
 }
 
@@ -31,26 +26,26 @@ pub(super) fn again<'a>(
 /// to now is judged as a fresh line `rest`, the rest of the line, would
 /// be, and the person is asked when the gate says so. That element is the
 /// one that has the keyboard, and on the agent's own desktop the typing
-/// target, read again (`own_input::keys_to`). Gives that element.
+/// target, read again (`own_input::keys_to`).
 fn rejudge(
     platform: &mut dyn Platform,
     (frame, snapshot): (Frame, Option<&Snapshot>),
     rules: &RiskRules,
     asking: Asking,
     rest: &Command,
-) -> Result<Option<Element>, Error> {
+) -> Result<(), Error> {
     let read = |platform: &mut dyn Platform| {
         own_input::keys_to(platform, frame, snapshot, rest, rules)
             .map(|read| read.map(|(element, _)| element))
     };
     // A line that is no `type` and no `key` has nothing to judge here.
     let Some(mut element) = read(platform)? else {
-        return Ok(None);
+        return Ok(());
     };
     if let Decision::Confirm(reason) = safety::check(rest, Some(&element), None, rules) {
         ask::approval(platform, asking, rest, (Some(&element), None), &reason)?;
         let Some(now) = read(platform)? else {
-            return Ok(None);
+            return Ok(());
         };
         let facts = |one: &Element| (one.role, one.name.clone(), one.state.password, one.bounds);
         if facts(&now) != facts(&element) {
@@ -63,7 +58,7 @@ fn rejudge(
         element = now;
     }
     if element.state.enabled {
-        return Ok(Some(element));
+        return Ok(());
     }
     Err(Error::new(
         ErrorCode::Refused,
