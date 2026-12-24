@@ -70,7 +70,7 @@ jobs:
           display_tests 1 -p offhand --test linux_auto
           display_tests 1 -p offhand --test linux_confirm
           display_tests 1 -p offhand --test linux_lists
-          display_tests 5 -p offhand --test linux_mcp
+          display_tests 6 -p offhand --test linux_mcp
           display_tests 4 -p offhand --test linux_mcp_gate
           display_tests 4 -p offhand --test linux_rows
           display_tests 3 -p offhand --test linux_rows_cli
