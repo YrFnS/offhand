@@ -174,9 +174,10 @@ hangs or cannot be made, as on Linux, the other still works.
 An agent that works through `offhand mcp` can take a task from one app to
 another: it looks at one window, then names the other, and names the first
 again to go back. So it can read a value in one app and set it in the next.
-It works in one window at a time, the one it looked at last, and a line meant
-for an earlier look is refused, whichever window that was. The person's stop,
-the pause and every question are for the whole session, not for one window.
+It works in one window at a time, the one it looked at last or has just
+opened, and a line meant for an earlier look is refused, whichever window that
+was. The person's stop and the pause hold for all its windows, and a risky
+line is asked about in whichever window it runs.
 A session has at most 8 windows at a time on each desktop. `session_windows`
 under `[limits]` in the config file changes that, and 1 keeps it to the first
 one.

@@ -22,12 +22,18 @@ pub(super) struct Windows {
     all: Vec<Window>,
     /// How many it may have at a time.
     pub(super) most: usize,
+    /// Whether the session came to its current window and the current
+    /// number is from before that: it is of no snapshot of this window.
+    pub(super) unread: bool,
 }
 
 impl Default for Windows {
     fn default() -> Self {
-        let all = Vec::new();
-        Self { all, most: 1 }
+        Self {
+            all: Vec::new(),
+            most: 1,
+            unread: false,
+        }
     }
 }
 
@@ -86,7 +92,7 @@ impl Session {
 
     /// `refused` when `window` would be one more than it may have.
     pub fn may_have(&self, window: WindowHandle) -> Result<(), Error> {
-        let Windows { all, most } = &self.windows;
+        let Windows { all, most, .. } = &self.windows;
         if all.len() < *most || all.iter().any(|has| has.handle == window) {
             return Ok(());
         }
@@ -132,15 +138,15 @@ impl Session {
     }
 
     /// Goes back to what it had before `turn_to`. A caller may have sent
-    /// lines ahead for the number that window would have had, so neither
-    /// that number nor the one before is the current one now: whatever is
-    /// meant, it has to observe.
+    /// lines ahead for the number that window would have had and for those
+    /// after it, so none is good now: whatever is meant, it has to observe.
     pub fn turn_back(&mut self, before: Before) {
         self.forget();
         let side = &self.stop_key.side;
         self.number = side.next(side.next(before.number));
         (self.windows.all, self.window) = (before.all, before.window);
         self.opening = before.opening;
+        self.windows.unread = true;
         self.tells();
     }
 
@@ -191,6 +197,22 @@ impl Session {
         if let Some(seat) = &self.stop_key.seat {
             seat.windows(&self.windows());
         }
+    }
+
+    /// `stale_ref` for a batch while no number is of the current window.
+    pub(super) fn was_read(&self) -> Result<(), Error> {
+        if !self.windows.unread {
+            return Ok(());
+        }
+        let of = self.current().map(|window| self.named(window));
+        let of = of.map_or_else(String::new, |of| format!(", {of},"));
+        Err(Error::new(
+            ErrorCode::StaleRef,
+            format!(
+                "the current window{of} was not read since the session came to it, so no \
+                 snapshot is of it, and nothing was done; observe the window that is meant"
+            ),
+        ))
     }
 
     /// `window` as an error names it.

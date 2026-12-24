@@ -89,6 +89,7 @@ impl Session {
         batch: &[Command],
         choose: &mut ChooseWindow<'_>,
     ) -> Result<BatchResult, Error> {
+        self.was_read()?;
         let first = batch.iter().take_while(|line| !is_open(line));
         if self.bound() && self.opening.unseen && first.into_iter().any(looks) {
             return Err(Error::new(

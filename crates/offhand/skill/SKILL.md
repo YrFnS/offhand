@@ -56,8 +56,8 @@ what to do from the person you work for.
 ## Two routes
 
 **The MCP server**, when your harness offers the tools `observe`, `act`,
-`status`, `stop`, `resume` and `unpause`. Prefer it: it keeps one session with
-its windows and snapshot. The person adds it to the harness
+`status`, `stop`, `resume` and `unpause`. Prefer it: it keeps your windows and
+snapshot. The person adds it to the harness
 (`offhand mcp --print-config` prints the entry) and chooses its mode, for
 good. `status` says the mode, windows and snapshot number.
 
@@ -66,10 +66,10 @@ good. `status` says the mode, windows and snapshot number.
   `act` takes as `snapshot`, with the lines as `commands`, one per line. With
   `text`, on the CLI `--text`, `act` answers with only the elements that hold
   it.
-- An `observe` that names another window, also one `open` brought, goes to it;
-  one that names the first goes back. So a value read in one app is set in
-  another. `act` runs only in the window read last. You have at most
-  `limits.session_windows`.
+- An `observe` that names another window goes to it; one that names the first
+  goes back. So a value from one app is set in another. `act` runs only in the
+  window read last or, by name after `open`, in the one it brought.
+  `limits.session_windows` bounds them.
 - `observe` with `screenshot` true adds a picture of the window, and unasked
   when it offers few elements. A target `640,400` is a pixel of the latest
   picture, counted from its top left. Use a point only where no element

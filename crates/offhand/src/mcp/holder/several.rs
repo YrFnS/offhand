@@ -44,7 +44,7 @@ impl Holder {
     /// windows and `pick` one (see `Session::let_go_of_closed`). `stale_ref`
     /// when it picks one of those, or none after the current one closed, and
     /// when the session may have no other. One it had only on trial is no
-    /// loss: the caller did not choose it.
+    /// loss when it has none besides: the caller did not choose it.
     pub(super) fn let_go_of_closed(
         &mut self,
         platform: &mut dyn Platform,
@@ -56,11 +56,12 @@ impl Holder {
         let current = bound.handle();
         let closed = bound.session.let_go_of_closed(platform);
         let has_none = current.is_none_or(|current| closed.contains(&current));
-        if has_none && bound.on_trial {
+        let only_one = self.limits.session_windows == 1;
+        let had_no_other = only_one || bound.session.windows().is_empty();
+        if has_none && bound.on_trial && had_no_other {
             self.unbind();
             return Ok(());
         }
-        let only_one = self.limits.session_windows == 1;
         let gone = match pick {
             Pick::Handle(named) if closed.contains(named) => Some(*named),
             _ if has_none && only_one => current,

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, WindowChange};
 use offhand_core::config::Config;
+use offhand_core::desktop::Desktop;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Filter;
 use offhand_core::platform::fake::FakePlatform;
@@ -15,6 +16,8 @@ use offhand_core::platform::{
 
 use super::holder::Holder;
 use super::test_client::{BACKGROUND, one_window};
+use crate::agents::seat;
+use crate::agents_tests::Scratch;
 use crate::args::Pick;
 use crate::test_desktop::{bare, desktop, window};
 
@@ -148,6 +151,32 @@ fn a_new_window_with_the_handle_of_a_closed_one_is_a_new_one_of_the_session() {
         number == 2 && text.starts_with("window 101 \"bank\""),
         "{text}"
     );
+}
+
+#[test]
+fn no_window_in_front_takes_the_place_of_one_that_was_refused_and_closed() {
+    let scratch = Scratch::new("refused-and-closed");
+    let config = scratch.config();
+    let agent = || {
+        let holder = Holder::new(BACKGROUND, &config).unwrap();
+        holder.placed(seat(&config, "mcp", BACKGROUND, Desktop::Person))
+    };
+    let ((mut one, mut two), all) = ((desktop(), desktop()), Filter::default());
+    let [notes, mail] = [101, 103].map(|handle| Pick::Handle(WindowHandle(handle)));
+    let mut other = agent();
+    other.observe(&mut one, &mail, &all).unwrap();
+    other.act(&mut one, 1, "click #7").unwrap();
+    let mut holder = agent();
+    holder.observe(&mut two, &notes, &all).unwrap();
+    holder.observe(&mut two, &mail, &all).unwrap();
+    let refused = holder.act(&mut two, 2, "click #7").unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Refused);
+    two.close(WindowHandle(103));
+    let error = holder.observe(&mut two, &Pick::Keyboard, &all).unwrap_err();
+    assert_eq!(error.code, ErrorCode::StaleRef);
+    assert!(error.message.contains("`status` lists"), "{error}");
+    // It goes on in the one it has.
+    assert_eq!(holder.observe(&mut two, &notes, &all).unwrap().0, 3);
 }
 
 #[test]
