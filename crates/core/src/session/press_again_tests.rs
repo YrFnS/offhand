@@ -142,17 +142,47 @@ fn the_link_around_what_is_there_is_judged_too() {
     // A picture "Visa" in a link, where "Save draft" was.
     for (link, ends) in [("Delete all", REFUSED), ("Apples", BOTH)] {
         let mut screen = clicked(named("Visa"));
-        screen.around = Some(node(21, Role::Link, link, Some((100, 200, 80, 20))));
+        screen.around = vec![node(21, Role::Link, link, None)];
         assert_eq!(clicks(&mut screen, DOUBLE), ends, "{link}");
     }
 }
 
 #[test]
 fn a_region_that_was_around_it_all_along_stops_no_press() {
-    let region = || Some(node(21, Role::Group, "Delete all", None));
+    let region = || vec![node(21, Role::Group, "Delete all", None)];
     let mut screen = clicked(named("Visa"));
     (screen.was_around, screen.around) = (region(), region());
     assert_eq!(clicks(&mut screen, DOUBLE), BOTH);
+}
+
+#[test]
+fn what_is_new_is_told_from_what_was_around_the_old() {
+    let (region, link, row) = (Role::Group, Role::Link, Role::ListItem);
+    let all = |all: &[(Role, &str)]| -> Vec<RawElement> {
+        all.iter()
+            .map(|&(role, name)| node(21, role, name, None))
+            .collect()
+    };
+    let ends = |was: &[(Role, &str)], first: &str, now: &[(Role, &str)]| {
+        let mut screen = clicked(named(first));
+        (screen.was_around, screen.around) = (all(was), all(now));
+        clicks(&mut screen, DOUBLE)
+    };
+    // The button itself, and one around a picture, in a region of its name.
+    let account = (region, "Delete account");
+    assert_eq!(ends(&[account], "Delete account", &[account]), REFUSED);
+    let button = (Role::Button, "Delete account");
+    assert_eq!(ends(&[account], "Bin", &[button, account]), REFUSED);
+    assert_eq!(ends(&[account], "Bin", &[account, account]), REFUSED);
+    // What is left is a part with no name of the link that was around it.
+    let send = (link, "Send");
+    assert_eq!(ends(&[send], "", &[send]), REFUSED);
+    assert_eq!(ends(&[account], "", &[account]), BOTH);
+    // A row that was read says so in its name, and a link that changed is new.
+    let (unread, read) = ("Unread, Bob, send it", "Bob, send it");
+    assert_eq!(ends(&[(row, unread)], "Bob", &[(row, read)]), BOTH);
+    assert_eq!(ends(&[(row, "Bob")], "Bob", &[(row, read)]), REFUSED);
+    assert_eq!(ends(&[(link, unread)], "Bob", &[(link, read)]), REFUSED);
 }
 
 #[test]

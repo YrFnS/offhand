@@ -7,6 +7,7 @@ use super::own_mouse;
 use super::own_post::after;
 use super::point::Place;
 use crate::error::{Error, ErrorCode};
+use crate::perception::Role;
 use crate::platform::{Platform, RawElement, WindowHandle};
 use crate::safety::RiskRules;
 
@@ -106,10 +107,48 @@ impl<'a> Second<'a> {
         if now.is_empty() {
             return own_mouse::lands_on(platform, self.window, self.on, (self.at, None), rules);
         }
-        // A press on a part acts on the link or button around it as well.
-        let new = |one: &&RawElement| self.was.iter().all(|was| was.name != one.name);
-        now.iter().filter(new).try_for_each(|one| {
+        let judge = |one: &RawElement| {
             own_mouse::lands_on(platform, self.window, self.on, (self.at, Some(one)), rules)
-        })
+        };
+        new(&self.was, now, rules).into_iter().try_for_each(judge)
     }
+}
+
+/// Those of `now` that `was` does not hold already. The one the press lands on
+/// is held to the one it landed on before, never to a region around that one: a
+/// button "Delete account" can come up in a region of that name. What is around
+/// it is new when there is more of its kind than there was.
+fn new<'a>(was: &[RawElement], now: &'a [RawElement], rules: &RiskRules) -> Vec<&'a RawElement> {
+    let named = |one: Option<&RawElement>| one.map(|one| one.name.clone());
+    let front = front(now).filter(|_| named(front(now)) != named(front(was)));
+    // Each name is held to the words once: that takes a while, and the second
+    // press must not come late. What matches none is let through anyway.
+    // A row says what is in it and changes its name when it is read, so all but
+    // links and buttons are told apart by the risk word alone.
+    let kind = |one: &RawElement| {
+        let word = rules.risky_word(&one.name)?;
+        let name = if pressed(one) { &one.name } else { word };
+        Some((one.role, name.to_owned()))
+    };
+    let kinds = |all: &[RawElement]| all.iter().map(kind).collect::<Vec<_>>();
+    let (had, has) = (kinds(was), kinds(now));
+    let count = |all: &[_], one: &_| all.iter().filter(|other| *other == one).count();
+    let around = now.iter().zip(&has).skip(1);
+    let more = around
+        .filter(|(_, kind)| kind.is_some() && count(&has, kind) > count(&had, kind))
+        .map(|(one, _)| one);
+    front.into_iter().chain(more).collect()
+}
+
+/// The one a press on the first of `all` lands on: the link or button around a
+/// part that has no name, and else the part itself.
+fn front(all: &[RawElement]) -> Option<&RawElement> {
+    let first = all.first()?;
+    let named = all.iter().find(|one| !one.name.is_empty());
+    let around = named.filter(|one| first.name.is_empty() && pressed(one));
+    around.or(Some(first))
+}
+
+const fn pressed(one: &RawElement) -> bool {
+    matches!(one.role, Role::Button | Role::Link | Role::MenuItem)
 }

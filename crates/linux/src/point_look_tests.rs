@@ -129,26 +129,23 @@ fn the_page_of_a_webkitgtk_view_is_seen_for_the_second_press_alone() {
 /// The names the looks give, the strict one first, where each of `line` is
 /// around the next and the last is at the point.
 fn around(line: &[(u32, &'static str)]) -> [Vec<String>; 2] {
-    const PATHS: [&str; 5] = ["/1", "/2", "/3", "/4", "/5"];
-    const BELOW: [&[&str]; 5] = [&["/2"], &["/3"], &["/4"], &["/5"], &[]];
+    const PATHS: [&str; 8] = ["/1", "/2", "/3", "/4", "/5", "/6", "/7", "/8"];
+    let first = PATHS.len() - line.len();
     let mut things = page((39, ""), &["/page"]);
     things.truncate(3);
-    things[2].children = &["/1"];
+    things[2].children = &PATHS[first..=first];
     for (at, (role, name)) in line.iter().enumerate() {
         things.push(Thing {
-            path: PATHS[at],
+            path: PATHS[first + at],
             role: *role,
             name,
-            children: if at + 1 < line.len() { BELOW[at] } else { &[] },
+            children: PATHS
+                .get(first + at + 1..first + at + 2)
+                .unwrap_or_default(),
             ..page((39, ""), &[]).swap_remove(1)
         });
     }
-    let at: fn(&str, usize) -> &'static str = match line.len() {
-        1 => |path, _| if path == "/frame" { "/1" } else { NOTHING },
-        2 => |path, _| if path == "/frame" { "/2" } else { NOTHING },
-        3 => |path, _| if path == "/frame" { "/3" } else { NOTHING },
-        _ => |path, _| if path == "/frame" { "/4" } else { NOTHING },
-    };
+    let at = |path: &str, _: usize| if path == "/frame" { "/8" } else { NOTHING };
     let fake = app("look-around", things, at);
     let mut bus = Bus::open(&fake.door(), LIMIT).expect("the bus opens");
     [false, true].map(|said| {
@@ -179,7 +176,12 @@ fn a_part_is_judged_by_all_that_is_around_it_and_has_a_name() {
     assert_eq!(said(&two), ", Next, Pay now");
     assert_eq!(said(&[(SECTION, "Card"), (TEXT, "")]), ", Card");
     assert_eq!(said(&[(SECTION, "Card"), (TEXT, "Visa")]), "Visa, Card");
-    // Nothing past the page.
+    let mut deep = [(SECTION, ""); 8];
+    (deep[0], deep[7]) = ((LINK, "Pay now"), (TEXT, "Visa"));
+    assert_eq!(said(&deep), "Visa, Pay now");
+    // Nothing past a dialog or the page.
+    let dialog = [(LINK, "Pay now"), (16, "Question"), (TEXT, "Visa")];
+    assert_eq!(said(&dialog), "Visa");
     assert_eq!(
         said(&[(LINK, "Pay now"), (95, "Shop"), (TEXT, "Visa")]),
         "Visa"

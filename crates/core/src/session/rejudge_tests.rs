@@ -27,8 +27,8 @@ pub(super) struct Moves {
     /// It cannot say what is at a point, before `next` is there and after.
     pub(super) blind: (bool, bool),
     /// What is around the element at a point before `next` is there, and after.
-    pub(super) was_around: Option<RawElement>,
-    pub(super) around: Option<RawElement>,
+    pub(super) was_around: Vec<RawElement>,
+    pub(super) around: Vec<RawElement>,
     /// How long it takes to say so.
     pub(super) slow: Duration,
     /// What the screen shows once a question has been answered.
@@ -43,8 +43,8 @@ impl Moves {
             next: Some(next),
             on_click: false,
             blind: (false, false),
-            was_around: None,
-            around: None,
+            was_around: Vec::new(),
+            around: Vec::new(),
             slow: Duration::ZERO,
             after_answer: None,
         }
@@ -80,7 +80,7 @@ impl Platform for Moves {
         } else {
             &mut self.around
         };
-        all.extend(around.take());
+        all.append(around);
         Ok(all)
     }
 
