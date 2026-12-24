@@ -120,7 +120,9 @@ fn with_around(bus: &mut Bus, one: RawElement, mut node: Node) -> Result<Vec<Raw
         };
         role = mapping::role(kind);
         if !name.is_empty() && !ends(role) {
-            all.push(RawElement::new(ElementHandle(0), role, name));
+            let mut around = RawElement::new(ElementHandle(0), role, name);
+            around.identity = Some(RawElement::identity_of(&node));
+            all.push(around);
         }
     }
     Ok(all)
