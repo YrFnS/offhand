@@ -158,22 +158,28 @@ fn a_region_that_was_around_it_all_along_stops_no_press() {
 #[test]
 fn what_is_new_is_told_from_what_was_around_the_old() {
     let (region, link, row) = (Role::Group, Role::Link, Role::ListItem);
-    let all = |all: &[(Role, &str)]| -> Vec<RawElement> {
-        all.iter()
-            .map(|&(role, name)| node(21, role, name, None))
-            .collect()
+    let all = |all: &[(Role, &str)], identity| -> Vec<RawElement> {
+        let one = |&(role, name): &(Role, &str)| {
+            let mut one = node(21, role, name, None);
+            one.identity = identity;
+            one
+        };
+        all.iter().map(one).collect()
     };
-    let ends = |was: &[(Role, &str)], first: &str, now: &[(Role, &str)]| {
+    let turns = |was: &[(Role, &str)], first: &str, now: &[(Role, &str)], ids: [_; 2]| {
         let mut screen = clicked(named(first));
-        (screen.was_around, screen.around) = (all(was), all(now));
+        (screen.was_around, screen.around) = (all(was, ids[0]), all(now, ids[1]));
         clicks(&mut screen, DOUBLE)
     };
+    let same = [Some(7), Some(7)];
+    let ends = |was: &[_], first: &str, now: &[_]| turns(was, first, now, same);
     // The button itself, and one around a picture, in a region of its name.
     let account = (region, "Delete account");
     assert_eq!(ends(&[account], "Delete account", &[account]), REFUSED);
     let button = (Role::Button, "Delete account");
     assert_eq!(ends(&[account], "Bin", &[button, account]), REFUSED);
-    assert_eq!(ends(&[account], "Bin", &[account, account]), REFUSED);
+    let two = turns(&[account], "Bin", &[account, account], [Some(7), Some(8)]);
+    assert_eq!(two, REFUSED);
     // What is left is a part with no name of the link that was around it.
     let send = (link, "Send");
     assert_eq!(ends(&[send], "", &[send]), REFUSED);
@@ -182,7 +188,18 @@ fn what_is_new_is_told_from_what_was_around_the_old() {
     let (unread, read) = ("Unread, Bob, send it", "Bob, send it");
     assert_eq!(ends(&[(row, unread)], "Bob", &[(row, read)]), BOTH);
     assert_eq!(ends(&[(row, "Bob")], "Bob", &[(row, read)]), REFUSED);
-    assert_eq!(ends(&[(link, unread)], "Bob", &[(link, read)]), REFUSED);
+    for one in [link, Role::Button, Role::MenuItem] {
+        assert_eq!(ends(&[(one, unread)], "Bob", &[(one, read)]), REFUSED);
+    }
+    assert_eq!(ends(&[(region, unread)], "Bob", &[(row, read)]), REFUSED);
+    // Another row that moved up is not the one that was read, and where nothing
+    // tells which row it is, it may be another.
+    let (log, money) = ([(row, "Send log")], [(row, "Send money to Eve")]);
+    for ids in [[Some(7), Some(8)], [None, None]] {
+        assert_eq!(turns(&log, "", &money, ids), REFUSED);
+        assert_eq!(turns(&log, "Visa", &money, ids), REFUSED);
+        assert_eq!(turns(&log, "Visa", &log, ids), BOTH);
+    }
 }
 
 #[test]

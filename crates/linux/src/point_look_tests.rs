@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use offhand_core::platform::RawElement;
 use zbus::{ObjectPath, Variant};
 
 use crate::bus::Bus;
@@ -234,4 +235,17 @@ fn an_element_of_another_app_is_no_answer() {
     let at = |path: &str, _: usize| if path == "/frame" { FOREIGN } else { NOTHING };
     let [strict, said] = looks(&app("look-foreign", things, at)).map(|(name, _)| name);
     assert_eq!((strict, said), (None, None));
+}
+
+#[test]
+fn what_is_around_is_the_same_element_at_the_next_look() {
+    let at = |path: &str, _: usize| if path == "/frame" { "/pay" } else { NOTHING };
+    let mut things = page((39, ""), &["/page"]);
+    things[3].name = "Card";
+    let mut bus = Bus::open(&app("look-identity", things, at).door(), LIMIT);
+    let bus = bus.as_mut().expect("the bus opens");
+    let found = look(bus, &node("/frame"), (20, 20), LIMIT, true, |_| ()).expect("a look");
+    let card = RawElement::identity_of(&node("/form"));
+    assert_eq!(found[1].name, "Card");
+    assert_eq!(found[1].identity, Some(card));
 }

@@ -117,26 +117,25 @@ impl<'a> Second<'a> {
 /// Those of `now` that `was` does not hold already. The one the press lands on
 /// is held to the one it landed on before, never to a region around that one: a
 /// button "Delete account" can come up in a region of that name. What is around
-/// it is new when there is more of its kind than there was.
+/// it is new when there are more of its role and name than there were.
 fn new<'a>(was: &[RawElement], now: &'a [RawElement], rules: &RiskRules) -> Vec<&'a RawElement> {
     let named = |one: Option<&RawElement>| one.map(|one| one.name.clone());
     let front = front(now).filter(|_| named(front(now)) != named(front(was)));
-    // Each name is held to the words once: that takes a while, and the second
-    // press must not come late. What matches none is let through anyway.
-    // A row says what is in it and changes its name when it is read, so all but
-    // links and buttons are told apart by the risk word alone.
-    let kind = |one: &RawElement| {
-        let word = rules.risky_word(&one.name)?;
-        let name = if pressed(one) { &one.name } else { word };
-        Some((one.role, name.to_owned()))
+    let count = |all: &[RawElement], one: &RawElement| {
+        let alike = |other: &&RawElement| (other.role, &other.name) == (one.role, &one.name);
+        all.iter().filter(alike).count()
     };
-    let kinds = |all: &[RawElement]| all.iter().map(kind).collect::<Vec<_>>();
-    let (had, has) = (kinds(was), kinds(now));
-    let count = |all: &[_], one: &_| all.iter().filter(|other| *other == one).count();
-    let around = now.iter().zip(&has).skip(1);
-    let more = around
-        .filter(|(_, kind)| kind.is_some() && count(&has, kind) > count(&had, kind))
-        .map(|(one, _)| one);
+    // A row says what is in it, so the same one can change its name when it is
+    // read. Another row of the same risk word is another one all the same.
+    let renamed = |one: &RawElement| {
+        let same = |old: &&RawElement| {
+            old.identity.is_some() && (old.identity, old.role) == (one.identity, one.role)
+        };
+        let old = was.iter().find(same).filter(|_| !pressed(one));
+        old.is_some_and(|old| rules.risky_word(&old.name) == rules.risky_word(&one.name))
+    };
+    let more = now.iter().skip(1);
+    let more = more.filter(|one| count(now, one) > count(was, one) && !renamed(one));
     front.into_iter().chain(more).collect()
 }
 
