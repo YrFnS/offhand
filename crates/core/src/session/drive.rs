@@ -4,13 +4,14 @@ use std::time::Duration;
 use std::{iter, mem};
 
 use super::admit::Step;
-use super::double::{self, Second};
+use super::double::Second;
 use super::fresh::Spot;
 use super::front::{self, Aim};
 use super::held::Held;
 use super::menu::{self, Sends};
 use super::pause::Pause;
 use super::point::{self, Place};
+use super::rejudge::Again;
 use super::state;
 use super::stop_key::StopKey;
 use super::travel;
@@ -52,7 +53,7 @@ pub(super) fn perform(
     (step, mut typed_in): (&Step<'_>, Option<WindowHandle>),
     (limits, rules, stop_key, person): (&Limits, &RiskRules, &mut StopKey, &mut Pause),
     sleep: &mut dyn FnMut(Duration),
-    again: &mut dyn FnMut(&mut dyn Platform, &Command) -> Result<bool, Error>,
+    again: &mut Again<'_>,
 ) -> Result<(), Error> {
     let mut before: Vec<Look> = Vec::new();
     // The line's checks may have asked the person and waited for them.
@@ -234,11 +235,17 @@ pub(super) fn perform(
         _ => None,
     };
     let mut downs = 0;
-    let mut spaces = matches!(step, Step::Type { spaces: true, .. });
+    // What the line was judged on last. A space in a text presses nothing.
+    let mut judged = if let Step::Type { judged, .. } = step {
+        judged.clone()
+    } else {
+        None
+    };
     let mut held = Held::new(platform);
     events.iter().enumerate().try_for_each(|(index, timed)| {
         let look = before.iter().find(|look| look.at == index);
-        if let Some(look) = look.filter(|look| !(look.space && spaces)) {
+        let text = judged.as_ref().is_some_and(safety::takes_spaces);
+        if let Some(look) = look.filter(|look| !(look.space && text)) {
             if look.pressed {
                 person.wait(held.platform(), stop_key, ANSWERS, sleep)?;
             }
@@ -247,7 +254,8 @@ pub(super) fn perform(
                 Some(of) if look.repeat => front::same_keyboard(held.platform(), window, of)?,
                 _ => typed_in = Some(held.platform().keyboard_in(window)?),
             }
-            spaces = again(held.platform(), &look.rest).map_err(|error| {
+            let known = judged.as_ref().filter(|_| look.space);
+            judged = again(held.platform(), &look.rest, known).map_err(|error| {
                 Error::new(
                     error.code,
                     format!("{} ({} were posted)", error.message, look.said),
@@ -257,8 +265,10 @@ pub(super) fn perform(
         }
         downs += u8::from(matches!(timed.event, InputEvent::ButtonDown(_)));
         if let (Some(second), 2, InputEvent::ButtonDown(_)) = (&second, downs, &timed.event) {
-            person.wait(held.platform(), stop_key, double::ANSWERS, sleep)?;
-            second.check(held.platform(), rules)?;
+            let mut wait = |platform: &mut dyn Platform, time| {
+                person.wait(platform, stop_key, time, &mut *sleep)
+            };
+            second.check(held.platform(), rules, &mut wait)?;
         }
         if !timed.wait.is_zero() {
             sleep(timed.wait);

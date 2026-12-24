@@ -3,14 +3,14 @@
 
 use std::time::Duration;
 
-use super::fixtures::{node, run, show, tree, tree_focused_on, tree_with};
+use super::fixtures::{node, run, show, stop_code, tree, tree_focused_on, tree_with};
 use super::rejudge_tests::{Moves, go, plain_next};
 use super::repeat_tests::waited_on;
 use crate::error::ErrorCode;
 use crate::modes::Mode;
-use crate::perception::Role;
+use crate::perception::{Capabilities, Role};
 use crate::platform::fake::Received;
-use crate::platform::{InputEvent, RawElement};
+use crate::platform::{Answer, InputEvent, RawElement};
 
 /// "Save draft" has the keyboard, and the first press leads to `next`.
 fn from_a_button(next: RawElement) -> Moves {
@@ -51,6 +51,7 @@ fn an_app_gets_time_to_answer_a_typed_press_and_a_space_in_a_text_is_none() {
     assert_eq!(waited_on(&mut to(), r#"type "a b  c""#), Duration::ZERO);
     assert_eq!(waited_on(&mut to(), r#"type "a\tb c""#), Duration::ZERO);
     assert_eq!(waited_on(&mut to(), r#"type "a\nb c\n\nd""#), one * 3);
+    assert_eq!(waited_on(&mut to(), r#"type "a\rb""#), one);
     let mut on_button = from_a_button(plain_next());
     assert_eq!(waited_on(&mut on_button, r#"type " a b c""#), one);
     // An Enter before a Tab is answered before what the Tab reached is judged.
@@ -58,43 +59,132 @@ fn an_app_gets_time_to_answer_a_typed_press_and_a_space_in_a_text_is_none() {
     assert_eq!(waited_on(&mut screen, "key enter tab enter"), one);
 }
 
-/// What `line` ends with, and its presses, when the first leaves the button
-/// `name` at `at`.
-fn double(line: &str, name: &str, at: (i32, i32, u32, u32)) -> (Option<ErrorCode>, usize) {
-    let mut root = tree();
-    root.children
-        .retain(|child| child.name != "Save draft" && child.name != "Send");
-    root.children.push(node(9, Role::Button, name, Some(at)));
-    let mut screen = Moves::to(root);
+/// "Save draft" becomes what `change` makes of it at the first click.
+fn clicked(change: impl FnOnce(&mut RawElement)) -> Moves {
+    let mut screen = Moves::to(tree_with("Save draft", change));
     screen.on_click = true;
-    let code = go(&mut screen, line);
+    screen
+}
+
+/// What `line` ends with on `screen`, and how often it pressed the mouse.
+fn clicks(screen: &mut Moves, line: &str) -> (Option<ErrorCode>, usize) {
+    let stopped = run(Mode::Drive, screen, line).stopped;
     assert!(screen.fake.asked().is_empty(), "{line}");
+    if let Some(stop) = &stopped {
+        let said = "the first 1 of the 2 clicks were posted";
+        assert!(stop.error.message.contains(said), "{}", stop.error);
+    }
     let down = |one: &&Received| matches!(one, Received::Input(InputEvent::ButtonDown(_)));
     let downs = screen.fake.received().iter().filter(down).count();
-    (code, downs)
+    (stopped.map(|stop| stop.error.code), downs)
 }
+
+fn named(name: &str) -> impl FnOnce(&mut RawElement) {
+    move |save| name.clone_into(&mut save.name)
+}
+
+const DOUBLE: &str = "click #2 double";
+const REFUSED: (Option<ErrorCode>, usize) = (Some(ErrorCode::Refused), 1);
+const BOTH: (Option<ErrorCode>, usize) = (None, 2);
 
 #[test]
 fn the_second_press_of_a_double_click_is_judged_by_what_the_first_put_there() {
-    let there = (100, 200, 80, 20);
-    for line in ["click #2 double", "click #2 double shift"] {
-        let refused = (Some(ErrorCode::Refused), 1);
-        assert_eq!(double(line, "Delete all", there), refused, "{line}");
-        assert_eq!(double(line, "Apples", there), (None, 2), "{line}");
+    for line in [DOUBLE, "click #2 double shift", "click #2 right double"] {
+        let mut screen = clicked(named("Delete all"));
+        assert_eq!(clicks(&mut screen, line), REFUSED, "{line}");
+        let mut screen = clicked(named("Apples"));
+        assert_eq!(clicks(&mut screen, line), BOTH, "{line}");
     }
-    assert_eq!(double("click #2", "Delete all", there), (None, 1));
+    let mut screen = clicked(named("Delete all"));
+    assert_eq!(clicks(&mut screen, "click #2"), (None, 1));
 }
 
 #[test]
-fn an_element_that_changed_gets_no_second_press_where_nothing_says_what_is_there() {
-    for (next, code) in [(tree(), None), (relabelled(), Some(ErrorCode::StaleRef))] {
-        let mut screen = Moves::to(next);
-        (screen.on_click, screen.blind) = (true, true);
-        assert_eq!(go(&mut screen, "click #2 double"), code);
+fn a_platform_that_says_what_is_there_only_before_or_after_is_not_trusted() {
+    for (blind, name, ends) in [
+        ((true, false), "Delete all", REFUSED),
+        ((true, false), "Apples", BOTH),
+        ((false, true), "Apples", REFUSED),
+        // Neither: the element says itself what it is.
+        ((true, true), "Delete all", REFUSED),
+        ((true, true), "Apples", BOTH),
+    ] {
+        let mut screen = clicked(named(name));
+        screen.blind = blind;
+        assert_eq!(clicks(&mut screen, DOUBLE), ends, "{blind:?} {name}");
+    }
+    let place = |x: i32, width: u32| {
+        move |save: &mut RawElement| {
+            let bounds = save.bounds.as_mut().unwrap();
+            (bounds.x, bounds.width) = (x, width);
+        }
+    };
+    let (mut grown, mut away) = (clicked(place(100, 90)), clicked(place(400, 80)));
+    (grown.blind, away.blind) = ((true, true), (true, true));
+    assert_eq!(clicks(&mut grown, DOUBLE), BOTH);
+    assert_eq!(clicks(&mut away, DOUBLE), (Some(ErrorCode::StaleRef), 1));
+}
+
+#[test]
+fn what_was_there_all_along_gets_both_presses() {
+    // A row with a part that a risk word names, which was judged as the row.
+    let mut root = tree();
+    let part = node(20, Role::Text, "Send", Some((130, 205, 20, 10)));
+    root.children.push(part);
+    let mut screen = Moves::to(root.clone());
+    show(&mut screen.fake, root);
+    screen.on_click = true;
+    assert_eq!(clicks(&mut screen, DOUBLE), BOTH);
+}
+
+#[test]
+fn an_app_gets_time_to_answer_the_first_click_and_a_slow_look_is_part_of_it() {
+    let mut screen = clicked(named("Apples"));
+    let time = waited_on(&mut screen, DOUBLE);
+    assert_eq!(time, Duration::from_millis(200));
+    let mut screen = clicked(named("Apples"));
+    screen.slow = Duration::from_millis(250);
+    assert!(waited_on(&mut screen, DOUBLE) <= Duration::from_millis(100));
+}
+
+/// The window with an element of `role` called `name` on the keyboard.
+fn on(role: Role, name: &str) -> RawElement {
+    tree_with("To", |to| {
+        (to.role, to.name) = (role, name.to_owned());
+        to.capabilities = Capabilities::default();
+    })
+}
+
+#[test]
+fn a_space_on_a_closed_list_is_a_press() {
+    for (role, code) in [
+        (Role::ComboBox, Some(ErrorCode::NeedsConfirm)),
+        (Role::Other, Some(ErrorCode::NeedsConfirm)),
+        (Role::TextField, None),
+        (Role::Document, None),
+    ] {
+        for mode in [Mode::DryRun, Mode::Drive] {
+            let mut screen = Moves::to(tree_focused_on("Send"));
+            show(&mut screen.fake, on(role, "Apples"));
+            let ran = run(mode, &mut screen, r#"type "  ""#);
+            assert_eq!(stop_code(&ran), code, "{role:?} {mode:?}");
+        }
     }
 }
 
-/// The button "Save draft" now says "Pay now".
-fn relabelled() -> RawElement {
-    tree_with("Save draft", |save| save.name = "Pay now".to_owned())
+#[test]
+fn one_yes_covers_the_words_typed_into_one_element_and_no_other() {
+    let line = r#"type "one two three""#;
+    let message = || on(Role::Other, "Send a message");
+    let mut screen = Moves::to(message());
+    show(&mut screen.fake, message());
+    screen.fake.answer(Answer::Yes);
+    assert_eq!(go(&mut screen, line), None);
+    assert_eq!(screen.fake.asked().len(), 1);
+
+    let mut screen = Moves::to(tree_focused_on("Send"));
+    show(&mut screen.fake, message());
+    screen.fake.answer(Answer::Yes);
+    assert_eq!(go(&mut screen, line), Some(ErrorCode::NeedsConfirm));
+    assert_eq!(screen.fake.asked().len(), 2);
 }

@@ -24,8 +24,10 @@ pub(super) struct Moves {
     next: Option<RawElement>,
     /// The first click brings `next` as well.
     pub(super) on_click: bool,
-    /// It cannot say what is at a point.
-    pub(super) blind: bool,
+    /// It cannot say what is at a point, before `next` is there and after.
+    pub(super) blind: (bool, bool),
+    /// How long it takes to say so.
+    pub(super) slow: Duration,
     /// What the screen shows once a question has been answered.
     after_answer: Option<RawElement>,
 }
@@ -37,7 +39,8 @@ impl Moves {
             steps: Vec::new(),
             next: Some(next),
             on_click: false,
-            blind: false,
+            blind: (false, false),
+            slow: Duration::ZERO,
             after_answer: None,
         }
     }
@@ -66,7 +69,9 @@ impl Platform for Moves {
         x: i32,
         y: i32,
     ) -> Result<Option<RawElement>, Error> {
-        if self.blind {
+        std::thread::sleep(self.slow);
+        let (before, after) = self.blind;
+        if if self.next.is_some() { before } else { after } {
             return Ok(None);
         }
         self.fake.element_at(window, x, y)
@@ -89,7 +94,7 @@ impl Platform for Moves {
         let moves = if let InputEvent::KeyUp(key) = event {
             named(key)
         } else {
-            matches!(event, InputEvent::Text(text) if ["\t", "\n", " "].contains(&text.as_str()))
+            matches!(event, InputEvent::Text(text) if ["\t", "\n", "\r", " "].contains(&text.as_str()))
                 || (self.on_click && matches!(event, InputEvent::ButtonUp(_)))
         };
         if moves && let Some(next) = self.steps.pop().or_else(|| self.next.take()) {

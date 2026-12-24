@@ -26,7 +26,7 @@ pub(super) const HOLDS_A_KEY: &str = "a click posted to a window cannot hold a m
 /// of its own (`rejudge::again`).
 pub(super) struct Posting<'a> {
     pub rules: &'a RiskRules,
-    pub again: &'a mut dyn FnMut(&mut dyn Platform, &Command) -> Result<bool, Error>,
+    pub again: &'a mut super::rejudge::Again<'a>,
     /// The session's snapshot, which says what window an element is in.
     pub snapshot: Option<&'a Snapshot>,
 }
@@ -171,7 +171,7 @@ pub(super) fn text(
         let mut post = || {
             if sent > 0 && safety::moves_keyboard(characters[sent - 1]) {
                 let text = characters[sent..].iter().collect();
-                (posting.again)(platform, &Command::Type { text })?;
+                (posting.again)(platform, &Command::Type { text }, None)?;
                 // The question may have stayed open for seconds, and the
                 // person may have stopped the session meanwhile.
                 stop_key.check(platform)?;

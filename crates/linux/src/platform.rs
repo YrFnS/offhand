@@ -380,7 +380,11 @@ impl Platform for LinuxPlatform {
         x: i32,
         y: i32,
     ) -> Result<Option<RawElement>, Error> {
-        self.element_under(window, x, y)
+        self.element_under(window, x, y, false)
+    }
+
+    fn said_at(&mut self, on: WindowHandle, x: i32, y: i32) -> Result<Option<RawElement>, Error> {
+        self.element_under(on, x, y, true)
     }
 
     /// A window manager decides what a window it brings back gets, and

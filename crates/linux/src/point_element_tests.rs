@@ -6,7 +6,7 @@ use offhand_core::perception::{Bounds, Role};
 use offhand_core::platform::{ElementHandle, RawElement};
 
 use crate::atspi::Node;
-use crate::point_element::{answer, descend, holds};
+use crate::point_element::{answer, descend, holds, skipped};
 
 fn node(path: &str) -> Node {
     Node {
@@ -185,4 +185,21 @@ fn a_walk_whose_calls_each_answer_inside_the_time_ends_with_io_at_the_time_in_al
         "{:?}",
         began.elapsed()
     );
+}
+
+#[test]
+fn an_answer_that_skips_levels_counts_only_for_a_look_that_stops_a_press() {
+    let says = app(&[
+        ("frame", "button", Some("section")),
+        ("button", "button", Some("section")),
+    ]);
+    assert_eq!(walk(&says).unwrap(), None);
+    let step = |asked: &Node| Ok(says.get(asked).cloned().map(|one| skipped(asked, one)));
+    let line = descend(&node("frame"), SLOW, step).unwrap();
+    assert_eq!(paths(line), ["frame", "button"]);
+    // One of another app is still none.
+    let mut other = node("button");
+    other.app = ":1.8".to_owned();
+    let step = |asked: &Node| Ok(Some(skipped(asked, (other.clone(), None))));
+    assert_eq!(descend(&node("frame"), SLOW, step).unwrap(), None);
 }
