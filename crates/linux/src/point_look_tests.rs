@@ -106,4 +106,44 @@ fn the_page_of_a_webkitgtk_view_is_seen_for_the_second_press_alone() {
     let named = ("Delete".to_owned(), "Delete".to_owned());
     assert_eq!(holder((20, "Delete"), &["/page"]), named);
     assert_eq!(holder((20, ""), &["/page", "/form"]), view(""));
+    assert_eq!(holder((39, ""), &["/page"]).1, "Pay now");
+}
+
+#[test]
+fn a_part_with_no_name_is_judged_by_the_link_around_it() {
+    let at = |path: &str, _: usize| match path {
+        "/frame" => "/text",
+        _ => NOTHING,
+    };
+    let said = |link: (u32, &'static str)| {
+        let mut things = page((39, ""), &["/page"]);
+        things.retain(|one| one.path != "/pay");
+        let part = |path, (role, name), children| Thing {
+            path,
+            role,
+            name,
+            children,
+            ..page((39, ""), &[]).swap_remove(1)
+        };
+        things.push(part("/pay", link, &["/text"]));
+        things.push(part("/text", (73, ""), &[]));
+        looks(&app("look-part", things, at))[1].0.clone()
+    };
+    assert_eq!(said((88, "Pay now")), Some("Pay now".to_owned()));
+    // Nothing around it has a name, up to the page.
+    assert_eq!(said((85, "")), Some(String::new()));
+}
+
+#[test]
+fn the_strict_look_wants_every_element_of_the_line_to_show() {
+    let at = |path: &str, _: usize| match path {
+        "/frame" => "/view",
+        "/view" => "/page",
+        "/page" => "/form",
+        "/form" => "/pay",
+        _ => NOTHING,
+    };
+    let fake = app("look-hidden", page((39, ""), &["/page"]), at);
+    let [strict, said] = looks(&fake).map(|(name, _)| name);
+    assert_eq!((strict, said), (None, Some("Pay now".to_owned())));
 }
