@@ -187,6 +187,8 @@ mod point_tests;
 #[cfg(test)]
 mod rejudge_tests;
 #[cfg(test)]
+mod repeat_tests;
+#[cfg(test)]
 mod settle_long_tests;
 #[cfg(test)]
 mod settle_tests;

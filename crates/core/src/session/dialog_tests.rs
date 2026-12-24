@@ -140,6 +140,16 @@ fn a_dialog_that_a_key_opens_ends_no_line() {
     assert_eq!(typed(4, r#"type "ab\ncd""#), (None, 5));
 }
 
+#[test]
+fn a_dialog_that_a_press_opens_gets_none_of_its_repeats() {
+    // The keyboard is looked for before the button is judged and before the
+    // first press; the dialog has it when the second one is due.
+    let stale = Some(ErrorCode::StaleRef);
+    assert_eq!(typed(2, "key enter*3"), (stale, 2));
+    // Shift going down is one look more.
+    assert_eq!(typed(3, "key shift+space*2"), (stale, 4));
+}
+
 /// Runs `lines` in drive mode on a screen where `popup` is open and other
 /// windows cover `covers`.
 fn clicked(

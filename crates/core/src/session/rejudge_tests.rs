@@ -17,17 +17,20 @@ use crate::platform::{
 
 /// A fake whose keyboard moves, to the element `next` holds it on, when a
 /// Tab or Enter key or a typed tab or line break goes through.
-struct Moves {
-    fake: FakePlatform,
+pub(super) struct Moves {
+    pub(super) fake: FakePlatform,
+    /// Where the keyboard goes before `next`, the last of them first.
+    pub(super) steps: Vec<RawElement>,
     next: Option<RawElement>,
     /// What the screen shows once a question has been answered.
     after_answer: Option<RawElement>,
 }
 
 impl Moves {
-    fn to(next: RawElement) -> Self {
+    pub(super) fn to(next: RawElement) -> Self {
         Self {
             fake: fake(),
+            steps: Vec::new(),
             next: Some(next),
             after_answer: None,
         }
@@ -70,7 +73,7 @@ impl Platform for Moves {
         } else {
             matches!(event, InputEvent::Text(text) if text == "\t" || text == "\n")
         };
-        if moves && let Some(next) = self.next.take() {
+        if moves && let Some(next) = self.steps.pop().or_else(|| self.next.take()) {
             show(&mut self.fake, next);
         }
         Ok(())
@@ -89,7 +92,7 @@ impl Platform for Moves {
     }
 }
 
-fn plain_next() -> RawElement {
+pub(super) fn plain_next() -> RawElement {
     let mut root = tree_focused_on("");
     let mut field = RawElement::new(ElementHandle(900), Role::TextField, "Subject");
     field.state.focused = true;
@@ -111,7 +114,7 @@ fn texts(fake: &FakePlatform) -> Vec<String> {
     fake.received().iter().filter_map(typed).collect()
 }
 
-fn go(screen: &mut Moves, lines: &str) -> Option<ErrorCode> {
+pub(super) fn go(screen: &mut Moves, lines: &str) -> Option<ErrorCode> {
     stop_code(&run(Mode::Drive, screen, lines))
 }
 
@@ -227,6 +230,8 @@ fn a_dry_run_does_not_say_text_after_a_mover_would_run_unasked() {
         "key tab a",
         "key enter shift+a",
         "key tab shift+enter",
+        "key enter*2",
+        "key shift+space*2",
         "type \"a\\tb\"",
         "type \"a\\nb\"",
     ] {

@@ -7,7 +7,8 @@ mod rules;
 pub(crate) use card::{called_password, only_a_number, secret_field, takes_card_details};
 pub(crate) use gate::clears;
 pub use gate::{
-    Decision, check, follows_a_mover, moves_keyboard, types_after_a_mover, types_character,
+    Decision, activates, check, follows_a_mover, moves_keyboard, types_after_a_mover,
+    types_character,
 };
 pub(crate) use rules::NameWords;
 pub use rules::RiskRules;

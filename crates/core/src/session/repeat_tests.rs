@@ -1,0 +1,118 @@
+//! Each repeat of Enter or Space in a drive `key` line is judged as a press
+//! of its own, once the app had time to answer the one before it.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use super::fixtures::{batch, run, session, tree_focused_on};
+use super::rejudge_tests::{Moves, go, plain_next};
+use crate::actions::{Key, NamedKey};
+use crate::error::ErrorCode;
+use crate::modes::Mode;
+use crate::perception::{Bounds, Role};
+use crate::platform::fake::Received;
+use crate::platform::{InputEvent, InputKey, RawElement};
+
+/// A field or a document at `at` across, or with no place, that has the
+/// keyboard.
+fn on(role: Role, at: Option<i32>) -> RawElement {
+    let mut root = plain_next();
+    let field = root.children.last_mut().unwrap();
+    field.role = role;
+    field.bounds = at.map(|x| Bounds {
+        x,
+        y: 10,
+        width: 100,
+        height: 20,
+    });
+    root
+}
+
+#[test]
+fn every_repeat_of_a_press_is_judged_on_what_the_one_before_it_reached() {
+    for line in [
+        "key enter*2",
+        "key space*3",
+        "key shift+enter*2",
+        "key a enter*2",
+    ] {
+        // The first press is on a plain button, and leads to this one.
+        let mut screen = Moves::to(tree_focused_on("Send"));
+        let stop = run(Mode::Drive, &mut screen, line).stopped.expect(line);
+        assert_eq!(stop.error.code, ErrorCode::NeedsConfirm, "{line}");
+        assert_eq!(screen.fake.asked().len(), 1, "{line}");
+        let downs = |key: NamedKey| {
+            let down = Received::Input(InputEvent::KeyDown(InputKey::Key(Key::Named(key))));
+            screen
+                .fake
+                .received()
+                .iter()
+                .filter(|one| **one == down)
+                .count()
+        };
+        let pressed = downs(NamedKey::Enter) + downs(NamedKey::Space);
+        assert_eq!(pressed, 1, "{line}: only the first went");
+    }
+    // Between plain ones all of them go, and nobody is asked.
+    let mut screen = Moves::to(tree_focused_on("Save draft"));
+    assert_eq!(go(&mut screen, "key enter*3"), None);
+    assert!(screen.fake.asked().is_empty());
+    assert_eq!(screen.fake.received().len(), 6);
+}
+
+#[test]
+fn a_stop_between_repeats_counts_every_press_that_went() {
+    let mut screen = Moves::to(tree_focused_on("Send"));
+    let stop = run(Mode::Drive, &mut screen, "key tab*3 enter*2").stopped;
+    let said = stop.expect("Send is asked about").error.message;
+    assert!(said.contains("3 of 5 presses were posted"), "{said}");
+}
+
+/// How long `line` waits, with the keyboard on `next` after its first press.
+fn waited(next: RawElement, line: &str) -> Duration {
+    let slept = Rc::new(Cell::new(Duration::ZERO));
+    let more = Rc::clone(&slept);
+    let pause = move |time| more.set(more.get() + time);
+    let mut session = session(Mode::Drive).with_pause(pause);
+    let mut screen = Moves::to(next);
+    let (number, _) = session.observe(&mut screen).unwrap();
+    let before = slept.get();
+    let ran = session.run(&mut screen, number, &batch(line)).unwrap();
+    assert_eq!(ran.stopped, None, "{line}");
+    slept.get() - before
+}
+
+#[test]
+fn an_app_gets_time_to_answer_a_press_before_the_next_and_one_field_only_twice() {
+    let one = Duration::from_millis(300);
+    let button = || tree_focused_on("Save draft");
+    assert_eq!(waited(button(), "key tab enter"), Duration::ZERO);
+    assert_eq!(waited(button(), "key enter enter"), one);
+    assert_eq!(waited(button(), "key enter*4"), one * 3);
+    // Two looks tell that a press left the keyboard in one field.
+    let field = || on(Role::TextField, Some(0));
+    for line in [
+        "key enter*3",
+        "key enter*9",
+        "key space*9",
+        "key shift+enter*9",
+    ] {
+        assert_eq!(waited(field(), line), one * 2, "{line}");
+    }
+    // Each run of repeats is looked at, whatever the one before it found.
+    assert_eq!(waited(field(), "key enter*9 tab enter*9"), one * 4);
+    // A page can go on at any press, and so can what has no place to know it by.
+    assert_eq!(waited(on(Role::Document, Some(0)), "key enter*5"), one * 4);
+    assert_eq!(waited(on(Role::TextField, None), "key enter*5"), one * 4);
+}
+
+#[test]
+fn repeats_that_go_from_field_to_field_are_judged_at_each() {
+    let fields = [Some(0), Some(200)].map(|at| on(Role::TextField, at));
+    let mut screen = Moves::to(tree_focused_on("Send"));
+    screen.steps = fields.into_iter().rev().collect();
+    let stop = run(Mode::Drive, &mut screen, "key enter*5").stopped;
+    let said = stop.expect("Send is asked about").error.message;
+    assert!(said.contains("3 of 5 presses were posted"), "{said}");
+}

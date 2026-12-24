@@ -10,14 +10,46 @@ use super::held::Held;
 use super::menu::{self, Sends};
 use super::pause::Pause;
 use super::point::{self, Place};
+use super::rejudge::Again;
 use super::state;
 use super::stop_key::StopKey;
 use super::travel;
 use crate::actions::{Button, Command, Modifiers};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
+use crate::perception::{Element, Role};
 use crate::platform::{InputEvent, InputKey, Modifier, Platform, WindowHandle};
 use crate::safety;
+
+/// A place in a line where the keyboard may have moved: what has it by then
+/// is judged before the event there is posted.
+struct Look {
+    /// The event it comes before.
+    at: usize,
+    /// The rest of the line from there.
+    rest: Command,
+    /// How much of the line went before.
+    said: String,
+    /// It comes after a press that acts, which an app needs time to answer.
+    pressed: bool,
+    /// How often the press there went before: 0 unless it repeats.
+    repeat: u16,
+}
+
+/// How long an app has to answer Enter or Space before what the keyboard
+/// reached is judged for the next press. No setting: 0 would let a page that
+/// is still busy name the control from before.
+const ANSWERS: Duration = Duration::from_millis(300);
+
+/// Whether a press left the keyboard in one field: it was on `before` and is
+/// on `now`. Its other repeats write there too. A document is no field: it
+/// can be a web page that goes somewhere else at each press.
+fn stays(before: &Element, now: &Element) -> bool {
+    let place = |on: &Element| on.bounds.map(|bounds| (bounds.x, bounds.y));
+    let same = before.name == now.name && place(before) == place(now);
+    let fields = [before, now].map(|on| on.role) == [Role::TextField; 2];
+    fields && same && place(now).is_some()
+}
 
 pub(super) fn perform(
     platform: &mut dyn Platform,
@@ -27,11 +59,9 @@ pub(super) fn perform(
     (step, mut typed_in): (&Step<'_>, Option<WindowHandle>),
     (limits, stop_key, person): (&Limits, &mut StopKey, &mut Pause),
     sleep: &mut dyn FnMut(Duration),
-    again: &mut dyn FnMut(&mut dyn Platform, &Command) -> Result<(), Error>,
+    again: &mut Again<'_>,
 ) -> Result<(), Error> {
-    // Where the keyboard may have moved, an event of the line, the rest of
-    // the line from there, and how much of it went before.
-    let mut before: Vec<(usize, Command, String)> = Vec::new();
+    let mut before: Vec<Look> = Vec::new();
     // The line's checks may have asked the person and waited for them.
     person.check(platform)?;
     // The whole line is laid out before its first event is posted, so an
@@ -123,7 +153,13 @@ pub(super) fn perform(
                 let rest = Command::Type {
                     text: chars[at..].iter().collect(),
                 };
-                before.push((at, rest, format!("{at} of {} characters", chars.len())));
+                before.push(Look {
+                    at,
+                    rest,
+                    said: format!("{at} of {} characters", chars.len()),
+                    pressed: false,
+                    repeat: 0,
+                });
             }
             chars
                 .iter()
@@ -132,21 +168,33 @@ pub(super) fn perform(
         }
         Step::Key { presses, .. } => {
             let mut events = Vec::new();
+            let all: usize = presses.iter().map(|press| usize::from(press.repeat)).sum();
+            let mut sent = 0;
             for (at, press) in presses.iter().enumerate() {
-                if safety::follows_a_mover(presses, at) {
-                    let rest = Command::Key {
-                        presses: presses[at..].to_vec(),
-                    };
-                    let said = format!("{at} of {} presses", presses.len());
-                    before.push((events.len(), rest, said));
-                }
                 let key = InputKey::Key(press.combo.key);
                 let tap = [InputEvent::KeyDown(key), InputEvent::KeyUp(key)];
-                events.extend(holding(
-                    press.combo.modifiers,
-                    tap,
-                    usize::from(press.repeat),
-                ));
+                // Each repeat of one that acts is let go of whole, so that
+                // nothing is down while the person is asked about the next.
+                let (parts, times) = if safety::activates(press) {
+                    (press.repeat, 1)
+                } else {
+                    (1, usize::from(press.repeat))
+                };
+                for part in 0..parts {
+                    if part > 0 || safety::follows_a_mover(presses, at) {
+                        let mut rest = presses[at..].to_vec();
+                        rest[0].repeat -= part;
+                        before.push(Look {
+                            at: events.len(),
+                            rest: Command::Key { presses: rest },
+                            said: format!("{sent} of {all} presses"),
+                            pressed: part > 0 || safety::activates(&presses[at - 1]),
+                            repeat: part,
+                        });
+                    }
+                    events.extend(holding(press.combo.modifiers, tap.clone(), times));
+                    sent += times;
+                }
             }
             events
         }
@@ -170,16 +218,32 @@ pub(super) fn perform(
         person.pointer_speed()
     };
     let events = travel::lay_out(platform, window, speed, events);
+    // What the last look at a repeat found, and whether the rest only write.
+    let (mut last, mut writes) = (None, false);
     let mut held = Held::new(platform);
     events.iter().enumerate().try_for_each(|(index, timed)| {
-        if let Some((_, rest, said)) = before.iter().find(|(at, ..)| *at == index) {
-            typed_in = Some(held.platform().keyboard_in(window)?);
-            again(held.platform(), rest).map_err(|error| {
+        // Repeats that only write in a text are not looked at again.
+        let look = before.iter().find(|look| look.at == index);
+        if let Some(look) = look.filter(|look| !(look.repeat > 1 && writes)) {
+            if look.pressed {
+                person.wait(held.platform(), stop_key, ANSWERS, sleep)?;
+            }
+            match typed_in {
+                // The same press again is not for a dialog the first opened.
+                Some(of) if look.repeat > 0 => front::same_keyboard(held.platform(), window, of)?,
+                _ => typed_in = Some(held.platform().keyboard_in(window)?),
+            }
+            let on = again(held.platform(), &look.rest).map_err(|error| {
                 Error::new(
                     error.code,
-                    format!("{} ({said} were posted)", error.message),
+                    format!("{} ({} were posted)", error.message, look.said),
                 )
             })?;
+            let before = last.take().filter(|_| look.repeat > 1);
+            writes = before
+                .zip(on.as_ref())
+                .is_some_and(|(was, now)| stays(&was, now));
+            last = on;
             person.check(held.platform())?;
         }
         if !timed.wait.is_zero() {
