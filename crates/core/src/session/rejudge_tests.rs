@@ -21,6 +21,8 @@ pub(super) struct Moves {
     pub(super) fake: FakePlatform,
     /// Where the keyboard goes before `next`, the last of them first.
     pub(super) steps: Vec<RawElement>,
+    /// How many more looks at the keyboard answer, before one that fails.
+    pub(super) unread_after: usize,
     next: Option<RawElement>,
     /// What the screen shows once a question has been answered.
     after_answer: Option<RawElement>,
@@ -31,6 +33,7 @@ impl Moves {
         Self {
             fake: fake(),
             steps: Vec::new(),
+            unread_after: usize::MAX,
             next: Some(next),
             after_answer: None,
         }
@@ -47,6 +50,11 @@ impl Platform for Moves {
     }
 
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        let fails = self.unread_after == 0;
+        self.unread_after = self.unread_after.checked_sub(1).unwrap_or(usize::MAX);
+        if fails {
+            return Err(Error::new(ErrorCode::Unsupported, "it changes its size"));
+        }
         self.fake.focused(window)
     }
 
