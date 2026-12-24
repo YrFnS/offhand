@@ -31,6 +31,9 @@ use crate::stacking::overlap;
 /// The most levels below the frame that are followed.
 const DEPTH: usize = 64;
 
+/// How long Chromium gets to ask its page what is at the point.
+const SETTLES: Duration = Duration::from_millis(100);
+
 /// The line of elements from `frame` down to the deepest that `step` says
 /// holds the point, the frame first, within `limit` in all (an `io` error
 /// past it, the one a bus gives for an app that does not answer); None when the line is not one of the
@@ -107,6 +110,22 @@ pub(crate) fn next(
 pub(crate) fn skipped(node: &Node, (child, parent): (Node, Option<Node>)) -> (Node, Option<Node>) {
     let own = child.app == node.app;
     (child, if own { Some(node.clone()) } else { parent })
+}
+
+/// What `look` finds, and whether the app skipped levels. For `said_at` such an
+/// app, Chromium, is asked twice, `SETTLES` apart: it answers with what it knew
+/// of the point, and only then asks its page.
+pub(crate) fn settled<T>(
+    said: bool,
+    pause: impl FnOnce(Duration),
+    mut look: impl FnMut() -> Result<(T, bool), Error>,
+) -> Result<T, Error> {
+    let (first, jumped) = look()?;
+    if !(said && jumped) {
+        return Ok(first);
+    }
+    pause(SETTLES);
+    look().map(|(now, _)| now)
 }
 
 /// The one child of `node`, a panel with no name, when it shows exactly

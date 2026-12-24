@@ -6,7 +6,7 @@ use offhand_core::perception::{Bounds, Role};
 use offhand_core::platform::{ElementHandle, RawElement};
 
 use crate::atspi::Node;
-use crate::point_element::{answer, descend, holds, skipped};
+use crate::point_element::{answer, descend, holds, settled, skipped};
 
 fn node(path: &str) -> Node {
     Node {
@@ -202,4 +202,18 @@ fn an_answer_that_skips_levels_counts_only_for_a_look_that_stops_a_press() {
     other.app = ":1.8".to_owned();
     let step = |asked: &Node| Ok(Some(skipped(asked, (other.clone(), None))));
     assert_eq!(descend(&node("frame"), SLOW, step).unwrap(), None);
+}
+
+#[test]
+fn an_app_that_skips_levels_is_asked_again_after_a_pause() {
+    for (said, jumped, gives, paused) in [
+        (true, true, "Pay now", 100),
+        (true, false, "Next", 0),
+        (false, true, "Next", 0),
+    ] {
+        let (mut says, mut slept) = (["Pay now", "Next"].to_vec(), Duration::ZERO);
+        let look = || Ok((says.pop().unwrap(), jumped));
+        let now = settled(said, |time| slept = time, look).unwrap();
+        assert_eq!((now, slept), (gives, Duration::from_millis(paused)));
+    }
 }

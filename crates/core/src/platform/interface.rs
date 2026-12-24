@@ -280,8 +280,8 @@ pub trait Platform {
         cannot("say which element is at a point")
     }
 
-    /// As `element_at`, with what an app says and the platform cannot prove.
-    /// It may stop a press, and never lets one through unasked.
+    /// As `element_at`, with what an app says and the platform cannot prove:
+    /// for the second press of a double click, which is not asked about.
     fn said_at(&mut self, on: WindowHandle, x: i32, y: i32) -> Result<Option<RawElement>, Error> {
         self.element_at(on, x, y)
     }
