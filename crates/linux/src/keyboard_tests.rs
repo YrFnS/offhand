@@ -209,3 +209,35 @@ fn a_row_has_the_keyboard_along_with_its_list_and_an_element_with_a_part_of_it()
     let failed = given.expect_err("the row does not say so");
     assert_eq!((failed.code, told), (ErrorCode::Refused, 1));
 }
+
+/// A WebKitGTK view: the pane, its page and, with `button` and `field`, one
+/// element of the page each say what they are given.
+fn view(test: &str, [page, button, field]: [u64; 3]) -> Fake {
+    app(
+        test,
+        vec![
+            thing("/frame", (23, ""), 0, &["/box"]),
+            thing("/box", (GROUP, ""), 0, &["/pane"]),
+            thing("/pane", (49, ""), FOCUSED, &["/page"]),
+            thing("/page", (PAGE, "Shop"), page, &["/form", "/secret"]),
+            thing("/form", (GROUP, ""), 0, &["/pay"]),
+            thing("/pay", (43, "Pay now"), button, &[]),
+            thing("/secret", (PASSWORD, "Password"), field, &[]),
+        ],
+    )
+}
+
+#[test]
+fn in_a_webkitgtk_view_the_innermost_that_says_so_has_the_keyboard() {
+    for (test, says, name) in [
+        ("keyboard-kit-button", [FOCUSED, FOCUSED, 0], "Pay now"),
+        ("keyboard-kit-field", [FOCUSED, 0, FOCUSED], "Password"),
+        ("keyboard-kit-part", [0, FOCUSED, 0], "Pay now"),
+        ("keyboard-kit-page", [FOCUSED, 0, 0], "Shop"),
+        ("keyboard-kit-pane", [0, 0, 0], ""),
+    ] {
+        let found = focused(&view(test, says)).expect(test).expect(test);
+        assert_eq!(found.name, name, "{test}");
+        assert_eq!(found.state.password, name == "Password", "{test}");
+    }
+}

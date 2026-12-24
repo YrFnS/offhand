@@ -171,6 +171,9 @@ mod platform_tests;
 mod point_element;
 #[cfg(test)]
 mod point_element_tests;
+mod point_look;
+#[cfg(test)]
+mod point_look_tests;
 mod point_shows;
 #[cfg(test)]
 mod point_shows_tests;

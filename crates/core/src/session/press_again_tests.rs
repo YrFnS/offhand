@@ -206,6 +206,18 @@ fn one_yes_covers_no_second_button_and_nothing_after_a_line_break() {
         go(&mut screen, line);
         assert_eq!(screen.fake.asked().len(), asked, "{role:?} {line}");
     }
+    // Nor of anything else that offers a press, as a part of a page can.
+    let part = || {
+        let mut root = on(Role::Group, "Send");
+        let part = root.children.iter_mut().find(|one| one.role == Role::Group);
+        part.unwrap().capabilities.press = true;
+        root
+    };
+    let mut screen = Moves::to(part());
+    show(&mut screen.fake, part());
+    screen.fake.answer(Answer::Yes);
+    go(&mut screen, r#"type "  ""#);
+    assert_eq!(screen.fake.asked().len(), 2);
     // A box that grew with its text is the same one.
     let mut grown = on(Role::Other, "Send");
     let to = grown

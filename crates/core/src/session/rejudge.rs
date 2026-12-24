@@ -32,18 +32,19 @@ pub(super) fn again<'a>(
 /// which may have grown with its text. A control a space presses is judged at
 /// each press, as another of its name can take its place.
 fn still_covers(known: &Element, now: &Element) -> bool {
-    let pressed = matches!(
-        now.role,
-        Role::Button
-            | Role::Link
-            | Role::CheckBox
-            | Role::RadioButton
-            | Role::ComboBox
-            | Role::ListItem
-            | Role::MenuItem
-            | Role::Tab
-            | Role::TreeItem
-    );
+    let pressed = now.capabilities.press
+        || matches!(
+            now.role,
+            Role::Button
+                | Role::Link
+                | Role::CheckBox
+                | Role::RadioButton
+                | Role::ComboBox
+                | Role::ListItem
+                | Role::MenuItem
+                | Role::Tab
+                | Role::TreeItem
+        );
     let corner = |one: &Element| one.bounds.map(|at| (at.x, at.y));
     !pressed
         && (known.role, &known.name) == (now.role, &now.name)
