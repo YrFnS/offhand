@@ -15,11 +15,8 @@ use crate::safety::RiskRules;
 // shortcut: a constant, and an app that acts later puts what it likes there;
 // read the system's own double click time when a longer wait is needed.
 const ANSWERS: Duration = Duration::from_millis(200);
-/// The end of that time, after a first look: Chromium answers one with what
-/// it knew, and only then asks the page.
-const SETTLES: Duration = Duration::from_millis(50);
-/// All the time there is, of which a slow look leaves less to wait. Windows
-/// asks a Chromium window until its answer stays, for 280 ms.
+/// All the time there is, of which a slow look leaves less to wait: a
+/// platform asks Chromium until it can trust the answer, on Windows for 280 ms.
 const ROOM: Duration = Duration::from_millis(350);
 
 type Wait<'a> = dyn FnMut(&mut dyn Platform, Duration) -> Result<(), Error> + 'a;
@@ -69,14 +66,7 @@ impl<'a> Second<'a> {
         wait: &mut Wait<'_>,
     ) -> Result<(), Error> {
         let (x, y) = self.at;
-        if self.took < SETTLES {
-            wait(platform, ANSWERS - SETTLES)?;
-            // What it says is of no use yet (`SETTLES`).
-            let _ = platform.said_at(self.window, x, y);
-            wait(platform, SETTLES)?;
-        } else {
-            wait(platform, ROOM.saturating_sub(self.took).min(ANSWERS))?;
-        }
+        wait(platform, ROOM.saturating_sub(self.took).min(ANSWERS))?;
         let now = platform.said_at(self.window, x, y).ok().flatten();
         self.judge(platform, now.as_ref(), rules)
             .map_err(|error| after(1, 2, "clicks", error))

@@ -63,7 +63,7 @@ impl Platform for Moves {
         self.fake.element(element)
     }
 
-    fn element_at(
+    fn said_at(
         &mut self,
         window: WindowHandle,
         x: i32,

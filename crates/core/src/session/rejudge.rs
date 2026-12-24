@@ -5,7 +5,7 @@ use super::own_input;
 use super::point::Frame;
 use crate::actions::Command;
 use crate::error::{Error, ErrorCode};
-use crate::perception::{Element, Snapshot};
+use crate::perception::{Element, Role, Snapshot};
 use crate::platform::Platform;
 use crate::safety::{self, Decision, RiskRules};
 
@@ -26,6 +26,29 @@ pub(super) fn again<'a>(
 ) -> impl FnMut(&mut dyn Platform, &Command, Option<&Element>) -> Result<Option<Element>, Error> + 'a
 {
     move |platform, rest, known| rejudge(platform, (frame, snapshot), rules, asking, (rest, known))
+}
+
+/// Whether what was said of `known` still holds for `now`: the same element,
+/// which may have grown with its text. A control a space presses is judged at
+/// each press, as another of its name can take its place.
+fn still_covers(known: &Element, now: &Element) -> bool {
+    let pressed = matches!(
+        now.role,
+        Role::Button
+            | Role::Link
+            | Role::CheckBox
+            | Role::RadioButton
+            | Role::ComboBox
+            | Role::ListItem
+            | Role::MenuItem
+            | Role::Tab
+            | Role::TreeItem
+    );
+    let corner = |one: &Element| one.bounds.map(|at| (at.x, at.y));
+    !pressed
+        && (known.role, &known.name) == (now.role, &now.name)
+        && known.state.password == now.state.password
+        && corner(known) == corner(now)
 }
 
 /// Part way through a `type` or `key` line, before a character that
@@ -51,7 +74,7 @@ fn rejudge(
     let Some(mut element) = read(platform)? else {
         return Ok(None);
     };
-    let covered = known.is_some_and(|known| facts(known) == facts(&element));
+    let covered = known.is_some_and(|known| still_covers(known, &element));
     if let Decision::Confirm(reason) = safety::check(rest, Some(&element), None, rules)
         && !covered
     {

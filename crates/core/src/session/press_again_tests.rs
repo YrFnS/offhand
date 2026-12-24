@@ -143,8 +143,12 @@ fn an_app_gets_time_to_answer_the_first_click_and_a_slow_look_is_part_of_it() {
     let time = waited_on(&mut screen, DOUBLE);
     assert_eq!(time, Duration::from_millis(200));
     let mut screen = clicked(named("Apples"));
-    screen.slow = Duration::from_millis(250);
-    assert!(waited_on(&mut screen, DOUBLE) <= Duration::from_millis(100));
+    screen.slow = Duration::from_millis(200);
+    let time = waited_on(&mut screen, DOUBLE);
+    assert!(
+        !time.is_zero() && time <= Duration::from_millis(150),
+        "{time:?}"
+    );
 }
 
 /// The window with an element of `role` called `name` on the keyboard.
@@ -187,4 +191,40 @@ fn one_yes_covers_the_words_typed_into_one_element_and_no_other() {
     screen.fake.answer(Answer::Yes);
     assert_eq!(go(&mut screen, line), Some(ErrorCode::NeedsConfirm));
     assert_eq!(screen.fake.asked().len(), 2);
+}
+
+#[test]
+fn one_yes_covers_no_second_button_and_nothing_after_a_line_break() {
+    for (role, line, asked) in [
+        (Role::Button, r#"type "  ""#, 2),
+        (Role::Other, r#"type "a b""#, 1),
+        (Role::Other, r#"type "a\nb c""#, 2),
+    ] {
+        let mut screen = Moves::to(on(role, "Send"));
+        show(&mut screen.fake, on(role, "Send"));
+        screen.fake.answer(Answer::Yes);
+        go(&mut screen, line);
+        assert_eq!(screen.fake.asked().len(), asked, "{role:?} {line}");
+    }
+    // A box that grew with its text is the same one.
+    let mut grown = on(Role::Other, "Send");
+    let to = grown
+        .children
+        .iter_mut()
+        .find(|one| one.name == "Send" && one.state.focused);
+    to.unwrap().bounds.as_mut().unwrap().height += 20;
+    let mut screen = Moves::to(grown);
+    show(&mut screen.fake, on(Role::Other, "Send"));
+    screen.fake.answer(Answer::Yes);
+    assert_eq!(go(&mut screen, r#"type "a b""#), None);
+}
+
+#[test]
+fn a_box_that_takes_typing_is_a_text_whatever_its_role() {
+    let mut root = on(Role::Group, "Apples");
+    let named = root.children.iter_mut().find(|one| one.name == "Apples");
+    named.unwrap().capabilities.typed = true;
+    let mut screen = Moves::to(tree_focused_on("Send"));
+    show(&mut screen.fake, root);
+    assert_eq!(go(&mut screen, r#"type "  ""#), None);
 }
