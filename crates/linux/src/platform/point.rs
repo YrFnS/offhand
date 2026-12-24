@@ -2,16 +2,15 @@
 //! (`point_shows`) and which element of a window is there
 //! (`point_element`). Both only look.
 
-use std::cell::RefCell;
 use std::thread::sleep;
 
 use offhand_core::error::Error;
-use offhand_core::platform::{ElementHandle, RawElement, WindowHandle};
+use offhand_core::platform::{RawElement, WindowHandle};
 
 use super::{LinuxPlatform, gone};
-use crate::atspi::Node;
-use crate::point_element::{answer, holds, next, settled, skipped};
-use crate::{point_shows, tree, window_list};
+use crate::point_element::holds;
+use crate::point_look::look;
+use crate::{point_shows, window_list};
 
 impl LinuxPlatform {
     /// Whether `window` is the top-level window the X server has on top at
@@ -54,24 +53,7 @@ impl LinuxPlatform {
         if !holds(Some(drawn.0.bounds), x, y) {
             return Ok(None);
         }
-        let (bus, frame) = self.frame_of(window)?;
-        // One call at a time, never two at once: the walk and the read take turns.
-        let bus = RefCell::new(bus);
-        settled(said, sleep, || {
-            let (mut moved, mut jumped) = ((0, 0), false);
-            let mut step = |node: &Node| {
-                let found = next(&mut bus.borrow_mut(), node, (x, y), &mut moved)?;
-                jumped |= matches!(&found, Some((_, parent)) if parent.as_ref() != Some(node));
-                Ok(if said {
-                    found.map(|one| skipped(node, one))
-                } else {
-                    found
-                })
-            };
-            // No element's handle is acted through: core never does.
-            let read = |line| tree::read_chain(&mut bus.borrow_mut(), line, ElementHandle(0));
-            let there = answer(&frame, (x, y), self.request, &mut step, read)?;
-            Ok((there, jumped))
-        })
+        let (mut bus, frame) = self.frame_of(window)?;
+        look(&mut bus, &frame, (x, y), self.request, said, sleep)
     }
 }

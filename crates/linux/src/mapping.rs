@@ -19,6 +19,7 @@ const PROGRESS_BAR: u32 = 42;
 pub(crate) const RADIO_BUTTON: u32 = 44;
 pub(crate) const RADIO_MENU_ITEM: u32 = 45;
 pub(crate) const PANEL: u32 = 39;
+pub(crate) const SCROLL_PANE: u32 = 49;
 const SEPARATOR: u32 = 50;
 const ENTRY: u32 = 79;
 const TABLE_CELL: u32 = 56;
@@ -66,7 +67,7 @@ const ROLES: [(u32, Role); 53] = [
     (99, Role::Group), // grouping
     (85, Role::Group), // section
     (87, Role::Group), // form
-    (49, Role::Group), // scroll pane
+    (SCROLL_PANE, Role::Group),
     (53, Role::Group), // split pane
     (68, Role::Group), // viewport
     (29, Role::Text),  // label

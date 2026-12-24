@@ -7,8 +7,12 @@
 //! whatever depth the two are. Where several are left, as with two pages
 //! in one window, nothing tells which of them gets the keys, and none is
 //! given: a `type` or `key` line is then refused.
+//!
+//! WebKitGTK says it of the pane its page is in, of the page and of the
+//! element of the page alike, so there the innermost is the one.
 
 use std::collections::HashSet;
+use std::ops::Range;
 use std::thread::sleep;
 
 use offhand_core::error::{Error, ErrorCode};
@@ -19,7 +23,7 @@ use crate::action_names;
 use crate::atspi::{self, Node};
 use crate::bus::Bus;
 use crate::gone::{alone, vanished};
-use crate::mapping::WEB_PAGE;
+use crate::mapping::{SCROLL_PANE, WEB_PAGE};
 use crate::one::{Read, raw};
 use crate::tree::{Kept, describe, open, read_facts};
 
@@ -63,11 +67,22 @@ fn claims(bus: &mut Bus, frame: &Node, most: usize) -> Result<Vec<Read>, Error> 
     if all[0].gone {
         return Err(vanished());
     }
-    let mut said = nearest(bus, &mut all, &mut met, (0, most), false)?;
+    let mut said = nearest(bus, &mut all, &mut met, (0..1, most), false)?;
+    if let [pane] = said[..]
+        && all[pane].facts.role == SCROLL_PANE
+    {
+        said = innermost(bus, &mut all, &mut met, (pane, most))?;
+    }
     if said.is_empty() {
         let pages = (0..all.len()).filter(|&at| all[at].facts.role == WEB_PAGE);
         for page in pages.collect::<Vec<_>>() {
-            said.extend(nearest(bus, &mut all, &mut met, (page, most), true)?);
+            said.extend(nearest(
+                bus,
+                &mut all,
+                &mut met,
+                (page..page + 1, most),
+                true,
+            )?);
         }
     }
     let all = all.into_iter().enumerate();
@@ -77,16 +92,15 @@ fn claims(bus: &mut Bus, frame: &Node, most: usize) -> Result<Vec<Read>, Error> 
 }
 
 /// The places in `all` of the elements that say they have the keyboard, on
-/// the first level from the one at `top` down that has any. A web page and
+/// the first level from `level` down that has any. A web page and
 /// what is in it are passed over unless `pages`.
 fn nearest(
     bus: &mut Bus,
     all: &mut Vec<Read>,
     met: &mut HashSet<Node>,
-    (top, most): (usize, usize),
+    (mut level, most): (Range<usize>, usize),
     pages: bool,
 ) -> Result<Vec<usize>, Error> {
-    let mut level = top..top + 1;
     loop {
         let looked = |at: &usize| !all[*at].gone && (pages || all[*at].facts.role != WEB_PAGE);
         let here: Vec<usize> = level.filter(looked).collect();
@@ -95,10 +109,48 @@ fn nearest(
         if here.is_empty() || !said.is_empty() {
             return Ok(said);
         }
-        let below = all.len();
-        open(bus, all, here, most, met, false)?;
-        level = below..all.len();
-        describe(bus, all, level.clone())?;
+        level = below(bus, all, met, (here, most))?;
+    }
+}
+
+/// Where in `all` the children of the elements at `here` are, now read.
+fn below(
+    bus: &mut Bus,
+    all: &mut Vec<Read>,
+    met: &mut HashSet<Node>,
+    (here, most): (Vec<usize>, usize),
+) -> Result<Range<usize>, Error> {
+    let first = all.len();
+    open(bus, all, here, most, met, false)?;
+    let level = first..all.len();
+    describe(bus, all, level.clone())?;
+    Ok(level)
+}
+
+/// The place of the one that has the keyboard in the page `pane` holds: the
+/// last that says so, going down from one that does to the next. The pane
+/// itself where it holds no page or nothing in it says so.
+fn innermost(
+    bus: &mut Bus,
+    all: &mut Vec<Read>,
+    met: &mut HashSet<Node>,
+    (pane, most): (usize, usize),
+) -> Result<Vec<usize>, Error> {
+    let mut said = vec![pane];
+    let mut level = below(bus, all, met, (said.clone(), most))?;
+    if !level.clone().any(|at| all[at].facts.role == WEB_PAGE) {
+        return Ok(said);
+    }
+    loop {
+        let next = nearest(bus, all, met, (level, most), true)?;
+        if next.is_empty() {
+            return Ok(said);
+        }
+        said = next;
+        if said.len() > 1 {
+            return Ok(said);
+        }
+        level = below(bus, all, met, (said.clone(), most))?;
     }
 }
 
