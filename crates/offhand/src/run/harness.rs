@@ -4,7 +4,8 @@
 //! reply. With `harness.standby` on, the program for the next reply is
 //! started ahead of its turn, for a harness that can wait for one (see
 //! `standby`), and with `harness.session` on one program answers every turn of
-//! a run, for a harness that can (see `session`). Each harness has a module that says what its program is
+//! a run, for a harness that can (see `session`). A harness that speaks the
+//! Agent Client Protocol is always asked so (see `acp`). Each harness has a module that says what its program is
 //! started with and how its reply is read (`claude`, `codex`), and a line
 //! in `Harness::new`.
 //!
@@ -30,6 +31,7 @@ use std::time::{Duration, Instant};
 use offhand_core::brain::{Model, ModelError, STOP_LOOK, Turn};
 use offhand_core::config::{self, HarnessName};
 
+use super::acp::{Acp, Speaks, speaks};
 use super::session::Session;
 use super::standby::{self, Standby};
 use super::{claude, codex};
@@ -80,6 +82,8 @@ enum Way {
     Ahead(Standby, Start),
     /// One, started by this, gives every reply of the run.
     One(Session, Start),
+    /// One gives them all, asked over the Agent Client Protocol.
+    Acp(Acp, Speaks),
 }
 
 impl Harness {
@@ -89,12 +93,21 @@ impl Harness {
     /// (see `own_key`). A harness that is not installed is one all
     /// the same: its first reply says what is missing.
     pub fn new(settings: &config::Harness, path: Option<&OsStr>) -> Option<Self> {
-        // Each harness: the name of its program, what asks it for one
+        if let Some(speaks) = speaks(settings.name) {
+            return Some(Self {
+                program: find(speaks.program, path),
+                model: settings.model.clone(),
+                wait: Duration::from_millis(settings.reply_millis.into()),
+                way: Way::Acp(Acp::default(), speaks),
+            });
+        }
+        // Each other harness: the name of its program, what asks it for one
         // reply, and what starts it ahead of its turn if it can wait.
         let (name, reply, ahead): (_, Reply, Option<Start>) = match settings.name {
             HarnessName::None
             | HarnessName::OpenaiCompatible
             | HarnessName::Anthropic
+            | HarnessName::Opencode
             | HarnessName::Vendor => {
                 return None;
             }
@@ -129,6 +142,10 @@ impl Model for Harness {
             Way::Ahead(standby, start) => {
                 let start = || start(program, model, rules);
                 standby.reply(&start, rules, &said, self.wait, stopped)
+            }
+            Way::Acp(acp, speaks) => {
+                let start = |folder: &Path| speaks.command(program, model, folder);
+                acp.reply(&start, rules, &said, self.wait, stopped)
             }
             Way::One(session, start) => {
                 let start = || start(program, model, rules);

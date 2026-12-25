@@ -41,6 +41,14 @@ window's text holds `$` and the skill's name: it has no option that leaves
 these two out.
 offhand passes its environment on, so your `CODEX_HOME` and `CODEX_API_KEY`
 choose the Codex folder and the account.
+With `[harness] name = "opencode"` the model is your OpenCode, which offhand
+starts once and asks over the Agent Client Protocol (ACP), in one session for
+the whole run. offhand tells it through OpenCode's own settings to deny every
+tool, and ends the run at the first word of one, but the protocol cannot take
+a tool away: one that OpenCode runs all the same has started by then. Your own
+settings, plugins and `AGENTS.md` of OpenCode still load. This is written from
+the public specification and tested against a stand-in only: no real OpenCode
+has answered it yet.
 The model can also be an HTTP endpoint that answers as OpenAI's
 chat-completions API does, a hosted service or a model server on your own
 computer, once the config file names it (`[harness] name =
