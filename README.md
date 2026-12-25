@@ -166,7 +166,7 @@ with a line that says so.
 ## Your desktop and the agent's own
 
 In background mode an agent works behind your windows, or on a desktop of its
-own on Windows. `--desktop` says which, and so does `default_desktop` in the
+own on Windows and on Linux. `--desktop` says which, and so does `default_desktop` in the
 config file. For a server that reaches both, print its entry for your harness
 with:
 
@@ -181,7 +181,13 @@ background mode that is never your pointer, your keyboard or your clipboard.
 On its own desktop it works as in background mode, whatever the server's is.
 It is one agent: one stop, from you or from it, holds on both, and
 `limits.session_lines` counts the lines of both together. When one desktop
-hangs or cannot be made, as on Linux, the other still works.
+hangs or cannot be made, the other still works.
+
+On Linux that desktop is an X server without a screen. offhand starts the
+`Xvfb` it finds installed, with a session bus (`dbus-daemon`) and an
+accessibility bus of its own, and ends all of it with the session. It installs
+nothing: `offhand doctor` says what is missing. `screen_width` and
+`screen_height` under `[own_desktop]` in the config file set its size.
 
 ## Several windows in one task
 

@@ -9,4 +9,5 @@ ok       the person's own input: XInput 2.1 or later answers, so offhand can tel
 ok       stop key: `esc`, the key that stops offhand, is on your keyboard and the X server answers a look at it
 ok       window list: the window manager publishes a window list, so `offhand windows` and window lines work
 ok       screenshots: pictures of windows and displays work, and a compositing manager runs, so a window that another one covers has a picture too
+ok       the agent's own desktop: what a desktop of the agent's own needs is installed (`--desktop own`)
 1 problem found

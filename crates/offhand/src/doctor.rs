@@ -23,6 +23,8 @@ pub mod listing;
 #[cfg(test)]
 mod listing_tests;
 #[cfg(test)]
+mod own_desktop_tests;
+#[cfg(test)]
 mod pictures_tests;
 
 pub use listing::DisplayServer;

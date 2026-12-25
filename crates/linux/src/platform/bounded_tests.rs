@@ -20,6 +20,7 @@ use crate::x11::Desktop;
 
 fn platform(desktop: Desktop) -> LinuxPlatform {
     LinuxPlatform {
+        own: None,
         desktop,
         listed: HashMap::new(),
         request: LIMIT,

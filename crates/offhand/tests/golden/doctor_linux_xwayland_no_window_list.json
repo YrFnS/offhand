@@ -61,6 +61,12 @@
         "message": "this X server is XWayland, where offhand's pictures were never tried: the Wayland desktop draws the screen, so a picture of a display may not show it",
         "name": "screenshots",
         "status": "unknown"
+      },
+      {
+        "fix": null,
+        "message": "what a desktop of the agent's own needs is installed (`--desktop own`)",
+        "name": "the agent's own desktop",
+        "status": "ok"
       }
     ],
     "problems": 2,

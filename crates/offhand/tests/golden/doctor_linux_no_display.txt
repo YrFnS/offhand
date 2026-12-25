@@ -17,4 +17,5 @@ unknown  window list: not checked, because no X11 display answered
          Fix the platform line first, then run `offhand doctor` again.
 unknown  screenshots: not checked, because no X11 display answered
          Fix the platform line first, then run `offhand doctor` again.
+ok       the agent's own desktop: what a desktop of the agent's own needs is installed (`--desktop own`)
 1 problem found; 8 checks could not be made

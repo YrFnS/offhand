@@ -76,6 +76,8 @@ act_window_chars = 4000
 
 [own_desktop]
 packaged_apps = ["Microsoft.Paint"]
+screen_width = 1280
+screen_height = 800
 
 [run]
 max_steps = 30
