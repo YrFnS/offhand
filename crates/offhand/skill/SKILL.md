@@ -148,15 +148,14 @@ app by its name there, or shows an `http` or `https` address in its own
 browser, not the person's; its sign-ins may not last. A folder, a file or any
 other address is `unsupported`.
 
-That desktop has no pointer or keyboard, so text, plain keys, clicks, the
-wheel and drags are posted to the window.
+That desktop has no pointer or keyboard, so text, keys, clicks, the wheel
+and drags are posted to the window.
 
 - `focus #4` only names the element that later `type` and `key` lines go to,
   until the next `observe` or a batch that changed the window. With none
   named, or a menu open, they are `refused`.
 - `type`, and a `key` that is a letter, a digit or punctuation, go only to a
-  text field or combo box that lists `set`. `enter` and other named keys go to
-  any target.
+  text field or combo box that lists `set`. Other keys, as `ctrl+s`, go anywhere.
 - In a browser, keys go to an element of the web page that shows; one of a
   background tab is `refused`. The address bar, other controls, developer
   tools, own pages and a file it shows are `unsupported`: `open "https://..."`
@@ -176,8 +175,8 @@ wheel and drags are posted to the window.
 - No app answers a posted line, and some, as a browser's own drag and drop,
   want the real mouse: only the next snapshot shows what it did. Read a typed
   text back before you use it.
-- `move`, a `scroll` with no target, a `drag` between two windows, and a key
-  or a click with a modifier are `needs_drive`.
+- `move`, a `scroll` with no target, a `drag` between two windows, `meta`,
+  `alt` with a letter, and to copy or paste are `needs_drive`.
 
 ## Command lines
 
