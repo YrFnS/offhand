@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use offhand_core::actions::Key;
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::InputKey;
+use offhand_core::platform::{InputKey, ReadPresses, Unread};
 use x11rb::protocol::xproto::ConnectionExt as _;
 
 use crate::input::keycode;
@@ -34,60 +34,10 @@ use crate::x11::{Desktop, lost};
 /// is still down at one of them.
 pub(crate) const EVERY: Duration = Duration::from_millis(10);
 
-/// The most unread presses kept, as `Platform::presses` promises. One
-/// more breaks the watch: see `Unread`.
-pub(crate) const KEPT: usize = 256;
-
-/// The presses nobody has taken yet. It never drops one silently: a press
-/// that does not fit, or a look the server did not answer, breaks the
-/// watch for good, because the presses that stop a session may be among
-/// those it could not hold or did not see.
-#[derive(Debug, Default)]
-pub(crate) struct Unread {
-    /// Oldest first, `KEPT` at most.
-    presses: Vec<Instant>,
-    /// Why the watch reports nothing more. Set once, and never cleared.
-    broken: Option<String>,
-}
-
-impl Unread {
-    /// Adds a press. False once the watch is broken.
-    pub(crate) fn keep(&mut self, press: Instant) -> bool {
-        if self.presses.len() >= KEPT {
-            self.end(format!(
-                "more presses of the watched key went unread than the {KEPT} offhand keeps"
-            ));
-        }
-        if self.broken.is_none() {
-            self.presses.push(press);
-        }
-        self.broken.is_none()
-    }
-
-    /// Breaks the watch for good, because of `why`. The first reason
-    /// stays.
-    pub(crate) fn end(&mut self, why: String) {
-        self.broken.get_or_insert(why);
-    }
-
-    /// The presses since the last call, oldest first. `io`, on this call
-    /// and every later one, once the watch is broken.
-    pub(crate) fn take(&mut self) -> Result<Vec<Instant>, Error> {
-        if let Some(why) = &self.broken {
-            return Err(Error::new(
-                ErrorCode::Io,
-                format!(
-                    "{why}, so offhand can no longer say what the person pressed; only \
-                     restarting it continues"
-                ),
-            ));
-        }
-        Ok(std::mem::take(&mut self.presses))
-    }
-}
-
-/// What the thread and its watch share. The thread ends when the last of
-/// these outside it is dropped.
+/// What the thread and its watch share: the presses nobody has taken yet
+/// (`offhand_core::platform::Unread`), which a look the server did not
+/// answer breaks for good. The thread ends when the last of these outside it
+/// is dropped.
 pub(crate) type Shared = Arc<Mutex<Unread>>;
 
 /// A running watch on one key. Dropping it ends its thread, and with the
@@ -123,8 +73,12 @@ impl Watch {
     /// The presses since the last call, oldest first; an error for good
     /// once the watch is broken.
     pub(crate) fn take(&self) -> Result<Vec<Instant>, Error> {
-        let mut unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
-        unread.take()
+        unlooked(&self.unread).take()
+    }
+
+    /// From now on `reader` reads the presses `Unread` has no room for.
+    pub(crate) fn read_by(&self, reader: &ReadPresses) {
+        unlooked(&self.unread).read_by(reader);
     }
 
     /// Keeps the watch from looking for as long as what it returns

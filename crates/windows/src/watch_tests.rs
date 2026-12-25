@@ -2,15 +2,16 @@
 //! thread key states of its own making. No test presses a key.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::{KEPT, ReadPresses};
 
-use crate::watch::{EVERY, KEPT, Shared, Unread, Watch, look, spawn, virtual_key};
+use crate::watch::{EVERY, Shared, Watch, look, spawn, virtual_key};
 
 /// `GetAsyncKeyState`'s answers: not down, down, and not down but pressed
 /// since the last look.
@@ -94,30 +95,54 @@ fn a_key_already_down_when_the_watch_starts_is_no_press() {
     }
 }
 
+/// What there is no room for is read, and the thread looks on.
 #[test]
-fn a_press_more_than_are_kept_breaks_the_watch_for_good() {
-    let now = Instant::now();
-    let mut unread = Unread::default();
-    // Below the limit, and at it, nothing changes.
-    for kept in [KEPT - 1, KEPT] {
-        assert!((0..kept).all(|_| unread.keep(now)));
-        assert_eq!(unread.take().map(|presses| presses.len()), Ok(kept));
+fn a_watch_that_nobody_asks_holds_any_number_of_presses() {
+    let all = 2 * KEPT + 10;
+    // Up until there is a reader, then a press and a release over and over.
+    let mut states: VecDeque<i16> = (0..=2 * all).map(|look| [UP, DOWN][look % 2]).collect();
+    let (done, go) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (over, may) = (Arc::clone(&done), Arc::clone(&go));
+    let unread = spawn(Duration::ZERO, move || {
+        if !may.load(Ordering::SeqCst) {
+            return UP;
+        }
+        let state = states.pop_front();
+        // None left means that the look before this one is over too.
+        if state.is_none() {
+            over.store(true, Ordering::SeqCst);
+        }
+        state.unwrap_or(UP)
+    });
+    let unread = unread.expect("a thread starts");
+    let read = Arc::new(Mutex::new(Vec::new()));
+    let into = Arc::clone(&read);
+    let reader: ReadPresses = Arc::new(move |mut pressed| {
+        let mut into = into.lock().unwrap_or_else(PoisonError::into_inner);
+        into.append(&mut pressed);
+    });
+    unread
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .read_by(&reader);
+    go.store(true, Ordering::SeqCst);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done.load(Ordering::SeqCst) {
+        assert!(Instant::now() < deadline, "the watch stopped looking");
+        sleep(Duration::from_millis(1));
     }
-    assert_eq!(unread.take(), Ok(Vec::new()));
-
-    assert!((0..KEPT).all(|_| unread.keep(now)));
-    assert!(!unread.keep(now), "one more than are kept");
-    for _ in 0..2 {
-        let error = unread.take().expect_err("a press was lost");
-        assert_eq!(error.code, ErrorCode::Io);
-        assert!(error.message.contains("went unread"), "{}", error.message);
-    }
-    assert!(!unread.keep(now), "nothing mends it");
-    assert!(unread.take().is_err());
+    let mut every = read.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    assert_eq!(every.len(), 2 * KEPT, "they were read as they came");
+    every.append(&mut taken(&unread));
+    assert_eq!(every.len(), all);
+    assert!(every.is_sorted());
 }
 
 #[test]
-fn the_thread_breaks_its_watch_and_ends_when_a_press_does_not_fit() {
+fn with_no_reader_a_press_that_does_not_fit_breaks_the_watch_and_ends_the_thread() {
     // The look it starts with, then a press and a release over and over:
     // the press that does not fit is seen at this look.
     let last = 2 * (KEPT + 1);
