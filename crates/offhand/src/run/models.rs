@@ -50,17 +50,18 @@ pub(super) fn ask_with(
             ErrorCode::Unsupported,
             format!(
                 "harness.name is `{}`, and only an endpoint can be asked for its models: set it \
-                 to `openai-compatible` or `anthropic`",
+                 to `vendor`, `openai-compatible` or `anthropic`",
                 harness.name.word()
             ),
         )
     })?;
+    let (_, base_url, model) = harness.endpoint();
     let why = |error| match error {
         ModelError::Transient(why) | ModelError::Final(why) => why,
     };
     Ok(Found {
-        base_url: harness.base_url.clone(),
-        model: harness.model.clone(),
+        base_url: base_url.to_owned(),
+        model: model.to_owned(),
         models: endpoint.models().map_err(why),
         word: endpoint.first_word().map_err(why),
     })

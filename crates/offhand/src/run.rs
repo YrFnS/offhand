@@ -58,6 +58,7 @@ mod codex;
 mod codex_events;
 mod effort;
 mod harness;
+mod key;
 pub mod models;
 mod own_key;
 mod print;
@@ -91,6 +92,8 @@ mod effort_tests;
 mod end_tests;
 #[cfg(test)]
 mod harness_tests;
+#[cfg(test)]
+mod key_tests;
 #[cfg(test)]
 mod models_tests;
 #[cfg(test)]

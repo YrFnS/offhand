@@ -83,3 +83,19 @@ fn a_folder_of_offhands_own_is_taken_and_a_relative_one_is_under_its_data_folder
         assert!(profile.ends_with(under), "{}", profile.display());
     }
 }
+
+#[test]
+fn a_relative_key_file_is_the_one_beside_the_config_file() {
+    let folder = scratch("keys");
+    let file = folder.join("vendor.toml");
+    let named = |key_file: &str| {
+        let text = format!(
+            "[harness]\nname = 'vendor'\nmodel = 'openai:some-model'\nkey_file = '{key_file}'\n"
+        );
+        fs::write(&file, text).expect("the file is written");
+        load(Some(&file)).expect("a valid config").harness.key_file
+    };
+    assert_eq!(named("keys"), folder.join("keys"));
+    let whole = folder.join("other").join("keys");
+    assert_eq!(named(&whole.display().to_string()), whole);
+}
