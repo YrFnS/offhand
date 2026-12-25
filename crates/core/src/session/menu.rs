@@ -126,6 +126,7 @@ fn sends(command: &Command) -> Option<(Sends, Vec<Target>)> {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
+        | Command::Upload { .. }
         | Command::Clipboard { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }

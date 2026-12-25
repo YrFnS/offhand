@@ -81,6 +81,8 @@ pub fn check(
         Command::Clipboard {
             does: Clip::Set(_) | Clip::Clear,
         } => None,
+        // A session says which app gets it (`Uploading`).
+        Command::Upload { path } => Some(uploads(path)),
         // A session that knows whose app it is judges that (`Closing`).
         Command::Close { app } => Some(closes(app)),
         // A `window` line sends, deletes, pays and closes nothing, changes
@@ -122,6 +124,15 @@ pub fn pastes(press: &KeyPress) -> bool {
         Key::Named(NamedKey::Insert) => held.shift && !held.ctrl && !held.alt,
         Key::Char(_) | Key::Named(_) => false,
     }
+}
+
+/// Why an `upload` line is asked about, always. The name of the file comes
+/// before its folder, so that a long path does not cut it.
+pub fn uploads(path: &str) -> String {
+    let at = path.rfind(['/', '\\']).map_or(0, |at| at + 1);
+    let (folder, name) = path.split_at(at);
+    let shown = |text| quote_shown(text, LABEL_CHARS);
+    format!("hands over the file {}, in {}", shown(name), shown(folder))
 }
 
 /// Why a `close` line is asked about, unless the session opened `app` itself.

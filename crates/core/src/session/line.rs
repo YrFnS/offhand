@@ -46,9 +46,11 @@ impl Session {
         let command = &*command;
         let closing = self.closing(platform, command)?;
         let chars = self.limits.snapshot_text_chars;
-        let judged = match &closing {
-            Some(closing) => Some(closing.decision(chars)),
-            None => self.whose(platform, command)?,
+        let uploading = self.uploading(platform, command)?;
+        let judged = match (&closing, &uploading) {
+            (Some(closing), _) => Some(closing.decision(chars)),
+            (None, Some(uploading)) => Some(uploading.decision(chars)),
+            (None, None) => self.whose(platform, command)?,
         };
         // From here on the line is one of this mode, which auto mode has
         // chosen for it.
@@ -82,7 +84,7 @@ impl Session {
             (
                 self.actions.scroll_amount,
                 &self.limits,
-                (closing.as_ref(), judged),
+                (closing.as_ref(), uploading.as_ref(), judged),
             ),
             match asks {
                 Mode::DryRun => None,

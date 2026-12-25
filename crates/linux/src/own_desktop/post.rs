@@ -75,6 +75,11 @@ impl LinuxPlatform {
         // The element gets the keyboard first: an app can take the key that
         // comes with it for a shortcut.
         self.ready(window, what)?;
+        self.held_down(modifiers, what)
+    }
+
+    /// The same for what is ready to be posted.
+    pub(super) fn held_down(&mut self, modifiers: Modifiers, what: &Posted) -> Result<(), Error> {
         let held = [
             (modifiers.ctrl, Modifier::Ctrl),
             (modifiers.alt, Modifier::Alt),

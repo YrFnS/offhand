@@ -118,6 +118,7 @@ pub(super) fn line(
         Command::State { verb, element: id } => write!(f, "{} {}", verb.word(), element(*id)),
         Command::Window { change } => write!(f, "window {change}"),
         Command::Open { what } => write!(f, "open {}", quote(what)),
+        Command::Upload { path } => write!(f, "upload {}", quote(path)),
         Command::Close { app } => write!(f, "close {}", quote(app)),
         Command::Clipboard { does } => match does {
             Clip::Get => f.write_str("clipboard get"),

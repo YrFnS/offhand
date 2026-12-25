@@ -58,7 +58,8 @@ pub(super) fn acts(command: &Command) -> bool {
         | Command::State { .. }
         | Command::Window { .. }
         | Command::Open { .. }
-        | Command::Close { .. } => true,
+        | Command::Close { .. }
+        | Command::Upload { .. } => true,
         // Neither the clipboard, a pause nor a question to the person does
         // anything to the window.
         Command::Clipboard { .. }

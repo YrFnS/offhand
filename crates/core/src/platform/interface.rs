@@ -353,25 +353,24 @@ pub trait Platform {
     /// A change is asked without waiting on the app, which may hang. The
     /// window is then read until it shows the change or has stopped changing
     /// (`Still`), and for no longer than one request to an app may take.
-    ///
-    /// `Move` and `Resize` are asked only of a window that is neither
-    /// minimized nor maximized, and `Front` only of one that is not
-    /// minimized: any other is answered as it is, with nothing asked.
-    /// `Move`, `Resize`, `Minimize` and `Restore` leave the pointer, the
-    /// keyboard focus and the window in front as they are, but that a
-    /// window in front that is minimized hands the front on, as it does
-    /// for the person. Where `restore_takes_front` says that a minimized
-    /// window comes back in front, the platform may refuse the `Restore`
-    /// of one, which core does not ask for on the person's desktop, and
-    /// `Front` is asked of a minimized window too and brings it back.
-    /// `Maximize` may bring the window forward where the OS
-    /// does, so on the person's desktop core asks for it only of a window
-    /// in front. `Front` takes the front and the keyboard, so core asks for
-    /// it in drive mode only. On the agent's own desktop nothing is in front,
-    /// and a platform made for it answers `Front` with `unsupported`.
+    /// `Placed` says when each change is asked, and what it leaves alone.
     fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
         let _ = (window, to);
         cannot("move, resize, minimize, maximize or restore a window, or bring it to the front")
+    }
+
+    /// The open dialog of `window`, or of one it owns, that asks for a file to
+    /// read. None where none does, and where one saves. With `named`, the
+    /// whole path of a file, that file is named in it and its button is
+    /// pressed, with nothing taken from the person: `needs_drive` or
+    /// `unsupported` where that cannot be, and nothing is done then.
+    fn file_dialog(
+        &mut self,
+        window: WindowHandle,
+        named: Option<&str>,
+    ) -> Result<Option<WindowHandle>, Error> {
+        let _ = (window, named);
+        cannot("tell a dialog that asks for a file")
     }
 
     /// Asks the listed `window` to close, as the button in its corner does:

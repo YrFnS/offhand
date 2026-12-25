@@ -28,6 +28,9 @@ mod choose;
 #[cfg(test)]
 mod choose_tests;
 mod errors;
+mod file_dialog;
+#[cfg(test)]
+mod file_dialog_tests;
 use errors::{unknown, unlisted};
 mod handle;
 use handle::{hwnd, now, number};
@@ -287,17 +290,7 @@ impl Platform for WindowsPlatform {
     }
 
     fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
-        match target {
-            // offhand's own window is refused here too, like every read.
-            CaptureTarget::Window(window) => {
-                self.admit(hwnd(window))?;
-                crate::capture::window(hwnd(window), self.timeout)
-            }
-            CaptureTarget::Display(number) => match &self.own {
-                Some(_) => Err(crate::own_desktop::no_display()),
-                None => crate::capture::display(number),
-            },
-        }
+        self.pictured_now(target)
     }
 
     fn apps(&mut self) -> Result<Vec<offhand_core::platform::App>, Error> {
@@ -388,6 +381,14 @@ impl Platform for WindowsPlatform {
     fn close(&mut self, window: WindowHandle) -> Result<(), Error> {
         self.admit(hwnd(window))?;
         crate::window_control::close(hwnd(window))
+    }
+
+    fn file_dialog(
+        &mut self,
+        window: WindowHandle,
+        named: Option<&str>,
+    ) -> Result<Option<WindowHandle>, Error> {
+        self.chooser(hwnd(window), named)
     }
 
     /// A restore here is `SW_SHOWNOACTIVATE`, which activates nothing.

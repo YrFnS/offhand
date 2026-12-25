@@ -197,6 +197,15 @@ impl Platform for FakePlatform {
         Ok(self.owned_by(window))
     }
 
+    fn file_dialog(
+        &mut self,
+        window: WindowHandle,
+        named: Option<&str>,
+    ) -> Result<Option<WindowHandle>, Error> {
+        self.injected_failure()?;
+        Ok(self.asks_for_a_file(window, named))
+    }
+
     fn owners(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
         Ok(self.owners_of(window))
     }

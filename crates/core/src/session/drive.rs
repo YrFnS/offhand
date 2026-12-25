@@ -112,15 +112,18 @@ pub(super) fn perform(
             return person.down.release(platform, *what);
         }
         Step::Approved | Step::Already | Step::Clipboard(_) => return Ok(()),
-        // The platform changes the window, which need not be in front; the
-        // one key `window front` may post is the module's own affair.
         Step::Window(change) => {
             return super::window::drive(platform, window, *change, stop_key, person);
         }
-        // The platform opens it: no input is posted, and the session's
-        // window need not be in front.
+        // No input is posted, and the session's window need not be in front.
         Step::Open(target) => {
             return super::opened_in::open(platform, target, limits, stop_key, sleep);
+        }
+        Step::Upload(uploading) => {
+            let mut wait = |platform: &mut dyn Platform, time| {
+                person.wait(platform, stop_key, time, &mut *sleep)
+            };
+            return super::upload::perform(platform, uploading, limits, &mut wait);
         }
         Step::Close(closing) => {
             let mut wait = |platform: &mut dyn Platform, time| {

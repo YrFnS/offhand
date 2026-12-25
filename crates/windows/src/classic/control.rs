@@ -15,6 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LB_GETSEL, LB_GETSELCOUNT, LB_SETCURSEL, LB_SETSEL, LBN_SELCHANGE, LBS_EXTENDEDSEL,
     LBS_MULTIPLESEL, LBS_NOTIFY, OBJID_QUERYCLASSNAMEIDX, RealGetWindowClassW, SMTO_ABORTIFHUNG,
     SendMessageTimeoutW, WM_COMMAND, WM_GETOBJECT, WM_GETTEXT, WM_GETTEXTLENGTH, WM_NULL,
+    WM_SETTEXT,
 };
 use windows::core::{Error, HRESULT, Result};
 
@@ -255,6 +256,13 @@ impl Control {
         let length = usize::try_from(length).unwrap_or(0).min(units);
         // One more for the zero that ends it.
         Ok(String::from_utf16_lossy(&self.units(length + 1)?))
+    }
+
+    /// Makes `text` the text of a window, as its app would.
+    pub(crate) fn write(self, text: &str) -> Result<()> {
+        let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+        let taken = self.send(WM_SETTEXT, 0, text.as_ptr() as isize)?;
+        accepted(taken, 0)
     }
 
     /// The same, as much of it as `room` units hold with the zero after it.

@@ -49,6 +49,15 @@ of these is an open fault: those are in the
   is one listed under another name than the one it was opened by, or one with a
   window that came after that read, which may be the person's. On Linux a window
   that takes no message to close (`WM_DELETE_WINDOW`) stays.
+- `upload` fills the dialog that is open and opens none itself. On Windows it
+  tells the common dialog in the look it has had since Vista, by numbers that
+  Microsoft does not promise; the older look, a dialog that saves and one that
+  picks a folder are not told, and then nothing is handed over. On Linux it
+  tells the dialog of GTK 3 that belongs to the app itself, on the agent's own
+  desktop: not one of GTK 4 or Qt, nor one that a desktop portal shows. GTK
+  remembers that its field for a path was shown, so the next dialog of the
+  person's apps may show it too. It takes one file on a disk of this computer,
+  by its whole path, and no name that starts with two slashes.
 - A session with a name is gone on with in its windows, and with its count of
   lines. Nothing else comes back: no snapshot, no number, no yes of the person
   and no app it may close unasked. On the agent's own desktop a session has no

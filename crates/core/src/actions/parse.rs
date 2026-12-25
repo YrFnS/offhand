@@ -77,6 +77,9 @@ pub fn parse_line(line: &str) -> Result<Command, Error> {
         "close" => Command::Close {
             app: args.filled("the name of the app to close")?,
         },
+        "upload" => Command::Upload {
+            path: args.filled("the whole path of the file")?,
+        },
         "clipboard" => Command::Clipboard {
             does: clipboard(&mut args)?,
         },

@@ -7,6 +7,12 @@ const CLOSE: &str = "`close \"Character Map\"` closes the windows of an app, by 
     this session opened and then observed, with no newer window; for any other app the person is asked. Nothing is ended \
     by force: an app that first asks whether to save stays, and the line is `refused`. ";
 
+/// `upload`.
+const UPLOAD: &str = "`upload \"C:\\Users\\Sam\\report.pdf\"` names one file of the person's in \
+    the open dialog that asks for one, as a page's file button opens it, and confirms the dialog: \
+    click the button first, and send `upload` once the dialog is there. The person is asked about \
+    every file. On Linux it needs the agent's own desktop. ";
+
 /// `clipboard get`, `set` and `clear`.
 const CLIPBOARD: &str = "`clipboard set \"long text\"` and `key ctrl+v` in one call paste a text; \
     `key ctrl+c` and `clipboard get` in one call answer with what is selected. The clipboard is \
@@ -23,5 +29,5 @@ const HOLD: &str = "`hold shift`, `hold w` or `hold mouse #3` keeps a key or a b
 
 /// All of them, for the description of `act`.
 pub fn act() -> String {
-    [CLOSE, CLIPBOARD, HOLD].concat()
+    [CLOSE, UPLOAD, CLIPBOARD, HOLD].concat()
 }
