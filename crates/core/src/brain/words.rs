@@ -164,6 +164,10 @@ pub(super) fn answered(result: &Result<BatchResult, Error>, mode: Mode) -> Strin
             said(&stop.error)
         ));
     }
+    for note in &result.notes {
+        text.push_str("; ");
+        text.push_str(note);
+    }
     text
 }
 

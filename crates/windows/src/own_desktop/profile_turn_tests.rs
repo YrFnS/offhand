@@ -65,6 +65,22 @@ fn a_session_takes_the_first_folder_that_no_other_has_until_there_is_none() {
     assert_eq!(names(&root), taken);
 }
 
+/// Only a spare in the place of a folder that is kept: with nothing kept,
+/// every session starts signed in nowhere.
+#[test]
+fn a_session_on_a_spare_is_told_so_when_there_is_a_kept_folder() {
+    for keep in [true, false] {
+        let root = scratch(if keep { "told" } else { "not-told" });
+        let settings = settings(&root, 2, keep);
+        let (first, next) = (take(&settings).unwrap(), take(&settings).unwrap());
+        assert_eq!([name(&first), name(&next)], ["profile", "profile-2"]);
+        assert_eq!(first.stands_in(&settings), None);
+        let said = next.stands_in(&settings);
+        assert_eq!(said.is_some(), keep, "{said:?}");
+        assert!(said.is_none_or(|said| said.contains("signed in nowhere")));
+    }
+}
+
 /// The first round makes the folders, where a session can find one that
 /// another has made and not marked yet. The second finds them there.
 #[test]

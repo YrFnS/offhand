@@ -128,6 +128,7 @@ impl Session {
             screen: Screen::NotLooked,
             ways: Vec::new(),
             paused: None,
+            notes: Box::default(),
         };
         let (mut number, mut brought) = (snapshot, false);
         loop {
@@ -156,6 +157,7 @@ impl Session {
             all.dropped -= part.done;
             all.began |= part.began;
             all.paused = part.paused.or(all.paused);
+            all.notes = [all.notes, part.notes].concat().into();
             // Nothing in the window had to be done, but it is new.
             all.screen = if brought && part.screen == Screen::Already {
                 Screen::NotLooked

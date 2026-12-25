@@ -307,6 +307,7 @@ impl Session {
         let screen = self.screen_after(platform, acted, already && !did.began);
         self.unmoved =
             matches!(screen, Screen::Unchanged { .. }) && self.printed_all(batch, typing);
+        let notes = platform.notes().into();
         Ok(BatchResult {
             done,
             dropped: batch.len() - done - usize::from(stopped.is_some()),
@@ -317,6 +318,7 @@ impl Session {
             // A stop outranks it.
             paused: (!paused && self.paused() && !self.stopped())
                 .then(|| self.person.why().to_owned()),
+            notes,
         })
     }
 

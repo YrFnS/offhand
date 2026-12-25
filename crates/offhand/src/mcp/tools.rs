@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use super::holder::Holder;
 use super::{both, read_only, unpause};
 use crate::act::screen_line;
-use crate::act_text::{pause_line, ways_line};
+use crate::act_text::{asides, ways_line};
 use crate::args::{Pick, role};
 
 /// The most characters of an argument's name an error repeats.
@@ -308,7 +308,7 @@ fn act(
     // The last lines, as `offhand act` prints them, and the window.
     let after = holder.after(platform, &result, text.as_deref());
     let (ways, seen) = (ways_line(&result), screen_line(&result.screen));
-    let said = [ways, seen, pause_line(&result), after];
+    let said = [ways, seen, asides(&result), after];
     let screen: String = (said.into_iter().flatten())
         .map(|lines| format!("\n{lines}"))
         .collect();

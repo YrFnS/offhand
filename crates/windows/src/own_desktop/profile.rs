@@ -188,6 +188,17 @@ impl Profile {
         }
     }
 
+    /// What the caller is told when this is a spare in the place of the
+    /// folder that `settings` keep: a page finds a stranger there, and no
+    /// sign-in lasts. Nothing for the kept one, and where none is kept.
+    pub(crate) fn stands_in(&self, settings: &Browser) -> Option<String> {
+        (settings.keep_profile && !self.keep).then(|| {
+            "this session's browser has an empty profile, signed in nowhere, since the kept one \
+             is in use. What it stores is deleted when the session ends"
+                .to_owned()
+        })
+    }
+
     /// Whether its mark says that it is a spare.
     fn is_spare(&self) -> Result<bool, Error> {
         let mut says = Vec::new();
@@ -364,6 +375,7 @@ impl OwnDesktop {
         }
         let ending = || own_open::ending(program).unwrap_or(false);
         let taken = Profile::for_session(settings, ending)?;
+        self.notes.borrow_mut().extend(taken.stands_in(settings));
         Ok(self.profile.get_or_init(|| taken))
     }
 }

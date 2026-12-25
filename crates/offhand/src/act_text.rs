@@ -1,7 +1,7 @@
 //! `offhand act --text`: the elements that hold a text once the lines have
 //! run, so that a caller reads the answer in the same command. And how each
-//! line of an auto batch ran, and that a batch paused the session, as every
-//! answer about one says it.
+//! line of an auto batch ran, that a batch paused the session and what the
+//! platform notes beside it, as every answer about one says it.
 
 use offhand_core::config::Limits;
 use offhand_core::error::Error;
@@ -38,17 +38,25 @@ pub fn add_ways(data: &mut Value, result: &BatchResult) {
 }
 
 /// `the session is now paused:` and why, after a batch that paused it where
-/// no line's error says so. None after every other batch.
-pub fn pause_line(result: &BatchResult) -> Option<String> {
-    let why = result.pause_untold()?;
-    Some(format!("the session is now paused: {why}"))
+/// no line's error says so, and then each of the platform's notes, one to a
+/// line. None after a batch with neither.
+pub fn asides(result: &BatchResult) -> Option<String> {
+    let paused = result.pause_untold();
+    let paused = paused.map(|why| format!("the session is now paused: {why}"));
+    let notes = result.notes.iter().map(|note| printable(note));
+    let said: Vec<String> = paused.into_iter().chain(notes).collect();
+    (!said.is_empty()).then(|| said.join("\n"))
 }
 
 /// Puts `"paused": true` in `data` after a batch that paused the session,
-/// also where a line's error says it. After any other there is no such key.
-pub fn add_pause(data: &mut Value, result: &BatchResult) {
+/// also where a line's error says it, and `"notes"` after one with notes.
+/// After any other there is no such key.
+pub fn add_asides(data: &mut Value, result: &BatchResult) {
     if result.paused.is_some() {
         data["paused"] = true.into();
+    }
+    if !result.notes.is_empty() {
+        data["notes"] = (*result.notes).into();
     }
 }
 

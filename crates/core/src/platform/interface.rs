@@ -231,12 +231,17 @@ pub trait Platform {
     }
 
     /// What `open` started on the agent's own desktop when it was asked for
-    /// `name`, in any case, or with None what it started last, the browser
-    /// that shows an address too. None when it started nothing so, or the
-    /// same app by another name than `name` too, and by default.
+    /// `name`, in any case, or with None what it started last, an address's
+    /// browser too. None for nothing, for one app by two names, and by default.
     fn started(&self, name: Option<&str>) -> Option<Started> {
         let _ = name;
         None
+    }
+
+    /// What the caller has to know beside what its lines did, in sentences with
+    /// no text of the screen, each once: core asks after every batch.
+    fn notes(&mut self) -> Vec<String> {
+        Vec::new()
     }
 
     /// Watches the mouse and the keyboard for input that offhand did not
@@ -308,28 +313,23 @@ pub trait Platform {
         cannot("show the person a desktop of the agent's own")
     }
 
-    /// Posts `what` to `window`, or to a window inside it, as messages
-    /// addressed to that window: never as input to the desktop, so it
-    /// reaches no other window, and the person's pointer, keyboard focus
-    /// and front window stay as they are. Core calls this in background
-    /// mode on the agent's own desktop only, after the safety gate.
+    /// Posts `what` to `window`, or to a window inside it, as messages: never
+    /// as input to the desktop, so it reaches no other window and leaves the
+    /// person's as they are. Core calls this in background mode on the agent's
+    /// own desktop only, after the safety gate.
     ///
     /// The mouse goes to the innermost window of `window` at its point (the
     /// moves and release of a drag, to the one that took its press), and is
     /// `refused` where another top-level window shows there, as is the wheel
-    /// over a closed list, which it would choose from. Text and a key go to the
-    /// window that is the element `to` itself. An element that is drawn by its
-    /// parent has no window of its own: its keys go to `window` only where the
-    /// platform can show that they reach it, which is where it asks the element
-    /// to take the keyboard in that window before each call and reads that it
-    /// has it. `refused` when the element does not read so, and `unsupported`
-    /// where nothing shows where such a key goes, as is a character or a key
-    /// the OS has no message for; nothing of the call was posted then. Core
-    /// asks `page` first, and posts for an element of a page only when its
-    /// address is one `open` goes to unasked.
+    /// over a closed list. Text and a key go to the window that is the element
+    /// `to`. Those of an element its parent draws go to `window`, only where
+    /// the platform asks it to take the keyboard before each call and reads
+    /// that it has it: `refused` when it does not, and `unsupported` where
+    /// nothing shows where such a key goes, as is a key the OS has no message
+    /// for. Nothing of the call was posted then. Core asks `page` first.
     ///
-    /// It returns when the OS has queued the messages. The app has not said
-    /// that it took them: only a later read of the window shows what they did.
+    /// It returns when the OS has queued the messages, which the app may not
+    /// have taken yet: a later read of the window shows what they did.
     fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
         let _ = (window, what);
         cannot("post input to one window")
