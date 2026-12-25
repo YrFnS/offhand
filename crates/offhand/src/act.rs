@@ -21,7 +21,7 @@ use offhand_core::session::{BatchResult, Screen, Session};
 use offhand_core::text::printable;
 use serde_json::{Value, json};
 
-use crate::act_text::{add_pause, add_ways, held, pause_line, ways_line};
+use crate::act_text::{add_asides, add_ways, asides, held, ways_line};
 use crate::agents::seat;
 use crate::args::{ActArgs, Pick};
 use crate::config_file;
@@ -303,7 +303,7 @@ impl Ran {
         let after = [
             ways_line(&self.result),
             screen_line(&self.result.screen),
-            pause_line(&self.result),
+            asides(&self.result),
         ];
         for line in after.into_iter().flatten() {
             text.push_str(&line);
@@ -333,7 +333,7 @@ impl Ran {
             "screen": screen_json(&self.result.screen),
         });
         add_ways(&mut data, &self.result);
-        add_pause(&mut data, &self.result);
+        add_asides(&mut data, &self.result);
         if let Some((_, held)) = &self.held {
             data["text"] = held.clone();
         }

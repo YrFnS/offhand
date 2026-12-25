@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::Outcome;
 use crate::act::{lines, screen_json, screen_line};
-use crate::act_text::{add_pause, add_ways, pause_line, ways_line};
+use crate::act_text::{add_asides, add_ways, asides, ways_line};
 
 /// The most characters of a reply, of the task, or of any other text from
 /// the model or the screen, that one line of the text shows. `--json`
@@ -107,10 +107,10 @@ fn answered(mode: Mode, text: &mut String, result: &BatchResult) -> std::fmt::Re
     let after = [
         ways_line(result),
         screen_line(&result.screen),
-        pause_line(result),
+        asides(result),
     ];
-    for line in after.into_iter().flatten() {
-        writeln!(text, "  {}", shown(&line))?;
+    for line in after.iter().flatten().flat_map(|said| said.lines()) {
+        writeln!(text, "  {}", shown(line))?;
     }
     Ok(())
 }
@@ -286,7 +286,7 @@ pub(super) fn step_json(step: &Step) -> Value {
                         "screen": screen_json(&result.screen),
                     });
                     add_ways(&mut data, result);
-                    add_pause(&mut data, result);
+                    add_asides(&mut data, result);
                     data
                 }
                 Err(error) => {

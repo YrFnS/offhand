@@ -34,12 +34,15 @@ fn a_batch_is_told_with_every_line_counted_and_its_stop_on_one_line() {
         screen: Screen::NotLooked,
         ways: Vec::new(),
         paused: None,
+        notes: Box::default(),
     };
+    let mut noted = result.clone();
     let told = answered(&Ok(result), Mode::Background);
-    assert_eq!(
-        told,
-        format!("1 of your 4 lines ran; line 2 stopped the rest: refused: {ONE_LINE}")
-    );
+    let said = format!("1 of your 4 lines ran; line 2 stopped the rest: refused: {ONE_LINE}");
+    assert_eq!(told, said);
+    noted.notes = ["the browser has an empty profile".to_owned()].into();
+    let told = answered(&Ok(noted), Mode::Background);
+    assert_eq!(told, said + "; the browser has an empty profile");
     let told = answered(&Err(forged(ErrorCode::StaleRef)), Mode::Drive);
     assert_eq!(
         told,
@@ -118,6 +121,7 @@ fn only_a_line_that_waited_for_a_yes_ends_the_run_and_every_other_code_goes_on()
             screen: Screen::NotLooked,
             ways: Vec::new(),
             paused: None,
+            notes: Box::default(),
         });
         let failed = Err(Error::new(code, "asked"));
         let ends = code == ErrorCode::NeedsConfirm;
@@ -133,6 +137,7 @@ fn only_a_line_that_waited_for_a_yes_ends_the_run_and_every_other_code_goes_on()
         screen: Screen::NotLooked,
         ways: Vec::new(),
         paused: None,
+        notes: Box::default(),
     });
     assert_eq!(unanswered(&ran), None);
 }

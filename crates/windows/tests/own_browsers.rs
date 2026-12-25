@@ -128,6 +128,7 @@ fn an_agent_opens_a_page_and_presses_its_button() {
             opened.unwrap_or_else(|error| panic!("{error}"));
         }
         let open = began.elapsed().as_millis();
+        let told = platform.notes().len();
         let button = |at: &RawElement| at.role == Role::Button && at.name == "Press me";
         // Twice, since a browser's first start on a new profile is slow.
         let found = (0..2).find_map(|_| wait_for(|| look(&mut platform, button)));
@@ -145,7 +146,9 @@ fn an_agent_opens_a_page_and_presses_its_button() {
             let shown = look(&mut platform, document).is_some();
             assert_eq!(shown, other == title, "{title} shows {other}");
         }
-        println!("{DONE}{title}: open {open} ms, read {read} ms, pressed {answered} ms");
+        println!(
+            "{DONE}{title}: told {told}, open {open} ms, read {read} ms, pressed {answered} ms"
+        );
     }
 }
 
@@ -206,9 +209,13 @@ fn agents_with_the_same_settings_each_have_a_browser_at_the_same_time() {
         let agent = |page| Agent::new(page, &folder.join("browser"), true);
         let mut all: Vec<Agent> = PAGES[..agents].iter().copied().map(agent).collect();
         all.iter_mut().for_each(Agent::go);
+        let mut told = 0;
         for agent in &mut all {
-            println!("TIMING: {agents} at once: {}", agent.says(DONE));
+            let done = agent.says(DONE);
+            println!("TIMING: {agents} at once: {done}");
+            told += usize::from(done.contains(": told 1,"));
         }
+        assert_eq!(told, agents - 1, "all but the one on the kept folder");
         let taken = names(&folder);
         println!("RAN: {agents} at once on {taken:?}");
         assert_eq!(
