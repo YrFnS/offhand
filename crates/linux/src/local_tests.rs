@@ -18,12 +18,13 @@ use std::{env, fs, process};
 use offhand_core::error::{Error, ErrorCode};
 use x11rb::rust_connection::{PollMode, Stream};
 
+use crate::acting_tests::{setup, slow};
 use crate::display_name::Named;
 use crate::local::Local;
 use crate::x11::{Desktop, NoDisplay};
 
 /// The longest these tests let a server be waited for.
-const LIMIT: Duration = Duration::from_millis(200);
+pub(crate) const LIMIT: Duration = Duration::from_millis(200);
 
 /// Display 7, the one the tests' own sockets stand for.
 const SEVEN: Named = Named {
@@ -33,10 +34,10 @@ const SEVEN: Named = Named {
 
 /// A folder of one test's own, for the socket it listens at, removed when
 /// the test ends.
-struct Folder(PathBuf);
+pub(crate) struct Folder(PathBuf);
 
 impl Folder {
-    fn new(test: &str) -> Self {
+    pub(crate) fn new(test: &str) -> Self {
         let folder = env::temp_dir().join(format!("offhand-linux-{}-{test}", process::id()));
         fs::create_dir_all(&folder).expect("a folder in the temporary folder");
         Self(folder)
@@ -44,7 +45,7 @@ impl Folder {
 
     /// The file an X server of display 7 would listen at, were this folder
     /// the one X servers use.
-    fn door(&self) -> PathBuf {
+    pub(crate) fn door(&self) -> PathBuf {
         self.0.join("X7")
     }
 }
@@ -244,9 +245,91 @@ fn silent(door: &Path) -> Sender<()> {
     keep
 }
 
+/// The display 7 of the X server at `door`.
+pub(crate) fn seven(door: &Path) -> Desktop {
+    let opened = Desktop::connect_at(door, SEVEN, ":7", LIMIT);
+    opened.unwrap_or_else(|absent| panic!("the stand-in takes a connection: {absent:?}"))
+}
+
+#[test]
+fn an_answer_that_comes_a_byte_at_a_time_ends_at_the_limit_of_one_wait() {
+    let folder = Folder::new("drips");
+    slow(&folder.door(), LIMIT / 10, true);
+    let desktop = seven(&folder.door());
+    let (read, took) = ended(move || desktop.property(desktop.root, 1, 1).map(drop));
+    let failed = read.expect_err("48 bytes need almost five times the limit");
+    assert_eq!(failed.code, ErrorCode::Io);
+    let said = "no answer within 200 ms (limits.request_millis)";
+    assert!(failed.message.contains(said), "{}", failed.message);
+    assert!(took >= LIMIT && took < LIMIT * 3, "{took:?}");
+}
+
+#[test]
+fn many_answers_that_each_come_late_end_at_the_limit_of_them_all() {
+    let folder = Folder::new("late");
+    slow(&folder.door(), LIMIT / 3, false);
+    let desktop = seven(&folder.door());
+    let (read, took) = ended(move || {
+        let _within = desktop.within(LIMIT * 2);
+        let reads = (0..50).map(|_| desktop.property(desktop.root, 1, 1));
+        reads.collect::<Result<Vec<_>, _>>().map(drop)
+    });
+    let failed = read.expect_err("fifty answers need far longer");
+    let said = "not all of them within 400 ms";
+    assert!(failed.message.contains(said), "{}", failed.message);
+    assert!(took >= LIMIT * 2 && took < LIMIT * 4, "{took:?}");
+}
+
+#[test]
+fn a_reply_that_claims_gigabytes_is_refused_by_its_head() {
+    let folder = Folder::new("huge");
+    let listener = UnixListener::bind(folder.door()).expect("a socket in the folder");
+    let local = Local::open(&folder.door(), LIMIT).expect("the socket takes a connection");
+    let (mut server, _) = listener.accept().expect("the connection");
+    server.write_all(&setup()).unwrap();
+    local.poll(PollMode::Readable).unwrap();
+    let mut read = [0; 4096];
+    let count = local.read(&mut read, &mut Vec::new()).expect("the setup");
+    assert_eq!(count, setup().len());
+    let mut head = [0; 32];
+    head[0] = 1;
+    head[4..8].fill(0xff);
+    server.write_all(&head).unwrap();
+    let refused = local.poll(PollMode::Readable).expect_err("16 GiB");
+    assert_eq!(refused.kind(), ErrorKind::InvalidData);
+    assert!(refused.to_string().contains("17179869212 bytes"));
+    // x11rb is never handed the head that it would set memory aside by.
+    let handed = local.read(&mut read, &mut Vec::new());
+    assert_eq!(
+        handed.map_err(|error| error.kind()),
+        Err(ErrorKind::WouldBlock)
+    );
+}
+
+#[test]
+fn a_server_whose_queue_is_full_is_not_waited_for_longer_than_the_limit() {
+    let folder = Folder::new("full");
+    let _listener = UnixListener::bind(folder.door()).expect("a socket in the folder");
+    let door = folder.door();
+    let (refused, took) = ended(move || {
+        // Nobody accepts: the queue takes some, and the next one waits.
+        let opened = (0..5000).map(|_| Local::open(&door, LIMIT));
+        let mut held = Vec::new();
+        for opened in opened {
+            match opened {
+                Ok(local) => held.push(local),
+                Err(error) => return Some(error.kind()),
+            }
+        }
+        None
+    });
+    assert_eq!(refused, Some(ErrorKind::TimedOut));
+    assert!(took < LIMIT * 20, "{took:?}");
+}
+
 /// What `work` gives and how long it took. It runs on a thread of its own,
 /// so that a wait with no end fails the test and does not hang it.
-fn ended<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> (T, Duration) {
+pub(crate) fn ended<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> (T, Duration) {
     let (tell, told) = channel();
     spawn(move || {
         let began = Instant::now();

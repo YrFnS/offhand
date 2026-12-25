@@ -79,6 +79,10 @@ of these is an open fault: those are in the
   level: 12,036 elements took 1.36 s.
 - Accessibility calls cannot write a field of a page in Chromium, so `set` types
   there, in auto and drive mode only.
+- An X server or an app that answers late ends the command with `io`: after
+  `limits.request_millis` for connecting, for one answer, for a list of the
+  windows and for a picture, and after ten times that for the read of a window
+  or an action in it. Typing has the limit of each wait alone.
 - What a window line does depends on the window manager. Without one, or for a
   request it does not list, the line is `unsupported`. A place is reported after
   about 100 ms without a change.
