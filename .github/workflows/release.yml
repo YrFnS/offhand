@@ -25,13 +25,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The targets offhand has run on. macOS is left out: offhand has no
-        # platform there yet and only compiles (PLAN.md).
+        # Each target is built on a computer of its own kind, so that the
+        # archive runs there once before it is in a release. macOS is left
+        # out: offhand has no platform there yet and only compiles (PLAN.md).
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
     defaults:
       run:
         shell: bash
@@ -39,12 +44,16 @@ jobs:
       TARGET: ${{ matrix.target }}
       # Windows: the C runtime is linked into the binary, so that it runs
       # where the Visual C++ runtime is not installed (AGENTS.md,
-      # Self-contained). Cargo reads this for that target only.
+      # Self-contained). Cargo reads each for that target only.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Installs the toolchain pinned in rust-toolchain.toml.
       - run: rustup toolchain install --no-self-update
+      # The toolchain of an ARM64 Windows can be the x64 one, which runs there
+      # too and does not bring this target.
+      - run: rustup target add "$TARGET"
       # The version is the workspace's, as cargo reads it from Cargo.toml. A
       # tag that names another version fails here, before anything is built.
       - run: |
@@ -112,6 +121,14 @@ jobs:
             tar -xzf "dist/$NAME.tar.gz" -C smoke
           fi
           ls -l "smoke/$NAME"
+          echo "this computer is $RUNNER_ARCH and the archive is for $TARGET"
+          case "$RUNNER_ARCH/$TARGET" in
+            X64/x86_64-* | ARM64/aarch64-*) ;;
+            *)
+              echo "error: the archive cannot be tried on a computer of another kind" >&2
+              exit 1
+              ;;
+          esac
           said="$("smoke/$NAME/offhand" version)"
           if [[ "$said" != "offhand $VERSION" ]]; then
             echo "error: the binary says \`$said\`, not \`offhand $VERSION\`" >&2
