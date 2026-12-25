@@ -31,6 +31,10 @@ const ASK_AGAIN_MOST: usize = 10;
 /// keep changing is one at work, not one with a clock in it.
 const CHANGING_TEXTS_MOST: usize = 20;
 
+/// The most `remembers` may be. All of it goes to the model with each turn,
+/// which the person pays for: at this many, the notes alone are 22,000 characters.
+const REMEMBERS_MOST: usize = 100;
+
 /// The most `retries` may be.
 const RETRIES_MOST: usize = 10;
 
@@ -93,6 +97,10 @@ pub struct Run {
     /// 0: `done` is taken only of a window that reads the same twice. At
     /// most `CHANGING_TEXTS_MOST`.
     pub changing_texts: usize,
+    /// How many of its earlier replies the model is shown with each turn, and
+    /// how many of the notes in them: the last ones. It keeps nothing else
+    /// from one turn to the next. At least 1, at most `REMEMBERS_MOST`.
+    pub remembers: usize,
     /// What the person wants the model told about every task, in their
     /// own words. It is shown to the model beside offhand's own rules and
     /// changes none of them. Empty: nothing is added. At most
@@ -119,6 +127,7 @@ impl Default for Run {
             retries: 2,
             retry_millis: 1000,
             changing_texts: 3,
+            remembers: 10,
             instructions: String::new(),
             app_notes: BTreeMap::new(),
         }
@@ -145,6 +154,7 @@ impl Run {
                 0,
                 CHANGING_TEXTS_MOST,
             ),
+            ("remembers", self.remembers, 1, REMEMBERS_MOST),
         ] {
             if value < least || value > most {
                 return Err(Error::new(

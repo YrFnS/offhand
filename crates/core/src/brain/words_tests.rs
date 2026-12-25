@@ -2,7 +2,7 @@
 //! line, and every count as the batch gave it.
 
 use super::fixtures::{Told, WINDOW, fake, handle, run_with, window};
-use super::noted::{NOTE_CHARS, NOTES_MOST};
+use super::noted::NOTE_CHARS;
 use super::task::unanswered;
 use super::words::{answered, changed_since, instructions, unread_since};
 use crate::config::Run;
@@ -196,9 +196,16 @@ fn what_the_rules_say_of_a_window_in_front_is_what_a_look_shows_and_a_line_behin
 
 #[test]
 fn the_rules_say_how_a_note_is_written_and_how_much_of_it_is_kept() {
-    let kept = format!("your last {NOTES_MOST} notes, each cut to {NOTE_CHARS} characters");
-    for desktop in [Desktop::Person, Desktop::Own] {
-        let rules = instructions(desktop, &Run::default(), None);
+    let more = Run {
+        remembers: 25,
+        ..Run::default()
+    };
+    for (desktop, run, most) in [
+        (Desktop::Person, Run::default(), 10),
+        (Desktop::Own, more, 25),
+    ] {
+        let kept = format!("your last {most} notes, each cut to {NOTE_CHARS} characters");
+        let rules = instructions(desktop, &run, None);
         assert!(rules.contains("\n  note \"what you read\"\n"), "{rules}");
         assert!(rules.contains(&kept), "{rules}");
     }

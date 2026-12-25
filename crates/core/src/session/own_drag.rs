@@ -39,8 +39,9 @@ use crate::error::Error;
 use crate::platform::{DragPart, Platform, Posted, WindowHandle};
 use crate::safety::RiskRules;
 
-/// How fast the pointer of a drag goes, in screen points a second.
-// shortcut: a constant; make it a setting when an app needs a slower hand.
+/// How fast the pointer of a drag goes, in screen points a second, unless
+/// `drive.pointer_speed` says another speed. That one is 0 by default, a jump,
+/// and an app that is posted a jump sees no drag.
 const SPEED: u32 = 1_500;
 
 /// A button that is down in `window` since a press at `start`, last moved
@@ -85,10 +86,11 @@ pub(super) fn drag(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
     (from, to): (&Place, &Place),
-    rules: &RiskRules,
+    (rules, speed): (&RiskRules, u32),
     stop_key: &mut StopKey,
     sleep: &mut dyn FnMut(Duration),
 ) -> Result<(), Error> {
+    let speed = if speed == 0 { SPEED } else { speed };
     let (start, window) = aim(platform, window, from)?;
     let (end, _) = aim(platform, Some(window), to)?;
     let clear = |platform: &mut dyn Platform| {
@@ -96,7 +98,7 @@ pub(super) fn drag(
         menu::clear(platform, window, Sends::Drag)?;
         travel::shows(platform, window, end.0, end.1)
     };
-    let moves = way(start, end, SPEED).into_iter();
+    let moves = way(start, end, speed).into_iter();
     let steps = moves.map(|(wait, at)| (wait, at, DragPart::Move)).chain([(
         ANSWERS,
         end,

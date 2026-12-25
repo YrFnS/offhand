@@ -142,7 +142,10 @@ pub fn run(
     let (mut steps, mut idle, mut unusable) = (0, 0, 0);
     // The lines of each reply since the window last read otherwise.
     let mut tried: Vec<Vec<Command>> = Vec::new();
-    let (mut past, mut noted) = (Past::default(), Noted::default());
+    let (mut past, mut noted) = (
+        Past::new(task.run.remembers),
+        Noted::new(task.run.remembers),
+    );
     session.ends_in(Duration::from_millis(task.run.max_millis));
     let mut changing = Changing::default();
     let may_change = task.run.changing_texts;

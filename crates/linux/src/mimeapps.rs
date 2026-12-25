@@ -15,7 +15,8 @@ use crate::xdg::Places;
 /// The most bytes a `mimeapps.list` may have and be read; a longer one
 /// counts as not there, because cut short it would say what its file does
 /// not.
-// shortcut: a constant, not a setting, until a real file comes near it.
+// Fixed: it only keeps a file that is no such list out of memory, and a real
+// one is far from it.
 pub(crate) const LIST_BYTES: u64 = 1024 * 1024;
 
 /// The groups of one `mimeapps.list` that are read, each kind with its

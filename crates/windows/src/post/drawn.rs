@@ -103,8 +103,8 @@ use crate::tree::TreeReader;
 const SHOWN: [&str; 1] = ["Chrome"];
 
 /// How long an element is given to read as focused after it was asked.
-// shortcut: a constant, since the longest wait in a run was 13 ms; make it
-// a setting when a page is met that answers slower than this allows.
+// Fixed: the longest wait in a run was 13 ms, and nothing is typed before the
+// element holds the keyboard. A line refused for it can be sent again.
 const HOLD_WAIT: Duration = Duration::from_millis(500);
 
 /// Whether a key posted to the window that draws an element of `framework`

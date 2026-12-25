@@ -142,8 +142,8 @@ pub(super) fn perform(
         Step::Drag { from, to } => match desktop {
             Desktop::Person => Err(needs_drive("`drag` moves the pointer")),
             Desktop::Own => {
-                let rules = posting.rules;
-                own_drag::drag(platform, window, (from, to), rules, stop_key, sleep)
+                let how = (posting.rules, posting.speed);
+                own_drag::drag(platform, window, (from, to), how, stop_key, sleep)
             }
         },
         // `on` is the typing target of the agent's own desktop.

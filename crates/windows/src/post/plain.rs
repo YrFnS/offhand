@@ -76,8 +76,8 @@ const MODIFIERS: [VIRTUAL_KEY; 11] = [
 ];
 
 /// How long a post waits for the person to let a modifier go.
-// shortcut: a constant, since no run held one; make it a setting when a
-// person's way of typing refuses lines that should have run.
+// Fixed: who types lets go well within it, and who still holds one means to.
+// Nothing was posted then, and the refused line can be sent again.
 const RELEASE_WAIT: Duration = Duration::from_secs(1);
 
 /// Whether the key state `keys` (one byte for each key, its top bit set
