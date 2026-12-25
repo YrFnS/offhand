@@ -37,6 +37,7 @@ pub enum Cli {
     ActNoWatch(Option<Desktop>, ActArgs),
     Agents(ListArgs),
     Apps(ListArgs),
+    Models(ListArgs),
     Bench(BenchArgs),
     Displays(ListArgs),
     Doctor(DoctorArgs),
@@ -70,6 +71,7 @@ impl Cli {
             Self::Act(_)
             | Self::Agents(_)
             | Self::Apps(_)
+            | Self::Models(_)
             | Self::Bench(_)
             | Self::Displays(_)
             | Self::Doctor(_)
@@ -109,7 +111,8 @@ pub struct DoctorArgs {
     pub json: bool,
 }
 
-/// The options of `agents`, `apps` and `displays`, which list and take no other.
+/// The options of `agents`, `apps`, `displays` and `models`, which list and
+/// take no other.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ListArgs {
     pub config: Option<PathBuf>,
@@ -171,6 +174,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         "displays" => list(args, Cli::Displays),
         "doctor" => doctor(args),
         "mcp" => mcp::parse(args),
+        "models" => list(args, Cli::Models),
         "observe" => observe(args),
         "replay" => replay::parse(args),
         "run" => run::parse(args),

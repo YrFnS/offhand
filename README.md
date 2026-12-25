@@ -259,12 +259,14 @@ there.
 offhand opens no network connection but the one you set up: no telemetry, no
 crash reports, no update check. That one is `offhand run` with `[harness]
 name = "openai-compatible"` in the config file, off unless you write it
-there: the task and the window's text then go to the endpoint at
-`base_url`, over `https`, or `http` when the host is this computer itself.
-They go to that host alone: offhand follows no redirect and takes no proxy
-from the environment. Your key is read from the environment variable
-`key_env` names and goes in the `Authorization` header of that request;
-offhand writes it into no file and no log, and prints it nowhere itself.
+there: the task and the window's text then go to the endpoint at `base_url`
+(and `offhand models` asks it for its list of models and for one word, and
+sends nothing of the screen), over `https`, or `http` when the host is this
+computer itself. They go to that host alone: offhand follows no redirect and
+takes no proxy from the environment. Your key is read from the environment
+variable `key_env` names and goes in the `Authorization` header of that
+request; offhand writes it into no file and no log, and prints it nowhere
+itself.
 The variable's name must begin with `OFFHAND_`, so the config file can
 point at a key you made for offhand and at no other secret your
 environment holds. An endpoint may say a key back in its answer, so while

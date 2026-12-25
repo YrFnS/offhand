@@ -37,8 +37,8 @@ const ALLOWED: [&str; 7] = [
 ];
 
 /// The one file that opens a connection to another computer: `offhand run`
-/// asks the HTTP endpoint the person named in the config file, and sends
-/// it the window's text (`PLAN.md`, Decisions: HTTP client). It alone may name
+/// and `offhand models` ask the HTTP endpoint the person named in the
+/// config file, and the first sends it the window's text (`PLAN.md`, Decisions: HTTP client). It alone may name
 /// `CLIENT`, and it is held to every other name below, std's included: it
 /// opens no socket of its own.
 const CLIENT_FILE: &str = "crates/offhand/src/run/own_key.rs";
@@ -55,7 +55,12 @@ const CLIENT: &str = "ureq";
 /// hold: a trait the file implements for its type has methods with no
 /// `pub`, and one of them could hand the client out to a file that never
 /// names it. Review holds that, and `deny.toml` holds the crates.
-const CLIENT_FILE_VISIBLE: [&str; 2] = ["pub struct OwnKey {", "pub fn new("];
+const CLIENT_FILE_VISIBLE: [&str; 4] = [
+    "pub struct OwnKey {",
+    "pub fn new(",
+    "pub fn models(&self) -> Result<Vec<String>, ModelError> {",
+    "pub fn first_word(&mut self) -> Result<(Duration, bool), ModelError> {",
+];
 
 /// Names that open or address a network connection: std's, and the Windows
 /// API folders `Networking` (sockets, HTTP) and `Pipes`. `net` is the module

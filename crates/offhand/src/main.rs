@@ -114,6 +114,7 @@ fn main() -> ExitCode {
                     | "bench"
                     | "displays"
                     | "doctor"
+                    | "models"
                     | "observe"
                     | "replay"
                     | "run"
@@ -182,6 +183,18 @@ fn main() -> ExitCode {
             serve(&args, desktop.map(Desktops::from), no_watch)
         }
         Cli::McpBoth(_, args) => serve(&args, Some(Desktops::Both), no_watch),
+        Cli::Models(args) => {
+            let result = run::models::ask(&args);
+            // The endpoint was asked, so its JSON says `ok`; what it answered
+            // decides how the command ends.
+            let good = result.as_ref().is_ok_and(run::models::Found::good);
+            let printed = report(
+                "models",
+                args.json,
+                result.map(|found| (found.to_text(), found.to_json())),
+            );
+            if good { printed } else { ExitCode::FAILURE }
+        }
         Cli::Observe(args) => {
             let result = on_screen(args.config.as_deref(), |config, platform| {
                 observe::run(&args, config, platform)
