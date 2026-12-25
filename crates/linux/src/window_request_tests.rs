@@ -7,12 +7,11 @@ use offhand_core::error::ErrorCode;
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{Placed, WindowState};
 
-use crate::window_request::{
-    Atoms, Framed, Manager, Request, Sent, elsewhere, framed, manager, request, sent, state,
-};
+use crate::window_gravity::Framed;
+use crate::window_request::{Atoms, Manager, Request, Sent, elsewhere, manager, request, sent};
 
 /// Atoms as a server might number them: each another number.
-const ATOMS: Atoms = Atoms {
+pub(crate) const ATOMS: Atoms = Atoms {
     _NET_SUPPORTING_WM_CHECK: 301,
     _NET_SUPPORTED: 302,
     _NET_MOVERESIZE_WINDOW: 303,
@@ -25,6 +24,8 @@ const ATOMS: Atoms = Atoms {
     _NET_FRAME_EXTENTS: 312,
     WM_STATE: 310,
     WM_CHANGE_STATE: 311,
+    _NET_WM_STATE_HIDDEN: 313,
+    _NET_WM_STATE_SHADED: 314,
 };
 
 /// A window manager that takes every request.
@@ -33,12 +34,16 @@ const FULL: Manager = Manager {
     move_resize: true,
     maximize: true,
     front: true,
+    hides: true,
+    rolls: true,
 };
 const NONE: Manager = Manager {
     runs: false,
     move_resize: false,
     maximize: false,
     front: false,
+    hides: false,
+    rolls: false,
 };
 
 const MOVE: WindowChange = WindowChange::Move { x: -40, y: 80 };
@@ -81,7 +86,7 @@ fn refused(to: WindowChange, was: &Placed, manager: Manager) -> ErrorCode {
 
 #[test]
 fn a_window_manager_runs_only_while_its_check_window_names_itself() {
-    let every = [303, 304, 305, 306, 307];
+    let every = [303, 304, 305, 306, 307, 313, 314];
     assert_eq!(manager(Some(77), Some(77), &every, &ATOMS), FULL);
     // One that stopped leaves the root naming a window that is gone, or a
     // window another program got the id of.
@@ -125,9 +130,11 @@ fn a_window_manager_takes_only_what_it_lists_as_supported() {
 
 /// No frame, and no gravity named: a window as the test's own are.
 const BARE: Framed = Framed {
-    fixed: false,
+    gravity: 1,
     left: 0,
+    right: 0,
     top: 0,
+    bottom: 0,
 };
 
 #[test]
@@ -145,9 +152,9 @@ fn a_move_and_a_resize_place_the_window_itself_through_its_frames_corner() {
     // that acts for the person (2 in bits 12 to 15). The frame's corner is
     // 1 left of the window's own and 20 above it; -41 by its bits.
     let in_frame = Framed {
-        fixed: false,
         left: 1,
         top: 20,
+        ..BARE
     };
     let flags = 1 | 1 << 8 | 1 << 9 | 2 << 12;
     let sent_move = Sent::Message(303, [flags, (-41_i32).cast_unsigned(), 60, 0, 0]);
@@ -169,9 +176,10 @@ fn a_window_of_static_gravity_is_placed_by_its_own_corner() {
     // Static gravity (10) is the window's own: the point is asked as it
     // is, whatever the frame.
     let fixed = Framed {
-        fixed: true,
+        gravity: 10,
         left: 1,
         top: 20,
+        ..BARE
     };
     let moved = request(MOVE, &normal(), FULL).unwrap().unwrap();
     let flags = 10 | 1 << 8 | 1 << 9 | 2 << 12;
@@ -183,39 +191,6 @@ fn a_window_of_static_gravity_is_placed_by_its_own_corner() {
         sent(resized, &ATOMS, fixed),
         Sent::Message(303, [flags, 0, 0, 900, 600])
     );
-}
-
-#[test]
-fn the_frame_and_the_gravity_are_read_from_the_windows_own_properties() {
-    // WM_NORMAL_HINTS: eighteen numbers, the flags first and the gravity
-    // last, which counts only with the flag PWinGravity (bit 9).
-    let hints = |flags: u32, gravity: u32| {
-        let mut hints = [0; 18];
-        (hints[0], hints[17]) = (flags, gravity);
-        hints
-    };
-    // _NET_FRAME_EXTENTS: left, right, top, bottom.
-    let extents = [1, 2, 20, 5];
-    let in_frame = Framed {
-        fixed: false,
-        left: 1,
-        top: 20,
-    };
-    assert_eq!(framed(&[], &extents), in_frame);
-    assert_eq!(framed(&hints(1 << 9, 1), &extents), in_frame);
-    // Static gravity that the flags do not announce is not read.
-    assert_eq!(framed(&hints(1 << 8, 10), &extents), in_frame);
-    // A property cut short names no gravity.
-    assert_eq!(framed(&[1 << 9], &extents), in_frame);
-    let fixed = Framed {
-        fixed: true,
-        ..in_frame
-    };
-    assert_eq!(framed(&hints(1 << 9, 10), &extents), fixed);
-    assert_eq!(framed(&hints(1 << 9 | 1 << 4, 10), &extents), fixed);
-    // A window manager that says nothing of its frame.
-    assert_eq!(framed(&[], &[]), BARE);
-    assert_eq!(framed(&[], &[7]).top, 0);
 }
 
 #[test]
@@ -307,6 +282,9 @@ fn minimize_maximize_and_the_front_are_the_messages_ewmh_and_icccm_name() {
     // _NET_WM_STATE_ADD (1) of both maximized atoms, from a tool (2).
     let maximized = asked(WindowChange::Maximize, &normal);
     assert_eq!(maximized, Sent::Message(304, [1, 305, 306, 2, 0]));
+    // _NET_WM_STATE_REMOVE (0) of the rolled-up atom.
+    let unrolled = sent(Request::Unroll, &ATOMS, BARE);
+    assert_eq!(unrolled, Sent::Message(304, [0, 314, 0, 2, 0]));
     // _NET_ACTIVE_WINDOW from a tool (2), at CurrentTime (0).
     let front = asked(WindowChange::Front, &normal);
     assert_eq!(front, Sent::Message(307, [2, 0, 0, 0, 0]));
@@ -365,23 +343,6 @@ fn every_request_is_a_message_of_ours_or_a_request_on_the_window() {
             }
         }
     }
-}
-
-#[test]
-fn a_window_is_minimized_by_wm_state_and_maximized_by_both_atoms() {
-    let read = |wm_state, ewmh: &[u32]| state(wm_state, ewmh, &ATOMS);
-    assert_eq!(read(None, &[]), WindowState::Normal);
-    // NormalState (1) and WithdrawnState (0).
-    assert_eq!(read(Some(1), &[]), WindowState::Normal);
-    assert_eq!(read(Some(0), &[]), WindowState::Normal);
-    assert_eq!(read(Some(3), &[]), WindowState::Minimized);
-    assert_eq!(read(Some(1), &[305, 306]), WindowState::Maximized);
-    assert_eq!(read(None, &[306, 999, 305]), WindowState::Maximized);
-    // Maximized one way only is neither.
-    assert_eq!(read(Some(1), &[305]), WindowState::Normal);
-    assert_eq!(read(Some(1), &[306]), WindowState::Normal);
-    // Folded away while maximized reads as minimized.
-    assert_eq!(read(Some(3), &[305, 306]), WindowState::Minimized);
 }
 
 #[test]
