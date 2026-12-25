@@ -5,6 +5,8 @@
 
 use std::collections::HashMap;
 
+use offhand_core::platform::MadeBy;
+
 /// The process that made a window. Windows gives the id of a process that
 /// ended to a new one too, so the time the process started is kept beside
 /// it: the two together name one process and no later one.
@@ -24,6 +26,19 @@ pub(crate) enum Seen {
     Unopened,
     /// A window has it, and this process made it.
     Owned(Owner),
+}
+
+impl From<Seen> for MadeBy {
+    fn from(seen: Seen) -> Self {
+        match seen {
+            Seen::Gone => Self::Gone,
+            Seen::Unopened => Self::Unknown,
+            Seen::Owned(Owner { process, started }) => Self::Process {
+                id: process,
+                started,
+            },
+        }
+    }
 }
 
 /// Whether a handle still names the window it was listed for.

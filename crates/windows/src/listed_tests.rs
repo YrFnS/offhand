@@ -1,3 +1,5 @@
+use offhand_core::platform::MadeBy;
+
 use crate::listed::{Listed, Owner, Seen, Verdict, judge};
 
 const NOTES: Owner = Owner {
@@ -125,4 +127,15 @@ fn no_more_is_remembered_than_the_windows_that_are_open() {
     }
     listed.relist([], |_| Seen::Gone);
     assert_eq!(listed.len(), 0);
+}
+
+#[test]
+fn core_is_told_the_process_or_that_nobody_knows_it() {
+    let process = MadeBy::Process {
+        id: NOTES.process,
+        started: NOTES.started,
+    };
+    assert_eq!(MadeBy::from(Seen::Owned(NOTES)), process);
+    assert_eq!(MadeBy::from(Seen::Unopened), MadeBy::Unknown);
+    assert_eq!(MadeBy::from(Seen::Gone), MadeBy::Gone);
 }

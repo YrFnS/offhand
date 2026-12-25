@@ -7,8 +7,9 @@ use offhand_core::actions::{Key, WindowChange};
 use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
-    Answer, CaptureTarget, Captured, ElementAction, ElementHandle, InputEvent, Menu, PersonInput,
-    PersonWatch, Placed, Platform, Posted, RawElement, ReadPresses, Window, WindowHandle,
+    Answer, CaptureTarget, Captured, ElementAction, ElementHandle, InputEvent, MadeBy, Menu,
+    PersonInput, PersonWatch, Placed, Platform, Posted, RawElement, ReadPresses, Window,
+    WindowHandle,
 };
 
 use crate::com::ComApartment;
@@ -179,6 +180,10 @@ impl Platform for WindowsPlatform {
 
     fn owned(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
         self.owned_by(hwnd(window))
+    }
+
+    fn made_by(&mut self, window: WindowHandle) -> MadeBy {
+        now(window.0).into()
     }
 
     fn keyboard_in(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {

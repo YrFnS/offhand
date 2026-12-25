@@ -12,6 +12,7 @@ pub use super::fake_person::FakePerson;
 use super::input::{InputEvent, InputKey};
 use super::interface::Platform;
 use super::listing::{App, Display};
+use super::made_by::MadeBy;
 use super::menu::Menu;
 use super::open::{OpenTarget, Started, pick};
 use super::person::{PersonInput, PersonWatch};
@@ -60,24 +61,20 @@ pub struct FakePlatform {
     menus: owned::Menus,
     received: Vec<Received>,
     in_drive: Vec<ElementAction>,
-    /// What `post` was handed, and what it takes none of (see `posted`).
-    posts: post::Posts,
+    posts: post::Posts, // see `posted`
     placing: placing::Placing,
     answers: VecDeque<Answer>,
     asked: Vec<(String, Duration)>,
     pressed: VecDeque<Vec<Instant>>,
     watched: Vec<Key>,
-    /// How long after a post of the watched key its press is stamped, when
-    /// the desktop counts offhand's own presses.
-    echo: Option<Duration>,
+    echo: Option<Duration>, // see `echo`
     echoed: Vec<Instant>,
     person: FakePerson,
     pictures: Vec<(CaptureTarget, Captured)>,
     captured: Vec<CaptureTarget>,
     apps: Vec<App>,
     displays: Vec<Display>,
-    /// The names `open` finds apps under, running or not.
-    installed: Vec<String>,
+    installed: Vec<String>, // see `set_installed`
     starts: machine::Starts,
     folders: Vec<String>,
     opened: Vec<OpenTarget>,
@@ -212,6 +209,10 @@ impl Platform for FakePlatform {
 
     fn owned(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
         Ok(self.owned_by(window))
+    }
+
+    fn made_by(&mut self, window: WindowHandle) -> MadeBy {
+        self.maker_of(window)
     }
 
     fn menu(&mut self, window: WindowHandle) -> Result<Menu, Error> {

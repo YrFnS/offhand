@@ -5,9 +5,10 @@ use std::path::Path;
 
 use offhand_core::actions::WindowChange;
 use offhand_core::desktop::Desktop;
+use offhand_core::error::ErrorCode;
 use offhand_core::perception::Bounds;
 use offhand_core::platform::fake::FakePlatform;
-use offhand_core::platform::{Display, Platform, WindowHandle};
+use offhand_core::platform::{Display, MadeBy, Platform, WindowHandle};
 
 use crate::act::run_on;
 use crate::act_tests::{act, observed};
@@ -46,6 +47,34 @@ fn mail(platform: &mut FakePlatform) -> Bounds {
     let listed = platform.windows().expect("the fake lists");
     let mail = listed.into_iter().find(|window| window.handle == MAIL);
     mail.expect("the mail window is listed").bounds
+}
+
+/// The app was closed and started again, and its new window got the handle of
+/// the old one and shows the same elements.
+#[test]
+fn a_new_window_with_the_handle_and_the_elements_of_the_old_one_is_stale() {
+    let mut platform = desktop();
+    let made = |started| MadeBy::Process { id: 7, started };
+    platform.set_made_by(MAIL, made(100));
+    let (mark, _) = observed(&mut platform, &[]);
+    assert_eq!(observed(&mut platform, &[]).0, mark);
+    platform.set_made_by(MAIL, made(200));
+    let options = ["--mode", "background", "--window", "103", "--snapshot"];
+    let error = act(
+        &mut platform,
+        &[&options[..], &[&mark, "click #7"]].concat(),
+    );
+    let error = error.err().expect("the batch is refused");
+    assert_eq!(error.code, ErrorCode::StaleRef);
+    assert!(platform.received().is_empty());
+    // What is read of the new one works.
+    let (mark, _) = observed(&mut platform, &[]);
+    act(
+        &mut platform,
+        &[&options[..], &[&mark, "click #7"]].concat(),
+    )
+    .unwrap();
+    assert_eq!(platform.received().len(), 1);
 }
 
 #[test]

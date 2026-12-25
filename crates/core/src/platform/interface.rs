@@ -8,6 +8,7 @@ use super::cannot;
 use super::capture::{CaptureTarget, Captured};
 use super::input::InputEvent;
 use super::listing::{App, Display};
+use super::made_by::MadeBy;
 use super::menu::Menu;
 use super::open::{OpenTarget, Started};
 use super::person::{PersonInput, PersonWatch};
@@ -93,6 +94,13 @@ pub trait Platform {
     /// names one window of the whole computer.
     fn display_number(&mut self) -> Option<u16> {
         None
+    }
+
+    /// Who made the window that has this handle now, listed or not. It only
+    /// looks, and asks no app.
+    fn made_by(&mut self, window: WindowHandle) -> MadeBy {
+        let _ = window;
+        MadeBy::Unknown
     }
 
     /// What an open menu does right now to what `window` is sent, a listed
@@ -207,15 +215,6 @@ pub trait Platform {
     /// the app there and takes nothing from the person: one it cannot is
     /// `unsupported` or `refused`, and not started. One that ended with no
     /// window, maybe handed to another agent's copy, is `refused` too.
-    ///
-    /// An app is the one `pick` chooses among the names the OS lists the
-    /// installed apps under, running or not, and what opens is the very
-    /// entry that was picked. A folder is named by its whole path and must
-    /// be there. An address goes to the app the OS has for its scheme. The
-    /// text of `target` is never run as a command and no shell reads it: an
-    /// app's name is only matched, and a folder's path or an address
-    /// reaches the app the OS has for it as itself, as one argument where
-    /// the platform starts that app (Linux), and never as an option.
     ///
     /// Beside the codes above, it fails with `invalid_command` when the
     /// target names nothing that is there to open: no app or more than

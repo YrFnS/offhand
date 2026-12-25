@@ -63,7 +63,7 @@ pub fn run(
         }
         None => print(&window, &snapshot, &args.filter, limits)?,
     };
-    let mark = snapshot.mark(window.handle);
+    let mark = snapshot.mark(window.handle, platform.made_by(window.handle));
     let mut text = format!("snapshot {mark}\n{text}");
     data["mark"] = mark.into();
     let picture = args

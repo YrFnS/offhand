@@ -35,6 +35,11 @@ of these is an open fault: those are in the
 - A move or resize is refused, and never cut to fit, when less than 64 by 64
   points of the window would show or when it is larger than all displays
   together. Such a window has to be resized first.
+- A system gives the handle of a closed window to a new one. offhand tells the
+  two apart by the process that made them, so a new window of the same app that
+  gets the handle passes for the old one, in a session and for a mark that
+  `offhand observe` printed. Each element is checked again before a line acts on
+  it. Where the system names no process, a mark holds the handle alone.
 - A window line drops the picture that points are counted from, even when the
   line is refused.
 - How often and how far a picture is made smaller is fixed.

@@ -73,7 +73,7 @@ fn read(
     };
     let snapshot = session.settle(platform)?.snapshot;
     let view = snapshot.view(&filter, limits)?;
-    let mark = marked.map(|handle| snapshot.mark(handle));
+    let mark = marked.map(|handle| snapshot.mark(handle, platform.made_by(handle)));
     let head = (mark.as_ref()).map(|mark| format!("snapshot {mark}\n"));
     let lines = match view.elements() {
         [] => "no element holds the text\n".to_owned(),

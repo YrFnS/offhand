@@ -152,8 +152,9 @@ pub fn run_on<'p>(
     }
     let window = choose(pick, platform.windows()?, &COMMAND_LINE)?;
     session.bind_to(&window)?;
+    let made_by = platform.made_by(window.handle);
     let (number, snapshot) = session.observe(platform)?;
-    if snapshot.mark(window.handle) != mark {
+    if snapshot.mark(window.handle, made_by) != mark {
         return Err(Error::new(
             ErrorCode::StaleRef,
             "the window is not the one --snapshot's mark was read from, or not as it was \
