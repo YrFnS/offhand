@@ -18,6 +18,7 @@ use crate::window_form;
 pub fn asked(filter: &Filter) -> Result<Option<(u32, usize)>, Error> {
     let Filter {
         interactive,
+        surfaces,
         subtree,
         text,
         role,
@@ -26,7 +27,7 @@ pub fn asked(filter: &Filter) -> Result<Option<(u32, usize)>, Error> {
     let Some(from) = *from else {
         return Ok(None);
     };
-    match (*subtree, interactive, text, role) {
+    match (*subtree, *interactive || *surfaces, text, role) {
         (Some(id), false, None, None) => Ok(Some((id, from))),
         _ => Err(Error::new(
             ErrorCode::InvalidArgs,

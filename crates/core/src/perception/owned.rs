@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 use super::role::Role;
 use super::snapshot::Snapshot;
+use super::surfaces::Surface;
 use super::view::View;
 use crate::error::{Error, ErrorCode};
 use crate::platform::{ElementHandle, Platform, RawElement, WindowHandle};
@@ -195,6 +196,23 @@ impl Snapshot {
         }
         snapshot.number(root);
         snapshot
+    }
+
+    /// The windows it owned, as what is open in front of the window.
+    pub(super) fn owned_surfaces(&self) -> Vec<Surface<'_>> {
+        let surface = |layer: &Layer| {
+            let root = self.element(layer.first);
+            Surface {
+                kind: match layer.kind {
+                    Kind::Menu | Kind::Dialog => layer.kind.word(),
+                    Kind::Other => root.map_or(layer.kind.word(), |root| root.role.word()),
+                },
+                name: root.map_or("", |root| &root.name),
+                first: layer.first,
+                last: layer.last,
+            }
+        };
+        self.layers.iter().map(surface).collect()
     }
 
     fn layer(&self, id: u32) -> Option<&Layer> {

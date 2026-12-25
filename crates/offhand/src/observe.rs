@@ -5,7 +5,7 @@
 
 use offhand_core::config::{Config, Limits};
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::perception::{Filter, Snapshot};
+use offhand_core::perception::{Filter, Snapshot, surfaces_json, surfaces_named};
 use offhand_core::platform::{CaptureTarget, Platform, Window};
 use offhand_core::text::{fold, printable};
 use serde_json::{Value, json};
@@ -106,15 +106,24 @@ pub fn print(
 ) -> Result<(String, Value), Error> {
     let view = snapshot.view(filter, limits)?;
     let chars = limits.snapshot_text_chars;
+    let surfaces = snapshot.surfaces();
+    let open = match surfaces_named(&surfaces, chars) {
+        Some(open) => format!("open in it: {open}\n"),
+        None if filter.surfaces => "open in it: no menu, dialog or popover\n".to_owned(),
+        None => String::new(),
+    };
     let text = format!(
-        "window {}\n{}",
+        "window {}\n{open}{}",
         window_form::text(window, chars),
         view.to_text()
     );
-    let data = json!({
+    let mut data = json!({
         "window": window_form::json(window, chars),
         "snapshot": view.to_json(),
     });
+    if filter.surfaces || !surfaces.is_empty() {
+        data["surfaces"] = surfaces_json(&surfaces, chars);
+    }
     Ok((text, data))
 }
 

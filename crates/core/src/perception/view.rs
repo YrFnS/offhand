@@ -18,6 +18,8 @@ use crate::text::fold;
 pub struct Filter {
     /// Keep only elements with at least one capability.
     pub interactive: bool,
+    /// Keep only what is in an open menu, dialog or popover (`surfaces`).
+    pub surfaces: bool,
     /// Keep only the element with this id and everything below it.
     pub subtree: Option<u32>,
     /// Keep only elements whose name or value contains this, ignoring case.
@@ -73,8 +75,14 @@ impl Snapshot {
             text.as_deref()
                 .is_none_or(|text| fold(field).contains(text))
         };
+        let open = filter.surfaces.then(|| self.surfaces());
+        let is_open = |id| {
+            let mut open = open.iter().flatten();
+            open.any(|surface| surface.holds(id))
+        };
         let elements: Vec<&Element> = scope
             .iter()
+            .filter(|element| !filter.surfaces || is_open(element.id))
             .filter(|element| {
                 says(element) || filter.role.is_some() || filter.subtree == Some(element.id)
             })
