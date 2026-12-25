@@ -181,6 +181,7 @@ fn the_log_ends_each_run_with_the_state_its_json_ends_with() {
             aside: None,
             task: none(),
             steps: Vec::new(),
+            new_tasks: Vec::new(),
             end,
             bounds: Run::default(),
         };

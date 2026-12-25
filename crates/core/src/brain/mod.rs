@@ -85,4 +85,6 @@ mod task_tests;
 #[cfg(test)]
 mod timing_tests;
 #[cfg(test)]
+mod typed_tests;
+#[cfg(test)]
 mod words_tests;

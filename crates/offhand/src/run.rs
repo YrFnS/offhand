@@ -26,6 +26,7 @@
 //! one result at its end, and `--json-lines` a line of JSON where the text
 //! prints a step (see `json_lines`).
 
+use std::cell::RefCell;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
@@ -47,6 +48,9 @@ use crate::observe::{COMMAND_LINE, choose};
 use crate::{act_own, config_file, this_os};
 
 use self::asked::Asked;
+use self::timing_file::TimingFile;
+use self::told::Told;
+pub use self::typed::Typed;
 use self::window::{named, own_window};
 
 mod answer;
@@ -63,6 +67,8 @@ mod own_key;
 mod print;
 mod standby;
 mod timing_file;
+mod told;
+mod typed;
 mod window;
 
 mod json_lines;
@@ -115,6 +121,26 @@ mod standby_tests;
 mod stream_tests;
 #[cfg(test)]
 mod timing_tests;
+#[cfg(test)]
+mod typed_tests;
+#[cfg(test)]
+mod with;
+#[cfg(test)]
+use with::{run_asked, run_keyed};
+#[cfg(test)]
+pub use with::{run_on, run_streamed};
+
+/// What a run is lent beside its arguments.
+struct Given<'a, 'o> {
+    /// Where the run prints as it goes. None: nowhere.
+    out: Option<&'a mut (dyn Write + 'o)>,
+    /// What the person types meanwhile.
+    typed: &'a Typed,
+    /// The value of `PATH`.
+    path: Option<&'a OsStr>,
+    /// The value of an environment variable.
+    key: &'a dyn Fn(&str) -> Option<OsString>,
+}
 
 /// What became of a task.
 pub struct Outcome {
@@ -126,6 +152,9 @@ pub struct Outcome {
     task: String,
     /// Every reply of the model, oldest first, with what became of it.
     steps: Vec<Step>,
+    /// Each task the person typed in the place of the one before, with how
+    /// many steps were taken by then.
+    new_tasks: Vec<(usize, String)>,
     end: End,
     /// The `[run]` settings the task was bounded by.
     bounds: Run,
@@ -137,7 +166,8 @@ pub struct Outcome {
 pub fn command(args: &RunArgs) -> ExitCode {
     let mut stdout = io::stdout();
     let out = (!args.json).then_some(&mut stdout as &mut dyn Write);
-    let (result, done) = run_watched(args, out, |config, desktop| {
+    let typed = Typed::at_the_terminal();
+    let (result, done) = run_watched(args, out, &typed, |config, desktop| {
         this_os::watched(config, desktop, false)
     });
     let printed = if args.json_lines {
@@ -150,7 +180,7 @@ pub fn command(args: &RunArgs) -> ExitCode {
     if done { printed } else { ExitCode::FAILURE }
 }
 
-/// `run_streamed` with a platform from `make`, which also says whether
+/// `run_given` with a platform from `make`, which also says whether
 /// the person is shown the agent's own desktop: the result as it is still
 /// to be printed, and whether the task was done. With `out`, the text up
 /// to the last step went there as the run went, and the result's text is
@@ -162,11 +192,19 @@ pub fn command(args: &RunArgs) -> ExitCode {
 pub fn run_watched(
     args: &RunArgs,
     out: Option<&mut dyn Write>,
+    typed: &Typed,
     make: impl FnOnce(&Config, Desktop) -> Result<(Box<dyn Platform>, Option<Shown>), Error>,
 ) -> (Result<(String, Value), Error>, bool) {
     let (mut held, mut shown) = (None, None);
     let streamed = out.is_some();
-    let result = run_streamed(args, out, Scripted::from_text, |config, desktop| {
+    let path = env::var_os("PATH");
+    let given = Given {
+        out,
+        typed,
+        path: path.as_deref(),
+        key: &|name| env::var_os(name),
+    };
+    let result = run_given(args, given, Scripted::from_text, |config, desktop| {
         let (platform, watch) = make(config, desktop)?;
         shown = watch;
         Ok(held.insert(platform).as_mut())
@@ -193,65 +231,32 @@ pub fn run_watched(
     (result, done)
 }
 
-/// `run_streamed` with the script's own model, printing nothing as it
-/// goes: the tests read the text from the outcome.
-#[cfg(test)]
-pub fn run_on<'p>(
-    args: &RunArgs,
-    screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
-) -> Result<Outcome, Error> {
-    run_streamed(args, None, Scripted::from_text, screen)
-}
-
 /// Works on the task of `args`, with the model `model` makes of the
 /// script's text. `screen` is asked for the platform once the arguments,
 /// the config and the script have passed, and is told which desktop the
 /// platform is for: the one `--desktop` chose, or with none the
 /// `default_desktop` setting (see `Desktop::of_run`).
 ///
-/// With `out`, the text prints there as the run goes, each part flushed:
+/// With `out` in `given`, the text prints there as the run goes, each part flushed:
 /// its first line once the run's window is settled and before the first
 /// step, then each step once what became of it is known and before the
 /// model is asked again. The line that says how the task ended is the
 /// caller's to print (`Outcome::end_text`). A run that cannot start prints
 /// nothing there, and a step that cannot be printed does not stop the run.
-pub fn run_streamed<'p, M: Model>(
+///
+/// The harness of the config file is looked for in the folders of `given`'s
+/// `path`, and the key of its endpoint is taken from its `key`. The script
+/// the command line names is the model of a run that names one; with none,
+/// the endpoint or the harness `harness.name` names; and with neither the run
+/// asks nobody and says so (see `Asked`).
+fn run_given<'p, M: Model>(
     args: &RunArgs,
-    out: Option<&mut dyn Write>,
+    given: Given<'_, '_>,
     model: impl FnOnce(&str) -> M,
-    screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
-) -> Result<Outcome, Error> {
-    let path = env::var_os("PATH");
-    run_asked(args, out, model, path.as_deref(), screen)
-}
-
-/// `run_keyed`, with the key of an endpoint read from the environment.
-fn run_asked<'p, M: Model>(
-    args: &RunArgs,
-    out: Option<&mut dyn Write>,
-    model: impl FnOnce(&str) -> M,
-    path: Option<&OsStr>,
-    screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
-) -> Result<Outcome, Error> {
-    run_keyed(args, out, model, path, &|name| env::var_os(name), screen)
-}
-
-/// `run_streamed`, with the harness of the config file looked for in the
-/// folders of `path`, the value of `PATH`, and the key of its endpoint
-/// taken from `key`, which gives the value of an environment variable.
-/// The script the command line names is the model of a run that names
-/// one; with none, the endpoint or the harness `harness.name` names; and
-/// with neither the run asks nobody and says so.
-fn run_keyed<'p, M: Model>(
-    args: &RunArgs,
-    mut out: Option<&mut dyn Write>,
-    model: impl FnOnce(&str) -> M,
-    path: Option<&OsStr>,
-    key: &dyn Fn(&str) -> Option<OsString>,
     screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
 ) -> Result<Outcome, Error> {
     let config = config_file::load(args.config.as_deref())?;
-    let asked = Asked::of(args, &config, path, key)?;
+    let asked = Asked::of(args, &config, given.path, given.key)?;
     let rules = config.risk_rules()?;
     let mode = args.mode.unwrap_or(config.default_mode);
     let desktop = Desktop::of_run(args.desktop, config.default_desktop, mode)?;
@@ -260,7 +265,7 @@ fn run_keyed<'p, M: Model>(
     // The model, and its word in the timing log.
     let (mut model, by) = asked.model(model, &config)?;
     let used = config_file::used(args.config.as_deref());
-    let mut log = timing_file::TimingFile::open(&config.timing, used.as_deref())?;
+    let log = TimingFile::open(&config.timing, used.as_deref())?;
     let platform = screen(&config, desktop)?;
     let limits = config.limits.clone();
     let mut session = Session::unbound(mode, rules, limits, config.actions.clone())
@@ -280,6 +285,20 @@ fn run_keyed<'p, M: Model>(
         }
         Desktop::Own => None,
     };
+    let told = Told {
+        out: given.out,
+        json_lines: args.json_lines,
+        mode,
+        log,
+        steps: Vec::new(),
+        new_tasks: Vec::new(),
+    };
+    let told = RefCell::new(told);
+    let typed = || {
+        let task = given.typed.last()?;
+        told.borrow_mut().new_task(&task);
+        Some(task)
+    };
     let task = Task {
         words: &args.task,
         run: &config.run,
@@ -287,19 +306,10 @@ fn run_keyed<'p, M: Model>(
         app: app.as_deref(),
         pictures: config.harness.pictures.then_some(&config.screenshot),
         plain: config.run.plain_commands && args.script.is_none(),
+        typed: &typed,
     };
-    if let Some(out) = out.as_deref_mut() {
-        show(
-            out,
-            &if args.json_lines {
-                json_lines::start(mode, desktop, &args.task)
-            } else {
-                print::head(mode, desktop, aside, &args.task)
-            },
-        );
-    }
-    let mut steps = Vec::new();
-    if let Some(log) = &mut log {
+    (told.borrow_mut()).start(desktop, aside, &args.task, given.typed.listens());
+    if let Some(log) = &mut told.borrow_mut().log {
         log.start(mode, desktop, by, session.real_input());
     }
     let ended = brain::run(
@@ -311,24 +321,11 @@ fn run_keyed<'p, M: Model>(
             Desktop::Person => choose(&args.pick, windows, &COMMAND_LINE),
             Desktop::Own => own_window(&args.pick, platform, windows),
         },
-        &mut |step| {
-            if let Some(out) = out.as_deref_mut() {
-                let number = steps.len() + 1;
-                let text = if args.json_lines {
-                    json_lines::step(number, &step)
-                } else {
-                    print::step_text(mode, number, &step)
-                };
-                show(out, &text);
-            }
-            if let Some(log) = &mut log {
-                log.step(steps.len() + 1, &step);
-            }
-            steps.push(step);
-        },
+        &mut |step| told.borrow_mut().step(step),
     );
-    if let Some(log) = &mut log {
-        log.end(&ended, steps.len(), session.real_input());
+    let mut told = told.into_inner();
+    if let Some(log) = &mut told.log {
+        log.end(&ended, told.steps.len(), session.real_input());
         if let Some(failed) = log.failed() {
             eprintln!("offhand: {failed}");
         }
@@ -339,14 +336,9 @@ fn run_keyed<'p, M: Model>(
         desktop,
         aside,
         task: args.task.clone(),
-        steps,
+        steps: told.steps,
+        new_tasks: told.new_tasks,
         end,
         bounds: config.run,
     })
-}
-
-/// Writes `text` to `out` and flushes it, so a person watching sees it
-/// now. A write that fails is let go: the run is not stopped for it.
-fn show(out: &mut dyn Write, text: &str) {
-    _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
 }

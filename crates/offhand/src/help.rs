@@ -279,6 +279,10 @@ Options for run:
                                      `event` in its `data` is `start`, then `step` for each
                                      step once it is over, then `end`. --json prints one
                                      object at the end
+                                     While a run goes on, a line typed in its terminal is a new
+                                     task in place of the old one, from the next step on (the
+                                     event `task`). Standard input that is no terminal, and on
+                                     macOS any, is not read
 
 Options for mcp:
   --mode <name>                      How the server's one session acts, for its whole life,
