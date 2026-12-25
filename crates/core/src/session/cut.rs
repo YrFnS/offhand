@@ -11,7 +11,7 @@
 //! Of a secret field nothing is counted: how much of a password went out,
 //! and of how much, tells how long it is.
 
-use super::admit::Step;
+use super::admit::{Holds, Step};
 use super::own_post::after;
 use super::result::Way;
 use crate::error::Error;
@@ -90,10 +90,13 @@ impl Sent {
                 " before a button was pressed"
             }
             Step::Scroll { .. } => " before the wheel turned",
-            Step::Move { .. } => " on the pointer's way",
-            Step::Type { .. } | Step::Key { .. } => " before its first key was pressed",
+            Step::Move { .. } | Step::Hold(Holds::Mouse { .. }) => " on the pointer's way",
+            Step::Type { .. } | Step::Key { .. } | Step::Hold(_) => {
+                " before its first key was pressed"
+            }
             // These post no input through here.
-            Step::Act { .. }
+            Step::Release(_)
+            | Step::Act { .. }
             | Step::Check { .. }
             | Step::Already
             | Step::Window(_)

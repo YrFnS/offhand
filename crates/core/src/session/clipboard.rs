@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use super::batch::Session;
 use super::result::{BatchResult, Clips};
-use crate::actions::{Clip, Command};
+use crate::actions::{Clip, Command, Hold, KeyPress};
 use crate::agents::Seat;
 use crate::config::{Drive, Limits};
 use crate::error::{Error, ErrorCode};
@@ -281,9 +281,20 @@ fn is_still(clipboard: &mut dyn Clipboard, judged: Option<u64>) -> Result<(), Er
 /// Why background mode changes nothing there.
 pub(super) const CHANGES: &str = "the clipboard is the person's";
 
-/// Whether `command` presses a key that is one of `these`.
-fn presses(command: &Command, these: fn(&crate::actions::KeyPress) -> bool) -> bool {
-    matches!(command, Command::Key { presses } if presses.iter().any(these))
+/// Whether `command` presses a key that is one of `these`, or holds it down.
+fn presses(command: &Command, these: fn(&KeyPress) -> bool) -> bool {
+    let held = if let Command::Hold {
+        what: Hold::Key(combo),
+    } = command
+    {
+        these(&KeyPress {
+            combo: *combo,
+            repeat: 1,
+        })
+    } else {
+        false
+    };
+    held || matches!(command, Command::Key { presses } if presses.iter().any(these))
 }
 
 /// Stops a `clipboard set` that asks for more than `limits` allow.

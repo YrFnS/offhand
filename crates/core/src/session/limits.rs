@@ -69,6 +69,8 @@ pub(super) fn check(command: &Command, limits: &Limits) -> Result<(), Error> {
         Command::WaitFor { millis: None, .. }
         | Command::Click { .. }
         | Command::Move { .. }
+        | Command::Hold { .. }
+        | Command::Release { .. }
         | Command::Drag { .. }
         | Command::Focus { .. }
         | Command::State { .. }

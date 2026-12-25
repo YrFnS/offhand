@@ -29,6 +29,9 @@ Reply with command lines, one per line, and nothing after them. These are the co
   focus #7            give a field the keyboard
   type \"text\"         type into the field that has the keyboard
   key enter           press keys: `key ctrl+a`, `key tab*3`
+  hold shift          keep a key down for the `click`, `drag`, `scroll`, `key` and `wait 500` lines
+                      after it, until `release shift` or the end of your reply; `hold mouse #7`,
+                      then `move #9`, then `release mouse`
   scroll #7 down 3    scroll an element: up, down, left or right
   toggle #7           also check, uncheck, expand, collapse, select
   open \"name\"         start an app by its whole name, as its Start menu or launcher has it

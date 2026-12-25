@@ -6,6 +6,7 @@ use std::vec::IntoIter;
 use super::command::{
     Button, Clip, Command, Direction, StateVerb, Target, WINDOW_SIDE_LEAST, WindowChange,
 };
+use super::hold::{self, Hold};
 use super::key::{KeyPress, Modifiers};
 use super::lex::{Token, lex};
 use super::name::Name;
@@ -43,6 +44,7 @@ pub fn parse_line(line: &str) -> Result<Command, Error> {
         "click" => click(&mut args)?,
         "move" => Command::Move {
             target: args.target()?,
+            drops: false,
         },
         "drag" => Command::Drag {
             from: args.target()?,
@@ -57,6 +59,12 @@ pub fn parse_line(line: &str) -> Result<Command, Error> {
             value: args.quoted("the new value")?,
         },
         "key" => key(&mut args)?,
+        "hold" => Command::Hold {
+            what: hold(&mut args)?,
+        },
+        "release" => Command::Release {
+            what: hold::release(args.optional_word()?.as_deref())?,
+        },
         "focus" => Command::Focus {
             element: args.element()?,
         },
@@ -172,6 +180,21 @@ fn key(args: &mut Args) -> Result<Command, Error> {
         presses.push(KeyPress::parse(&next)?);
     }
     Ok(Command::Key { presses })
+}
+
+fn hold(args: &mut Args) -> Result<Hold, Error> {
+    let word = args.word("a key or `mouse`")?;
+    if word != "mouse" {
+        return hold::hold(&word);
+    }
+    let target = args.target()?;
+    let button = match args.optional_word()?.as_deref() {
+        None | Some("left") => Button::Left,
+        Some("right") => Button::Right,
+        Some("middle") => Button::Middle,
+        Some(other) => return Err(invalid(format!("unknown mouse button `{other}`"))),
+    };
+    Ok(Hold::Mouse { target, button })
 }
 
 /// What follows `window`: a word, and for `move` a screen point, which may

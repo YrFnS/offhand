@@ -8,84 +8,14 @@ use super::fresh::{self, Spot};
 use super::names::named_elements;
 use super::point::{Frame, Place, Points};
 use super::state;
+pub(super) use super::step::{Holds, Step};
 use super::{background, own_input, own_mouse};
-use crate::actions::{Button, Clip, Command, Direction, KeyPress, Modifiers, Target, WindowChange};
+use crate::actions::{Command, Hold, Target};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::perception::{Bounds, Capabilities, Element, Role, Snapshot};
 use crate::platform::{ElementAction, ElementHandle, OpenTarget, Platform};
 use crate::safety::{self, Decision, RiskRules};
-
-/// A line that passed every check. `admit` is the only place one is made,
-/// so nothing reaches the platform around the safety gate.
-#[derive(Debug)]
-pub(super) enum Step<'a> {
-    Click {
-        on: Place,
-        button: Button,
-        double: bool,
-        modifiers: Modifiers,
-    },
-    Move {
-        to: Place,
-    },
-    Drag {
-        from: Place,
-        to: Place,
-    },
-    Scroll {
-        /// None names no place. Background and drive mode refuse it: the
-        /// wheel would turn wherever the pointer is.
-        on: Option<Place>,
-        direction: Direction,
-        amount: u32,
-    },
-    /// `on`, for both: the element the keys are posted to on the agent's own
-    /// desktop (see `own_input`), None elsewhere. `judged`: what has the keyboard.
-    Type {
-        text: &'a str,
-        on: Option<ElementHandle>,
-        judged: Option<Element>,
-    },
-    Key {
-        presses: &'a [KeyPress],
-        on: Option<ElementHandle>,
-        judged: Option<Element>,
-    },
-    /// `set`, `focus` or a change of an element's state: one accessibility
-    /// action, in background and drive.
-    Act {
-        handle: ElementHandle,
-        action: ElementAction,
-    },
-    /// `set` as a person does it, in drive mode (see `choose` and `fill`).
-    SetByHand {
-        on: Spot,
-        value: &'a str,
-    },
-    /// `check` or `uncheck` on a box that reads otherwise: toggles, and a
-    /// look at the box after each, until it is `checked` (see `state`).
-    Check {
-        on: Spot,
-        checked: bool,
-    },
-    /// The element already is as the line asks: nothing is left to do.
-    Already,
-    /// A `window` line: a change of the session's own window (see `window`).
-    Window(WindowChange),
-    /// `open`: the kind of thing the line names. Nothing has looked yet
-    /// whether it is there; the platform does, in drive mode and in
-    /// background mode on the agent's own desktop.
-    Open(OpenTarget),
-    /// `close`: the windows it takes away (see `close`).
-    Close(&'a Closing),
-    /// A `clipboard` line (see `clipboard`).
-    Clipboard(&'a Clip),
-    Wait(Duration),
-    /// A `confirm` line the person at the machine said yes to: nothing is
-    /// left to do, and the batch goes on.
-    Approved,
-}
 
 /// What a `close` line found, and what the gate says of a line that only the
 /// session can judge. Neither is there where nobody looked.
@@ -145,10 +75,23 @@ impl Seen {
     /// which the person is shown, then the one a drag ends on.
     fn judged(&self, command: &Command) -> (Option<&Element>, Option<&Element>) {
         match command {
-            Command::Click { target, .. } => (self.at(target), None),
+            Command::Click { target, .. }
+            | Command::Move {
+                target,
+                drops: true,
+            }
+            | Command::Hold {
+                what: Hold::Mouse { target, .. },
+            } => (self.at(target), None),
             Command::Drag { from, to } => (self.at(from), self.at(to)),
-            Command::Type { .. } | Command::Key { .. } => (self.focused.as_ref(), None),
+            Command::Type { .. } | Command::Key { .. } | Command::Hold { what: Hold::Key(_) } => {
+                (self.focused.as_ref(), None)
+            }
             Command::Move { .. }
+            | Command::Hold {
+                what: Hold::Keys(_),
+            }
+            | Command::Release { .. }
             | Command::Scroll { .. }
             | Command::Set { .. }
             | Command::Focus { .. }
@@ -233,6 +176,7 @@ pub(super) fn admit<'a>(
     own_input::seen_by_person(platform, frame.desktop, command, element)?;
     super::menu::admits(platform, frame, snapshot, command, element)?;
     super::choose::offered(frame.mode, command, element, limits)?;
+    super::hold::offered(command, element)?;
 
     // 3. The safety gate, then the person at the machine when it asks for
     // them. A yes covers this line, this once, and what they were shown:
@@ -306,7 +250,19 @@ pub(super) fn admit<'a>(
             double: *double,
             modifiers: *modifiers,
         },
-        Command::Move { target } => Step::Move { to: place(target) },
+        Command::Move { target, .. } => Step::Move { to: place(target) },
+        Command::Hold { what } => Step::Hold(match what {
+            Hold::Keys(modifiers) => Holds::Keys(*modifiers),
+            Hold::Key(combo) => Holds::Key {
+                key: combo.key,
+                judged: focused,
+            },
+            Hold::Mouse { target, button } => Holds::Mouse {
+                on: place(target),
+                button: *button,
+            },
+        }),
+        Command::Release { what } => Step::Release(*what),
         Command::Drag { from, to } => Step::Drag {
             from: place(from),
             to: place(to),

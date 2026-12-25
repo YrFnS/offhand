@@ -15,15 +15,15 @@ use crate::platform::{
 
 /// A fake whose input goes wrong after `good` events went through, for
 /// `faults` calls in a row.
-struct Flaky {
+pub(super) struct Flaky {
     fake: FakePlatform,
     good: usize,
-    faults: usize,
-    panics: bool,
+    pub(super) faults: usize,
+    pub(super) panics: bool,
 }
 
 impl Flaky {
-    fn after(good: usize) -> Self {
+    pub(super) fn after(good: usize) -> Self {
         Self {
             fake: fake(),
             good,
@@ -33,7 +33,7 @@ impl Flaky {
     }
 
     /// The input events that reached the desktop.
-    fn posted(&self) -> Vec<InputEvent> {
+    pub(super) fn posted(&self) -> Vec<InputEvent> {
         self.fake
             .received()
             .iter()

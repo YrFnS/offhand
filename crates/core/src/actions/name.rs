@@ -9,6 +9,7 @@ use std::fmt;
 
 use super::command::{Command, Target};
 use super::display;
+use super::hold::Hold;
 use crate::perception::Role;
 
 /// What a line calls an element: `button "Select"`, or `"Select"` alone.
@@ -52,7 +53,11 @@ impl Command {
             }
         }
         match self {
-            Self::Click { target, .. } | Self::Move { target } => [of(target), None],
+            Self::Click { target, .. }
+            | Self::Move { target, .. }
+            | Self::Hold {
+                what: Hold::Mouse { target, .. },
+            } => [of(target), None],
             Self::Drag { from, to } => [of(from), of(to)],
             Self::Scroll { target, .. } => [target.as_mut().and_then(of), None],
             Self::Set { element, .. } | Self::Focus { element } | Self::State { element, .. } => {
@@ -60,6 +65,10 @@ impl Command {
             }
             Self::Named(_)
             | Self::Type { .. }
+            | Self::Hold {
+                what: Hold::Keys(_) | Hold::Key(_),
+            }
+            | Self::Release { .. }
             | Self::Key { .. }
             | Self::Window { .. }
             | Self::Open { .. }
@@ -77,6 +86,11 @@ impl NamedLine {
     /// number 0, which no snapshot has, where it names one.
     pub fn line(&self) -> &Command {
         &self.line
+    }
+
+    /// The same names in `line`, which has its elements in the same order.
+    pub(crate) fn with(&self, line: Command) -> Command {
+        line.with_names(self.names.clone())
     }
 
     /// The name of the element the line acts on, and of the one a drag ends

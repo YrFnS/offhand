@@ -46,7 +46,7 @@ use std::time::Duration;
 use super::batch::Session;
 use super::own_desktop::no_window;
 use super::state;
-use crate::actions::{Command, Name, NamedLine, Target};
+use crate::actions::{Command, Hold, Name, NamedLine, Target};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Element, Role, Snapshot, Unsearched};
@@ -64,7 +64,11 @@ const LISTED_CHARS: usize = 40;
 pub(super) fn named_elements(command: &Command) -> Vec<u32> {
     let targets = match command {
         Command::Named(named) => return named_elements(named.line()),
-        Command::Click { target, .. } | Command::Move { target } => vec![*target],
+        Command::Click { target, .. }
+        | Command::Move { target, .. }
+        | Command::Hold {
+            what: Hold::Mouse { target, .. },
+        } => vec![*target],
         Command::Drag { from, to } => vec![*from, *to],
         Command::Scroll { target, .. } => target.iter().copied().collect(),
         Command::Set { element, .. }
@@ -72,6 +76,8 @@ pub(super) fn named_elements(command: &Command) -> Vec<u32> {
         | Command::State { element, .. } => vec![Target::Element(*element)],
         Command::Type { .. }
         | Command::Key { .. }
+        | Command::Hold { .. }
+        | Command::Release { .. }
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
@@ -300,7 +306,9 @@ fn takes(line: &Command, element: &Element, ends: bool) -> Option<Fit> {
         Command::Scroll { .. } => listed(can.scroll).or_else(pointed),
         // Things are dropped into a list or a group, and into no title.
         Command::Drag { .. } if titled || holds && !ends => None,
-        Command::Move { .. } | Command::Drag { .. } => {
+        // A button is held down where a drag starts.
+        Command::Hold { .. } if titled || holds => None,
+        Command::Move { .. } | Command::Drag { .. } | Command::Hold { .. } => {
             pointed().or(element.bounds.map(|_| Fit::Place))
         }
         Command::Set { .. } => listed(can.set_value || can.typed || element.lists_when_open()),
@@ -309,6 +317,7 @@ fn takes(line: &Command, element: &Element, ends: bool) -> Option<Fit> {
         Command::Named(named) => takes(named.line(), element, ends),
         Command::Type { .. }
         | Command::Key { .. }
+        | Command::Release { .. }
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }

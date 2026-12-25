@@ -134,6 +134,8 @@ impl Session {
             ) => true,
             Step::Click { .. }
             | Step::Move { .. }
+            | Step::Hold(_)
+            | Step::Release(_)
             | Step::Drag { .. }
             | Step::Scroll { .. }
             | Step::Type { .. }
@@ -211,7 +213,7 @@ pub(super) fn drive(
         WindowChange::Front if !now.front && person.front_tap() => {
             // The system refused. Nothing stays down: the guard lets go of
             // the key on every way out.
-            let mut held = Held::new(platform);
+            let mut held = Held::new(platform, person.down.clone());
             for event in [InputEvent::KeyDown(FRONT_TAP), InputEvent::KeyUp(FRONT_TAP)] {
                 stop_key.check(held.platform())?;
                 person.check(held.platform())?;

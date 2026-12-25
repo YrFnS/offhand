@@ -1,5 +1,6 @@
 //! The guard that releases every key and button the session holds down.
 
+use super::hold::Down;
 use crate::error::Error;
 use crate::platform::{InputEvent, Platform};
 
@@ -10,13 +11,16 @@ pub(super) struct Held<'a> {
     platform: &'a mut dyn Platform,
     /// The release owed for each key or button still down, oldest first.
     owed: Vec<InputEvent>,
+    /// What `hold` lines have down, which this presses and lets go of never.
+    down: Down,
 }
 
 impl<'a> Held<'a> {
-    pub fn new(platform: &'a mut dyn Platform) -> Self {
+    pub fn new(platform: &'a mut dyn Platform, down: Down) -> Self {
         Self {
             platform,
             owed: Vec::new(),
+            down,
         }
     }
 
@@ -33,6 +37,9 @@ impl<'a> Held<'a> {
     }
 
     pub fn post(&mut self, event: &InputEvent) -> Result<(), Error> {
+        if self.down.has(event) {
+            return Ok(());
+        }
         // Owed before the press is posted: a press that fails or panics
         // half-made is released too. A spare release is harmless, a stuck
         // key is not.
@@ -52,6 +59,12 @@ impl<'a> Held<'a> {
             self.owed.remove(paid);
         }
         Ok(())
+    }
+
+    /// Leaves down what is down now, for the `release` line or the end of the
+    /// batch.
+    pub fn stays(&mut self) {
+        self.down.owe(std::mem::take(&mut self.owed));
     }
 }
 

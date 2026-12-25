@@ -109,6 +109,11 @@ impl StopKey {
         };
     }
 
+    /// The key, where the setting names one.
+    pub fn key(&self) -> Option<Key> {
+        self.key.as_ref().ok().copied()
+    }
+
     /// Whether the person has stopped the session.
     pub fn stopped(&self) -> bool {
         self.outside || self.side.stopped_by_key()

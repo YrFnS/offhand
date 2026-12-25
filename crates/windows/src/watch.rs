@@ -76,8 +76,9 @@ impl Watch {
     }
 
     /// The presses since the last call, oldest first; an error for good
-    /// once the watch is broken.
+    /// once the watch is broken, or the process was told to end (`ending`).
     pub fn take(&self) -> Result<Vec<Instant>, Error> {
+        crate::ending::looked()?;
         let mut unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
         unread.take()
     }
