@@ -11,6 +11,7 @@
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::ElementAction;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
@@ -23,6 +24,7 @@ use crate::act::{self, Failed};
 use crate::classic::{self, Classic, forms};
 use crate::mapping::Setting;
 use crate::own_desktop::OwnDesktop;
+use crate::range::{self, number};
 use crate::tree;
 
 /// How long a list may take to show its options once it is open, how long a
@@ -168,14 +170,36 @@ impl WindowsPlatform {
         slider: &IUIAutomationElement,
         value: &str,
     ) -> Result<(), Failed> {
-        let number = |text: &str| text.trim().parse().ok().filter(|n: &f64| n.is_finite());
         // A browser's own slider goes to its middle at anything else.
         let Some(wanted) = number(value) else {
-            return Err(act::unsupported("a slider takes a number and nothing else"));
+            return Err(act::unsupported(range::NO_NUMBER));
         };
         // Written as a page reads a number: "+7" is none there.
         let plain = ElementAction::SetValue(wanted.to_string());
         self.perform(slider, window, &plain)?;
+        self.shows(slider, wanted)
+    }
+
+    /// Sets the value of `slider`, which says what range it has (`range`),
+    /// and fails when the slider does not show that value after it.
+    pub(super) fn set_number(
+        &self,
+        window: HWND,
+        slider: &IUIAutomationElement,
+        value: &str,
+    ) -> Result<(), Error> {
+        let refused = range::refuses(slider, value).map_err(|error| self.read_error(&error))?;
+        if let Some(why) = refused {
+            return Err(Error::new(ErrorCode::Unsupported, why));
+        }
+        let to = ElementAction::SetValue(value.to_owned());
+        let set = self.perform(slider, window, &to);
+        let shown = set.and_then(|()| self.shows(slider, number(value).unwrap_or_default()));
+        shown.map_err(|failed| self.failed(failed))
+    }
+
+    /// Fails when `slider` does not show the value `wanted` after a moment.
+    fn shows(&self, slider: &IUIAutomationElement, wanted: f64) -> Result<(), Failed> {
         let until = Instant::now() + SLIDES;
         loop {
             // A read can fail while the page draws the slider again.

@@ -7,10 +7,12 @@ use windows::Win32::UI::Accessibility::{
     UIA_HasKeyboardFocusPropertyId, UIA_IsEnabledPropertyId,
     UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsInvokePatternAvailablePropertyId,
     UIA_IsItemContainerPatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
-    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_IsScrollPatternAvailablePropertyId,
+    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
+    UIA_IsRangeValuePatternAvailablePropertyId, UIA_IsScrollPatternAvailablePropertyId,
     UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTextPatternAvailablePropertyId,
     UIA_IsTogglePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId,
-    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId,
+    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID,
+    UIA_RangeValueIsReadOnlyPropertyId, UIA_RuntimeIdPropertyId,
     UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollVerticalScrollPercentPropertyId,
     UIA_ScrollVerticalViewSizePropertyId, UIA_ScrollVerticallyScrollablePropertyId,
     UIA_SelectionItemIsSelectedPropertyId, UIA_ToggleToggleStatePropertyId,
@@ -20,13 +22,14 @@ use windows::core::Result;
 
 use crate::cache;
 use crate::mapping::{self, Properties};
+use crate::range;
 
 /// What the tree request fetches for every element. What an element holds
 /// is absent on purpose: see `TreeReader::read`. `page` reads the framework
 /// id, `left_out` the window an element is, `look` whether it is off screen,
 /// `columns` that and how many columns it has, and `unloaded` that, how many
 /// rows it has and how much of its height it shows.
-pub(super) const TREE_PROPERTIES: [UIA_PROPERTY_ID; 29] = [
+pub(super) const TREE_PROPERTIES: [UIA_PROPERTY_ID; 31] = [
     UIA_RuntimeIdPropertyId,
     UIA_NativeWindowHandlePropertyId,
     UIA_ControlTypePropertyId,
@@ -48,6 +51,8 @@ pub(super) const TREE_PROPERTIES: [UIA_PROPERTY_ID; 29] = [
     UIA_IsValuePatternAvailablePropertyId,
     UIA_ValueIsReadOnlyPropertyId,
     UIA_IsTextPatternAvailablePropertyId,
+    UIA_IsRangeValuePatternAvailablePropertyId,
+    UIA_RangeValueIsReadOnlyPropertyId,
     UIA_IsScrollPatternAvailablePropertyId,
     UIA_ScrollHorizontallyScrollablePropertyId,
     UIA_ScrollVerticallyScrollablePropertyId,
@@ -68,12 +73,16 @@ pub(crate) fn properties(node: &IUIAutomationElement) -> Result<Properties> {
         .transpose()?;
     let scrolls = flag(UIA_IsScrollPatternAvailablePropertyId)?;
     let down = scrolls && flag(UIA_ScrollVerticallyScrollablePropertyId)?;
-    let setting = mapping::setting(
-        UIA_CONTROLTYPE_ID(number(UIA_ControlTypePropertyId)?),
-        &cache::text(node, UIA_FrameworkIdPropertyId)?.unwrap_or_default(),
-        value_read_only,
-        flag(UIA_IsTextPatternAvailablePropertyId)?,
-    );
+    let control_type = UIA_CONTROLTYPE_ID(number(UIA_ControlTypePropertyId)?);
+    let framework = cache::text(node, UIA_FrameworkIdPropertyId)?.unwrap_or_default();
+    let text = flag(UIA_IsTextPatternAvailablePropertyId)?;
+    let setting = mapping::setting(control_type, &framework, value_read_only, text);
+    let range = value_read_only.is_none()
+        && range::is_one(control_type, &framework)
+        && flag(UIA_IsRangeValuePatternAvailablePropertyId)?;
+    let range_read_only = range
+        .then(|| flag(UIA_RangeValueIsReadOnlyPropertyId))
+        .transpose()?;
     let finds_rows = down && flag(UIA_IsItemContainerPatternAvailablePropertyId)?;
     Ok(Properties {
         enabled: flag(UIA_IsEnabledPropertyId)?,
@@ -93,7 +102,8 @@ pub(crate) fn properties(node: &IUIAutomationElement) -> Result<Properties> {
             .then(|| flag(UIA_SelectionItemIsSelectedPropertyId))
             .transpose()?,
         value_read_only,
-        setting: setting.or_row(finds_rows),
+        range,
+        setting: setting.or_range(range_read_only).or_row(finds_rows),
         scrollable: down || (scrolls && flag(UIA_ScrollHorizontallyScrollablePropertyId)?),
         scrolled: down
             .then(|| cache::real(node, UIA_ScrollVerticalScrollPercentPropertyId))

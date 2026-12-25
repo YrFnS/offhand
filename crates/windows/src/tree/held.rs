@@ -22,20 +22,26 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
     UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_DataItemControlTypeId,
-    UIA_DocumentControlTypeId, UIA_IsPasswordPropertyId, UIA_IsTextPatternAvailablePropertyId,
+    UIA_DocumentControlTypeId, UIA_IsPasswordPropertyId,
+    UIA_IsRangeValuePatternAvailablePropertyId, UIA_IsTextPatternAvailablePropertyId,
     UIA_IsValuePatternAvailablePropertyId, UIA_LegacyIAccessibleDescriptionPropertyId,
-    UIA_ListItemControlTypeId, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId,
+    UIA_ListItemControlTypeId, UIA_PROPERTY_ID, UIA_RangeValueValuePropertyId,
+    UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId,
 };
 use windows::core::Result;
 
 use crate::cache;
 use crate::mapping::{self, Properties};
+use crate::range;
 
 /// What the query fetches of each element it matches.
-pub(super) const PROPERTIES: [UIA_PROPERTY_ID; 3] = [
+pub(super) const PROPERTIES: [UIA_PROPERTY_ID; 6] = [
     UIA_RuntimeIdPropertyId,
     UIA_ValueValuePropertyId,
     UIA_LegacyIAccessibleDescriptionPropertyId,
+    UIA_IsValuePatternAvailablePropertyId,
+    UIA_IsRangeValuePatternAvailablePropertyId,
+    UIA_RangeValueValuePropertyId,
 ];
 
 /// The most UTF-16 units of a text that UI Automation gives as the value of
@@ -52,7 +58,8 @@ pub(super) const ROWS: [UIA_CONTROLTYPE_ID; 2] =
 /// What the query answered for one element.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Held {
-    /// What the Value pattern answered, of an element that has the pattern.
+    /// What the Value pattern answered, of an element that has the pattern,
+    /// or the number of a slider without it (`range`).
     pub value: Option<String>,
     /// The element's description, or the columns of a row (`columns`).
     pub described: Option<String>,
@@ -62,17 +69,17 @@ pub(super) struct Held {
 pub(super) type Holdings = HashMap<Vec<i32>, Held>;
 
 /// Matches an element that is not a password field and either has a value
-/// or is a row.
+/// or is a row or a slider.
 pub(super) fn condition(automation: &IUIAutomation2) -> Result<IUIAutomationCondition> {
     let is = |property, wanted: VARIANT| {
         // SAFETY: `automation` is a live COM object and the variant outlives the call.
         unsafe { automation.CreatePropertyCondition(property, &wanted) }
     };
     let mut holds = is(UIA_IsValuePatternAvailablePropertyId, true.into())?;
-    for row in ROWS {
-        let is_row = is(UIA_ControlTypePropertyId, row.0.into())?;
+    for kind in ROWS.into_iter().chain(range::ROLES) {
+        let is_kind = is(UIA_ControlTypePropertyId, kind.0.into())?;
         // SAFETY: all three are live COM objects, which is all the call needs.
-        holds = unsafe { automation.CreateOrCondition(&holds, &is_row) }?;
+        holds = unsafe { automation.CreateOrCondition(&holds, &is_kind) }?;
     }
     let not_password = is(UIA_IsPasswordPropertyId, false.into())?;
     // SAFETY: all three are live COM objects, which is all the call needs.
@@ -82,14 +89,20 @@ pub(super) fn condition(automation: &IUIAutomation2) -> Result<IUIAutomationCond
 /// Whether the query is worth a request for one element: it has a value
 /// that may be read, or it is a row outside a password field.
 pub(super) fn asked(control_type: UIA_CONTROLTYPE_ID, properties: &Properties) -> bool {
-    !properties.password && (properties.value_read_only.is_some() || ROWS.contains(&control_type))
+    mapping::value_may_be_read(properties) || (!properties.password && ROWS.contains(&control_type))
 }
 
 /// What the query answered for `element`, from its cache, which holds
 /// `PROPERTIES`.
 pub(super) fn read(element: &IUIAutomationElement) -> Result<Held> {
+    let numbered = cache::flag(element, UIA_IsRangeValuePatternAvailablePropertyId)?
+        && !cache::flag(element, UIA_IsValuePatternAvailablePropertyId)?;
     Ok(Held {
-        value: cache::text(element, UIA_ValueValuePropertyId)?,
+        value: if numbered {
+            Some(cache::real(element, UIA_RangeValueValuePropertyId)?.to_string())
+        } else {
+            cache::text(element, UIA_ValueValuePropertyId)?
+        },
         described: cache::text(element, UIA_LegacyIAccessibleDescriptionPropertyId)?,
     })
 }
