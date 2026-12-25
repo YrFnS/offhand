@@ -1,4 +1,5 @@
-//! The `offhand` command line.
+//! The `offhand` command line, and in `inside` a session of its server for a
+//! program that has offhand in itself, as the C library does.
 
 mod act;
 mod act_own;
@@ -14,6 +15,7 @@ mod displays;
 mod doctor;
 mod envelope;
 mod help;
+pub mod inside;
 mod keys;
 mod mcp;
 mod observe;
@@ -66,6 +68,8 @@ mod doctor_tests;
 #[cfg(test)]
 mod help_tests;
 #[cfg(test)]
+mod inside_tests;
+#[cfg(test)]
 mod keys_tests;
 #[cfg(test)]
 mod observe_tests;
@@ -103,7 +107,8 @@ use crate::envelope::report;
 #[cfg(test)]
 use crate::help::HELP;
 
-fn main() -> ExitCode {
+/// Runs the command line that this program was started with.
+pub fn main() -> ExitCode {
     // Lossy, because `std::env::args` panics on an argument that is not Unicode.
     let args: Vec<String> = std::env::args_os()
         .skip(1)

@@ -249,6 +249,28 @@ It is one session for one client, as over standard input, and what stops one
 stops the other. When the client ends the session the server ends too; start it
 again for the next.
 
+## From another program
+
+A program that is not a harness can have offhand in itself, as a C library:
+
+```sh
+cargo build --release -p offhand-c
+```
+
+makes `liboffhand_c.so` (`offhand_c.dll` on Windows) in `target/release`.
+[`offhand.h`](crates/c/include/offhand.h) says what each call does, and
+[`save.c`](crates/c/examples/save.c) reads a window and presses a button in it:
+
+```c
+offhand_open("background", "person", NULL, "my program", &session, &answer);
+offhand_observe(session, "Text Editor", &snapshot, &answer);
+offhand_act(session, &snapshot, "click \"Save\"", &answer);
+```
+
+It is a session of `offhand mcp` inside that program, so the modes, the
+questions to you, the stop key and the list of agents hold there too. No release
+has the library yet.
+
 ## Keep an app from the agent
 
 `[apps]` in the config file names the apps an agent is not shown, as

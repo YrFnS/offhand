@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/linux", "crates/offhand", "crates/windows"]
+members = ["crates/c", "crates/core", "crates/linux", "crates/offhand", "crates/windows"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,7 @@ license = "Apache-2.0"
 repository = "https://github.com/YrFnS/offhand"
 
 [workspace.dependencies]
+offhand = { path = "crates/offhand" }
 offhand-core = { path = "crates/core" }
 offhand-linux = { path = "crates/linux" }
 offhand-windows = { path = "crates/windows" }

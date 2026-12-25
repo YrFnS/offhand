@@ -200,6 +200,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `offhand mcp --print-config` for Claude Code, Codex, Cursor and OpenCode | D F | works | works | compiles |
 | `offhand setup`: the first start says what works, and connects an agent after a yes | F D A | compiles | works | compiles |
 | `offhand mcp --http`: the same server over HTTP on this computer, with a token | F | compiles | works | compiles |
+| `crates/c`: a C library that reads a window and runs lines, with the rules of a server | A | compiles | works | compiles |
 | `offhand mcp --read-only` | A | works | compiles | compiles |
 | `offhand run --json-lines`: a line of JSON for each step | – | compiles | compiles | compiles |
 | `--json` with stable error codes | A | works | works | compiles |
