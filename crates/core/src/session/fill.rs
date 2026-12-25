@@ -82,7 +82,7 @@ pub(super) fn perform(
     (on, text): (&Spot, &str),
     act: &mut Act<'_>,
 ) -> Result<(), Error> {
-    front::check(platform, window, &[])?;
+    front::check(platform, window, (&[], 0))?;
     let focus = Step::Act {
         handle: on.handle,
         action: ElementAction::Focus,
@@ -99,7 +99,15 @@ pub(super) fn perform(
     let mut old = None;
     for press in safety::clears(text) {
         let presses = &[press];
-        (_, old) = send(platform, &Step::Key { presses, on: None })?;
+        let (on, judged) = (None, None);
+        (_, old) = send(
+            platform,
+            &Step::Key {
+                presses,
+                on,
+                judged,
+            },
+        )?;
     }
     // It held the text already, and may show nothing of a key typed over it.
     if old.as_deref() == Some(text) {

@@ -12,8 +12,9 @@ pub use super::fake_person::FakePerson;
 use super::input::{InputEvent, InputKey};
 use super::interface::Platform;
 use super::listing::{App, Display};
+use super::made_by::MadeBy;
 use super::menu::Menu;
-use super::open::{OpenTarget, Started, pick};
+use super::open::{OpenTarget, Started};
 use super::person::{PersonInput, PersonWatch};
 use super::post::Posted;
 use super::tree::{ElementHandle, RawElement};
@@ -43,60 +44,47 @@ pub enum Received {
 /// do. It checks nothing: any handle is accepted by `act`, and no act
 /// changes the script, but a change of a window as a whole (see `placing`).
 ///
-/// The scripted trees are the screen. `focused` and `element` answer from
-/// them as they are when asked, so scripting a window again is a screen
-/// that changed, and the element a tree marks as focused holds the focus.
-/// A screen scripted with `set_window_after` changes while a session
-/// sleeps through `sleeper`.
+/// The scripted trees are the screen, as they are when asked: scripting a
+/// window again is a screen that changed, and the element a tree marks as
+/// focused holds the focus. A screen scripted with `set_window_after` changes
+/// while a session sleeps through `sleeper`.
 ///
-/// Nobody sits at this machine unless a test scripts them: a question
-/// with no answer scripted gets none, which is `Answer::TimedOut`, and a
-/// watched key is pressed only when a test scripts the press. The same
-/// holds for the mouse and the keyboard as a whole: see `person`.
+/// Nobody sits at this machine unless a test scripts them: an answer to a
+/// question (else `Answer::TimedOut`), a press, input (`person`).
 #[derive(Debug, Default)]
 pub struct FakePlatform {
     scripted: Vec<(Window, RawElement)>,
-    owned: Vec<(WindowHandle, WindowHandle)>, // see `owned`
+    owned: Vec<(WindowHandle, WindowHandle)>,
+    hidden: Vec<WindowHandle>, // see `hide`
     menus: owned::Menus,
     received: Vec<Received>,
     in_drive: Vec<ElementAction>,
-    /// What `post` was handed, and what it takes none of (see `posted`).
-    posts: post::Posts,
+    posts: post::Posts, // see `posted`
     placing: placing::Placing,
     answers: VecDeque<Answer>,
     asked: Vec<(String, Duration)>,
     pressed: VecDeque<Vec<Instant>>,
     watched: Vec<Key>,
-    /// How long after a post of the watched key its press is stamped, when
-    /// the desktop counts offhand's own presses.
-    echo: Option<Duration>,
+    echo: Option<Duration>, // see `echo`
     echoed: Vec<Instant>,
     person: FakePerson,
     pictures: Vec<(CaptureTarget, Captured)>,
     captured: Vec<CaptureTarget>,
     apps: Vec<App>,
     displays: Vec<Display>,
-    /// The names `open` finds apps under, running or not.
-    installed: Vec<String>,
+    installed: Vec<String>, // see `set_installed`
     starts: machine::Starts,
     folders: Vec<String>,
     opened: Vec<OpenTarget>,
-    /// How many calls go through before the one that fails, and its error.
-    failure: Option<(usize, Error)>,
-    /// How long the session has slept in all, as `sleeper` counts it.
-    slept: Rc<Cell<Duration>>,
-    reading: Duration, // see `reads_in`
-    /// The screens still to come, each with the time slept that brings it.
-    later: Vec<(Duration, Window, RawElement)>,
-    /// The windows still to close, each with the time slept that closes it.
-    closing: Vec<(Duration, WindowHandle)>,
-    /// The rectangles other windows cover, on a desktop that can say which
-    /// window shows at a point. None on one that cannot.
-    covers: Option<Vec<Bounds>>,
-    /// What `shown_to_person` answers: no, until `set_shown` says yes.
-    shown: bool,
-    /// How often it still says yes, once scripted as lost, and was asked.
-    shown_left: Option<usize>,
+    failure: Option<(usize, Error)>,            // see `fail_after`
+    slept: Rc<Cell<Duration>>,                  // see `sleeper`
+    reading: Duration,                          // see `reads_in`
+    glances: bool,                              // see `glances`
+    later: Vec<(Duration, Window, RawElement)>, // see `set_window_after`
+    closing: Vec<(Duration, WindowHandle)>,     // see `close_window_after`
+    covers: Option<Vec<Bounds>>,                // see `set_covers`
+    shown: bool,                                // see `set_shown`
+    shown_left: Option<usize>,                  // see `lose_shown_after`
     shown_asked: usize,
 }
 
@@ -214,6 +202,14 @@ impl Platform for FakePlatform {
         Ok(self.owned_by(window))
     }
 
+    fn owners(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        Ok(self.owners_of(window))
+    }
+
+    fn made_by(&mut self, window: WindowHandle) -> MadeBy {
+        self.maker_of(window)
+    }
+
     fn menu(&mut self, window: WindowHandle) -> Result<Menu, Error> {
         Ok(self.menu_now(window))
     }
@@ -222,6 +218,10 @@ impl Platform for FakePlatform {
         self.injected_failure()?;
         self.slept.set(self.slept.get() + self.reading);
         self.tree(window).cloned()
+    }
+
+    fn glance(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        self.glance_at(window)
     }
 
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
@@ -258,7 +258,8 @@ impl Platform for FakePlatform {
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
-        self.injected_failure()?;
+        self.injected_failure()
+            .and_then(|()| self.person.posting())?;
         if let (Some(lag), Some(key)) = (self.echo, self.watched.last())
             && *event == InputEvent::KeyDown(InputKey::Key(*key))
         {
@@ -329,22 +330,13 @@ impl Platform for FakePlatform {
 
     fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
         self.injected_failure()?;
-        let opened = match target {
-            // Every scheme has an app on this machine.
-            OpenTarget::Address(_) => target.clone(),
-            OpenTarget::Folder(path) if self.folders.contains(path) => target.clone(),
-            OpenTarget::Folder(path) => {
-                return Err(Error::new(
-                    ErrorCode::InvalidCommand,
-                    format!("no folder is at `{path}`"),
-                ));
-            }
-            OpenTarget::App(name) => {
-                OpenTarget::App(self.installed[pick(&self.installed, name, names)?].clone())
-            }
-        };
+        let opened = self.found(target, names)?;
         self.start(opened);
         Ok(())
+    }
+
+    fn notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.starts.notes)
     }
 
     fn started(&self, name: Option<&str>) -> Option<Started> {

@@ -201,6 +201,7 @@ pub fn sample() -> Snapshot {
             dialog,
             draft,
             leaf(Role::Other, "", NONE),
+            leaf(Role::Heading, "Folders", NONE),
         ],
     );
     window.bounds = Some(Bounds {

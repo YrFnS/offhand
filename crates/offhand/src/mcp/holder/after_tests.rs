@@ -11,6 +11,7 @@ use offhand_core::session::BatchResult;
 
 use super::Holder;
 use super::own_tests::{BEGIN, OWN, holder, machine};
+use crate::act_text::EARLY;
 use crate::args::Pick;
 use crate::test_desktop::{bare, window};
 
@@ -250,6 +251,22 @@ fn a_changed_window_comes_with_its_new_title_and_number() {
 }
 
 #[test]
+fn a_window_in_which_only_the_focus_moved_is_said_to_be_early() {
+    let (mut holder, mut platform, _) = opened(&limits(|_| {}));
+    let mut tree = platform.snapshot(MAIL).unwrap();
+    tree.children[2].state.focused = false;
+    tree.children[0].state.focused = true;
+    let mut windows = platform.windows().unwrap().into_iter();
+    let mail = windows.find(|window| window.handle == MAIL);
+    platform.set_window(mail.unwrap(), tree);
+    let said = act(&mut holder, &mut platform, 1, "click #7").1.unwrap();
+    assert!(said.contains(&format!("\n{EARLY}\n")), "{said}");
+    change(&mut platform);
+    let said = act(&mut holder, &mut platform, 2, "click #7").1;
+    assert!(!said.unwrap().contains("early"));
+}
+
+#[test]
 fn of_a_window_longer_than_the_setting_only_what_is_new_is_added() {
     let (mut holder, mut platform, added) = opened(&limits(|limits| limits.act_window_chars = 230));
     // There is no list before the first one, so that is whole.
@@ -295,6 +312,27 @@ fn held(holder: &mut Holder, platform: &mut FakePlatform, lines: &str, text: &st
     holder.after(platform, &result, Some(text)).unwrap()
 }
 
+/// The window itself does not say which rows were not searched, whether it
+/// changed or not.
+#[test]
+fn a_text_no_element_holds_comes_with_the_rows_that_were_not_searched() {
+    let (mut holder, mut platform, _) = opened(&limits(|_| {}));
+    let mut tree = platform.snapshot(MAIL).unwrap();
+    tree.children[3].state.rows_unread = true;
+    let windows = platform.windows().unwrap();
+    let mail = windows.into_iter().find(|window| window.handle == MAIL);
+    platform.set_window(mail.unwrap(), tree);
+    let hint = "rows not searched, as the app has not loaded them, in #5 list \"Messages\": \
+                `scroll` #5 and search again";
+    let changed = held(&mut holder, &mut platform, "click #7", "nowhere");
+    let said = format!("\nno element holds the text\n{hint}\n#1 window ");
+    assert!(changed.contains(&said), "{changed}");
+    let result = holder.act(&mut platform, 2, "click #7").unwrap();
+    let same = holder.after(&mut platform, &result, Some("nowhere"));
+    let holds = "snapshot 2 still holds: no element holds the text, and the window reads as before";
+    assert_eq!(same, Some(format!("{holds}\n{hint}")));
+}
+
 #[test]
 fn a_text_is_answered_with_the_elements_that_hold_it_under_a_number_that_is_good() {
     let (mut holder, mut platform, _) = opened(&limits(|_| {}));
@@ -328,4 +366,35 @@ fn a_text_no_element_holds_and_a_line_that_stopped_are_answered_as_without_it() 
     let stopped = held(&mut holder, &mut platform, "click \"Bo\"", "ana");
     let holds = "snapshot 1 still holds: the window reads as before";
     assert_eq!(stopped, holds);
+}
+
+/// A browser whose page did not come holds none of it, and says so once,
+/// also where the window itself is left out of the answer.
+#[test]
+fn a_text_no_element_holds_comes_with_the_page_that_was_not_there() {
+    let hint = "no web page is listed, only the frame of the browser: ";
+    for (chars, listed) in [(4000, true), (0, false)] {
+        let config = limits(|limits| limits.act_window_chars = chars);
+        let (mut holder, mut platform, _) = opened(&config);
+        let number = observe(&mut holder, &mut platform, "mail").unwrap();
+        let mut tree = platform.snapshot(MAIL).unwrap();
+        tree.state.page_unread = true;
+        let windows = platform.windows().unwrap();
+        let mail = windows.into_iter().find(|window| window.handle == MAIL);
+        platform.set_window(mail.unwrap(), tree);
+
+        let result = holder.act(&mut platform, number, "click #7").unwrap();
+        let none = (holder.after(&mut platform, &result, Some("nowhere"))).unwrap();
+        assert!(none.contains("\nno element holds the text\n"), "{none}");
+        assert_eq!(none.matches(hint).count(), 1, "{none}");
+        assert_eq!(none.contains("\n #8 text "), listed, "{none}");
+        let number = number + 1;
+        let result = holder.act(&mut platform, number, "click #7").unwrap();
+        let none = (holder.after(&mut platform, &result, Some("nowhere"))).unwrap();
+        let same = format!(
+            "snapshot {number} still holds: no element holds the text, and the window reads as \
+             before\n{hint}"
+        );
+        assert!(none.starts_with(&same), "{none}");
+    }
 }

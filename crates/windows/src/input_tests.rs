@@ -186,8 +186,8 @@ fn a_key_is_pressed_and_released_by_its_code() {
 }
 
 #[test]
-fn a_character_whose_key_depends_on_the_layout_is_not_a_key() {
-    for character in ['/', '=', 'é', 'ش'] {
+fn a_letter_whose_key_depends_on_the_layout_is_not_a_key() {
+    for character in ['é', 'ش', 'ß'] {
         for release in [false, true] {
             let error = stroke(InputKey::Key(Key::Char(character)), release)
                 .expect_err("no key code is this character's on every layout");

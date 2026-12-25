@@ -52,10 +52,10 @@
 //!   the browser would hand to an app of the person's. Whether it asks in
 //!   its own window first was not run here, and nothing here refuses the
 //!   press that would answer yes.
-//! - A session is not told whether it was given the folder that is kept or
-//!   an empty spare: one that finds the first folder held is a stranger to
-//!   the sites that another signed in to there. So is one that opens its
-//!   browser before the session it follows has ended.
+//! - A session that finds the first folder held is a stranger to the sites
+//!   that another signed in to there, and so is one that opens its browser
+//!   before the session it follows has ended. The answer to its first `open`
+//!   says so (see `Profile::stands_in`).
 
 use std::path::Path;
 use std::time::Duration;

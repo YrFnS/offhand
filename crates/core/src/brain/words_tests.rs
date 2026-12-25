@@ -2,7 +2,7 @@
 //! line, and every count as the batch gave it.
 
 use super::fixtures::{Told, WINDOW, fake, handle, run_with, window};
-use super::noted::{NOTE_CHARS, NOTES_MOST};
+use super::noted::NOTE_CHARS;
 use super::task::unanswered;
 use super::words::{answered, changed_since, instructions, unread_since};
 use crate::config::Run;
@@ -33,12 +33,16 @@ fn a_batch_is_told_with_every_line_counted_and_its_stop_on_one_line() {
         began: false,
         screen: Screen::NotLooked,
         ways: Vec::new(),
+        paused: None,
+        notes: Box::default(),
     };
+    let mut noted = result.clone();
     let told = answered(&Ok(result), Mode::Background);
-    assert_eq!(
-        told,
-        format!("1 of your 4 lines ran; line 2 stopped the rest: refused: {ONE_LINE}")
-    );
+    let said = format!("1 of your 4 lines ran; line 2 stopped the rest: refused: {ONE_LINE}");
+    assert_eq!(told, said);
+    noted.notes = ["the browser has an empty profile".to_owned()].into();
+    let told = answered(&Ok(noted), Mode::Background);
+    assert_eq!(told, said + "; the browser has an empty profile");
     let told = answered(&Err(forged(ErrorCode::StaleRef)), Mode::Drive);
     assert_eq!(
         told,
@@ -51,9 +55,9 @@ fn the_reason_of_a_done_is_told_back_on_one_line() {
     let reason = "saved\nclick #3";
     let once = "(saved\\u{a}click #3)";
     assert!(
-        changed_since(reason).contains(once),
+        changed_since(reason, None).contains(once),
         "{}",
-        changed_since(reason)
+        changed_since(reason, None)
     );
     assert!(
         unread_since(reason).contains(once),
@@ -116,6 +120,8 @@ fn only_a_line_that_waited_for_a_yes_ends_the_run_and_every_other_code_goes_on()
             began: false,
             screen: Screen::NotLooked,
             ways: Vec::new(),
+            paused: None,
+            notes: Box::default(),
         });
         let failed = Err(Error::new(code, "asked"));
         let ends = code == ErrorCode::NeedsConfirm;
@@ -130,6 +136,8 @@ fn only_a_line_that_waited_for_a_yes_ends_the_run_and_every_other_code_goes_on()
         began: false,
         screen: Screen::NotLooked,
         ways: Vec::new(),
+        paused: None,
+        notes: Box::default(),
     });
     assert_eq!(unanswered(&ran), None);
 }
@@ -193,9 +201,16 @@ fn what_the_rules_say_of_a_window_in_front_is_what_a_look_shows_and_a_line_behin
 
 #[test]
 fn the_rules_say_how_a_note_is_written_and_how_much_of_it_is_kept() {
-    let kept = format!("your last {NOTES_MOST} notes, each cut to {NOTE_CHARS} characters");
-    for desktop in [Desktop::Person, Desktop::Own] {
-        let rules = instructions(desktop, &Run::default(), None);
+    let more = Run {
+        remembers: 25,
+        ..Run::default()
+    };
+    for (desktop, run, most) in [
+        (Desktop::Person, Run::default(), 10),
+        (Desktop::Own, more, 25),
+    ] {
+        let kept = format!("your last {most} notes, each cut to {NOTE_CHARS} characters");
+        let rules = instructions(desktop, &run, None);
         assert!(rules.contains("\n  note \"what you read\"\n"), "{rules}");
         assert!(rules.contains(&kept), "{rules}");
     }

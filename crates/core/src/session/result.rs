@@ -24,6 +24,25 @@ pub struct BatchResult {
     /// when that had posted input. Empty in every other mode, which has one
     /// way for all of them.
     pub ways: Vec<(usize, Way)>,
+    /// Why the session is now paused, when this batch paused it: at the line
+    /// it stopped at, whose error then says the same, or at its last look,
+    /// with every line run or one stopped for another reason. A session that
+    /// was paused before says it to the lines it refuses.
+    pub paused: Option<String>,
+    /// What the platform has to say beside that (see `Platform::notes`), as
+    /// that the browser it started is on an empty profile.
+    pub notes: Box<[String]>,
+}
+
+impl BatchResult {
+    /// `paused`, unless the line the batch stopped at says it already.
+    pub fn pause_untold(&self) -> Option<&str> {
+        let told = |why: &&str| {
+            let stop = self.stopped.as_ref();
+            stop.is_some_and(|stop| stop.error.message.contains(why))
+        };
+        self.paused.as_deref().filter(|why| !told(why))
+    }
 }
 
 /// How a line of an auto session acted.

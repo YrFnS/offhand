@@ -2,6 +2,7 @@
 
 use super::admit::{Step, admit};
 use super::batch::Session;
+use super::cut::Sent;
 use super::point::Frame;
 use super::result::Way;
 use super::{auto, background, change, drive, limits, own_input};
@@ -70,7 +71,7 @@ impl Session {
             (self.actions.scroll_amount, &self.limits),
             match mode {
                 Mode::DryRun => None,
-                Mode::Background | Mode::Auto | Mode::Drive => Some(self.asking),
+                Mode::Background | Mode::Auto | Mode::Drive => Some(self.asking.clone()),
             },
         )?;
         let already = matches!(step, Step::Already);
@@ -89,11 +90,11 @@ impl Session {
         }
         (did.began, self.stirred) = (did.began | acts, self.stirred | acts);
         self.reshaping(mode, &step);
-        self.person.posted = false;
+        (self.person.posted, self.person.sent) = (false, Sent::default());
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let (limits, person, window) = (&self.limits, &mut self.person, self.window);
         let (snapshot, rules) = (self.later.as_ref().or(self.snapshot.as_ref()), &self.rules);
-        let mut go = super::rejudge::again(frame, snapshot, rules, self.asking);
+        let mut go = super::rejudge::again(frame, snapshot, rules, self.asking.clone());
         let performed = if drives {
             let given = (limits, rules, stop_key, person);
             drive::perform(platform, window, (&step, typed_in), given, sleep, &mut go)
@@ -101,6 +102,7 @@ impl Session {
             let (on, again) = ((self.window, self.desktop), &mut go);
             let posting = super::own_post::Posting {
                 rules,
+                speed: person.pointer_speed(),
                 again,
                 snapshot,
             };

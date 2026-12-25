@@ -83,6 +83,14 @@ fn look(folder: &Path, number: u32, until: Instant) -> Option<Agent> {
     None
 }
 
+/// Whether an agent with another number than `mine` lives.
+pub(super) fn others_live(files: &Files, mine: u32) -> Result<bool, Error> {
+    let folder = files.folder();
+    let numbers = entry::numbers(folder).map_err(|error| failed("reading", folder, &error))?;
+    let other = |number: &u32| *number != mine && lives(folder, *number);
+    Ok(numbers.iter().any(other))
+}
+
 /// The living agents of the list, by their number, also one of which
 /// nothing but its number is known. A folder that is not there holds none.
 pub fn list(files: &Files) -> Result<Vec<Agent>, Error> {

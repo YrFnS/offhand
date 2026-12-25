@@ -12,10 +12,11 @@ use std::ops::Range;
 use std::time::Duration;
 
 use super::batch::Session;
+use super::last_seen::LastSeen;
 use super::own_desktop::no_window;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::perception::{Element, Snapshot};
+use crate::perception::{Element, Snapshot, Unsearched};
 use crate::platform::Platform;
 use crate::text::{fold, quote};
 
@@ -55,7 +56,7 @@ impl Session {
         let now = Snapshot::read(platform, window)?;
         let before = before.as_ref().or(self.snapshot.as_ref());
         self.typing = typing.filter(|id| same_element(before, Some(&now), *id));
-        self.later = Some(now);
+        (self.later, self.strayed) = (Some(now), false);
         Ok(())
     }
 
@@ -141,7 +142,10 @@ impl Session {
 
     /// `wait "text"`. The value of a password field is in no reading, so no
     /// text is looked for there. A text is not gone while there are rows whose
-    /// columns were not read. A dry run waits for nothing, as with a time.
+    /// columns were not read or a web page is not there to read, nor when it
+    /// was last seen in a list or a text that is read in part and may still be
+    /// in the rest (see `last_seen`). A dry run waits for nothing, as with a
+    /// time.
     pub(super) fn wait_for(
         &mut self,
         platform: &mut dyn Platform,
@@ -159,23 +163,41 @@ impl Session {
         let shown =
             |element: &Element| holds(&element.name) || element.value.as_deref().is_some_and(holds);
         let mut there = false;
+        let mut in_rest = false;
+        let mut in_page = false;
+        let known = [&self.later, &self.snapshot].into_iter().flatten();
+        let mut last = known.flat_map(|known| LastSeen::of(known, shown)).next();
         let ended = self.look_until(platform, most, |now| {
-            there = now.elements().iter().any(shown);
+            let seen = LastSeen::of(now, shown);
+            there = seen.is_some();
+            last = seen.or(last.take());
+            in_rest = !there && last.as_ref().is_some_and(|last| last.may_be_unread(now));
             let unread = |element: &Element| element.state.columns_unread;
-            let may_be = there || gone && now.elements().iter().any(unread);
+            let no_page = |element: &Element| element.state.page_unread;
+            in_page = !there && now.elements().iter().any(no_page);
+            let may_be = there || gone && (in_rest || in_page || now.elements().iter().any(unread));
             (may_be != gone).then_some(())
         })?;
         ended.ok_or_else(|| {
             let what = match (gone, there) {
                 (false, _) => "was not seen",
                 (true, true) => "was still there",
+                (true, false) if in_page => {
+                    "can still be in the web page, which was not there to read,"
+                }
+                (true, false) if in_rest => "was last seen where not all is read,",
                 (true, false) => "can still be in rows whose columns were not read,",
             };
             let text = quote(text, SAID_CHARS);
-            Error::new(
-                ErrorCode::StaleRef,
-                format!("the text {text} {what} after {most} ms"),
-            )
+            let mut message = format!("the text {text} {what} after {most} ms");
+            if (!gone || in_rest)
+                && let Some(now) = &self.later
+            {
+                for note in Unsearched::of(now.elements()).notes() {
+                    message += &format!("; {note}");
+                }
+            }
+            Error::new(ErrorCode::StaleRef, message)
         })
     }
 }

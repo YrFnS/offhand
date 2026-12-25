@@ -111,6 +111,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | One short line for each element, and JSON on request | – | works | works | compiles |
 | A limit on the size of a snapshot, as a setting | F G | works | works | compiles |
 | Only the elements that match a text or a role | – | works | works | compiles |
+| Headings of a web page have a role of their own, to find or list them by | – | compiles | compiles | none |
 | Web pages through the same list | – | works | none | none |
 | Password values are never read, and payment card details are never listed | G F | works | works | none |
 | A picture of a display or a window as PNG | D G A | works | works | compiles |
@@ -126,9 +127,11 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | The commands of the grammar table | G F | works | works | compiles |
 | Several lines in one call: the first that fails drops the rest | A G | works | works | compiles |
 | Older Windows controls tell their app what was chosen, as after a click | A | works | none | none |
+| `set` puts a number into a slider that takes nothing else, as those of WPF, inside its range | – | compiles | none | none |
 | A line names its element: `click "Save"` | A | works | compiles | compiles |
 | An element is checked again right before the action, and refused if it changed or is disabled | G F | works | works | compiles |
 | Typing in any keyboard layout, at a set pace | G F D | works | works | none |
+| A key line presses punctuation keys, by the keyboard layout of the window in front | – | compiles | none | none |
 | `set` checks that the keyboard is in the field, where only the keyboard can write it | G | none | compiles | none |
 | `open` for apps, folders and web addresses | G F | works | works | none |
 | `toggle`, `check`, `uncheck`, `expand`, `collapse` and `select` | A | works | works | none |
@@ -179,6 +182,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `offhand mcp` | D F A | works | works | compiles |
 | `offhand mcp --print-config` for Claude Code, Codex, Cursor and OpenCode | D F | works | works | compiles |
 | `offhand mcp --read-only` | A | works | compiles | compiles |
+| `offhand run --json-lines`: a line of JSON for each step | – | compiles | compiles | compiles |
 | `--json` with stable error codes | A | works | works | compiles |
 | `--stdin` for text that must not be in the arguments | A | works | works | compiles |
 | `offhand skill`: the guide for coding agents | A D | works | works | compiles |
@@ -190,9 +194,15 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | --- | --- | --- | --- | --- |
 | `offhand run "task"` | G F D | works | works | compiles |
 | A model endpoint that speaks the OpenAI API | G F D | compiles | compiles | compiles |
+| Anthropic's API with the person's own key | G F | compiles | compiles | compiles |
+| A model named `vendor:model`, with its key in a private file (no file on Windows) | F D | compiles | compiles | compiles |
+| An endpoint's model is asked to think as little as it accepts | G D | compiles | compiles | compiles |
+| `offhand models`: the models of an endpoint, and the time to its first word | G F | compiles | compiles | compiles |
 | A reply with no valid command is asked again | G | works | compiles | compiles |
+| A model whose service fails for a moment is asked again | G | compiles | compiles | compiles |
 | `done` is checked against a fresh reading | G | works | works | compiles |
 | Limits on steps and on turns without progress | G | works | compiles | compiles |
+| Limits on the time of a run and on the questions it puts to the person | – | compiles | compiles | compiles |
 | The person's own instructions and notes for each app | G F | compiles | compiles | none |
 | Claude Code or Codex as the model | G F P | works | works | none |
 | A script of replies in place of a model, for demos and tests | F | works | compiles | compiles |
@@ -205,6 +215,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | Settings for modes, keys, limits, questions, pictures and risk rules | G F D | works | works | compiles |
 | `offhand doctor` | F D A | works | works | compiles |
 | `offhand bench` | D F G | works | works | compiles |
+| `offhand bench --line`: the time of one action in background mode | D F G | compiles | compiles | compiles |
 | `benchmarks/`: the same tasks through offhand and other tools | – | works | none | none |
 | A timing log of each step, off by default, and `offhand replay` | F A | works | compiles | none |
 

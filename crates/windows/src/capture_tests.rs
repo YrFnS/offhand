@@ -1,9 +1,10 @@
-use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use offhand_core::error::ErrorCode;
 use offhand_core::perception::Bounds;
+use offhand_core::platform::Missed;
 
-use crate::capture::{in_order, rgb, within};
+use crate::capture::{Turn, in_order, not_drawn, part, rgb};
 
 fn display(x: i32, y: i32) -> Bounds {
     Bounds {
@@ -40,12 +41,51 @@ fn pixels_lose_their_fourth_byte_and_swap_blue_with_red() {
 }
 
 #[test]
-fn work_that_takes_too_long_is_not_waited_for() {
-    assert_eq!(within(Duration::from_secs(30), || 7), Some(7));
+fn a_window_that_was_not_drawn_fails_and_says_why() {
+    let said = [
+        (Missed::Late, "within 20 ms"),
+        (Missed::Panicked, "a fault in offhand"),
+        (Missed::Full(8), "8 windows"),
+    ];
+    for (missed, words) in said {
+        let error = not_drawn(missed, Duration::from_millis(20));
+        assert_eq!(error.code, ErrorCode::Io, "{missed:?}");
+        assert!(error.message.contains(words), "{}", error.message);
+    }
+}
 
-    // As a window whose app is hung, which never draws it.
-    let started = Instant::now();
-    let hung = within(Duration::from_millis(20), || sleep(Duration::from_secs(3)));
-    assert_eq!(hung, None);
-    assert!(started.elapsed() < Duration::from_secs(2));
+#[test]
+fn a_picture_is_cut_to_the_part_of_the_window_that_shows() {
+    // Four pixels across and three down; a pixel's red is its number.
+    let pixels: Vec<u8> = (0..12).flat_map(|at| [0, 0, at, 0]).collect();
+    let whole = Bounds {
+        x: -10,
+        y: 20,
+        width: 4,
+        height: 3,
+    };
+    let reds = |shows: Bounds| -> Vec<u8> {
+        let rgb = part(&pixels, whole, shows);
+        rgb.chunks_exact(3).map(|pixel| pixel[0]).collect()
+    };
+    assert_eq!(reds(whole), (0..12).collect::<Vec<u8>>());
+    // One pixel of rim at the left, the right and the bottom.
+    let shows = Bounds {
+        x: -9,
+        y: 20,
+        width: 2,
+        height: 2,
+    };
+    assert_eq!(reds(shows), [1, 2, 5, 6]);
+}
+
+#[test]
+fn a_window_whose_drawing_has_not_ended_is_not_drawn_again() {
+    // No other test draws windows with these numbers.
+    let first = Turn::of(1_000_001).expect("nothing draws it");
+    assert!(Turn::of(1_000_001).is_none());
+    let other = Turn::of(1_000_002);
+    assert!(other.is_some(), "another window is drawn meanwhile");
+    drop(first);
+    assert!(Turn::of(1_000_001).is_some(), "it ended");
 }

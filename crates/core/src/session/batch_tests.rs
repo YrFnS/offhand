@@ -143,6 +143,8 @@ fn lines_run_in_order_to_the_end() {
             began: true,
             screen: Screen::Unchanged { looks: 3 },
             ways: Vec::new(),
+            paused: None,
+            notes: Box::default(),
         }
     );
     assert_eq!(
@@ -196,6 +198,8 @@ fn a_platform_error_stops_the_batch_with_its_own_code() {
             began: false,
             screen: Screen::NotLooked,
             ways: Vec::new(),
+            paused: None,
+            notes: Box::default(),
         }
     );
     assert!(fake.received().is_empty());
@@ -221,6 +225,8 @@ fn dry_run_posts_nothing_and_says_what_would_run() {
             began: false,
             screen: Screen::NotLooked,
             ways: Vec::new(),
+            paused: None,
+            notes: Box::default(),
         }
     );
     assert!(fake.received().is_empty());

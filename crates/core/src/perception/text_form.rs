@@ -21,7 +21,8 @@ use super::view::View;
 use crate::text::quote;
 
 impl View<'_> {
-    /// One line per element, then what `left_out` says.
+    /// One line per element, then what `left_out` says and what a search did
+    /// not look through (see `unsearched`).
     pub fn to_text(&self) -> String {
         let (mut text, mut part) = (String::new(), None);
         for (indent, element) in self.indented() {
@@ -32,11 +33,17 @@ impl View<'_> {
             line(&mut text, indent, element, self.most);
         }
         text.push_str(&self.left_out());
+        for note in self.unsearched.notes() {
+            text.push_str(&note);
+            text.push('\n');
+        }
         text
     }
 
-    /// The line that says what the cap left out and the one that says that
-    /// columns were not read, each only when there is something to say.
+    /// The line that says what the cap left out, the one that says that the
+    /// window was not read to its end, the one that says that no web page was
+    /// there and the one that says that columns were not
+    /// read, each only when there is something to say.
     pub(super) fn left_out(&self) -> String {
         let unread = match self.columns_unread() {
             0 => String::new(),
@@ -46,7 +53,33 @@ impl View<'_> {
                  or read one by within and from 0\n"
             ),
         };
-        self.cut_off() + &unread
+        self.cut_off() + self.too_large() + self.no_page() + &unread
+    }
+
+    fn too_large(&self) -> &'static str {
+        if self.elements_unread() {
+            "the window has more elements than one read takes: the rest are in no snapshot, and no \
+             search or name finds them; close or fold what is not needed in it, and observe again\n"
+        } else {
+            ""
+        }
+    }
+
+    /// Of a browser whose page never comes, one line too many is less harm
+    /// than a page that is taken for an empty one.
+    fn no_page(&self) -> &'static str {
+        if self.page_unread() {
+            "no web page is listed, only the frame of the browser: the page was not there yet when \
+             the snapshot had used up its reads; observe again after `act` with `wait 1000`, or \
+             raise the settings web.page_reads and web.page_pause_millis\n"
+        } else if self.page_withheld() {
+            "no web page is listed, only the frame of the browser: one built on Chromium shows its \
+             page to other programs only when it was started with \
+             --force-renderer-accessibility; have it closed and started again with that, or, when \
+             it was, observe again once the page is there\n"
+        } else {
+            ""
+        }
     }
 
     fn cut_off(&self) -> String {
@@ -125,17 +158,23 @@ pub(super) fn line(text: &mut String, indent: usize, element: &Element, most: Mo
 /// Every state and command word, each with whether the element prints it.
 /// Both structs are taken apart by field, so a new field stops the build
 /// here.
-fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 16] {
+fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 18] {
     let State {
         enabled,
         focused,
         password,
+        // No word of its own: a line of the snapshot says it (`left_out`).
+        page_unread: _,
+        page_withheld: _,
+        elements_unread: _,
         checked,
         expanded,
         selected,
         // No word of its own: it follows `scroll` (`line`).
         scrolled: _,
         columns_unread,
+        rows_unread,
+        text_unread,
     } = state;
     let Capabilities {
         press,
@@ -160,6 +199,8 @@ fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 16]
         (expanded == Some(false), "collapsed"),
         (selected == Some(true), "selected"),
         (columns_unread, "columns-unread"),
+        (rows_unread, "rows-unread"),
+        (text_unread, "text-unread"),
         // A disabled element accepts no command.
         (enabled && press, "click"),
         (enabled && set_value, "set"),

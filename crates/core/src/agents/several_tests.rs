@@ -9,14 +9,16 @@ use serde_json::Value;
 use super::fixtures::{Folder, window};
 use super::{Entry, Named, Seat, State, list, stop};
 use crate::error::{Error, ErrorCode};
-use crate::platform::WindowHandle;
+use crate::platform::{MadeBy, WindowHandle};
 
 const NOTES: WindowHandle = WindowHandle(103);
 const MAIL: WindowHandle = WindowHandle(104);
 const THIRD: WindowHandle = WindowHandle(105);
 
 fn claim(seat: &Seat, window: WindowHandle) -> Result<(), Error> {
-    seat.claim(None, window, &mut |_| Ok(Vec::new()))
+    seat.claim(None, window, &mut |_| Ok(Vec::new()), &mut |_| {
+        MadeBy::Unknown
+    })
 }
 
 /// What the first agent of `folder` says of itself.
@@ -68,8 +70,10 @@ fn a_window_that_goes_with_another_of_its_own_is_its_own() {
     claim(&other, THIRD).unwrap();
     one.windows(&[&window(103, "mail", "Mail"), &window(104, "mail", "Find")]);
     let mut owned = |of| Ok(if of == NOTES { vec![MAIL] } else { Vec::new() });
-    one.claim(None, NOTES, &mut owned).unwrap();
-    one.claim(None, MAIL, &mut owned).unwrap();
+    one.claim(None, NOTES, &mut owned, &mut |_| MadeBy::Unknown)
+        .unwrap();
+    one.claim(None, MAIL, &mut owned, &mut |_| MadeBy::Unknown)
+        .unwrap();
     assert!(one.holds(NOTES) && one.holds(MAIL));
 }
 

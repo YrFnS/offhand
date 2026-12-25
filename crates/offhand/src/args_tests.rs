@@ -317,7 +317,11 @@ fn apps_and_displays_read_their_two_options() {
         cli(&[&["displays"][..], &options].concat()).unwrap(),
         Cli::Displays(both())
     );
-    for command in ["apps", "displays"] {
+    assert_eq!(
+        cli(&[&["models"][..], &options].concat()).unwrap(),
+        Cli::Models(both())
+    );
+    for command in ["apps", "displays", "models"] {
         assert_eq!(cli(&[command, "--help"]).unwrap(), Cli::Help);
         for bad in [&["--fast"][..], &["extra"], &["--config"], &["--app", "x"]] {
             let error = cli(&[&[command][..], bad].concat()).unwrap_err();

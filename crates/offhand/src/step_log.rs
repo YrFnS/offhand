@@ -8,7 +8,7 @@
 //!
 //! - `start`: the `format` (1), the `mode`, the `desktop`, and the `model`,
 //!   which is `script`, the name of the person's harness (`claude`,
-//!   `codex`), or `openai-compatible` for an endpoint they named: the word
+//!   `codex`), or `openai-compatible`, `anthropic` or `vendor` for an endpoint: the word
 //!   alone, nothing of its address.
 //! - `step`: its number from 1; what became of the reply as `took`
 //!   (`nothing`, `lines`, `done`, `fail`); the name of each command it
@@ -53,11 +53,13 @@ pub const MODEL: &str = "script";
 
 /// Every model a run can have: the script, or what the config file names
 /// by the name it gives it, the person's harness or an endpoint.
-pub const MODELS: [&str; 4] = [
+pub const MODELS: [&str; 6] = [
     MODEL,
     HarnessName::Claude.word(),
     HarnessName::Codex.word(),
     HarnessName::OpenaiCompatible.word(),
+    HarnessName::Anthropic.word(),
+    HarnessName::Vendor.word(),
 ];
 
 /// The name of `command`, as its line starts with it: no target, no text.
@@ -86,6 +88,7 @@ pub const fn state(end: &End) -> &'static str {
         End::Done(_) => "done",
         End::Failed(_) => "failed",
         End::Steps => "max_steps",
+        End::Time => "max_time",
         End::NoProgress => "no_progress",
         End::NoCommand => "no_command",
         End::NeedsConfirm(_) => "needs_confirm",
@@ -149,6 +152,7 @@ pub fn step(run: &str, number: usize, step: &Step) -> Value {
         Took::Done { check: found, .. } => {
             check = match found {
                 Check::Same => "same",
+                Check::Ticking => "ticking",
                 Check::Changed => "changed",
                 Check::Unread => "unread",
             }

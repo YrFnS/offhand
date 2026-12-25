@@ -2,9 +2,10 @@
 
 use std::env;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
-use offhand_core::config::Config;
+use offhand_core::config::{Agents, Config};
 use offhand_core::error::{Error, ErrorCode};
 
 /// Loads `explicit` when given. Otherwise loads the file in the OS config
@@ -17,6 +18,8 @@ pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
     let Some(path) = used(explicit) else {
         let mut config = Config::default();
         settle(&mut config);
+        // It may be written while a run lasts.
+        config.watch.file = default_path();
         return Ok(config);
     };
     let text = fs::read_to_string(&path).map_err(|error| {
@@ -26,8 +29,49 @@ pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
         )
     })?;
     let mut config = Config::from_toml(&text).map_err(|error| error.context(path.display()))?;
+    config.watch.file = Some(path.clone());
     settle(&mut config);
+    // A relative key file is one beside the config file.
+    let folder = path.parent().unwrap_or(Path::new(""));
+    if !config.harness.key_file.as_os_str().is_empty() {
+        config.harness.key_file = folder.join(&config.harness.key_file);
+    }
     Ok(config)
+}
+
+/// The error of a config file that was read for the folder of the agents
+/// alone (see `agents`).
+pub struct Broken {
+    pub error: Error,
+    /// The file names the folder, or leaves it at its default. When it does
+    /// not say so much, the folder is the default and may not be the one
+    /// that agents share.
+    pub names_folder: bool,
+}
+
+/// The `[agents]` settings, also of a config file that `load` refuses: a
+/// person who stops an agent must not have to mend that file first. A file
+/// that was named and is not there is an error as in `load`.
+pub fn agents(explicit: Option<&Path>) -> Result<(Agents, Option<Broken>), Error> {
+    let error = match load(explicit) {
+        Ok(config) => return Ok((config.agents, None)),
+        Err(error) => error,
+    };
+    let named = match used(explicit).map(fs::read_to_string) {
+        Some(Ok(text)) => Config::agents_in(&text),
+        Some(Err(why)) if why.kind() == io::ErrorKind::NotFound => return Err(error),
+        Some(Err(_)) | None => None,
+    };
+    let names_folder = named.is_some();
+    let mut agents = named.unwrap_or_default();
+    agents.settle(shared_folder().as_deref());
+    Ok((
+        agents,
+        Some(Broken {
+            error,
+            names_folder,
+        }),
+    ))
 }
 
 fn settle(config: &mut Config) {

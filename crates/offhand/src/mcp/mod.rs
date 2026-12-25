@@ -6,6 +6,7 @@
 //! alone.
 
 mod both;
+mod fit;
 mod holder;
 mod modern;
 mod picture;
@@ -30,11 +31,15 @@ mod both_stop_tests;
 #[cfg(test)]
 mod both_tests;
 #[cfg(test)]
+mod fit_tests;
+#[cfg(test)]
 mod holder_listed_tests;
 #[cfg(test)]
 mod holder_tests;
 #[cfg(test)]
 mod modern_tests;
+#[cfg(test)]
+mod picture_line_tests;
 #[cfg(test)]
 mod picture_tests;
 #[cfg(test)]

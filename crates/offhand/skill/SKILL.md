@@ -10,10 +10,10 @@ moment.
 
 ## First run
 
-Run `offhand doctor` before all else. It prints a line per check, `ok`,
-`problem` or `unknown`, and what to do about each that is not `ok`: give that
-to the person, do not work around it. What works differs by system and
-release: `doctor` says.
+Run `offhand doctor` first. It prints a line per check, `ok`, `problem` or
+`unknown`, and what to do about each that is not `ok`: give that to the
+person, do not work around it. What works differs by system and release:
+`doctor` says.
 
 ## The loop
 
@@ -22,8 +22,8 @@ release: `doctor` says.
 2. Act. Send lines that name elements by number, as `click #2`. The first
    that fails or is refused stops the batch and drops the rest.
 3. Look again. Only the next snapshot shows what a line did, so read it
-   before you build on it. Over MCP `act` ends its answer with that snapshot,
-   taken once the window is still: go on from its number.
+   before you act. Over MCP `act` ends its answer with that snapshot, taken
+   once the window is still: go on from its number.
 
 An element line reads `#4 field "To"="sam@example.com" focused set focus`:
 number, role, name, value, state words like `disabled`, then the
@@ -148,15 +148,14 @@ app by its name there, or shows an `http` or `https` address in its own
 browser, not the person's; its sign-ins may not last. A folder, a file or any
 other address is `unsupported`.
 
-That desktop has no pointer or keyboard, so text, plain keys, clicks, the
-wheel and drags are posted to the window.
+That desktop has no pointer or keyboard, so text, keys, clicks, the wheel
+and drags are posted to the window.
 
 - `focus #4` only names the element that later `type` and `key` lines go to,
   until the next `observe` or a batch that changed the window. With none
   named, or a menu open, they are `refused`.
 - `type`, and a `key` that is a letter, a digit or punctuation, go only to a
-  text field or combo box that lists `set`. `enter` and other named keys go to
-  any target.
+  text field or combo box that lists `set`. Other keys, as `ctrl+s`, go anywhere.
 - In a browser, keys go to an element of the web page that shows; one of a
   background tab is `refused`. The address bar, other controls, developer
   tools, own pages and a file it shows are `unsupported`: `open "https://..."`
@@ -176,14 +175,14 @@ wheel and drags are posted to the window.
 - No app answers a posted line, and some, as a browser's own drag and drop,
   want the real mouse: only the next snapshot shows what it did. Read a typed
   text back before you use it.
-- `move`, a `scroll` with no target, a `drag` between two windows, and a key
-  or a click with a modifier are `needs_drive`, and no mode runs them there.
+- `move`, a `scroll` with no target, a `drag` between two windows, `meta`,
+  `alt` with a letter, and to copy or paste are `needs_drive`.
 
 ## Command lines
 
 One command per line. `#12` is element 12 of the current snapshot. Text is
-in double quotes, with `\n`, `\t`, `\"` and `\\` inside it. In place of a
-number a line takes a name, or a role and a name: `click "Save"`,
+in double quotes, with `\n`, `\t`, `\"` and `\\`. In place of a number
+a line takes a name, or a role and a name: `click "Save"`,
 `click button "Save"`. It is looked up when the line runs, in the window an
 `open` line before it brought. A name that fits none or several is
 `stale_ref`, which lists those like it. A window, page, list or group that
@@ -271,11 +270,12 @@ failed as a whole only with `--json`.
 - `invalid_args`: an option or argument is unknown or missing, or no
   single window fits. Nothing ran; the message says how.
 - `invalid_command`: a line does not parse, is over a limit, or names a
-  pixel that is not in the picture. Mend the line.
+  pixel outside the picture. Mend the line.
 - `invalid_config`: the config file does not load. `offhand doctor` names
   the key. It is the person's to mend: tell them.
-- `io`: the system or the app failed or gave no answer in time. Observe
-  again, try once more, then run `offhand doctor` and tell the person.
+- `io`: the system or app failed or gave no answer in time. Observe
+  again, try once more, then run `offhand doctor` and tell the person. An
+  `open` may still come: look for its window before you try again.
 - `needs_confirm`: no yes came, or nobody could be asked, so the line did not
   run. Tell the person and wait.
 - `needs_drive`: the line takes real input: see Modes. On the agent's own

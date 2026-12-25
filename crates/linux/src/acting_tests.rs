@@ -14,8 +14,9 @@
 
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
-use std::thread::{JoinHandle, spawn};
+use std::path::{Path, PathBuf};
+use std::thread::{JoinHandle, sleep, spawn};
+use std::time::Duration;
 use std::{env, fs, process};
 
 use offhand_core::actions::{Key, NamedKey};
@@ -120,7 +121,7 @@ const fn padded(n: usize) -> usize {
 }
 
 /// The setup reply of a server with one screen and no depths.
-fn setup() -> Vec<u8> {
+pub(crate) fn setup() -> Vec<u8> {
     let mut data = Vec::new();
     for word in [0_u32, 0x0200_0000, 0x001f_ffff, 256] {
         data.extend(word.to_le_bytes());
@@ -277,4 +278,52 @@ fn a_server_that_breaks_when_asked_for_xwayland_is_unknown_not_a_server_that_is_
     assert!(words.contains("stopped answering"), "{words}");
     // Nothing of drive mode is asked on that strength.
     assert!(found.xtest.is_none() && found.xinput.is_none() && found.stop_key.is_none());
+}
+
+/// An X server at `door` that takes one connection, does the setup and
+/// names atoms at once, and answers every other question with a list of
+/// four windows, `pause` after it came, or a byte of it after each such
+/// pause when it `drips`. It ends with the connection.
+pub(crate) fn slow(door: &Path, pause: Duration, drips: bool) {
+    let listener = UnixListener::bind(door).expect("a socket in the folder");
+    let serve = move || -> std::io::Result<()> {
+        let (mut stream, _) = listener.accept()?;
+        let mut head = [0_u8; 12];
+        stream.read_exact(&mut head)?;
+        // The key held for the display, by the name of its kind.
+        let held = |at: usize| usize::from(u16::from_le_bytes([head[at], head[at + 1]]));
+        stream.read_exact(&mut vec![0; padded(held(6)) + padded(held(8))])?;
+        stream.write_all(&setup())?;
+        for sequence in 1_u16.. {
+            let mut start = [0_u8; 4];
+            stream.read_exact(&mut start)?;
+            let words = usize::from(u16::from_ne_bytes([start[2], start[3]]));
+            stream.read_exact(&mut vec![0; words * 4 - 4])?;
+            const INTERN_ATOM: u8 = 16;
+            const NO_ANSWER: [u8; 3] = [36, 37, 54];
+            if NO_ANSWER.contains(&start[0]) {
+                continue;
+            }
+            let mut answer = vec![0; 48];
+            (answer[0], answer[1]) = (1, 32);
+            answer[2..4].copy_from_slice(&sequence.to_ne_bytes());
+            for (at, word) in [(4, 4_u32), (8, 33), (16, 4), (32, 71), (36, 72), (40, 73)] {
+                answer[at..at + 4].copy_from_slice(&word.to_ne_bytes());
+            }
+            if start[0] == INTERN_ATOM {
+                answer[4..8].fill(0);
+                stream.write_all(&answer[..32])?;
+            } else if drips {
+                for byte in answer {
+                    sleep(pause);
+                    stream.write_all(&[byte])?;
+                }
+            } else {
+                sleep(pause);
+                stream.write_all(&answer)?;
+            }
+        }
+        Ok(())
+    };
+    spawn(serve);
 }

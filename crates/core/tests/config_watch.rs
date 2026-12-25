@@ -3,12 +3,13 @@
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::Key;
-use offhand_core::config::{Config, Corner, Watch};
+use offhand_core::config::{Config, Corner, Watch, WatchNow};
 use offhand_core::desktop::Shown;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::fake::FakePlatform;
 use offhand_core::platform::{
-    Answer, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
+    Answer, CaptureTarget, ElementAction, ElementHandle, InputEvent, PersonWatch, Platform,
+    RawElement, Window, WindowHandle,
 };
 
 #[test]
@@ -20,6 +21,7 @@ fn the_defaults_show_the_agents_own_desktop_and_the_golden_file_names_each() {
         side_pixels: 360,
         corner: Corner::BottomRight,
         on_top: true,
+        file: None,
     };
     assert_eq!(config.watch, watch);
     let golden = include_str!("golden/defaults.toml");
@@ -43,6 +45,48 @@ fn a_file_turns_the_watch_window_off_and_moves_it() {
         let text = format!("[watch]\ncorner = \"{name}\"");
         assert_eq!(Config::from_toml(&text).map(|c| c.watch.corner), Ok(corner));
     }
+}
+
+#[test]
+fn a_window_that_is_there_goes_by_what_the_file_says_now() {
+    let file = std::env::temp_dir().join(format!("offhand-watch-now-{}.toml", std::process::id()));
+    let write = |text: &str| std::fs::write(&file, text).expect("the file is written");
+    let mut watch = WatchNow::new(Watch {
+        file: Some(file.clone()),
+        ..Watch::default()
+    });
+    // Not there yet, and then there with nothing about it.
+    assert!(!watch.look());
+    write("[drive]\n");
+    assert!(!watch.look());
+
+    write("[watch]\ncorner = \"top-left\"\nside_pixels = 480\n");
+    assert!(watch.look(), "another corner and size");
+    assert!(!watch.look(), "the same file again");
+    let now = watch.now();
+    assert_eq!((now.corner, now.side_pixels), (Corner::TopLeft, 480));
+
+    // Whether the person sees it stays, whoever edits the file.
+    write("[watch]\nshow = false\non_top = false\nrefresh_millis = 900\n");
+    assert!(watch.look(), "the corner and the size are the default ones");
+    let first = Watch {
+        file: Some(file.clone()),
+        ..Watch::default()
+    };
+    assert_eq!(*watch.now(), first);
+
+    // A file that offhand would refuse, and one that is gone: as it was.
+    write("[watch]\ncorner = \"top-left\"\nside_pixels = 1\n");
+    assert!(!watch.look());
+    std::fs::remove_file(&file).expect("the file is removed");
+    assert!(!watch.look());
+    assert_eq!(*watch.now(), first);
+    write("[watch]\ncorner = \"top-right\"\n");
+    assert!(watch.look() && watch.now().corner == Corner::TopRight);
+    std::fs::remove_file(&file).expect("the file is removed");
+
+    // With no file to look at there is nothing to go by.
+    assert!(!WatchNow::new(Watch::default()).look());
 }
 
 #[test]
@@ -123,7 +167,8 @@ fn what_is_shown_now_is_the_platforms_answer_now_and_not_what_was_true_at_the_st
     }
 }
 
-/// A platform that has only what the trait makes it have.
+/// A platform that has only what the trait makes it have, and of that
+/// nothing works.
 struct Bare;
 
 fn none<T>() -> Result<T, Error> {
@@ -131,6 +176,8 @@ fn none<T>() -> Result<T, Error> {
 }
 
 impl Platform for Bare {
+    offhand_core::lacks!(capture, apps, displays, open, person_input);
+
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         none()
     }
@@ -180,4 +227,22 @@ fn a_platform_shows_the_person_nothing_unless_it_says_so() {
     );
     fake.set_shown(false);
     assert!(!fake.shown_to_person());
+}
+
+#[test]
+fn what_a_platform_says_it_lacks_is_unsupported_and_named() {
+    let window = CaptureTarget::Window(WindowHandle(1));
+    let said = |error: Error| (error.code, error.message);
+    let lacks = |what: &str| {
+        let message = format!("this platform cannot {what}");
+        (ErrorCode::Unsupported, message)
+    };
+    let picture = Bare.capture(window).map(drop).map_err(said);
+    assert_eq!(picture, Err(lacks("take a picture of the screen")));
+    let apps = Bare.apps().map(drop).map_err(said);
+    assert_eq!(apps, Err(lacks("list the running apps")));
+    let displays = Bare.displays().map(drop).map_err(said);
+    assert_eq!(displays, Err(lacks("list the displays")));
+    let start = Bare.person_input(PersonWatch::Start { moves: true });
+    assert_eq!(start, Ok(None), "core pauses for nobody");
 }

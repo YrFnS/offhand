@@ -13,14 +13,11 @@ use offhand_core::platform::Platform;
 use serde_json::Value;
 
 use crate::mcp::holder::{Holder, Other, other};
-use crate::mcp::protocol::{Request, Screen, failure, refuse, respond, write};
+use crate::mcp::protocol::{INTERNAL_ERROR, Request, Screen, failure, refuse, respond, write};
 
 /// The platform of a session, and whether the person is shown its desktop:
 /// `this_os::watched_from_first_open`, or a test's.
 pub type Made = Result<(Box<dyn Platform>, Option<Shown>), Error>;
-
-/// The JSON-RPC 2.0 code of a server that broke down over a request.
-const INTERNAL_ERROR: i64 = -32603;
 
 /// What a session does for the router, on its own thread.
 type Job<'a> = Box<dyn FnOnce(&mut Holder, Screen<'_>) + Send + 'a>;

@@ -40,6 +40,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::menu::thread_of;
 use super::{WindowsPlatform, hwnd, number, unlisted};
+use crate::combo_list;
 use crate::listed::Seen;
 use crate::post::{is_menu, is_wpf};
 use crate::window_list;
@@ -110,6 +111,25 @@ pub(crate) fn owns(owner: HWND, window: HWND) -> bool {
         )
 }
 
+/// The windows that own `window`, nearest first, by the rule of this module
+/// but for its first half: `window` and they may be hidden and never listed.
+/// So the dialog of a window its app has hidden still goes with that window.
+pub(super) fn owners(window: HWND) -> Vec<WindowHandle> {
+    let by = window_list::maker(window).seen();
+    let mut owners = Vec::new();
+    let mut at = window;
+    for _ in 0..OWNERS {
+        at = above(at);
+        if at.is_invalid() {
+            break;
+        }
+        if same_maker(by, window_list::maker(at).seen()) {
+            owners.push(WindowHandle(number(at)));
+        }
+    }
+    owners
+}
+
 /// Which of `window` and the windows it owns has the keyboard, while
 /// `front` is the window in front: that one when its owners lead to
 /// `window`, whichever process made it. A picker that another program
@@ -173,12 +193,37 @@ impl WindowsPlatform {
         Ok(WindowHandle(number(has_keyboard(window, front, above))))
     }
 
+    /// What `Platform::popup_at` answers: whether the list of a combo box in
+    /// `window` is what shows at the point. No window owns such a list, and
+    /// its items are in the tree of `window`. One that `owned` names is a
+    /// window of its own. An app is asked only where a list shows.
+    pub(super) fn list_at(&self, window: HWND, x: i32, y: i32) -> Result<bool, Error> {
+        self.admit(window)?;
+        let list = window_list::top_at(x, y);
+        let combo = combo_list::of(list, self.timeout);
+        let Some(combo) = combo.map_err(|error| self.read_error(&error))? else {
+            return Ok(false);
+        };
+        // SAFETY: a handle that names no window makes the call return null.
+        let holds_it = unsafe { GetAncestor(combo, GA_ROOT) } == window;
+        Ok(holds_it && !owns(window, list))
+    }
+
     /// True when the listed window that `window` is, or that owns it, owns
     /// a menu its app draws itself (`menu`), which may be `window`. Only a
     /// popup with no title bar is asked whether it holds one: that of a
     /// dialog is a menu to UI Automation, and so is a menu bar of WPF, which
     /// a window of tools can hold for as long as it is open.
     pub(super) fn draws_a_menu(&self, window: HWND) -> Result<bool, Error> {
+        // One that will not say may be a menu, and one that closed is none.
+        let unsaid = |at: &HWND| window_list::shown(*at);
+        let menu = |at: &HWND| (self.reader.holds_a_menu(*at)).unwrap_or_else(|_| unsaid(at));
+        Ok(self.popups(window)?.iter().any(menu))
+    }
+
+    /// The popups with no title bar that the listed window owns which
+    /// `window` is, or which owns it, front first.
+    pub(super) fn popups(&self, window: HWND) -> Result<Vec<HWND>, Error> {
         let listed = self.given.0.get(&number(window));
         let listed = listed.map_or(window, |owner| hwnd(WindowHandle(*owner)));
         let all = window_list::top_level(self.listed_desktop());
@@ -187,10 +232,8 @@ impl WindowsPlatform {
         // that names no window.
         let style = |at| WINDOW_STYLE(unsafe { GetWindowLongW(at, GWL_STYLE) } as u32);
         let bare = |at: &HWND| style(*at) & (WS_POPUP | WS_CAPTION) == WS_POPUP;
-        // One that will not say may be a menu, and one that closed is none.
-        let unsaid = |at: &HWND| window_list::shown(*at);
-        let menu = |at: &HWND| (self.reader.holds_a_menu(*at)).unwrap_or_else(|_| unsaid(at));
-        Ok((all.iter().filter(|at| bare(at) && owns(listed, **at))).any(menu))
+        let owned = |at: &HWND| bare(at) && owns(listed, *at);
+        Ok(all.into_iter().filter(owned).collect())
     }
 
     /// True when `owned` gave the handle of `window` out and the window
@@ -229,6 +272,17 @@ impl WindowsPlatform {
         // to wait for, and the read of its owner has asked for the page.
         let page = !self.given.0.contains_key(&number(window));
         let tree = (self.reader).window(window, &mut self.next_handle, &skip, page);
+        let tree = tree.map_err(|error| self.snapshot_error(window, &error))?;
+        Ok(self.as_there(window, tree))
+    }
+
+    /// What `Platform::glance` answers: `read_tree`, but nothing is kept of
+    /// it and no page is waited for.
+    pub(super) fn glance_at(&mut self, window: HWND) -> Result<RawElement, Error> {
+        self.admit(window)?;
+        let skip = self.others(window);
+        let page = !self.given.0.contains_key(&number(window));
+        let tree = self.reader.glance(window, &skip, page);
         let tree = tree.map_err(|error| self.snapshot_error(window, &error))?;
         Ok(self.as_there(window, tree))
     }

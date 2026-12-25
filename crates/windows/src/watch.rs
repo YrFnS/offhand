@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::{ReadPresses, Unread};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_BACK, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_INSERT,
     VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
@@ -26,50 +27,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 /// is still down at one of them. `look` says what covers a shorter one.
 pub(crate) const EVERY: Duration = Duration::from_millis(10);
 
-/// The most unread presses kept, as `Platform::presses` promises. One
-/// more breaks the watch: see `Unread`.
-pub(crate) const KEPT: usize = 256;
-
-/// The presses nobody has taken yet. It never drops one silently: a press
-/// that does not fit breaks the watch for good, because the presses that
-/// stop a session may be among those it could no longer hold.
-#[derive(Debug, Default)]
-pub(crate) struct Unread {
-    /// Oldest first, `KEPT` at most.
-    presses: Vec<Instant>,
-    /// Set by the press that did not fit, and never cleared.
-    lost: bool,
-}
-
-impl Unread {
-    /// Adds a press. False once one did not fit.
-    pub(crate) fn keep(&mut self, press: Instant) -> bool {
-        if self.presses.len() >= KEPT {
-            self.lost = true;
-        }
-        if !self.lost {
-            self.presses.push(press);
-        }
-        !self.lost
-    }
-
-    /// The presses since the last call, oldest first. `io`, on this call
-    /// and every later one, once a press did not fit.
-    pub(crate) fn take(&mut self) -> Result<Vec<Instant>, Error> {
-        if self.lost {
-            return Err(Error::new(
-                ErrorCode::Io,
-                format!(
-                    "more presses of the watched key went unread than the {KEPT} offhand keeps,                      so it can no longer say what the person pressed; only restarting offhand                      continues"
-                ),
-            ));
-        }
-        Ok(std::mem::take(&mut self.presses))
-    }
-}
-
-/// What the thread and its watch share. The thread ends when the last of
-/// these outside it is dropped.
+/// What the thread and its watch share: the presses nobody has taken yet
+/// (`offhand_core::platform::Unread`). The thread ends when the last of these
+/// outside it is dropped.
 pub(crate) type Shared = Arc<Mutex<Unread>>;
 
 /// A running watch on one key. Dropping it ends its thread.
@@ -116,10 +76,16 @@ impl Watch {
     }
 
     /// The presses since the last call, oldest first; an error for good
-    /// once more went unread than are kept.
+    /// once the watch is broken.
     pub fn take(&self) -> Result<Vec<Instant>, Error> {
         let mut unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
         unread.take()
+    }
+
+    /// From now on `reader` reads the presses `Unread` has no room for.
+    pub fn read_by(&self, reader: &ReadPresses) {
+        let mut unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
+        unread.read_by(reader);
     }
 }
 

@@ -199,6 +199,7 @@ fn a_drop_down_list_reads_as_its_option_and_takes_one_that_is_in_a_group() {
         password: false,
         parent_selects: false,
         pane: None,
+        reads_text: false,
     };
     let set = |name: &str| {
         let mut bus = Bus::open(&fake.door(), LIMIT)?;

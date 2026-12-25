@@ -10,7 +10,7 @@
 //! window in front and the window that has their keyboard every few
 //! milliseconds from before the desktop is made until after it is gone,
 //! and both must stay what they were, so a person who changes windows
-//! while a test runs fails it. None presses "Copy" or posts Ctrl+C, which
+//! while a test runs fails it. None presses "Copy", and Ctrl+C is refused: it
 //! would write the clipboard the person's desktop shares. Each test ends
 //! by holding that its Character Map ended and its desktop is gone. The
 //! element names are the English ones, and the font is the one Character
@@ -298,19 +298,25 @@ fn a_posted_click_chooses_a_character_by_element_and_by_point() {
 
 #[test]
 #[ignore = "makes a desktop of its own and starts Character Map on it"]
-fn a_key_and_a_click_with_a_modifier_and_a_move_post_nothing() {
+fn a_combination_acts_on_the_field_alone_and_the_next_key_holds_nothing() {
     let mut desk = desk(Limits::default());
-    let typed = desk.run("focus {field}\ntype \"abc\"");
-    assert_eq!(typed.stopped, None);
-    desk.until("the typed text arrives", |desk| desk.text() == "abc");
+    for (lines, holds) in [
+        ("focus {field}\ntype \"abc\"", "abc"),
+        ("focus {field}\nkey end shift+left backspace", "ab"),
+        ("focus {field}\nkey shift+c d", "abCd"),
+        // What Ctrl+A chose is written over, by a character with no Ctrl.
+        ("focus {field}\nkey ctrl+a\ntype \"z\"", "z"),
+    ] {
+        assert_eq!(desk.run(lines).stopped, None, "{lines}");
+        desk.until(lines, |desk| desk.text() == holds);
+    }
+    // The clipboard is the person's, and an access key presses a control
+    // that nobody judged.
     let chosen = desk.chosen().to_owned();
-
     for refused in [
-        "focus {field}\nkey shift+a",
-        "focus {field}\nkey ctrl+a",
-        "focus {field}\nkey end shift+left backspace",
-        "click {grid} ctrl",
-        "click {grid} double shift",
+        "focus {field}\nkey ctrl+c",
+        "focus {field}\nkey ctrl+v",
+        "focus {field}\nkey alt+s",
         "move {grid}",
     ] {
         let ran = desk.run(refused);
@@ -319,10 +325,10 @@ fn a_key_and_a_click_with_a_modifier_and_a_move_post_nothing() {
         // What a posted message would have done shows well inside this.
         sleep(Duration::from_millis(300));
         desk.observe();
-        assert_eq!(desk.text(), "abc", "{refused}");
+        assert_eq!(desk.text(), "z", "{refused}");
         assert_eq!(desk.chosen(), chosen, "{refused}");
     }
-    println!("RAN: keys and clicks with a modifier and a move posted nothing");
+    println!("RAN: Shift and Ctrl were held for one key each, and four lines posted nothing");
     desk.end();
 }
 

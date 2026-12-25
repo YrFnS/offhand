@@ -25,7 +25,15 @@ pub(super) fn again<'a>(
     asking: Asking,
 ) -> impl FnMut(&mut dyn Platform, &Command, Option<&Element>) -> Result<Option<Element>, Error> + 'a
 {
-    move |platform, rest, known| rejudge(platform, (frame, snapshot), rules, asking, (rest, known))
+    move |platform, rest, known| {
+        rejudge(
+            platform,
+            (frame, snapshot),
+            rules,
+            asking.clone(),
+            (rest, known),
+        )
+    }
 }
 
 /// Whether what was said of `known` still holds for `now`: the same element,

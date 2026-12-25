@@ -7,6 +7,8 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{Placed, WindowState};
 use x11rb::protocol::xproto::Atom;
 
+use crate::window_gravity::Framed;
+
 x11rb::atom_manager! {
     /// The names a change of a window is asked and read back with.
     pub(crate) Atoms: AtomsCookie {
@@ -16,6 +18,8 @@ x11rb::atom_manager! {
         _NET_WM_STATE,
         _NET_WM_STATE_MAXIMIZED_VERT,
         _NET_WM_STATE_MAXIMIZED_HORZ,
+        _NET_WM_STATE_HIDDEN,
+        _NET_WM_STATE_SHADED,
         _NET_ACTIVE_WINDOW,
         _NET_WM_DESKTOP,
         _NET_CURRENT_DESKTOP,
@@ -29,10 +33,6 @@ x11rb::atom_manager! {
 pub(crate) const ICONIC: u32 = 3;
 /// EWMH's source indication of a tool that acts for the person.
 pub(crate) const SOURCE_TOOL: u32 = 2;
-/// The gravity that places the corner of the window's frame.
-pub(crate) const NORTH_WEST_GRAVITY: u32 = 1;
-/// The gravity that places the window itself and not its frame.
-pub(crate) const STATIC_GRAVITY: u32 = 10;
 /// How many reads in a row must give a window the same before the read is
 /// the answer. A window manager moves a window it brings back or folds
 /// away in steps: openbox was seen to move one every 16 ms for 160 ms, so
@@ -49,6 +49,10 @@ pub(crate) struct Manager {
     pub(crate) move_resize: bool,
     pub(crate) maximize: bool,
     pub(crate) front: bool,
+    /// It says of a minimized window that it is hidden.
+    pub(crate) hides: bool,
+    /// It rolls a window up into its title bar, and down again.
+    pub(crate) rolls: bool,
 }
 
 /// What a window manager says of itself: the window the root names in
@@ -72,6 +76,8 @@ pub(crate) fn manager(
             && has(atoms._NET_WM_STATE_MAXIMIZED_VERT)
             && has(atoms._NET_WM_STATE_MAXIMIZED_HORZ),
         front: has(atoms._NET_ACTIVE_WINDOW),
+        hides: has(atoms._NET_WM_STATE_HIDDEN),
+        rolls: has(atoms._NET_WM_STATE) && has(atoms._NET_WM_STATE_SHADED),
     }
 }
 
@@ -89,6 +95,8 @@ pub(crate) enum Request {
     Iconify,
     /// `_NET_WM_STATE` adding (true) or removing both maximized atoms.
     Maximized(bool),
+    /// `_NET_WM_STATE` removing the atom of a rolled-up window.
+    Unroll,
     /// `_NET_ACTIVE_WINDOW`.
     Front,
 }
@@ -180,40 +188,9 @@ pub(crate) enum Sent {
     },
 }
 
-/// What a window manager is told with a place, for a window it frames.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct Framed {
-    /// Whether the window's own gravity is static: its place is then its
-    /// own corner's, and otherwise its frame's.
-    pub(crate) fixed: bool,
-    /// How far the frame's corner is left of and above the window's own.
-    pub(crate) left: u32,
-    pub(crate) top: u32,
-}
-
-/// `Framed` from a window's `WM_NORMAL_HINTS` (ICCCM: the flags first, and
-/// the gravity last of eighteen numbers, there when the flag `PWinGravity`
-/// is set) and its `_NET_FRAME_EXTENTS` (left, right, top, bottom). A
-/// window that has neither is of north-west gravity in no frame.
-pub(crate) fn framed(hints: &[u32], extents: &[u32]) -> Framed {
-    let gravity = hints.first().is_some_and(|flags| flags & (1 << 9) != 0);
-    let width = |at: usize| extents.get(at).copied().unwrap_or(0);
-    Framed {
-        fixed: gravity && hints.get(17) == Some(&STATIC_GRAVITY),
-        left: width(0),
-        top: width(2),
-    }
-}
-
 /// How `request` is sent. `framed` is read for a place asked of a window
-/// manager: the place is asked in the window's own gravity, where that is
-/// static, and else as the place of its frame's corner, in north-west
-/// gravity, which is the gravity of a window that names none. A window
-/// manager may keep the place it was asked for as one in the window's own
-/// gravity whatever gravity the request named: openbox, asked in static
-/// gravity for a window of north-west gravity, put the frame's corner there
-/// after the next maximize and restore, and took no request for that place
-/// again.
+/// manager: the place is asked in the window's own gravity
+/// (`window_gravity`).
 pub(crate) fn sent(request: Request, atoms: &Atoms, framed: Framed) -> Sent {
     match request {
         Request::Place {
@@ -221,22 +198,14 @@ pub(crate) fn sent(request: Request, atoms: &Atoms, framed: Framed) -> Sent {
             size,
             managed: true,
         } => {
-            let (gravity, left, top) = if framed.fixed {
-                (STATIC_GRAVITY, 0, 0)
-            } else {
-                (NORTH_WEST_GRAVITY, framed.left, framed.top)
-            };
             // A signed number of the protocol is carried by its bits.
-            let (x, y) = at.map_or((0, 0), |(x, y)| {
-                let (x, y) = (
-                    x.saturating_sub_unsigned(left),
-                    y.saturating_sub_unsigned(top),
-                );
+            let (x, y) = at.map_or((0, 0), |at| {
+                let (x, y) = framed.place(at);
                 (x.cast_unsigned(), y.cast_unsigned())
             });
             let (width, height) = size.unwrap_or((0, 0));
             let given = |there: bool, flags: u32| if there { flags } else { 0 };
-            let flags = gravity
+            let flags = framed.gravity
                 | given(at.is_some(), 1 << 8 | 1 << 9)
                 | given(size.is_some(), 1 << 10 | 1 << 11)
                 | SOURCE_TOOL << 12;
@@ -258,20 +227,12 @@ pub(crate) fn sent(request: Request, atoms: &Atoms, framed: Framed) -> Sent {
                 0,
             ],
         ),
+        Request::Unroll => Sent::Message(
+            atoms._NET_WM_STATE,
+            [0, atoms._NET_WM_STATE_SHADED, 0, SOURCE_TOOL, 0],
+        ),
         // The time is CurrentTime, and no window of the asker's is active.
         Request::Front => Sent::Message(atoms._NET_ACTIVE_WINDOW, [SOURCE_TOOL, 0, 0, 0, 0]),
-    }
-}
-
-/// A window's state from the first number of its `WM_STATE` and the atoms
-/// of its `_NET_WM_STATE`.
-pub(crate) fn state(wm_state: Option<u32>, ewmh: &[Atom], atoms: &Atoms) -> WindowState {
-    let maximized = ewmh.contains(&atoms._NET_WM_STATE_MAXIMIZED_VERT)
-        && ewmh.contains(&atoms._NET_WM_STATE_MAXIMIZED_HORZ);
-    match (wm_state == Some(ICONIC), maximized) {
-        (true, _) => WindowState::Minimized,
-        (false, true) => WindowState::Maximized,
-        (false, false) => WindowState::Normal,
     }
 }
 

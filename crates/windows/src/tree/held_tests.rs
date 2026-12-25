@@ -7,16 +7,18 @@ use std::time::Duration;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     UIA_ButtonControlTypeId, UIA_DataItemControlTypeId, UIA_EditControlTypeId,
-    UIA_ListItemControlTypeId, UIA_TitleBarControlTypeId, UIA_TreeItemControlTypeId,
+    UIA_ListItemControlTypeId, UIA_SliderControlTypeId, UIA_TitleBarControlTypeId,
+    UIA_TreeItemControlTypeId,
 };
 
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, ES_PASSWORD, WINDOW_EX_STYLE, WINDOW_STYLE, WS_POPUP,
+    CreateWindowExW, DestroyWindow, ES_PASSWORD, WINDOW_STYLE, WS_CHILD, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
 };
-use windows::core::w;
+use windows::core::{PCWSTR, w};
 
 use super::TreeReader;
-use super::held::{Held, asked, content, of_window};
+use super::held::{Held, VALUE_UNITS, asked, content, cut, of_window, said};
 use crate::com::ComApartment;
 use crate::mapping::Properties;
 
@@ -47,7 +49,7 @@ fn described(description: &str) -> Held {
     }
 }
 
-/// A window that is a text field with "made-up" in it, and never shown.
+/// A window that is a text field with "made-up" in it, which no person sees.
 pub(super) struct Field(pub HWND);
 
 /// Held by a test for as long as it has a reader: Windows refuses to start
@@ -59,27 +61,37 @@ pub(super) fn one_reader() -> MutexGuard<'static, ()> {
 
 impl Field {
     pub fn new(style: i32) -> Self {
-        let style = WINDOW_STYLE(style as u32) | WS_POPUP;
-        // SAFETY: the strings are literals that end in a zero, and every
-        // other argument is a value or none.
-        let made = unsafe {
-            CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                w!("EDIT"),
-                w!("made-up"),
-                style,
-                0,
-                0,
-                90,
-                30,
-                None,
-                None,
-                None,
-                None,
-            )
-        };
-        Self(made.expect("Windows makes the field"))
+        Self(made(
+            w!("made-up"),
+            WINDOW_STYLE(style as u32) | WS_POPUP,
+            None,
+        ))
     }
+}
+
+/// A text field with `text` in it, in the window `parent` when it is a part.
+/// It takes no focus, and one that is no part is far outside every display.
+fn made(text: PCWSTR, style: WINDOW_STYLE, parent: Option<HWND>) -> HWND {
+    let place = if parent.is_some() { 0 } else { -30_000 };
+    // SAFETY: the strings are literals that end in a zero, and every other
+    // argument is a value or none.
+    let made = unsafe {
+        CreateWindowExW(
+            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            w!("EDIT"),
+            text,
+            style,
+            place,
+            place,
+            90,
+            30,
+            parent,
+            None,
+            None,
+            None,
+        )
+    };
+    made.expect("Windows makes the field")
 }
 
 impl Drop for Field {
@@ -112,6 +124,38 @@ fn a_window_that_is_a_password_field_is_not_asked_what_it_holds() {
 }
 
 #[test]
+fn what_is_inside_a_password_field_is_not_asked_what_it_holds() {
+    let _one = one_reader();
+    let _apartment = ComApartment::new().expect("COM starts");
+    let reader = TreeReader::new(Duration::from_secs(3)).expect("UI Automation starts");
+    // A window with a text field beside a password field, which has another
+    // text field in it that is not marked as a password.
+    // UI Automation lists only the parts that show.
+    let window = Field(made(w!("made-up"), WS_POPUP | WS_VISIBLE, None));
+    let part = |text, style: i32, parent| {
+        let style = WINDOW_STYLE(style as u32) | WS_CHILD | WS_VISIBLE;
+        made(text, style, Some(parent))
+    };
+    let _beside = part(w!("beside"), 0, window.0);
+    let secret = part(w!("secret"), ES_PASSWORD, window.0);
+    let _inside = part(w!("inside"), 0, secret);
+    // SAFETY: the reader's objects are live, and the window is there.
+    let (element, tree) = unsafe {
+        let element = reader.automation.ElementFromHandle(window.0);
+        let element = element.expect("the window is an element");
+        let tree = element.BuildUpdatedCache(&reader.tree_request);
+        (element, tree.expect("the window is read"))
+    };
+    let ask = reader.to_ask(window.0, &tree, &[]);
+    let ask = ask.expect("the tree says what to ask");
+    let holdings = reader.holdings((window.0, &element), &tree, &ask);
+    let holdings = holdings.expect("the fields answer");
+    let mut held: Vec<_> = holdings.into_values().filter_map(|one| one.value).collect();
+    held.sort();
+    assert_eq!(held, ["beside", "made-up"]);
+}
+
+#[test]
 fn a_row_of_a_report_list_holds_its_other_columns() {
     // The row "System Type" of System Information's list, whose columns
     // are "Item" and "Value".
@@ -130,6 +174,25 @@ fn a_row_of_a_report_list_holds_its_other_columns() {
         described("Size: 4 KB, Type: Text"),
     );
     assert_eq!(grid_row.as_deref(), Some("Size: 4 KB, Type: Text"));
+}
+
+#[test]
+fn a_value_as_long_as_one_can_be_is_taken_for_the_start_of_a_text() {
+    let held = |units| Held {
+        value: Some("\u{e9}".repeat(units)),
+        described: None,
+    };
+    assert!(cut(&valued(false), &held(VALUE_UNITS)));
+    // What says its value by itself can have a longer one, which is whole.
+    for units in [0, 80, VALUE_UNITS - 1, VALUE_UNITS + 1, 10_008] {
+        assert!(!cut(&valued(false), &held(units)), "{units}");
+    }
+    let password = Properties {
+        password: true,
+        ..valued(false)
+    };
+    assert!(!cut(&password, &held(VALUE_UNITS)));
+    assert!(!cut(&plain(), &described("Size: 4 KB")));
 }
 
 #[test]
@@ -235,4 +298,42 @@ fn only_an_element_that_may_hold_something_costs_a_request() {
     assert!(asked(UIA_ButtonControlTypeId, &valued(true)));
     assert!(!asked(UIA_ButtonControlTypeId, &plain()));
     assert!(!asked(UIA_TreeItemControlTypeId, &plain()));
+}
+
+#[test]
+fn a_slider_holds_the_number_its_range_says() {
+    let slider = Properties {
+        range: true,
+        ..plain()
+    };
+    let held = Held {
+        value: Some("2.5".to_owned()),
+        described: None,
+    };
+    assert!(asked(UIA_SliderControlTypeId, &slider));
+    let shown = content(UIA_SliderControlTypeId, "WPF", &slider, held);
+    assert_eq!(shown.as_deref(), Some("2.5"));
+}
+
+#[test]
+fn a_cell_that_only_msaa_knows_the_text_of_holds_that_text() {
+    let text = |text: &str| Some(text.to_owned());
+    // A cell of a table of Windows Forms before .NET Framework 4.8, and what
+    // it says when it is empty.
+    for shown in ["Baghdad", "(null)"] {
+        let described = said(text(""), text(shown));
+        let held = Held {
+            value: text(""),
+            described,
+        };
+        let cell = content(UIA_DataItemControlTypeId, "WinForm", &plain(), held.clone());
+        assert_eq!(cell.as_deref(), Some(shown));
+        // No other element's is told: a tree's item has its level there.
+        let other = content(UIA_TreeItemControlTypeId, "WinForm", &plain(), held);
+        assert_eq!(other, None);
+    }
+    // The columns of a system list stay what they were.
+    assert_eq!(said(text("Value: PC"), text("x")), text("Value: PC"));
+    assert_eq!(said(text(""), text("")), None);
+    assert_eq!(said(None, None), None);
 }

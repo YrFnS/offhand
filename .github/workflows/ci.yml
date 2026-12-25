@@ -36,11 +36,11 @@ jobs:
       # xprop and xdpyinfo. The tests that take pictures need nothing more:
       # the windows they cover, move and redirect they reach over X
       # themselves.
-      # Fourteen need the X server alone. Four of them take 500 pictures
+      # Several need the X server alone. Four of them take 500 pictures
       # each while another connection covers, moves or resizes the window,
       # and one times how long the server is held for 400 captures: those
-      # five take about 38 s in a debug build on four cores, the other
-      # nine under 1 s. One more changes a window under the window manager
+      # five take about 38 s in a debug build on four cores, the
+      # others under 1 s. One more changes a window under the window manager
       # 100 times and reads it again 300 ms after each answer: about 45 s.
       - if: matrix.os == 'ubuntu-latest'
         run: |
@@ -62,7 +62,7 @@ jobs:
             xvfb-run -a dbus-run-session -- cargo test --locked "${@:2}" -- --ignored --nocapture | tee "$RUNNER_TEMP/display-tests.log"
             grep "^test result: ok\. $1 passed; 0 failed" "$RUNNER_TEMP/display-tests.log"
           }
-          display_tests 72 -p offhand-linux --lib
+          display_tests 80 -p offhand-linux --lib
           # The accessibility switch this test turns on is kept through
           # GSettings; the memory backend keeps it from any file.
           GSETTINGS_BACKEND=memory display_tests 1 -p offhand --test linux_doctor

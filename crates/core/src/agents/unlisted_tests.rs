@@ -13,7 +13,7 @@ use super::{Files, Seat, State, list, stop};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::platform::WindowHandle;
+use crate::platform::{MadeBy, WindowHandle};
 
 const NOTES: WindowHandle = WindowHandle(103);
 
@@ -31,7 +31,9 @@ fn assert_refused(told: Result<(), Error>, failed: &str) {
 }
 
 fn claim(seat: &Seat, window: WindowHandle) -> Result<(), Error> {
-    seat.claim(None, window, &mut |_| Ok(Vec::new()))
+    seat.claim(None, window, &mut |_| Ok(Vec::new()), &mut |_| {
+        MadeBy::Unknown
+    })
 }
 
 /// Something in the way of the file `name`, that no program can write over.
@@ -144,13 +146,18 @@ fn a_bad_name_in_the_folder_costs_its_own_window_and_no_other() {
     let (dialog, other) = (WindowHandle(7), WindowHandle(9));
     // The window 7 is a dialog of the notes window.
     let claim = |window| {
-        seat.claim(None, window, &mut |of| {
-            Ok(if of == NOTES {
-                vec![dialog]
-            } else {
-                Vec::new()
-            })
-        })
+        seat.claim(
+            None,
+            window,
+            &mut |of| {
+                Ok(if of == NOTES {
+                    vec![dialog]
+                } else {
+                    Vec::new()
+                })
+            },
+            &mut |_| MadeBy::Unknown,
+        )
     };
     // A directory is no claim, and nobody can make one of it.
     let clear = block(&folder, "window-7.lock");

@@ -368,7 +368,8 @@ fn read_back(change: WindowChange, now: &Placed, tapped: bool) -> Result<(), Err
         | WindowChange::Maximize
         | WindowChange::Restore => {
             "Its app or the system took none of the change, or a part of it, as an app does \
-             that holds its window to a size; observe again"
+             that holds its window to a size. The request cannot be taken back, and one that \
+             hangs or is busy may still do it later; observe again"
         }
     };
     Err(Error::new(

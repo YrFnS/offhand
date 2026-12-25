@@ -10,6 +10,16 @@ pub struct State {
     pub focused: bool,
     /// True for a field that hides what is typed.
     pub password: bool,
+    /// True for the root of a browser's window whose web page was not there
+    /// in all the reads a snapshot has for it: what is listed below is the
+    /// browser's own frame alone.
+    pub page_unread: bool,
+    /// True for the root of a browser's window that keeps its web page from
+    /// other programs until it is started with a switch.
+    pub page_withheld: bool,
+    /// True for the root of a window that has more elements than one read
+    /// of it takes, so that some are in no snapshot.
+    pub elements_unread: bool,
     /// None for an element that cannot be checked, and for a box in a
     /// third, mixed state, which is neither: that one has
     /// `capabilities.toggle`.
@@ -28,6 +38,11 @@ pub struct State {
     /// True for a row of a list whose other columns, which are its value,
     /// were not read in the time a snapshot has for them.
     pub columns_unread: bool,
+    /// True for a list or a table with rows that its app made no element
+    /// for, so that no snapshot holds them.
+    pub rows_unread: bool,
+    /// True for a text of which a snapshot has the start alone, or nothing.
+    pub text_unread: bool,
 }
 
 impl Default for State {
@@ -37,11 +52,16 @@ impl Default for State {
             enabled: true,
             focused: false,
             password: false,
+            page_unread: false,
+            page_withheld: false,
+            elements_unread: false,
             checked: None,
             expanded: None,
             selected: None,
             scrolled: None,
             columns_unread: false,
+            rows_unread: false,
+            text_unread: false,
         }
     }
 }

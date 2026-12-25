@@ -24,9 +24,12 @@ const SEPARATOR: u32 = 50;
 const ENTRY: u32 = 79;
 const TABLE_CELL: u32 = 56;
 pub(crate) const TOGGLE_BUTTON: u32 = 62;
+pub(crate) const FRAME: u32 = 23;
 pub(crate) const WEB_PAGE: u32 = 95;
 const LEVEL_BAR: u32 = 103;
 const SWITCH: u32 = 130;
+
+const HEADING: u32 = 83;
 
 /// The AT-SPI roles core has a role for.
 const ROLES: [(u32, Role); 53] = [
@@ -55,7 +58,7 @@ const ROLES: [(u32, Role); 53] = [
     (37, Role::Tab),      // page tab
     (91, Role::TreeItem),
     (51, Role::Slider),
-    (23, Role::Window), // frame
+    (FRAME, Role::Window),
     (69, Role::Window),
     (16, Role::Dialog),
     (2, Role::Dialog),  // alert
@@ -73,8 +76,8 @@ const ROLES: [(u32, Role); 53] = [
     (29, Role::Text),  // label
     (116, Role::Text), // static
     (73, Role::Text),  // paragraph
-    (83, Role::Text),  // heading
-    (81, Role::Text),  // caption
+    (HEADING, Role::Text),
+    (81, Role::Text), // caption
     (27, Role::Image),
     (26, Role::Image),    // icon
     (82, Role::Document), // document frame
@@ -245,6 +248,11 @@ impl Facts {
                 || (self.is_field() && self.has(READ_ONLY)),
             focused: self.has(FOCUSED),
             password: self.password(),
+            // Nothing here tells a page that is still to come from none.
+            page_unread: false,
+            // One element does not know these: `tree` says them of the root.
+            page_withheld: false,
+            elements_unread: false,
             // Mixed is neither.
             checked: (self.checkable() && !self.has(INDETERMINATE)).then(|| self.on()),
             expanded: (self.has(EXPANDABLE) || self.has(EXPANDED)).then(|| self.has(EXPANDED)),
@@ -252,6 +260,9 @@ impl Facts {
             // AT-SPI says nothing of it.
             scrolled: None,
             columns_unread: false,
+            // `tree` says in words which part of a big table it holds.
+            rows_unread: false,
+            text_unread: false,
         }
     }
 
@@ -317,6 +328,16 @@ pub(crate) fn rectangle((x, y, width, height): (i32, i32, i32, i32)) -> Option<B
         width,
         height,
     })
+}
+
+/// The role a snapshot lists for the element `name`: that of `role`, but for
+/// a heading, whose words are read as those of any text.
+pub(crate) fn listed(number: u32, name: &str) -> Role {
+    if number == HEADING && name.contains(char::is_alphabetic) {
+        Role::Heading
+    } else {
+        role(number)
+    }
 }
 
 /// The role for an AT-SPI role. One core has no role for, or one newer

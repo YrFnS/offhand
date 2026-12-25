@@ -79,6 +79,12 @@ pub struct Session {
     /// Whether the last batch looked for a change and saw none, and named
     /// no element that such a look leaves out.
     pub(super) unmoved: bool,
+    /// Whether a look at a long window saw it move since the snapshot was
+    /// read (see `glance`).
+    pub(super) strayed: bool,
+    /// The last look after the last batch, where it read the whole window,
+    /// and when it had: the first of the reads that show it at rest.
+    pub(super) glanced: Option<(Snapshot, Duration)>,
     pub(super) opening: super::brought::Opening,
     /// Whether a line acted since the window was read at rest (see `names`).
     pub(super) stirred: bool,
@@ -133,6 +139,8 @@ impl Session {
             reshaped: false,
             typing: None,
             unmoved: false,
+            strayed: false,
+            glanced: None,
             opening: super::brought::Opening::default(),
             stirred: false,
             pieces: super::piece::Pieces::default(),
@@ -151,9 +159,20 @@ impl Session {
     /// and which key, pressed how often and how fast, stops the session.
     #[must_use]
     pub fn with_confirmation(mut self, safety: &Safety) -> Self {
+        let most = self.asking.most;
         self.asking = Asking::from_settings(safety);
+        self.asking.most = most;
         self.stop_key.set(safety);
         self.person.stop_as(safety);
+        self
+    }
+
+    /// Lets the session put at most `most` questions to the person at the
+    /// machine. A line that would need one more is stopped as one they said
+    /// no to, and nobody is asked. By default it is held to no number.
+    #[must_use]
+    pub const fn with_questions(mut self, most: usize) -> Self {
+        self.asking.most = most;
         self
     }
 
@@ -192,6 +211,7 @@ impl Session {
         // The platform ends the old handles' life with this call.
         (self.snapshot, self.picture, self.typing) = (None, None, None);
         (self.later, self.reshaped, self.stirred) = (None, false, false);
+        (self.strayed, self.glanced) = (false, None);
         let read = Snapshot::read(platform, self.window.ok_or_else(own_desktop::no_window)?)?;
         self.number = self.stop_key.side.next(self.number);
         self.opening.unseen = false;
@@ -204,7 +224,8 @@ impl Session {
     /// first `observe` and with no window. The first line that fails or is
     /// refused stops the batch and drops the rest. So does the person at the
     /// machine, with the stop key: the line about to run is `refused`, and
-    /// so is a drive line it cuts short, which does not count as done.
+    /// so is a drive line it cuts short, which does not count as done and
+    /// whose answer says how much of it had been posted (see `cut`).
     ///
     /// Fails as a whole with `stale_ref`, before any line runs, when
     /// `snapshot` is not the current number, when a line gives an element by
@@ -229,6 +250,7 @@ impl Session {
         batch: &[Command],
     ) -> Result<BatchResult, Error> {
         self.clock.forget();
+        self.glanced = None;
         // A stopped session says so, whatever else is wrong with the batch.
         if self.stopped() {
             self.may_act(platform)?;
@@ -276,7 +298,7 @@ impl Session {
         };
         for (index, command) in batch.iter().enumerate() {
             let platform = watch.platform();
-            let mut ran = self.may_act(platform);
+            let mut ran = self.may_act(platform).and_then(|()| self.in_time());
             if !auto {
                 ran = ran.and_then(|()| self.person.check(platform));
             }
@@ -306,6 +328,7 @@ impl Session {
         let screen = self.screen_after(platform, acted, already && !did.began);
         self.unmoved =
             matches!(screen, Screen::Unchanged { .. }) && self.printed_all(batch, typing);
+        let notes = platform.notes().into();
         Ok(BatchResult {
             done,
             dropped: batch.len() - done - usize::from(stopped.is_some()),
@@ -313,6 +336,10 @@ impl Session {
             began: did.began,
             screen,
             ways: did.ways,
+            // A stop outranks it.
+            paused: (!paused && self.paused() && !self.stopped())
+                .then(|| self.person.why().to_owned()),
+            notes,
         })
     }
 

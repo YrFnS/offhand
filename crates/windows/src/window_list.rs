@@ -14,8 +14,8 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetForegroundWindow,
-    GetShellWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
+    EnumThreadWindows, EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor,
+    GetForegroundWindow, GetShellWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsWindow, IsWindowVisible, WINDOW_EX_STYLE, WS_EX_APPWINDOW,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
 };
@@ -26,6 +26,11 @@ use crate::mapping;
 
 /// The longest path Windows allows, in UTF-16 units.
 const PATH_UNITS: usize = 32_768;
+
+/// The most UTF-16 units of a title that are read. Windows sets no bound, and
+/// an app that names its window with megabytes would have each listing copy
+/// them.
+const TITLE_UNITS: usize = 65_536;
 
 /// The windows the task switcher would offer, front to back, without
 /// offhand's own, each with what Windows says of the process that made it.
@@ -174,16 +179,21 @@ pub(crate) fn in_front(hwnd: HWND) -> bool {
     !front.is_invalid() && front == top(hwnd)
 }
 
-/// True when `hwnd` is the top-level window at the screen point (`x`,
-/// `y`): the window Windows finds there, which is the one on top that is
-/// neither hidden nor disabled, is `hwnd` or a window inside it. The
-/// point is in the pixels this thread's DPI awareness makes Windows use.
-pub(crate) fn shows_at(hwnd: HWND, x: i32, y: i32) -> bool {
+/// The top-level window at the screen point (`x`, `y`), or a null handle:
+/// the window Windows finds there, which is the one on top that is neither
+/// hidden nor disabled, or the one that window is inside. The point is in
+/// the pixels this thread's DPI awareness makes Windows use.
+pub(crate) fn top_at(x: i32, y: i32) -> HWND {
     // SAFETY: the call takes the point by value, and returns null where
     // no window is.
     let at = unsafe { WindowFromPoint(POINT { x, y }) };
     // SAFETY: a handle that names no window makes the call return null.
-    let top = unsafe { GetAncestor(at, GA_ROOT) };
+    unsafe { GetAncestor(at, GA_ROOT) }
+}
+
+/// True when `hwnd` is the top-level window at the screen point (`top_at`).
+pub(crate) fn shows_at(hwnd: HWND, x: i32, y: i32) -> bool {
+    let top = top_at(x, y);
     !top.is_invalid() && top == hwnd
 }
 
@@ -195,19 +205,37 @@ pub(crate) fn in_switcher(style: WINDOW_EX_STYLE, owned: bool) -> bool {
         || !(owned || style.contains(WS_EX_TOOLWINDOW) || style.contains(WS_EX_NOACTIVATE))
 }
 
+/// Adds a window to the list that `found` points to.
+unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
+    // SAFETY: `found` is the pointer the call that lists windows was given,
+    // which calls back only on that thread and before it returns, so
+    // the vector is alive and nothing else touches it.
+    let found = unsafe { &mut *(found.0 as *mut Vec<HWND>) };
+    found.push(hwnd);
+    true.into()
+}
+
+/// The top-level windows on screen of the thread that made `hwnd`. None for
+/// a handle that names no window.
+pub(crate) fn beside(hwnd: HWND) -> Vec<HWND> {
+    let mut found: Vec<HWND> = Vec::new();
+    // SAFETY: the call takes the handle by value, and answers 0 for one
+    // that names no window.
+    let thread = unsafe { GetWindowThreadProcessId(hwnd, None) };
+    // 0 would be the calling thread.
+    if thread != 0 {
+        // SAFETY: `collect` turns the parameter back into the vector it
+        // points to, and the vector outlives the call.
+        _ = unsafe { EnumThreadWindows(thread, Some(collect), LPARAM(&raw mut found as isize)) };
+    }
+    found.retain(|at| shown(*at));
+    found
+}
+
 /// Every top-level window of `desktop`, or with none of the calling
 /// thread's desktop. Windows lists another desktop's windows to a process
 /// that holds a handle to that desktop, whatever desktop the thread is on.
 pub(crate) fn top_level(desktop: Option<HDESK>) -> Result<Vec<HWND>> {
-    unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
-        // SAFETY: `found` is the pointer `top_level` gave `EnumWindows`,
-        // which calls back only on that thread and before it returns, so
-        // the vector is alive and nothing else touches it.
-        let found = unsafe { &mut *(found.0 as *mut Vec<HWND>) };
-        found.push(hwnd);
-        true.into()
-    }
-
     let mut found: Vec<HWND> = Vec::new();
     let into = LPARAM(&raw mut found as isize);
     // A desktop that has no window yet makes the call fail and sets no
@@ -242,7 +270,8 @@ pub(crate) fn shown(hwnd: HWND) -> bool {
     visible && hwnd != desktop && !cloaked(hwnd)
 }
 
-fn cloaked(hwnd: HWND) -> bool {
+/// True for a window the compositor hides though it counts as visible.
+pub(crate) fn cloaked(hwnd: HWND) -> bool {
     let mut cloaked = 0_u32;
     // SAFETY: this attribute is one 32-bit value, and the pointer and size
     // passed are those of `cloaked`.
@@ -298,10 +327,17 @@ pub(crate) fn image_path(handle: HANDLE) -> Option<String> {
     Some(String::from_utf16_lossy(&path[..length as usize]))
 }
 
-fn title(hwnd: HWND) -> String {
-    // shortcut: a title longer than 511 UTF-16 units is cut; read the length
-    // first if a real title ever is.
-    let mut text = [0_u16; 512];
+/// The window's whole title, up to `TITLE_UNITS`, so that a part near its
+/// end still finds the window.
+pub(crate) fn title(hwnd: HWND) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextLengthW;
+    // SAFETY: the call takes no pointer; a handle that names no window makes
+    // it return 0.
+    let length = unsafe { GetWindowTextLengthW(hwnd) };
+    // One more for the zero at the end, and some for a title that grows
+    // between the two calls or whose length Windows did not say.
+    let units = usize::try_from(length).unwrap_or(0).saturating_add(1);
+    let mut text = vec![0_u16; units.clamp(512, TITLE_UNITS)];
     // SAFETY: the call writes only inside the slice it is given.
     let length = unsafe { GetWindowTextW(hwnd, &mut text) };
     String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0)])

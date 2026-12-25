@@ -58,6 +58,8 @@ fn steps() -> Vec<Step> {
                     began: true,
                     screen: Screen::Changed { looks: 2 },
                     ways: Vec::new(),
+                    paused: None,
+                    notes: Box::default(),
                 }),
             },
             timing: timed(Some(800), Some(150_000)),

@@ -10,6 +10,9 @@ scroll_amount = 3
 [agents]
 folder = "agents"
 
+[bench]
+runs = 5
+
 [browser]
 apps = ["Microsoft Edge", "Google Chrome", "Brave"]
 profile = "browser"
@@ -29,6 +32,10 @@ type_settle_millis = 200
 pause_on_move = true
 pause_grace_millis = 300
 pause_quiet_millis = 1000
+# How long offhand waits for its own watch of the person's mouse and keyboard
+# to see each event it posts. When the watch does not, the line fails. Raise
+# it when good lines fail so on a busy computer. Windows only.
+seen_millis = 250
 front_tap = false
 pointer_speed = 0
 
@@ -37,6 +44,9 @@ name = "none"
 model = ""
 base_url = ""
 key_env = ""
+key_file = ""
+efforts = ["minimal", "low"]
+reply_tokens = 16000
 reply_millis = 120000
 standby = true
 
@@ -68,8 +78,14 @@ packaged_apps = ["Microsoft.Paint"]
 
 [run]
 max_steps = 30
+max_millis = 1800000
+max_questions = 20
 no_progress_turns = 3
 ask_again = 2
+retries = 2
+retry_millis = 1000
+changing_texts = 3
+remembers = 10
 instructions = ""
 
 [run.app_notes]

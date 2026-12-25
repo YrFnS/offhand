@@ -13,11 +13,10 @@
 //! no managed windows: its apps have them in the tree of their window. A
 //! list they do not have there is owned too (`drop_down`).
 
-use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::{Window, WindowHandle};
+use offhand_core::platform::{MadeBy, Platform, RawElement, Window, WindowHandle};
 use x11rb::protocol::xproto::Window as Id;
 
 use super::{LinuxPlatform, gone};
@@ -76,6 +75,24 @@ pub(crate) fn leads(desktop: &Desktop, window: Id, of: Id) -> Result<bool, Error
 }
 
 impl LinuxPlatform {
+    /// What `Platform::glance` answers: a snapshot whose handles are kept
+    /// nowhere, and which leaves those of the last one as they were.
+    pub(super) fn glance_at(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
+        let handles = std::mem::take(&mut self.handles);
+        let read = self.snapshot(window);
+        self.handles = handles;
+        read
+    }
+
+    /// What `Platform::made_by` answers. A server that is not asked, or does
+    /// not answer, says nothing.
+    pub(super) fn maker_of(&self, window: WindowHandle) -> MadeBy {
+        let Ok(id) = u32::try_from(window.0) else {
+            return MadeBy::Gone;
+        };
+        window_list::seen(&self.desktop, id).map_or(MadeBy::Unknown, MadeBy::from)
+    }
+
     /// Fails unless `window` is still the window the latest listing gave
     /// its handle out for.
     pub(super) fn admit(&self, window: WindowHandle) -> Result<(), Error> {
@@ -99,8 +116,9 @@ impl LinuxPlatform {
     }
 
     /// What `Platform::windows` answers: every managed window that no other
-    /// owns.
+    /// owns, front first.
     pub(super) fn list(&mut self) -> Result<Vec<Window>, Error> {
+        let _within = self.looks();
         let made = window_list::made(&self.desktop)?;
         let owners = owners(&self.desktop, &made)?;
         let known = made
@@ -135,6 +153,7 @@ impl LinuxPlatform {
     /// What `Platform::owned` answers: the drop-down lists and the dialogs
     /// of the listed window `window`, front first. Their handles are good from here on.
     pub(super) fn owned_by(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        let _within = self.looks();
         self.admit(window)?;
         let made = window_list::made(&self.desktop)?;
         let owners = owners(&self.desktop, &made)?;
@@ -147,11 +166,30 @@ impl LinuxPlatform {
                 owned.push(dialog.handle);
             }
         }
-        let stack = window_list::stacked(&self.desktop)?;
-        owned.sort_by_key(|dialog| Reverse(stack.iter().position(|id| u64::from(*id) == dialog.0)));
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
         let lists = self.drop_downs(id)?.into_iter().map(|open| open.list);
         Ok(lists.chain(owned).collect())
+    }
+
+    /// What `Platform::owners` answers. The window manager is not asked, so
+    /// one that its app has hidden, and which is managed no more, counts too.
+    pub(super) fn owners_of(&self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        let mut owners = Vec::new();
+        let Ok(mut at) = u32::try_from(window.0) else {
+            return Ok(owners);
+        };
+        let by = window_list::seen(&self.desktop, at)?;
+        for _ in 0..OWNERS {
+            let Some(of) = window_list::dialog_of(&self.desktop, at)? else {
+                break;
+            };
+            if !same_maker(by, window_list::seen(&self.desktop, of)?) {
+                break;
+            }
+            owners.push(WindowHandle(of.into()));
+            at = of;
+        }
+        Ok(owners)
     }
 
     /// What `Platform::keyboard_in` answers.

@@ -2,11 +2,13 @@
 
 mod act;
 mod act_own;
+mod act_point;
 mod act_text;
 mod agents;
 mod apps;
 mod args;
 mod bench;
+mod bench_line;
 mod config_file;
 mod displays;
 mod doctor;
@@ -26,6 +28,8 @@ mod windows;
 #[cfg(test)]
 mod act_own_tests;
 #[cfg(test)]
+mod act_paused_tests;
+#[cfg(test)]
 mod act_point_tests;
 #[cfg(test)]
 mod act_screen_tests;
@@ -42,6 +46,8 @@ mod apps_tests;
 #[cfg(test)]
 mod args_tests;
 #[cfg(test)]
+mod bench_line_tests;
+#[cfg(test)]
 mod bench_tests;
 #[cfg(test)]
 mod config_file_tests;
@@ -49,6 +55,8 @@ mod config_file_tests;
 mod displays_tests;
 #[cfg(test)]
 mod doctor_tests;
+#[cfg(test)]
+mod help_tests;
 #[cfg(test)]
 mod observe_tests;
 #[cfg(test)]
@@ -77,10 +85,10 @@ use offhand_core::desktop::{Desktop, Desktops};
 use offhand_core::error::Error;
 use offhand_core::output;
 use offhand_core::platform::Platform;
-use offhand_core::text::printable;
 
 use crate::args::{ActArgs, Cli, McpArgs};
 use crate::envelope::report;
+#[cfg(test)]
 use crate::help::HELP;
 
 fn main() -> ExitCode {
@@ -89,6 +97,9 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
+    // Only `run` prints a line of JSON for each step.
+    let in_lines = args.first().is_some_and(|command| command == "run")
+        && args.iter().any(|arg| arg == "--json-lines");
     // An argument error uses the envelope only for a command that prints
     // JSON, and only when it was asked to.
     let json_command = args
@@ -103,6 +114,7 @@ fn main() -> ExitCode {
                     | "bench"
                     | "displays"
                     | "doctor"
+                    | "models"
                     | "observe"
                     | "replay"
                     | "run"
@@ -113,15 +125,18 @@ fn main() -> ExitCode {
         })
         .filter(|_| args.iter().any(|arg| arg == "--json"))
         .cloned();
+    let command = args.first().cloned().unwrap_or_default();
     let cli = match args::parse(args.into_iter()) {
         Ok(cli) => cli,
         Err(error) => {
-            if let Some(command) = json_command {
+            if in_lines {
+                _ = envelope::print(format_args!("{}\n", output::failure("run", &error)));
+            } else if let Some(command) = json_command {
                 _ = envelope::print(format_args!("{:#}\n", output::failure(&command, &error)));
             } else {
                 eprintln!(
-                    "offhand: {}\nRun `offhand help` for usage.",
-                    printable(&error.message)
+                    "{}\nRun `offhand help` for usage.",
+                    envelope::failed(&error)
                 );
             }
             return ExitCode::from(2);
@@ -130,7 +145,7 @@ fn main() -> ExitCode {
     // Where an `act` or `mcp` line runs, and whether it is watched.
     let (desktop, no_watch) = cli.place();
     match cli {
-        Cli::Help => envelope::show(HELP),
+        Cli::Help => envelope::show(help::of(&command)),
         Cli::Version => envelope::show(format_args!("offhand {}\n", env!("CARGO_PKG_VERSION"))),
         Cli::Act(args) | Cli::ActOn(_, args) | Cli::ActNoWatch(_, args) => {
             act(&args, desktop, no_watch)
@@ -143,7 +158,7 @@ fn main() -> ExitCode {
         Cli::Bench(args) => {
             let started = Instant::now();
             let result = on_screen(args.config.as_deref(), |config, platform| {
-                bench::run(&args, &config.limits, platform, &mut || started.elapsed())
+                bench::run(&args, config, platform, &mut || started.elapsed())
             });
             report("bench", args.json, result)
         }
@@ -168,6 +183,18 @@ fn main() -> ExitCode {
             serve(&args, desktop.map(Desktops::from), no_watch)
         }
         Cli::McpBoth(_, args) => serve(&args, Some(Desktops::Both), no_watch),
+        Cli::Models(args) => {
+            let result = run::models::ask(&args);
+            // The endpoint was asked, so its JSON says `ok`; what it answered
+            // decides how the command ends.
+            let good = result.as_ref().is_ok_and(run::models::Found::good);
+            let printed = report(
+                "models",
+                args.json,
+                result.map(|found| (found.to_text(), found.to_json())),
+            );
+            if good { printed } else { ExitCode::FAILURE }
+        }
         Cli::Observe(args) => {
             let result = on_screen(args.config.as_deref(), |config, platform| {
                 observe::run(&args, config, platform)
@@ -222,7 +249,7 @@ fn serve(args: &McpArgs, desktop: Option<Desktops>, no_watch: bool) -> ExitCode 
         Ok(()) => ExitCode::SUCCESS,
         // Standard output is the protocol's, so the reason goes to a person.
         Err(error) => {
-            eprintln!("offhand: {}", printable(&error.message));
+            eprintln!("{}", envelope::failed(&error));
             ExitCode::FAILURE
         }
     }

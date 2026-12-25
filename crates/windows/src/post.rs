@@ -24,8 +24,9 @@
 //! - A key is `WM_KEYDOWN` and `WM_KEYUP` with the key's code. The app's
 //!   own message loop turns the first into the character, if the key has
 //!   one. No message changes the keyboard state an app reads a modifier
-//!   from, so no key is posted with one, and none is posted while that
-//!   state holds one (see `plain`).
+//!   from, so nothing is posted while that state holds one (see `plain`), and
+//!   a key or a click with one is posted while the state is shared and holds
+//!   it (see `combination`).
 //! - Text and keys go to the window that is the element itself
 //!   (UI Automation's native window handle). An element with none is
 //!   drawn by a parent window, as the controls of WPF and of a web page
@@ -38,10 +39,11 @@
 //!   unasked, which `page_of` reads for it.
 //!
 //! Every message of one call is laid out before the first is posted, so
-//! a call that cannot be laid out whole posts nothing. Posting returns
-//! when Windows has queued the message: the app has not answered, and may
-//! ignore it. Windows holds 10 000 posted messages for one thread; when
-//! the queue is full the post is tried again, for `QUEUE_WAIT` at most.
+//! a call that cannot be laid out whole posts nothing. Posting returns when
+//! Windows has queued the message, and for text and a key once the app took it
+//! (`keys_taken`), so an accessibility action after them finds them there. The
+//! app may ignore them. Windows holds 10 000 posted messages for one thread;
+//! when that is full the post is tried again, for `QUEUE_WAIT` at most.
 //!
 //! What the mouse did in which app is in `tests/own_mouse*.rs`. What ran
 //! with text, on Character Map (`tests/own_input.rs`): its field took
@@ -58,25 +60,26 @@ use std::cell::Cell;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use offhand_core::actions::{Key, NamedKey};
+use offhand_core::actions::Modifiers;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{DragPart, ElementHandle, Posted};
 use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, ERROR_NOT_ENOUGH_QUOTA, HWND, LPARAM, WPARAM,
 };
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
-use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GetAncestor, IsWindowVisible, PostMessageW, WM_CHAR, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONUP, WM_MBUTTONUP, WM_RBUTTONUP,
+    GA_ROOT, GetAncestor, IsWindowVisible, PostMessageW, WM_LBUTTONUP, WM_MBUTTONUP, WM_RBUTTONUP,
 };
 
 use crate::tree::TreeReader;
 
 pub(crate) mod click;
-pub(crate) use click::{is_menu, is_wpf};
+pub(crate) use click::{clicked, is_menu, is_wpf, place_in};
 #[cfg(test)]
 mod click_tests;
+mod combination;
+#[cfg(test)]
+mod combination_tests;
 mod drag;
 pub(crate) use drag::Pressed;
 #[cfg(test)]
@@ -85,14 +88,20 @@ mod drawn;
 pub(crate) use drawn::page_of;
 #[cfg(test)]
 mod drawn_tests;
+mod keys;
+pub(crate) use keys::{pressed, typed};
 mod plain;
 #[cfg(test)]
 mod plain_tests;
 
 /// How long a post waits for room in a full message queue.
-// shortcut: a constant, since no run filled a queue; make it a setting
-// when an app is met that reads its messages slower than this allows.
+// Fixed: Windows holds 10,000 messages in a queue, so an app that makes no
+// room in this time has stopped reading them, and a longer wait would only
+// say so later. No run has filled a queue.
 const QUEUE_WAIT: Duration = Duration::from_secs(2);
+
+/// How long an app is given to take a text or a key before the next line runs.
+const TAKES: Duration = Duration::from_secs(5);
 
 /// One message: its number, `wParam` and `lParam`.
 pub(crate) type Message = (u32, usize, isize);
@@ -122,6 +131,23 @@ pub(crate) fn post(
     window: HWND,
     admitted: Result<(), Error>,
     what: &Posted,
+    dragging: &Cell<Pressed>,
+) -> Result<(), Error> {
+    post_held(
+        reader,
+        window,
+        admitted,
+        (what, Modifiers::default()),
+        dragging,
+    )
+}
+
+/// `post`, with `held` down for the app while it takes the messages.
+fn post_held(
+    reader: &TreeReader,
+    window: HWND,
+    admitted: Result<(), Error>,
+    (what, held): (&Posted, Modifiers),
     dragging: &Cell<Pressed>,
 ) -> Result<(), Error> {
     use DragPart::{LetGo, Release};
@@ -168,23 +194,42 @@ pub(crate) fn post(
             let (to, hold) = own_window(reader, window, *to)?;
             (to, messages, hold)
         }
+        Posted::Held { modifiers, what } => {
+            let held = held.with(*modifiers);
+            return post_held(reader, window, Ok(()), (what, held), dragging);
+        }
     };
     let auto_set_focus_off = reader.auto_set_focus_off();
-    queued(window, to, &messages, || {
+    queued(window, to, (&messages, held), || {
         hold.map_or(Ok(()), |element| drawn::hold(element, auto_set_focus_off))
-    })
+    })?;
+    if what.element().is_some() {
+        // An accessibility action after this line would go past what waits.
+        _ = crate::keys_taken::posted(to, messages.len(), TAKES);
+    }
+    Ok(())
 }
 
 /// Queues `messages` for the window `to`, behind `guarded`: every post but
-/// the moves and the release of a drag, whose press went through here.
+/// the moves and the release of a drag, whose press went through here. With
+/// modifiers, the app has taken them by the time this returns.
 pub(crate) fn queued(
     window: HWND,
     to: HWND,
-    messages: &[Message],
+    (messages, with): (&[Message], Modifiers),
     hold: impl FnOnce() -> Result<(), Error>,
 ) -> Result<(), Error> {
     let post = |message| put(window, to, message);
-    guarded(|| plain::plain(to), hold, || send(messages, post))
+    guarded(
+        || plain::plain(to),
+        hold,
+        || {
+            if with.is_empty() {
+                return send(messages, post);
+            }
+            combination::send_held(to, with, messages, post)
+        },
+    )
 }
 
 /// Queues one message for the window `to`, which must be `window` or inside
@@ -247,8 +292,8 @@ pub(crate) fn receiver(own: HWND, root: HWND, window: HWND) -> Result<HWND, Erro
         return Err(error(
             ErrorCode::Unsupported,
             "the element has no window of its own to post keys to: a parent window draws it, as \
-             in a WPF app or the bar of a browser, and nothing shows that a key posted to that \
-             window reaches the element. Nothing was posted. What works instead: `set #N \
+             in a WPF or a WinUI app or the bar of a browser, and nothing shows that a key posted \
+             to that window reaches the element. Nothing was posted. What works instead: `set #N \
              \"text\"` fills a field that lists `set`, and `open \"https://...\"` goes to a web \
              address",
         ));
@@ -313,48 +358,6 @@ fn own_window(
     // SAFETY: a handle that names no window makes the call return null.
     let root = unsafe { GetAncestor(own, GA_ROOT) };
     Ok((receiver(own, root, window)?, None))
-}
-
-/// The messages that type `text`: one for each UTF-16 unit, and the Enter
-/// key for a line break. `unsupported` for any other control character but
-/// a tab, as for real input (`input::typed`).
-pub(crate) fn typed(text: &str) -> Result<Vec<Message>, Error> {
-    let mut messages = Vec::new();
-    for character in text.chars() {
-        match character {
-            '\n' | '\r' => messages.extend(pressed(Key::Named(NamedKey::Enter))?),
-            other if other.is_control() && other != '\t' => {
-                return Err(error(
-                    ErrorCode::Unsupported,
-                    format!(
-                        "a type line cannot send the control character {}; press its key with \
-                         a key line",
-                        offhand_core::text::escape(other)
-                    ),
-                ));
-            }
-            other => {
-                let mut units = [0; 2];
-                let units = other.encode_utf16(&mut units).iter();
-                messages.extend(units.map(|unit| (WM_CHAR, usize::from(*unit), 1)));
-            }
-        }
-    }
-    Ok(messages)
-}
-
-/// The two messages of one press of `key`: down, then up. `unsupported`
-/// for a key with no code (`input::code`).
-pub(crate) fn pressed(key: Key) -> Result<[Message; 2], Error> {
-    let (code, extended) = crate::input::code(key)?;
-    // SAFETY: the call takes a key code and a kind by value.
-    let scan = unsafe { MapVirtualKeyW(u32::from(code.0), MAPVK_VK_TO_VSC) };
-    // One press, the key's scan code, and the mark of an extended key.
-    let down = 1 | ((scan as isize & 0xFF) << 16) | (isize::from(extended) << 24);
-    // The key was down, and goes up.
-    let up = down | (0b11 << 30);
-    let code = usize::from(code.0);
-    Ok([(WM_KEYDOWN, code, down), (WM_KEYUP, code, up)])
 }
 
 /// Posts each of `messages` through `post`, in order. A full queue is

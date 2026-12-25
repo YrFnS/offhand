@@ -1,19 +1,32 @@
 //! A session as one agent of several on the computer (see `agents`): what
 //! it tells the list, and the claim on its window.
 
+use std::cell::RefCell;
+
 use super::batch::Session;
 use super::change;
 use super::side::Side;
 use crate::actions::Command;
 use crate::agents::{Seat, State};
-use crate::error::Error;
+use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::platform::Platform;
+use crate::platform::{Platform, WindowHandle};
 
 /// Whether `command` acts on the session's window. `open` starts or shows
 /// something else.
 fn on_the_window(command: &Command) -> bool {
     change::acts(command) && !matches!(command, Command::Open { .. })
+}
+
+/// The windows that go with `of`: those it owns, and those that own it. One
+/// that is not listed owns nothing that can be told, and can have owners.
+fn kin(platform: &mut dyn Platform, of: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+    let mut kin = match platform.owned(of) {
+        Err(gone) if gone.code == ErrorCode::StaleRef => Vec::new(),
+        owned => owned?,
+    };
+    kin.extend(platform.owners(of)?);
+    Ok(kin)
 }
 
 impl Session {
@@ -95,7 +108,10 @@ impl Session {
             // The look before the first line refuses a stopped session.
             Some(window) if batch.iter().any(on_the_window) && !seat.stop_asked() => {
                 let display = platform.display_number();
-                let claimed = seat.claim(display, window, &mut |of| platform.owned(of));
+                let platform = RefCell::new(platform);
+                let kin = &mut |of| kin(&mut **platform.borrow_mut(), of);
+                let made_by = &mut |of| platform.borrow_mut().made_by(of);
+                let claimed = seat.claim(display, window, kin, made_by);
                 self.kept_off = claimed.is_err();
                 claimed
             }

@@ -11,7 +11,7 @@ use offhand_core::desktop::Desktop;
 use offhand_core::error::ErrorCode;
 use offhand_core::modes::Mode;
 use offhand_core::perception::Bounds;
-use offhand_core::platform::{Window, WindowHandle};
+use offhand_core::platform::{MadeBy, Window, WindowHandle};
 use serde_json::json;
 
 use crate::act_tests::{act, observed};
@@ -117,6 +117,8 @@ fn the_json_of_the_list_has_these_names_and_no_other() {
     let one = scratch.agent("claude-code", Mode::Background, Desktop::Own);
     let two = scratch.agent("run", Mode::Drive, Desktop::Person);
     one.windows(&[&window("charmap", "Character Map")]);
+    let (kin, made_by) = (&mut |_| Ok(Vec::new()), &mut |_| MadeBy::Unknown);
+    (one.claim(None, WindowHandle(103), kin, made_by)).unwrap();
     one.working().unwrap();
     two.rests(State::Paused);
     let (text, mut data) = scratch.show();
@@ -131,7 +133,9 @@ fn the_json_of_the_list_has_these_names_and_no_other() {
     let wanted = json!({ "agents": [
         {
             "number": 1, "id": null, "process": process, "client": "claude-code", "mode": "background",
-            "desktop": "own", "window": { "app": "charmap", "title": "Character Map" },
+            "desktop": "own", "window": {
+                "app": "charmap", "title": "Character Map", "claimed": true,
+            },
             "state": "working", "started": null,
         },
         {
@@ -142,7 +146,7 @@ fn the_json_of_the_list_has_these_names_and_no_other() {
     assert_eq!(data, wanted);
     let lines = format!(
         "1 \"claude-code\" working background own pid {process} window \"charmap\" \"Character \
-         Map\"\n2 \"run\" paused drive person pid {process} window none\n"
+         Map\" claimed\n2 \"run\" paused drive person pid {process} window none\n"
     );
     assert_eq!(text, lines);
 }
@@ -283,7 +287,12 @@ fn the_list_is_for_the_person_alone() {
     let scratch = Scratch::new("rights");
     let agent = scratch.agent("a", Mode::Background, Desktop::Own);
     agent
-        .claim(None, WindowHandle(103), &mut |_| Ok(Vec::new()))
+        .claim(
+            None,
+            WindowHandle(103),
+            &mut |_| Ok(Vec::new()),
+            &mut |_| MadeBy::Unknown,
+        )
         .unwrap();
     halt(&scratch.halt(None)).unwrap();
     assert_eq!(for_others(&scratch.list()), 0);
@@ -305,4 +314,69 @@ fn the_list_is_for_the_person_alone() {
     );
     let error = halt(&scratch.halt(None)).unwrap_err();
     assert_eq!(error.code, ErrorCode::Refused);
+}
+
+/// What `offhand stop` and `offhand agents` read of a config file with an
+/// error is the folder of the agents. The person stops them all the same.
+#[test]
+fn a_config_file_with_an_error_does_not_keep_the_person_from_a_stop() {
+    let scratch = Scratch::new("error");
+    let agent = scratch.agent("a", Mode::Background, Desktop::Own);
+    let text = fs::read_to_string(scratch.file()).unwrap();
+    fs::write(scratch.file(), format!("{text}[limits]\nbatch_lines = 0\n")).unwrap();
+    let said = format!(
+        "the config file has an error, and only agents.folder was read from it: {}: \
+         limits.batch_lines must be at least 1",
+        scratch.file().display()
+    );
+    let (_, data) = scratch.show();
+    assert_eq!(data["agents"][0]["client"], "a");
+    assert_eq!(data["warning"], said.as_str());
+    let (text, data) = halt(&scratch.halt(None)).unwrap();
+    assert_eq!(text, "stopped agent 1 \"a\"\n");
+    assert_eq!(data, json!({ "stopped": [1], "warning": said }));
+    assert!(agent.stop_asked());
+}
+
+#[test]
+fn a_config_file_that_cannot_be_read_leaves_the_default_folder() {
+    let scratch = Scratch::new("unread");
+    fs::write(scratch.file(), "x = = 1\n").unwrap();
+    // Nobody in the default folder may mean the wrong folder, so it is not
+    // said that nobody is at work.
+    let said = format!(
+        "the config file has an error, so this is the list in the default folder, {}; for \
+         agents with another agents.folder give --config a file that names it ({}: line 1, \
+         column 5, at `x = = 1`: extra `=`, expected nothing)",
+        shared_folder().unwrap().join("agents").display(),
+        scratch.file().display(),
+    );
+    let error = halt(&scratch.halt(None)).unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidConfig);
+    assert_eq!(error.message, format!("no agent was found, but {said}"));
+    let config = Some(scratch.file());
+    let error = show(&ListArgs { config, json: true }).unwrap_err();
+    assert_eq!(error.message, format!("no agent was found, but {said}"));
+    let error = halt(&scratch.halt(Some(1))).unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidArgs);
+    assert!(error.message.ends_with(&said), "{error}");
+
+    let mut config = Config::default();
+    config.agents.settle(shared_folder().as_deref());
+    let agent = seat(&config, "b", Mode::Background, Desktop::Own).unwrap();
+    agent.listed().unwrap();
+    assert_eq!(scratch.show().1["warning"], said.as_str());
+    let (_, data) = halt(&scratch.halt(None)).unwrap();
+    assert_eq!(data, json!({ "stopped": [1], "warning": said }));
+    assert!(agent.stop_asked());
+
+    // A file that is not there is a mistake in the command.
+    fs::remove_file(scratch.file()).unwrap();
+    let error = halt(&scratch.halt(None)).unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidConfig);
+    assert!(
+        error
+            .message
+            .starts_with(&scratch.file().display().to_string())
+    );
 }

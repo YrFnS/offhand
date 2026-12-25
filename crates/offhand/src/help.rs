@@ -1,4 +1,66 @@
-//! What `offhand help` prints.
+//! What `offhand help` prints, and the part of it that is about one command.
+
+/// The paragraphs under the options, by how each starts, and the commands
+/// it is about.
+const PARAGRAPHS: [(&str, &[&str]); 4] = [
+    ("agents prints", &["agents", "stop"]),
+    ("apps prints", &["apps", "displays"]),
+    (
+        "windows, apps,",
+        &[
+            "windows",
+            "apps",
+            "displays",
+            "observe",
+            "screenshot",
+            "bench",
+            "mcp",
+            "run",
+            "act",
+        ],
+    ),
+    ("doctor changes", &["doctor"]),
+];
+
+/// What `offhand <command> --help` prints: the usage of `command`, its
+/// options and what `HELP` says of it further down. All of `HELP` for a
+/// word that is no command with a usage.
+pub fn of(command: &str) -> String {
+    let mut parts = HELP.trim_end().split("\n\n").skip(1);
+    let usage = parts.next().unwrap_or_default();
+    let named = format!("  offhand {command} ");
+    let mut own = false;
+    let usage: Vec<&str> = usage
+        .lines()
+        .filter(|line| {
+            // A line that goes on with the one above stands further right.
+            if line.starts_with("  offhand ") {
+                own = line.starts_with(&named);
+            }
+            own
+        })
+        .collect();
+    if matches!(command, "help" | "version") || usage.is_empty() {
+        return HELP.to_owned();
+    }
+    let options = format!("Options for {command}:");
+    let mut shown = format!("Usage:\n{}\n", usage.join("\n"));
+    for part in parts {
+        let about = if part.starts_with("Options for every command:") {
+            // Their usage says which options they take.
+            !matches!(command, "replay" | "skill")
+        } else {
+            part.starts_with(&options)
+                || PARAGRAPHS
+                    .iter()
+                    .any(|(start, of)| part.starts_with(start) && of.contains(&command))
+        };
+        if about {
+            shown = format!("{shown}\n{part}\n");
+        }
+    }
+    shown + "\n`offhand help` prints the help of every command.\n"
+}
 
 pub const HELP: &str = "\
 offhand: let an AI agent use your computer while you keep using it
@@ -17,6 +79,8 @@ Usage:
   offhand act [options] [LINE]...   Run command lines, one command per LINE
   offhand run [options] TASK        Work on TASK in one window with offhand's own loop:
                                     look, ask a model, run the lines it answers with
+  offhand models [options]          Ask the endpoint the config names for its models, and its
+                                    model for one word: is the name right, the key, the speed
   offhand replay [options] FILE     Print how long each step of each run in FILE took, a
                                     log run writes while timing.log is on. It reads FILE
                                     alone and acts on nothing; --json is its one option
@@ -28,7 +92,7 @@ Usage:
                                     say what to do about each thing that is wrong
   offhand skill                     Print the skill file that teaches an agent to use
                                     offhand, as Markdown. It takes no option
-  offhand help                      Show this text
+  offhand help                      Show this text. --help after a command shows its part
   offhand version                   Show the version
 
 Options for every command:
@@ -61,6 +125,8 @@ Options for screenshot:
                                      no --display, the window that has the keyboard
   --display <number>                 Capture a whole display in place of a window: 1 is the
                                      main display, the others follow from left to right
+                                     A number holds until a display is added, removed or
+                                     moved: run `offhand displays` again after that
                                      A picture whose longer side has more pixels than
                                      screenshot.side_pixels in the config (1568 unless set)
                                      is scaled down. Under the window or display it prints
@@ -73,14 +139,20 @@ Options for screenshot:
 Options for bench:
   --window, --app, --title           Choose the window as for observe. With none of them,
                                      the window that has the keyboard
-  --runs <count>                     Measure each step this many times (default: 5)
+  --runs <count>                     Measure each step this many times (default: bench.runs
+                                     in the config, 5 unless set)
                                      It prints the fastest, the median and the slowest time
                                      of each step, in milliseconds: `windows` lists the open
                                      windows, `snapshot` reads the window's elements, `text`
                                      builds the text observe prints, `element` reads one
                                      element again as is done just before an action, and
                                      `capture` takes the window's picture and keeps none.
-                                     It acts on nothing and writes no file
+                                     It acts on nothing and writes no file, but with --line
+  --line <command>                   Also run this one line on the window in each run, in
+                                     background mode, and time it as `line`: `click \"Save\"`.
+                                     It names its element, acts as often as there are runs,
+                                     and passes the safety gate each time: a risky one asks
+                                     the person, whose answer is then in the time
 
 Options for act:
   --mode <name>                      How to act: dry-run, background, auto or drive
@@ -106,7 +178,8 @@ Options for act:
                                      picture, so background, auto and drive refuse a point here
                                      The command ends with 1 when a line stopped the batch
   --text <text>                      Print the elements whose name or value contains this text
-                                     once the lines ran, or that none does
+                                     once the lines ran, or that none does. To see the whole
+                                     window as the lines left it, run observe again
                                      A line may name its element in place of #id, as in
                                      `click \"Save\"` or `click button \"Save\"`: the name is
                                      looked up when the line runs, and one that fits none or
@@ -133,17 +206,31 @@ Options for act:
                                      windows offhand gives. The [watch] table of the config
                                      sets it: show, corner, side_pixels, refresh_millis, on_top
 
+Options for models:
+  --json, --config <path>            As for every command: there is no other. It asks the
+                                     endpoint of the [harness] table (name `openai-compatible`,
+                                     `anthropic` or `vendor`) as run does, and sends nothing of
+                                     the screen. It prints the models the endpoint lists, says
+                                     when harness.model is not one of them, and how long its
+                                     first word took to come. It ends with 1 when either question
+                                     got no answer
+
 Options for run:
   --script <file>                    Take the model's replies from this file, one for each
                                      turn, with a line `---` between two: command lines, or
                                      the one line `done \"...\"` or `fail \"...\"`. Without
                                      it the model is what the [harness] table of the config
-                                     names (name, model, base_url, key_env, reply_millis,
-                                     standby): a CLI harness, a program on this computer, or
-                                     with the name `openai-compatible` the HTTP endpoint at
-                                     base_url, whose key is in the variable key_env names,
-                                     one that begins with OFFHAND_. The task and the window's
-                                     text go to it. With neither, run says no model is set up
+                                     names (name, model, base_url, key_env, key_file, efforts,
+                                     reply_tokens, reply_millis, standby): a CLI harness, a
+                                     program on this computer; with the name `anthropic`
+                                     Anthropic's own API; with `openai-compatible` the HTTP
+                                     endpoint at base_url; or with `vendor` a known service,
+                                     which model names with its model, as in `openai:<model>`.
+                                     The key is in the variable key_env names, one that begins
+                                     with OFFHAND_, or for `vendor` in key_file, a file only you
+                                     can open with lines `openai = <key>`. The task and the
+                                     window's text go to it. With none of them, run says no model
+                                     is set up
   --mode, --desktop                  As for act. A dry run, the default, reads the window and
                                      judges every line of every reply, and does nothing
   --window, --app, --title           The window the task is about: every mode but dry-run needs
@@ -152,6 +239,10 @@ Options for run:
                                      the config bounds a task; 0 is for a task that was done
                                      With timing.log on, each step's times are appended to
                                      timing.file: no text of the screen, model or lines
+  --json-lines                       Print one JSON object on each line as the run goes: the
+                                     `event` in its `data` is `start`, then `step` for each
+                                     step once it is over, then `end`. --json prints one
+                                     object at the end
 
 Options for mcp:
   --mode <name>                      How the server's one session acts, for its whole life,
@@ -187,24 +278,26 @@ agents prints one line for each session of mcp, run and act that can act (no dry
 its number; the client's name; ready, working, paused or stopped; its mode and desktop;
 the id of its process; and its windows, the one it works on now first: the others are
 `other_windows` in JSON. In JSON `started` is in seconds since 1970, UTC.
-A window one agent works is refused to every other until that session ends. stop has the
+A window one agent works is `claimed` by it, and refused to every other until that session
+ends or the window closes. stop has the
 force of the stop key: the session runs no further line, and nothing its agent does lifts
 that. Each run of act is an agent of its own, so there a stop ends that run and no later
 one. The list is in the folder agents.folder names, and all who share it see each other; a
 session that cannot use it runs no line that acts. An agent of which only the number can be
 read is `unknown`, and in JSON all else of it is null. When one cannot be stopped, stop
-names it and ends with 1, and the others are stopped all the same.
+names it and ends with 1, and the others are stopped all the same. Of a config file with
+an error in it both read agents.folder and say so. Of one that is no TOML they cannot, and
+look in the default folder.
 
 apps prints one line for each running app that has a window: its name in quotes, which
 is the name --app takes; `pid`, the id of its process; and `windows`, how many windows it
 has. Two processes of one program are two lines. displays prints one line for each
 display: the number --display takes; the place of its top left corner and its size, in
 screen points; `scale`, how large things are drawn on it; and `primary` for the main one.
-Both read the screen, on Windows only in this build.
 
-In this build, windows, observe, screenshot, bench, mcp, run and act in every mode but
-dry-run read the screen, on Windows only. A dry run of act reads no screen anywhere: it
-shows what would happen and does nothing.
+windows, apps, displays, observe, screenshot, bench, mcp, run and act in every mode but
+dry-run read the screen, on Windows and, through an X server, on Linux; on macOS none does
+yet. A dry run of act reads no screen anywhere: it shows what would happen and does nothing.
 
 doctor changes nothing on the computer and reads no window. It prints one line
 per check, each ok, problem or unknown, with what to do under each one that is

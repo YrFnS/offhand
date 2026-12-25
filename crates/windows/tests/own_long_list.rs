@@ -143,6 +143,17 @@ fn a_row_no_snapshot_holds_is_brought_on_screen_by_its_name() {
     assert_eq!(desk.list().state.scrolled, Some(0));
     assert!(desk.text.contains(" set scroll 0%"), "{}", desk.text);
     assert!(!desk.text.contains("\"Row 400\""), "a row off screen");
+    // A search for that row finds nothing, and says why.
+    assert!(desk.list().state.rows_unread);
+    let (_, snapshot) = (desk.session.observe(&mut desk.platform)).expect("the window is read");
+    let search = Filter {
+        text: Some("Row 400".to_owned()),
+        ..Filter::default()
+    };
+    let none = snapshot.view(&search, &Limits::default());
+    let none = none.expect("no subtree is named").to_text();
+    assert!(none.starts_with("rows not searched, "), "{none}");
+    desk.read();
 
     assert_eq!(desk.set("Row 400"), Ok(()));
     assert!(desk.chosen("Row 400"), "{}", desk.text);
@@ -176,6 +187,57 @@ fn a_row_no_snapshot_holds_is_brought_on_screen_by_its_name() {
     assert!(matches!(desk.list().state.scrolled, Some(0..=1)));
     drop(job);
     drop(desk);
+    same_front(front);
+}
+
+/// The lists that make an element for every row, short or long, one of which
+/// says how many rows it has, and a table of 300 rows that does not.
+const WHOLE: &str = "function Rows($list, $name, $rows) { \
+        [Windows.Automation.AutomationProperties]::SetName($list, $name); $list.Height = 90; \
+        foreach ($n in 1..$rows) { [void]$list.Items.Add($name + ' ' + $n) }; \
+        [void]$panel.Children.Add($list) }; \
+    Rows (New-Object Windows.Controls.ListBox) 'Short' 3; \
+    $all = New-Object Windows.Controls.ListBox; \
+    [Windows.Controls.VirtualizingPanel]::SetIsVirtualizing($all, $false); \
+    Rows $all 'All' 200; \
+    $view = New-Object Windows.Controls.ListView; \
+    $view.View = New-Object Windows.Controls.GridView; \
+    [void]$view.View.Columns.Add((New-Object Windows.Controls.GridViewColumn \
+        -Property @{ Header='Name' })); \
+    [Windows.Controls.VirtualizingPanel]::SetIsVirtualizing($view, $false); \
+    Rows $view 'View' 200; \
+    $table = New-Object Windows.Controls.DataGrid -Property @{ IsReadOnly=$true }; \
+    Rows $table 'Table' 300";
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn only_a_list_that_has_not_loaded_all_its_rows_says_so() {
+    let front = in_front();
+    let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
+        .expect("Windows makes a desktop and UI Automation starts");
+    let job = Job::new();
+    let window = own_wpf::show(&mut platform, &job, WHOLE);
+    let read = wait_for(|| {
+        let read = Snapshot::read(&mut platform, window).expect("the window is read");
+        let rows = |name: &str| {
+            let of = |e: &&Element| e.role == Role::ListItem && e.name.starts_with(name);
+            read.elements().iter().filter(of).count()
+        };
+        (rows("All ") == 200 && rows("View ") == 200).then_some(read)
+    })
+    .expect("the lists fill with rows");
+    for (name, unread) in [
+        ("Short", false),
+        ("All", false),
+        ("View", false),
+        ("Table", true),
+    ] {
+        let list = read.elements().iter().find(|e| e.name == name);
+        let list = list.expect("the window has them all");
+        println!("{name}: {:?}", list.state);
+        assert_eq!(list.state.rows_unread, unread, "{name}");
+    }
+    drop(job);
     same_front(front);
 }
 

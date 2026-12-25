@@ -93,9 +93,11 @@ is checked in review.
   leaves the user's pointer, focus and clipboard alone. On a desktop of its
   own, which a run chooses in place of the user's, it also opens its apps
   there. There it also sends a click that no accessibility action performs,
-  the wheel, a drag, typed text and a plain key to an app's window as posted
+  the wheel, a drag, typed text and keys to an app's window as posted
   messages. An action it cannot perform that way is refused with
-  `needs_drive`.
+  `needs_drive`. On either desktop a button, a menu item or a toolbar item of a
+  Windows Forms app is pressed by the messages of a click, because the
+  accessibility action keeps the app from answering while a dialog is open.
 - **auto** runs each line as background mode does where that can do it, and as
   drive mode does where background mode would answer `needs_drive`. The way
   of a line is chosen before anything is done, and the result says which it

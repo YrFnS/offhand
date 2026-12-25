@@ -3,9 +3,10 @@
 
 use std::time::Duration;
 
+use super::cut_tests::{BEGUN, DRAG_CUT};
 use super::fixtures::{batch, fake, session};
 use super::pause::Pause;
-use super::stop_key_tests::{is_stopped_at, moments, quiet};
+use super::stop_key_tests::{is_cut_at, moments, quiet};
 use super::{BatchResult, Session};
 use crate::actions::{Button, Key, NamedKey};
 use crate::config::Drive;
@@ -50,9 +51,17 @@ fn taken_after(looks: usize, lines: &str) -> (BatchResult, FakePlatform, Session
 }
 
 pub(super) fn is_paused_at(result: &BatchResult, line: usize) {
+    is_paused_midway(result, line, "");
+}
+
+/// The same of a line that says `before` first: what it had posted.
+pub(super) fn is_paused_midway(result: &BatchResult, line: usize, before: &str) {
     let stop = result.stopped.as_ref().expect("the batch stopped");
     assert_eq!((stop.line, stop.error.code), (line, ErrorCode::Refused));
-    assert_eq!(stop.error.message, PAUSED);
+    assert_eq!(stop.error.message, format!("{before}{PAUSED}"));
+    // The line says so, and nothing has to say it again.
+    assert_eq!(result.paused.as_deref(), Some(PAUSED));
+    assert_eq!(result.pause_untold(), None);
 }
 
 fn posted(fake: &FakePlatform) -> Vec<InputEvent> {
@@ -69,7 +78,8 @@ fn posted(fake: &FakePlatform) -> Vec<InputEvent> {
 fn the_persons_input_ends_a_line_at_the_next_event() {
     let (result, mut fake, mut session) = taken_after(2 + 4, "key tab*50\nclick #2\nclick #2");
     assert_eq!((result.done, result.dropped), (0, 2));
-    is_paused_at(&result, 1);
+    let two = "the first 2 of the 50 presses were posted, and then: ";
+    is_paused_midway(&result, 1, two);
     let two_taps = [TAB, TAB].map(|tab| [InputEvent::KeyDown(tab), InputEvent::KeyUp(tab)]);
     assert_eq!(posted(&fake), two_taps.concat(), "4 of 100 events");
     assert!(session.paused());
@@ -91,7 +101,8 @@ fn the_persons_input_ends_a_line_at_the_next_event() {
 fn a_pause_lets_go_of_what_the_line_held_down() {
     // Ctrl and `a` are down when the person takes the keyboard.
     let (result, fake, _) = taken_after(2 + 2, "key ctrl+a*3");
-    is_paused_at(&result, 1);
+    let one = "the first 1 of the 3 presses were posted, and then: ";
+    is_paused_midway(&result, 1, one);
     assert_eq!(
         posted(&fake),
         [
@@ -104,7 +115,7 @@ fn a_pause_lets_go_of_what_the_line_held_down() {
     );
     // The button is down, and the pointer has not left for the far end.
     let (result, fake, _) = taken_after(2 + 2, "drag #2 #6");
-    is_paused_at(&result, 1);
+    is_paused_midway(&result, 1, DRAG_CUT);
     let left = Button::Left;
     assert_eq!(
         posted(&fake)[1..],
@@ -123,8 +134,10 @@ fn input_between_two_lines_pauses_before_the_second_posts() {
 }
 
 /// The session was paused with no line left to refuse: every line that ran
-/// is reported as run, and the next batch is refused.
-fn is_paused_after(mut fake: FakePlatform, mut session: Session) {
+/// is reported as run, the result says that it is paused now, and the next
+/// batch is refused.
+fn is_paused_after(result: &BatchResult, mut fake: FakePlatform, mut session: Session) {
+    assert_eq!(result.pause_untold(), Some(PAUSED));
     assert!(session.paused());
     assert_eq!(fake.person().asked(), WATCHED);
     let received = fake.received().len();
@@ -140,7 +153,7 @@ fn input_during_the_last_event_of_a_batch_pauses_the_session() {
     let (result, fake, session) = taken_after(2 + 3, "click #2");
     assert_eq!((result.done, &result.stopped), (1, &None), "the line ran");
     assert_eq!(fake.received().len(), 3);
-    is_paused_after(fake, session);
+    is_paused_after(&result, fake, session);
 }
 
 #[test]
@@ -150,7 +163,7 @@ fn input_while_a_drive_line_acts_without_posting_pauses_the_session() {
     let (result, fake, session) = taken_after(2, "focus #4");
     assert_eq!((result.done, &result.stopped), (1, &None), "the line ran");
     assert!(matches!(fake.received(), [Received::Action(..)]));
-    is_paused_after(fake, session);
+    is_paused_after(&result, fake, session);
 }
 
 #[test]
@@ -162,7 +175,7 @@ fn input_by_the_time_a_batch_ends_on_an_error_pauses_the_session() {
     let stop = result.stopped.as_ref().expect("the batch stopped");
     assert_eq!(stop.line, 2);
     assert_eq!(stop.error.message, "#7 has no place on screen");
-    is_paused_after(fake, session);
+    is_paused_after(&result, fake, session);
 }
 
 #[test]
@@ -279,7 +292,8 @@ fn the_stop_key_outranks_a_pause() {
     fake.press(&moments([0, 300]));
     let lines = batch("key ctrl+a*3\nclick #2");
     let result = session.run(&mut fake, number, &lines).unwrap();
-    is_stopped_at(&result, 1);
+    let one = "the first 1 of the 3 presses were posted, and then: ";
+    is_cut_at(&result, 1, one);
     assert_eq!(posted(&fake).len(), 4, "two presses and their releases");
     assert!(session.stopped());
 
@@ -348,10 +362,8 @@ fn a_watch_that_does_not_start_or_breaks_posts_nothing_more() {
         .unwrap();
     assert_eq!((result.done, result.dropped), (0, 1));
     let error = result.stopped.expect("the batch stopped").error;
-    assert_eq!(
-        (error.code, error.message.as_str()),
-        (ErrorCode::Refused, message)
-    );
+    let message = format!("{BEGUN} before a button was pressed, and then: {message}");
+    assert_eq!((error.code, error.message), (ErrorCode::Refused, message));
     assert_eq!(posted(&fake), [InputEvent::PointerMove { x: 140, y: 210 }]);
     assert!(!session.paused(), "nobody paused it");
 }

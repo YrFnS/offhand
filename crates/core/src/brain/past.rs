@@ -7,7 +7,7 @@
 //! lines of its last replies that went to the session, whether each ran,
 //! and whether the window read otherwise after them.
 //!
-//! What is listed is bounded: the last `REPLIES_MOST` such replies, each
+//! What is listed is bounded: the last `run.remembers` such replies, each
 //! of `limits.batch_lines` lines at the most, each line and each element
 //! cut to `LINE_CHARS`. A line is written as the grammar prints it and an
 //! element as the look printed it, so each stays on its own line with what
@@ -20,36 +20,44 @@ use crate::actions::{Command, Target};
 use crate::modes::Mode;
 use crate::text::{shorten, visible};
 
-/// The most replies a turn lists.
-// shortcut: a constant; make it a `[run]` setting when a task needs more.
-const REPLIES_MOST: usize = 10;
-
 /// The most characters of one line of a reply, and of one element, that a
 /// turn lists.
-// shortcut: a constant, as the cut of `offhand run`'s text is.
+// Fixed: it only has to tell the model which line it sent, and what a longer
+// one put into the window is in the window.
 const LINE_CHARS: usize = 200;
 
 /// The replies of one task whose lines went to the session, oldest first.
-#[derive(Debug, Default)]
-pub(super) struct Past(VecDeque<String>);
+#[derive(Debug)]
+pub(super) struct Past {
+    replies: VecDeque<String>,
+    /// The most a turn lists.
+    most: usize,
+}
 
 impl Past {
+    pub(super) const fn new(most: usize) -> Self {
+        Self {
+            replies: VecDeque::new(),
+            most,
+        }
+    }
+
     /// Adds reply `number` of the task, counted from 1, whose lines are
     /// `sent` as `lines` wrote them. `changed` says whether the window
     /// read otherwise on the look after it than on the look before.
     pub(super) fn add(&mut self, number: usize, changed: bool, sent: &str) {
         let after = if changed { "otherwise" } else { "the same" };
-        self.0.push_back(format!(
+        self.replies.push_back(format!(
             "reply {number}, after which the window read {after}:\n{sent}"
         ));
-        if self.0.len() > REPLIES_MOST {
-            self.0.pop_front();
+        if self.replies.len() > self.most {
+            self.replies.pop_front();
         }
     }
 
     /// What a turn shows of them. Empty when there is none.
     pub(super) fn shown(&self) -> String {
-        self.0.iter().map(String::as_str).collect()
+        self.replies.iter().map(String::as_str).collect()
     }
 }
 

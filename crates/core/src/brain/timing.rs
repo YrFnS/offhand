@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use super::task::End;
+use super::step::End;
 
 /// The parts of one step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -21,7 +21,8 @@ pub struct Timing {
     /// and back. None for a model with no way to go, such as `Scripted`,
     /// which is in this process: absent, which is not zero.
     pub transport: Option<Duration>,
-    /// The rest of the model's reply time. For `Scripted`, the read of
+    /// The rest of the model's reply time, the pauses before it was asked
+    /// again and what it was asked in vain included. For `Scripted`, the read of
     /// its next reply.
     pub inference: Duration,
     /// Running the reply's lines through the session, without the look

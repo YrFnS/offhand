@@ -19,15 +19,13 @@ use std::time::Duration;
 
 use offhand_core::actions::{Button, Direction, Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::{InputEvent, InputKey, Modifier};
+use offhand_core::platform::{InputEvent, InputKey};
 use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_ABSOLUTE,
-    MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
-    MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
-    MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_CONTROL,
-    VK_LWIN, VK_MENU, VK_SHIFT,
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
+    MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+    MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
+    MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON,
@@ -36,7 +34,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::person::MARK;
 use crate::post::click::turns;
-use crate::watch::virtual_key;
+
+mod keys;
+mod punctuation;
+#[cfg(test)]
+mod punctuation_tests;
+
+pub(crate) use keys::{code, stroke};
 
 /// The rectangle around every display, in the pixels the pointer moves in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,13 +64,13 @@ impl Desktop {
     }
 }
 
-/// Posts `event`. `pause` is the wait after each character of a `Text`,
-/// the last one too: core sends a text one character to an event, and the
-/// wait has to separate those as well. A character or a key is `refused`
-/// while a modifier is down that is not offhand's own (`modifiers`), and a
-/// notch of the wheel where it `chooses` from a closed list at the point.
+/// Posts `event`, waits `pause` after each character of a `Text`, and then
+/// until the app in front has taken it (`keys_taken`). A character or a key is
+/// `refused` while a modifier is down that is not offhand's own (`modifiers`),
+/// and a notch of the wheel where it `chooses` from a closed list there.
 pub(crate) fn post(event: &InputEvent, pause: Duration, chooses: Chooses) -> Result<(), Error> {
-    crate::modifiers::posting(event, || unguarded(event, pause, chooses))
+    let send = || unguarded(event, pause, chooses);
+    crate::modifiers::posting(event, || crate::keys_taken::typing(event, send))
 }
 
 /// Whether the wheel would choose at a point (`TreeReader::wheel_chooses`).
@@ -278,79 +282,6 @@ pub(crate) fn notch(direction: Direction) -> MOUSEINPUT {
         mouseData: distance,
         dwFlags: flags,
         ..Default::default()
-    }
-}
-
-/// A press or a release of one key, by its virtual-key code. `unsupported`
-/// for a character that is neither a letter from a to z nor a digit: its
-/// key depends on the keyboard layout. A `Text` types any character.
-// shortcut: no scan code is sent, so a program that reads scan codes and
-// not key codes (some games, a remote desktop) sees no key; fill `wScan`
-// from `MapVirtualKeyW` when one is met.
-pub(crate) fn stroke(key: InputKey, release: bool) -> Result<KEYBDINPUT, Error> {
-    let (code, extended) = match key {
-        InputKey::Modifier(Modifier::Ctrl) => (VK_CONTROL, false),
-        InputKey::Modifier(Modifier::Shift) => (VK_SHIFT, false),
-        InputKey::Modifier(Modifier::Alt) => (VK_MENU, false),
-        InputKey::Modifier(Modifier::Meta) => (VK_LWIN, true),
-        InputKey::Key(key) => code(key)?,
-    };
-    let mut flags = KEYBD_EVENT_FLAGS(0);
-    if extended {
-        flags |= KEYEVENTF_EXTENDEDKEY;
-    }
-    if release {
-        flags |= KEYEVENTF_KEYUP;
-    }
-    Ok(KEYBDINPUT {
-        wVk: code,
-        dwFlags: flags,
-        ..Default::default()
-    })
-}
-
-/// The virtual-key code of `key`, and whether Windows calls the key
-/// extended. `unsupported` for a key with no code of its own.
-pub(crate) fn code(key: Key) -> Result<(VIRTUAL_KEY, bool), Error> {
-    let code = virtual_key(key).and_then(|code| u16::try_from(code).ok());
-    let code = code.ok_or_else(|| {
-        Error::new(
-            ErrorCode::Unsupported,
-            format!(
-                "on Windows a key line presses a named key, a letter from a to z or a digit, \
-                 and `{key}` is none of them; a type line types any character"
-            ),
-        )
-    })?;
-    Ok((VIRTUAL_KEY(code), is_extended(key)))
-}
-
-/// True for a key Windows calls extended: the keys between the letters and
-/// the number pad, which share their codes with keys of the number pad.
-/// Without the mark Windows takes the press for the number pad's key.
-const fn is_extended(key: Key) -> bool {
-    match key {
-        Key::Named(
-            NamedKey::Delete
-            | NamedKey::Insert
-            | NamedKey::Home
-            | NamedKey::End
-            | NamedKey::PageUp
-            | NamedKey::PageDown
-            | NamedKey::Up
-            | NamedKey::Down
-            | NamedKey::Left
-            | NamedKey::Right,
-        ) => true,
-        Key::Char(_)
-        | Key::Named(
-            NamedKey::Enter
-            | NamedKey::Tab
-            | NamedKey::Escape
-            | NamedKey::Space
-            | NamedKey::Backspace
-            | NamedKey::F(_),
-        ) => false,
     }
 }
 

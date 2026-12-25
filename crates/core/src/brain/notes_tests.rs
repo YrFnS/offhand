@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use super::fixtures::{TASK, Told, WINDOW, fake, run_in, unbound, window};
-use super::task::{End, Step, Task, run};
+use super::step::{End, Step};
+use super::task::{Task, run};
 use super::words::instructions;
 use crate::config::{Limits, Run};
 use crate::desktop::Desktop;

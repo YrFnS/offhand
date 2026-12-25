@@ -150,26 +150,33 @@ pub(crate) fn popups(desktop: &Desktop) -> Result<Vec<Id>, Error> {
 }
 
 /// The menu or the drop-down list of the window `id` that shows at (`x`,
-/// `y`) now, if one does: one the window manager does not manage, of the process of `id`,
-/// that names in `WM_TRANSIENT_FOR` `id` or another such window of `id`, as
-/// the menu a submenu is of.
+/// `y`) now, if one does (`is_popup_of`).
 pub(crate) fn popup(desktop: &Desktop, id: Id, x: i32, y: i32) -> Result<Option<Id>, Error> {
-    let top = top_at(&stack(desktop)?, x, y);
-    let mut at = top;
+    let Some(top) = top_at(&stack(desktop)?, x, y) else {
+        return Ok(None);
+    };
+    Ok(is_popup_of(desktop, top, id)?.then_some(top))
+}
+
+/// Whether `popup` is a menu, a list or a tip of the window `id`: a window
+/// that no window manager manages, of the process of `id`, that names in
+/// `WM_TRANSIENT_FOR` `id` or another such window of `id`, as the menu a
+/// submenu is of.
+pub(crate) fn is_popup_of(desktop: &Desktop, mut popup: Id, id: Id) -> Result<bool, Error> {
+    let maker = window_list::seen(desktop, id)?;
     for _ in 0..POPUPS {
-        let Some(popup) = at else { break };
         let kind = desktop.conn().get_window_attributes(popup).map_err(lost)?;
-        if !there(kind.reply())?.is_some_and(|kind| kind.override_redirect) {
-            break;
+        let loose = there(kind.reply())?.is_some_and(|kind| kind.override_redirect);
+        if !loose || !same_maker(window_list::seen(desktop, popup)?, maker) {
+            return Ok(false);
         }
-        at = window_list::dialog_of(desktop, popup)?;
-        if at == Some(id) {
-            let made = window_list::seen(desktop, popup)?;
-            let own = same_maker(made, window_list::seen(desktop, id)?);
-            return Ok(top.filter(|_| own));
+        match window_list::dialog_of(desktop, popup)? {
+            Some(of) if of == id => return Ok(true),
+            Some(of) => popup = of,
+            None => return Ok(false),
         }
     }
-    Ok(None)
+    Ok(false)
 }
 
 /// Whether the window `id` is the one that shows at (`x`, `y`) now.

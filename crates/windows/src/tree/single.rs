@@ -3,14 +3,16 @@
 //! one at a screen point. No such read changes anything on screen.
 
 use offhand_core::platform::{ElementHandle, RawElement};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    AutomationElementMode_Full, IUIAutomationCacheRequest, IUIAutomationElement, TreeScope_Element,
-    TreeScope_Subtree, UIA_CONTROLTYPE_ID, UIA_ComboBoxControlTypeId, UIA_ControlTypePropertyId,
-    UIA_CustomControlTypeId, UIA_EditControlTypeId, UIA_FrameworkIdPropertyId,
-    UIA_IsPasswordPropertyId, UIA_ListItemControlTypeId, UIA_MenuControlTypeId, UIA_NamePropertyId,
-    UIA_NativeWindowHandlePropertyId, UIA_SpinnerControlTypeId,
+    AutomationElementMode_Full, AutomationElementMode_None, IUIAutomationCacheRequest,
+    IUIAutomationElement, TreeScope_Children, TreeScope_Element, TreeScope_Subtree,
+    UIA_BoundingRectanglePropertyId, UIA_CONTROLTYPE_ID, UIA_ComboBoxControlTypeId,
+    UIA_ControlTypePropertyId, UIA_CustomControlTypeId, UIA_EditControlTypeId,
+    UIA_FrameworkIdPropertyId, UIA_IsPasswordPropertyId, UIA_ListItemControlTypeId,
+    UIA_MenuControlTypeId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
+    UIA_SpinnerControlTypeId,
 };
 use windows::core::Result;
 
@@ -142,6 +144,31 @@ impl TreeReader {
         Ok(Some((above, HWND(window as isize as *mut _))))
     }
 
+    /// Whether another element right beside `element` is at the screen point
+    /// `point` as well, as the header of a row is where one of its cells is
+    /// scrolled out of view: two requests.
+    pub(crate) fn shares(&self, element: &IUIAutomationElement, point: POINT) -> Result<bool> {
+        let place = [UIA_BoundingRectanglePropertyId];
+        let place = request(&self.automation, &place, AutomationElementMode_None)?;
+        // SAFETY: `automation` is a live COM object, which is all the call needs.
+        let walker = unsafe { self.automation.RawViewWalker() }?;
+        // SAFETY: both are live COM objects, which is all the call needs.
+        let Some(above) = cache::found(unsafe { walker.GetParentElement(element) })? else {
+            return Ok(false);
+        };
+        // SAFETY: `automation` is a live COM object, which is all the call needs.
+        let any = unsafe { self.automation.RawViewCondition() }?;
+        // SAFETY: all three are live COM objects, which is all the call needs.
+        let beside = unsafe { above.FindAllBuildCache(TreeScope_Children, &any, &place) };
+        let mut there = 0;
+        for at in cache::elements(beside)? {
+            let shown = cache::rectangle(&at)?;
+            let across = (shown.left..shown.right).contains(&point.x);
+            there += usize::from(across && (shown.top..shown.bottom).contains(&point.y));
+        }
+        Ok(there > 1)
+    }
+
     /// Whether the window `hwnd` is a menu to UI Automation, or holds one.
     pub(crate) fn holds_a_menu(&self, hwnd: HWND) -> Result<bool> {
         let (kind, menu) = (UIA_ControlTypePropertyId, UIA_MenuControlTypeId.0.into());
@@ -230,6 +257,33 @@ impl TreeReader {
     /// The value of `element` as it is now. None for a password field.
     pub(crate) fn value(&self, element: &IUIAutomationElement) -> Result<Option<String>> {
         Ok(self.held(element)?.and_then(|held| held.value))
+    }
+
+    /// What the app says about `element` beside its name, which is what a
+    /// tooltip of it says in most frameworks: a WPF control gives the text of
+    /// its tooltip as its help text, and one of a web page its title as its
+    /// description. It is the element's text only where it holds none, so
+    /// None for one with a value and for a row, whose value is its columns.
+    pub(crate) fn explained(&self, element: &IUIAutomationElement) -> Result<Option<String>> {
+        use windows::Win32::UI::Accessibility::IUIAutomationElement6;
+        use windows::core::Interface;
+
+        let kind = cache::number(element, UIA_ControlTypePropertyId)?;
+        let holds = |value: Option<String>| value.is_some_and(|value| !value.is_empty());
+        if held::ROWS.iter().any(|row| row.0 == kind) || holds(self.value(element)?) {
+            return Ok(None);
+        }
+        // SAFETY: `element` is a live COM object, which is all each call
+        // needs. The cast fails where UI Automation has no such interface.
+        let (help, name) = unsafe { (element.CurrentHelpText()?, element.CurrentName()?) };
+        let full = || {
+            let newer: IUIAutomationElement6 = element.cast().ok()?;
+            // SAFETY: as above.
+            unsafe { newer.CurrentFullDescription() }.ok()
+        };
+        let said = Some(help).filter(|help| !help.is_empty()).or_else(full);
+        let said = said.filter(|said| !said.is_empty() && *said != name);
+        Ok(said.map(|said| String::from_utf16_lossy(&said)))
     }
 
     /// What `node` holds, from a request the OS answers only when the

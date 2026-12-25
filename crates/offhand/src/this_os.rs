@@ -79,6 +79,7 @@ fn made(config: &Config, desktop: Desktop) -> Result<offhand_windows::WindowsPla
     let request = millis(config.limits.request_millis);
     let mut platform = maker(desktop)(request)?;
     platform.set_typing_pause(millis(config.drive.type_pause_millis));
+    platform.set_seen_millis(config.drive.seen_millis);
     platform.set_page_reads(config.web.page_reads, millis(config.web.page_pause_millis));
     platform.set_own_browser(&config.browser);
     platform.set_own_packaged(&config.own_desktop);
@@ -218,6 +219,7 @@ pub fn display_server(request: Duration, stop_key: Result<Key, Error>) -> Option
                     xinput: found.xinput,
                     stop_key: found.stop_key,
                     windows: found.windows,
+                    pictures: found.pictures,
                 })
         });
         let no_bridge = std::env::var_os("NO_AT_BRIDGE").map(|v| v.to_string_lossy().into_owned());

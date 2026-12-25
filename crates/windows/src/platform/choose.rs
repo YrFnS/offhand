@@ -11,29 +11,38 @@
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::ElementAction;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     ExpandCollapseState_Expanded, IUIAutomationElement, UIA_E_ELEMENTNOTAVAILABLE,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::core::HRESULT;
 
 use super::WindowsPlatform;
 use crate::act::{self, Failed};
-use crate::classic;
+use crate::classic::{self, Classic, forms};
 use crate::mapping::Setting;
 use crate::own_desktop::OwnDesktop;
+use crate::range::{self, number};
 use crate::tree;
 
 /// How long a list may take to show its options once it is open, how long a
 /// page to close one itself once an option is chosen, how long a list that
 /// was told to close to read as closed (71 to 94 ms in Edge), how long a
-/// slider to show its new value, and the wait between two looks.
+/// slider to show its new value, how long an app to choose what was clicked,
+/// and the wait between two looks.
 const OPENS: Duration = Duration::from_secs(2);
 const CLOSES: Duration = Duration::from_millis(100);
 const CLOSED: Duration = Duration::from_millis(500);
 const SLIDES: Duration = Duration::from_millis(500);
+const TAKES: Duration = Duration::from_millis(500);
 const LOOK: Duration = Duration::from_millis(20);
+/// How long a list that shows options may take to add the one named, and the
+/// wait between two looks then: each reads them all.
+const LATE: Duration = Duration::from_secs(1);
+const LATE_LOOK: Duration = Duration::from_millis(100);
 
 /// What setting the value of `element` does, as it was just read.
 pub(super) fn setting(element: &IUIAutomationElement) -> Setting {
@@ -51,19 +60,43 @@ pub(super) const fn may_open(own: Option<&OwnDesktop>, drives: bool) -> bool {
 /// Closes a list by `collapse` when it is not `closed` by itself after
 /// `wait`, and lets it show that, so that the next read has it closed.
 pub(super) fn close(closed: impl Fn() -> bool, wait: Duration, collapse: impl FnOnce()) {
-    let within = |wait| {
-        let until = Instant::now() + wait;
-        while !closed() {
-            if Instant::now() >= until {
-                return false;
-            }
-            sleep(LOOK);
-        }
-        true
-    };
-    if !within(wait) {
+    if !within(wait, &closed) {
         collapse();
-        within(CLOSED);
+        within(CLOSED, closed);
+    }
+}
+
+/// Whether `is` holds now or within `wait`.
+pub(super) fn within(wait: Duration, is: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + wait;
+    while !is() {
+        if Instant::now() >= until {
+            return false;
+        }
+        sleep(LOOK);
+    }
+    true
+}
+
+/// Whether an open list shows options, and the one wanted, by `look`, which
+/// is repeated until it has that one. A list has `opens` to show any, or to
+/// be drawn again, and then `late` more: a page can add some to those it
+/// showed first.
+pub(super) fn looked_for<T, E>(
+    look: impl Fn() -> Result<(bool, Option<T>), E>,
+    opens: Duration,
+    late: Duration,
+) -> Result<(bool, Option<T>), E> {
+    let until = Instant::now() + opens;
+    let mut shown: Option<Instant> = None;
+    loop {
+        let looked = look();
+        let now = Instant::now();
+        match looked {
+            Ok((true, None)) if now < *shown.get_or_insert(now) + late => sleep(LATE_LOOK),
+            Ok((false, None)) | Err(_) if now < until => sleep(LOOK),
+            looked => return looked,
+        }
     }
 }
 
@@ -78,8 +111,37 @@ impl WindowsPlatform {
         let setting_off = self.reader.auto_set_focus_off();
         let own = self.own.is_some();
         let opens = may_open(self.own.as_ref(), self.drives);
-        let classic = classic::of(&self.reader, element, action, self.timeout, opens)?;
-        act::perform(element, window, own, action, setting_off, classic)
+        let classic = match classic::of(&self.reader, element, action, self.timeout, opens)? {
+            None => {
+                let popups = || self.popups(window).unwrap_or_default();
+                let click = forms::of(&self.reader, element, window, action, self.timeout, popups)?;
+                click.map(Classic::Click)
+            }
+            classic => classic,
+        };
+        let clicked = matches!(classic, Some(Classic::Click(_)));
+        act::perform(element, window, own, action, setting_off, classic)?;
+        if clicked && matches!(action, ElementAction::Select) {
+            return self.taken(element, window);
+        }
+        Ok(())
+    }
+
+    /// Fails when `element` of `window`, which was clicked to be chosen, still
+    /// says that it is not after a moment: a radio button can leave that to its
+    /// app (`AutoCheck`). A window that takes no input shows a dialog that the
+    /// click opened, and one that will not say may have gone on it.
+    fn taken(&self, element: &IUIAutomationElement, window: HWND) -> Result<(), Failed> {
+        // SAFETY: the call takes the handle by value, whatever it names.
+        let busy = || !unsafe { IsWindowEnabled(window) }.as_bool();
+        let read = || tree::properties(&self.reader.refresh(element)?);
+        let chosen = || busy() || !read().is_ok_and(|now| now.selected == Some(false));
+        if within(TAKES, chosen) {
+            return Ok(());
+        }
+        Err(act::unsupported(
+            "the app was clicked and did not choose this: look at what it shows now",
+        ))
     }
 
     /// Chooses the option of `list` called `name`, letter for letter, and
@@ -128,14 +190,7 @@ impl WindowsPlatform {
             let option = option.map(|(_, option)| self.reader.refresh(option));
             windows::core::Result::Ok((!options.is_empty(), option.transpose()?))
         };
-        let until = Instant::now() + OPENS;
-        let (listed, option) = loop {
-            match look() {
-                // It is not open yet, or is being drawn again.
-                Ok((false, _)) | Err(_) if Instant::now() < until => sleep(LOOK),
-                looked => break looked?,
-            }
-        };
+        let (listed, option) = looked_for(look, OPENS, LATE)?;
         let Some(option) = option else {
             return Err(act::unsupported(if listed {
                 "the list has no option of exactly this name, and nothing was chosen; `expand` \
@@ -161,14 +216,36 @@ impl WindowsPlatform {
         slider: &IUIAutomationElement,
         value: &str,
     ) -> Result<(), Failed> {
-        let number = |text: &str| text.trim().parse().ok().filter(|n: &f64| n.is_finite());
         // A browser's own slider goes to its middle at anything else.
         let Some(wanted) = number(value) else {
-            return Err(act::unsupported("a slider takes a number and nothing else"));
+            return Err(act::unsupported(range::NO_NUMBER));
         };
         // Written as a page reads a number: "+7" is none there.
         let plain = ElementAction::SetValue(wanted.to_string());
         self.perform(slider, window, &plain)?;
+        self.shows(slider, wanted)
+    }
+
+    /// Sets the value of `slider`, which says what range it has (`range`),
+    /// and fails when the slider does not show that value after it.
+    pub(super) fn set_number(
+        &self,
+        window: HWND,
+        slider: &IUIAutomationElement,
+        value: &str,
+    ) -> Result<(), Error> {
+        let refused = range::refuses(slider, value).map_err(|error| self.read_error(&error))?;
+        if let Some(why) = refused {
+            return Err(Error::new(ErrorCode::Unsupported, why));
+        }
+        let to = ElementAction::SetValue(value.to_owned());
+        let set = self.perform(slider, window, &to);
+        let shown = set.and_then(|()| self.shows(slider, number(value).unwrap_or_default()));
+        shown.map_err(|failed| self.failed(failed))
+    }
+
+    /// Fails when `slider` does not show the value `wanted` after a moment.
+    fn shows(&self, slider: &IUIAutomationElement, wanted: f64) -> Result<(), Failed> {
         let until = Instant::now() + SLIDES;
         loop {
             // A read can fail while the page draws the slider again.

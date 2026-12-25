@@ -1,5 +1,7 @@
 //! The `[watch]` settings.
 
+use std::path::PathBuf;
+
 use serde::Deserialize;
 
 use crate::error::{Error, ErrorCode};
@@ -59,6 +61,10 @@ pub struct Watch {
     pub corner: Corner,
     /// Whether the watch window stays above the person's other ones.
     pub on_top: bool,
+    /// The config file, no key in it: the watch window reads it again while
+    /// it is there (see `WatchNow`). None where no file was to be read.
+    #[serde(skip)]
+    pub file: Option<PathBuf>,
 }
 
 impl Default for Watch {
@@ -69,6 +75,7 @@ impl Default for Watch {
             side_pixels: 360,
             corner: Corner::default(),
             on_top: true,
+            file: None,
         }
     }
 }

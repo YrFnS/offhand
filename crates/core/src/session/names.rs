@@ -49,7 +49,7 @@ use super::state;
 use crate::actions::{Command, Name, NamedLine, Target};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::perception::{Element, Role, Snapshot};
+use crate::perception::{Element, Role, Snapshot, Unsearched};
 use crate::platform::Platform;
 use crate::text::{fold, quote, shorten, unmarked};
 
@@ -263,10 +263,12 @@ fn the_one(
         element.depth > 0 && !wanted.is_empty() && part
     };
     let near: Vec<_> = snapshot.elements().iter().filter(near).collect();
-    Err(Miss::Absent(refused(
-        &format!("no element named {said} takes `{verb}`"),
-        &near,
-    )))
+    let mut why = format!("no element named {said} takes `{verb}`");
+    // It may be the name of a row there is no element for.
+    for note in Unsearched::of(snapshot.elements()).rows_alone().notes() {
+        why += &format!(" ({note})");
+    }
+    Err(Miss::Absent(refused(&why, &near)))
 }
 
 /// How well an element takes a line, the best first.

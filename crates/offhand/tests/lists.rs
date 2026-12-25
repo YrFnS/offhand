@@ -38,11 +38,15 @@ fn with_config(command: &str, config: &str) -> Output {
 
 #[test]
 fn help_lists_both_commands() {
-    for args in [&["help"][..], &["apps", "--help"], &["displays", "-h"]] {
+    for (args, commands) in [
+        (&["help"][..], COMMANDS.as_slice()),
+        (&["apps", "--help"], &["apps"]),
+        (&["displays", "-h"], &["displays"]),
+    ] {
         let output = offhand(args);
         assert_eq!(output.status.code(), Some(0), "{args:?}");
         let shown = stdout(&output);
-        for command in COMMANDS {
+        for command in commands {
             let usage = format!("  offhand {command} [options]");
             assert!(shown.contains(&usage), "{args:?}: {command}");
         }

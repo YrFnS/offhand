@@ -28,7 +28,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::OpenTarget;
+use offhand_core::platform::{Aside, Missed, OpenTarget};
 use offhand_core::text::printable;
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree,
@@ -43,8 +43,11 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, w};
 
-use crate::capture::within;
 use crate::{own_open, program};
+
+/// Where the shell is asked. A call that it never answers leaves its thread
+/// behind.
+static SHELL: Aside = Aside::new();
 
 /// What the shell is to be given: found, and not opened yet.
 #[derive(Debug, PartialEq, Eq)]
@@ -64,6 +67,11 @@ pub(crate) enum Launch {
 /// error may list. All of it is given `timeout`: looking at a folder on a
 /// computer that does not answer, reading the list of apps, and the shell's
 /// own call can each wait on something else.
+///
+/// Nothing takes back what the shell was asked for. After an `io` error that
+/// says so, `target` can still open, seconds later or once what the shell
+/// waits on answers, and a second `open` then opens it twice: whoever tries
+/// again looks for the window first.
 pub(crate) fn open(target: &OpenTarget, names: usize, timeout: Duration) -> Result<(), Error> {
     let target = target.clone();
     on_shell_thread(timeout, move || launch(&resolve(&target, names)?))
@@ -72,10 +80,9 @@ pub(crate) fn open(target: &OpenTarget, names: usize, timeout: Duration) -> Resu
 /// What `work` returns, when it returns within `timeout`, and otherwise an
 /// `io` error that says what was asked for may still open. `work` runs on a
 /// thread of its own, with COM as the shell asks for it, whatever mode the
-/// calling thread has COM in.
-// shortcut: the thread of work that never returns stays until offhand ends,
-// and what it was asked to open still opens if the shell gets to it; a
-// server told to open through a hung shell over and over would gather them.
+/// calling thread has COM in. Work that never returns leaves its thread
+/// behind until offhand ends, and while too many are (see `Aside`) no more
+/// is begun.
 pub(crate) fn on_shell_thread<T: Send + 'static>(
     timeout: Duration,
     work: impl FnOnce() -> Result<T, Error> + Send + 'static,
@@ -85,16 +92,27 @@ pub(crate) fn on_shell_thread<T: Send + 'static>(
         let _com = ShellCom::start()?;
         work()
     };
-    within(timeout, with_com).unwrap_or_else(|| {
-        Err(Error::new(
-            ErrorCode::Io,
-            format!(
-                "Windows gave no answer within {} ms, so offhand stopped waiting; what was \
-                 asked for may still open",
-                timeout.as_millis()
-            ),
-        ))
-    })
+    let answer = SHELL.run(timeout, with_com);
+    answer.unwrap_or_else(|missed| Err(unanswered(missed, timeout)))
+}
+
+/// The `io` error for work on a shell thread that gave no answer.
+pub(crate) fn unanswered(missed: Missed, timeout: Duration) -> Error {
+    let why = match missed {
+        Missed::Late => format!(
+            "Windows gave no answer within {} ms, so offhand stopped waiting; what was asked \
+             for may still open",
+            timeout.as_millis()
+        ),
+        Missed::Panicked => "a fault in offhand ended its call to Windows before there was an \
+                             answer; what was asked for may still open"
+            .to_owned(),
+        Missed::Full(left) => format!(
+            "Windows has still not answered {left} calls that offhand stopped waiting for, so it \
+             was asked for nothing more and nothing was opened; start offhand again"
+        ),
+    };
+    Error::new(ErrorCode::Io, why)
 }
 
 /// COM on the thread that made it, as the shell asks for it, until it is

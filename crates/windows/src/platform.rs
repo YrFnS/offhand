@@ -6,9 +6,11 @@ use std::time::{Duration, Instant};
 use offhand_core::actions::{Key, WindowChange};
 use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::perception::Bounds;
 use offhand_core::platform::{
-    Answer, CaptureTarget, Captured, ElementAction, ElementHandle, InputEvent, Menu, PersonInput,
-    PersonWatch, Placed, Platform, Posted, RawElement, Window, WindowHandle,
+    Answer, CaptureTarget, Captured, ElementAction, ElementHandle, InputEvent, MadeBy, Menu,
+    PersonInput, PersonWatch, Placed, Platform, Posted, RawElement, ReadPresses, Window,
+    WindowHandle,
 };
 
 use crate::com::ComApartment;
@@ -19,6 +21,7 @@ use crate::tree::TreeReader;
 use crate::watch::Watch;
 use crate::window_list;
 
+mod checks;
 mod choose;
 #[cfg(test)]
 mod choose_tests;
@@ -56,7 +59,7 @@ mod whole_tests;
 pub struct WindowsPlatform {
     pub(crate) reader: TreeReader,
     next_handle: u64,
-    timeout: Duration,
+    pub(crate) timeout: Duration,
     listed: Listed,
     given: owned::Given,
     /// The watch on the one key `presses` was last asked about.
@@ -131,6 +134,12 @@ impl WindowsPlatform {
         self.typing_pause = pause;
     }
 
+    /// Sets how many milliseconds input that is posted has to reach the watch
+    /// for the person's own (`drive.seen_millis`). It holds for the process.
+    pub fn set_seen_millis(&mut self, millis: u32) {
+        crate::person::see_within(millis);
+    }
+
     /// Sets how a snapshot reads a browser's window while no web page is
     /// in what it read: at most `reads` times, once when that is below 2,
     /// with `pause` before each after the first, and each one request. A new
@@ -138,21 +147,6 @@ impl WindowsPlatform {
     pub const fn set_page_reads(&mut self, reads: u32, pause: Duration) {
         self.reader
             .set_page_reads(crate::tree::PageReads { reads, pause });
-    }
-
-    /// Asks UI Automation for the desktop's root element, the one above
-    /// every window, and for nothing of it: no child and no name. An error
-    /// carries Windows' own words. `offhand doctor` reports the answer.
-    pub fn desktop_answers(&self) -> Result<(), Error> {
-        let asked = self.reader.desktop();
-        asked.map_err(|error| Error::new(ErrorCode::Io, error.message()))
-    }
-
-    /// True when UI Automation's `AutoSetFocus` setting was turned off and
-    /// reads back as off, so that acting on a window behind the one in
-    /// front leaves it behind.
-    pub fn acts_behind(&self) -> bool {
-        self.reader.auto_set_focus_off()
     }
 }
 
@@ -173,6 +167,10 @@ impl Platform for WindowsPlatform {
         self.read_tree(hwnd(window))
     }
 
+    fn glance(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        self.glance_at(hwnd(window)).map(Some)
+    }
+
     fn moved(&mut self, window: WindowHandle) -> Result<Option<bool>, Error> {
         self.shown_moved(hwnd(window))
     }
@@ -181,8 +179,20 @@ impl Platform for WindowsPlatform {
         self.owned_by(hwnd(window))
     }
 
+    fn owners(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        Ok(owned::owners(hwnd(window)))
+    }
+
+    fn made_by(&mut self, window: WindowHandle) -> MadeBy {
+        now(window.0).into()
+    }
+
     fn keyboard_in(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
         self.keyboard_of(hwnd(window))
+    }
+
+    fn popup_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+        self.list_at(hwnd(window), x, y)
     }
 
     fn menu(&mut self, window: WindowHandle) -> Result<Menu, Error> {
@@ -207,6 +217,7 @@ impl Platform for WindowsPlatform {
     }
 
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
+        self.before_acting();
         if matches!(action, ElementAction::Press) {
             let on_persons = self.own.is_none();
             return crate::person::pressing(on_persons, || self.act_on(element, action));
@@ -271,6 +282,12 @@ impl Platform for WindowsPlatform {
         Ok(Vec::new())
     }
 
+    fn read_presses_by(&mut self, reader: &ReadPresses) {
+        if let Some(watch) = &self.watch {
+            watch.read_by(reader);
+        }
+    }
+
     fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
         match target {
             // offhand's own window is refused here too, like every read.
@@ -298,6 +315,7 @@ impl Platform for WindowsPlatform {
         target: &offhand_core::platform::OpenTarget,
         names: usize,
     ) -> Result<(), Error> {
+        self.before_acting();
         match &self.own {
             Some(own) => crate::own_open::open(own, target, names, self.timeout),
             None => crate::open::open(target, names, self.timeout),
@@ -306,6 +324,10 @@ impl Platform for WindowsPlatform {
 
     fn started(&self, name: Option<&str>) -> Option<offhand_core::platform::Started> {
         self.own.as_ref()?.opened.started(name)
+    }
+
+    fn pictured(&mut self, window: WindowHandle, whole: Bounds) -> Bounds {
+        crate::frame::visible(hwnd(window), whole)
     }
 
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
@@ -342,9 +364,14 @@ impl Platform for WindowsPlatform {
     }
 
     fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
+        self.before_acting();
         let own = crate::post::only_there(self.own.as_ref())?;
         let admitted = self.admit(hwnd(window));
         crate::post::post(&self.reader, hwnd(window), admitted, what, &own.dragging)
+    }
+
+    fn notes(&mut self) -> Vec<String> {
+        (self.own.as_ref()).map_or_else(Vec::new, |own| own.noted(self.timeout))
     }
 
     fn page(&mut self, window: WindowHandle, of: ElementHandle) -> Result<Option<String>, Error> {

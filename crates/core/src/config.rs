@@ -10,11 +10,15 @@ use crate::safety::RiskRules;
 
 mod actions;
 mod agents;
+mod bench;
 mod browser;
 mod built_in;
 #[cfg(test)]
 mod built_in_tests;
 mod drive;
+mod faults;
+#[cfg(test)]
+mod faults_tests;
 mod floor;
 #[cfg(test)]
 mod floor_question_tests;
@@ -22,14 +26,18 @@ mod floor_question_tests;
 mod floor_tests;
 mod harness;
 mod own_desktop;
+mod request;
 mod run;
 mod screenshot;
 mod timing;
+mod vendor;
 mod watch;
+mod watch_now;
 mod web;
 
 pub use actions::Actions;
 pub use agents::Agents;
+pub use bench::Bench;
 pub use browser::{
     Browser, MARK, PROFILE_CHARS, PROFILE_FLAG, SHOWN, SIGNED_OUT, own_folder, profile_text,
 };
@@ -39,7 +47,9 @@ pub use own_desktop::OwnDesktop;
 pub use run::Run;
 pub use screenshot::ScreenshotSettings;
 pub use timing::TimingLog;
+pub use vendor::{ANTHROPIC_URL, VENDORS, Vendor};
 pub use watch::{Corner, Watch};
+pub use watch_now::WatchNow;
 pub use web::Web;
 
 /// The config file. A missing key keeps its default; an unknown key is an
@@ -54,6 +64,7 @@ pub struct Config {
     pub default_desktop: Desktops,
     pub actions: Actions,
     pub agents: Agents,
+    pub bench: Bench,
     pub browser: Browser,
     pub drive: Drive,
     pub harness: Harness,
@@ -121,7 +132,7 @@ pub struct Limits {
     /// time once more for the columns of the rows of its lists, and says
     /// which rows it did not come to. On the agent's own desktop an app that
     /// answers has 15 times as long for a request about a whole window. At
-    /// least 1.
+    /// least 50 (see `request`).
     pub request_millis: u32,
     /// The most times a batch that acted looks at its window again for a
     /// change, before it reports that it saw none. 0 looks not at all. At
@@ -146,10 +157,10 @@ pub struct Limits {
     pub act_window_chars: usize,
 }
 
-/// The most looks `limits.change_looks` may ask for. Each look sends an app
-/// a request or two for every element it reads, up to
-/// `limits.snapshot_elements` of them, and no other setting bounds that
-/// when the pause between two looks is 0.
+/// The most looks `limits.change_looks` may ask for. Each look reads the
+/// window, or sends an app a request or two for every element printed of it
+/// (see `session::glance`), and no other setting bounds that when the pause
+/// between two looks is 0.
 const CHANGE_LOOKS_MOST: u32 = 20;
 
 /// The most `limits.stdin_bytes` may be. The input is held in memory
@@ -215,7 +226,7 @@ pub struct Safety {
     /// The most characters that question shows of each text that came from
     /// the caller or the screen: the command, an element's name, the
     /// reason. At least the length of the gate's longest reason: 221, and 2
-    /// more for each character a risk word of the file has beyond 11.
+    /// more for each character a risk word of the file has beyond 11. At most 600.
     pub confirm_chars: usize,
     /// The key the person at the machine presses to stop a session for
     /// good: one key as a `key` line names it, with no modifier. A letter,
@@ -280,8 +291,7 @@ impl Config {
     /// Reads and checks a config file, so a bad value fails here with the
     /// file's name instead of later.
     pub fn from_toml(text: &str) -> Result<Self, Error> {
-        let config: Self = toml::from_str(text)
-            .map_err(|error| Error::new(ErrorCode::InvalidConfig, error.to_string().trim_end()))?;
+        let config: Self = toml::from_str(text).map_err(|error| faults::refused(&error, text))?;
         match config.default_mode {
             // What `auto` may do beyond background mode, `drive.allow` says.
             Mode::DryRun | Mode::Background | Mode::Auto => {}
@@ -315,7 +325,6 @@ impl Config {
             ("limits.scroll_steps", limits.scroll_steps == 0),
             ("limits.session_lines", limits.session_lines == 0),
             ("limits.session_windows", limits.session_windows == 0),
-            ("limits.request_millis", limits.request_millis == 0),
             ("safety.confirm_millis", safety.confirm_millis == 0),
             ("safety.confirm_chars", safety.confirm_chars == 0),
             ("safety.stop_presses", safety.stop_presses == 0),
@@ -359,8 +368,10 @@ impl Config {
                 ),
             ));
         }
+        request::check(limits.request_millis)?;
         config.web.check(limits.request_millis)?;
         config.agents.check()?;
+        config.bench.check()?;
         config.browser.check()?;
         config.drive.check()?;
         config.harness.check()?;

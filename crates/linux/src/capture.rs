@@ -16,7 +16,8 @@
 //!   content where it showed, black where another window was in front,
 //!   which the protocol leaves undefined, and `BadMatch` for a window that
 //!   was partly off the screen. So the screen is read where the window is,
-//!   and only when no window is in front of it there (`stacking`); with one
+//!   and only when no window is in front of it there (`stacking`), but for
+//!   its own menus and tips, which are then in the picture; with another
 //!   in front the answer is `unsupported`. Of a window partly off the
 //!   screen, the part on it is the picture, and its rectangle says so.
 //! - A compositing manager runs (a program owns the selection
@@ -194,6 +195,18 @@ pub(crate) fn display(desktop: &Desktop, number: u32) -> Result<Captured, Error>
     picture(desktop, shown, root.visual, &image)
 }
 
+/// Whether the pixels of this screen can be read as colours, and whether a
+/// compositing manager runs, under which a covered window has a picture
+/// too. It takes none.
+pub(crate) fn possible(desktop: &Desktop) -> Result<bool, Error> {
+    let conn = desktop.conn();
+    let mut screens = conn.setup().roots.iter();
+    let screen = screens.find(|screen| screen.root == desktop.root);
+    let screen = screen.expect("the connection was opened on one of the server's screens");
+    Layout::of(conn.setup(), screen.root_depth, screen.root_visual)?;
+    stacking::composited(desktop)
+}
+
 /// The pixels of `shown`, a part of the desktop, out of `drawable`, which
 /// holds the pixels of `place`. `shown` is inside `place`. A picture
 /// larger than `pixels::PIXELS_MOST` is not asked for.
@@ -223,7 +236,11 @@ fn ask(
     let conn = desktop.conn();
     // Whole pixels (`Z_PIXMAP`), and every bit of each.
     let asked = conn.get_image(ImageFormat::Z_PIXMAP, drawable, x, y, width, height, !0);
-    there(asked.map_err(lost)?.reply())?.ok_or_else(failed)
+    let asked = asked.map_err(lost)?;
+    // At most four bytes a pixel, and the head of the answer.
+    let bytes = usize::from(width) * usize::from(height) * 4 + 32;
+    let answer = conn.stream().with_room(bytes, || asked.reply());
+    there(answer)?.ok_or_else(failed)
 }
 
 /// The picture of `shown` that `image` holds in the layout of `visual`.

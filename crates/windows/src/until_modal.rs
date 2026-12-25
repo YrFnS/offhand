@@ -6,15 +6,19 @@
 //! runs on a thread of its own, and the wait ends once the box is there.
 //!
 //! The box is told by the window: it takes no input, and a window it owns
-//! does and answers. A box with no owner is not seen, and its call is waited
-//! out. An app that answers a call with a box that says no is told as done
-//! as well: that box is what the next look at the window shows.
+//! does and answers. A menu that is open is a window of its own, and the box
+//! that one of its items opens is in front of the window that owns the menu.
+//! A box with no owner is told by its thread: it came up since the call, and
+//! takes input while the window, of the same thread, does not. An app that
+//! answers a call with a box that says no is told as done as well: that box
+//! is what the next look at the window shows.
 //!
 //! The call left behind is not cancelled. UI Automation's timeout ends it,
 //! or the box being closed; its thread then lets go of the pattern, of COM
 //! and of itself. A process that exits first takes the thread with it: what
 //! was asked had reached the app, which is what brought the box up.
 
+use std::iter::successors;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
@@ -23,18 +27,22 @@ use windows::Win32::Foundation::{E_FAIL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::StationsAndDesktops::{GetThreadDesktop, HDESK, SetThreadDesktop};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
+    IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern, IUIAutomationRangeValuePattern,
     IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
     UIA_E_TIMEOUT,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GW_ENABLEDPOPUP, GetWindow, SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW, WM_NULL,
+    GW_ENABLEDPOPUP, GW_OWNER, GetWindow, SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW,
+    WM_NULL,
 };
 use windows::core::{Error, HRESULT, Interface, Result};
 
 use crate::com::{self, ComApartment};
 use crate::window_list;
+
+/// How many windows are looked at for a box: one and its owners.
+const OWNERS: usize = 8;
 
 /// How long each wait for the call is, between two looks for a box.
 const LOOK: Duration = Duration::from_millis(10);
@@ -50,6 +58,7 @@ impl Pattern for IUIAutomationTogglePattern {}
 impl Pattern for IUIAutomationSelectionItemPattern {}
 impl Pattern for IUIAutomationExpandCollapsePattern {}
 impl Pattern for IUIAutomationValuePattern {}
+impl Pattern for IUIAutomationRangeValuePattern {}
 
 /// A pattern on its way to the thread that calls it.
 struct Sent<T: Pattern>(T);
@@ -136,12 +145,31 @@ pub(crate) fn run<T: Pattern + 'static>(
     if !com::multithreaded() {
         return call(&pattern);
     }
+    let pattern = Sent(pattern);
+    apart(window, move || {
+        let pattern = pattern.take();
+        call(&pattern)
+    })
+}
+
+/// The same for a `call` that needs no pattern.
+pub(crate) fn apart(
+    window: HWND,
+    call: impl FnOnce() -> Result<()> + Send + 'static,
+) -> Result<()> {
+    // SAFETY: the call takes a handle by value and fails for one that names
+    // no window, as it does for a window with no owner.
+    let owner = |at: &HWND| unsafe { GetWindow(*at, GW_OWNER) }.ok();
     // SAFETY: the call takes a handle by value.
-    let enabled = unsafe { IsWindowEnabled(window) }.as_bool();
+    let enabled = |at: &HWND| unsafe { IsWindowEnabled(*at) }.as_bool();
+    let windows = successors(Some(window), owner).take(OWNERS);
+    let windows: Vec<HWND> = windows.filter(enabled).collect();
+    // The last, since a menu is gone once an item of it is chosen.
+    let last = windows.last().copied().unwrap_or_default();
+    let before = window_list::beside(last);
     // SAFETY: the first call takes no argument and the second the id it gave.
     let desktop = unsafe { GetThreadDesktop(GetCurrentThreadId()) }?;
     let desktop = desktop.0 as usize;
-    let pattern = Sent(pattern);
     let (said, done) = mpsc::channel();
     let spawned = thread::Builder::new()
         .name("offhand act".to_owned())
@@ -153,8 +181,7 @@ pub(crate) fn run<T: Pattern + 'static>(
                 // it waits, and this thread has no window or hook yet.
                 unsafe { SetThreadDesktop(HDESK(desktop as *mut _)) }?;
                 let _apartment = ComApartment::new()?;
-                let pattern = pattern.take();
-                call(&pattern)
+                call()
             })();
             // Nobody listens once a box has ended the wait.
             _ = said.send(result);
@@ -162,5 +189,9 @@ pub(crate) fn run<T: Pattern + 'static>(
     if spawned.is_err() {
         return Err(E_FAIL.into());
     }
-    wait(&done, || enabled && modal(window))
+    let new = |at: &HWND| !before.contains(at) && enabled(at) && answers(*at);
+    let unowned = || !enabled(&last) && window_list::beside(last).iter().any(new);
+    wait(&done, || {
+        windows.iter().any(|window| modal(*window)) || unowned()
+    })
 }

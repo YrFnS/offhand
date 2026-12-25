@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use super::batch::Session;
+use super::glance::Looks;
 use super::names::named_elements;
 use super::stop_key::StopKey;
 use crate::actions::Command;
@@ -84,9 +85,14 @@ impl Session {
                 if acted && !self.stop_key.stopped() =>
             {
                 let live = self.later.as_ref().unwrap_or(snapshot);
+                let mut looks = Looks::at(self.window, live, &self.limits, self.strayed);
                 let (limits, stop_key, pause) = (&self.limits, &mut self.stop_key, &mut self.pause);
-                let look = || after_batch(platform, live, limits, stop_key, &mut **pause);
-                self.clock.response(look)
+                let look = || after_batch(platform, &mut looks, limits, stop_key, &mut **pause);
+                let screen = self.clock.response(look);
+                self.strayed = looks.strayed;
+                let seen = looks.seen;
+                self.glanced = seen.map(|seen| (seen, self.now()));
+                screen
             }
             (Mode::Background | Mode::Auto | Mode::Drive, Some(_) | None) if already && !acted => {
                 Screen::Already
@@ -109,15 +115,15 @@ impl Session {
     }
 }
 
-/// Looks at the window of `snapshot` up to `limits.change_looks` times,
-/// until it differs from `snapshot`. Between two looks it sleeps
+/// Looks at the window up to `limits.change_looks` times, until it differs
+/// from the snapshot `at` compares it with (see `glance`). Between two looks it sleeps
 /// `limits.change_pause_millis` as a `wait` line does, so the person's
 /// stop ends the waiting; with no pause it still looks at the stop key
-/// before each look after the first. It acts on nothing and leaves
-/// `snapshot` and the handles behind its refs as they were.
+/// before each look after the first. It acts on nothing and leaves the
+/// snapshot and the handles behind its refs as they were.
 fn after_batch(
     platform: &mut dyn Platform,
-    snapshot: &Snapshot,
+    at: &mut Looks<'_>,
     limits: &Limits,
     stop_key: &mut StopKey,
     sleep: &mut dyn FnMut(Duration),
@@ -131,7 +137,8 @@ fn after_batch(
             _ if pause.is_zero() => stop_key.check(platform),
             _ => stop_key.wait(platform, pause, sleep),
         };
-        match waited.and_then(|()| differs(platform, snapshot, limits.snapshot_elements)) {
+        let last = looks + 1 == limits.change_looks;
+        match waited.and_then(|()| at.look(platform, last)) {
             Ok(true) => return Screen::Changed { looks: looks + 1 },
             Ok(false) => {}
             Err(error) => return Screen::Unknown { looks, error },
@@ -143,8 +150,9 @@ fn after_batch(
     }
 }
 
-/// Whether the window shows something else than `snapshot` lists: one of
-/// its elements is gone, or is no longer what the snapshot would list it
+/// Whether the window shows something else than `snapshot` lists, by reading
+/// each element alone, where `glance` has no cheaper way: one of its
+/// elements is gone, or is no longer what the snapshot would list it
 /// as. That is what a ref depends on and what a snapshot line prints (the
 /// role, the name, the value, the state and the commands), and the place
 /// on screen besides: a scroll moves elements and changes nothing else
@@ -155,17 +163,15 @@ fn after_batch(
 /// what a press does shows elsewhere as a rule (a field fills, a pane
 /// opens, the focus moves) while the button pressed stays as it was.
 ///
-/// Each listed element is read again through its handle, and the window
-/// is not read as a whole, because `Platform::snapshot` ends the life of
-/// the handles the caller's refs stand on.
-///
-/// shortcut: an element that appeared since the snapshot, or one that said
-/// nothing then, is seen only when a listed one changed with it, and a
-/// look costs a request or two for each listed element, so it reads only
-/// those an unfiltered snapshot prints with `most`
-/// (`limits.snapshot_elements`); upgrade when a platform can read a whole
-/// window and keep the handles it gave out.
-fn differs(platform: &mut dyn Platform, snapshot: &Snapshot, most: usize) -> Result<bool, Error> {
+/// An element that appeared since the snapshot, or one that said nothing
+/// then, is seen only when a listed one changed with it, and a look costs a
+/// request or two for each listed element, so it reads only those an
+/// unfiltered snapshot prints with `most` (`limits.snapshot_elements`).
+pub(super) fn differs(
+    platform: &mut dyn Platform,
+    snapshot: &Snapshot,
+    most: usize,
+) -> Result<bool, Error> {
     for listed in snapshot.printed(most) {
         let Some(handle) = snapshot.handle(listed.id) else {
             continue;
@@ -177,11 +183,18 @@ fn differs(platform: &mut dyn Platform, snapshot: &Snapshot, most: usize) -> Res
             Err(error) => return Err(error),
         };
         let mut now = Element::read(listed.id, listed.depth, now);
+        // Read alone, a window says nothing of what is not in it.
+        now.state.page_unread = listed.state.page_unread;
+        now.state.page_withheld = listed.state.page_withheld;
+        now.state.elements_unread = listed.state.elements_unread;
         if listed.state.columns_unread {
             // Read alone it has them, and nothing says that they changed.
             now.value.clone_from(&listed.value);
             now.state.columns_unread = true;
         }
+        // Read alone, an element says nothing of what is or is not in it.
+        now.state.rows_unread = listed.state.rows_unread;
+        now.state.text_unread = listed.state.text_unread;
         if now != *listed {
             return Ok(true);
         }

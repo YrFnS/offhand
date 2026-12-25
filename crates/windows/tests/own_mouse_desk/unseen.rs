@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, WindowChange};
 use offhand_core::error::Error;
+use offhand_core::perception::Bounds;
 use offhand_core::platform::{
     Answer, CaptureTarget, Captured, ElementAction, ElementHandle, InputEvent, Menu, OpenTarget,
     Placed, Platform, Posted, RawElement, Window, WindowHandle,
@@ -35,6 +36,8 @@ impl Unseen {
 }
 
 impl Platform for Unseen {
+    offhand_core::lacks!(apps, displays, person_input);
+
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.platform.windows()
     }
@@ -87,6 +90,10 @@ impl Platform for Unseen {
 
     fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
         self.platform.open(target, names)
+    }
+
+    fn pictured(&mut self, window: WindowHandle, whole: Bounds) -> Bounds {
+        self.platform.pictured(window, whole)
     }
 
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {

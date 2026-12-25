@@ -14,6 +14,13 @@
 //! from the name of an app, and no other element's description is asked
 //! for: elsewhere it is help text (a title bar's Close button is described
 //! as "Closes the window"), not content.
+//!
+//! A cell of a table in an app on a .NET Framework before 4.8 is such an
+//! element too, with no Value pattern and no description. Windows Forms tells
+//! MSAA what the cell shows, `(null)` for an empty one, and of a row the text
+//! of all its cells, and UI Automation hands that on as the value of its
+//! LegacyIAccessible pattern (learn.microsoft.com, "LegacyIAccessible Control
+//! Pattern"). So a row with no description holds that.
 
 use std::collections::HashMap;
 
@@ -21,21 +28,34 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
     UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_DataItemControlTypeId,
-    UIA_IsPasswordPropertyId, UIA_IsValuePatternAvailablePropertyId,
-    UIA_LegacyIAccessibleDescriptionPropertyId, UIA_ListItemControlTypeId, UIA_PROPERTY_ID,
-    UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId,
+    UIA_DocumentControlTypeId, UIA_IsPasswordPropertyId,
+    UIA_IsRangeValuePatternAvailablePropertyId, UIA_IsTextPatternAvailablePropertyId,
+    UIA_IsValuePatternAvailablePropertyId, UIA_LegacyIAccessibleDescriptionPropertyId,
+    UIA_LegacyIAccessibleValuePropertyId, UIA_ListItemControlTypeId, UIA_PROPERTY_ID,
+    UIA_RangeValueValuePropertyId, UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId,
 };
 use windows::core::Result;
 
 use crate::cache;
 use crate::mapping::{self, Properties};
+use crate::range;
 
 /// What the query fetches of each element it matches.
-pub(super) const PROPERTIES: [UIA_PROPERTY_ID; 3] = [
+pub(super) const PROPERTIES: [UIA_PROPERTY_ID; 7] = [
     UIA_RuntimeIdPropertyId,
     UIA_ValueValuePropertyId,
     UIA_LegacyIAccessibleDescriptionPropertyId,
+    UIA_LegacyIAccessibleValuePropertyId,
+    UIA_IsValuePatternAvailablePropertyId,
+    UIA_IsRangeValuePatternAvailablePropertyId,
+    UIA_RangeValueValuePropertyId,
 ];
+
+/// The most UTF-16 units of a text that UI Automation gives as the value of
+/// a text box it reads through MSAA (Windows 11, a text box and a rich text
+/// box of Windows Forms with 176,427). A control that says its value by
+/// itself can have more: one of Windows Forms gave 10,008.
+pub(crate) const VALUE_UNITS: usize = 4095;
 
 /// The control types of a row: an item of a list, and an item of a grid.
 pub(super) const ROWS: [UIA_CONTROLTYPE_ID; 2] =
@@ -44,9 +64,10 @@ pub(super) const ROWS: [UIA_CONTROLTYPE_ID; 2] =
 /// What the query answered for one element.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Held {
-    /// What the Value pattern answered, of an element that has the pattern.
+    /// What the Value pattern answered, of an element that has the pattern,
+    /// or the number of a slider without it (`range`).
     pub value: Option<String>,
-    /// The element's description, or the columns of a row (`columns`).
+    /// What a row says of itself (`said`), or its columns (`columns`).
     pub described: Option<String>,
 }
 
@@ -54,17 +75,17 @@ pub(super) struct Held {
 pub(super) type Holdings = HashMap<Vec<i32>, Held>;
 
 /// Matches an element that is not a password field and either has a value
-/// or is a row.
+/// or is a row or a slider.
 pub(super) fn condition(automation: &IUIAutomation2) -> Result<IUIAutomationCondition> {
     let is = |property, wanted: VARIANT| {
         // SAFETY: `automation` is a live COM object and the variant outlives the call.
         unsafe { automation.CreatePropertyCondition(property, &wanted) }
     };
     let mut holds = is(UIA_IsValuePatternAvailablePropertyId, true.into())?;
-    for row in ROWS {
-        let is_row = is(UIA_ControlTypePropertyId, row.0.into())?;
+    for kind in ROWS.into_iter().chain(range::ROLES) {
+        let is_kind = is(UIA_ControlTypePropertyId, kind.0.into())?;
         // SAFETY: all three are live COM objects, which is all the call needs.
-        holds = unsafe { automation.CreateOrCondition(&holds, &is_row) }?;
+        holds = unsafe { automation.CreateOrCondition(&holds, &is_kind) }?;
     }
     let not_password = is(UIA_IsPasswordPropertyId, false.into())?;
     // SAFETY: all three are live COM objects, which is all the call needs.
@@ -74,16 +95,32 @@ pub(super) fn condition(automation: &IUIAutomation2) -> Result<IUIAutomationCond
 /// Whether the query is worth a request for one element: it has a value
 /// that may be read, or it is a row outside a password field.
 pub(super) fn asked(control_type: UIA_CONTROLTYPE_ID, properties: &Properties) -> bool {
-    !properties.password && (properties.value_read_only.is_some() || ROWS.contains(&control_type))
+    mapping::value_may_be_read(properties) || (!properties.password && ROWS.contains(&control_type))
 }
 
 /// What the query answered for `element`, from its cache, which holds
 /// `PROPERTIES`.
 pub(super) fn read(element: &IUIAutomationElement) -> Result<Held> {
+    let numbered = cache::flag(element, UIA_IsRangeValuePatternAvailablePropertyId)?
+        && !cache::flag(element, UIA_IsValuePatternAvailablePropertyId)?;
     Ok(Held {
-        value: cache::text(element, UIA_ValueValuePropertyId)?,
-        described: cache::text(element, UIA_LegacyIAccessibleDescriptionPropertyId)?,
+        value: if numbered {
+            Some(cache::real(element, UIA_RangeValueValuePropertyId)?.to_string())
+        } else {
+            cache::text(element, UIA_ValueValuePropertyId)?
+        },
+        described: said(
+            cache::text(element, UIA_LegacyIAccessibleDescriptionPropertyId)?,
+            cache::text(element, UIA_LegacyIAccessibleValuePropertyId)?,
+        ),
     })
+}
+
+/// What a row says that it holds: its description, or without one the value
+/// that it has for MSAA (the module's note).
+pub(super) fn said(described: Option<String>, value: Option<String>) -> Option<String> {
+    let says = |text: &String| !text.is_empty();
+    described.filter(says).or_else(|| value.filter(says))
 }
 
 /// What the elements of `window` hold, in one request whose tree filter is
@@ -116,6 +153,30 @@ fn gather(node: &IUIAutomationElement, holdings: &mut Holdings) -> Result<()> {
     Ok(())
 }
 
+/// Whether the value an element `held` is the start of a longer one, for all
+/// that can be told from it: one that has `VALUE_UNITS` by chance is taken
+/// for it too. `platform::whole` reads the rest.
+pub(super) fn cut(properties: &Properties, held: &Held) -> bool {
+    let full = |value: &String| value.encode_utf16().count() == VALUE_UNITS;
+    mapping::value_may_be_read(properties) && held.value.as_ref().is_some_and(full)
+}
+
+/// Whether `node` is a document whose text is in its Text pattern and nowhere
+/// in the tree, as that of WPF's rich text box is: it has no value, and as a
+/// `leaf` nothing below it. From its cache. A web page is a document too, and
+/// what it says is below it.
+pub(super) fn says_nothing(
+    node: &IUIAutomationElement,
+    properties: &Properties,
+    leaf: bool,
+) -> Result<bool> {
+    Ok(leaf
+        && !properties.password
+        && properties.value_read_only.is_none()
+        && cache::number(node, UIA_ControlTypePropertyId)? == UIA_DocumentControlTypeId.0
+        && cache::flag(node, UIA_IsTextPatternAvailablePropertyId)?)
+}
+
 /// What a snapshot lists as the element's value. An element with the Value
 /// pattern has what the pattern answered, as its content
 /// (`mapping::content`), whatever else it is. A row without the pattern has
@@ -135,4 +196,23 @@ pub(super) fn content(
     } else {
         None
     }
+}
+
+/// `holdings`, and what `read` gives of each of `asked` that it lacks, for as
+/// long as `in_time` holds.
+pub(super) fn fill<T>(
+    mut holdings: Holdings,
+    asked: Vec<(Vec<i32>, T)>,
+    in_time: impl Fn() -> bool,
+    read: impl Fn(&T) -> Result<Option<Held>>,
+) -> Result<Holdings> {
+    for (id, node) in asked {
+        if !holdings.contains_key(&id)
+            && in_time()
+            && let Some(held) = read(&node)?
+        {
+            holdings.insert(id, held);
+        }
+    }
+    Ok(holdings)
 }

@@ -21,6 +21,15 @@ const PAUSE_QUIET_MILLIS_MOST: u32 = 10_000;
 /// lent key ends that much later, and a longer wait would read as a hang.
 const TYPE_SETTLE_MILLIS_MOST: u32 = 5000;
 
+/// The least `seen_millis` may be: five times the 10 ms a busy system may
+/// leave a thread waiting for its turn, for a thread that has to have two.
+/// Below it a good line fails on a computer that does nothing else.
+const SEEN_MILLIS_LEAST: u32 = 50;
+
+/// The most `seen_millis` may be. Nothing more is posted meanwhile, but a
+/// watch that Windows removed is found out only then.
+const SEEN_MILLIS_MOST: u32 = 5000;
+
 /// The slowest `pointer_speed` may be, short of 0. A travel takes at most
 /// a second (see the session's `travel`), so a slower speed would be cut
 /// to that second on nearly every way longer than this many points, and
@@ -61,15 +70,17 @@ pub struct Drive {
     /// keep the file out of its reach.
     pub allow: Allow,
     /// How long a `type` line waits after each character it types, in
-    /// milliseconds, so that a slow app reads each one. 0 types without a
-    /// wait.
+    /// milliseconds, so that a slow app reads each one. 0 types without that
+    /// wait. On Windows the next key waits for the app to have taken this one,
+    /// too.
     pub type_pause_millis: u32,
     /// How long a key that a `type` line lent to a character stays lent
     /// after its last press, in milliseconds, before it is given back.
     /// Linux only: X sends a key and not a character, and an app that
     /// gets to the press after the key is given back reads nothing for
     /// it. A batch that typed through a lent key ends up to this much
-    /// later; nothing waits where none was lent. 0 gives back at once. At
+    /// later, and so does a character that finds every spare key lent;
+    /// nothing waits where none was lent. 0 gives back at once. At
     /// most `TYPE_SETTLE_MILLIS_MOST`.
     pub type_settle_millis: u32,
     /// Whether a move of the person's own mouse pauses a drive session. A
@@ -89,6 +100,13 @@ pub struct Drive {
     /// mouse nor the keyboard in that time. 0 goes on without listening.
     /// At most `PAUSE_QUIET_MILLIS_MOST`.
     pub pause_quiet_millis: u32,
+    /// How long offhand waits, after each event it posts, for its own watch
+    /// of the person's input to see that event go by, in milliseconds. A
+    /// line whose event is not seen by then fails, because a watch that sees
+    /// nothing would not see the person either. A busy computer can need
+    /// longer. Windows only. At least `SEEN_MILLIS_LEAST`, at most
+    /// `SEEN_MILLIS_MOST`.
+    pub seen_millis: u32,
     /// Whether `window front`, when the system does not bring the
     /// session's window to the front at the first request, presses and
     /// lets go of Ctrl once and asks again: a system gives the front more
@@ -109,7 +127,8 @@ pub struct Drive {
     /// Otherwise at least `POINTER_SPEED_LEAST` and at most
     /// `POINTER_SPEED_MOST`. The pointer travels only inside the
     /// session's window: from a place outside it, or one the platform
-    /// cannot read, it jumps.
+    /// cannot read, it jumps. A drag on the agent's own desktop goes at this
+    /// speed too, and with 0 at 1500 points per second: it never jumps.
     pub pointer_speed: u32,
 }
 
@@ -122,6 +141,7 @@ impl Default for Drive {
             pause_on_move: true,
             pause_grace_millis: 300,
             pause_quiet_millis: 1000,
+            seen_millis: 250,
             front_tap: false,
             pointer_speed: 0,
         }
@@ -144,6 +164,15 @@ impl Drive {
                     format!("drive.{key} must be at most {most}"),
                 ));
             }
+        }
+        if !(SEEN_MILLIS_LEAST..=SEEN_MILLIS_MOST).contains(&self.seen_millis) {
+            return Err(Error::new(
+                ErrorCode::InvalidConfig,
+                format!(
+                    "drive.seen_millis must be at least {SEEN_MILLIS_LEAST} and at most \
+                     {SEEN_MILLIS_MOST}"
+                ),
+            ));
         }
         let speed = self.pointer_speed;
         if speed != 0 && !(POINTER_SPEED_LEAST..=POINTER_SPEED_MOST).contains(&speed) {

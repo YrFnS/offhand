@@ -4,23 +4,21 @@
 //! `observe` prints from it, reads one element again by its handle (the
 //! read that comes just before an action) and captures the window's
 //! picture. It only looks: nothing is acted on, and no picture is kept.
+//! With `--line` each run ends with that one line, which does act (see
+//! `bench_line`).
 
 use std::time::Duration;
 
-use offhand_core::config::Limits;
+use offhand_core::config::Config;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::{Filter, Snapshot};
 use offhand_core::platform::{CaptureTarget, Platform};
 use serde_json::{Value, json};
 
 use crate::args::BenchArgs;
+use crate::bench_line::Acting;
 use crate::observe::{Advice, choose};
 use crate::window_form;
-
-/// How many runs `--runs` asks for when it is not given.
-// shortcut: a flag default and no setting, because the config was not this
-// change's to edit; read it from the config once a `bench.runs` key exists.
-pub const DEFAULT_RUNS: u32 = 5;
 
 const ADVICE: Advice = Advice {
     none: "; `offhand windows` lists the open windows",
@@ -48,7 +46,7 @@ struct Size {
 /// between its answers just before and just after.
 pub fn run(
     args: &BenchArgs,
-    limits: &Limits,
+    config: &Config,
     platform: &mut dyn Platform,
     clock: &mut dyn FnMut() -> Duration,
 ) -> Result<(String, Value), Error> {
@@ -59,8 +57,12 @@ pub fn run(
         mut element,
         mut capture,
     ] = STEPS.map(|_| Vec::new());
+    let limits = &config.limits;
+    let runs = args.runs.unwrap_or(config.bench.runs);
+    let line = (args.line.as_deref()).map(Acting::parse).transpose()?;
+    let (mut acting, mut acted) = (None, Vec::new());
     let mut measured = None;
-    for _ in 0..args.runs {
+    for _ in 0..runs {
         let listed = timed(clock, &mut windows, || platform.windows())?;
         // The first listing chooses the window, and every run measures it.
         let window = match measured {
@@ -85,6 +87,14 @@ pub fn run(
         timed(clock, &mut element, || platform.element(handle))?;
         let target = CaptureTarget::Window(window.handle);
         timed(clock, &mut capture, || platform.capture(target))?;
+        if let Some(line) = &line {
+            let acting = match &mut acting {
+                Some(acting) => acting,
+                None => acting.insert(Acting::on(line, &window, config)?),
+            };
+            acting.look(platform)?;
+            timed(clock, &mut acted, || acting.act(platform))?;
+        }
         let size = Size {
             elements: read.elements().len(),
             printed,
@@ -108,17 +118,18 @@ pub fn run(
         size.printed,
         size.chars,
         size.reread,
-        args.runs,
+        runs,
         "",
         "fastest",
         "median",
         "slowest",
     );
     let mut millis = serde_json::Map::new();
-    for (step, samples) in STEPS
+    let looked = STEPS
         .into_iter()
-        .zip([windows, snapshot, text, element, capture])
-    {
+        .zip([windows, snapshot, text, element, capture]);
+    let acted = (!acted.is_empty()).then_some(("line", acted));
+    for (step, samples) in looked.chain(acted) {
         let [fastest, median, slowest] = spread(samples).map(to_millis);
         table.push_str(&format!(
             "{step:<9}{fastest:>11.3}{median:>11.3}{slowest:>11.3}\n"
@@ -128,9 +139,9 @@ pub fn run(
             json!({ "fastest": fastest, "median": median, "slowest": slowest }),
         );
     }
-    let data = json!({
+    let mut data = json!({
         "window": window_form::json(&window, chars),
-        "runs": args.runs,
+        "runs": runs,
         "snapshot": {
             "elements": size.elements,
             "printed": size.printed,
@@ -139,6 +150,9 @@ pub fn run(
         "reread": size.reread,
         "millis": millis,
     });
+    if let Some(line) = line {
+        data["line"] = line.to_string().into();
+    }
     Ok((table, data))
 }
 

@@ -6,6 +6,7 @@ use windows::Win32::Foundation::{E_ACCESSDENIED, HWND};
 use windows::core::HRESULT;
 
 use super::WindowsPlatform;
+use crate::act::Failed;
 use crate::until_modal;
 
 /// The error for a handle that no window's latest snapshot gave out.
@@ -34,6 +35,14 @@ impl WindowsPlatform {
     pub(super) fn snapshot_error(&self, window: HWND, error: &windows::core::Error) -> Error {
         let gone = self.admit(window).err();
         gone.unwrap_or_else(|| self.io_error(error, "read the window"))
+    }
+
+    /// The error for an action that was not performed.
+    pub(super) fn failed(&self, failed: Failed) -> Error {
+        match failed {
+            Failed::Element(code, why) => Error::new(code, why),
+            Failed::Os(error) => self.act_error(&error),
+        }
     }
 
     /// The error for a failed read of one element: it is gone, or its app

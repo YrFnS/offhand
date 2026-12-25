@@ -1,5 +1,7 @@
 //! Asking the person at the machine about a line the safety gate stopped.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use crate::actions::Command;
@@ -11,12 +13,17 @@ use crate::safety::{secret_field, types_character};
 use crate::text::{printable, quote, quote_shown, shorten, visible};
 
 /// How a session asks.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct Asking {
     /// How long the question waits for an answer.
     pub wait: Duration,
     /// The most characters shown of each text that is not offhand's own.
     pub chars: usize,
+    /// The most questions the session puts to the person (see
+    /// `Session::with_questions`), and how many it has put, which every copy
+    /// of this counts together.
+    pub most: usize,
+    put: Rc<Cell<usize>>,
 }
 
 impl Asking {
@@ -24,7 +31,23 @@ impl Asking {
         Self {
             wait: Duration::from_millis(u64::from(safety.confirm_millis)),
             chars: safety.confirm_chars,
+            most: usize::MAX,
+            put: Rc::default(),
         }
+    }
+
+    /// Puts `question` to the person and gives their answer. Once the
+    /// session has put as many as it may, nobody is asked, which is no yes.
+    fn put(&self, platform: &mut dyn Platform, question: &str) -> Result<Answer, Error> {
+        if self.put.get() >= self.most {
+            let most = self.most;
+            return Err(Error::new(
+                ErrorCode::NeedsConfirm,
+                format!("this run may put {most} questions to them, and has"),
+            ));
+        }
+        self.put.set(self.put.get() + 1);
+        platform.confirm(question, self.wait)
     }
 }
 
@@ -36,15 +59,15 @@ impl Asking {
 /// marks that nothing in it can end: a window that draws text from right to
 /// left orders it by them (`dialog_order` in the Linux crate). Text on its way into a password field, or a field for the
 /// details of a payment card, is not shown, only how long it is: the screen
-/// may be in view of others, and the person approves that it is typed, not
-/// what it says. `end` is the element a drag ends on, which the person
+/// may be in view of others, and the person approves that it is typed or
+/// set, not what it says. `end` is the element a drag ends on, which the person
 /// approves with the one it starts on.
 pub(super) fn question(
     command: &Command,
     element: Option<&Element>,
     end: Option<&Element>,
     reason: &str,
-    asking: Asking,
+    asking: &Asking,
 ) -> String {
     let quoted = |text: &str| shorten(&visible(text), asking.chars);
     let seconds = asking.wait.as_millis().div_ceil(1000);
@@ -142,8 +165,8 @@ pub(super) fn approval(
     (element, end): (Option<&Element>, Option<&Element>),
     reason: &str,
 ) -> Result<(), Error> {
-    let question = question(command, element, end, reason, asking);
-    let answer = platform.confirm(&question, asking.wait);
+    let question = question(command, element, end, reason, &asking);
+    let answer = asking.put(platform, &question);
     let outcome = match answer {
         Ok(Answer::Yes) => return Ok(()),
         Ok(Answer::No) => "The person at the machine said no.".to_owned(),
@@ -173,7 +196,7 @@ pub(super) const WHAT_TO_DO: &str =
 /// own: nothing in them is the caller's or the screen's. A yes is to that
 /// and to no line of the session, and `approval` never counts for it. The
 /// error says why it is no yes.
-pub(super) fn real_input(platform: &mut dyn Platform, asking: Asking) -> Result<(), String> {
+pub(super) fn real_input(platform: &mut dyn Platform, asking: &Asking) -> Result<(), String> {
     let seconds = asking.wait.as_millis().div_ceil(1000);
     let question = format!(
         "An AI agent asks to use your own mouse and keyboard, and offhand needs your approval \
@@ -184,7 +207,7 @@ pub(super) fn real_input(platform: &mut dyn Platform, asking: Asking) -> Result<
          Your own mouse or keyboard pauses that. A step that sends, deletes, pays or signs in \
          still asks you each time."
     );
-    match platform.confirm(&question, asking.wait) {
+    match asking.put(platform, &question) {
         Ok(Answer::Yes) => Ok(()),
         Ok(Answer::No) => Err("the person at the machine said no to it".to_owned()),
         Ok(Answer::TimedOut) => Err(format!(

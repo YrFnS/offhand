@@ -1,3 +1,5 @@
+use offhand_core::platform::MadeBy;
+
 use crate::listed::{Owner, Seen, Verdict, judge};
 
 const LISTED: Owner = Owner {
@@ -43,4 +45,15 @@ fn a_closed_window_is_gone() {
 fn a_window_of_no_known_process_is_never_taken_for_the_one_listed() {
     assert_eq!(judge(Some(LISTED), Seen::Unknown), Verdict::Unknown);
     assert_eq!(judge(None, Seen::Unknown), Verdict::Unknown);
+}
+
+#[test]
+fn core_is_told_the_process_or_that_nobody_knows_it() {
+    let process = MadeBy::Process {
+        id: LISTED.process,
+        started: LISTED.started,
+    };
+    assert_eq!(MadeBy::from(Seen::Owned(LISTED)), process);
+    assert_eq!(MadeBy::from(Seen::Unknown), MadeBy::Unknown);
+    assert_eq!(MadeBy::from(Seen::Gone), MadeBy::Gone);
 }

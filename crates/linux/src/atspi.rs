@@ -7,6 +7,7 @@ use zbus::wire::OwnedObjectPath;
 
 use crate::bus::{Answer, Bus, PROPERTIES, read};
 use crate::mapping::{Facts, Held};
+use crate::said::plain;
 
 const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 pub(crate) const ACTION: &str = "org.a11y.atspi.Action";
@@ -165,7 +166,7 @@ pub(crate) fn value_fact(facts: &Facts) -> Option<Fact> {
 /// The value an answer to `fact` holds.
 pub(crate) fn value_of(fact: Fact, answer: &Answer) -> Option<String> {
     match fact {
-        Fact::Text => read(answer),
+        Fact::Text => read(answer).map(plain),
         Fact::Value => held::<f64>(answer).map(|held| held.to_string()),
         Fact::Role
         | Fact::Name

@@ -46,15 +46,13 @@ use std::time::{Duration, Instant};
 use offhand_core::config::{Browser, MARK, own_folder, profile_text};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::text::printable;
-use windows::Win32::Foundation::{HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0};
-use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
-use windows::core::{Owned, w};
 
 use super::OwnDesktop;
 use super::profile_files::{
     Listing, SHARING_VIOLATION, emptied, holds_nothing, listing, open_in, written,
 };
 use crate::own_open;
+use crate::turn::Turn;
 
 /// What the mark of a spare says. That of a folder the settings name is
 /// empty (see the module's note).
@@ -64,10 +62,6 @@ const SPARE: &[u8] = b"spare";
 /// was ended. One that is to be emptied is given less
 /// (`profile_files::EMPTIED`): the sign-ins in this one are in no other.
 const KEPT: Duration = Duration::from_secs(10);
-
-/// How long a session waits for its `Turn`, which takes another some
-/// milliseconds.
-const TURN: Duration = Duration::from_secs(10);
 
 /// The profile folder, while one session has it: the session holds its
 /// mark file open, shared with nobody.
@@ -188,6 +182,17 @@ impl Profile {
         }
     }
 
+    /// What the caller is told when this is a spare in the place of the
+    /// folder that `settings` keep: a page finds a stranger there, and no
+    /// sign-in lasts. Nothing for the kept one, and where none is kept.
+    pub(crate) fn stands_in(&self, settings: &Browser) -> Option<String> {
+        (settings.keep_profile && !self.keep).then(|| {
+            "this session's browser has an empty profile, signed in nowhere, since the kept one \
+             is in use. What it stores is deleted when the session ends"
+                .to_owned()
+        })
+    }
+
     /// Whether its mark says that it is a spare.
     fn is_spare(&self) -> Result<bool, Error> {
         let mut says = Vec::new();
@@ -220,7 +225,7 @@ impl Profile {
             ));
         }
         let failed = |to: &str, error: &io::Error| failed(to, folder, error);
-        let turn = Turn::wait();
+        let turn = Turn::at_a_profile();
         // As it is named, before anything is made.
         profile_text(folder)?;
         own_folder(folder, false)?;
@@ -309,40 +314,6 @@ fn failed(to: &str, folder: &Path, error: &io::Error) -> Error {
     Error::new(ErrorCode::Io, message)
 }
 
-/// This thread's turn to look at a folder, make it and mark it, which one
-/// session does at a time: a folder that another has made and not marked yet
-/// would be taken for somebody else's.
-struct Turn(Owned<HANDLE>);
-
-impl Turn {
-    /// None when it did not come within `TURN`, or Windows gives no such
-    /// mutex. The look goes on without: the mark still lets one session have
-    /// a folder, and the worst is that one just made, and not marked yet, is
-    /// taken for somebody else's. A spare is then passed over, and the first
-    /// folder is `invalid_config` for that one `open`.
-    fn wait() -> Option<Self> {
-        // SAFETY: the name is a literal that ends in a zero, no security
-        // attributes are given, as the call allows, and the handle it gives
-        // is closed once, by what holds it from here on.
-        let turn = unsafe {
-            let made = CreateMutexW(None, false, w!("Local\\offhand-profile-folder"));
-            Owned::new(made.ok()?)
-        };
-        // SAFETY: the handle is the open one of the mutex.
-        let came = unsafe { WaitForSingleObject(*turn, TURN.as_millis() as u32) };
-        // Abandoned: the thread whose turn it was has ended in it.
-        (came == WAIT_OBJECT_0 || came == WAIT_ABANDONED).then_some(Self(turn))
-    }
-}
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        // SAFETY: the handle is open, and this thread has the mutex: `wait`
-        // gave it, and a raw handle keeps a `Turn` on its thread.
-        _ = unsafe { ReleaseMutex(*self.0) };
-    }
-}
-
 /// The path Windows has for `folder`, which is there: every link followed,
 /// every part as the disk spells it, and written plainly.
 pub(super) fn real(folder: &Path) -> io::Result<PathBuf> {
@@ -364,6 +335,7 @@ impl OwnDesktop {
         }
         let ending = || own_open::ending(program).unwrap_or(false);
         let taken = Profile::for_session(settings, ending)?;
+        self.notes.borrow_mut().extend(taken.stands_in(settings));
         Ok(self.profile.get_or_init(|| taken))
     }
 }

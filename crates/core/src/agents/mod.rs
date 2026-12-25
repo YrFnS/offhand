@@ -17,6 +17,9 @@
 //! `window-103.lock` and `window-103.json` (see `claim`), with the number
 //! of the display before that of the window where each display has its own.
 //!
+//! `stop-key.json` says when an agent last pressed the stop key, while others
+//! were there (see `turns`).
+//!
 //! A server on both desktops is one agent with a session on each: one
 //! number, one stop, and windows of their own for each of the two (see
 //! `Seat::beside`).
@@ -36,17 +39,22 @@ mod claim;
 mod entry;
 mod files;
 mod list;
+mod lock;
 mod seat;
+mod turns;
 
 pub use entry::{Entry, Named, State};
 pub use files::Files;
 pub use list::{Agent, list, stop, stop_one};
 pub use seat::Seat;
+pub use turns::Turn;
 
 #[cfg(test)]
 mod beside_tests;
 #[cfg(test)]
 mod claim_tests;
+#[cfg(test)]
+mod closed_tests;
 #[cfg(test)]
 pub(crate) mod fixtures;
 #[cfg(test)]
@@ -57,6 +65,8 @@ mod race_tests;
 mod seat_tests;
 #[cfg(test)]
 mod several_tests;
+#[cfg(test)]
+mod turns_tests;
 #[cfg(test)]
 mod unlisted_tests;
 

@@ -100,6 +100,7 @@ fn json_carries_the_same_checks_in_the_envelope() {
         "the person's own input",
         "stop key",
         "window list",
+        "screenshots",
     ];
     assert_eq!(names, expected);
     assert_eq!(checks[0]["status"], "problem");
@@ -154,4 +155,20 @@ fn bad_arguments_exit_with_two() {
         serde_json::from_slice(&output.stdout).expect("one JSON object");
     assert_eq!(printed["command"], "doctor");
     assert_eq!(printed["error"]["code"], "invalid_args");
+}
+
+#[test]
+fn a_home_spelled_with_more_slashes_does_not_show_the_account_name() {
+    let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let root = if cfg!(windows) { r"C:\Users" } else { "/home" };
+    for (home, named) in [("/zaphod/", "/zaphod/"), ("/zaphod", "//zaphod/")] {
+        let output = binary()
+            .args(["doctor", "--config", &format!("{root}{named}no.toml")])
+            .env(variable, format!("{root}{home}"))
+            .output()
+            .expect("the offhand binary runs");
+        let shown = String::from_utf8_lossy(&output.stdout);
+        assert!(shown.contains("no.toml") && shown.contains('~'), "{shown}");
+        assert!(!shown.contains("zaphod"), "{shown}");
+    }
 }

@@ -89,8 +89,13 @@ pub fn run_watched(
 /// person was to be shown the agent's own desktop and was not: the watch
 /// window could not be made, or was lost by the end of the run. It is the
 /// last line of the text, and `watch` in the JSON. The run went on unseen,
-/// and says so. Any other result is as it was.
+/// and says so. The JSON of every run on that desktop has `watched`: whether
+/// the person was shown it, which one with the watch window turned off tells
+/// too. Any other result is as it was.
 pub fn unseen(shown: Option<&Shown>, (mut text, mut data): (String, Value)) -> (String, Value) {
+    if let Some(shown) = shown {
+        data["watched"] = Value::from(*shown == Shown::Yes);
+    }
     match shown {
         Some(failed @ (Shown::Failed(_) | Shown::Lost)) => {
             let said = failed.said();
@@ -160,6 +165,7 @@ pub fn run(
             line: opening.len() + stop.line,
             error: stop.error,
         }),
+        notes: [opened.notes, ran.notes].concat().into(),
         ..ran
     })
 }

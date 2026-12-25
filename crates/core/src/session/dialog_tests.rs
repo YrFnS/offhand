@@ -18,29 +18,34 @@ use crate::platform::{
 };
 
 /// The fixture screen as a desktop with a window manager answers for it.
-struct Desk {
-    fake: FakePlatform,
+pub(super) struct Desk {
+    pub fake: FakePlatform,
     /// How many more times the keyboard is found in the window, before a
     /// dialog has it.
     stays: usize,
     /// The list that `popup_at` finds, and the window that opened it.
-    popup: Option<(WindowHandle, Bounds)>,
+    pub popup: Option<(WindowHandle, Bounds)>,
     /// The window that cannot be read.
     unread: Option<WindowHandle>,
+    /// Once this many events went out, this window is on top.
+    pub covers_after: Option<(usize, Bounds)>,
 }
 
 impl Desk {
-    const fn new(fake: FakePlatform) -> Self {
+    pub(super) const fn new(fake: FakePlatform) -> Self {
         Self {
             fake,
             stays: usize::MAX,
             popup: None,
             unread: None,
+            covers_after: None,
         }
     }
 }
 
 impl Platform for Desk {
+    crate::lacks!(capture, apps, displays, open, person_input);
+
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.fake.windows()
     }
@@ -96,7 +101,13 @@ impl Platform for Desk {
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
-        self.fake.input(event)
+        self.fake.input(event)?;
+        if let Some((_, cover)) =
+            (self.covers_after).filter(|(events, _)| *events == self.fake.received().len())
+        {
+            self.fake.set_covers(&[cover]);
+        }
+        Ok(())
     }
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {

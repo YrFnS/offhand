@@ -74,3 +74,26 @@ fn a_run_that_cannot_start_ends_with_the_code_of_its_error() {
         assert!(shown.contains(r#""command": "run""#), "{shown}");
     }
 }
+
+#[test]
+fn a_run_with_json_lines_says_its_error_on_one_line() {
+    let config = test_file("fixtures/empty.toml").display().to_string();
+    let run = |options: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_offhand"))
+            .args([&["run", "--json-lines", "--config", &config][..], options].concat())
+            .output()
+            .expect("the offhand binary runs");
+        (output.status.code(), stdout(&output))
+    };
+    for (options, exit, code) in [
+        (&["tidy the desktop"][..], 1, "unsupported"),
+        (&[], 2, "invalid_args"),
+        (&["a task", "--json"], 2, "invalid_args"),
+    ] {
+        let (ended, shown) = run(options);
+        assert_eq!(ended, Some(exit), "{shown}");
+        assert_eq!(shown.matches('\n').count(), 1, "{shown}");
+        assert!(shown.contains(&format!(r#""code":"{code}""#)), "{shown}");
+        assert!(shown.contains(r#""ok":false"#), "{shown}");
+    }
+}

@@ -2,7 +2,7 @@
 //! in place of the pointer and the keyboard, which that desktop lacks.
 
 use super::tree::ElementHandle;
-use crate::actions::{Button, Direction, Key};
+use crate::actions::{Button, Direction, Key, Modifiers};
 
 /// One thing posted to a window as messages of its own. Each is whole,
 /// with nothing held down after it, but for the parts of a drag: core
@@ -34,6 +34,34 @@ pub enum Posted {
     /// A press and a release of one key, with no modifier held, to the
     /// element `to`.
     Key { to: ElementHandle, key: Key },
+    /// A `Click` or a `Key` that its app takes with `modifiers` held down. A
+    /// platform holds them for the window it posts to alone, and has let go
+    /// of them when it returns, however it returns.
+    Held {
+        modifiers: Modifiers,
+        what: Box<Self>,
+    },
+}
+
+impl Posted {
+    /// The element that text or a key goes to.
+    pub fn element(&self) -> Option<ElementHandle> {
+        match self {
+            Self::Text { to, .. } | Self::Key { to, .. } => Some(*to),
+            Self::Held { what, .. } => what.element(),
+            Self::Click { .. } | Self::Wheel { .. } | Self::Drag { .. } => None,
+        }
+    }
+
+    /// This, with `modifiers` held down, where there are any.
+    #[must_use]
+    pub fn held(self, modifiers: Modifiers) -> Self {
+        if modifiers.is_empty() {
+            return self;
+        }
+        let what = Box::new(self);
+        Self::Held { modifiers, what }
+    }
 }
 
 /// The parts of a drag, in their order: one press, any number of moves,

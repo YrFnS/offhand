@@ -114,6 +114,7 @@ fn a_long_text_is_read_whole_and_a_password_never() {
     let document = elements.iter().find(|e| e.role == Role::Document);
     let document = document.expect("the window has a document");
     assert_eq!(document.value, None);
+    assert!(document.state.text_unread);
     let text = whole(&mut platform, &snapshot, document);
     assert_eq!(text.trim_end(), expected);
 
@@ -122,17 +123,20 @@ fn a_long_text_is_read_whole_and_a_password_never() {
         .find(|e| e.role == Role::TextField && !e.state.password)
         .expect("the window has a field");
     assert_eq!(whole(&mut platform, &snapshot, field), expected);
+    assert!(!field.state.text_unread, "its value is whole");
 
     let twice = format!("{expected}\r\n{expected}");
     assert!(twice.encode_utf16().count() > 4095);
     for name in ["Older TextBox", "Older RichTextBox"] {
         let older = elements.iter().find(|e| e.name == name);
         let older = older.expect("the window has the older text boxes");
+        assert!(older.state.text_unread, "{name}");
         assert_eq!(whole(&mut platform, &snapshot, older), twice, "{name}");
     }
 
     let drawn = elements.iter().find(|e| e.name == "Drawn");
     let drawn = drawn.expect("the window has the control that says its value");
+    assert!(!drawn.state.text_unread, "a longer value is whole");
     let said = "0123456789".repeat(1000) + "the last";
     assert_eq!(whole(&mut platform, &snapshot, drawn), said);
 
@@ -166,6 +170,26 @@ fn a_long_text_is_read_whole_and_a_password_never() {
     assert!(!snapshot_text(&snapshot).contains("dummy"));
     drop(job);
     same_front(front);
+}
+
+/// `move` shows no tooltip there, so what one says is read as text.
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn the_text_of_a_buttons_tooltip_is_read_as_its_text() {
+    let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
+        .expect("Windows makes a desktop and UI Automation starts");
+    let job = Job::new();
+    let script = "[void]$panel.Children.Add((New-Object Windows.Controls.Button \
+         -Property @{ Content='Save'; ToolTip='Saves the file' })); \
+         [void]$panel.Children.Add((New-Object Windows.Controls.Button \
+         -Property @{ Content='Close' }))";
+    let window = own_wpf::show(&mut platform, &job, script);
+    let read = Snapshot::read(&mut platform, window).expect("the window is read");
+    for (name, text) in [("Save", "Saves the file"), ("Close", "Close")] {
+        let button = read.elements().iter().find(|e| e.name == name);
+        let button = button.expect("the window has the button");
+        assert_eq!(whole(&mut platform, &read, button), text);
+    }
 }
 
 fn snapshot_text(snapshot: &Snapshot) -> String {

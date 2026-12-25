@@ -37,17 +37,21 @@ mod brought;
 mod change;
 mod choose;
 mod clock;
+mod cut;
 mod double;
 mod drive;
 mod fill;
 mod fresh;
 mod front;
+mod glance;
 mod held;
+mod last_seen;
 mod limits;
 mod line;
 mod look;
 mod menu;
 mod names;
+mod opened_in;
 mod opening;
 mod own_desktop;
 mod own_drag;
@@ -55,6 +59,7 @@ mod own_input;
 mod own_mouse;
 mod own_post;
 mod pause;
+mod paused;
 mod piece;
 mod point;
 mod rejudge;
@@ -73,6 +78,7 @@ pub use batch::Session;
 pub use brought::ChooseWindow;
 pub use change::Screen;
 pub use opening::{by_name, looks, needs_no_window};
+pub use point::names_one as names_a_point;
 pub use result::{BatchResult, Stop, Way};
 pub use settle::Settled;
 pub use several::Before;
@@ -85,6 +91,8 @@ mod admit_tests;
 mod ask_hidden_tests;
 #[cfg(test)]
 mod ask_tests;
+#[cfg(test)]
+mod askable_tests;
 #[cfg(test)]
 mod auto_fill_tests;
 #[cfg(test)]
@@ -108,6 +116,8 @@ mod clock_tests;
 #[cfg(test)]
 mod confirm_tests;
 #[cfg(test)]
+mod cut_tests;
+#[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
 mod drawn_menu_tests;
@@ -122,9 +132,15 @@ mod focus_tests;
 #[cfg(test)]
 mod fresh_tests;
 #[cfg(test)]
+mod front_cover_tests;
+#[cfg(test)]
 mod front_tests;
 #[cfg(test)]
+mod glance_tests;
+#[cfg(test)]
 mod held_tests;
+#[cfg(test)]
+mod last_seen_tests;
 #[cfg(test)]
 mod limits_tests;
 #[cfg(test)]
@@ -142,11 +158,15 @@ mod names_twin_tests;
 #[cfg(test)]
 mod open_tests;
 #[cfg(test)]
+mod opened_in_tests;
+#[cfg(test)]
 mod opening_tests;
 #[cfg(test)]
 mod own_address_tests;
 #[cfg(test)]
 mod own_break_tests;
+#[cfg(test)]
+mod own_combination_tests;
 #[cfg(test)]
 mod own_desktop_tests;
 #[cfg(test)]
@@ -178,11 +198,17 @@ mod pause_grace_tests;
 #[cfg(test)]
 mod pause_tests;
 #[cfg(test)]
+mod paused_tests;
+#[cfg(test)]
 mod piece_tests;
 #[cfg(test)]
 mod point_fixtures;
 #[cfg(test)]
+mod point_over_tests;
+#[cfg(test)]
 mod point_press_tests;
+#[cfg(test)]
+mod point_rim_tests;
 #[cfg(test)]
 mod point_tests;
 #[cfg(test)]
@@ -191,6 +217,8 @@ mod press_again_tests;
 mod rejudge_tests;
 #[cfg(test)]
 mod repeat_tests;
+#[cfg(test)]
+mod settle_glanced_tests;
 #[cfg(test)]
 mod settle_long_tests;
 #[cfg(test)]
@@ -210,9 +238,13 @@ mod state_tests;
 #[cfg(test)]
 mod stop_key_tests;
 #[cfg(test)]
+mod stop_turns_tests;
+#[cfg(test)]
 mod travel_cover_tests;
 #[cfg(test)]
 mod travel_tests;
+#[cfg(test)]
+mod unread_tests;
 #[cfg(test)]
 mod window_front_tests;
 #[cfg(test)]

@@ -38,11 +38,24 @@ pub struct Settled<'a> {
     pub on_screen_only: bool,
 }
 
+impl Settled<'_> {
+    /// Whether the window changed and shows nothing new: the same elements with
+    /// the same names and values, and only the focus, a state or a place is
+    /// another. A press moves the focus at once and can bring a page a second
+    /// later, which no wait is sure to be long enough for, so the caller is
+    /// told. That nothing changed at all it is told as it is.
+    pub fn early(&self) -> bool {
+        (self.before.as_ref()).is_some_and(|before| before.says_as(self.snapshot))
+    }
+}
+
 impl Session {
     /// Reads the window once when it reads as the current snapshot lists
     /// it. Otherwise it reads it into a new one, when two reads
     /// `limits.settle_quiet_millis` apart are the same, or as it is after
-    /// `limits.settle_most_millis`. It fails as `observe` does, and when
+    /// `limits.settle_most_millis`. A look after the batch that read the whole
+    /// window counts as the first of those reads, and as the only one when it
+    /// read as the snapshot lists. It fails as `observe` does, and when
     /// the person stops the session meanwhile. What is off screen of a long
     /// window is read, and not waited for.
     ///
@@ -56,6 +69,23 @@ impl Session {
     /// where the OS says that such a row took another's place has changed,
     /// though it reads as before (see `Snapshot::changed_places`).
     pub fn settle(&mut self, platform: &mut dyn Platform) -> Result<Settled<'_>, Error> {
+        let glanced = self.glanced.take();
+        if self.shows_as_glanced(glanced.as_ref()) {
+            // A session whose key cannot be watched may still read.
+            if let Err(stop) = self.may_act(platform)
+                && self.stopped()
+            {
+                return Err(stop);
+            }
+            self.stirred = false;
+            return Ok(Settled {
+                number: self.number,
+                snapshot: self.snapshot.as_ref().ok_or_else(no_window)?,
+                before: None,
+                same: true,
+                on_screen_only: false,
+            });
+        }
         // The element typed text goes to is one of the live reading, which
         // must number it as the snapshot does that it is held against below.
         let typing = self.typing.take().filter(|id| self.holds(*id));
@@ -64,7 +94,12 @@ impl Session {
         let (unseen, unread) = (self.opening.unseen, self.windows.unread);
         let observe =
             |this: &mut Self, platform: &mut dyn Platform| this.observe(platform).map(|_| ());
-        let read = self.read_at_rest(platform, before.clone(), observe);
+        let changed = |(seen, _): &(Snapshot, _)| !reads_as(Some(seen), before.as_ref());
+        let (last, since) = match glanced.filter(changed) {
+            Some((seen, at)) => (Some(seen), Some(at)),
+            None => (before.clone(), None),
+        };
+        let read = self.read_at_rest(platform, (last, since), observe);
         self.opening.unseen = unseen;
         // Two rows that read alike and changed places are other elements
         // under the same numbers.
@@ -95,6 +130,22 @@ impl Session {
         })
     }
 
+    /// Whether `glanced`, the look that ended the batch, read the window as the
+    /// current snapshot lists it, and no longer ago than a window has to rest.
+    /// Then no other read is needed. A window that built an element anew is
+    /// read again though it reads alike: the snapshot's handle of the old one
+    /// names nothing any more, and the look gives none.
+    fn shows_as_glanced(&mut self, glanced: Option<&(Snapshot, Duration)>) -> bool {
+        let Some((seen, at)) = glanced else {
+            return false;
+        };
+        let rested = self.now().saturating_sub(*at);
+        let listed = self.snapshot.as_ref().filter(|_| self.later.is_none());
+        rested <= millis(self.limits.settle_quiet_millis)
+            && reads_as(Some(seen), listed)
+            && listed.is_some_and(|listed| seen.same_elements(listed))
+    }
+
     /// As `settle`, but after a batch that changed nothing a long window
     /// counts as the same while what is on screen of it is: one look and no
     /// read. The rest of it may then read otherwise (`on_screen_only`), so
@@ -122,23 +173,35 @@ impl Session {
     /// than that is not waited for, and only the caller knows of it.
     pub(super) fn later_at_rest(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
         self.stirred = false;
-        self.read_at_rest(platform, None, Self::read_later)
+        self.read_at_rest(platform, (None, None), Self::read_later)
     }
 
-    /// Calls `read` until it lists what the one before it did, `last` to
-    /// begin with, or until a look at what is on screen of a long window
-    /// shows what the read before it did. A read that fails is tried again
-    /// as long as there is time: a window can be unreadable while one page
-    /// takes another's place. One that is gone is gone.
+    /// Calls `read` until it lists what the one before it did, or until a look
+    /// at what is on screen of a long window shows what the read before it
+    /// did. A read that fails is tried again as long as there is time: a
+    /// window can be unreadable while one page takes another's place. One that
+    /// is gone is gone.
+    ///
+    /// `last` is a read from before. With `since`, when that was made, it is
+    /// the first of those that show the window at rest, so the next comes a
+    /// quiet time after it. Without, it is what the window may still read as,
+    /// however long ago that was read.
     fn read_at_rest(
         &mut self,
         platform: &mut dyn Platform,
-        mut last: Option<Snapshot>,
+        (mut last, since): (Option<Snapshot>, Option<Duration>),
         read: fn(&mut Self, &mut dyn Platform) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let quiet = millis(self.limits.settle_quiet_millis);
         let most = millis((self.limits.settle_most_millis).min(self.limits.wait_millis));
-        let until = self.now().saturating_add(most);
+        let now = self.now();
+        let until = since.unwrap_or(now).saturating_add(most);
+        if let Some(at) = since {
+            let left = at.saturating_add(quiet).min(until).saturating_sub(now);
+            if !left.is_zero() {
+                self.rest_watched(platform, left)?;
+            }
+        }
         loop {
             let read = read(self, platform);
             let gone = |error: &Error| error.code == ErrorCode::StaleRef;

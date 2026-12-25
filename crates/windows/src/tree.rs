@@ -13,9 +13,9 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_Full, AutomationElementMode_None, CUIAutomation8, IUIAutomation2,
     IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement, TreeScope_Subtree,
-    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId,
-    UIA_FrameworkIdPropertyId, UIA_InvokePatternId, UIA_NamePropertyId,
-    UIA_NativeWindowHandlePropertyId, UIA_PATTERN_ID, UIA_ScrollPatternId,
+    UIA_AriaRolePropertyId, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId,
+    UIA_ExpandCollapsePatternId, UIA_FrameworkIdPropertyId, UIA_InvokePatternId,
+    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PATTERN_ID, UIA_ScrollPatternId,
     UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ValuePatternId,
 };
 use windows::core::Result;
@@ -29,6 +29,7 @@ mod asked;
 mod columns;
 #[cfg(test)]
 mod columns_tests;
+mod glance;
 mod held;
 #[cfg(test)]
 mod held_tests;
@@ -56,9 +57,11 @@ mod rich_text_tests;
 mod single;
 #[cfg(test)]
 mod single_tests;
+mod unloaded;
 
 use asked::TREE_PROPERTIES;
 pub(crate) use asked::properties;
+pub(crate) use held::VALUE_UNITS;
 use held::{Held, Holdings};
 pub(crate) use page::PageReads;
 
@@ -201,7 +204,8 @@ impl TreeReader {
     /// password fields, so a password's value is never asked for. The two
     /// answers are joined by runtime id. The columns of the rows of a list
     /// are asked for last (`columns`), and where such rows are most of the
-    /// window, that second request is one for each of the few others.
+    /// window, that second request is one for each of the few others. So it
+    /// is where anything is inside a password field, and that is not asked.
     ///
     /// Each of `skip` is a window that `hwnd` owns and that is read on its
     /// own (`platform::owned`): UI Automation hands an owned window's
@@ -220,7 +224,7 @@ impl TreeReader {
         // SAFETY: `automation` is a live COM object; a handle that names no
         // window makes the call fail, not misbehave.
         let window = unsafe { self.automation.ElementFromHandle(hwnd) }?;
-        let tree = self.for_long(hwnd, || self.tree(&window, page))?;
+        let (tree, page_unread) = self.for_long(hwnd, || self.tree(&window, page))?;
         let ask = self.to_ask(hwnd, &tree, skip)?;
         let mut holdings = self.holdings((hwnd, &window), &tree, &ask)?;
         let shown = look::of_tree(&tree, &holdings, skip)?;
@@ -229,7 +233,8 @@ impl TreeReader {
         let first = *next_handle;
         let mut live = Vec::new();
         let held = (&mut holdings, &mut rows);
-        let root = element(&tree, held, (first, skip), &mut live, false)?;
+        let mut root = element(&tree, held, (first, skip), &mut live, false)?;
+        root.state.page_unread = page_unread;
         *next_handle += live.len() as u64;
         self.handles.keep(hwnd, first, live);
         Ok(root)
@@ -237,10 +242,15 @@ impl TreeReader {
 
     /// The whole tree of `window`, in one request. With `page`, and while
     /// that tree is a browser's and holds none, it waits and asks again, up to
-    /// `page_reads.reads` requests in all, and returns the last answer: a
-    /// window that stays without a page is still read. A tree no browser
-    /// engine made a part of costs one request and no wait.
-    fn tree(&self, window: &IUIAutomationElement, page: bool) -> Result<IUIAutomationElement> {
+    /// `page_reads.reads` requests in all, and returns the last answer and
+    /// whether it still holds none: a window that stays without a page is
+    /// still read. A tree no browser engine made a part of costs one request
+    /// and no wait.
+    fn tree(
+        &self,
+        window: &IUIAutomationElement,
+        page: bool,
+    ) -> Result<(IUIAutomationElement, bool)> {
         let mut reads = 1;
         // Nothing in this loop looks at the stop key, so the config bounds
         // its reads, and their pauses together to what one request may
@@ -254,8 +264,9 @@ impl TreeReader {
         loop {
             // SAFETY: both are live COM objects, which is all the call needs.
             let tree = unsafe { window.BuildUpdatedCache(&self.tree_request) }?;
-            if !page || reads >= self.page_reads.reads || !page::seen(&tree)?.missing() {
-                return Ok(tree);
+            let missing = page && page::seen(&tree)?.missing();
+            if !missing || reads >= self.page_reads.reads {
+                return Ok((tree, missing));
             }
             reads += 1;
             std::thread::sleep(self.page_reads.pause);
@@ -323,6 +334,8 @@ fn element(
         columns::leave_out(&mut below)?;
     }
     let columns_unread = matches!(row, Some(None));
+    let rows_unread = unloaded::some_rows(node, &below)?;
+    let no_text = held::says_nothing(node, &properties, below.is_empty())?;
     let held = row.unwrap_or(held);
     let children = below
         .iter()
@@ -338,6 +351,8 @@ fn element(
         ..alone(node, &properties, handle, held)?
     };
     element.state.columns_unread = columns_unread;
+    element.state.rows_unread = rows_unread;
+    element.state.text_unread |= no_text;
     Ok(element)
 }
 
@@ -352,6 +367,12 @@ fn alone(
     held: Option<Held>,
 ) -> Result<RawElement> {
     let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
+    let name = cache::text(node, UIA_NamePropertyId)?.unwrap_or_default();
+    let aria = cache::text(node, UIA_AriaRolePropertyId)?;
+    let mut state = mapping::state(properties);
+    state.text_unread = held
+        .as_ref()
+        .is_some_and(|held| held::cut(properties, held));
     let value = match held {
         Some(held) => {
             let framework = cache::text(node, UIA_FrameworkIdPropertyId)?;
@@ -363,10 +384,10 @@ fn alone(
     Ok(RawElement {
         handle,
         identity: None,
-        role: mapping::role(control_type),
-        name: cache::text(node, UIA_NamePropertyId)?.unwrap_or_default(),
+        role: mapping::role_in_page(control_type, (aria.as_deref(), &name)),
+        name,
         value,
-        state: mapping::state(properties),
+        state,
         bounds: mapping::bounds(cache::rectangle(node)?),
         capabilities: mapping::capabilities(properties),
         children: Vec::new(),

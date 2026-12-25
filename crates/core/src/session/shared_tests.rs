@@ -15,6 +15,7 @@ use crate::config::Safety;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
+use crate::platform::MadeBy;
 use crate::platform::fake::FakePlatform;
 
 const OUTSIDE: &str = "the person stopped this session from outside, with `offhand stop`; it \
@@ -31,7 +32,9 @@ fn agent(folder: &Folder, mode: Mode, fake: &mut FakePlatform) -> (Session, u64)
 fn is_free(folder: &Folder) -> bool {
     let claimed = folder
         .agent("b")
-        .claim(None, WINDOW, &mut |_| Ok(Vec::new()));
+        .claim(None, WINDOW, &mut |_| Ok(Vec::new()), &mut |_| {
+            MadeBy::Unknown
+        });
     claimed.is_ok()
 }
 
@@ -126,7 +129,9 @@ fn a_dry_run_claims_nothing_and_says_nothing() {
     // Nor does it ask: another agent has the window.
     folder
         .agent("b")
-        .claim(None, WINDOW, &mut |_| Ok(Vec::new()))
+        .claim(None, WINDOW, &mut |_| Ok(Vec::new()), &mut |_| {
+            MadeBy::Unknown
+        })
         .unwrap();
     dry.run(&mut fake, number, &batch("click #2")).unwrap();
 }

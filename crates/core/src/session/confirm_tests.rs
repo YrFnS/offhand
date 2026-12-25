@@ -45,6 +45,8 @@ impl Changing {
 }
 
 impl Platform for Changing {
+    crate::lacks!(capture, apps, displays, open, person_input);
+
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.fake.windows()
     }
@@ -266,11 +268,9 @@ fn the_limits_and_the_fresh_reads_come_before_the_question() {
 fn the_disabled_and_capability_checks_come_after_a_yes() {
     let disabled_send = tree_with("Send", |send| send.state.enabled = false);
     let no_value = tree_with("Password", |field| field.capabilities.set_value = false);
-    let no_press = tree_with("Send", |send| send.capabilities.press = false);
     for (tree, line, code) in [
         (disabled_send, "click #3", ErrorCode::Refused),
         (no_value, r#"set #8 "hunter2""#, ErrorCode::Unsupported),
-        (no_press, "click #3", ErrorCode::NeedsDrive),
     ] {
         let mut fake = fake_with(tree);
         fake.answer(Answer::Yes);

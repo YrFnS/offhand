@@ -158,12 +158,12 @@ impl WindowsPlatform {
             (ElementAction::SetValue(name), Setting::Option) => self.choose(window, &fresh, name),
             (ElementAction::SetValue(name), Setting::Row) => self.reach(window, &fresh, name),
             (ElementAction::SetValue(value), Setting::Slider) => self.slide(window, &fresh, value),
+            (ElementAction::SetValue(value), Setting::Range) => {
+                return self.set_number(window, &fresh, value);
+            }
             _ => self.perform(&fresh, window, action),
         };
-        acted.map_err(|failed| match failed {
-            crate::act::Failed::Element(code, why) => Error::new(code, why),
-            crate::act::Failed::Os(error) => self.act_error(&error),
-        })
+        acted.map_err(|failed| self.failed(failed))
     }
 }
 

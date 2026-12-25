@@ -12,7 +12,8 @@ use crate::modes::Mode;
 use crate::session::BatchResult;
 use crate::text::{printable, visible};
 
-/// The rules of the loop, shown with every turn on either desktop.
+/// The rules of the loop, shown with every turn on either desktop, with
+/// `run.remembers` in the place of `{remembers}`.
 const INSTRUCTIONS: &str = "\
 You work one window of a desktop app for a person, through offhand. Each turn you are shown \
 the task, the lines and the notes of your earlier replies, what became of your last reply, and \
@@ -54,7 +55,7 @@ window now is gone once the window no longer shows it. To keep a text you will n
 a line
   note \"what you read\"
 beside the command lines of your reply. It runs nothing, and later turns show you its words: \
-your last 10 notes, each cut to 200 characters. Write it in the reply whose lines change or \
+your last {remembers} notes, each cut to 200 characters. Write it in the reply whose lines change or \
 close what shows the text, since the turn after is too late. A note is kept only beside \
 command lines, not alone and not with `done` or `fail`.
 
@@ -104,10 +105,11 @@ const NOTES_END: &str = "--- end of the notes ---";
 /// With neither, the rules alone. Each note is written as `Run::shown`
 /// writes it, and the key of the app's note with the same escapes.
 pub(super) fn instructions(desktop: Desktop, run: &Run, app: Option<&str>) -> String {
-    let mut text = match desktop {
-        Desktop::Person => INSTRUCTIONS.to_owned(),
-        Desktop::Own => format!("{INSTRUCTIONS}\n\n{OWN_DESKTOP}"),
-    };
+    let mut text = INSTRUCTIONS.replace("{remembers}", &run.remembers.to_string());
+    match desktop {
+        Desktop::Person => {}
+        Desktop::Own => text.push_str(&format!("\n\n{OWN_DESKTOP}")),
+    }
     let every = Some(run.instructions.as_str()).filter(|words| !words.trim().is_empty());
     let note = app.and_then(|app| run.app_note(app));
     if every.is_none() && note.is_none() {
@@ -164,6 +166,10 @@ pub(super) fn answered(result: &Result<BatchResult, Error>, mode: Mode) -> Strin
             said(&stop.error)
         ));
     }
+    for note in &result.notes {
+        text.push_str("; ");
+        text.push_str(note);
+    }
     text
 }
 
@@ -196,8 +202,20 @@ pub(super) fn asked_again(why: &str) -> String {
 }
 
 /// What a model is told that said `done` of a window that reads otherwise
-/// on the look after.
-pub(super) fn changed_since(reason: &str) -> String {
+/// on the look after. `texts` are the numbers of the elements whose texts
+/// changed when nothing else did and `done` said again may be taken, though
+/// they go on changing.
+pub(super) fn changed_since(reason: &str, texts: Option<String>) -> String {
+    if let Some(texts) = texts {
+        return format!(
+            "you said the task is done ({}), and since then the text of {texts} changed, and \
+             nothing else in the window. If that is a clock or another text that never holds \
+             still, and the window below shows the task done, reply `done` again: it is taken \
+             though that text goes on changing. If it says that something the task needs is \
+             still going on or went wrong, do not: send the next lines, such as `wait 5000`",
+            printable(reason)
+        );
+    }
     format!(
         "you said the task is done ({}), and the window reads otherwise now than when you \
          said so, so the task goes on. If the window below shows the task done, reply `done` \

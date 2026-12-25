@@ -9,19 +9,18 @@ use crate::test_desktop::desktop;
 /// real mode runs no line of a batch that names one.
 #[test]
 fn a_real_mode_takes_no_point() {
-    for mode in ["background", "drive"] {
+    for mode in ["background", "auto", "drive"] {
         let mut platform = desktop();
         let (mark, _) = observed(&mut platform, &[]);
         let options = ["--mode", mode, "--window", "103", "--snapshot", &mark];
         let lines = ["type \"hi\"", "move 10,10"];
         let refused = act(&mut platform, &[&options[..], &lines].concat()).err();
         let refused = refused.expect("the batch does not start");
-        assert_eq!(refused.code, ErrorCode::StaleRef, "{mode}");
-        assert!(
-            refused
-                .message
-                .starts_with("a point is a pixel of a picture")
-        );
+        assert_eq!(refused.code, ErrorCode::InvalidCommand, "{mode}");
+        let said = &refused.message;
+        assert!(said.contains("`offhand act` sends none"), "{said}");
+        // An option of the MCP tool, which this command does not have.
+        assert!(!said.contains("screenshot"), "{said}");
         assert!(platform.received().is_empty(), "{mode}");
     }
 }

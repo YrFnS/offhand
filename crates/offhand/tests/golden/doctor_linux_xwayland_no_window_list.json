@@ -55,10 +55,16 @@
         "message": "`offhand windows` and window lines are unsupported here: this desktop publishes no window list",
         "name": "window list",
         "status": "problem"
+      },
+      {
+        "fix": "Look at a picture before you go by it, or log in to a pure X11 session.",
+        "message": "this X server is XWayland, where offhand's pictures were never tried: the Wayland desktop draws the screen, so a picture of a display may not show it",
+        "name": "screenshots",
+        "status": "unknown"
       }
     ],
     "problems": 2,
-    "unknown": 3
+    "unknown": 4
   },
   "ok": true,
   "version": 1

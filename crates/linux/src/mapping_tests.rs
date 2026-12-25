@@ -3,7 +3,7 @@
 
 use offhand_core::perception::{Bounds, Capabilities, Role, State};
 
-use crate::mapping::{Facts, Held, rectangle, role};
+use crate::mapping::{Facts, Held, listed, rectangle, role};
 
 /// States as GTK 3 sent them, the high half shifted in.
 const SHOWN: u64 = 1_124_075_776; // enabled, focusable, sensitive, showing, visible
@@ -55,11 +55,16 @@ const PLAIN: State = State {
     enabled: true,
     focused: false,
     password: false,
+    page_unread: false,
+    page_withheld: false,
+    elements_unread: false,
     checked: None,
     expanded: None,
     selected: None,
     scrolled: None,
     columns_unread: false,
+    rows_unread: false,
+    text_unread: false,
 };
 
 #[test]
@@ -102,7 +107,11 @@ fn every_role_has_a_core_role_and_an_unknown_one_is_other() {
         (u32::MAX, Role::Other),
     ] {
         assert_eq!(role(number), wanted, "{number}");
+        assert_eq!(listed(number, "News"), wanted, "{number}");
     }
+    assert_eq!(listed(83, "4111 1111"), Role::Text);
+    // What reads the words of a text reads those of a heading.
+    assert_eq!((role(83), listed(83, "News")), (Role::Text, Role::Heading));
 }
 
 #[test]

@@ -2,13 +2,12 @@
 //! input, moves a window or brings one to the front.
 
 use std::ffi::c_void;
-use std::sync::mpsc;
-use std::thread;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
-use offhand_core::platform::Captured;
+use offhand_core::platform::{Aside, Captured, Missed};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDCW,
@@ -21,19 +20,25 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, PCWSTR, w};
 
-use crate::mapping;
+use crate::{frame, mapping};
+
+/// Where windows are drawn. A hung app may never end the drawing, and its
+/// thread is then left behind with the picture it was drawn into.
+static DRAWING: Aside = Aside::new();
 
 /// The window `hwnd` as itself, whatever covers it on screen: Windows draws
-/// the window into a picture in memory. The picture is the size of the
-/// window's rectangle, in the same pixels, so a pixel of it is a screen
-/// point of the window. That rectangle takes in the unseen border Windows
-/// puts around a window that can be resized, which comes out as a rim a few
-/// pixels wide that shows nothing of the window.
+/// the window into a picture in memory. The picture is the part of the
+/// window that shows (see `frame`), in the pixels of the screen, so a pixel
+/// of it is a screen point of the window. The rest of the window's rectangle
+/// is drawn too and comes out as junk, so it is cut off.
 ///
 /// A minimised window, and one whose app keeps its content out of
 /// captures, is `unsupported`. The app that owns the window takes part in
 /// the drawing, so it runs on a thread of its own and is given `timeout`:
-/// a hung app fails the capture with `io` instead of hanging it.
+/// a hung app fails the capture with `io` instead of hanging it. The window
+/// is then not drawn again until that drawing has ended, so a hung window
+/// has one thread at most, and while too many windows have one, no window is
+/// drawn (see `Aside`).
 pub(crate) fn window(hwnd: HWND, timeout: Duration) -> Result<Captured, Error> {
     // SAFETY: a handle that names no window makes the call return false.
     if unsafe { IsIconic(hwnd) }.as_bool() {
@@ -59,40 +64,75 @@ pub(crate) fn window(hwnd: HWND, timeout: Duration) -> Result<Captured, Error> {
     let bounds = mapping::bounds(rect)
         .ok_or_else(|| Error::new(ErrorCode::Io, "the window covers no pixel of the screen"))?;
 
+    let shows = frame::visible(hwnd, bounds);
+
     // A window handle is a number that any thread may use.
     let number = hwnd.0 as usize;
-    let drawn = within(timeout, move || drawn(HWND(number as *mut c_void), bounds));
-    drawn.unwrap_or_else(|| {
-        Err(Error::new(
-            ErrorCode::Io,
-            format!(
-                "the window's app did not draw the window within {} ms; it may be busy or hung",
-                timeout.as_millis()
-            ),
-        ))
-    })
-}
-
-/// What `work` returns, when it returns within `timeout`. It runs on a
-/// thread of its own, so that work which waits on another program cannot
-/// hang the caller.
-// shortcut: the thread of work that never returns stays until offhand
-// ends; a server that captures hung windows over and over would gather
-// them.
-pub(crate) fn within<T: Send + 'static>(
-    timeout: Duration,
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Option<T> {
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        // The receiver is gone once the wait below has timed out.
-        _ = sender.send(work());
+    let turn = Turn::of(number).ok_or_else(still_drawn)?;
+    let drawn = DRAWING.run(timeout, move || {
+        let _turn = turn;
+        drawn(HWND(number as *mut c_void), bounds, shows)
     });
-    receiver.recv_timeout(timeout).ok()
+    drawn.unwrap_or_else(|missed| Err(not_drawn(missed, timeout)))
 }
 
-/// The window `hwnd`, drawn into a picture the size of `bounds`.
-fn drawn(hwnd: HWND, bounds: Bounds) -> Result<Captured, Error> {
+/// The windows that are being drawn now, by handle.
+static DRAWN_NOW: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// The drawing of one window, from its start to its end, which for a hung app
+/// may never come.
+pub(crate) struct Turn(usize);
+
+impl Turn {
+    /// None while an earlier drawing of `window` has not ended.
+    pub(crate) fn of(window: usize) -> Option<Self> {
+        let mut drawn_now = DRAWN_NOW.lock().unwrap_or_else(PoisonError::into_inner);
+        if drawn_now.contains(&window) {
+            return None;
+        }
+        drawn_now.push(window);
+        Some(Self(window))
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let mut drawn_now = DRAWN_NOW.lock().unwrap_or_else(PoisonError::into_inner);
+        drawn_now.retain(|window| *window != self.0);
+    }
+}
+
+/// The `io` error for a window that an earlier capture still has drawn.
+fn still_drawn() -> Error {
+    Error::new(
+        ErrorCode::Io,
+        "the window's app has not finished drawing the window for an earlier picture, so it was \
+         not asked again; it may be busy or hung",
+    )
+}
+
+/// The `io` error for a window whose drawing gave no answer.
+pub(crate) fn not_drawn(missed: Missed, timeout: Duration) -> Error {
+    let why = match missed {
+        Missed::Late => format!(
+            "the window's app did not draw the window within {} ms; it may be busy or hung",
+            timeout.as_millis()
+        ),
+        Missed::Panicked => {
+            "a fault in offhand ended the drawing of the window; it is no fault of the app"
+                .to_owned()
+        }
+        Missed::Full(left) => format!(
+            "{left} windows that offhand asked for a picture before are still not drawn, so it \
+             asked for no other; close the app that hangs, or start offhand again"
+        ),
+    };
+    Error::new(ErrorCode::Io, why)
+}
+
+/// The window `hwnd`, drawn into a picture the size of `bounds`, its whole
+/// rectangle, and cut to the part that `shows`.
+fn drawn(hwnd: HWND, bounds: Bounds, shows: Bounds) -> Result<Captured, Error> {
     let canvas = Canvas::new(bounds)?;
     // SAFETY: `canvas.dc` is a device context that lives until `canvas` is
     // dropped, with a bitmap the size of the window selected into it. A
@@ -104,7 +144,7 @@ fn drawn(hwnd: HWND, bounds: Bounds) -> Result<Captured, Error> {
             "Windows could not draw the window into a picture",
         ));
     }
-    Ok(canvas.captured(bounds))
+    Ok(canvas.captured(bounds, shows))
 }
 
 /// The display with the number `number` as the person sees it, with every
@@ -148,7 +188,7 @@ pub(crate) fn display(number: u32) -> Result<Captured, Error> {
     // SAFETY: `screen` came from `CreateDCW` above and is deleted once.
     _ = unsafe { DeleteDC(screen) };
     copied.map_err(|error| failed(&error))?;
-    Ok(canvas.captured(bounds))
+    Ok(canvas.captured(bounds, bounds))
 }
 
 /// The displays in the order their numbers count them: the main display,
@@ -279,8 +319,9 @@ impl Canvas {
         })
     }
 
-    /// What was drawn, as a capture of `bounds`, the place it was made for.
-    fn captured(&self, bounds: Bounds) -> Captured {
+    /// What was drawn, as a capture of `shows`, a part of `bounds`, the place
+    /// it was made for.
+    fn captured(&self, bounds: Bounds, shows: Bounds) -> Captured {
         // SAFETY: the call takes no argument. It returns once Windows has
         // finished drawing into the bitmap, which is when its pixels may
         // be read.
@@ -290,10 +331,10 @@ impl Canvas {
         // between rows), and nothing draws into it while this reads.
         let pixels = unsafe { std::slice::from_raw_parts(self.pixels, self.bytes) };
         Captured {
-            bounds,
-            width: bounds.width,
-            height: bounds.height,
-            rgb: rgb(pixels),
+            bounds: shows,
+            width: shows.width,
+            height: shows.height,
+            rgb: part(pixels, bounds, shows),
         }
     }
 }
@@ -308,6 +349,23 @@ impl Drop for Canvas {
             _ = DeleteDC(self.dc);
         }
     }
+}
+
+/// The pixels of `shows`, a part of `bounds`, out of `pixels`, which are
+/// those of `bounds` as Windows keeps them, as red, green and blue.
+pub(crate) fn part(pixels: &[u8], bounds: Bounds, shows: Bounds) -> Vec<u8> {
+    let inside = |from: i32, start: i32| from.abs_diff(start) as usize;
+    let (left, top) = (inside(shows.x, bounds.x), inside(shows.y, bounds.y));
+    let (row, kept) = (bounds.width as usize * 4, shows.width as usize * 4);
+    let mut part = Vec::with_capacity(kept / 4 * 3 * shows.height as usize);
+    for line in pixels
+        .chunks_exact(row)
+        .skip(top)
+        .take(shows.height as usize)
+    {
+        part.extend(rgb(&line[left * 4..][..kept]));
+    }
+    part
 }
 
 /// Pixels as Windows keeps them, blue, green, red and a fourth byte, as

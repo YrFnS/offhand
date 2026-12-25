@@ -96,6 +96,26 @@ fn lines_that_only_open_need_no_window() {
     assert_eq!(platform.opened().len(), 1);
 }
 
+/// What the platform notes at the `open` is not lost with the lines that
+/// follow it in the window.
+#[test]
+fn a_note_of_the_platform_ends_the_answer_and_is_told_once() {
+    let mut platform = machine();
+    platform.note("the browser has an empty profile");
+    let lines = ["--app", "MAIL", "open \"Mail\"", "click #7"];
+    let line = [&OWN[..], &lines[..]].concat();
+    let ran = act(&mut platform, &line).0.unwrap();
+    let said = "background on the agent's own desktop: ran 2 lines\nno screen change seen in 3 \
+                looks\nthe browser has an empty profile\n";
+    assert_eq!(ran.to_text(), said);
+    assert_eq!(
+        ran.to_json()["notes"][0],
+        "the browser has an empty profile"
+    );
+    let ran = act(&mut platform, &line).0.unwrap();
+    assert_eq!(ran.to_json().get("notes"), None);
+}
+
 #[test]
 fn a_line_that_stops_is_counted_from_the_first_line_of_the_batch() {
     let mut platform = machine();
@@ -286,11 +306,15 @@ fn a_run_whose_watch_window_could_not_be_made_says_so_and_no_other_result_change
     let (text, data) = unseen(Some(&failed), result());
     let said = "the person is not shown this desktop: Windows could not make the watch window: no";
     assert_eq!(text, format!("ran 1 line\n{said}\n"));
-    assert_eq!(data, json!({ "done": 1, "watch": said }));
-    // Shown, turned off, and a run on the person's desktop: as it was.
-    for shown in [Some(Shown::Yes), Some(Shown::Off), None] {
-        assert_eq!(unseen(shown.as_ref(), result()), result(), "{shown:?}");
+    assert_eq!(data, json!({ "done": 1, "watch": said, "watched": false }));
+    // Shown and turned off: the text is as it was, and the JSON tells them
+    // apart. A run on the person's desktop is as it was.
+    for (shown, watched) in [(Shown::Yes, true), (Shown::Off, false)] {
+        let (text, data) = unseen(Some(&shown), result());
+        assert_eq!(text, "ran 1 line\n", "{shown:?}");
+        assert_eq!(data, json!({ "done": 1, "watched": watched }), "{shown:?}");
     }
+    assert_eq!(unseen(None, result()), result());
 }
 
 /// `offhand act` as `main` runs it, with a scripted platform in place of

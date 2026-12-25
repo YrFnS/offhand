@@ -18,9 +18,15 @@ of these is an open fault: those are in the
 - A question shows the number of characters bound for a password or card field,
   and never the text.
 - When `offhand run` ends as done, the model said so and the window read the
-  same twice. It is no proof that the window shows the task done.
+  same twice, or that only the texts the model had been told of kept changing, as
+  a clock does (`run.changing_texts`). It is no proof that the window shows the
+  task done.
 - Agents see each other only when they share one `agents.folder` and all have an
   offhand that keeps the list. `offhand act` holds its window for its one run.
+- The browser chooses the window that shows an address. When `open` brings a page
+  into a window that another agent works, the line fails and says so, and the
+  page stays there. A page that opens there later than
+  `limits.settle_most_millis` goes unsaid.
 
 ## All systems
 
@@ -28,6 +34,8 @@ of these is an open fault: those are in the
   The caller has to look.
 - After a batch, offhand reads until two readings match, within
   `limits.wait_millis`. A change that comes later is seen by the next reading.
+  When only the focus, a state or a place changed by then, `act` says that it may
+  be early.
 - A dialog that a web page draws inside itself is no window of the system, so
   typing is not stopped by it.
 - `open` reads an address strictly. Text that looks like a path, and `file:` and
@@ -35,52 +43,163 @@ of these is an open fault: those are in the
 - A move or resize is refused, and never cut to fit, when less than 64 by 64
   points of the window would show or when it is larger than all displays
   together. Such a window has to be resized first.
+- A system gives the handle of a closed window to a new one. offhand tells the
+  two apart by the process that made them, so a new window of the same app that
+  gets the handle passes for the old one, in a session and for a mark that
+  `offhand observe` printed. Each element is checked again before a line acts on
+  it. Where the system names no process, a mark holds the handle alone.
 - A window line drops the picture that points are counted from, even when the
   line is refused.
 - How often and how far a picture is made smaller is fixed.
+- A heading with no letter in it, as a year, is listed as `text`.
 - `offhand screenshot --out` replaces a file of that name without asking.
+- No agent can tell another agent's press of the stop key from the person's. So
+  while several run, they press it by turns: `key esc*2` then takes longer than
+  the time in which two presses are a stop, and an app that wants a fast double
+  press does not get one. One press of an agent's and one of the person's within
+  that time still stop the others.
 
 ## Windows
 
+- A `key` line names a punctuation key by what it gives with nothing held on the
+  keyboard layout of the window in front. A mark that takes Shift there, as `?`
+  often does, is refused with the line that presses it. The agent's own desktop
+  presses none: text goes there with `type`.
 - Taking the keyboard focus brings a window forward, so on the person's desktop
   `focus`, `type` and `key` need drive mode.
+- While a window of a program run as administrator is in front, Windows drops
+  what offhand posts and hides what the person does. A line that posts input
+  then fails, and the session is paused.
 - Windows sometimes leaves an app that has just started behind another window.
   Drive lines are refused until it is in front.
+- Nothing takes back what Windows was asked to open. An `open` that failed
+  because Windows gave no answer in time can still bring its window later, so
+  look for that window before you try again.
 - Protected video comes out black in a picture, with no warning.
+- A typed key waits in its app's queue, so offhand types the next once the app
+  has answered often enough to have taken it, for 3 seconds at most. A dialog that
+  the key opens is seen before the next key goes out. The rest of the line is not
+  typed for an app that is busy for longer. An app that has many messages of its
+  own waiting, and one run as administrator, can still be given a key too early.
 - A page script that blocks for more than 200 ms can give an old answer, and an
   app slower than the double-click time sees two single clicks.
+- After Escape closes a menu of the menu bar of a Windows Forms app, the bar goes
+  on waiting for a key, and the next arrow opens a menu. A second Escape ends
+  that.
+- A Windows Forms app answers nobody while a dialog is open that an accessibility
+  action opened. Its buttons and menus are pressed by a click instead. A link
+  label, a control the app draws itself, a table button that is partly scrolled
+  out of view and, in an app with the accessibility of before .NET Framework 4.8,
+  every table button still go through the accessibility action.
 - A slider or list that a web page builds from other elements is offered `set`,
   because nothing tells it apart. The line then fails and says where to look.
+- A slider of an older Windows control or of Windows Forms that only takes a
+  number by its range is not offered `set`: its app may never hear of it.
+- An empty cell of a table in a Windows Forms app that keeps the accessibility of
+  before .NET Framework 4.8 is listed as `(null)`, which is what the app says.
+- A list or table can make the elements of its rows only as they come on screen,
+  as those of WPF do. The others are in no snapshot, so a search names the list
+  and does not look through them. That a list does so is told from its own word
+  for its rows or its height. A tree view, and a list a web page builds that
+  way, does not say it.
 
 ### The agent's own desktop
 
 - Windows refuses real input and a picture of the whole display there. offhand
   uses accessibility actions, posted messages and pictures of single windows.
 - The clipboard is shared with the person's desktop.
+- Typed text and keys go to a control that is a window itself, as those of Windows
+  Forms and of the system's own dialogs are, and to an element of a web page in a
+  Chromium browser. WPF, WinUI and other frameworks draw their controls in one
+  window, and in a WPF app typed keys did not arrive. `type` and `key` are
+  refused there: `set` fills a field, and `scroll` or `set` does what a drag
+  would.
 - An app that allows only one copy of itself, and is open on the person's
   desktop, cannot be used there.
+- Some file managers show a window of their own in the place of Windows' file
+  dialog, and Windows opens it on the person's desktop, whichever desktop the app
+  that asked is on. offhand cannot read or move it. It tells the agent when a
+  window opened there within some 15 seconds of a line, and cannot tell it from
+  one that the person opened meanwhile.
 - Posted input is only queued. An app may ignore it and offhand cannot tell, so
   the caller reads the result back.
+- A posted key or click can hold Ctrl, Shift and Alt, for the app it goes to
+  alone. It cannot hold the Windows key. Two kinds of combination are refused
+  there: an access key (`alt` and a character), which can press a control that
+  nobody judged, and what copies, cuts or pastes, since the clipboard is the
+  person's.
+- A modifier is let go of once the app has answered often enough to have taken the
+  key. An app that had many messages of its own waiting could take it later, as
+  the plain key.
+- A posted drag does nothing on a classic scroll bar, in a rich edit field, in a
+  WPF app, and in the system's drag and drop, which a web page's `draggable`
+  elements use too: these ask for the real pointer and button. `scroll`, `set`,
+  and the buttons an app has for the same thing are the way there.
+- The frame of a window (its title bar and borders) takes no posted click. `window`
+  lines move and size it. A WPF app takes one only in a window that covers the
+  top left corner of the screen.
 - `offhand act` there names elements the caller has not seen. Each is checked by
   role and name when its line runs. `offhand mcp` shows the window first.
 - Accessibility actions run with the watch window off; posted input does not.
+- The watch window lets clicks through, so nobody can drag or close it. While a
+  run lasts, move and size it in the config file: `corner` and `side_pixels`
+  under `[watch]`. `show` is read when a run starts.
 - Some popups of the system are missing from the watch window. With several
   agents, watch windows overlap once no place is free.
+- No tooltip shows there, since that desktop has no pointer. Where the app gives
+  its text out, as WPF and web pages do, the text of the element has it:
+  `observe` with `within` and `from`. Windows Forms gives none.
 
 ## Linux
 
 - Only a display of the same computer is used. A `DISPLAY` that names a host is
   refused, `localhost` included, so a display forwarded over SSH does not work.
+- A menu or a list whose app names no window that it belongs to counts as another
+  window, so drive mode refuses a click on what lies under it, its own items
+  included. GTK and LibreOffice name it.
 - Two windows of one app with the same title at the same place cannot be told
   apart, and are refused.
+- A character that no key of the layout gives is typed on a spare key, which
+  gives it for `drive.type_settle_millis` (200 ms) after the press. An app that
+  gets to the press later than that reads nothing or another character, and
+  offhand cannot tell: the caller reads the field back.
 - A window that another one covers gives a picture only under a compositing
-  manager. A minimised window, or one on another workspace, gives none.
+  manager. Its own menu or tip is no such cover, and is in the picture where it
+  lies over the window; under a compositing manager it is not. A minimised
+  window, or one on another workspace, gives none.
 - GTK 3 keeps no cache of its elements, so a large window is read level by
   level: 12,036 elements took 1.36 s.
+- A program built on GTK 4 gives no place on the screen for its windows and
+  what is in them. So its window is found by its title alone: two windows of it
+  with one title are refused, and so is one whose accessible name is another
+  than its title. Its elements have no place, so none is clicked at.
+- A read of a window ends at 50,000 elements, and the snapshot then says that
+  there are more.
+- A program built on Chromium, a browser or an app, lists its page only when it
+  was started with `--force-renderer-accessibility`. `open` does not add that; a
+  snapshot without the page says so.
+- A description is read only as the name of a control that has none, and of its
+  relations to others only the one to its label is.
 - Accessibility calls cannot write a field of a page in Chromium, so `set` types
   there, in auto and drive mode only.
+- An X server or an app that answers late ends the command with `io`: after
+  `limits.request_millis` for connecting, for one answer, for a list of the
+  windows and for a picture, and after ten times that for the read of a window
+  or an action in it. Typing has the limit of each wait alone.
 - What a window line does depends on the window manager. Without one, or for a
   request it does not list, the line is `unsupported`. A place is reported after
   about 100 ms without a change.
+- `window restore` never brings a minimized window back on Linux. The request for
+  that is to show the window again, and the window manager then decides whether
+  it gets the front and the keyboard, as openbox gives it. Nothing says so
+  beforehand, so the line is refused and names `window front`.
+- `window front` is refused for a window on another workspace, since the window
+  manager could switch the person's. So is `window maximize`, which needs it.
+- A request to change a window cannot be taken back. When a window manager or an
+  app hangs, the line is refused and the change may still come later.
+- A window that comes to rest beside the place it was asked to is asked once
+  more, so it can be seen to jump by a few points.
 - Reading a window or running `offhand doctor` starts the accessibility bus when
   it is not running.
+- `open` watches the program it started for 200 ms. One that fails later is
+  reported as opened, so look for its window.

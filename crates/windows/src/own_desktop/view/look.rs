@@ -16,14 +16,13 @@
 
 use std::ffi::c_void;
 
-use offhand_core::config::Watch;
+use offhand_core::config::{Watch, WatchNow};
 use offhand_core::perception::Bounds;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE,
-    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DWMWA_EXTENDED_FRAME_BOUNDS,
-    DwmGetWindowAttribute, DwmRegisterThumbnail, DwmUnregisterThumbnail,
-    DwmUpdateThumbnailProperties,
+    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmQueryThumbnailSourceSize,
+    DwmRegisterThumbnail, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
 };
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
@@ -42,7 +41,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-use super::place::{Found, Layout, Scene, caption, frame, layout, scene};
+use super::place::{Found, Layout, Lines, Scene, counted, frame, layout, lines, scene};
 use super::spot::{Places, Spot};
 use crate::{capture, mapping, window_list};
 
@@ -54,7 +53,7 @@ pub(super) struct Look {
     /// platform's, which ends this thread before it closes them.
     desktop: HDESK,
     job: HANDLE,
-    watch: Watch,
+    watch: WatchNow,
     /// One for each window drawn, in the order they are drawn in.
     thumbnails: Vec<isize>,
     /// What the last look found and laid out, once one has.
@@ -67,7 +66,7 @@ impl Look {
             window,
             desktop: HDESK(desktop as *mut c_void),
             job: HANDLE(job as *mut c_void),
-            watch,
+            watch: WatchNow::new(watch),
             thumbnails: Vec::new(),
             last: None,
         }
@@ -81,20 +80,24 @@ impl Look {
     /// when that look changed anything, and why the person is not shown
     /// the desktop when it could not put the window where it belongs.
     /// `spot` is the place it has among the watch windows of other servers.
-    pub(super) fn again(&mut self, spot: &mut Spot) -> Result<Option<(String, u32)>, String> {
+    pub(super) fn again(&mut self, spot: &mut Spot) -> Result<Option<(Lines, u32)>, String> {
+        if self.watch.look() {
+            // Its places are others in another corner and at another size.
+            *spot = Spot::default();
+        }
         // The displays are the same on every desktop of the session.
         let screen = capture::displays().ok().as_deref().and_then(frame);
         let screen = screen.ok_or("Windows did not say where the displays are")?;
         let mut seen = scene(found(self.desktop, self.job), running(self.job), screen);
         let (work, dpi) = main_display().ok_or("Windows did not say where the main display is")?;
-        let places = Places::new(work, dpi, &self.watch);
+        let places = Places::new(work, dpi, self.watch.now());
         seen.place = spot.settle(&places);
         let parts: Vec<(usize, Bounds)> = seen
             .windows
             .iter()
             .map(|drawn| (drawn.window, drawn.part))
             .collect();
-        let mut laid = layout(&parts, work, dpi, &self.watch);
+        let mut laid = layout(&parts, work, dpi, self.watch.now());
         laid.window = places.moved(laid.window, seen.place);
         let first = self.last.is_none();
         // SAFETY: each call takes the handle by value and only looks.
@@ -113,7 +116,7 @@ impl Look {
         }
         self.clear();
         let place = laid.window;
-        let (above, flags) = placing(first, self.watch.on_top);
+        let (above, flags) = placing(first, self.watch.now().on_top);
         let (width, height) = (place.width as i32, place.height as i32);
         // SAFETY: the window is this thread's own and alive. The call
         // moves and shows it and, by its flag, does not activate it.
@@ -121,9 +124,6 @@ impl Look {
             .map_err(|error| error.message())?;
         for (drawn, &(source, [left, top, right, bottom])) in seen.windows.iter().zip(&laid.parts) {
             let source = HWND(source as *mut c_void);
-            // Of a window partly off the screen, only the part on it.
-            let cut = drawn.cut;
-            let [from_left, from_top, to_right, to_bottom] = cut.unwrap_or_default();
             // SAFETY: the destination is this thread's own window; a
             // source that names no window any more makes the call fail.
             let Ok(thumbnail) = (unsafe { DwmRegisterThumbnail(self.window, source) }) else {
@@ -131,6 +131,9 @@ impl Look {
                 continue;
             };
             self.thumbnails.push(thumbnail);
+            // Of a window partly off the screen, only the part on it.
+            let cut = drawn.cut.map(|cut| from_source(cut, source, thumbnail));
+            let [from_left, from_top, to_right, to_bottom] = cut.unwrap_or_default();
             let properties = DWM_THUMBNAIL_PROPERTIES {
                 dwFlags: DWM_TNP_RECTDESTINATION
                     | DWM_TNP_VISIBLE
@@ -160,7 +163,7 @@ impl Look {
         // SAFETY: the window is this thread's own; no rectangle asks for
         // the whole of it to be painted again, caption and background.
         _ = unsafe { InvalidateRect(Some(self.window), None, true) };
-        let said = caption(&seen);
+        let said = lines(&seen);
         self.last = Some((seen, laid.clone()));
         Ok(Some((said, laid.caption)))
     }
@@ -185,6 +188,18 @@ impl Look {
 impl Drop for Look {
     fn drop(&mut self) {
         self.clear();
+    }
+}
+
+/// `cut`, the part to draw of the window `source`, as its `thumbnail` counts
+/// it. A thumbnail that does not say how large the window is to it is taken
+/// to count from the window's own corner.
+fn from_source(cut: [i32; 4], source: HWND, thumbnail: isize) -> [i32; 4] {
+    // SAFETY: the thumbnail was registered just before and is alive.
+    let size = unsafe { DwmQueryThumbnailSourceSize(thumbnail) };
+    match (size, bounds(source)) {
+        (Ok(size), Some((frame, inset))) => counted(cut, (frame, inset), (size.cx, size.cy)),
+        (Err(_), _) | (_, None) => cut,
     }
 }
 
@@ -279,22 +294,10 @@ fn maker(process: u32, job: HANDLE) -> (bool, String) {
 /// own rectangle it starts, to the right and down. None for a window that
 /// covers no pixel.
 fn bounds(hwnd: HWND) -> Option<(Bounds, (i32, i32))> {
-    let (mut own, mut drawn) = (RECT::default(), RECT::default());
+    let mut own = RECT::default();
     // SAFETY: the pointer is to `own`, which the call fills.
     unsafe { GetWindowRect(hwnd, &raw mut own) }.ok()?;
-    // SAFETY: this attribute is one `RECT`, and the pointer and size
-    // passed are those of `drawn`.
-    let framed = unsafe {
-        DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_EXTENDED_FRAME_BOUNDS,
-            (&raw mut drawn).cast(),
-            size_of::<RECT>() as u32,
-        )
-    };
-    if framed.is_err() {
-        drawn = own;
-    }
+    let drawn = crate::frame::drawn(hwnd).unwrap_or(own);
     Some((
         mapping::bounds(drawn)?,
         (drawn.left - own.left, drawn.top - own.top),

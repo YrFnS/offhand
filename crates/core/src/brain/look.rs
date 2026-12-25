@@ -1,7 +1,6 @@
 //! One look at the session's window, as the loop takes it before each
 //! reply of the model.
 
-use super::task::Check;
 use super::words;
 use crate::config::Limits;
 use crate::perception::Filter;
@@ -22,17 +21,6 @@ impl Look {
     pub(super) fn shown(&self) -> &str {
         match self {
             Self::Read(text) | Self::Failed(text) => text,
-        }
-    }
-
-    /// What `self`, the look after a `done`, finds of `said`, the look the
-    /// model said it of.
-    pub(super) fn check(&self, said: Option<&Self>) -> Check {
-        match (said, self) {
-            (Some(Self::Read(said)), Self::Read(now)) if said == now => Check::Same,
-            (Some(Self::Read(_)), Self::Read(_)) => Check::Changed,
-            (Some(Self::Read(_)), Self::Failed(_))
-            | (Some(Self::Failed(_)) | None, Self::Read(_) | Self::Failed(_)) => Check::Unread,
         }
     }
 }

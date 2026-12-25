@@ -4,8 +4,9 @@
 //! A request is handed to the window's own thread and not waited on
 //! (`ShowWindowAsync`, and `SetWindowPos` with `SWP_ASYNCWINDOWPOS`), so an
 //! app that hangs holds nothing up. The window is then read every `LOOK`
-//! until it shows what was asked or the wait is over, and what is read
-//! then is the answer: never what was asked.
+//! until it shows what was asked, has stopped changing without that
+//! (`Still`) or the wait is over, and what is read then is the answer:
+//! never what was asked.
 //!
 //! What each request is, and what it leaves alone:
 //! - A move and a resize are `SetWindowPos` with `SWP_NOACTIVATE` and
@@ -27,7 +28,8 @@
 //!   setting `drive.front_tap` on, core then presses one key through
 //!   `input`, which the app in front takes, and asks again; off, as it is
 //!   by default, core asks once. No thread's input is attached to
-//!   another's, and the pointer is not moved.
+//!   another's, and the pointer is not moved. A window of another virtual
+//!   desktop is `refused` before anything is asked (`virtual_desktop`).
 //!
 //! A window is changed whatever its frame offers the person: one with no
 //! maximize button is maximized, one with no sizing border resized, when
@@ -45,6 +47,7 @@ use std::time::{Duration, Instant};
 
 use offhand_core::actions::WindowChange;
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::window_still::Still;
 use offhand_core::platform::{Placed, WindowState};
 use windows::Win32::Foundation::{E_ACCESSDENIED, HWND};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -128,10 +131,8 @@ pub(crate) fn read(hwnd: HWND) -> Placed {
 /// What `Platform::window` answers for `hwnd`, which the platform has
 /// admitted. `on_own` says that the platform works on a desktop of its
 /// own, where no window is in front; `wait` is the longest the window is
-/// read for after a request.
-// shortcut: a window whose app takes none of a change, or a part of it, is
-// read for the whole of `wait` before the answer says so; end the wait when
-// the window has stopped changing once that costs.
+/// read for after a request; one whose app takes none of a change, or a part
+/// of it, is answered sooner (`Still`).
 pub(crate) fn arrange(
     hwnd: HWND,
     to: Option<WindowChange>,
@@ -152,14 +153,19 @@ pub(crate) fn arrange(
     let Some(request) = request(to, &was) else {
         return Ok(was);
     };
+    if request == Request::Front {
+        crate::virtual_desktop::here(hwnd)?;
+    }
     if !ask(hwnd, request)? {
         return Ok(read(hwnd));
     }
-    let deadline = Instant::now() + wait;
+    let asked = Instant::now();
+    let mut still = Still::new(was, asked);
     let mut twice = to == WindowChange::Restore && was.state == WindowState::Minimized;
     loop {
         let now = read(hwnd);
-        if now.shows(to) || Instant::now() >= deadline {
+        let at = Instant::now();
+        if now.shows(to) || at.duration_since(asked) >= wait || still.stopped(now, at) {
             return Ok(now);
         }
         // Back from minimized, and maximized as it was before that.

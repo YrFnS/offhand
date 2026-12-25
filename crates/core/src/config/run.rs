@@ -16,9 +16,30 @@ const MAX_STEPS_MOST: usize = 1000;
 /// this are a run that is stuck, whatever the task.
 const NO_PROGRESS_TURNS_MOST: usize = 100;
 
+/// The most `max_millis` may be: a day.
+const MAX_MILLIS_MOST: u64 = 24 * 60 * 60 * 1000;
+
+/// The most `max_questions` may be. A person who is asked more often than
+/// this reads none of it.
+const MAX_QUESTIONS_MOST: usize = 500;
+
 /// The most `ask_again` may be. Each time is one more reply paid for from
 /// a model that has not kept to the format so far.
 const ASK_AGAIN_MOST: usize = 10;
+
+/// The most `changing_texts` may be: a window in which more texts than this
+/// keep changing is one at work, not one with a clock in it.
+const CHANGING_TEXTS_MOST: usize = 20;
+
+/// The most `remembers` may be. All of it goes to the model with each turn,
+/// which the person pays for: at this many, the notes alone are 22,000 characters.
+const REMEMBERS_MOST: usize = 100;
+
+/// The most `retries` may be.
+const RETRIES_MOST: usize = 10;
+
+/// The most `retry_millis` may be. The pause doubles with each try.
+const RETRY_MILLIS_MOST: u64 = 60_000;
 
 /// The most characters `instructions` may hold, counted as the model is
 /// sent them (see `sent_chars`). The text goes to the model with every
@@ -44,6 +65,15 @@ pub struct Run {
     /// The most replies of the model one task takes, whatever became of
     /// each. At least 1, at most `MAX_STEPS_MOST`.
     pub max_steps: usize,
+    /// How long one task may take, in milliseconds, the time a question
+    /// waits for the person and a reply for the model included. The line that
+    /// runs when it is over runs to its end. At least 1, at most
+    /// `MAX_MILLIS_MOST`.
+    pub max_millis: u64,
+    /// The most questions one task puts to the person at the machine. The
+    /// first line that needs one more ends the task, and nobody is asked. 0
+    /// ends it at the first such line. At most `MAX_QUESTIONS_MOST`.
+    pub max_questions: usize,
     /// How many turns in a row may see the window read the same, and run
     /// no line or only lines sent before of that window, before the task is
     /// stopped. At least 1, at most `NO_PROGRESS_TURNS_MOST`.
@@ -52,6 +82,25 @@ pub struct Run {
     /// holds no command line, or one the grammar does not take. 0 gives up
     /// at the first such reply. At most `ASK_AGAIN_MOST`.
     pub ask_again: usize,
+    /// How many times the model is asked again for one reply when its service
+    /// failed for a moment: it was busy, was not reached, took too long or
+    /// broke off. Nothing of such a reply was run. 0 ends the task at the
+    /// first such failure. At most `RETRIES_MOST`.
+    pub retries: usize,
+    /// How long the first pause before that is, in milliseconds. Each one
+    /// after it for the same reply is twice as long. At least 1, at most
+    /// `RETRY_MILLIS_MOST`.
+    pub retry_millis: u64,
+    /// How many texts of the window may go on changing while the task ends
+    /// as done, as a clock does: the model said `done`, was told which texts
+    /// changed since, said it again, and nothing but the same ones changed.
+    /// 0: `done` is taken only of a window that reads the same twice. At
+    /// most `CHANGING_TEXTS_MOST`.
+    pub changing_texts: usize,
+    /// How many of its earlier replies the model is shown with each turn, and
+    /// how many of the notes in them: the last ones. It keeps nothing else
+    /// from one turn to the next. At least 1, at most `REMEMBERS_MOST`.
+    pub remembers: usize,
     /// What the person wants the model told about every task, in their
     /// own words. It is shown to the model beside offhand's own rules and
     /// changes none of them. Empty: nothing is added. At most
@@ -71,8 +120,14 @@ impl Default for Run {
     fn default() -> Self {
         Self {
             max_steps: 30,
+            max_millis: 1_800_000,
+            max_questions: 20,
             no_progress_turns: 3,
             ask_again: 2,
+            retries: 2,
+            retry_millis: 1000,
+            changing_texts: 3,
+            remembers: 10,
             instructions: String::new(),
             app_notes: BTreeMap::new(),
         }
@@ -90,12 +145,32 @@ impl Run {
                 1,
                 NO_PROGRESS_TURNS_MOST,
             ),
+            ("max_questions", self.max_questions, 0, MAX_QUESTIONS_MOST),
+            ("retries", self.retries, 0, RETRIES_MOST),
             ("ask_again", self.ask_again, 0, ASK_AGAIN_MOST),
+            (
+                "changing_texts",
+                self.changing_texts,
+                0,
+                CHANGING_TEXTS_MOST,
+            ),
+            ("remembers", self.remembers, 1, REMEMBERS_MOST),
         ] {
             if value < least || value > most {
                 return Err(Error::new(
                     ErrorCode::InvalidConfig,
                     format!("run.{key} must be at least {least} and at most {most}"),
+                ));
+            }
+        }
+        for (key, value, most) in [
+            ("max_millis", self.max_millis, MAX_MILLIS_MOST),
+            ("retry_millis", self.retry_millis, RETRY_MILLIS_MOST),
+        ] {
+            if value < 1 || value > most {
+                return Err(Error::new(
+                    ErrorCode::InvalidConfig,
+                    format!("run.{key} must be at least 1 and at most {most}"),
                 ));
             }
         }

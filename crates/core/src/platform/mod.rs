@@ -5,12 +5,17 @@
 
 mod action;
 mod answer;
+mod aside;
+#[cfg(test)]
+mod aside_tests;
 mod capture;
 pub mod fake;
 mod fake_person;
 mod input;
 mod interface;
+mod lacks;
 mod listing;
+mod made_by;
 mod menu;
 mod open;
 #[cfg(test)]
@@ -21,26 +26,39 @@ mod open_program_tests;
 mod open_tests;
 mod person;
 mod post;
+mod rows;
+#[cfg(test)]
+mod rows_tests;
 mod tree;
+mod unread;
+#[cfg(test)]
+mod unread_tests;
 mod window;
+pub mod window_still;
+#[cfg(test)]
+mod window_still_tests;
 
 pub use action::ElementAction;
 pub use answer::Answer;
+pub use aside::{Aside, Missed};
 pub use capture::{CaptureTarget, Captured};
 pub use input::{InputEvent, InputKey, Modifier};
 pub use interface::Platform;
 pub use listing::{App, Display};
+pub use made_by::MadeBy;
 pub use menu::Menu;
 pub use open::{OpenTarget, Started, pick, pick_told};
 pub use person::{PersonInput, PersonWatch};
 pub use post::{DragPart, Posted};
+pub use rows::LoadedRows;
 pub use tree::{ElementHandle, RawElement};
+pub use unread::{KEPT, ReadPresses, Unread};
 pub use window::{Placed, Window, WindowHandle, WindowState};
 
 use crate::error::{Error, ErrorCode};
 
 /// `unsupported`, for a platform that cannot do `what`.
-fn cannot<T>(what: &str) -> Result<T, Error> {
+pub fn cannot<T>(what: &str) -> Result<T, Error> {
     let message = format!("this platform cannot {what}");
     Err(Error::new(ErrorCode::Unsupported, message))
 }

@@ -4,7 +4,7 @@
 use offhand_core::config::{Corner, Watch};
 use offhand_core::perception::Bounds;
 
-use super::place::{self, Drawn, Found, Layout, Scene, caption, layout};
+use super::place::{self, Drawn, Found, Layout, Scene, layout, lines};
 
 const fn bounds(x: i32, y: i32, width: u32, height: u32) -> Bounds {
     Bounds {
@@ -95,17 +95,20 @@ fn every_window_of_the_desktop_is_shown_back_to_front_whoever_started_its_progra
     // A program nobody but another program started, alone and in front.
     let alone = scene(vec![stranger(2, 77, "cmd", other)], 0);
     assert_eq!(alone.windows, [whole(2, other)]);
-    assert_eq!(caption(&alone), "offhand: the agent's desktop: \"cmd\"");
+    assert_eq!(lines(&alone)[0], "offhand: the agent's desktop: \"cmd\"");
 }
 
 #[test]
 fn no_name_a_program_chooses_reads_as_offhands_own_words() {
     let title = "offhand: the agent's desktop";
-    let front = |app: &str| caption(&scene(vec![found(1, app, bounds(0, 0, 10, 10))], 1));
+    let front = |app: &str| {
+        let [full, ..] = lines(&scene(vec![found(1, app, bounds(0, 0, 10, 10))], 1));
+        full
+    };
     // What offhand says of an empty desktop is not in quotes; a program
     // that names itself so is.
     let empty = format!("{title}: nothing is open");
-    assert_eq!(caption(&Scene::default()), empty);
+    assert_eq!(lines(&Scene::default())[0], empty);
     assert_eq!(
         front("nothing is open"),
         format!("{title}: \"nothing is open\"")
@@ -148,14 +151,14 @@ fn a_minimised_window_and_one_that_covers_no_pixel_are_left_out() {
 fn a_desktop_with_programs_and_no_window_to_draw_never_reads_as_empty() {
     let title = "offhand: the agent's desktop";
     assert_eq!(
-        caption(&scene(Vec::new(), 0)),
+        lines(&scene(Vec::new(), 0))[0],
         format!("{title}: nothing is open")
     );
     // A program offhand started that has no window yet, or none at all.
     let one = scene(Vec::new(), 1);
     assert_eq!((one.windows.len(), one.programs), (0, 1));
     assert_eq!(
-        caption(&one),
+        lines(&one)[0],
         format!("{title}: 1 program, no window to show")
     );
     // Its only window minimised; and with it a program offhand did not
@@ -171,7 +174,7 @@ fn a_desktop_with_programs_and_no_window_to_draw_never_reads_as_empty() {
     let both = scene(vec![ours, theirs[0].clone(), theirs[1].clone()], 1);
     assert_eq!((both.windows.len(), both.programs), (0, 2));
     assert_eq!(
-        caption(&both),
+        lines(&both)[0],
         format!("{title}: 2 programs, no window to show")
     );
 }
@@ -224,7 +227,7 @@ fn a_window_off_the_screen_is_counted_and_cannot_make_the_others_small() {
     );
     // The program in front is the one in front of what is drawn.
     assert_eq!(
-        caption(&seen),
+        lines(&seen)[0],
         format!("{title}: 1 window off screen, \"charmap\"")
     );
     // The picture is as large as the window drawn, at the size it had alone.
@@ -243,7 +246,7 @@ fn a_window_off_the_screen_is_counted_and_cannot_make_the_others_small() {
         (0, None, 2)
     );
     assert_eq!(
-        caption(&none),
+        lines(&none)[0],
         format!("{title}: 1 program, 2 windows off screen")
     );
     // One that only touches the edge of the screen has no pixel on it.

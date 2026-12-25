@@ -62,6 +62,7 @@ fn the_list_says_what_an_agent_is_and_does() {
     let named = Named {
         app: "notepad".to_owned(),
         title: "notes.txt".to_owned(),
+        claimed: false,
     };
     assert_eq!((now.window, now.token), (Some(named), new.token));
     seat.rests(State::Paused);

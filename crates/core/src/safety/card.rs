@@ -132,6 +132,7 @@ pub(crate) fn takes_card_details(role: Role, name: &str, can: Capabilities) -> b
         | Role::Window
         | Role::Dialog
         | Role::Group
+        | Role::Heading
         | Role::Text
         | Role::Image
         | Role::Document => false,
@@ -148,13 +149,13 @@ pub(crate) fn only_a_number(text: &str) -> bool {
     digits >= 3 && !text.contains(other)
 }
 
-/// Why text for `element` is asked about whatever it says, and hidden from
-/// the question.
+/// What `element` is when text for it is asked about whatever it says, and
+/// hidden from the question. The gate says before it what the line does.
 pub(crate) fn secret_field(element: &Element) -> Option<&'static str> {
     if element.state.password {
-        Some("types into a password field")
+        Some("a password field")
     } else if takes_card_details(element.role, &element.name, element.capabilities) {
-        Some("types into a field for card details")
+        Some("a field for card details")
     } else {
         None
     }

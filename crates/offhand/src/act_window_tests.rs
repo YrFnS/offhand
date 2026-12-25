@@ -5,9 +5,10 @@ use std::path::Path;
 
 use offhand_core::actions::WindowChange;
 use offhand_core::desktop::Desktop;
+use offhand_core::error::ErrorCode;
 use offhand_core::perception::Bounds;
 use offhand_core::platform::fake::FakePlatform;
-use offhand_core::platform::{Display, Platform, WindowHandle};
+use offhand_core::platform::{Display, MadeBy, Platform, WindowHandle};
 
 use crate::act::run_on;
 use crate::act_tests::{act, observed};
@@ -46,6 +47,34 @@ fn mail(platform: &mut FakePlatform) -> Bounds {
     let listed = platform.windows().expect("the fake lists");
     let mail = listed.into_iter().find(|window| window.handle == MAIL);
     mail.expect("the mail window is listed").bounds
+}
+
+/// The app was closed and started again, and its new window got the handle of
+/// the old one and shows the same elements.
+#[test]
+fn a_new_window_with_the_handle_and_the_elements_of_the_old_one_is_stale() {
+    let mut platform = desktop();
+    let made = |started| MadeBy::Process { id: 7, started };
+    platform.set_made_by(MAIL, made(100));
+    let (mark, _) = observed(&mut platform, &[]);
+    assert_eq!(observed(&mut platform, &[]).0, mark);
+    platform.set_made_by(MAIL, made(200));
+    let options = ["--mode", "background", "--window", "103", "--snapshot"];
+    let error = act(
+        &mut platform,
+        &[&options[..], &[&mark, "click #7"]].concat(),
+    );
+    let error = error.err().expect("the batch is refused");
+    assert_eq!(error.code, ErrorCode::StaleRef);
+    assert!(platform.received().is_empty());
+    // What is read of the new one works.
+    let (mark, _) = observed(&mut platform, &[]);
+    act(
+        &mut platform,
+        &[&options[..], &[&mark, "click #7"]].concat(),
+    )
+    .unwrap();
+    assert_eq!(platform.received().len(), 1);
 }
 
 #[test]
@@ -148,6 +177,28 @@ fn a_dry_run_refuses_a_size_no_display_could_show() {
     assert!(platform.window_changes().is_empty());
 }
 
+/// A list with rows that its app has not loaded is named, by `observe` and
+/// by `act`, when no element holds the text.
+#[test]
+fn a_text_that_is_not_found_comes_with_the_rows_that_were_not_searched() {
+    let mut platform = machine();
+    let mut tree = platform.snapshot(MAIL).unwrap();
+    tree.children[3].state.rows_unread = true;
+    let windows = platform.windows().unwrap();
+    let window = windows.into_iter().find(|window| window.handle == MAIL);
+    platform.set_window(window.unwrap(), tree);
+    let hint = "rows not searched, as the app has not loaded them, in #5 list \"Messages\": \
+                `scroll` #5 and search again\n";
+    let (mark, seen) = observed(&mut platform, &["--text", "nowhere"]);
+    assert!(seen.ends_with(&format!("\" focused\n{hint}")), "{seen}");
+    let options = ["--mode", "background", "--app", "MAIL", "--text", "nowhere"];
+    let own = ["--snapshot", &mark, "click #7"];
+    let ran = act(&mut platform, &[&options[..], &own[..]].concat()).unwrap();
+    let said = ran.to_text();
+    let none = format!("\nno element holds the text\n{hint}");
+    assert!(said.ends_with(&none), "{said}");
+}
+
 #[test]
 fn a_text_is_answered_under_the_mark_the_next_run_takes() {
     let mut platform = machine();
@@ -163,7 +214,28 @@ fn a_text_is_answered_under_the_mark_the_next_run_takes() {
     assert!(said.ends_with(&held), "{said}");
     let none = run(&mark, "nowhere", "click #7");
     assert!(none.ends_with("\nno element holds the text\n"), "{none}");
+    assert!(!none.contains("early"), "nothing changed, and it says so");
     // A batch that stopped says why, and no more.
     let stopped = run(&mark, "ana", "click #3");
     assert!(stopped.ends_with("dropped 0 lines\n"), "{stopped}");
+}
+
+/// A text that is not found in a browser whose page did not come may be in
+/// that page.
+#[test]
+fn a_text_that_no_element_holds_comes_with_the_page_that_was_not_there() {
+    let mut platform = machine();
+    let mut tree = platform.snapshot(WindowHandle(103)).expect("is there");
+    tree.state.page_unread = true;
+    let windows = platform.windows().expect("the desktop is scripted");
+    let mail = windows.into_iter().find(|window| window.handle.0 == 103);
+    platform.set_window(mail.expect("is listed"), tree);
+    let (mark, _) = observed(&mut platform, &[]);
+    let options = ["--mode", "background", "--app", "mail", "--text", "nowhere"];
+    let own = ["--snapshot", &mark, "click #7"];
+    let ran = act(&mut platform, &[&options[..], &own[..]].concat()).expect("the batch runs");
+    let said = ran.to_text();
+    let hint =
+        "\nno element holds the text\nno web page is listed, only the frame of the browser: ";
+    assert!(said.contains(hint), "{said}");
 }

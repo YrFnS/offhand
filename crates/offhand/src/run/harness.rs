@@ -82,7 +82,12 @@ impl Harness {
         // Each harness: the name of its program, what asks it for one
         // reply, and what starts it ahead of its turn if it can wait.
         let (name, reply, ahead): (_, Reply, Option<Start>) = match settings.name {
-            HarnessName::None | HarnessName::OpenaiCompatible => return None,
+            HarnessName::None
+            | HarnessName::OpenaiCompatible
+            | HarnessName::Anthropic
+            | HarnessName::Vendor => {
+                return None;
+            }
             HarnessName::Claude => ("claude", claude::reply, Some(standby::claude)),
             HarnessName::Codex => ("codex", codex::reply, None),
         };

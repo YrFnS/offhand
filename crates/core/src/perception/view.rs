@@ -7,6 +7,7 @@ use super::element::{Bounds, Element, State};
 use super::owned::Layer;
 use super::role::Role;
 use super::snapshot::Snapshot;
+use super::unsearched::Unsearched;
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::text::fold;
@@ -46,6 +47,9 @@ pub struct View<'a> {
     pub(super) most: Most,
     /// The windows the snapshot's window owned (see `owned`).
     pub(super) layers: &'a [Layer],
+    /// What the filter did not look through. Nothing without a `text`, a
+    /// `role` or a `subtree`: such a view is no search.
+    pub(super) unsearched: Unsearched<'a>,
 }
 
 impl Snapshot {
@@ -78,6 +82,11 @@ impl Snapshot {
         let total = elements.len();
         let asked = filter.subtree.is_some() || filter.text.is_some() || filter.role.is_some();
         let (elements, outside) = self.capped(elements, limits.snapshot_elements, asked);
+        let unsearched = match (asked, &filter.text) {
+            (false, _) => Unsearched::default(),
+            (true, None) => Unsearched::of(scope).rows_alone(),
+            (true, Some(_)) => Unsearched::of(scope),
+        };
         Ok(View {
             elements,
             all: self.elements(),
@@ -85,6 +94,7 @@ impl Snapshot {
             outside,
             most: Most::of(limits),
             layers: &self.layers,
+            unsearched,
         })
     }
 
@@ -201,6 +211,24 @@ impl<'a> View<'a> {
     /// How many elements the filter kept, printed or not.
     pub const fn total(&self) -> usize {
         self.total
+    }
+
+    /// Whether a window of the snapshot is a browser's whose web page was not
+    /// there yet: no filter could find what is in it.
+    pub(super) fn page_unread(&self) -> bool {
+        self.all.iter().any(|element| element.state.page_unread)
+    }
+
+    /// Whether a window of the snapshot is a browser's that keeps its web page
+    /// to itself.
+    pub(super) fn page_withheld(&self) -> bool {
+        self.all.iter().any(|element| element.state.page_withheld)
+    }
+
+    /// Whether a window of the snapshot was not read to its end: no filter
+    /// could find what is past that.
+    pub(super) fn elements_unread(&self) -> bool {
+        self.all.iter().any(|element| element.state.elements_unread)
     }
 
     /// How many rows of the snapshot, printed or not, have columns that were

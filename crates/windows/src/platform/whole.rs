@@ -1,6 +1,6 @@
 //! The text an app shows in one element, through its Text pattern: what a
 //! document, a log or a long field holds, of which a snapshot prints only
-//! the start.
+//! the start. And of an element that holds none, what a tooltip of it says.
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{ElementHandle, RawElement};
@@ -15,12 +15,7 @@ use super::WindowsPlatform;
 use super::errors::unknown;
 use crate::cache;
 use crate::classic::Control;
-
-/// The most UTF-16 units of a text that UI Automation gives as the value of
-/// a text box it reads through MSAA (Windows 11, a text box and a rich text
-/// box of Windows Forms with 176,427). A control that says its value by
-/// itself can have more: one of Windows Forms gave 10,008.
-const VALUE_UNITS: usize = 4095;
+use crate::tree::VALUE_UNITS;
 
 impl WindowsPlatform {
     /// What `Platform::text` does. The text of an element is that of all it
@@ -53,7 +48,7 @@ impl WindowsPlatform {
             return Ok(Some(text));
         }
         let Some((value, text)) = self.of_window(live, units).map_err(failed)? else {
-            return Ok(None);
+            return self.reader.explained(live).map_err(failed);
         };
         whole_of(&value, text)
     }

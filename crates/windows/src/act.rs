@@ -1,6 +1,6 @@
 //! One accessibility action on one element, through UI Automation patterns
-//! only. Nothing here posts input, moves the pointer or touches the
-//! clipboard.
+//! only, but for the controls that `classic` sends messages to. Nothing here
+//! posts input, moves the pointer or touches the clipboard.
 //!
 //! `Platform::act` must leave the window in front as it was. Invoke, Toggle,
 //! Select, SetValue and Scroll do, on a window that is not in front too,
@@ -51,6 +51,7 @@ use windows::core::{BSTR, Interface};
 use crate::cache;
 use crate::classic::{self, Classic};
 use crate::mapping::{self, Properties, Setting};
+use crate::range;
 use crate::tree;
 use crate::until_modal;
 use crate::window_list;
@@ -264,6 +265,9 @@ pub(crate) fn perform(
     if !properties.enabled {
         return Err(unsupported("the element is disabled"));
     }
+    if let Some(click @ Classic::Click(_)) = classic {
+        return Ok(until_modal::apart(window, || click.act(|| Ok(())))?);
+    }
     // An item of such a control is chosen, whatever else it offers.
     let press = (classic.as_ref()).map_or_else(|| press(&properties), |_| Some(Press::Select));
     match action {
@@ -299,6 +303,8 @@ pub(crate) fn perform(
                     unsafe { value.SetValue(&string(&text)) }
                 })?;
             }
+            // `WindowsPlatform::set_number` has asked for its range.
+            (Setting::Range, _) => range::set(element, window, text)?,
             (_, Some(true)) => return Err(unsupported("the element's value is read-only")),
             // Chosen by `WindowsPlatform::choose`, a row by `reach`.
             (Setting::Nothing | Setting::Option | Setting::Row, _) => {

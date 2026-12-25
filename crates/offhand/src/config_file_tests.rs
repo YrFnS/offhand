@@ -42,6 +42,15 @@ fn file(folder: &Path, profile: &Path) -> PathBuf {
     file
 }
 
+/// The watch window reads the file again while it is there.
+#[test]
+fn the_config_says_which_file_it_came_from() {
+    let folder = scratch("watched");
+    let file = file(&folder, &folder.join("profile"));
+    let config = load(Some(&file)).expect("a valid config");
+    assert_eq!(config.watch.file, Some(file));
+}
+
 /// Every command loads the config, so loading reads no folder: one that
 /// cannot be read, or is a browser's own, fails the start of a browser
 /// (see the Windows platform's tests) and no other command.
@@ -82,4 +91,20 @@ fn a_folder_of_offhands_own_is_taken_and_a_relative_one_is_under_its_data_folder
         let under = Path::new("offhand").join("offhand-test-no-such-profile");
         assert!(profile.ends_with(under), "{}", profile.display());
     }
+}
+
+#[test]
+fn a_relative_key_file_is_the_one_beside_the_config_file() {
+    let folder = scratch("keys");
+    let file = folder.join("vendor.toml");
+    let named = |key_file: &str| {
+        let text = format!(
+            "[harness]\nname = 'vendor'\nmodel = 'openai:some-model'\nkey_file = '{key_file}'\n"
+        );
+        fs::write(&file, text).expect("the file is written");
+        load(Some(&file)).expect("a valid config").harness.key_file
+    };
+    assert_eq!(named("keys"), folder.join("keys"));
+    let whole = folder.join("other").join("keys");
+    assert_eq!(named(&whole.display().to_string()), whole);
 }

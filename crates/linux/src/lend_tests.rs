@@ -42,6 +42,18 @@ fn with_every_spare_key_lent_the_one_pressed_longest_ago_is_lent_anew() {
 }
 
 #[test]
+fn a_key_is_lent_anew_only_once_the_settle_time_of_its_last_press_is_over() {
+    let settle = Duration::from_millis(200);
+    let lends = Lends::holding(vec![(17, LAMBDA)], settle);
+    let pressed = Instant::now();
+    let left = lends.busy(17, pressed + settle / 4);
+    assert!(left <= settle * 3 / 4 && left >= settle / 2, "{left:?}");
+    assert_eq!(lends.busy(17, pressed + settle), Duration::ZERO);
+    // One that was never pressed gives nothing to anybody.
+    assert_eq!(lends.busy(15, pressed), Duration::ZERO);
+}
+
+#[test]
 fn a_key_that_was_given_back_is_lent_again_only_after_every_other_spare_key() {
     // 17 was lent and given back, and the layout lists it as spare again.
     let mut lends = Lends::holding(vec![(17, NO_SYMBOL)], Duration::ZERO);

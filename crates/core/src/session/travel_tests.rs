@@ -4,9 +4,10 @@
 
 use std::time::Duration;
 
+use super::cut_tests::{BEGUN, DRAG_CUT};
 use super::fixtures::{batch, fake_with, stop_code, tree_with, window};
-use super::pause_tests::{grace, is_paused_at, observed};
-use super::stop_key_tests::{is_stopped_at, moments, quiet};
+use super::pause_tests::{grace, is_paused_midway, observed};
+use super::stop_key_tests::{is_cut_at, moments, quiet};
 use super::travel::{self, STEPS_MOST, TRAVEL_MOST, way};
 use crate::actions::Button;
 use crate::config::Drive;
@@ -255,7 +256,7 @@ fn a_stop_on_the_way_posts_no_further_step_and_lets_the_button_go() {
     let result = session
         .run(&mut fake, number, &batch("drag #2 #3"))
         .unwrap();
-    is_stopped_at(&result, 1);
+    is_cut_at(&result, 1, DRAG_CUT);
     assert_eq!(posted(&fake), three_steps_held(&[to(140, 210)]));
 }
 
@@ -267,7 +268,7 @@ fn the_persons_own_input_on_the_way_pauses_and_lets_the_button_go() {
     let result = session
         .run(&mut fake, number, &batch("drag #2 #3"))
         .unwrap();
-    is_paused_at(&result, 1);
+    is_paused_midway(&result, 1, DRAG_CUT);
     assert_eq!(posted(&fake), three_steps_held(&[to(140, 210)]));
 }
 
@@ -307,11 +308,10 @@ fn a_step_outside_the_window_as_it_is_now_ends_the_line() {
     let result = run_at(1000, &mut fake, "move #2\nmove #3");
     let stop = result.stopped.expect("the line was refused");
     assert_eq!((stop.line, stop.error.code), (2, ErrorCode::Refused));
-    assert_eq!(
-        stop.error.message,
-        "the pointer's way passes 162,210, outside the session's window as it is now, so the \
-         rest of the line was not posted"
-    );
+    let message = "the pointer's way passes 162,210, outside the session's window as it is now, \
+                   so the rest of the line was not posted";
+    let begun = format!("{BEGUN} on the pointer's way, and then: {message}");
+    assert_eq!(stop.error.message, begun);
     assert_eq!(posted(&fake), [to(140, 210), to(143, 210), to(150, 210)]);
 }
 

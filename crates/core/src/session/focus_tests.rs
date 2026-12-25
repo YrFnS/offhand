@@ -40,6 +40,8 @@ impl Shifting {
 }
 
 impl Platform for Shifting {
+    crate::lacks!(capture, apps, displays, open, person_input);
+
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.fake.windows()
     }
@@ -76,6 +78,10 @@ impl Platform for Shifting {
         self.fake.presses(key)
     }
 }
+
+/// The modes in which a risky key waits for the person. Background mode
+/// posts none on their desktop, and asks nobody.
+const WAIT: [Mode; 3] = [Mode::DryRun, Mode::Auto, Mode::Drive];
 
 fn focus_action(id: u64) -> Received {
     Received::Action(handle(id), ElementAction::Focus)
@@ -126,7 +132,7 @@ fn before_any_snapshot_the_platform_still_says_what_has_focus() {
     assert_eq!((result.done, result.stopped), (2, None));
     assert_eq!(fake.received().first(), Some(&text("h")));
 
-    for mode in MODES {
+    for mode in WAIT {
         for (focus, line) in [("Password", r#"type "hunter2""#), ("Send", "key enter")] {
             let mut fake = fake_with(tree_focused_on(focus));
             let result = session(mode).run(&mut fake, 0, &batch(line)).unwrap();
@@ -150,17 +156,16 @@ fn a_key_after_a_click_goes_where_focus_is_then() {
     assert_eq!(fake.received().len(), 5);
 
     // The click moves focus to "Send", where Enter would send.
-    for (mode, click_only) in [(Mode::Background, 1), (Mode::Drive, 3)] {
+    for (mode, click_only, code) in [
+        (Mode::Background, 1, ErrorCode::NeedsDrive),
+        (Mode::Drive, 3, ErrorCode::NeedsConfirm),
+    ] {
         let mut screen = Shifting::to(tree_focused_on("Send"));
         let result = run(mode, &mut screen, "click #2\nkey enter");
 
         assert_eq!(result.done, 1, "{mode:?}");
         let stop = result.stopped.unwrap();
-        assert_eq!(
-            (stop.line, stop.error.code),
-            (2, ErrorCode::NeedsConfirm),
-            "{mode:?}"
-        );
+        assert_eq!((stop.line, stop.error.code), (2, code), "{mode:?}");
         assert_eq!(screen.fake.received().len(), click_only, "{mode:?}");
     }
 }
@@ -210,7 +215,7 @@ fn focus_outside_the_window_refuses_type_and_key() {
 #[test]
 fn background_mode_needs_drive_for_the_keys_wherever_focus_is() {
     // It posts no keys, so focus outside the window sends them nowhere.
-    // As when that was refused, nobody is asked, a risk shortcut too.
+    // Nobody is asked, about a risk shortcut neither.
     for line in [r#"type "x""#, "key tab", "key alt+f4"] {
         let mut fake = fake_with(tree_focused_on(""));
         let result = run(Mode::Background, &mut fake, line);
@@ -219,7 +224,7 @@ fn background_mode_needs_drive_for_the_keys_wherever_focus_is() {
         assert!(fake.received().is_empty(), "{line}");
     }
     // The answer is the one focus inside the window gets.
-    for line in [r#"type "x""#, "key tab"] {
+    for line in [r#"type "x""#, "key tab", "key alt+f4"] {
         let inside = run(Mode::Background, &mut fake(), line).stopped;
         let outside = run(Mode::Background, &mut fake_with(tree_focused_on("")), line).stopped;
         assert_eq!(outside, inside, "{line}");
@@ -227,28 +232,24 @@ fn background_mode_needs_drive_for_the_keys_wherever_focus_is() {
 }
 
 #[test]
-fn background_mode_asks_about_risky_keys_as_drive_mode_does() {
+fn a_risky_key_waits_for_the_person_in_drive_mode_and_for_nobody_in_background() {
     for (focus, line) in [
         ("To", "key alt+f4"),
         ("Send", "key enter"),
         ("Password", r#"type "hunter2""#),
     ] {
-        let asked = [Mode::Background, Mode::Drive].map(|mode| {
+        for (mode, code, asked) in [
+            (Mode::Background, ErrorCode::NeedsDrive, 0),
+            (Mode::Auto, ErrorCode::NeedsConfirm, 1),
+            (Mode::Drive, ErrorCode::NeedsConfirm, 1),
+        ] {
             let mut fake = fake_with(tree_focused_on(focus));
             let result = run(mode, &mut fake, line);
-            assert_eq!(stop_code(&result), Some(ErrorCode::NeedsConfirm), "{line}");
-            fake.asked().to_vec()
-        });
-        assert_eq!(asked[0].len(), 1, "{line}");
-        assert_eq!(asked[0], asked[1], "{line}");
+            assert_eq!(stop_code(&result), Some(code), "{mode:?}: {line}");
+            assert_eq!(fake.asked().len(), asked, "{mode:?}: {line}");
+            assert!(fake.received().is_empty(), "{mode:?}: {line}");
+        }
     }
-    // A yes then meets background mode's answer, and nothing is posted.
-    let mut fake = fake();
-    fake.answer(Answer::Yes);
-    let result = run(Mode::Background, &mut fake, "key alt+f4");
-    assert_eq!(stop_code(&result), Some(ErrorCode::NeedsDrive));
-    assert_eq!(fake.asked().len(), 1);
-    assert!(fake.received().is_empty());
 }
 
 #[test]
@@ -274,7 +275,7 @@ fn the_gate_judges_a_label_that_became_a_risk_word_after_the_snapshot() {
     // draft", and that button now reads "Send now".
     let mut now = tree_focused_on("Save draft");
     now.children[0].name = "Send now".to_owned();
-    for mode in MODES {
+    for mode in WAIT {
         for line in ["key enter", r#"type "a b""#] {
             let (result, fake) = run_after_change(mode, now.clone(), line);
 
@@ -294,7 +295,7 @@ fn the_gate_judges_a_label_that_became_a_risk_word_after_the_snapshot() {
 fn the_gate_judges_a_focused_element_the_snapshot_never_listed() {
     let password = tree_with_a_new_focused(Role::TextField, "PIN", true);
     let delete = tree_with_a_new_focused(Role::Button, "Delete all", false);
-    for mode in MODES {
+    for mode in WAIT {
         for (now, line) in [(&password, r#"type "1234""#), (&delete, "key space")] {
             let (result, fake) = run_after_change(mode, now.clone(), line);
             assert_eq!(
@@ -316,7 +317,7 @@ fn the_gate_judges_a_focused_element_the_snapshot_never_listed() {
 #[test]
 fn a_field_that_became_a_password_field_is_judged_as_one_for_a_key() {
     let now = tree_with("To", |to| to.state.password = true);
-    for mode in MODES {
+    for mode in WAIT {
         let (result, fake) = run_after_change(mode, now.clone(), "key a");
         assert_eq!(
             stop_code(&result),

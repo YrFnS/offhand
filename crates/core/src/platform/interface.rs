@@ -8,15 +8,18 @@ use super::cannot;
 use super::capture::{CaptureTarget, Captured};
 use super::input::InputEvent;
 use super::listing::{App, Display};
+use super::made_by::MadeBy;
 use super::menu::Menu;
 use super::open::{OpenTarget, Started};
 use super::person::{PersonInput, PersonWatch};
 use super::post::Posted;
 use super::tree::{ElementHandle, RawElement};
+use super::unread::ReadPresses;
 use super::window::{Placed, Window, WindowHandle};
 use crate::actions::{Key, WindowChange};
 use crate::config::Watch;
 use crate::error::Error;
+use crate::perception::Bounds;
 
 /// One operating system, as core sees it: it reports facts and performs
 /// acts, and decides nothing. Core checks the safety gate and the mode
@@ -41,7 +44,9 @@ use crate::error::Error;
 /// - `io`: any other OS failure.
 ///
 /// A method with a body here is one that a platform may leave out: the
-/// body is that of a platform with nothing to say or to do for it.
+/// body is that of a platform with nothing to say or to do for it. A
+/// whole part of offhand has none, such as pictures or the pause for the
+/// person's input: a new platform that lacks one says so, with `lacks!`.
 pub trait Platform {
     /// Every open top-level window.
     fn windows(&mut self) -> Result<Vec<Window>, Error>;
@@ -49,6 +54,14 @@ pub trait Platform {
     /// The element tree of one window, with the window itself as the root.
     /// It ends the life of the handles from that window's earlier snapshot.
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error>;
+
+    /// The tree `snapshot` answers, read whole, without ending the life of any
+    /// handle: those in it name nothing. It waits for nothing in the window.
+    /// None where a platform cannot, as the body here.
+    fn glance(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        let _ = window;
+        Ok(None)
+    }
 
     /// Whether what `window` shows on screen reads otherwise than when it
     /// was last read, by `snapshot` or by this call. It ends the life of no
@@ -73,6 +86,13 @@ pub trait Platform {
         Ok(Vec::new())
     }
 
+    /// The windows that own `window`, nearest first, by the rule of `owned`,
+    /// but listed or not and shown or not.
+    fn owners(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        let _ = window;
+        Ok(Vec::new())
+    }
+
     /// Which of `window` and the windows it owns, one of another app too, has
     /// the keyboard now: `window` if none has it or a platform cannot tell.
     fn keyboard_in(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
@@ -92,6 +112,13 @@ pub trait Platform {
     /// names one window of the whole computer.
     fn display_number(&mut self) -> Option<u16> {
         None
+    }
+
+    /// Who made the window that has this handle now, listed or not. It only
+    /// looks, and asks no app.
+    fn made_by(&mut self, window: WindowHandle) -> MadeBy {
+        let _ = window;
+        MadeBy::Unknown
     }
 
     /// What an open menu does right now to what `window` is sent, a listed
@@ -124,9 +151,8 @@ pub trait Platform {
     }
 
     /// Performs an accessibility action on one element. It leaves the
-    /// pointer, the focused window and the clipboard as they were; when the
-    /// OS cannot do the action without touching one of them, it fails with
-    /// `unsupported` and does nothing.
+    /// pointer, the focused window and the clipboard as they were; where it
+    /// cannot, it fails with `unsupported` and does nothing.
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error>;
 
     /// `act` for a line of drive mode, which may also open a closed list to
@@ -140,10 +166,9 @@ pub trait Platform {
     /// Posts one raw input event to the desktop.
     fn input(&mut self, event: &InputEvent) -> Result<(), Error>;
 
-    /// Where the pointer is right now, as the screen point
-    /// `InputEvent::PointerMove` would send it to. It only looks. Drive
-    /// mode starts an eased travel there (see `drive.pointer_speed`);
-    /// where it cannot say, the pointer jumps as it does with no easing.
+    /// Where the pointer is right now, as the screen point that
+    /// `InputEvent::PointerMove` sends it to. It only looks. Where it cannot
+    /// say, the pointer jumps and does not travel (`drive.pointer_speed`).
     fn pointer(&mut self) -> Result<(i32, i32), Error> {
         cannot("say where the pointer is")
     }
@@ -157,20 +182,17 @@ pub trait Platform {
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error>;
 
     /// Watches one key of the person's own keyboard. The first call that
-    /// names `key` starts the watch and returns nothing. Each call after it
-    /// returns the moments the person pressed the key since the call
-    /// before, oldest first; a key held down is one press. Naming another
-    /// key ends the watch of the first.
-    ///
-    /// The watch only looks: the key reaches the person's app as it always
-    /// did, and nothing is kept of any other key. It returns at once. A
-    /// platform that cannot watch `key` fails with `unsupported`.
-    ///
-    /// No press is dropped silently. A platform holds the presses nobody
-    /// has asked about yet, 256 of them or more; when one more arrives than
-    /// it holds, the watch is broken for good, and this call and every
-    /// later one for the key fail with `io`.
+    /// names `key` starts the watch and returns nothing. Each after it returns,
+    /// at once, the moments the person pressed the key since the one before,
+    /// oldest first; a key held down is one press. Naming another key ends the
+    /// watch of the first, and one it cannot watch is `unsupported`. It only
+    /// looks: the key reaches the person's app as it always did, and nothing is
+    /// kept of any other key. `Unread` holds what nobody has asked about yet.
     fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error>;
+
+    /// Has `reader` read, in the watch that runs, the presses `Unread` has no
+    /// room for. Core calls this after each `presses`.
+    fn read_presses_by(&mut self, _reader: &ReadPresses) {}
 
     /// The pixels of one window or one display, as they are right now. A
     /// window is captured as itself, whatever covers it on screen; a
@@ -181,24 +203,17 @@ pub trait Platform {
     /// It fails with `unsupported` when the OS will not give the pixels:
     /// the window is minimised, or its app keeps its content out of
     /// captures. A display number that names no display is `stale_ref`.
-    fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
-        let _ = target;
-        cannot("take a picture of the screen")
-    }
+    fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error>;
 
     /// Every running app that has a window `windows` lists, one entry for
     /// each process, in the order `windows` first lists a window of each.
     /// It only looks, and gives out no window handle: the handles of an
     /// earlier listing name what they named before.
-    fn apps(&mut self) -> Result<Vec<App>, Error> {
-        cannot("list the running apps")
-    }
+    fn apps(&mut self) -> Result<Vec<App>, Error>;
 
     /// Every display of the desktop, in the order of their numbers, which
     /// count from 1 and are the numbers `capture` takes.
-    fn displays(&mut self) -> Result<Vec<Display>, Error> {
-        cannot("list the displays")
-    }
+    fn displays(&mut self) -> Result<Vec<Display>, Error>;
 
     /// Opens what `target` names, as the person would from the list of
     /// apps, the file manager or the address bar, and returns when the OS
@@ -210,33 +225,26 @@ pub trait Platform {
     /// `unsupported` or `refused`, and not started. One that ended with no
     /// window, maybe handed to another agent's copy, is `refused` too.
     ///
-    /// An app is the one `pick` chooses among the names the OS lists the
-    /// installed apps under, running or not, and what opens is the very
-    /// entry that was picked. A folder is named by its whole path and must
-    /// be there. An address goes to the app the OS has for its scheme. The
-    /// text of `target` is never run as a command and no shell reads it: an
-    /// app's name is only matched, and a folder's path or an address
-    /// reaches the app the OS has for it as itself, as one argument where
-    /// the platform starts that app (Linux), and never as an option.
-    ///
     /// Beside the codes above, it fails with `invalid_command` when the
     /// target names nothing that is there to open: no app or more than
     /// one, or no folder. That error lists `names` app names at most, the
     /// setting `limits.open_names`: the names are read and matched here,
     /// and core is never given them. A file that is not a folder is
     /// `unsupported`, and is not opened.
-    fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
-        let _ = (target, names);
-        cannot("open apps, folders or addresses")
-    }
+    fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error>;
 
     /// What `open` started on the agent's own desktop when it was asked for
-    /// `name`, in any case, or with None what it started last, the browser
-    /// that shows an address too. None when it started nothing so, or the
-    /// same app by another name than `name` too, and by default.
+    /// `name`, in any case, or with None what it started last, an address's
+    /// browser too. None for nothing, for one app by two names, and by default.
     fn started(&self, name: Option<&str>) -> Option<Started> {
         let _ = name;
         None
+    }
+
+    /// What the caller has to know beside what its lines did, in sentences with
+    /// no text of the screen, each once: core asks after every batch.
+    fn notes(&mut self) -> Vec<String> {
+        Vec::new()
     }
 
     /// Watches the mouse and the keyboard for input that offhand did not
@@ -250,10 +258,7 @@ pub trait Platform {
     /// None from `Start` too, and core then pauses for nobody. One that
     /// can, and whose watch does not start or no longer runs, fails with
     /// `io`.
-    fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
-        let _ = watch;
-        Ok(None)
-    }
+    fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error>;
 
     /// Whether `window` is the top-level window that shows at the screen
     /// point (`x`, `y`) right now: the one a click there goes to. False
@@ -262,6 +267,12 @@ pub trait Platform {
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
         let _ = (window, x, y);
         cannot("say which window shows at a point")
+    }
+
+    /// The part of `whole`, where `windows` lists `window`, that a picture of
+    /// it shows now: all of it, unless `capture` leaves a rim out.
+    fn pictured(&mut self, _: WindowHandle, whole: Bounds) -> Bounds {
+        whole
     }
 
     /// The element of `window` at the screen point (`x`, `y`) right now, with
@@ -287,15 +298,11 @@ pub trait Platform {
     }
 
     /// Whether the person is shown the agent's own desktop right now. A
-    /// platform made for that desktop that shows it to the person, in a
-    /// window on theirs, answers true only while that window is there to
-    /// be seen at this moment: it exists, is not hidden or minimised, lies
-    /// on a display, and what serves it still runs. That it once was shown
-    /// is no answer. False on the person's desktop, which they see without
-    /// it. It only looks.
-    ///
-    /// It does not say that nothing covers that window, or that the person
-    /// looks at it.
+    /// platform made for that desktop, which shows it in a window on theirs,
+    /// answers true only while that window is there to be seen: it is not
+    /// hidden or minimised, lies on a display, and what serves it still runs.
+    /// False on the person's desktop. It only looks, and does not say that
+    /// nothing covers that window or that the person looks at it.
     fn shown_to_person(&mut self) -> bool {
         false
     }
@@ -308,28 +315,23 @@ pub trait Platform {
         cannot("show the person a desktop of the agent's own")
     }
 
-    /// Posts `what` to `window`, or to a window inside it, as messages
-    /// addressed to that window: never as input to the desktop, so it
-    /// reaches no other window, and the person's pointer, keyboard focus
-    /// and front window stay as they are. Core calls this in background
-    /// mode on the agent's own desktop only, after the safety gate.
+    /// Posts `what` to `window`, or to a window inside it, as messages: never
+    /// as input to the desktop, so it reaches no other window and leaves the
+    /// person's as they are. Core calls this in background mode on the agent's
+    /// own desktop only, after the safety gate.
     ///
     /// The mouse goes to the innermost window of `window` at its point (the
     /// moves and release of a drag, to the one that took its press), and is
     /// `refused` where another top-level window shows there, as is the wheel
-    /// over a closed list, which it would choose from. Text and a key go to the
-    /// window that is the element `to` itself. An element that is drawn by its
-    /// parent has no window of its own: its keys go to `window` only where the
-    /// platform can show that they reach it, which is where it asks the element
-    /// to take the keyboard in that window before each call and reads that it
-    /// has it. `refused` when the element does not read so, and `unsupported`
-    /// where nothing shows where such a key goes, as is a character or a key
-    /// the OS has no message for; nothing of the call was posted then. Core
-    /// asks `page` first, and posts for an element of a page only when its
-    /// address is one `open` goes to unasked.
+    /// over a closed list. Text and a key go to the window that is the element
+    /// `to`. Those of an element its parent draws go to `window`, only where
+    /// the platform asks it to take the keyboard before each call and reads
+    /// that it has it: `refused` when it does not, and `unsupported` where
+    /// nothing shows where such a key goes, as is a key the OS has no message
+    /// for. Nothing of the call was posted then. Core asks `page` first.
     ///
-    /// It returns when the OS has queued the messages. The app has not said
-    /// that it took them: only a later read of the window shows what they did.
+    /// It returns when the OS has queued the messages, which the app may not
+    /// have taken yet: a later read of the window shows what they did.
     fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
         let _ = (window, what);
         cannot("post input to one window")
@@ -339,12 +341,10 @@ pub trait Platform {
     /// app shows it, when `post` would send the element's keys through
     /// `window` and not to a window that is the element: an element of a
     /// document a browser shows. Empty for such a page that gives no
-    /// address. None for every other element. It only reads.
-    ///
-    /// A browser shows more than web pages as documents: its settings, its
-    /// developer tools, a file. Keys posted to those can change the
-    /// browser or run script in the page beside them, so core posts none
-    /// for a page whose address `open` would not go to unasked.
+    /// address. None for every other element. It only reads. A browser shows
+    /// its settings, its developer tools and files as documents too, and keys
+    /// posted there can change it or run script, so core posts none for a page
+    /// whose address `open` would not go to unasked.
     fn page(
         &mut self,
         window: WindowHandle,
@@ -362,8 +362,8 @@ pub trait Platform {
     /// Core compares, and reports no change it did not read back.
     ///
     /// A change is asked without waiting on the app, which may hang. The
-    /// window is then read until it shows the change, for as long as one
-    /// request to an app may take, and no longer.
+    /// window is then read until it shows the change or has stopped changing
+    /// (`Still`), and for no longer than one request to an app may take.
     ///
     /// `Move` and `Resize` are asked only of a window that is neither
     /// minimized nor maximized, and `Front` only of one that is not
@@ -386,14 +386,10 @@ pub trait Platform {
     }
 
     /// Whether this desktop may give a minimized window the front and the
-    /// keyboard when it is brought back: true where bringing a window back
-    /// is asked of a window manager, which decides that itself. Core then
-    /// refuses `Restore` of a minimized window on the person's desktop and
-    /// names `window front`, the line that takes the front, and asks
-    /// `Front` of a minimized window. It says what the desktop does and
-    /// asks nothing of it.
-    ///
-    /// A platform that has not said is taken for one that may.
+    /// keyboard when it is brought back: true where a window manager is asked
+    /// for that and decides itself, and for a platform that has not said. Core
+    /// then refuses `Restore` of a minimized window on the person's desktop and
+    /// names `window front`, and asks `Front` of a minimized window.
     fn restore_takes_front(&mut self) -> bool {
         true
     }

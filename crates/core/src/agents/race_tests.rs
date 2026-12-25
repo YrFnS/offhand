@@ -12,7 +12,7 @@ use super::State;
 use super::claim::door;
 use super::fixtures::Folder;
 use super::list::stop;
-use crate::platform::WindowHandle;
+use crate::platform::{MadeBy, WindowHandle};
 
 const WINDOW: WindowHandle = WindowHandle(103);
 
@@ -28,7 +28,12 @@ fn of_agents_that_claim_a_window_at_once_one_gets_it() {
                 scope.spawn(|| {
                     let seat = folder.agent("a");
                     start.wait();
-                    if seat.claim(None, WINDOW, &mut |_| Ok(Vec::new())).is_ok() {
+                    if seat
+                        .claim(None, WINDOW, &mut |_| Ok(Vec::new()), &mut |_| {
+                            MadeBy::Unknown
+                        })
+                        .is_ok()
+                    {
                         got.fetch_add(1, Ordering::SeqCst);
                     }
                     // Nobody leaves before everybody has asked.
@@ -63,7 +68,10 @@ fn claim_across(folder: &Folder, meanwhile: impl FnOnce() + Send) -> Option<File
 /// Whether one more agent of `folder` gets `WINDOW`.
 fn is_free(folder: &Folder) -> bool {
     let seat = folder.agent("late");
-    seat.claim(None, WINDOW, &mut |_| Ok(Vec::new())).is_ok()
+    seat.claim(None, WINDOW, &mut |_| Ok(Vec::new()), &mut |_| {
+        MadeBy::Unknown
+    })
+    .is_ok()
 }
 
 #[test]
@@ -73,7 +81,11 @@ fn a_claim_and_a_release_at_once_leave_the_window_to_one() {
     thread::scope(|scope| {
         let leaves = scope.spawn(|| {
             let seat = folder.agent("leaves");
-            let had_it = seat.claim(None, WINDOW, &mut |_| Ok(Vec::new())).is_ok();
+            let had_it = seat
+                .claim(None, WINDOW, &mut |_| Ok(Vec::new()), &mut |_| {
+                    MadeBy::Unknown
+                })
+                .is_ok();
             claimed.wait();
             go.wait();
             drop(seat);
@@ -100,7 +112,10 @@ fn a_claim_and_the_removal_of_a_dead_agents_files_at_once_leave_the_window_to_on
         // A claim removes what is left of every other window.
         let seat = folder.agent("clears");
         let other = WindowHandle(WINDOW.0 + 1);
-        seat.claim(None, other, &mut |_| Ok(Vec::new())).unwrap();
+        seat.claim(None, other, &mut |_| Ok(Vec::new()), &mut |_| {
+            MadeBy::Unknown
+        })
+        .unwrap();
     });
     assert!(got.is_some(), "a dead agent's claim is free");
     assert!(!is_free(&folder), "two agents have the window");
@@ -115,7 +130,10 @@ fn the_window_of_an_agent_that_is_stopped_is_taken_only_once_it_acts_no_more() {
         thread::scope(|scope| {
             scope.spawn(|| {
                 let seat = folder.agent("stopped");
-                seat.claim(None, WINDOW, &mut |_| Ok(Vec::new())).unwrap();
+                seat.claim(None, WINDOW, &mut |_| Ok(Vec::new()), &mut |_| {
+                    MadeBy::Unknown
+                })
+                .unwrap();
                 start.wait();
                 // Batch after batch, as a session runs them, till the stop.
                 loop {
@@ -136,7 +154,12 @@ fn the_window_of_an_agent_that_is_stopped_is_taken_only_once_it_acts_no_more() {
                 let seat = folder.agent("next");
                 stop(&folder.files(), Some(1)).unwrap();
                 for _ in 0..200 {
-                    if seat.claim(None, WINDOW, &mut |_| Ok(Vec::new())).is_ok() {
+                    if seat
+                        .claim(None, WINDOW, &mut |_| Ok(Vec::new()), &mut |_| {
+                            MadeBy::Unknown
+                        })
+                        .is_ok()
+                    {
                         for _ in 0..20 {
                             both.fetch_or(acts.load(Ordering::SeqCst), Ordering::SeqCst);
                             thread::sleep(Duration::from_micros(100));

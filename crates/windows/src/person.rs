@@ -52,6 +52,7 @@
 //! raw input reports an injected event or its mark. Another program that
 //! posts input with the same mark passes for offhand.
 
+use std::cell::Cell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::sleep;
@@ -74,8 +75,10 @@ use crate::person_thread::{Claim, Thread};
 /// letters "OFFH". The hooks know offhand's own events by it.
 pub(crate) const MARK: usize = 0x4F46_4648;
 
-/// How long `posting` waits for the hooks to see an event offhand posted.
-const SEEN_WITHIN: Duration = Duration::from_millis(250);
+/// How long `posting` waits for the hooks to see an event offhand posted, in
+/// milliseconds: the setting `drive.seen_millis`, and its default until
+/// `see_within` says another. One for the process, as the watch is.
+static SEEN_MILLIS: AtomicU64 = AtomicU64::new(250);
 
 /// The microseconds from `EPOCH` to the latest event that was not
 /// offhand's and counted, plus one. 0 while there was none.
@@ -93,6 +96,11 @@ static EPOCH: OnceLock<Instant> = OnceLock::new();
 fn micros() -> u64 {
     let micros = EPOCH.get_or_init(Instant::now).elapsed().as_micros();
     u64::try_from(micros).unwrap_or(u64::MAX - 1)
+}
+
+/// Sets how long a post waits for the hooks to see it.
+pub(crate) fn see_within(millis: u32) {
+    SEEN_MILLIS.store(u64::from(millis), Ordering::Relaxed);
 }
 
 /// The kind of an input event, which is all the hooks read of what the
@@ -244,6 +252,8 @@ pub(crate) struct InputWatch {
     _thread: Thread,
     /// Since when it has looked, in `micros`.
     since: u64,
+    /// Whether the hooks missed an event offhand posted.
+    blind: Cell<bool>,
 }
 
 impl InputWatch {
@@ -279,11 +289,12 @@ impl InputWatch {
         Ok(Self {
             _thread: thread,
             since: micros(),
+            blind: Cell::new(false),
         })
     }
 
-    /// Since when the watch has looked, and the moment of the latest event
-    /// since then that was not offhand's.
+    /// Since when the watch has looked, the moment of the latest event since
+    /// then that was not offhand's, and whether `posting` found it blind.
     pub(crate) fn seen(&self) -> PersonInput {
         let epoch = *EPOCH.get_or_init(Instant::now);
         let at = |micros| epoch + Duration::from_micros(micros);
@@ -293,6 +304,7 @@ impl InputWatch {
         PersonInput {
             since: at(self.since),
             latest: latest.filter(|latest| *latest >= self.since).map(at),
+            blind: self.blind.get(),
         }
     }
 
@@ -307,18 +319,24 @@ impl InputWatch {
 
     /// Posts input through `post` and checks that the hooks saw an event of
     /// offhand's own go by. `io` when they did not: Windows has removed the
-    /// hooks, and the watch would see nobody, or it dropped the input.
+    /// hooks, and the watch would see nobody, or it dropped the input. `seen`
+    /// says so from then on, which pauses the session.
     pub(crate) fn posting(&self, post: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {
         let before = OWN.load(Ordering::Relaxed);
         post()?;
-        let deadline = Instant::now() + SEEN_WITHIN;
+        let millis = SEEN_MILLIS.load(Ordering::Relaxed);
+        let deadline = Instant::now() + Duration::from_millis(millis);
         while OWN.load(Ordering::Relaxed) == before {
             if Instant::now() > deadline {
+                self.blind.set(true);
                 return Err(Error::new(
                     ErrorCode::Io,
-                    "the watch for the person's own input did not see the input offhand just \
-                     posted: Windows has removed the watch, or has dropped the input, as it does \
-                     for a window of a program run as administrator",
+                    format!(
+                        "the watch for the person's own input did not see the input offhand just \
+                         posted within {millis} ms (drive.seen_millis): Windows has removed the \
+                         watch, or has dropped the input, as it does for a window of a program \
+                         run as administrator, or this computer is busy and needs longer"
+                    ),
                 ));
             }
             sleep(Duration::from_millis(1));

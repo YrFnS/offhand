@@ -21,7 +21,7 @@ use offhand_core::session::{BatchResult, Screen, Session};
 use offhand_core::text::printable;
 use serde_json::{Value, json};
 
-use crate::act_text::{add_ways, held, ways_line};
+use crate::act_text::{add_asides, add_ways, asides, held, ways_line};
 use crate::agents::seat;
 use crate::args::{ActArgs, Pick};
 use crate::config_file;
@@ -131,6 +131,7 @@ pub fn run_on<'p>(
             .collect();
         return Ok(Outcome::Planned(Plan { on, steps }));
     };
+    crate::act_point::no_point(&batch)?;
     let platform = screen(&config, desktop)?;
     let limits = config.limits.clone();
     let mut session = Session::unbound(mode, rules, limits, config.actions.clone())
@@ -140,7 +141,8 @@ pub fn run_on<'p>(
         .on_desktop(desktop)?;
     let ran = |session: &mut Session, platform: &mut dyn Platform, marked, result: BatchResult| {
         let text = args.text.as_deref().filter(|_| result.stopped.is_none());
-        let held = text.map(|text| held(session, platform, text, marked, &config.limits));
+        let window = (marked, result.began);
+        let held = text.map(|text| held(session, platform, text, window, &config.limits));
         Ok(Outcome::Ran(Ran { on, result, held }))
     };
     match desktop {
@@ -152,8 +154,9 @@ pub fn run_on<'p>(
     }
     let window = choose(pick, platform.windows()?, &COMMAND_LINE)?;
     session.bind_to(&window)?;
+    let made_by = platform.made_by(window.handle);
     let (number, snapshot) = session.observe(platform)?;
-    if snapshot.mark(window.handle) != mark {
+    if snapshot.mark(window.handle, made_by) != mark {
         return Err(Error::new(
             ErrorCode::StaleRef,
             "the window is not the one --snapshot's mark was read from, or not as it was \
@@ -281,8 +284,8 @@ impl Plan {
 impl Ran {
     /// The lines that ran, then, when one stopped the batch, that line with
     /// its error code and how many lines were dropped, then in auto mode
-    /// how each ran, then what the session saw of its window afterwards:
-    /// what the MCP tool `act` says, after the mode.
+    /// how each ran, then what the session saw of its window afterwards, then
+    /// that the session is now paused, where only this says so: what the MCP tool `act` says, after the mode.
     pub fn to_text(&self) -> String {
         let mut text = self.on.head(&format!("ran {}", lines(self.result.done)));
         if let Some(stop) = &self.result.stopped {
@@ -297,7 +300,11 @@ impl Ran {
                 lines(self.result.dropped)
             );
         }
-        let after = [ways_line(&self.result), screen_line(&self.result.screen)];
+        let after = [
+            ways_line(&self.result),
+            screen_line(&self.result.screen),
+            asides(&self.result),
+        ];
         for line in after.into_iter().flatten() {
             text.push_str(&line);
             text.push('\n');
@@ -326,6 +333,7 @@ impl Ran {
             "screen": screen_json(&self.result.screen),
         });
         add_ways(&mut data, &self.result);
+        add_asides(&mut data, &self.result);
         if let Some((_, held)) = &self.held {
             data["text"] = held.clone();
         }

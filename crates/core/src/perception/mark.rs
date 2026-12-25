@@ -3,14 +3,15 @@
 //!
 //! A ref such as `#12` means the twelfth element of one reading. The mark
 //! is made from what a ref rests on and nothing else: the window that was
-//! read and every element's id, role and name, which is also what the
-//! session compares when it reads an element again before acting on it.
+//! read, the process that made it, and every element's id, role and name,
+//! which is also what the session compares when it reads an element again
+//! before acting on it.
 //! Focus, state, bounds and values are left out: they change while every
 //! ref still names the same element, and a value can hold what a person
 //! typed.
 
 use super::snapshot::Snapshot;
-use crate::platform::WindowHandle;
+use crate::platform::{MadeBy, WindowHandle};
 
 /// FNV-1a, 64 bits. Written out here because the mark is printed and
 /// compared across runs and releases, and std's hasher promises neither.
@@ -22,21 +23,30 @@ const END: u8 = 0xff;
 
 impl Snapshot {
     /// Sixteen hex digits that are the same for two snapshots exactly when
-    /// both were read from `window` and their elements have the same ids,
-    /// roles and names (short of a hash collision; the session checks each
-    /// element it acts on anyway). The whole snapshot is marked, whatever a
-    /// filter or the size cap prints. The bytes hashed are the handle's
-    /// eight, lowest first, then each element's id, lowest byte first, its
-    /// role and its name.
-    pub fn mark(&self, window: WindowHandle) -> String {
+    /// both were read from `window`, one process `made` that window for both,
+    /// and their elements have the same ids, roles and names (short of a hash
+    /// collision; the session checks each element it acts on anyway). The
+    /// whole snapshot is marked, whatever a filter or the size cap prints.
+    /// The bytes hashed are the handle's eight, lowest first, where the OS
+    /// says who made the window that process's id and start, lowest first
+    /// too, then each element's id, lowest byte first, its role and its name.
+    pub fn mark(&self, window: WindowHandle, made: MadeBy) -> String {
         let mut hash = OFFSET;
         let mut feed = |bytes: &[u8]| {
             for byte in bytes {
                 hash = (hash ^ u64::from(*byte)).wrapping_mul(PRIME);
             }
         };
-        // Out of reach: an OS can give a closed window's handle to a later window.
         feed(&window.0.to_le_bytes());
+        // Out of reach: a later window of the same process with the handle
+        // and the elements of one that closed.
+        match made {
+            MadeBy::Process { id, started } => {
+                feed(&id.to_le_bytes());
+                feed(&started.to_le_bytes());
+            }
+            MadeBy::Unknown | MadeBy::Gone => {}
+        }
         for element in self.elements() {
             feed(&element.id.to_le_bytes());
             feed(element.role.word().as_bytes());

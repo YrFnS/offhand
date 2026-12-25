@@ -8,7 +8,8 @@
 //!
 //! The read stops at the number of elements the caller allows, and what
 //! was read by then is the tree: the levels nearest the window whole, the
-//! last one up to the count. An element met a second time is not read
+//! last one up to the count, and the root says that there is more
+//! (`State::elements_unread`). An element met a second time is not read
 //! again, so a tree that loops ends. One that says it manages its
 //! descendants, as a table does, is first asked how many children it has,
 //! and for the children only when they fit in what is left of the count:
@@ -20,6 +21,9 @@
 //! AT-SPI has a cache interface that sends a whole app's tree in one
 //! answer; GTK 3 no longer answers it (at-spi2-core 2.60 says the method
 //! does not exist), so it is not used.
+//!
+//! What some elements say of themselves neither in their name nor in their
+//! value, as the text of a paragraph, is asked for last (`said`).
 //!
 //! An element may go away while the tree is read, and so may the app. The
 //! first is left out, with what was below it: its app says it knows no
@@ -51,7 +55,9 @@ use crate::gone::{alone, answered, vanished};
 use crate::mapping::Facts;
 use crate::one::{Read, WHAT, raw};
 use crate::pane::Pane;
+use crate::said;
 use crate::table;
+use crate::web_window;
 
 /// What a later read of one element needs of the snapshot that gave its
 /// handle out.
@@ -64,6 +70,8 @@ pub(crate) struct Kept {
     pub(crate) parent_selects: bool,
     /// What says how far from where it shows its app says it is.
     pub(crate) pane: Option<Arc<Pane>>,
+    /// The snapshot has its text (`said::texts`).
+    pub(crate) reads_text: bool,
 }
 
 impl Kept {
@@ -74,6 +82,7 @@ impl Kept {
             password: false,
             parent_selects: false,
             pane: None,
+            reads_text: false,
         }
     }
 }
@@ -104,6 +113,9 @@ pub(crate) fn read_tree(
         live.map(|one| (&one.node, &mut one.facts)).collect(),
         answered,
     )?;
+    said::mark(&mut all);
+    said::texts(bus, all.iter_mut().collect(), answered)?;
+    said::names(bus, all.iter_mut().collect(), answered)?;
     let first = *next_handle;
     *next_handle += all.len() as u64;
     let kept = all.iter().map(|one| Kept {
@@ -111,6 +123,7 @@ pub(crate) fn read_tree(
         password: one.facts.password(),
         parent_selects: one.facts.parent_selects,
         pane: one.pane.clone(),
+        reads_text: one.reads_text,
     });
     let kept: Vec<Kept> = kept.collect();
     // From the last element to the first, so that each one's children are
@@ -131,7 +144,10 @@ pub(crate) fn read_tree(
             "the window's app no longer knows the window; list the windows again",
         )
     });
-    Ok((tree?, kept))
+    let mut tree = tree?;
+    tree.state.page_withheld = web_window::withheld(bus, &all)?;
+    tree.state.elements_unread = all.iter().any(|one| one.cut);
+    Ok((tree, kept))
 }
 
 /// Reads the value of `one`, which is already described, when it has one.
@@ -204,6 +220,8 @@ pub(crate) fn open(
                     in_part.push((place, count.is_some_and(fits)));
                 } else if count.is_some_and(fits) {
                     counted.push(place);
+                } else {
+                    all[place].cut = count > Some(0);
                 }
             }
             Fact::Text | Fact::Value => all[place].value = value_of(fact, answer),
@@ -251,6 +269,8 @@ pub(crate) fn open(
             for answer in answered(bus, &asked)? {
                 adopt(all, place, atspi::nodes(&answer), most, met);
             }
+        } else {
+            all[place].cut = true;
         }
     }
     Ok(())
@@ -272,7 +292,9 @@ fn adopt(
     }
     for child in children {
         let next = all.len();
-        if next < most && met.insert(child.clone()) {
+        if next >= most {
+            all[place].cut |= !met.contains(&child);
+        } else if met.insert(child.clone()) {
             all[place].children.push(next);
             let mut read = Read::new(child, inside_password);
             read.facts.parent_selects = parent_selects;
@@ -347,6 +369,7 @@ pub(crate) fn read_chain(
     let places = all.iter().map(|one| one.facts.bounds()).collect();
     let last = all.last_mut().ok_or_else(vanished)?;
     action_names::fill(bus, vec![(&last.node, &mut last.facts)], alone)?;
+    said::names(bus, vec![&mut *last], alone)?;
     Ok((raw(last, handle, Vec::new()), places))
 }
 
@@ -360,5 +383,8 @@ pub(crate) fn read_one(
 ) -> Result<RawElement, Error> {
     let mut one = fresh(bus, kept)?;
     fill_value(bus, &mut one)?;
+    one.reads_text = kept.reads_text && !one.facts.password();
+    said::texts(bus, vec![&mut one], alone)?;
+    said::names(bus, vec![&mut one], alone)?;
     Ok(raw(&mut one, handle, Vec::new()))
 }

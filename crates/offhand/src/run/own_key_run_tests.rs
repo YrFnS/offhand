@@ -51,7 +51,7 @@ fn run(name: &str, server: &Server, platform: &mut FakePlatform) -> Ran {
     let log = format!("offhand-run-own-key-{}-{name}.jsonl", std::process::id());
     let config = format!(
         "[harness]\nname = \"openai-compatible\"\nmodel = \"some-model\"\n\
-         base_url = \"{}\"\nkey_env = \"{KEY_ENV}\"\n[timing]\nlog = true\nfile = '{log}'\n",
+         base_url = \"{}\"\nkey_env = \"{KEY_ENV}\"\n[run]\nretry_millis = 1\n[timing]\nlog = true\nfile = '{log}'\n",
         server.base()
     );
     let config = Temporary::new(&format!("own-key-{name}.toml"), &config);
@@ -132,6 +132,29 @@ fn a_run_asks_the_endpoint_for_each_reply_and_ends_done() {
 }
 
 #[test]
+fn an_endpoint_that_is_busy_or_breaks_off_is_asked_again() {
+    // Busy, an answer cut short, then a reply; then a refusal, which ends
+    // the run at once.
+    let short = b"HTTP/1.1 200 OK\r\ncontent-length: 500\r\n\r\n{\"choices\"";
+    let server = Server::new(vec![
+        Answer::with("503 Busy", &[], b"{}"),
+        Answer::Says(short.to_vec()),
+        Answer::completion("click #7"),
+        Answer::with("401 Unauthorized", &[], b"{}"),
+    ]);
+    let mut platform = desktop();
+    let ran = run("again", &server, &mut platform);
+    assert_eq!(server.requests().len(), 4);
+    let pressed = Received::Action(ElementHandle(7), ElementAction::Press);
+    assert_eq!(platform.received(), [pressed]);
+    let data = ran.outcome.to_json();
+    assert_eq!(data["steps"].as_array().map(Vec::len), Some(1));
+    let message = data["end"]["message"].as_str().unwrap();
+    assert!(message.contains("answered 401"), "{message}");
+    assert!(!message.contains("run.retries"), "{message}");
+}
+
+#[test]
 fn the_key_is_in_no_output_of_a_run_that_passes_or_fails() {
     // A run that is done, and one that an endpoint ends by saying the key
     // back in its error, as JSON may write it: `+` as its escape.
@@ -139,7 +162,8 @@ fn the_key_is_in_no_output_of_a_run_that_passes_or_fails() {
     let escaped = KEY.replace('+', "\\u002B");
     let echo = format!(r#"{{"error":{{"message":"Incorrect API key provided: {escaped}"}}}}"#);
     let refused = Server::new(vec![Answer::with("401 Unauthorized", &[], echo.as_bytes())]);
-    let broken = Server::new(vec![Answer::with("500 Broken", &[], echo.as_bytes())]);
+    let broken = || Answer::with("500 Broken", &[], echo.as_bytes());
+    let broken = Server::new(vec![broken(), broken(), broken()]);
     for (name, server, state) in [
         ("passes", &done, "done"),
         ("refused", &refused, "model"),

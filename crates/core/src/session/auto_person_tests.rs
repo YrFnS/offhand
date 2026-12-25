@@ -4,11 +4,12 @@
 use std::time::Duration;
 
 use super::auto_tests::allow;
+use super::cut_tests::DRAG_CUT;
 use super::fixtures::{
     batch, fake, fake_with, handle, stop_code, tree, tree_focused_on, tree_with, window,
 };
 use super::pause_tests::{grace, observed};
-use super::stop_key_tests::{is_stopped_at, moments, quiet};
+use super::stop_key_tests::{is_cut_at, is_stopped_at, moments, quiet};
 use super::{BatchResult, RealInput, Session, Way};
 use crate::actions::{Button, Key};
 use crate::config::{Allow, Drive};
@@ -99,7 +100,7 @@ fn whatever_is_no_yes_is_a_no_until_the_session_ends() {
             Some(answer) => fake.answer(answer),
             // The look at the stop key goes through, and the reads of whether
             // the line could run: the question does not.
-            None => fake.fail_after(1 + 3, Error::new(ErrorCode::Unsupported, "no display")),
+            None => fake.fail_after(1 + 4, Error::new(ErrorCode::Unsupported, "no display")),
         }
         // A yes that nobody asks for.
         fake.answer(Answer::Yes);
@@ -240,6 +241,8 @@ fn the_persons_input_pauses_real_input_and_lets_go_of_what_is_held() {
     assert!(error.message.ends_with(REAL_INPUT_PAUSED), "{error}");
     assert!(session.paused() && !session.stopped());
     assert!(session.held_by_pause(&error));
+    let said = "the first 1 of the 3 presses were posted, and then: ";
+    let error = error.message.strip_prefix(said).expect("what was posted");
     let (ctrl, a) = (
         InputKey::Modifier(Modifier::Ctrl),
         InputKey::Key(Key::Char('a')),
@@ -261,7 +264,7 @@ fn the_persons_input_pauses_real_input_and_lets_go_of_what_is_held() {
     put(&mut fake, false, tree());
     let lines = batch("click #2\nclick #3 right");
     let result = session.run(&mut fake, number, &lines).unwrap();
-    assert_eq!((result.done, stopped(&result)), (1, &error));
+    assert_eq!((result.done, &*stopped(&result).message), (1, error));
     assert_eq!(result.ways, [(1, Way::Behind)], "nothing was posted");
     received.push(behind);
     assert_eq!(fake.received(), received);
@@ -311,9 +314,9 @@ fn only_the_first_line_of_a_session_has_the_grace_time() {
 
 #[test]
 fn the_stop_key_ends_both_ways_and_lets_the_button_go() {
-    for (lines, looks, posted) in [
+    for (lines, looks, posted, said) in [
         // Behind: before the line, and when it has passed its checks.
-        ("click #2", 1, Vec::new()),
+        ("click #2", 1, Vec::new(), ""),
         // For real, with the button down.
         (
             "drag #2 #6",
@@ -322,6 +325,7 @@ fn the_stop_key_ends_both_ways_and_lets_the_button_go() {
                 InputEvent::ButtonDown(Button::Left),
                 InputEvent::ButtonUp(Button::Left),
             ],
+            DRAG_CUT,
         ),
     ] {
         let mut fake = fake();
@@ -329,7 +333,7 @@ fn the_stop_key_ends_both_ways_and_lets_the_button_go() {
         quiet(&mut fake, looks);
         fake.press(&moments([0, 100, 200]));
         let result = session.run(&mut fake, number, &batch(lines)).unwrap();
-        is_stopped_at(&result, 1);
+        is_cut_at(&result, 1, said);
         let buttons: Vec<InputEvent> = (fake.received().iter())
             .map(|received| match received {
                 Received::Input(event) => event.clone(),

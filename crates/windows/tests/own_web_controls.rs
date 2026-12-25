@@ -40,6 +40,7 @@ const PAGE: &str = r##"<!doctype html>
   <button aria-label="Apart" role="combobox" aria-expanded="false" aria-controls="apart">none</button>
   <div id="apart" role="listbox" hidden><div role="option">Here</div></div>
   <p><select aria-label="Tags" multiple><option>red</option><option>blue</option></select></p>
+  <p><select aria-label="Slow"><option>First</option></select></p>
   <p id="told">told:</p>
   <p>the end</p>
   <script>
@@ -49,6 +50,13 @@ const PAGE: &str = r##"<!doctype html>
       apart.setAttribute("aria-expanded", String(!open));
       document.getElementById("apart").hidden = open;
     });
+    // An option that comes a moment after the list opened.
+    const slow = document.querySelector("[aria-label=Slow]");
+    const wait = setInterval(() => {
+      if (!slow.matches(":open")) return;
+      clearInterval(wait);
+      setTimeout(() => slow.add(new Option("Later")), 400);
+    }, 50);
     for (const control of document.querySelectorAll("select, input"))
       control.addEventListener("change", () => {
         document.getElementById("told").textContent +=
@@ -170,5 +178,8 @@ fn set_chooses_an_option_by_name_and_is_offered_only_where_it_does_something() {
             assert!(refused.message.contains(why), "{refused}");
         }
         wait_for(|| (page.list("Apart").1 == Some(false)).then_some(())).expect("it is closed");
+        page.set((Role::ComboBox, "Slow"), "Later")
+            .expect("the late option is chosen");
+        page.told(" Country=Norway City=Madrid Fruit=Plum Loud=7 Slow=Later");
     });
 }

@@ -49,7 +49,14 @@ the environment variable that holds your key, which is never written in
 the config file; the name must begin with `OFFHAND_`, as in
 `OFFHAND_MODEL_KEY`): offhand then sends the task and the window's text to that
 host and no other. This is built and tested against a stand-in on the same
-computer only: no real endpoint has answered it yet. With no script, no
+computer only: no real endpoint has answered it yet. `name = "anthropic"`
+is the same with Anthropic's Messages API and your own key: it needs `model`
+and `key_env`, and no `base_url`. `name = "vendor"` takes a service that
+offhand knows the address of, with its model in one line (`model =
+"openai:<model>"`; also `anthropic`, `gemini`, `groq`, `mistral` and
+`openrouter`). Its key is in `key_env`, or on Linux and macOS in the file
+`key_file` names, one line `openai = <your key>` for each service: offhand
+takes no key from a file that others than you can open. With no script, no
 harness and no endpoint named, it asks nobody. On Linux
 (X11) offhand lists the windows, apps and displays, reads a window through
 the accessibility bus, saves a screenshot of a display or a window, and acts
@@ -151,6 +158,11 @@ in: those still ask you each time. An agent that can edit the config file can
 change it, and the default mode too; if that worries you, start offhand with
 `--mode background`, which never uses them whatever the file says.
 
+One message to or from `offhand mcp` holds at most 1 MiB, which no setting
+changes. A longer one from the client is refused. A picture is made smaller
+until its reply fits, and the text of a window that is longer still is cut,
+with a line that says so.
+
 ## Your desktop and the agent's own
 
 In background mode an agent works behind your windows, or on a desktop of its
@@ -202,12 +214,20 @@ Each agent runs an offhand of its own, `offhand mcp`, `offhand run` or
 - An agent of which nothing but its number can be read is listed as
   `unknown`. If one cannot be stopped, `offhand stop` fails and says which,
   and the stop key still works.
+- Both commands also work with a config file that has an error in it, and say
+  so. If the file is not even TOML they look in the default folder and name it.
 
 `offhand-panel` is a window with the same list, a Stop beside each agent and
 one for all of them. Build it with `cargo build --release` in the folder
 [`app`](app), which on Linux needs fontconfig's development files
 (`libfontconfig1-dev` on Ubuntu), and keep it beside `offhand`; it is in no
 release yet.
+
+The words of that window are English, and its columns run from left to right in
+every language: it has no translation yet, and no mirrored layout for a language
+that reads from right to left. A title in Arabic or Hebrew shows in its own
+order. Each row and each button has a label for screen readers, but nobody has
+used the window with one.
 
 [![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg)](https://slint.dev)
 
@@ -226,7 +246,8 @@ On a desktop of its own each agent also has a browser of its own, and one of
 them has the sign-ins that are kept. The first agent to open a web page gets
 the profile folder `browser` in `%LOCALAPPDATA%\offhand`: what it signs in to
 stays there for the next agent that gets it. Any other agent at work meanwhile
-gets an empty profile folder, signed in nowhere. What is in that folder is
+gets an empty profile folder, signed in nowhere, and the answer to its first
+`open` of the browser says so. What is in that folder is
 deleted when its session ends or, if it was killed, once another agent opens a
 browser; a file saved anywhere else is not. Under `[browser]` in the config
 file `profile` names another folder, `keep_profile = false` deletes what is in
@@ -251,13 +272,18 @@ there.
 
 offhand opens no network connection but the one you set up: no telemetry, no
 crash reports, no update check. That one is `offhand run` with `[harness]
-name = "openai-compatible"` in the config file, off unless you write it
-there: the task and the window's text then go to the endpoint at
-`base_url`, over `https`, or `http` when the host is this computer itself.
-They go to that host alone: offhand follows no redirect and takes no proxy
-from the environment. Your key is read from the environment variable
-`key_env` names and goes in the `Authorization` header of that request;
-offhand writes it into no file and no log, and prints it nowhere itself.
+name = "openai-compatible"`, `"anthropic"` or `"vendor"` in the config file,
+off unless you write it there: the task and the window's text then go to the
+endpoint at `base_url`, or to Anthropic's own API for `"anthropic"` with no
+`base_url` and that of the service `model` names for `"vendor"` (and
+`offhand models` asks it for its list of models and for one word, and sends
+nothing of the screen), over `https`, or `http` when the host is this
+computer itself. They go to that host alone: offhand follows no redirect and
+takes no proxy from the environment. Your key is read from the environment
+variable `key_env` names, or for `"vendor"` from your own `key_file`, and
+goes in the one header of that request that is for a key (`Authorization`,
+or `x-api-key` for `"anthropic"`); offhand writes it into no file and no
+log, and prints it nowhere itself.
 The variable's name must begin with `OFFHAND_`, so the config file can
 point at a key you made for offhand and at no other secret your
 environment holds. An endpoint may say a key back in its answer, so while
@@ -277,8 +303,24 @@ The files it writes are the picture you name with
 agent is at work, its entry in the list of agents: the client's name, the
 mode, and the app and title of its windows, but no task, no text it types and
 no command. The entry goes when the agent ends, or after a crash when the list
-is next read. No log, no cache, no history.
-The network half is
+is next read.
+
+Two things stay after a run:
+
+- **The profile of the agent's own browser** (Windows): the sign-ins,
+  cookies, history and cache of the browser the agent opens on its own
+  desktop, never those of yours. It is the folder `browser` in
+  `%LOCALAPPDATA%\offhand`, or the one `profile` names under `[browser]`.
+  With `keep_profile = false` there it is emptied after each session. To
+  delete it, delete the folder while no agent is at work; offhand makes it
+  again when it needs one.
+- **The timing log of `offhand run`**, which is off unless you write
+  `log = true` under `[timing]`. It holds how long each step took and which
+  commands ran, and no text of the screen, the model or the task. It is
+  `timing.jsonl` beside the config file, or the file `file` names there, and
+  it grows with each run until you delete it.
+
+offhand keeps no other log, cache or history. The network half is
 checked on every push: [`deny.toml`](deny.toml) bans network, telemetry and
 crash-report crates, but for one HTTP client under the binary alone, and
 [`network_rules.rs`](crates/core/tests/network_rules.rs) fails when offhand's

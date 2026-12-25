@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use super::FakePlatform;
+use crate::error::{Error, ErrorCode};
 use crate::platform::{
     App, CaptureTarget, Captured, Display, OpenTarget, RawElement, Started, Window,
 };
@@ -19,6 +20,8 @@ pub(super) struct Starts {
     /// See `hands_over` and `starts_empty`.
     ended: bool,
     empty: bool,
+    /// See `note`.
+    pub(super) notes: Vec<String>,
 }
 
 fn name_of(target: &OpenTarget) -> &str {
@@ -78,6 +81,29 @@ impl FakePlatform {
     pub fn brings(&mut self, name: &str, after: Duration, window: Window, tree: RawElement) {
         let brought = (name.to_owned(), after, window, tree);
         self.starts.brought.push(brought);
+    }
+
+    /// Scripts what `notes` answers the next time it is asked, after what
+    /// was scripted for it before.
+    pub fn note(&mut self, said: &str) {
+        self.starts.notes.push(said.to_owned());
+    }
+
+    /// The thing on this machine that `open` finds for `target`.
+    pub(super) fn found(&self, target: &OpenTarget, names: usize) -> Result<OpenTarget, Error> {
+        match target {
+            // Every scheme has an app on this machine.
+            OpenTarget::Address(_) => Ok(target.clone()),
+            OpenTarget::Folder(path) if self.folders.contains(path) => Ok(target.clone()),
+            OpenTarget::Folder(path) => Err(Error::new(
+                ErrorCode::InvalidCommand,
+                format!("no folder is at `{path}`"),
+            )),
+            OpenTarget::App(name) => {
+                let at = crate::platform::pick(&self.installed, name, names)?;
+                Ok(OpenTarget::App(self.installed[at].clone()))
+            }
+        }
     }
 
     /// Notes that `open` opened `target`, and brings its windows.

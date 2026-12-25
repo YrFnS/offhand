@@ -13,12 +13,13 @@ use serde_json::{Value, json};
 
 use super::Outcome;
 use crate::act::{lines, screen_json, screen_line};
-use crate::act_text::{add_ways, ways_line};
+use crate::act_text::{add_asides, add_ways, asides, ways_line};
 
 /// The most characters of a reply, of the task, or of any other text from
 /// the model or the screen, that one line of the text shows. `--json`
 /// holds the whole text.
-// shortcut: a constant; make it a setting when someone needs longer lines.
+// Fixed: it keeps one step to one line of a terminal or two, and nothing is
+// lost by it, since `--json` holds the rest.
 const SAID_CHARS: usize = 200;
 
 /// Text from the model or the screen, as a line of the text shows it: cut
@@ -69,6 +70,10 @@ fn took(mode: Mode, text: &mut String, took: &Took) {
             shown(reason),
             match check {
                 Check::Same => "the window read the same on a fresh look",
+                Check::Ticking => {
+                    "the window read the same on a fresh look, but for the texts that keep \
+                     changing, which the model had been told of (run.changing_texts)"
+                }
                 Check::Changed => {
                     "the window read otherwise on a fresh look, so the task goes on"
                 }
@@ -99,13 +104,15 @@ fn answered(mode: Mode, text: &mut String, result: &BatchResult) -> std::fmt::Re
         writeln!(text, "  line {line} stopped the batch: {stopped}")?;
         writeln!(text, "  dropped {dropped}")?;
     }
-    if let Some(ways) = ways_line(result) {
-        writeln!(text, "  {}", shown(&ways))?;
+    let after = [
+        ways_line(result),
+        screen_line(&result.screen),
+        asides(result),
+    ];
+    for line in after.iter().flatten().flat_map(|said| said.lines()) {
+        writeln!(text, "  {}", shown(line))?;
     }
-    match screen_line(&result.screen) {
-        Some(screen) => writeln!(text, "  {}", shown(&screen)),
-        None => Ok(()),
-    }
+    Ok(())
 }
 
 impl Outcome {
@@ -115,6 +122,7 @@ impl Outcome {
             End::Done(_) => true,
             End::Failed(_)
             | End::Steps
+            | End::Time
             | End::NoProgress
             | End::NoCommand
             | End::NeedsConfirm(_)
@@ -170,6 +178,14 @@ impl Outcome {
                     bounds.max_steps
                 ),
             ),
+            End::Time => (
+                "max_time",
+                format!(
+                    "stopped: the task took the {} ms run.max_millis allows and was not done by \
+                     then",
+                    bounds.max_millis
+                ),
+            ),
             End::NoProgress => (
                 "no_progress",
                 format!(
@@ -201,7 +217,7 @@ impl Outcome {
             End::Paused => (
                 "paused",
                 "stopped: the person's own mouse or keyboard paused the session, or input \
-                 another program posted, and the run ends there as a batch does; a new run \
+                 another program posted, or that neither could be watched, and the run ends there as a batch does; a new run \
                  starts unpaused"
                     .to_owned(),
             ),
@@ -221,8 +237,9 @@ impl Outcome {
 
     /// `mode`, `desktop` and `task`; `steps`, each with `said`, the kind
     /// of reply as `took`, and what belongs to that kind (a `done` has
-    /// `agreed`, and `look`: `same`, `changed`, or `unread` when a look
-    /// could not read the window); and `end`, with
+    /// `agreed`, and `look`: `same`, `ticking` when only texts that keep
+    /// changing did, `changed`, or `unread` when a look could not read the
+    /// window); and `end`, with
     /// a `state` that is stable and a `message` for a person.
     pub fn to_json(&self) -> Value {
         let steps: Vec<Value> = self.steps.iter().map(step_json).collect();
@@ -248,7 +265,7 @@ fn error_json(error: &Error) -> Value {
     json!({ "code": error.code.as_str(), "message": error.message })
 }
 
-fn step_json(step: &Step) -> Value {
+pub(super) fn step_json(step: &Step) -> Value {
     let mut data = match &step.took {
         Took::Nothing(why) => json!({ "took": "nothing", "why": why }),
         Took::Lines { lines, answer } => {
@@ -269,6 +286,7 @@ fn step_json(step: &Step) -> Value {
                         "screen": screen_json(&result.screen),
                     });
                     add_ways(&mut data, result);
+                    add_asides(&mut data, result);
                     data
                 }
                 Err(error) => {
@@ -279,10 +297,11 @@ fn step_json(step: &Step) -> Value {
         Took::Done { reason, check } => {
             let look = match check {
                 Check::Same => "same",
+                Check::Ticking => "ticking",
                 Check::Changed => "changed",
                 Check::Unread => "unread",
             };
-            let agreed = *check == Check::Same;
+            let agreed = matches!(check, Check::Same | Check::Ticking);
             json!({ "took": "done", "reason": reason, "agreed": agreed, "look": look })
         }
         Took::Fail(reason) => json!({ "took": "fail", "reason": reason }),

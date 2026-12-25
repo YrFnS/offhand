@@ -8,14 +8,11 @@ use offhand_core::config::Drive;
 use offhand_core::error::Error;
 use offhand_core::platform::{
     Answer, App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent,
-    OpenTarget, PersonInput, PersonWatch, Placed, Platform, RawElement, Window, WindowHandle,
+    MadeBy, OpenTarget, PersonInput, PersonWatch, Placed, Platform, RawElement, ReadPresses,
+    Window, WindowHandle,
 };
 
-use crate::a11y_bus::{self, Named};
-use crate::atspi::Node;
-use crate::bus::Bus;
 use crate::dialog;
-use crate::frame::{self, Shown};
 use crate::handles::Handles;
 use crate::input::announced;
 use crate::keyboard;
@@ -31,6 +28,9 @@ use crate::{
 };
 use x11rb::protocol::xproto::ConnectionExt as _;
 
+mod bounded;
+#[cfg(test)]
+mod bounded_tests;
 mod drop_down;
 #[cfg(test)]
 mod drop_down_tests;
@@ -51,8 +51,8 @@ pub(crate) use owned::leads;
 /// The most elements one read of a window takes. Core asks for the whole
 /// tree and cuts what it prints itself, so this only ends the read of an
 /// app that never stops listing children.
-// shortcut: a window with more elements than this is read up to here and
-// nothing says so; make it a setting when a real window is that large.
+// shortcut: a window with more elements than this is read up to here, and
+// its snapshot says so; make it a setting when a real window is that large.
 const ELEMENTS_MOST: usize = 50_000;
 
 /// One X11 desktop, asked through one connection to its server.
@@ -66,18 +66,14 @@ const ELEMENTS_MOST: usize = 50_000;
 pub struct LinuxPlatform {
     desktop: Desktop,
     listed: HashMap<u64, Owner>,
-    /// The longest one wait for a bus may take.
-    request: Duration,
+    request: Duration, // the longest one wait for a bus may take
     /// The handle the next element read gets. No handle is given twice.
     next_element: u64,
     /// What stands behind the handles of each window's latest snapshot.
     handles: Handles,
-    /// The watch on the one key `presses` was last asked about.
-    watch: Option<Watch>,
-    /// The watch on the person's own input, while core runs one.
-    person: Option<Person>,
-    /// The wait after each typed character.
-    typing_pause: Duration,
+    watch: Option<Watch>,   // see `presses`
+    person: Option<Person>, // see `person_input`
+    typing_pause: Duration, // see `set_typing_pause`
     /// The spare keys lent to typed characters and not yet given back.
     lends: Lends,
 }
@@ -95,7 +91,8 @@ impl LinuxPlatform {
     /// none answers, the error says which (`NoDisplay`). `request` is the
     /// longest one wait for the server may take, now and in every later
     /// call, and the longest one for the accessibility bus; a server or a
-    /// bus silent for longer is an `io` error.
+    /// bus silent for longer is an `io` error. `bounded` says how long what
+    /// takes many waits may last.
     pub fn new(request: Duration) -> Result<Self, Error> {
         let drive = Drive::default();
         let millis = |millis: u32| Duration::from_millis(millis.into());
@@ -112,39 +109,16 @@ impl LinuxPlatform {
         })
     }
 
-    /// Sets the wait after each character a `Text` types, which is the
-    /// setting `drive.type_pause_millis`. A new platform has its default.
+    /// Sets the wait after each character a `Text` types, the setting
+    /// `drive.type_pause_millis`. A new platform has its default.
     pub const fn set_typing_pause(&mut self, pause: Duration) {
         self.typing_pause = pause;
     }
 
-    /// Sets how long a key lent to a typed character stays lent after its
-    /// last press, which is the setting `drive.type_settle_millis`. A new
-    /// platform has its default.
+    /// Sets how long a key lent to a typed character stays lent after its last
+    /// press: `drive.type_settle_millis`. A new platform has its default.
     pub fn set_typing_settle(&mut self, settle: Duration) {
         self.lends.settle(settle);
-    }
-}
-
-impl LinuxPlatform {
-    /// A connection to the accessibility bus, and the frame of its app that
-    /// is `window`, which is admitted first.
-    fn frame_of(&self, window: WindowHandle) -> Result<(Bus, Node), Error> {
-        self.admit(window)?;
-        let handle = window.0;
-        let id = u32::try_from(handle).map_err(|_| gone(handle))?;
-        let read = window_list::read(&self.desktop, id)?;
-        let (shown, maker) = read.ok_or_else(|| gone(handle))?;
-        let process = maker.pid.ok_or_else(|| gone(handle))?;
-        let shown = Shown {
-            title: shown.title,
-            inner: shown.bounds,
-            outer: window_list::framed(&self.desktop, id, shown.bounds)?,
-        };
-        let named = Named::read(Some(&self.desktop));
-        let (mut bus, _) = a11y_bus::open(&named, self.request)?;
-        let frame = frame::find(&mut bus, process, &shown)?;
-        Ok((bus, frame))
     }
 }
 
@@ -155,6 +129,14 @@ impl Platform for LinuxPlatform {
 
     fn owned(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
         self.owned_by(window)
+    }
+
+    fn owners(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        self.owners_of(window)
+    }
+
+    fn made_by(&mut self, window: WindowHandle) -> MadeBy {
+        self.maker_of(window)
     }
 
     fn keyboard_in(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
@@ -173,8 +155,7 @@ impl Platform for LinuxPlatform {
     /// bus (AT-SPI). Which of the app's frames the window is, and when
     /// that is refused, is the rule of `frame`.
     // shortcut: each read connects to the bus anew, two or three local
-    // handshakes; keep the connection once reads come often enough to
-    // show in a timing.
+    // handshakes; keep the connection once a timing shows them.
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
         let (mut bus, frame) = self.frame_of(window)?;
         let first = self.next_element;
@@ -183,10 +164,13 @@ impl Platform for LinuxPlatform {
         Ok(tree)
     }
 
+    fn glance(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        self.glance_at(window).map(Some)
+    }
+
     /// The element that has the keyboard, of the window or of the dialog of
-    /// it that has it, read as `element` reads one, with no handle that names
-    /// it: core acts through none it is given here. Which one it is of those
-    /// that say so, and when that is `refused`, is the rule of `keyboard`.
+    /// it that has it, with no handle: core acts through none it is given
+    /// here. Which one, and when it is `refused`, is the rule of `keyboard`.
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
         let window = self.has_keyboard(window)?;
         let (mut bus, frame) = self.frame_of(window)?;
@@ -194,16 +178,14 @@ impl Platform for LinuxPlatform {
         keyboard::read_focused(&mut bus, frame, ELEMENTS_MOST, nobody)
     }
 
-    /// One element of a window's latest snapshot as its app says it is
-    /// now. What the snapshot took for a password field is still one.
+    /// What the snapshot took for a password field is still one.
     fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
         let (window, kept) = self
             .handles
             .find(element.0)
             .ok_or_else(|| unknown(element))?;
         self.admit(WindowHandle(window))?;
-        let named = Named::read(Some(&self.desktop));
-        let (mut bus, _) = a11y_bus::open(&named, self.request)?;
+        let mut bus = self.bus()?;
         tree::read_one(&mut bus, kept, element)
     }
 
@@ -211,14 +193,13 @@ impl Platform for LinuxPlatform {
     /// snapshot, as `act` decides it from what the app says of the element
     /// now. It posts no input and leaves the pointer and the clipboard
     /// alone; `Focus` is `unsupported` unless the element's window is the
-    /// active one, since taking focus would make it so, and `refused` when
-    /// the element does not have the keyboard after it. `Focus` on a GTK
-    /// text field makes GTK select its text, which takes the X PRIMARY
-    /// selection (the one a middle click pastes); the CLIPBOARD selection
-    /// is never touched. A press that opens a menu or a list is
-    /// `unsupported`, as GTK 3 opens those with a grab of the pointer and
-    /// the keyboard. An app that does not answer ends the call with `io` at
-    /// the limit, and the action may or may not have happened.
+    /// active one, which it would become, and `refused` when the element does
+    /// not have the keyboard after it. `Focus` on a GTK text field selects
+    /// its text, which takes the X PRIMARY selection (the one a middle click
+    /// pastes) and never the CLIPBOARD. A press that opens a menu or a list is
+    /// `unsupported`, as GTK 3 opens those with a grab of both devices. An app
+    /// that does not answer ends the call with `io` at the limit, and the
+    /// action may or may not have happened.
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
         let (window, kept) = self
             .handles
@@ -233,8 +214,7 @@ impl Platform for LinuxPlatform {
             return keyboard::give(&mut bus, (&frame, ELEMENTS_MOST), kept, active);
         }
         self.admit(WindowHandle(window))?;
-        let named = Named::read(Some(&self.desktop));
-        let (mut bus, _) = a11y_bus::open(&named, self.request)?;
+        let mut bus = self.bus()?;
         act::perform(&mut bus, kept, action, false)
     }
 
@@ -277,8 +257,7 @@ impl Platform for LinuxPlatform {
     }
 
     /// Reads the desktop's own files and starts a program of their naming
-    /// (`open`); it needs no X server. Core calls it in drive mode only, as
-    /// offhand has no desktop of its own on Linux yet.
+    /// (`open`); it needs no X server.
     fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
         open::open(target, names, self.request)
     }
@@ -303,11 +282,13 @@ impl Platform for LinuxPlatform {
         Ok(Vec::new())
     }
 
-    /// The watch on the person's own mouse and keyboard (`person`). One
-    /// whose thread has lost the server answers `io` at each `Look` until
-    /// `End` or a new `Start`; on XWayland, or a server without XInput
-    /// 2.1, `Start` is `unsupported` and no watch runs, so drive mode
-    /// refuses.
+    fn read_presses_by(&mut self, reader: &ReadPresses) {
+        self.watch.iter().for_each(|watch| watch.read_by(reader));
+    }
+
+    /// The watch on the person's own mouse and keyboard (`person`). One that
+    /// lost the server answers `io` at each `Look` until `End` or a new
+    /// `Start`, which is `unsupported` on XWayland or without XInput 2.1.
     fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
         match watch {
             PersonWatch::Start { moves } => {
@@ -334,10 +315,10 @@ impl Platform for LinuxPlatform {
         }
     }
 
-    /// A window as the server holds it or refused, and a display as the
-    /// screen shows it: `capture` says when the pixels of a window can be
-    /// had, and what of them its app may not have drawn.
+    /// A window as the server holds it or refused, and a display as the screen
+    /// shows it. When a window's pixels can be had is the rule of `capture`.
     fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
+        let _within = self.looks();
         match target {
             CaptureTarget::Window(window) => {
                 self.admit(window)?;
@@ -349,6 +330,7 @@ impl Platform for LinuxPlatform {
     }
 
     fn apps(&mut self) -> Result<Vec<App>, Error> {
+        let _within = self.looks();
         let made = window_list::made(&self.desktop)?;
         let behind = made
             .iter()
@@ -363,6 +345,8 @@ impl Platform for LinuxPlatform {
     /// The window as the window manager keeps it, and a change asked of
     /// that window manager: `window_control` says how, and what is refused.
     fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
+        // One look, and the wait for a change after it.
+        let _within = self.desktop.within(self.request * 2);
         self.admit(window)?;
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
         window_control::arrange(&self.desktop, id, to, self.request)

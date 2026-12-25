@@ -10,7 +10,7 @@ use std::time::Duration;
 use offhand_core::actions::Direction;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Role;
-use offhand_core::platform::{ElementAction, RawElement};
+use offhand_core::platform::{ElementAction, Platform, RawElement};
 use offhand_windows::WindowsPlatform;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
@@ -225,6 +225,17 @@ fn changes_state(platform: &mut WindowsPlatform, character_map: &CharacterMap) {
     let list = font_list(&root).expect("the expanded combo box shows its list");
     let item = list.children.iter().find(shown);
     let item = item.expect("the list shows an item that is not selected");
+    // The list is on top of the window and a part of it, so drive mode clicks
+    // an item where it shows.
+    if let (Some(all), Some(at)) = (list.bounds, item.bounds) {
+        let middle = |start: i32, size: u32| start + i32::try_from(size / 2).unwrap_or(0);
+        let (x, y) = (middle(at.x, at.width), middle(at.y, at.height));
+        if all.holds(x, y) {
+            assert_eq!(platform.shows_at(character_map.window, x, y), Ok(false));
+            assert_eq!(platform.popup_at(character_map.window, x, y), Ok(true));
+            println!("RAN: the open font list is what shows at its item, and is the window's own");
+        }
+    }
     assert!(item.capabilities.select, "{item:?}");
     does(platform, item, ElementAction::Select);
     let the_item = |root: &RawElement| {

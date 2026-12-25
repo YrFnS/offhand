@@ -84,7 +84,7 @@ impl Snapshot {
             self.elements.push(element);
             // What is no field by its role may hold a message as well.
             let field = within.is_some_and(|role| role != Role::Other);
-            let listed = |child: &RawElement| !field || child.role != Role::Text;
+            let listed = |child: &RawElement| !field || !child.role.is_read();
             // Reversed, so the first child is popped first.
             let children = children.into_iter().rev().filter(listed);
             pending.extend(children.map(|child| (child, depth + 1, within)));
@@ -109,6 +109,19 @@ impl Snapshot {
     /// What the OS tells `#id` from another element by, if it does.
     pub(crate) fn identity(&self, id: u32) -> Option<u64> {
         *self.identities.get(index(id)?)?
+    }
+
+    /// Whether `other` lists elements of the same roles, names and values, in
+    /// the same order.
+    pub(crate) fn says_as(&self, other: &Self) -> bool {
+        let says = |element: &Element| (element.role, element.name.clone(), element.value.clone());
+        (self.elements.iter().map(says)).eq(other.elements.iter().map(says))
+    }
+
+    /// Whether the OS says of every element that it is the one `other` has in
+    /// its place, so that a handle of `other` still names it.
+    pub(crate) fn same_elements(&self, other: &Self) -> bool {
+        self.identities == other.identities && self.identities.iter().all(Option::is_some)
     }
 
     /// Whether the OS says that an element with others of its role and name

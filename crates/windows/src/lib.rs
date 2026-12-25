@@ -9,7 +9,7 @@
 //! keyboard for input that is not its own, and keeps the moment of it and
 //! nothing else (see `person`). A platform can be made for a desktop of its
 //! own instead, where it starts desktop apps and acts on them out of the
-//! person's sight (see `own_desktop`), and where a click, text and a plain
+//! person's sight (see `own_desktop`), and where a click, text and a
 //! key go to one window as messages (see `post`). It moves, resizes,
 //! minimizes, maximizes and restores a window, and asks Windows to bring
 //! one to the front (see `window_control`). Off Windows the crate is
@@ -40,12 +40,18 @@ mod dpi;
 mod elevation;
 #[cfg(test)]
 mod elevation_tests;
+mod frame;
+#[cfg(test)]
+mod frame_tests;
 mod handles;
 #[cfg(test)]
 mod handles_tests;
 mod input;
 #[cfg(test)]
 mod input_tests;
+mod keys_taken;
+#[cfg(test)]
+mod keys_taken_tests;
 mod listed;
 #[cfg(test)]
 mod listed_tests;
@@ -81,10 +87,19 @@ mod post_tests;
 mod program;
 #[cfg(test)]
 mod program_tests;
+mod range;
+#[cfg(test)]
+mod range_tests;
 mod tree;
+mod turn;
+#[cfg(test)]
+mod turn_tests;
 mod until_modal;
 #[cfg(test)]
 mod until_modal_tests;
+mod virtual_desktop;
+#[cfg(test)]
+mod virtual_desktop_tests;
 mod watch;
 #[cfg(test)]
 mod watch_tests;

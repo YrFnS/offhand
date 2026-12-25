@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::batch::Session;
 use super::change::Screen;
+use crate::error::{Error, ErrorCode};
 
 /// A clock that counts from some moment of its own, and what it last
 /// measured of the look after a batch.
@@ -14,6 +15,8 @@ pub(super) struct Clock {
     /// How long the look for a change after the last batch took. None when
     /// that batch did not look, and before the first batch.
     responded: Option<Duration>,
+    /// When the session runs no further line (see `Session::ends_in`).
+    until: Option<Duration>,
 }
 
 impl Default for Clock {
@@ -23,6 +26,7 @@ impl Default for Clock {
         Self {
             now: Box::new(move || started.elapsed()),
             responded: None,
+            until: None,
         }
     }
 }
@@ -56,6 +60,31 @@ impl Session {
     /// time between two readings means anything.
     pub fn now(&mut self) -> Duration {
         (self.clock.now)()
+    }
+
+    /// Lets the session run lines for `time` from now. Each line after that
+    /// is `refused`; the one that runs then is not cut short, and each kind
+    /// of line has a limit of its own. A session still observes. By default
+    /// it is held to no time.
+    pub fn ends_in(&mut self, time: Duration) {
+        self.clock.until = Some(self.now().saturating_add(time));
+    }
+
+    /// Whether the time `ends_in` gave it is over.
+    pub fn out_of_time(&mut self) -> bool {
+        let until = self.clock.until;
+        until.is_some_and(|until| self.now() >= until)
+    }
+
+    /// `refused` once the session is out of time.
+    pub(super) fn in_time(&mut self) -> Result<(), Error> {
+        if self.out_of_time() {
+            return Err(Error::new(
+                ErrorCode::Refused,
+                "the time this run was given is over, and no further line runs",
+            ));
+        }
+        Ok(())
     }
 
     /// How long the last batch looked at its window for a change once its
