@@ -82,6 +82,9 @@ pub struct Session {
     /// Whether a look at a long window saw it move since the snapshot was
     /// read (see `glance`).
     pub(super) strayed: bool,
+    /// The last look after the last batch, where it read the whole window,
+    /// and when it had: the first of the reads that show it at rest.
+    pub(super) glanced: Option<(Snapshot, Duration)>,
     pub(super) opening: super::brought::Opening,
     /// Whether a line acted since the window was read at rest (see `names`).
     pub(super) stirred: bool,
@@ -137,6 +140,7 @@ impl Session {
             typing: None,
             unmoved: false,
             strayed: false,
+            glanced: None,
             opening: super::brought::Opening::default(),
             stirred: false,
             pieces: super::piece::Pieces::default(),
@@ -196,7 +200,7 @@ impl Session {
         // The platform ends the old handles' life with this call.
         (self.snapshot, self.picture, self.typing) = (None, None, None);
         (self.later, self.reshaped, self.stirred) = (None, false, false);
-        self.strayed = false;
+        (self.strayed, self.glanced) = (false, None);
         let read = Snapshot::read(platform, self.window.ok_or_else(own_desktop::no_window)?)?;
         self.number = self.stop_key.side.next(self.number);
         self.opening.unseen = false;
@@ -235,6 +239,7 @@ impl Session {
         batch: &[Command],
     ) -> Result<BatchResult, Error> {
         self.clock.forget();
+        self.glanced = None;
         // A stopped session says so, whatever else is wrong with the batch.
         if self.stopped() {
             self.may_act(platform)?;
