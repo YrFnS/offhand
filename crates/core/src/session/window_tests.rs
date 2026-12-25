@@ -109,7 +109,7 @@ fn each_mode_and_desktop_answers_each_line_as_the_module_says() {
             // The window is behind, where drive mode maximizes nothing.
             let maximize = change == WindowChange::Maximize;
             let (code, asked) = match (mode, desktop) {
-                (Mode::DryRun, _) => (None, false),
+                (Mode::DryRun | Mode::Guide, _) => (None, false),
                 (Mode::Background, Desktop::Person) => (Some(ErrorCode::NeedsDrive), false),
                 (Mode::Background, Desktop::Own) if front => (Some(ErrorCode::Unsupported), false),
                 (Mode::Auto | Mode::Drive, _) if maximize => (Some(ErrorCode::Refused), false),
@@ -379,7 +379,7 @@ fn a_platform_that_changes_no_window_answers_unsupported() {
     for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
         let desktop = match mode {
             Mode::Background => Desktop::Own,
-            Mode::DryRun | Mode::Auto | Mode::Drive => Desktop::Person,
+            Mode::DryRun | Mode::Guide | Mode::Auto | Mode::Drive => Desktop::Person,
         };
         for (line, _) in LINES {
             let mut platform = Unbuilt(desk(false));

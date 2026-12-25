@@ -108,7 +108,7 @@ impl Said {
                 *modifiers = modifiers.with(self.modifiers);
             }
             Command::Drag { .. } | Command::Scroll { .. } if !self.mouse => {}
-            Command::Wait { .. } => {}
+            Command::Wait { .. } | Command::Shape(_) | Command::Clear => {}
             Command::Click { .. }
             | Command::Drag { .. }
             | Command::Scroll { .. }

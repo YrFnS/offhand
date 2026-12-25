@@ -31,6 +31,8 @@ pub const fn needs_no_window(command: &Command) -> bool {
         Command::Open { .. }
         | Command::Close { .. }
         | Command::Clipboard { .. }
+        | Command::Shape(_)
+        | Command::Clear
         | Command::Wait { .. }
         | Command::Confirm { .. } => true,
         Command::Click { .. }

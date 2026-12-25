@@ -60,7 +60,7 @@ pub(super) fn offered(
 ) -> Result<(), Error> {
     let clicks = match mode {
         Mode::Background => false,
-        Mode::DryRun | Mode::Auto | Mode::Drive => true,
+        Mode::DryRun | Mode::Guide | Mode::Auto | Mode::Drive => true,
     };
     match (command, element) {
         (Command::Set { value, .. }, Some(field)) if field.capabilities.typed => {

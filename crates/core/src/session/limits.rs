@@ -79,6 +79,8 @@ pub(super) fn check(command: &Command, limits: &Limits) -> Result<(), Error> {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
+        | Command::Shape(_)
+        | Command::Clear
         | Command::Upload { .. }
         | Command::Confirm { .. } => None,
     };

@@ -254,6 +254,8 @@ pub(super) fn beyond(
         | Command::Clipboard { does: Clip::Get }
         | Command::Focus { .. }
         | Command::State { .. }
+        | Command::Shape(_)
+        | Command::Clear
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Upload { .. }
@@ -271,7 +273,8 @@ pub(super) fn beyond(
 pub(super) fn askable(frame: Frame, command: &Command, named: &[Spot]) -> Result<(), Error> {
     match (frame.mode, frame.desktop) {
         (Mode::Background, Desktop::Person) => {}
-        (Mode::Background, Desktop::Own) | (Mode::DryRun | Mode::Auto | Mode::Drive, _) => {
+        (Mode::Background, Desktop::Own)
+        | (Mode::DryRun | Mode::Guide | Mode::Auto | Mode::Drive, _) => {
             return Ok(());
         }
     }

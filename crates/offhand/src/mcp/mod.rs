@@ -114,7 +114,7 @@ const fn named(desktop: Option<Desktops>, config: &mut Config) -> Option<Desktop
 /// on nothing reads the person's alone, whichever was asked for, and says
 /// so (see `Desktop::set_aside`).
 fn on_both(args: &McpArgs, mode: Mode, desktop: Option<Desktop>, config: &Config) -> bool {
-    let acts = !args.read_only && mode != Mode::DryRun;
+    let acts = !args.read_only && !matches!(mode, Mode::DryRun | Mode::Guide);
     acts && desktop.is_none() && config.default_desktop == Desktops::Both
 }
 

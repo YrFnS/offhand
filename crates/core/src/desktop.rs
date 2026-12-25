@@ -53,7 +53,10 @@ impl Desktop {
         mode: Mode,
     ) -> Option<&'static str> {
         match (chosen.map_or_else(|| default.into(), Desktops::from), mode) {
-            (Desktops::Person, Mode::DryRun | Mode::Background | Mode::Auto | Mode::Drive)
+            (
+                Desktops::Person,
+                Mode::DryRun | Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive,
+            )
             | (Desktops::Own | Desktops::Both, Mode::Background)
             | (Desktops::Both, Mode::Auto) => None,
             (Desktops::Own, Mode::Auto) => Some(
@@ -67,6 +70,10 @@ impl Desktop {
             (Desktops::Own | Desktops::Both, Mode::Drive) => Some(
                 "the agent's own desktop was asked for, and it is for background mode: drive \
                  mode runs on the person's desktop",
+            ),
+            (Desktops::Own | Desktops::Both, Mode::Guide) => Some(
+                "the agent's own desktop was asked for, and guide mode shows the person things \
+                 on theirs",
             ),
         }
     }
@@ -83,15 +90,16 @@ impl Desktop {
         mode: Mode,
     ) -> Result<Self, Error> {
         match (chosen, mode) {
-            (Some(chosen), Mode::DryRun | Mode::Background | Mode::Auto | Mode::Drive) => {
-                chosen.in_mode(mode)
-            }
+            (
+                Some(chosen),
+                Mode::DryRun | Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive,
+            ) => chosen.in_mode(mode),
             (None, Mode::Background | Mode::Auto) => match default.into() {
                 Desktops::Person => Ok(Self::Person),
                 Desktops::Own => Ok(Self::Own),
                 Desktops::Both => Err(for_a_server()),
             },
-            (None, Mode::DryRun | Mode::Drive) => Ok(Self::Person),
+            (None, Mode::DryRun | Mode::Guide | Mode::Drive) => Ok(Self::Person),
         }
     }
 
@@ -103,7 +111,10 @@ impl Desktop {
     /// own desktop is `invalid_args`.
     pub fn in_mode(self, mode: Mode) -> Result<Self, Error> {
         match (self, mode) {
-            (Self::Person, Mode::DryRun | Mode::Background | Mode::Auto | Mode::Drive)
+            (
+                Self::Person,
+                Mode::DryRun | Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive,
+            )
             | (Self::Own, Mode::DryRun) => Ok(Self::Person),
             (Self::Own, Mode::Background | Mode::Auto) => Ok(Self::Own),
             (Self::Own, Mode::Drive) => Err(Error::new(
@@ -111,6 +122,10 @@ impl Desktop {
                 "the agent's own desktop goes with background mode only: drive mode posts real \
                  mouse and keyboard input, which reaches the person's desktop and no other. \
                  Choose --mode background, or --desktop person",
+            )),
+            (Self::Own, Mode::Guide) => Err(Error::new(
+                ErrorCode::InvalidArgs,
+                "guide mode shows the person things on their own desktop, and not on the agent's",
             )),
         }
     }

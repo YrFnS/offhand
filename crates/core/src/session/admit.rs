@@ -102,6 +102,8 @@ impl Seen {
             | Command::Close { .. }
             | Command::Upload { .. }
             | Command::Clipboard { .. }
+            | Command::Shape(_)
+            | Command::Clear
             | Command::Wait { .. }
             | Command::WaitFor { .. }
             | Command::Named(_)
@@ -299,6 +301,8 @@ pub(super) fn admit<'a>(
         Command::Window { change } => Step::Window(*change),
         Command::Wait { millis } => Step::Wait(Duration::from_millis(u64::from(*millis))),
         Command::Open { what } => Step::Open(OpenTarget::of(what)?),
+        // Guide mode draws them before any check, and elsewhere they do nothing.
+        Command::Shape(_) | Command::Clear => Step::Already,
         // The gate above stops every `confirm` until a person says yes;
         // this arm says the same, so a change there cannot let one through.
         Command::Confirm { .. } if approved => Step::Approved,

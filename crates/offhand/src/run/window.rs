@@ -13,6 +13,9 @@ use crate::args::Pick;
 /// cannot stand.
 pub(super) fn named(pick: &Pick, mode: Mode, desktop: Desktop) -> Result<(), Error> {
     let message = match (mode, desktop, pick) {
+        (Mode::Guide, _, _) => "guide mode shows the person where to press and works no task: use \
+             it with `offhand mcp --mode guide` or `offhand act --mode guide`"
+            .to_owned(),
         (Mode::Background | Mode::Auto | Mode::Drive, Desktop::Person, Pick::Keyboard) => format!(
             "{} mode acts on one window: name it with --window, --app or --title. The window \
              that has the keyboard is not taken for it, since that is as a rule the one this \

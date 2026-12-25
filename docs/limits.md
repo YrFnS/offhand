@@ -13,6 +13,10 @@ of these is an open fault: those are in the
 - A window is checked right before an action, and Windows and X11 let it change
   between the check and the event. offhand checks before each event and lets go
   of what it holds, but the first moment cannot be closed.
+- The shapes of guide mode stay while the window under them moves or scrolls,
+  until `clear`, the next answer after a stop, or the end of offhand. They are
+  drawn at an element that shows, on the person's desktop only, and in no other
+  mode. With `offhand act` they go when the command ends.
 - The bar of `[marks]` has no buttons, since clicks go through it. The stop key
   stops the session, and a question has its own window. The frame of `[marks]`
   is drawn only where the element's window shows, and not for a point.

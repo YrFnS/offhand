@@ -99,9 +99,10 @@ pub fn run_on<'p>(
     };
     let target = match (mode, desktop) {
         (Mode::DryRun, Desktop::Person | Desktop::Own) => None,
-        (Mode::Background | Mode::Auto | Mode::Drive, Desktop::Person) => Some(target(args, mode)?),
-        // That desktop is made for this run, so no mark names a window of it.
-        (Mode::Background | Mode::Auto | Mode::Drive, Desktop::Own) => {
+        (Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive, Desktop::Person) => {
+            Some(target(args, mode)?)
+        }
+        (Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive, Desktop::Own) => {
             crate::act_own::check(args)?;
             Some((&args.pick, ""))
         }
@@ -111,7 +112,7 @@ pub fn run_on<'p>(
     } else {
         args.lines.join("\n")
     };
-    // Windows tools often put a byte-order mark in front of piped text.
+    // The byte-order mark that Windows tools put in front of piped text.
     let text = text.trim_start_matches('\u{feff}');
     let batch = parse_batch(text, config.limits.batch_lines)?;
     if batch.is_empty() {
@@ -123,10 +124,7 @@ pub fn run_on<'p>(
     let Some((pick, mark)) = target else {
         let steps = held_lines(&batch)?
             .iter()
-            .map(|command| {
-                // No snapshot exists in a dry run, so the gate judges the command alone.
-                (command.clone(), check(command, None, None, &rules))
-            })
+            .map(|command| (command.clone(), check(command, None, None, &rules)))
             .collect();
         return Ok(Outcome::Planned(Plan { on, steps }));
     };

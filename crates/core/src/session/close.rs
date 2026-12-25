@@ -248,7 +248,7 @@ impl Session {
         let app = quote(app, self.limits.snapshot_text_chars);
         let why = match self.mode {
             Mode::DryRun => "; a dry run opens nothing, so an `open` line before it brought none",
-            Mode::Background | Mode::Auto | Mode::Drive => {
+            Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive => {
                 "; an app that was just opened may take a moment to show one"
             }
         };

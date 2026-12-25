@@ -149,6 +149,9 @@ offhand act --mode background --desktop own --app "Character Map" --text "copy" 
   `open` and `window front`. Your own mouse or keyboard pauses all of this
   but the work in a window behind the one you use.
 - **drive**: takes the real mouse and keyboard.
+- **guide**: does nothing for you and shows you where. The agent reads the
+  window and draws circles, boxes, arrows and notes over it; you do the
+  clicking. Clicks go through the shapes, and every line that acts is refused.
 
 In auto mode the setting `allow` under `[drive]` in the config file says
 whether the real mouse and keyboard may be used: `"always"` (the default),
