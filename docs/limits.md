@@ -39,6 +39,11 @@ of these is an open fault: those are in the
   line is refused.
 - How often and how far a picture is made smaller is fixed.
 - `offhand screenshot --out` replaces a file of that name without asking.
+- No agent can tell another agent's press of the stop key from the person's. So
+  while several run, they press it by turns: `key esc*2` then takes longer than
+  the time in which two presses are a stop, and an app that wants a fast double
+  press does not get one. One press of an agent's and one of the person's within
+  that time still stop the others.
 
 ## Windows
 

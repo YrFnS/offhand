@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::side::Side;
 use crate::actions::Key;
-use crate::agents::Seat;
+use crate::agents::{Seat, Turn};
 use crate::config::Safety;
 use crate::error::{Error, ErrorCode};
 use crate::platform::{InputEvent, InputKey, Platform};
@@ -59,6 +59,8 @@ pub(super) struct StopKey {
     recent: Vec<Instant>,
     /// Whether the person stopped it from outside, and not with the key.
     outside: bool,
+    /// Under which moment the other agents see the press that comes next.
+    noted: Option<u64>,
 }
 
 impl StopKey {
@@ -74,6 +76,7 @@ impl StopKey {
             pace: Duration::from_millis(u64::from(safety.stop_pace_millis)),
             recent: Vec::new(),
             outside: false,
+            noted: None,
         }
     }
 
@@ -152,6 +155,44 @@ impl StopKey {
         Ok(())
     }
 
+    /// How long a line has to wait before it asks again whether `event` may
+    /// be posted. None when it may now. Only a press of the stop key itself
+    /// waits, and only while another agent lives: that agent's watch would
+    /// take it for the person's, so all agents together press the key less
+    /// often than a stop takes (see `agents::Turn`). Nothing is left out of
+    /// what a watch sees, so the person's own presses count as ever.
+    pub fn turn(&mut self, event: &InputEvent) -> Result<Option<Duration>, Error> {
+        let (Some(seat), Ok(key)) = (&self.seat, &self.key) else {
+            return Ok(None);
+        };
+        if *event != InputEvent::KeyDown(InputKey::Key(*key)) {
+            return Ok(None);
+        }
+        // The settle time too: a watch stamps a press a little after it.
+        let turn = seat.turn(self.count - 1, self.within + self.settle);
+        let turn = turn.map_err(|error| {
+            error.context(
+                "the stop key was not pressed, since it cannot be told whether that would stop \
+                 other agents",
+            )
+        })?;
+        match turn {
+            Turn::Alone => Ok(None),
+            Turn::Now(noted) => {
+                self.noted = Some(noted);
+                Ok(None)
+            }
+            Turn::Later(time) => Ok(Some(time)),
+            Turn::Never => Err(Error::new(
+                ErrorCode::Refused,
+                format!(
+                    "`{key}` is the stop key, and one press of it stops every agent \
+                     (safety.stop_presses is 1). Other agents run, so it was not pressed"
+                ),
+            )),
+        }
+    }
+
     /// Posts one event of a drive line through `post`. The watch cannot
     /// tell a key offhand posts from one the person presses, so when the
     /// event is the stop key itself going down or up, the moments around
@@ -196,6 +237,9 @@ impl StopKey {
         // After the sleep, so a pace longer than the settle time does not
         // part a press from its own moments.
         self.side.posted(down && posted.is_err(), self.settle);
+        if let (Some(seat), Some(noted)) = (&self.seat, self.noted.take()) {
+            seat.turned(noted);
+        }
         posted
     }
 

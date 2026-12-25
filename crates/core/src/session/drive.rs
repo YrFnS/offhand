@@ -270,6 +270,9 @@ pub(super) fn perform(
             };
             second.check(held.platform(), rules, &mut wait)?;
         }
+        while let Some(time) = stop_key.turn(&timed.event)? {
+            person.wait(held.platform(), stop_key, time, sleep)?;
+        }
         if !timed.wait.is_zero() {
             sleep(timed.wait);
         }
