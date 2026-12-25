@@ -16,37 +16,32 @@
 //! its thread's share.
 //!
 //! When the app has taken them. A share that ends too early is the danger: the
-//! app would then take Ctrl+A as an A. Windows does not say when a posted
-//! message was taken, but a sent one (`WM_NULL`) is answered only while the
-//! app asks for its next message, and before it is given a posted one. So
-//! two answers with a rest between them have the app take a posted message
-//! in between, and `ROUNDS` more than were posted leave room for the character
-//! that the app makes of a key and for some messages of its own. An app with more than that
-//! waiting could still take the key late. So nothing is posted to an app that
-//! does not answer to begin with, and one that is busy with the press keeps
-//! the modifiers for `WAIT`.
+//! app would then take Ctrl+A as an A. `keys_taken` has how offhand tells, and that
+//! an app with many messages of its own waiting could still take the key late.
+//! So nothing is posted to an app that does not answer to begin with, and one
+//! that is busy with the press keeps the modifiers for `WAIT`.
 //!
 //! Both threads are on the agent's own desktop, as for `plain`: no thread of
 //! the person's desktop is touched, and what they hold is not changed.
 
-use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use offhand_core::actions::Modifiers;
 use offhand_core::error::{Error, ErrorCode};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardState, SetKeyboardState, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT,
     VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowThreadProcessId, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_NULL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    GetWindowThreadProcessId, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 use super::{Message, plain, send};
+use crate::keys_taken::{self, Answer};
 
 /// How long an app is given to answer at all before anything is posted.
 const ANSWERS: Duration = Duration::from_secs(1);
@@ -55,11 +50,6 @@ const ANSWERS: Duration = Duration::from_secs(1);
 // shortcut: a constant, since an app is busy that long only with what the
 // press started; make it a setting when one is met that takes keys later.
 const WAIT: Duration = Duration::from_secs(5);
-
-/// How many answers more than there are messages show that the app has taken
-/// them (see the module's note), and the rest between two.
-const ROUNDS: usize = 4;
-const REST: Duration = Duration::from_millis(2);
 
 /// The bits of a mouse message's `wParam` for Shift and Ctrl.
 const MK_SHIFT: usize = 4;
@@ -102,36 +92,6 @@ pub(crate) fn down(mut keys: [u8; 256], held: Modifiers) -> [u8; 256] {
         keys[usize::from(key.0)] |= 0x80;
     }
     keys
-}
-
-/// Whether an app has taken `posted` messages: `answers`, asked with the time
-/// that is left of `wait`, says yes once for each and `ROUNDS` times more.
-pub(crate) fn taken(
-    posted: usize,
-    mut answers: impl FnMut(Duration) -> bool,
-    wait: Duration,
-) -> bool {
-    let began = Instant::now();
-    (0..posted + ROUNDS).all(|round| {
-        if round > 0 {
-            sleep(REST);
-        }
-        let left = wait.saturating_sub(began.elapsed());
-        !left.is_zero() && answers(left)
-    })
-}
-
-/// Whether the app of `to` answers a message that asks for nothing within
-/// `wait`.
-fn answers(to: HWND, wait: Duration) -> bool {
-    let millis = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX).max(1);
-    // SAFETY: the message has no pointer in it, and none is given for its
-    // answer; a handle that names no window makes the call fail.
-    let sent = unsafe {
-        let (none, flags) = ((WPARAM(0), LPARAM(0)), SMTO_ABORTIFHUNG);
-        SendMessageTimeoutW(to, WM_NULL, none.0, none.1, flags, millis, None)
-    };
-    sent.0 != 0
 }
 
 /// The share of the input of an app's thread with this one, and the key state
@@ -208,7 +168,7 @@ pub(super) fn send_held(
     messages: &[Message],
     post: impl FnMut(Message) -> windows::core::Result<()>,
 ) -> Result<(), Error> {
-    if !answers(to, ANSWERS) {
+    if keys_taken::asked(to, ANSWERS) != Answer::Came {
         return Err(refused(
             "the app does not answer now, and could take the press later without its modifier",
         ));
@@ -226,7 +186,7 @@ pub(super) fn send_held(
     unsafe { SetKeyboardState(&down(share.was, held)) }.map_err(failed)?;
     let messages: Vec<Message> = messages.iter().map(|at| with(held, *at)).collect();
     let sent = send(&messages, post).and_then(|()| {
-        if taken(messages.len(), |left| answers(to, left), WAIT) {
+        if keys_taken::posted(to, messages.len(), WAIT) == Answer::Came {
             return Ok(());
         }
         Err(Error::new(

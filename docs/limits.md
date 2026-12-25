@@ -76,6 +76,11 @@ of these is an open fault: those are in the
   because Windows gave no answer in time can still bring its window later, so
   look for that window before you try again.
 - Protected video comes out black in a picture, with no warning.
+- A typed key waits in its app's queue, so offhand types the next once the app
+  has answered often enough to have taken it, for 3 seconds at most. A dialog that
+  the key opens is seen before the next key goes out. The rest of the line is not
+  typed for an app that is busy for longer. An app that has many messages of its
+  own waiting, and one run as administrator, can still be given a key too early.
 - A page script that blocks for more than 200 ms can give an old answer, and an
   app slower than the double-click time sees two single clicks.
 - After Escape closes a menu of the menu bar of a Windows Forms app, the bar goes

@@ -49,6 +49,9 @@ mod handles_tests;
 mod input;
 #[cfg(test)]
 mod input_tests;
+mod keys_taken;
+#[cfg(test)]
+mod keys_taken_tests;
 mod listed;
 #[cfg(test)]
 mod listed_tests;
