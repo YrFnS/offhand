@@ -72,6 +72,9 @@ use crate::until_modal;
 mod control;
 #[cfg(test)]
 mod control_tests;
+pub(crate) mod forms;
+#[cfg(test)]
+mod forms_tests;
 
 use control::Turn;
 pub(crate) use control::{Column, Control, Kind};
@@ -120,6 +123,8 @@ pub(crate) enum Classic {
     Text(Control),
     /// UI Automation selects the item, and its control tells the app.
     Row,
+    /// Press what Windows Forms draws by the messages of a click.
+    Click(forms::Click),
 }
 
 impl Classic {
@@ -153,6 +158,7 @@ impl Classic {
                 combo.tell(CBN_EDITCHANGE)
             }
             Self::Row => uia(),
+            Self::Click(click) => click.run(),
         }
     }
 
@@ -173,7 +179,8 @@ impl Classic {
             | Self::Option(..)
             | Self::Named(..)
             | Self::Text(_)
-            | Self::Row => Ok(()),
+            | Self::Row
+            | Self::Click(_) => Ok(()),
         }
     }
 }
