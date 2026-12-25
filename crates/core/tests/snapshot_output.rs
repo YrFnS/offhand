@@ -189,7 +189,8 @@ fn text_with_no_capability_is_cut_to_its_own_limit_in_both_forms() {
     let mut pressed = RawElement::new(ElementHandle(3), Role::Text, name);
     pressed.capabilities.press = true;
     let mut root = RawElement::new(ElementHandle(1), Role::Group, name);
-    root.children = vec![read, pressed];
+    let title = RawElement::new(ElementHandle(4), Role::Heading, name);
+    root.children = vec![read, pressed, title];
     let limits = Limits {
         snapshot_text_chars: 4,
         snapshot_plain_text_chars: 6,
@@ -203,7 +204,7 @@ fn text_with_no_capability_is_cut_to_its_own_limit_in_both_forms() {
     // limit: its value, a text that can be pressed and a group do not.
     assert_eq!(
         view.to_text(),
-        "#1 group \"abcd…\"\n #2 text \"abcdef…\"=\"abcd…\"\n #3 text \"abcd…\" click\n"
+        "#1 group \"abcd…\"\n #2 text \"abcdef…\"=\"abcd…\"\n #3 text \"abcd…\" click\n #4 heading \"abcdef…\"\n"
     );
     let json = view.to_json();
     assert_eq!(json["elements"][0]["name"], "abcd…");

@@ -63,7 +63,7 @@ const PAGE: &str = r##"<!doctype html>
 </html>
 "##;
 
-const HEADING: (Role, &str) = (Role::Text, "Offhand spike page");
+const HEADING: (Role, &str) = (Role::Heading, "Offhand spike page");
 const FIELD: (Role, &str) = (Role::TextField, "Field");
 const BUTTON: (Role, &str) = (Role::Button, "Press me");
 const LINK: (Role, &str) = (Role::Link, "A link");

@@ -16,8 +16,8 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use crate::mapping::{
-    Properties, Setting, app_name, bounds, capabilities, content, role, same_program, setting,
-    state, value_may_be_read,
+    Properties, Setting, app_name, bounds, capabilities, content, role, role_in_page, same_program,
+    setting, state, value_may_be_read,
 };
 
 #[test]
@@ -48,6 +48,17 @@ fn each_control_type_core_knows_gets_its_role() {
     ];
     for (control_type, wanted) in expected {
         assert_eq!(role(control_type), wanted, "{control_type:?}");
+    }
+}
+
+#[test]
+fn a_heading_of_a_page_is_told_by_its_aria_role_and_a_field_stays_one() {
+    let of = |control_type| role_in_page(control_type, (Some("heading"), "News"));
+    assert_eq!(of(UIA_TextControlTypeId), Role::Heading);
+    assert_eq!(of(UIA_GroupControlTypeId), Role::Heading);
+    assert_eq!(of(UIA_EditControlTypeId), Role::TextField);
+    for not in [(None, "News"), (Some("heading"), "4111 1111")] {
+        assert_eq!(role_in_page(UIA_TextControlTypeId, not), Role::Text);
     }
 }
 

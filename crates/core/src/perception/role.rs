@@ -20,6 +20,10 @@ pub enum Role {
     Window,
     Dialog,
     Group,
+    /// What a part of a page or a document is called. A platform leaves one
+    /// with no letter in it a `Text`: a number that a point lands on may be
+    /// that of a card, and is hidden where a text says it (`session::point`).
+    Heading,
     Text,
     Image,
     Document,
@@ -30,7 +34,7 @@ pub enum Role {
 impl Role {
     /// Every role. `parse` reads this list, so a new role is added here as
     /// well as to `word`.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Button,
         Self::Link,
         Self::TextField,
@@ -47,6 +51,7 @@ impl Role {
         Self::Window,
         Self::Dialog,
         Self::Group,
+        Self::Heading,
         Self::Text,
         Self::Image,
         Self::Document,
@@ -73,6 +78,7 @@ impl Role {
             Self::Window => "window",
             Self::Dialog => "dialog",
             Self::Group => "group",
+            Self::Heading => "heading",
             Self::Text => "text",
             Self::Image => "image",
             Self::Document => "document",
@@ -82,8 +88,8 @@ impl Role {
 
     /// Whether an element of this role is there for the ones inside it, so
     /// that the pointer in its middle is on one of those and not on what its
-    /// name says. `Other` is one: a toolbar, a table and a tree have no role
-    /// of their own here.
+    /// name says. A heading is one, as many hold a link. `Other` is one: a
+    /// toolbar, a table and a tree have no role of their own here.
     pub const fn holds_others(self) -> bool {
         match self {
             Self::Window
@@ -92,6 +98,7 @@ impl Role {
             | Self::Group
             | Self::List
             | Self::Menu
+            | Self::Heading
             | Self::Other => true,
             Self::Button
             | Self::Link
@@ -107,6 +114,12 @@ impl Role {
             | Self::Text
             | Self::Image => false,
         }
+    }
+
+    /// Whether an element of this role is its name and nothing more: words
+    /// that are there to be read.
+    pub const fn is_read(self) -> bool {
+        matches!(self, Self::Heading | Self::Text)
     }
 
     /// The role `word` names.

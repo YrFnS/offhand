@@ -191,6 +191,7 @@ fn takes(target: &Element, what: &str) -> Result<(), Error> {
             | Role::Window
             | Role::Dialog
             | Role::Group
+            | Role::Heading
             | Role::Text
             | Role::Image
             | Role::Document

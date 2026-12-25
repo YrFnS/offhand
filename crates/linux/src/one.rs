@@ -134,7 +134,7 @@ pub(crate) fn raw(one: &mut Read, handle: ElementHandle, children: Vec<RawElemen
     RawElement {
         handle,
         identity: Some(RawElement::identity_of(&one.node)),
-        role: mapping::role(one.facts.role),
+        role: mapping::listed(one.facts.role, &one.name),
         name: take(&mut one.name),
         value: value.or(take(&mut one.facts.option)),
         state: one.facts.state(),

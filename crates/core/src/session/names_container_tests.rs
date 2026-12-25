@@ -13,13 +13,14 @@ use crate::platform::fake::{FakePlatform, Received};
 use crate::platform::{ElementAction, RawElement, Window, WindowHandle};
 
 /// Every role whose elements have others inside them.
-const HOLDERS: [Role; 7] = [
+const HOLDERS: [Role; 8] = [
     Role::Window,
     Role::Dialog,
     Role::Document,
     Role::Group,
     Role::List,
     Role::Menu,
+    Role::Heading,
     Role::Other,
 ];
 

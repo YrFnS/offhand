@@ -25,7 +25,8 @@
     {"bounds":null,"capabilities":{"expand":false,"focus":false,"press":true,"scroll":false,"select":false,"set_value":false,"toggle":false},"depth":2,"id":23,"name":"Language","role":"combobox","state":{"checked":null,"enabled":true,"expanded":false,"focused":false,"password":false,"selected":null},"value":"English"},
     {"bounds":null,"capabilities":{"expand":false,"focus":false,"press":false,"scroll":false,"select":false,"set_value":true,"toggle":false},"depth":2,"id":24,"name":"Volume","role":"slider","state":{"checked":null,"enabled":true,"expanded":null,"focused":false,"password":false,"selected":null},"value":"40"},
     {"bounds":null,"capabilities":{"expand":false,"focus":true,"press":false,"scroll":true,"select":false,"set_value":true,"toggle":false},"depth":1,"id":25,"name":"","role":"document","state":{"checked":null,"enabled":true,"expanded":null,"focused":false,"password":false,"selected":null},"value":"invoice\u202efdp.exe\u200b"},
-    {"bounds":null,"capabilities":{"expand":false,"focus":false,"press":false,"scroll":false,"select":false,"set_value":false,"toggle":false},"depth":2,"id":26,"name":"Dear Sam,","role":"text","state":{"checked":null,"enabled":true,"expanded":null,"focused":false,"password":false,"selected":null},"value":null}
+    {"bounds":null,"capabilities":{"expand":false,"focus":false,"press":false,"scroll":false,"select":false,"set_value":false,"toggle":false},"depth":2,"id":26,"name":"Dear Sam,","role":"text","state":{"checked":null,"enabled":true,"expanded":null,"focused":false,"password":false,"selected":null},"value":null},
+    {"bounds":null,"capabilities":{"expand":false,"focus":false,"press":false,"scroll":false,"select":false,"set_value":false,"toggle":false},"depth":1,"id":28,"name":"Folders","role":"heading","state":{"checked":null,"enabled":true,"expanded":null,"focused":false,"password":false,"selected":null},"value":null}
   ],
-  "total": 25
+  "total": 26
 }
