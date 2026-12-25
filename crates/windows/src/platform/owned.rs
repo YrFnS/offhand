@@ -276,6 +276,17 @@ impl WindowsPlatform {
         Ok(self.as_there(window, tree))
     }
 
+    /// What `Platform::glance` answers: `read_tree`, but nothing is kept of
+    /// it and no page is waited for.
+    pub(super) fn glance_at(&mut self, window: HWND) -> Result<RawElement, Error> {
+        self.admit(window)?;
+        let skip = self.others(window);
+        let page = !self.given.0.contains_key(&number(window));
+        let tree = self.reader.glance(window, &skip, page);
+        let tree = tree.map_err(|error| self.snapshot_error(window, &error))?;
+        Ok(self.as_there(window, tree))
+    }
+
     /// What `Platform::moved` answers, of the same part of `window`.
     pub(super) fn shown_moved(&mut self, window: HWND) -> Result<Option<bool>, Error> {
         self.admit(window)?;
