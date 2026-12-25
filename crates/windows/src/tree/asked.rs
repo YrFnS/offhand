@@ -1,5 +1,6 @@
 //! What a read asks of every element, and what the answers say of one.
 
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     ExpandCollapseState, IUIAutomationElement, ToggleState, UIA_AriaRolePropertyId,
     UIA_BoundingRectanglePropertyId, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId,
@@ -117,4 +118,14 @@ pub(crate) fn properties(node: &IUIAutomationElement) -> Result<Properties> {
             .transpose()?
             .and_then(mapping::percent),
     })
+}
+
+/// True when `node` is one of the windows `skip` names. An element that is
+/// no window, or will not say, is none of them.
+pub(super) fn left_out(node: &IUIAutomationElement, skip: &[HWND]) -> bool {
+    // Nothing is asked while no window is to be left out.
+    let window = || cache::number(node, UIA_NativeWindowHandlePropertyId);
+    // A window handle fits in 32 bits, which is how the OS reports it.
+    let is = |window: i32| skip.iter().any(|skip| skip.0 as usize as i32 == window);
+    !skip.is_empty() && window().is_ok_and(|window| window != 0 && is(window))
 }

@@ -15,8 +15,8 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement, TreeScope_Subtree,
     UIA_AriaRolePropertyId, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId,
     UIA_ExpandCollapsePatternId, UIA_FrameworkIdPropertyId, UIA_InvokePatternId,
-    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PATTERN_ID, UIA_ScrollPatternId,
-    UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ValuePatternId,
+    UIA_NamePropertyId, UIA_PATTERN_ID, UIA_ScrollPatternId, UIA_SelectionItemPatternId,
+    UIA_TogglePatternId, UIA_ValuePatternId,
 };
 use windows::core::Result;
 
@@ -42,6 +42,7 @@ mod look_tests;
 mod moved;
 #[cfg(test)]
 mod moved_tests;
+mod no_id;
 mod open_list;
 #[cfg(test)]
 mod open_list_tests;
@@ -60,8 +61,8 @@ mod single;
 mod single_tests;
 mod unloaded;
 
-use asked::TREE_PROPERTIES;
 pub(crate) use asked::properties;
+use asked::{TREE_PROPERTIES, left_out};
 pub(crate) use held::VALUE_UNITS;
 use held::{Held, Holdings};
 pub(crate) use page::PageReads;
@@ -203,8 +204,9 @@ impl TreeReader {
     /// What the elements hold (`held`) comes from a second request, whose
     /// tree has only the elements that may hold something and are not
     /// password fields, so a password's value is never asked for. The two
-    /// answers are joined by runtime id. The columns of the rows of a list
-    /// are asked for last (`columns`), and where such rows are most of the
+    /// answers are joined by runtime id, and an element without one is asked
+    /// alone at the end (`no_id`). The columns of the rows of a list are asked
+    /// for before that (`columns`), and where such rows are most of the
     /// window, that second request is one for each of the few others. So it
     /// is where anything is inside a password field, and that is not asked.
     ///
@@ -233,8 +235,10 @@ impl TreeReader {
         let mut rows = self.columns(ask, &holdings)?;
         let first = *next_handle;
         let mut live = Vec::new();
-        let held = (&mut holdings, &mut rows);
-        let mut root = element(&tree, held, (first, skip), &mut live, false)?;
+        let mut root = {
+            let held = (&mut holdings, &mut rows, &self.without_id() as _);
+            element(&tree, held, (first, skip), &mut live, false)?
+        };
         root.state.page_unread = page_unread;
         *next_handle += live.len() as u64;
         self.handles.keep(hwnd, first, live);
@@ -259,7 +263,8 @@ impl TreeReader {
         // of 3000 ms each (`limits.request_millis`) and five pauses of 50 ms.
         // One snapshot takes two requests more, so at most 24 250 ms, and
         // the columns of its rows, for which it has 3000 ms and the last
-        // request it starts in them, 30 250 ms. On offhand's own desktop the
+        // request it starts in them, 30 250 ms, and 36 250 ms with as much
+        // for elements without an id (`no_id`). On offhand's own desktop the
         // eight requests before the columns may each take 15 times as long
         // (`long`), and that only from an app that hangs after it answered.
         loop {
@@ -295,16 +300,6 @@ impl TreeReader {
     }
 }
 
-/// True when `node` is one of the windows `skip` names. An element that is
-/// no window, or will not say, is none of them.
-fn left_out(node: &IUIAutomationElement, skip: &[HWND]) -> bool {
-    // Nothing is asked while no window is to be left out.
-    let window = || cache::number(node, UIA_NativeWindowHandlePropertyId);
-    // A window handle fits in 32 bits, which is how the OS reports it.
-    let is = |window: i32| skip.iter().any(|skip| skip.0 as usize as i32 == window);
-    !skip.is_empty() && window().is_ok_and(|window| window != 0 && is(window))
-}
-
 /// `node` and everything below it, parents numbered before children: an
 /// element's handle is `first` plus its place in `live`, where it is kept.
 /// A child that is one of the windows `skip` names is left out with all
@@ -312,7 +307,7 @@ fn left_out(node: &IUIAutomationElement, skip: &[HWND]) -> bool {
 /// sits inside one is treated as one too, so no part of it keeps a value.
 fn element(
     node: &IUIAutomationElement,
-    (holdings, rows): (&mut Holdings, &mut columns::Rows),
+    (holdings, rows, no_id): (&mut Holdings, &mut columns::Rows, &no_id::Ask<'_>),
     (first, skip): (u64, &[HWND]),
     live: &mut Vec<Kept>,
     inside_password: bool,
@@ -328,22 +323,25 @@ fn element(
     // `holdings`; `alone` leaves out what is inside one.
     let id = cache::runtime_id(node)?;
     let identity = id.as_ref().map(RawElement::identity_of);
-    let held = id.as_ref().and_then(|id| holdings.remove(id));
+    let held = match &id {
+        Some(id) => Some(holdings.remove(id)),
+        None => no_id(node, &properties),
+    };
     let row = id.and_then(|id| rows.remove(&id));
     let mut below = cache::children(node)?;
     if row.is_some() {
         columns::leave_out(&mut below)?;
     }
     properties.setting = (properties.setting).or_no_parts(|| parts::any(&below));
-    let columns_unread = matches!(row, Some(None));
+    let columns_unread = matches!(row, Some(None)) || held.is_none();
     let rows_unread = unloaded::some_rows(node, &below)?;
     let no_text = held::says_nothing(node, &properties, below.is_empty())?;
-    let held = row.unwrap_or(held);
+    let held = row.unwrap_or(held.flatten());
     let children = below
         .iter()
         .filter(|child| !left_out(child, skip))
         .map(|child| {
-            let held = (&mut *holdings, &mut *rows);
+            let held = (&mut *holdings, &mut *rows, no_id);
             element(child, held, (first, skip), live, properties.password)
         })
         .collect::<Result<_>>()?;
