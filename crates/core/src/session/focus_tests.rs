@@ -40,6 +40,8 @@ impl Shifting {
 }
 
 impl Platform for Shifting {
+    crate::lacks!(capture, apps, displays, open, person_input);
+
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.fake.windows()
     }

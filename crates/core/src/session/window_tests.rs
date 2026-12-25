@@ -338,6 +338,8 @@ fn session_on(desktop: Desktop) -> Session {
 pub(super) struct Unbuilt(pub(super) FakePlatform);
 
 impl Platform for Unbuilt {
+    crate::lacks!(capture, apps, displays, open, person_input);
+
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.0.windows()
     }

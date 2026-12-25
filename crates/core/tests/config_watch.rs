@@ -8,7 +8,8 @@ use offhand_core::desktop::Shown;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::fake::FakePlatform;
 use offhand_core::platform::{
-    Answer, ElementAction, ElementHandle, InputEvent, Platform, RawElement, Window, WindowHandle,
+    Answer, CaptureTarget, ElementAction, ElementHandle, InputEvent, PersonWatch, Platform,
+    RawElement, Window, WindowHandle,
 };
 
 #[test]
@@ -123,7 +124,8 @@ fn what_is_shown_now_is_the_platforms_answer_now_and_not_what_was_true_at_the_st
     }
 }
 
-/// A platform that has only what the trait makes it have.
+/// A platform that has only what the trait makes it have, and of that
+/// nothing works.
 struct Bare;
 
 fn none<T>() -> Result<T, Error> {
@@ -131,6 +133,8 @@ fn none<T>() -> Result<T, Error> {
 }
 
 impl Platform for Bare {
+    offhand_core::lacks!(capture, apps, displays, open, person_input);
+
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         none()
     }
@@ -180,4 +184,22 @@ fn a_platform_shows_the_person_nothing_unless_it_says_so() {
     );
     fake.set_shown(false);
     assert!(!fake.shown_to_person());
+}
+
+#[test]
+fn what_a_platform_says_it_lacks_is_unsupported_and_named() {
+    let window = CaptureTarget::Window(WindowHandle(1));
+    let said = |error: Error| (error.code, error.message);
+    let lacks = |what: &str| {
+        let message = format!("this platform cannot {what}");
+        (ErrorCode::Unsupported, message)
+    };
+    let picture = Bare.capture(window).map(drop).map_err(said);
+    assert_eq!(picture, Err(lacks("take a picture of the screen")));
+    let apps = Bare.apps().map(drop).map_err(said);
+    assert_eq!(apps, Err(lacks("list the running apps")));
+    let displays = Bare.displays().map(drop).map_err(said);
+    assert_eq!(displays, Err(lacks("list the displays")));
+    let start = Bare.person_input(PersonWatch::Start { moves: true });
+    assert_eq!(start, Ok(None), "core pauses for nobody");
 }

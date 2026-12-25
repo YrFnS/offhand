@@ -10,6 +10,7 @@ pub mod fake;
 mod fake_person;
 mod input;
 mod interface;
+mod lacks;
 mod listing;
 mod made_by;
 mod menu;
@@ -46,7 +47,7 @@ pub use window::{Placed, Window, WindowHandle, WindowState};
 use crate::error::{Error, ErrorCode};
 
 /// `unsupported`, for a platform that cannot do `what`.
-fn cannot<T>(what: &str) -> Result<T, Error> {
+pub fn cannot<T>(what: &str) -> Result<T, Error> {
     let message = format!("this platform cannot {what}");
     Err(Error::new(ErrorCode::Unsupported, message))
 }
