@@ -43,7 +43,12 @@ pub fn check(
         Command::Drag { from, to } => drag((*from, element), (*to, end), rules),
         Command::Type { text } => element.and_then(|element| risky_typing(text, element, rules)),
         Command::Set { value, .. } => element.and_then(|element| {
-            let secret = secret_field(element).map(str::to_owned);
+            // Where only the keyboard writes the field, `set` types.
+            let secret = if element.capabilities.typed {
+                types_into(element)
+            } else {
+                secret_field(element).map(|field| format!("sets {field}"))
+            };
             let chosen = || chosen(value, element, rules);
             secret
                 .or_else(chosen)
@@ -181,11 +186,16 @@ fn typed(text: &str, element: &Element, rules: &RiskRules) -> Option<String> {
     keys.or_else(|| risky_typing(text, element, rules))
 }
 
+/// Why text typed into `element` is asked about whatever it says, when that
+/// is a field nobody is to read.
+fn types_into(element: &Element) -> Option<String> {
+    secret_field(element).map(|field| format!("types into {field}"))
+}
+
 /// Typed text presses the focused control when it holds a space or a new
 /// line, exactly as the Space and Enter keys do.
 fn risky_typing(text: &str, focused: &Element, rules: &RiskRules) -> Option<String> {
-    let secret = secret_field(focused).map(str::to_owned);
-    secret.or_else(|| {
+    types_into(focused).or_else(|| {
         text.contains(char::is_whitespace)
             .then(|| risky_label(focused, rules))
             .flatten()
@@ -263,9 +273,9 @@ fn risky_keys(
         }
         if let Some(reason) = focused
             .filter(|_| types_character(press))
-            .and_then(secret_field)
+            .and_then(types_into)
         {
-            return Some(reason.to_owned());
+            return Some(reason);
         }
         // With a key held these are a line break and a space in a text, but
         // Enter with Ctrl or Meta sends in many apps. The role does not say

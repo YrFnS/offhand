@@ -9,8 +9,6 @@ use crate::perception::{Capabilities, Element, Role, State};
 /// A file that takes every word out that a setting can take out.
 const NO_WORDS: &str = "[safety]\nrisk_words = []";
 
-const CARD: &str = "types into a field for card details";
-
 fn control(role: Role, name: &str) -> Element {
     Element {
         id: 1,
@@ -221,7 +219,7 @@ fn a_button_that_shows_its_total_is_asked_about_in_any_currency() {
 
 #[test]
 fn text_for_a_field_that_takes_card_details_asks_whatever_a_file_lists() {
-    let why = Decision::Confirm(CARD.to_owned());
+    let why = |does: &str| Decision::Confirm(format!("{does} a field for card details"));
     for name in [
         "Card number",
         "Card number *",
@@ -242,9 +240,13 @@ fn text_for_a_field_that_takes_card_details_asks_whatever_a_file_lists() {
         "رمز التحقق من البطاقة (CVC)",
     ] {
         let field = control(Role::TextField, name);
-        for line in ["type \"4111\"", "set #1 \"4111\"", "key 4"] {
+        for (line, does) in [
+            ("type \"4111\"", "types into"),
+            ("set #1 \"4111\"", "sets"),
+            ("key 4", "types into"),
+        ] {
             for file in ["", NO_WORDS] {
-                assert_eq!(decide(file, line, &field), why, "{line} into {name}");
+                assert_eq!(decide(file, line, &field), why(does), "{line}, {name}");
             }
         }
         // To put the keyboard there, or leave it, enters nothing.
