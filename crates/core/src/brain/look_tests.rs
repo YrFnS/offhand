@@ -48,6 +48,7 @@ fn with_no_window(replies: &[&str], bounds: &Run) -> (End, Vec<Step>, Told, Fake
         limits: &limits,
         app: None,
         pictures: None,
+        plain: true,
     };
     let mut none = |_: &dyn Platform, _: Vec<_>| -> Result<_, Error> {
         Err(Error::new(ErrorCode::StaleRef, "no window is there yet"))

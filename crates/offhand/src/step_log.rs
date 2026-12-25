@@ -53,8 +53,10 @@ pub const MODEL: &str = "script";
 
 /// Every model a run can have: the script, or what the config file names
 /// by the name it gives it, the person's harness or an endpoint.
-pub const MODELS: [&str; 6] = [
+pub const MODELS: [&str; 7] = [
     MODEL,
+    // A task that needed none (`run.plain_commands`).
+    HarnessName::None.word(),
     HarnessName::Claude.word(),
     HarnessName::Codex.word(),
     HarnessName::OpenaiCompatible.word(),

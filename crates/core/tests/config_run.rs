@@ -18,6 +18,7 @@ fn the_defaults_bound_a_task_and_the_golden_file_names_each() {
         retry_millis: 1000,
         changing_texts: 3,
         remembers: 10,
+        plain_commands: true,
         instructions: String::new(),
         app_notes: BTreeMap::new(),
     };
@@ -25,7 +26,7 @@ fn the_defaults_bound_a_task_and_the_golden_file_names_each() {
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("run").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(11));
+    assert_eq!(named.map(toml::Table::len), Some(12));
 }
 
 #[test]

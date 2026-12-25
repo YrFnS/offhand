@@ -51,7 +51,11 @@ pub fn step_text(mode: Mode, number: usize, step: &Step) -> String {
     } else {
         ""
     };
-    let mut text = format!("step {number}: the model {shown}said {said}\n");
+    let mut text = if step.plain {
+        format!("step {number}: a plain command, no model was asked: {said}\n")
+    } else {
+        format!("step {number}: the model {shown}said {said}\n")
+    };
     took(mode, &mut text, &step.took);
     text
 }
@@ -240,7 +244,8 @@ impl Outcome {
         }
     }
 
-    /// `mode`, `desktop` and `task`; `steps`, each with `said`, `pictured`
+    /// `mode`, `desktop` and `task`; `steps`, each with `said`, `plain`
+    /// when it is the line of a plain command and no model was asked, `pictured`
     /// when a picture of the window went to the model with the turn, the kind
     /// of reply as `took`, and what belongs to that kind (a `done` has
     /// `agreed`, and `look`: `same`, `ticking` when only texts that keep
@@ -313,6 +318,9 @@ pub(super) fn step_json(step: &Step) -> Value {
         Took::Fail(reason) => json!({ "took": "fail", "reason": reason }),
     };
     data["said"] = step.said.as_str().into();
+    if step.plain {
+        data["plain"] = true.into();
+    }
     if step.pictured {
         data["pictured"] = true.into();
     }
