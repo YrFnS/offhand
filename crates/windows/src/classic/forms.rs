@@ -164,11 +164,7 @@ pub(crate) fn of(
     if !offered {
         return Ok(None);
     }
-    let click = |to: HWND, messages| Click {
-        to: to.0 as isize,
-        messages,
-        wait,
-    };
+    let click = |to: HWND, messages| Click::new(to, messages, wait);
     let own = cache::number(element, UIA_NativeWindowHandlePropertyId).unwrap_or(0);
     let own = HWND(own as isize as *mut _);
     if !own.is_invalid() {
@@ -218,9 +214,19 @@ unsafe extern "system" fn answered(_: HWND, _: u32, _: usize, _: LRESULT) {
 }
 
 impl Click {
+    /// The same way to send for other `messages` that make an app do what it
+    /// does on input: a key for a control (`dates`).
+    pub(crate) fn new(to: HWND, messages: Vec<Message>, wait: Duration) -> Self {
+        Self {
+            to: to.0 as isize,
+            messages,
+            wait,
+        }
+    }
+
     /// Sends the click and waits until the app has done what it does on it.
     /// To be run on a thread of its own, which takes the answers.
-    pub(super) fn run(self) -> Result<()> {
+    pub(crate) fn run(self) -> Result<()> {
         let to = HWND(self.to as *mut _);
         // Windows Forms does what a button does on `BM_CLICK` behind a dialog
         // as well, where a hand on a mouse reaches nothing.
