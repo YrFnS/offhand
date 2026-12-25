@@ -92,3 +92,5 @@ of these is an open fault: those are in the
   about 100 ms without a change.
 - Reading a window or running `offhand doctor` starts the accessibility bus when
   it is not running.
+- `open` watches the program it started for 200 ms. One that fails later is
+  reported as opened, so look for its window.
