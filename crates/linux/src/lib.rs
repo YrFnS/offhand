@@ -192,6 +192,8 @@ mod settle_live_tests;
 mod stacking;
 #[cfg(test)]
 mod stacking_tests;
+#[cfg(test)]
+mod stand_in_tests;
 mod table;
 #[cfg(test)]
 mod table_tests;
@@ -222,6 +224,11 @@ mod window_control_still_tests;
 mod window_control_tests;
 #[cfg(test)]
 mod window_control_wm_tests;
+mod window_gravity;
+#[cfg(test)]
+mod window_gravity_tests;
+#[cfg(test)]
+mod window_lines_tests;
 mod window_list;
 #[cfg(test)]
 mod window_list_live_tests;
@@ -232,6 +239,9 @@ mod window_request;
 mod window_request_settle_tests;
 #[cfg(test)]
 mod window_request_tests;
+mod window_state;
+#[cfg(test)]
+mod window_state_tests;
 mod x11;
 #[cfg(test)]
 mod x11_tests;

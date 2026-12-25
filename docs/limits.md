@@ -128,6 +128,16 @@ of these is an open fault: those are in the
 - What a window line does depends on the window manager. Without one, or for a
   request it does not list, the line is `unsupported`. A place is reported after
   about 100 ms without a change.
+- `window restore` never brings a minimized window back on Linux. The request for
+  that is to show the window again, and the window manager then decides whether
+  it gets the front and the keyboard, as openbox gives it. Nothing says so
+  beforehand, so the line is refused and names `window front`.
+- `window front` is refused for a window on another workspace, since the window
+  manager could switch the person's. So is `window maximize`, which needs it.
+- A request to change a window cannot be taken back. When a window manager or an
+  app hangs, the line is refused and the change may still come later.
+- A window that comes to rest beside the place it was asked to is asked once
+  more, so it can be seen to jump by a few points.
 - Reading a window or running `offhand doctor` starts the accessibility bus when
   it is not running.
 - `open` watches the program it started for 200 ms. One that fails later is
