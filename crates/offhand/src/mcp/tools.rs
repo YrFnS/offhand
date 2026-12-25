@@ -51,6 +51,7 @@ pub fn list() -> Value {
                     "from": { "type": "integer", "description": "With `within`: its whole text, from this character." },
                     "text": { "type": "string", "description": "Only elements whose name or value contains this, any case." },
                     "role": { "type": "string", "enum": roles, "description": "Only elements with this role." },
+                    "session": { "type": "string", "description": "A name for this session, as `orders`, for a later server to go on with: its first observe with that name comes back to the windows. `status` lists the names there are." },
                     "json": { "type": "boolean", "description": "Return JSON instead of text." },
                     "screenshot": { "type": "boolean", "description": "Add a picture of the window, however many elements it has." },
                     "numbers": { "type": "boolean", "description": "Add it with the `#id` of each listed element that takes a command drawn beside it, in a frame of its colour." },
@@ -268,11 +269,11 @@ fn observe(
             .map(|from| usize::try_from(from).map_err(|_| wrong("from", "a character's place")))
             .transpose()?,
     };
-    let json = args.flag("json")?;
+    let (json, session) = (args.flag("json")?, args.text("session")?);
     let (asked, numbers) = (args.flag("screenshot")?, args.flag("numbers")?);
     args.finish()?;
-    let (number, text, mut data) =
-        holder.observe(platform.map_err(Error::clone)?, &pick, &filter)?;
+    let (platform, pick) = (platform.map_err(Error::clone)?, (session.as_deref(), &pick));
+    let (number, text, mut data) = holder.observe_as(platform, pick, &filter)?;
     // The picture is added to the whole reply, once its length is known. A
     // text comes with none that nobody asked for.
     if asked || numbers || filter.from.is_none() {

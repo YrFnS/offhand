@@ -49,6 +49,10 @@ of these is an open fault: those are in the
   is one listed under another name than the one it was opened by, or one with a
   window that came after that read, which may be the person's. On Linux a window
   that takes no message to close (`WM_DELETE_WINDOW`) stays.
+- A session with a name is gone on with in its windows, and with its count of
+  lines. Nothing else comes back: no snapshot, no number, no yes of the person
+  and no app it may close unasked. On the agent's own desktop a session has no
+  name, since its windows end with the server.
 - `clipboard set` and `clipboard clear` hold for their own batch, whose end
   gives back what the person had there. An app that takes a paste later than
   `drive.clipboard_millis` after the key pastes that instead. They need auto or
