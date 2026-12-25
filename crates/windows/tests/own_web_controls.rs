@@ -138,10 +138,10 @@ fn set_chooses_an_option_by_name_and_is_offered_only_where_it_does_something() {
             let found = found.unwrap_or_else(|| panic!("the page has {name:?}"));
             found.capabilities.set_value
         };
-        for name in ["Country", "City", "Fruit", "Many", "Loud", "Notes"] {
+        for name in ["Country", "City", "Fruit", "Many", "Loud", "Day", "Notes"] {
             assert!(sets(name), "{name}");
         }
-        for name in ["Small", "Gift", "Day", "Shade", "Tags", "Fixed"] {
+        for name in ["Small", "Gift", "Shade", "Tags", "Fixed"] {
             assert!(!sets(name), "{name}");
         }
 

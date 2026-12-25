@@ -157,6 +157,9 @@ impl WindowsPlatform {
         let acted = match (action, choose::setting(&fresh)) {
             (ElementAction::SetValue(name), Setting::Option) => self.choose(window, &fresh, name),
             (ElementAction::SetValue(name), Setting::Row) => self.reach(window, &fresh, name),
+            (ElementAction::SetValue(date), Setting::PageDate) => {
+                return self.set_date(window, &fresh, date);
+            }
             (ElementAction::SetValue(value), Setting::Slider) => self.slide(window, &fresh, value),
             (ElementAction::SetValue(value), Setting::Range) => {
                 return self.set_number(window, &fresh, value);

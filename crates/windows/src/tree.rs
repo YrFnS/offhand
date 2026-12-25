@@ -48,6 +48,7 @@ mod open_list_tests;
 mod page;
 #[cfg(test)]
 mod page_tests;
+mod parts;
 mod point;
 #[cfg(test)]
 mod point_tests;
@@ -237,7 +238,7 @@ impl TreeReader {
         root.state.page_unread = page_unread;
         *next_handle += live.len() as u64;
         self.handles.keep(hwnd, first, live);
-        Ok(root)
+        Ok(self.with_dates(root))
     }
 
     /// The whole tree of `window`, in one request. With `page`, and while
@@ -333,6 +334,7 @@ fn element(
     if row.is_some() {
         columns::leave_out(&mut below)?;
     }
+    properties.setting = (properties.setting).or_no_parts(|| parts::any(&below));
     let columns_unread = matches!(row, Some(None));
     let rows_unread = unloaded::some_rows(node, &below)?;
     let no_text = held::says_nothing(node, &properties, below.is_empty())?;

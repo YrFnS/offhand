@@ -28,6 +28,8 @@ use crate::own_desktop::OwnDesktop;
 use crate::range::{self, number};
 use crate::tree;
 
+mod date;
+
 /// How long a list may take to show its options once it is open, how long a
 /// page to close one itself once an option is chosen, how long a list that
 /// was told to close to read as closed (71 to 94 ms in Edge), how long a
