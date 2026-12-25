@@ -209,7 +209,7 @@ fn the_modes_answer_it_as_they_answer_open() {
             .run(&mut fake, number, &batch("close \"Mail\""))
             .unwrap();
         let (code, asked) = match mode {
-            Mode::DryRun => (ErrorCode::NeedsConfirm, 0),
+            Mode::DryRun | Mode::Guide => (ErrorCode::NeedsConfirm, 0),
             Mode::Background => (ErrorCode::NeedsDrive, 0),
             Mode::Auto | Mode::Drive => (ErrorCode::NeedsConfirm, 1),
         };

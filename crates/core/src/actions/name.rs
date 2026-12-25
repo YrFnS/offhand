@@ -63,7 +63,9 @@ impl Command {
             Self::Set { element, .. } | Self::Focus { element } | Self::State { element, .. } => {
                 [Some(element), None]
             }
+            Self::Shape(shape) => [Some(&mut shape.element), None],
             Self::Named(_)
+            | Self::Clear
             | Self::Type { .. }
             | Self::Hold {
                 what: Hold::Keys(_) | Hold::Key(_),

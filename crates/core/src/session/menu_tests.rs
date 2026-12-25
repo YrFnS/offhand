@@ -81,7 +81,7 @@ pub(super) fn run_after(
 ) -> (Option<ErrorCode>, String) {
     let desktop = match mode {
         Mode::Background => Desktop::Own,
-        Mode::Auto | Mode::Drive | Mode::DryRun => Desktop::Person,
+        Mode::Auto | Mode::Drive | Mode::DryRun | Mode::Guide => Desktop::Person,
     };
     let (mut session, number) = observed(mode, desktop, fake);
     change(fake);

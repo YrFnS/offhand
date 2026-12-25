@@ -52,7 +52,7 @@ impl Holder {
                      unpause lifts it when the person says so"
                 }
                 // Only drive mode is ever paused.
-                Mode::DryRun | Mode::Background | Mode::Drive => {
+                Mode::DryRun | Mode::Guide | Mode::Background | Mode::Drive => {
                     "paused by the person's own mouse or keyboard, by input another program \
                      posted, or because neither can be watched; unpause lifts it when the person \
                      says so"

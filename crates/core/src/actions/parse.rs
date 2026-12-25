@@ -10,6 +10,7 @@ use super::hold::{self, Hold};
 use super::key::{KeyPress, Modifiers};
 use super::lex::{Token, lex};
 use super::name::Name;
+use super::shape::{Shape, ShapeKind};
 use crate::error::{Error, ErrorCode};
 use crate::perception::Role;
 
@@ -87,6 +88,10 @@ pub fn parse_line(line: &str) -> Result<Command, Error> {
         "confirm" => Command::Confirm {
             question: args.quoted("a question")?,
         },
+        "clear" => Command::Clear,
+        other if let Some(kind) = ShapeKind::parse(other) => {
+            Command::Shape(Shape::read(kind, &mut args)?)
+        }
         other => {
             let known = StateVerb::ALL.into_iter().find(|verb| verb.word() == other);
             let verb = known.ok_or_else(|| invalid(format!("unknown command `{other}`")))?;
@@ -149,7 +154,7 @@ fn click(args: &mut Args) -> Result<Command, Error> {
 
 fn scroll(args: &mut Args) -> Result<Command, Error> {
     let first = match args.tokens.peek() {
-        Some(Token::Word(word)) => direction(word),
+        Some(Token::Word(word)) => Direction::parse(word),
         Some(Token::Quoted(_)) => None,
         None => return Err(invalid("expected a target or a direction".to_owned())),
     };
@@ -161,7 +166,7 @@ fn scroll(args: &mut Args) -> Result<Command, Error> {
         None => {
             let target = args.target();
             let second = args.word("a direction")?;
-            let direction = direction(&second)
+            let direction = Direction::parse(&second)
                 .ok_or_else(|| invalid(format!("unknown direction `{second}`")))?;
             (Some(target?), direction)
         }
@@ -264,16 +269,6 @@ fn clipboard(args: &mut Args) -> Result<Clip, Error> {
     }
 }
 
-fn direction(word: &str) -> Option<Direction> {
-    match word {
-        "up" => Some(Direction::Up),
-        "down" => Some(Direction::Down),
-        "left" => Some(Direction::Left),
-        "right" => Some(Direction::Right),
-        _ => None,
-    }
-}
-
 fn target(word: &str) -> Result<Target, Error> {
     if let Some(id) = word.strip_prefix('#') {
         return Ok(Target::Element(number(id)?));
@@ -294,12 +289,11 @@ fn number(text: &str) -> Result<u32, Error> {
         .map_err(|_| invalid(format!("`{text}` is not a whole number")))
 }
 
-fn invalid(message: String) -> Error {
+pub(super) fn invalid(message: String) -> Error {
     Error::new(ErrorCode::InvalidCommand, message)
 }
 
-/// The tokens of one line, read left to right.
-struct Args {
+pub(super) struct Args {
     tokens: Peekable<IntoIter<Token>>,
     /// For each target and each element read so far, what the line calls
     /// it, when that is not its number or a point.
@@ -317,7 +311,7 @@ impl Args {
         }
     }
 
-    fn optional_word(&mut self) -> Result<Option<String>, Error> {
+    pub(super) fn optional_word(&mut self) -> Result<Option<String>, Error> {
         match self.tokens.next() {
             Some(Token::Word(word)) => Ok(Some(word)),
             Some(Token::Quoted(text)) => Err(invalid(format!("unexpected string \"{text}\""))),
@@ -336,12 +330,20 @@ impl Args {
     }
 
     /// `quoted`, with something in the quotes: no text and no name is empty.
-    fn filled(&mut self, expected: &str) -> Result<String, Error> {
+    pub(super) fn filled(&mut self, expected: &str) -> Result<String, Error> {
         let text = self.quoted(expected)?;
         if text.trim().is_empty() {
             return Err(invalid(format!("expected {expected}, found empty quotes")));
         }
         Ok(text)
+    }
+
+    /// A text in quotes, where one comes next.
+    pub(super) fn optional_text(&mut self) -> Result<Option<String>, Error> {
+        match self.tokens.peek() {
+            Some(Token::Quoted(_)) => self.filled("the text of the shape").map(Some),
+            Some(Token::Word(_)) | None => Ok(None),
+        }
     }
 
     /// Reads the name of an element, with or without its role in front,
@@ -374,8 +376,7 @@ impl Args {
         target(&self.word("a target")?)
     }
 
-    /// The number of an element, or 0 as `target` has it.
-    fn element(&mut self) -> Result<u32, Error> {
+    pub(super) fn element(&mut self) -> Result<u32, Error> {
         if self.name()? {
             return Ok(0);
         }

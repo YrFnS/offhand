@@ -28,7 +28,7 @@ fn stops_for_real_input(tree: &RawElement, lines: &str) {
         let mut fake = fake_with(tree.clone());
         let result = run(mode, &mut fake, lines);
         let (code, asked) = match mode {
-            Mode::DryRun => (ErrorCode::NeedsConfirm, 0),
+            Mode::DryRun | Mode::Guide => (ErrorCode::NeedsConfirm, 0),
             Mode::Background => (ErrorCode::NeedsDrive, 0),
             Mode::Auto | Mode::Drive => (ErrorCode::NeedsConfirm, 1),
         };

@@ -46,7 +46,7 @@ use std::time::Duration;
 use super::batch::Session;
 use super::own_desktop::no_window;
 use super::state;
-use crate::actions::{Command, Hold, Name, NamedLine, Target};
+use crate::actions::{Command, Hold, Name, NamedLine, Shape, Target};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Element, Role, Snapshot, Unsearched};
@@ -73,6 +73,7 @@ pub(super) fn named_elements(command: &Command) -> Vec<u32> {
         Command::Scroll { target, .. } => target.iter().copied().collect(),
         Command::Set { element, .. }
         | Command::Focus { element }
+        | Command::Shape(Shape { element, .. })
         | Command::State { element, .. } => vec![Target::Element(*element)],
         Command::Type { .. }
         | Command::Key { .. }
@@ -83,6 +84,7 @@ pub(super) fn named_elements(command: &Command) -> Vec<u32> {
         | Command::Close { .. }
         | Command::Upload { .. }
         | Command::Clipboard { .. }
+        | Command::Clear
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => Vec::new(),
@@ -147,7 +149,7 @@ impl Session {
     fn find(&mut self, platform: &mut dyn Platform, named: &NamedLine) -> Result<Command, Error> {
         let most = match self.mode {
             Mode::DryRun => 0,
-            Mode::Background | Mode::Auto | Mode::Drive => {
+            Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive => {
                 self.limits.name_millis.min(self.limits.wait_millis)
             }
         };
@@ -181,7 +183,9 @@ impl Session {
         self.opening.until = None;
         let looked = match self.mode {
             Mode::DryRun => "a dry run looks once, and brings up nothing itself".to_owned(),
-            Mode::Background | Mode::Auto | Mode::Drive => format!("looked for {most} ms"),
+            Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive => {
+                format!("looked for {most} ms")
+            }
         };
         match (found, absent) {
             (Some(found), _) => found,
@@ -314,6 +318,8 @@ fn takes(line: &Command, element: &Element, ends: bool) -> Option<Fit> {
         }
         Command::Set { .. } => listed(can.set_value || can.typed || element.lists_when_open()),
         Command::Focus { .. } => listed(can.focus),
+        // Anything that shows, and a control before a text of that name.
+        Command::Shape(_) => listed(can.any()).or(element.bounds.map(|_| Fit::Place)),
         Command::State { verb, .. } => listed(state::offered(element, *verb).is_ok()),
         Command::Named(named) => takes(named.line(), element, ends),
         Command::Type { .. }
@@ -324,6 +330,7 @@ fn takes(line: &Command, element: &Element, ends: bool) -> Option<Fit> {
         | Command::Close { .. }
         | Command::Upload { .. }
         | Command::Clipboard { .. }
+        | Command::Clear
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => None,

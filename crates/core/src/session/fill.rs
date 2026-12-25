@@ -59,7 +59,7 @@ pub(super) fn offered(
                 format!("#{id} takes text from the keyboard only, so only real input sets it"),
             ));
         }
-        Mode::DryRun | Mode::Auto | Mode::Drive => {}
+        Mode::DryRun | Mode::Guide | Mode::Auto | Mode::Drive => {}
     }
     if text.contains(safety::moves_keyboard) {
         return Err(Error::new(

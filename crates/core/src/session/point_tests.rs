@@ -161,7 +161,7 @@ fn a_window_that_moved_takes_its_points_with_it() {
         let result = session.run(&mut fake, number, &batch("move 640,400"));
         // Background mode has no pointer to move there.
         let (code, posted) = match mode {
-            Mode::DryRun => (None, Vec::new()),
+            Mode::DryRun | Mode::Guide => (None, Vec::new()),
             Mode::Background => (Some(ErrorCode::NeedsDrive), Vec::new()),
             Mode::Auto | Mode::Drive => (None, vec![to(1640, 450)]),
         };

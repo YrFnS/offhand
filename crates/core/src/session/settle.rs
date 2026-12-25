@@ -269,7 +269,7 @@ impl Session {
                 (self.pause)(time);
                 Ok(())
             }
-            Mode::Background | Mode::Auto | Mode::Drive => {
+            Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive => {
                 self.stop_key.wait(platform, time, &mut *self.pause)
             }
         }

@@ -307,7 +307,7 @@ fn act(
     let result = holder.act(platform, snapshot, &commands)?;
     let verb = match holder.mode() {
         Mode::DryRun => "would run",
-        Mode::Background | Mode::Auto | Mode::Drive => "ran",
+        Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive => "ran",
     };
     let ran = format!("{verb} {}", lines(result.done));
     // The last lines, as `offhand act` prints them, and the window.

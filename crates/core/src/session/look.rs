@@ -136,7 +136,9 @@ impl Session {
                 let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
                 self.person.wait(platform, stop_key, time, sleep)
             }
-            Mode::DryRun | Mode::Background | Mode::Auto | Mode::Drive => self.rest(platform, time),
+            Mode::DryRun | Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive => {
+                self.rest(platform, time)
+            }
         }
     }
 
@@ -156,7 +158,7 @@ impl Session {
         let most = millis.unwrap_or(self.limits.wait_millis);
         match self.mode {
             Mode::DryRun => return Ok(()),
-            Mode::Background | Mode::Auto | Mode::Drive => {}
+            Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive => {}
         }
         let wanted = fold(text);
         let holds = |held: &str| fold(held).contains(&wanted);
