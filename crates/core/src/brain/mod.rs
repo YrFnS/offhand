@@ -4,7 +4,8 @@
 //! The loop is `task`, and what it tells of a run is in `step`. It knows no platform and no model: it is lent a
 //! session, which is the one path to the safety gate and the platform that
 //! `offhand mcp` uses too, and a `Model`, which is shown a `Turn` and
-//! answers with text. `look` reads the window for it through the session,
+//! answers with text (`again` asks it, and asks once more when its service
+//! failed for a moment). `look` reads the window for it through the session,
 //! `changing` tells a clock in it from a change that matters,
 //! `reply` reads that text, `past` lists the lines of the model's earlier
 //! replies for each turn and `noted` what it wrote down in them for
@@ -19,6 +20,7 @@
 //! reply holds reaches the mode, the desktop, a setting, a limit, the
 //! window the session has, a question to the person, a stop or a pause.
 
+mod again;
 mod changing;
 mod look;
 mod model;
@@ -37,6 +39,8 @@ pub use step::{Check, End, Step, Took};
 pub use task::{Task, run};
 pub use timing::{Ended, Timing};
 
+#[cfg(test)]
+mod again_tests;
 #[cfg(test)]
 mod bounds_tests;
 #[cfg(test)]

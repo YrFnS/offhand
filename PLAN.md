@@ -191,6 +191,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `offhand run "task"` | G F D | works | works | compiles |
 | A model endpoint that speaks the OpenAI API | G F D | compiles | compiles | compiles |
 | A reply with no valid command is asked again | G | works | compiles | compiles |
+| A model whose service fails for a moment is asked again | G | compiles | compiles | compiles |
 | `done` is checked against a fresh reading | G | works | works | compiles |
 | Limits on steps and on turns without progress | G | works | compiles | compiles |
 | Limits on the time of a run and on the questions it puts to the person | – | compiles | compiles | compiles |

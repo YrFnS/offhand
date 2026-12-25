@@ -72,6 +72,8 @@ max_millis = 1800000
 max_questions = 20
 no_progress_turns = 3
 ask_again = 2
+retries = 2
+retry_millis = 1000
 changing_texts = 3
 instructions = ""
 
