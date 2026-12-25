@@ -10,6 +10,9 @@ scroll_amount = 3
 [agents]
 folder = "agents"
 
+[bench]
+runs = 5
+
 [browser]
 apps = ["Microsoft Edge", "Google Chrome", "Brave"]
 profile = "browser"
