@@ -74,6 +74,8 @@ pub struct Session {
     pub(super) picture: Option<Shown>,
     /// Whether a `window` line made it forget that picture (see `window`).
     pub(super) reshaped: bool,
+    /// Whether the batch that runs is a piece of one (see `arrived`).
+    pub(super) more_to_come: bool,
     /// On the agent's own desktop, the element of the current snapshot the
     /// last `focus` line named: where `type` and `key` go (see `own_input`).
     pub(super) typing: Option<u32>,
@@ -143,6 +145,7 @@ impl Session {
             later: None,
             picture: None,
             reshaped: false,
+            more_to_come: false,
             typing: None,
             unmoved: false,
             strayed: false,

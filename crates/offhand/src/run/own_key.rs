@@ -41,7 +41,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use offhand_core::brain::{Model, ModelError, STOP_LOOK, Turn};
+use offhand_core::brain::{ModelError, STOP_LOOK};
 use offhand_core::config;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
@@ -50,6 +50,8 @@ use super::api::{Api, Asked};
 use super::effort::Efforts;
 use super::harness::REPLY_BYTES_MOST;
 use super::key;
+
+mod turn;
 
 /// What the endpoint is told asks it.
 const USER_AGENT: &str = concat!("offhand/", env!("CARGO_PKG_VERSION"));
@@ -67,6 +69,17 @@ struct Heard {
 
 /// What came of an answer, and why the rest did not when it broke off.
 type Answer = (Heard, Result<(), ureq::Error>);
+
+/// What the thread that asks hands over.
+enum Came {
+    /// A line of an answer that is sent piece by piece, as soon as it is there.
+    Line(Vec<u8>),
+    All(Result<Answer, ureq::Error>),
+}
+
+/// What a caller does with each text of such a reply as it comes, and with the
+/// time in between (`Model::reply_in_parts`).
+type Hears<'a> = &'a mut dyn FnMut(Option<&str>) -> bool;
 
 /// An endpoint that is asked for each reply of a run.
 pub struct OwnKey {
@@ -130,53 +143,11 @@ impl OwnKey {
     }
 }
 
-impl Model for OwnKey {
-    /// One request, or some more on the first turn, for as long as the
-    /// model refuses to think as little as it is asked to (see `effort`):
-    /// `harness.reply_millis` is for all of them together. A picture the
-    /// model refuses costs one more, without it, and is the last it is sent.
-    fn reply(
-        &mut self,
-        turn: &Turn<'_>,
-        stopped: &mut dyn FnMut() -> bool,
-    ) -> Result<String, ModelError> {
-        let (late, rules) = (Instant::now() + self.wait, Some(turn.instructions));
-        let word = |efforts: &Efforts| efforts.word().map(str::to_owned);
-        let tried = word(&self.efforts);
-        if let Some(picture) = turn.picture.filter(|_| self.pictures) {
-            let picture = Some(picture.base64.as_str());
-            let heard = self.once(rules, &turn.message(), picture, false, late, stopped)?;
-            // What a service answers a request it cannot take. Which part of
-            // it that was is known once the turn is taken without the picture.
-            if !matches!(heard.status, 400 | 404 | 413 | 415 | 422) {
-                _ = self.efforts.ask_again(heard.status);
-                return self.api.reply(heard.status, &heard.body, self.keyed());
-            }
-        }
-        let bare = Turn {
-            picture: None,
-            ..*turn
-        };
-        let heard = self.ask(rules, &bare.message(), false, late, stopped)?;
-        let taken = matches!(heard.status, 200..=299) && tried == word(&self.efforts);
-        self.pictures &= turn.picture.is_none() || !taken;
-        self.api.reply(heard.status, &heard.body, self.keyed())
-    }
-
-    fn takes_pictures(&self) -> bool {
-        self.pictures
-    }
-}
-
 impl OwnKey {
     /// The names of the models the endpoint lists, in its order.
     pub fn models(&self) -> Result<Vec<String>, ModelError> {
-        let heard = self.send(
-            self.api.models(),
-            None,
-            Instant::now() + self.wait,
-            &mut || false,
-        )?;
+        let late = Instant::now() + self.wait;
+        let heard = self.send(self.api.models(), None, late, &mut |_| false)?;
         let mut names = answer::models(heard.status, &heard.body, self.keyed())?;
         if let Ok(Some(key)) = &self.key {
             names.retain(|name| !name.contains(key.as_str()));
@@ -188,9 +159,15 @@ impl OwnKey {
     /// and says how long its first text took to come, and whether it came
     /// before the rest: an endpoint may send its reply whole.
     pub fn first_word(&mut self) -> Result<(Duration, bool), ModelError> {
-        let said = "Reply with the one word: ready";
+        let asked = Asked {
+            rules: None,
+            said: "Reply with the one word: ready",
+            picture: None,
+            stream: true,
+            effort: None,
+        };
         let late = Instant::now() + self.wait;
-        let heard = self.ask(None, said, true, late, &mut || false)?;
+        let heard = self.ask(asked, late, &mut |_| false)?;
         if let (200..=299, Some(first)) = (heard.status, heard.first) {
             return Ok((first, true));
         }
@@ -203,18 +180,16 @@ impl OwnKey {
         matches!(self.key, Ok(Some(_)))
     }
 
-    /// Asks the model for its reply to `said` under `rules`, with the least
-    /// thinking it accepts, which may take a request or two more.
+    /// Asks the model what `asked` holds, with the least thinking it accepts,
+    /// which may take a request or two more.
     fn ask(
         &mut self,
-        rules: Option<&str>,
-        said: &str,
-        stream: bool,
+        asked: Asked<'_>,
         late: Instant,
-        stopped: &mut dyn FnMut() -> bool,
+        hears: Hears<'_>,
     ) -> Result<Heard, ModelError> {
         loop {
-            let heard = self.once(rules, said, None, stream, late, stopped)?;
+            let heard = self.once(asked, late, hears)?;
             if !self.efforts.ask_again(heard.status) {
                 return Ok(heard);
             }
@@ -222,24 +197,10 @@ impl OwnKey {
     }
 
     /// Asks it once, with the thinking it was last asked for.
-    fn once(
-        &self,
-        rules: Option<&str>,
-        said: &str,
-        picture: Option<&str>,
-        stream: bool,
-        late: Instant,
-        stopped: &mut dyn FnMut() -> bool,
-    ) -> Result<Heard, ModelError> {
-        let body = self.api.body(Asked {
-            model: &self.model,
-            rules,
-            said,
-            picture,
-            stream,
-            effort: self.efforts.word(),
-        });
-        self.send(self.api.route(), Some(body.to_string()), late, stopped)
+    fn once(&self, asked: Asked<'_>, late: Instant, hears: Hears<'_>) -> Result<Heard, ModelError> {
+        let effort = self.efforts.word();
+        let body = self.api.body(&self.model, Asked { effort, ..asked });
+        self.send(self.api.route(), Some(body.to_string()), late, hears)
     }
 
     /// Sends `body` to `route` under `harness.base_url`, or asks for what is
@@ -249,13 +210,13 @@ impl OwnKey {
     /// looked at every `STOP_LOOK` while the endpoint holds its answer. A
     /// request that is not answered by `late`, or that is stopped, is given
     /// up: nothing waits for it, and what it is answered after that is not
-    /// read.
+    /// read. Each text of an answer that comes piece by piece goes to `hears`.
     fn send(
         &self,
         route: &str,
         body: Option<String>,
-        late: Instant,
-        stopped: &mut dyn FnMut() -> bool,
+        mut late: Instant,
+        hears: Hears<'_>,
     ) -> Result<Heard, ModelError> {
         let key = self.key.clone().map_err(ModelError::Final)?;
         let (agent, route) = (self.agent.clone(), format!("{}{route}", self.base));
@@ -291,9 +252,13 @@ impl OwnKey {
                     let from = heard.body.len();
                     match lines.read_until(b'\n', &mut heard.body) {
                         Ok(0) => break Ok(()),
-                        Ok(_) if heard.first.is_none() => {
-                            let first = api.holds_text(&heard.body[from..]);
-                            heard.first = first.then(|| begun.elapsed());
+                        // An error is no reply, whatever it looks like.
+                        Ok(_) if matches!(heard.status, 200..=299) => {
+                            let line = &heard.body[from..];
+                            if heard.first.is_none() && api.text_of(line).is_some() {
+                                heard.first = Some(begun.elapsed());
+                            }
+                            _ = send.send(Came::Line(line.to_owned()));
                         }
                         Ok(_) => {}
                         Err(error) => break Err(ureq::Error::from(error)),
@@ -302,17 +267,29 @@ impl OwnKey {
                 heard.took = begun.elapsed();
                 (heard, read)
             });
-            _ = send.send(answer);
+            _ = send.send(Came::All(answer));
         });
-        let answer: Result<Result<Answer, ureq::Error>, ModelError> = loop {
+        let stopped = || {
+            let said = "the person stopped the session while the endpoint was asked, and its \
+                        answer is not read";
+            Err(ModelError::Final(said.to_owned()))
+        };
+        let answer = loop {
             let left = late.saturating_duration_since(Instant::now());
             match answered.recv_timeout(left.min(STOP_LOOK)) {
-                Ok(answer) => break Ok(answer),
-                Err(_) if stopped() => {
-                    let said = "the person stopped the session while the endpoint was asked, and \
-                                its answer is not read";
-                    break Err(ModelError::Final(said.to_owned()));
+                Ok(Came::All(answer)) => break Ok(answer),
+                Ok(Came::Line(line)) => {
+                    // What the caller does with a text is no part of the wait.
+                    let begun = Instant::now();
+                    if hears(api.text_of(&line).as_deref()) {
+                        break stopped();
+                    }
+                    late += begun.elapsed();
+                    if left.is_zero() {
+                        break Err(too_slow(self.wait));
+                    }
                 }
+                Err(_) if hears(None) => break stopped(),
                 Err(mpsc::RecvTimeoutError::Timeout) if !left.is_zero() => {}
                 Err(mpsc::RecvTimeoutError::Timeout | mpsc::RecvTimeoutError::Disconnected) => {
                     break Err(too_slow(self.wait));

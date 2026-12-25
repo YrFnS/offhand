@@ -76,13 +76,21 @@ impl Session {
     /// them may have changed it, and `already` when one found its element
     /// already as it asks and none got as far as acting. That one gives the
     /// window no reason to change, so the batch does not look for a change
-    /// on its account. A line that read the window itself has looked.
+    /// on its account. A line that read the window itself has looked. A piece
+    /// of a batch says only the second: the look follows the last piece.
     pub(super) fn screen_after(
         &mut self,
         platform: &mut dyn Platform,
         acted: bool,
         already: bool,
     ) -> Screen {
+        if self.more_to_come {
+            return if already {
+                Screen::Already
+            } else {
+                Screen::NotLooked
+            };
+        }
         let read = self.later.as_ref().map(Snapshot::elements);
         match (self.mode, &self.snapshot) {
             (Mode::DryRun, Some(_) | None) => Screen::NotLooked,

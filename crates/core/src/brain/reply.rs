@@ -52,7 +52,7 @@ pub(super) enum Reply {
 }
 
 /// One line that is meant.
-enum Line {
+pub(super) enum Line {
     Command(Command),
     /// `done` or `fail`.
     End(Reply),
@@ -131,7 +131,7 @@ fn blank(words: &str) -> bool {
 }
 
 /// One line that is meant, or why it is not taken, in words for the model.
-fn line(text: &str) -> Result<Line, String> {
+pub(super) fn line(text: &str) -> Result<Line, String> {
     let echo = || shorten(&printable(text.trim()), ECHO_CHARS);
     if let Some(word) = OwnWord::of(text) {
         if let Ok(tokens) = lex(text)
@@ -165,10 +165,19 @@ pub(super) const NOTE_ALONE: &str = "it holds a `note` and no command line: a no
 pub(super) const BLOCKS: &str =
     "it holds more than one fenced block: put every line in one block, or use no fence";
 
+/// Why a reply with lines and a `done` or a `fail` runs nothing.
+pub(super) const NOT_ALONE: &str = "`done` and `fail` stand alone in a reply: send the lines \
+     first, and say `done` when the window shows what they did";
+
+/// Why a reply of more than `most` lines runs nothing.
+pub(super) fn too_many(most: usize) -> String {
+    format!("it holds more than {most} lines")
+}
+
 /// Whether `text` opens or closes a code fence: it starts with the mark,
 /// with or without a word after it. A mark anywhere else in it breaks the
 /// format.
-fn is_fence(text: &str) -> Result<bool, String> {
+pub(super) fn is_fence(text: &str) -> Result<bool, String> {
     match text.find(FENCE) {
         None => Ok(false),
         Some(0) if !text.trim_start_matches('`').contains(FENCE) => Ok(true),
@@ -210,7 +219,7 @@ pub(super) fn parse(reply: &str, most: usize) -> Result<Reply, String> {
         return Err("it holds no command line".to_owned());
     }
     if meant.len() > most {
-        return Err(format!("it holds more than {most} lines"));
+        return Err(too_many(most));
     }
     let (mut commands, mut notes) = (Vec::new(), Vec::new());
     let mut end = None;
@@ -223,11 +232,7 @@ pub(super) fn parse(reply: &str, most: usize) -> Result<Reply, String> {
     }
     match (end, meant.len()) {
         (Some(end), 1) => Ok(end),
-        (Some(_), _) => Err(
-            "`done` and `fail` stand alone in a reply: send the lines first, and say `done` \
-             when the window shows what they did"
-                .to_owned(),
-        ),
+        (Some(_), _) => Err(NOT_ALONE.to_owned()),
         (None, _) if commands.is_empty() => Err(NOTE_ALONE.to_owned()),
         (None, _) => Ok(Reply::Lines(commands, notes)),
     }
