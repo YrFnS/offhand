@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, GetLastError, HWND, LPARAM, WPARAM,
+    ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, GetLastError, HWND, LPARAM, WIN32_ERROR,
+    WPARAM,
 };
 use windows::Win32::UI::Accessibility::{
     UIA_E_ELEMENTNOTAVAILABLE, UIA_E_INVALIDOPERATION, UIA_E_TIMEOUT,
@@ -89,6 +90,16 @@ pub(crate) const fn signed(answer: usize) -> isize {
     answer as i32 as isize
 }
 
+/// What a message that Windows did not hand over, for `why`, has failed with.
+pub(super) fn unsent(why: WIN32_ERROR) -> Error {
+    match why {
+        ERROR_ACCESS_DENIED => why.to_hresult(),
+        ERROR_INVALID_WINDOW_HANDLE => HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32),
+        _ => HRESULT(UIA_E_TIMEOUT as i32),
+    }
+    .into()
+}
+
 /// A window of the app, and how long the app may take over one message.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Control {
@@ -141,12 +152,8 @@ impl Control {
         };
         if sent {
             Ok(signed(answer))
-        } else if why == ERROR_ACCESS_DENIED {
-            Err(why.to_hresult().into())
-        } else if why == ERROR_INVALID_WINDOW_HANDLE {
-            Err(HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32).into())
         } else {
-            Err(HRESULT(UIA_E_TIMEOUT as i32).into())
+            Err(unsent(why))
         }
     }
 

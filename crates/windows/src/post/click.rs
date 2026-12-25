@@ -127,7 +127,7 @@ pub(crate) fn place(point: POINT, client: RECT) -> Option<isize> {
 /// Where `at`, a window, has the screen point (`x`, `y`), as the `lParam`
 /// of a mouse message for it: a menu's window reads a point of the screen,
 /// and any other one of its client area. None for a point outside that.
-pub(super) fn place_in(at: HWND, x: i32, y: i32) -> Option<isize> {
+pub(crate) fn place_in(at: HWND, x: i32, y: i32) -> Option<isize> {
     if is_menu(at) {
         return Some(screen(POINT { x, y }));
     }

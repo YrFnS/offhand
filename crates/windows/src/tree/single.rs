@@ -3,14 +3,16 @@
 //! one at a screen point. No such read changes anything on screen.
 
 use offhand_core::platform::{ElementHandle, RawElement};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    AutomationElementMode_Full, IUIAutomationCacheRequest, IUIAutomationElement, TreeScope_Element,
-    TreeScope_Subtree, UIA_CONTROLTYPE_ID, UIA_ComboBoxControlTypeId, UIA_ControlTypePropertyId,
-    UIA_CustomControlTypeId, UIA_EditControlTypeId, UIA_FrameworkIdPropertyId,
-    UIA_IsPasswordPropertyId, UIA_ListItemControlTypeId, UIA_MenuControlTypeId, UIA_NamePropertyId,
-    UIA_NativeWindowHandlePropertyId, UIA_SpinnerControlTypeId,
+    AutomationElementMode_Full, AutomationElementMode_None, IUIAutomationCacheRequest,
+    IUIAutomationElement, TreeScope_Children, TreeScope_Element, TreeScope_Subtree,
+    UIA_BoundingRectanglePropertyId, UIA_CONTROLTYPE_ID, UIA_ComboBoxControlTypeId,
+    UIA_ControlTypePropertyId, UIA_CustomControlTypeId, UIA_EditControlTypeId,
+    UIA_FrameworkIdPropertyId, UIA_IsPasswordPropertyId, UIA_ListItemControlTypeId,
+    UIA_MenuControlTypeId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
+    UIA_SpinnerControlTypeId,
 };
 use windows::core::Result;
 
@@ -140,6 +142,31 @@ impl TreeReader {
         };
         let window = cache::number(&above, handle)?;
         Ok(Some((above, HWND(window as isize as *mut _))))
+    }
+
+    /// Whether another element right beside `element` is at the screen point
+    /// `point` as well, as the header of a row is where one of its cells is
+    /// scrolled out of view: two requests.
+    pub(crate) fn shares(&self, element: &IUIAutomationElement, point: POINT) -> Result<bool> {
+        let place = [UIA_BoundingRectanglePropertyId];
+        let place = request(&self.automation, &place, AutomationElementMode_None)?;
+        // SAFETY: `automation` is a live COM object, which is all the call needs.
+        let walker = unsafe { self.automation.RawViewWalker() }?;
+        // SAFETY: both are live COM objects, which is all the call needs.
+        let Some(above) = cache::found(unsafe { walker.GetParentElement(element) })? else {
+            return Ok(false);
+        };
+        // SAFETY: `automation` is a live COM object, which is all the call needs.
+        let any = unsafe { self.automation.RawViewCondition() }?;
+        // SAFETY: all three are live COM objects, which is all the call needs.
+        let beside = unsafe { above.FindAllBuildCache(TreeScope_Children, &any, &place) };
+        let mut there = 0;
+        for at in cache::elements(beside)? {
+            let shown = cache::rectangle(&at)?;
+            let across = (shown.left..shown.right).contains(&point.x);
+            there += usize::from(across && (shown.top..shown.bottom).contains(&point.y));
+        }
+        Ok(there > 1)
     }
 
     /// Whether the window `hwnd` is a menu to UI Automation, or holds one.

@@ -49,6 +49,11 @@ of these is an open fault: those are in the
 - Protected video comes out black in a picture, with no warning.
 - A page script that blocks for more than 200 ms can give an old answer, and an
   app slower than the double-click time sees two single clicks.
+- A Windows Forms app answers nobody while a dialog is open that an accessibility
+  action opened. Its buttons and menus are pressed by a click instead. A link
+  label, a control the app draws itself, a table button that is partly scrolled
+  out of view and, in an app with the accessibility of before .NET Framework 4.8,
+  every table button still go through the accessibility action.
 - A slider or list that a web page builds from other elements is offered `set`,
   because nothing tells it apart. The line then fails and says where to look.
 
