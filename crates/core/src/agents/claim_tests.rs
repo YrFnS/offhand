@@ -5,14 +5,16 @@ use std::fs;
 use super::fixtures::{Folder, window};
 use super::{Seat, State, stop};
 use crate::error::{Error, ErrorCode};
-use crate::platform::WindowHandle;
+use crate::platform::{MadeBy, WindowHandle};
 
 const NOTES: WindowHandle = WindowHandle(103);
 const MAIL: WindowHandle = WindowHandle(104);
 
 /// A claim on a desktop where no window owns another.
 fn claim(seat: &Seat, window: WindowHandle) -> Result<(), Error> {
-    seat.claim(None, window, &mut |_| Ok(Vec::new()))
+    seat.claim(None, window, &mut |_| Ok(Vec::new()), &mut |_| {
+        MadeBy::Unknown
+    })
 }
 
 /// The message of a claim that was refused.
@@ -55,14 +57,20 @@ fn a_window_of_another_display_with_the_same_number_is_another_window() {
         NOTES => Ok(Vec::new()),
         other => panic!("{other:?} is of the other display"),
     };
-    first.claim(Some(0), NOTES, &mut owned).unwrap();
-    second.claim(Some(7), NOTES, &mut owned).unwrap();
+    first
+        .claim(Some(0), NOTES, &mut owned, &mut |_| MadeBy::Unknown)
+        .unwrap();
+    second
+        .claim(Some(7), NOTES, &mut owned, &mut |_| MadeBy::Unknown)
+        .unwrap();
     assert!(first.holds(NOTES) && second.holds(NOTES));
-    let refusal = refused(third.claim(Some(7), NOTES, &mut owned));
+    let refusal = refused(third.claim(Some(7), NOTES, &mut owned, &mut |_| MadeBy::Unknown));
     assert!(refusal.contains("worked by agent 2 (b)"), "{refusal}");
     // What an agent that is gone left on another display goes too.
     fs::write(folder.path().join("window-9-55.lock"), "").unwrap();
-    third.claim(Some(3), NOTES, &mut owned).unwrap();
+    third
+        .claim(Some(3), NOTES, &mut owned, &mut |_| MadeBy::Unknown)
+        .unwrap();
     let names = folder.names();
     assert!(!names.contains(&"window-9-55.lock".to_owned()));
     for name in [
@@ -84,21 +92,32 @@ fn the_windows_a_claimed_window_owns_go_with_it() {
         MAIL => Ok(Vec::new()),
         _ => Err(Error::new(ErrorCode::StaleRef, "gone")),
     };
-    first.claim(None, NOTES, &mut owned).unwrap();
+    first
+        .claim(None, NOTES, &mut owned, &mut |_| MadeBy::Unknown)
+        .unwrap();
     assert_eq!(
-        refused(second.claim(None, MAIL, &mut owned)),
+        refused(second.claim(None, MAIL, &mut owned, &mut |_| MadeBy::Unknown)),
         "the window 104 goes with the window 103, which is being worked by agent 1 (a); nothing \
          was run. It is free once agent 1 ends or the person stops it; a session that can choose \
          its window may work another"
     );
     // The other way round as well, and one that is gone owns nothing.
-    first.claim(None, WindowHandle(9), &mut owned).unwrap();
-    second.claim(None, MAIL, &mut owned).unwrap();
-    assert!(refused(first.claim(None, NOTES, &mut owned)).starts_with("the window 103 goes with"));
+    first
+        .claim(None, WindowHandle(9), &mut owned, &mut |_| MadeBy::Unknown)
+        .unwrap();
+    second
+        .claim(None, MAIL, &mut owned, &mut |_| MadeBy::Unknown)
+        .unwrap();
+    assert!(
+        refused(first.claim(None, NOTES, &mut owned, &mut |_| MadeBy::Unknown))
+            .starts_with("the window 103 goes with")
+    );
     assert!(!first.holds(NOTES));
     // Who owns what cannot be told: not taken.
     let mut broken = |_: WindowHandle| Err(Error::new(ErrorCode::Io, "no answer"));
-    let error = first.claim(None, NOTES, &mut broken).unwrap_err();
+    let error = first
+        .claim(None, NOTES, &mut broken, &mut |_| MadeBy::Unknown)
+        .unwrap_err();
     assert_eq!(
         error.message,
         "nothing was run, since it cannot be told whether another agent works this window: no \
@@ -107,7 +126,7 @@ fn the_windows_a_claimed_window_owns_go_with_it() {
     assert!(!first.holds(NOTES));
     drop(second);
     first
-        .claim(None, NOTES, &mut broken)
+        .claim(None, NOTES, &mut broken, &mut |_| MadeBy::Unknown)
         .expect("nobody else is there to ask about");
 }
 

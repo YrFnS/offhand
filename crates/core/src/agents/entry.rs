@@ -48,6 +48,11 @@ impl State {
 pub struct Named {
     pub app: String,
     pub title: String,
+    /// Whether the agent holds the claim on it, which keeps every other off:
+    /// two agents can have one window, and one of them works it. An older
+    /// offhand does not say.
+    #[serde(default)]
+    pub claimed: bool,
 }
 
 /// One agent of the list. It holds no task, no typed text and no command:

@@ -47,7 +47,7 @@ impl FakePlatform {
     /// What `Platform::made_by` answers: that nobody knows, unless a test
     /// said, and that nothing has the handle where no window is scripted.
     pub(super) fn maker_of(&self, window: WindowHandle) -> MadeBy {
-        if self.tree(window).is_err() {
+        if self.tree(window).is_err() && !self.hidden.contains(&window) {
             return MadeBy::Gone;
         }
         let mut made = self.placing.made.iter();

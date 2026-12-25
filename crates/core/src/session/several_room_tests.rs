@@ -13,7 +13,7 @@ use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::fake::{FakePlatform, Received};
-use crate::platform::{Window, WindowHandle};
+use crate::platform::{MadeBy, Window, WindowHandle};
 
 #[test]
 fn a_window_too_many_is_refused_by_the_name_of_the_setting() {
@@ -61,7 +61,9 @@ fn a_window_that_closed_is_let_go_of_and_no_other_takes_its_place() {
     assert_eq!(has(&session), [8]);
     let other = folder.agent("b");
     let mut none = |_| Ok(Vec::new());
-    other.claim(None, WINDOW, &mut none).unwrap();
+    other
+        .claim(None, WINDOW, &mut none, &mut |_| MadeBy::Unknown)
+        .unwrap();
     session.run(&mut fake, second, &batch("click #3")).unwrap();
     // The current one: it has none then, and no line looks for another.
     show(&mut fake, tree());

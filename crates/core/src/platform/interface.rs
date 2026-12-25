@@ -75,6 +75,13 @@ pub trait Platform {
         Ok(Vec::new())
     }
 
+    /// The windows that own `window`, nearest first, by the rule of `owned`,
+    /// but listed or not and shown or not.
+    fn owners(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        let _ = window;
+        Ok(Vec::new())
+    }
+
     /// Which of `window` and the windows it owns, one of another app too, has
     /// the keyboard now: `window` if none has it or a platform cannot tell.
     fn keyboard_in(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
@@ -133,9 +140,8 @@ pub trait Platform {
     }
 
     /// Performs an accessibility action on one element. It leaves the
-    /// pointer, the focused window and the clipboard as they were; when the
-    /// OS cannot do the action without touching one of them, it fails with
-    /// `unsupported` and does nothing.
+    /// pointer, the focused window and the clipboard as they were; where it
+    /// cannot, it fails with `unsupported` and does nothing.
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error>;
 
     /// `act` for a line of drive mode, which may also open a closed list to
@@ -149,10 +155,9 @@ pub trait Platform {
     /// Posts one raw input event to the desktop.
     fn input(&mut self, event: &InputEvent) -> Result<(), Error>;
 
-    /// Where the pointer is right now, as the screen point
-    /// `InputEvent::PointerMove` would send it to. It only looks. Drive
-    /// mode starts an eased travel there (see `drive.pointer_speed`);
-    /// where it cannot say, the pointer jumps as it does with no easing.
+    /// Where the pointer is right now, as the screen point that
+    /// `InputEvent::PointerMove` sends it to. It only looks. Where it cannot
+    /// say, the pointer jumps and does not travel (`drive.pointer_speed`).
     fn pointer(&mut self) -> Result<(i32, i32), Error> {
         cannot("say where the pointer is")
     }
@@ -336,12 +341,10 @@ pub trait Platform {
     /// app shows it, when `post` would send the element's keys through
     /// `window` and not to a window that is the element: an element of a
     /// document a browser shows. Empty for such a page that gives no
-    /// address. None for every other element. It only reads.
-    ///
-    /// A browser shows more than web pages as documents: its settings, its
-    /// developer tools, a file. Keys posted to those can change the
-    /// browser or run script in the page beside them, so core posts none
-    /// for a page whose address `open` would not go to unasked.
+    /// address. None for every other element. It only reads. A browser shows
+    /// its settings, its developer tools and files as documents too, and keys
+    /// posted there can change it or run script, so core posts none for a page
+    /// whose address `open` would not go to unasked.
     fn page(
         &mut self,
         window: WindowHandle,

@@ -73,8 +73,7 @@ pub struct LinuxPlatform {
     next_element: u64,
     /// What stands behind the handles of each window's latest snapshot.
     handles: Handles,
-    /// The watch on the one key `presses` was last asked about.
-    watch: Option<Watch>,
+    watch: Option<Watch>, // see `presses`
     /// The watch on the person's own input, while core runs one.
     person: Option<Person>,
     /// The wait after each typed character.
@@ -158,6 +157,10 @@ impl Platform for LinuxPlatform {
         self.owned_by(window)
     }
 
+    fn owners(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        self.owners_of(window)
+    }
+
     fn made_by(&mut self, window: WindowHandle) -> MadeBy {
         self.maker_of(window)
     }
@@ -197,8 +200,7 @@ impl Platform for LinuxPlatform {
         keyboard::read_focused(&mut bus, frame, ELEMENTS_MOST, nobody)
     }
 
-    /// One element of a window's latest snapshot as its app says it is
-    /// now. What the snapshot took for a password field is still one.
+    /// What the snapshot took for a password field is still one.
     fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
         let (window, kept) = self
             .handles
@@ -214,14 +216,13 @@ impl Platform for LinuxPlatform {
     /// snapshot, as `act` decides it from what the app says of the element
     /// now. It posts no input and leaves the pointer and the clipboard
     /// alone; `Focus` is `unsupported` unless the element's window is the
-    /// active one, since taking focus would make it so, and `refused` when
-    /// the element does not have the keyboard after it. `Focus` on a GTK
-    /// text field makes GTK select its text, which takes the X PRIMARY
-    /// selection (the one a middle click pastes); the CLIPBOARD selection
-    /// is never touched. A press that opens a menu or a list is
-    /// `unsupported`, as GTK 3 opens those with a grab of the pointer and
-    /// the keyboard. An app that does not answer ends the call with `io` at
-    /// the limit, and the action may or may not have happened.
+    /// active one, which it would become, and `refused` when the element does
+    /// not have the keyboard after it. `Focus` on a GTK text field selects
+    /// its text, which takes the X PRIMARY selection (the one a middle click
+    /// pastes) and never the CLIPBOARD. A press that opens a menu or a list is
+    /// `unsupported`, as GTK 3 opens those with a grab of both devices. An app
+    /// that does not answer ends the call with `io` at the limit, and the
+    /// action may or may not have happened.
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
         let (window, kept) = self
             .handles
@@ -338,9 +339,8 @@ impl Platform for LinuxPlatform {
         }
     }
 
-    /// A window as the server holds it or refused, and a display as the
-    /// screen shows it: `capture` says when the pixels of a window can be
-    /// had, and what of them its app may not have drawn.
+    /// A window as the server holds it or refused, and a display as the screen
+    /// shows it. When a window's pixels can be had is the rule of `capture`.
     fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
         match target {
             CaptureTarget::Window(window) => {
