@@ -13,6 +13,7 @@ fn no_harness_is_the_default_and_the_golden_file_names_each_key() {
         base_url: String::new(),
         key_env: String::new(),
         efforts: vec!["minimal".to_owned(), "low".to_owned()],
+        reply_tokens: 16_000,
         reply_millis: 120_000,
         standby: true,
     };
@@ -20,7 +21,7 @@ fn no_harness_is_the_default_and_the_golden_file_names_each_key() {
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("harness").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(7));
+    assert_eq!(named.map(toml::Table::len), Some(8));
 }
 
 /// A config that asks an endpoint, with `base_url` and `key_env` as given.
@@ -285,5 +286,31 @@ fn the_efforts_are_a_few_plain_words() {
             error.message.starts_with("harness.efforts must be"),
             "{list}"
         );
+    }
+}
+
+#[test]
+fn anthropic_needs_a_model_and_a_key_and_no_address() {
+    let read = |rest: &str| Config::from_toml(&format!("[harness]\nname = 'anthropic'\n{rest}"));
+    let named = "model = 'some-model'\nkey_env = 'OFFHAND_K'";
+    let harness = read(named).expect("a valid config").harness;
+    assert_eq!(harness.name, HarnessName::Anthropic);
+    assert_eq!(harness.name.word(), "anthropic");
+    // Another place that answers as it does may need no key.
+    let elsewhere = "model = 'some-model'\nbase_url = 'http://127.0.0.1:9/v1'";
+    assert!(read(elsewhere).is_ok());
+    for (text, setting) in [
+        ("key_env = 'OFFHAND_K'", "harness.model must"),
+        ("model = 'some-model'", "harness.key_env must"),
+        (
+            "model = 'm'\nkey_env = 'ANTHROPIC_API_KEY'",
+            "harness.key_env must",
+        ),
+        ("reply_tokens = 0", "harness.reply_tokens must"),
+        ("reply_tokens = 1000001", "harness.reply_tokens must"),
+    ] {
+        let error = read(text).expect_err(text);
+        assert_eq!(error.code, ErrorCode::InvalidConfig, "{text}");
+        assert!(error.message.starts_with(setting), "{}", error.message);
     }
 }

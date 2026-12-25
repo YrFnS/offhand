@@ -1,12 +1,11 @@
 //! An HTTP endpoint the person names as the model of `offhand run`: each
-//! reply is one `POST` to the chat-completions route under
-//! `harness.base_url`, which many model services and local model servers
-//! answer as OpenAI's API does. It is asked for the model `harness.model`
+//! reply is one `POST` to the route of its form of API (see `api`) under
+//! `harness.base_url`: OpenAI's chat completions, which many model services
+//! and local model servers answer, or Anthropic's messages. It is asked for the model `harness.model`
 //! names, with offhand's rules and the person's notes as the system
 //! message and the turn as the user message, the whole answer at once: no
 //! tools, no pictures, and of the model's settings only how little it is to
-//! think (see `effort`). The reply is the text of
-//! the first choice (see `answer`), a model's reply like any other: the loop
+//! think (see `effort`). The reply is a model's reply like any other: the loop
 //! reads it, and every line of it goes through the session and the gate.
 //!
 //! `offhand models` asks the same endpoint for its list of models and for one
@@ -25,7 +24,7 @@
 //!   offhand, so that is turned off.
 //!
 //! The key is read from the environment variable `harness.key_env` names
-//! and is sent in the `Authorization` header of that request alone. It is
+//! and is sent in the one header its form of API has for it, alone. It is
 //! in no argument, no file and no log, and offhand writes it into no
 //! output. An endpoint may say a key back in its answer, in a form no
 //! search of the answer is sure to find, so while a key is sent an error
@@ -43,21 +42,16 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use offhand_core::brain::{Model, ModelError, STOP_LOOK, Turn};
-use offhand_core::config::{self, HarnessName};
-use serde_json::{Value, json};
+use offhand_core::config;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use super::answer;
+use super::api::{Api, Asked};
 use super::effort::Efforts;
 use super::harness::REPLY_BYTES_MOST;
 
 /// What the endpoint is told asks it.
 const USER_AGENT: &str = concat!("offhand/", env!("CARGO_PKG_VERSION"));
-
-/// The routes under `harness.base_url`: a model's reply, and the list of
-/// models.
-const CHAT: &str = "/chat/completions";
-const MODELS: &str = "/models";
 
 /// What one request was answered.
 struct Heard {
@@ -76,7 +70,9 @@ type Answer = (Heard, Result<(), ureq::Error>);
 /// An endpoint that is asked for each reply of a run.
 pub struct OwnKey {
     agent: ureq::Agent,
-    /// `harness.base_url`, without a `/` at its end.
+    /// The form of API it speaks.
+    api: Api,
+    /// `harness.base_url`, or where the service is, without a `/` at its end.
     base: String,
     model: String,
     /// How little the model is asked to think.
@@ -98,10 +94,8 @@ impl OwnKey {
         settings: &config::Harness,
         variable: &dyn Fn(&str) -> Option<OsString>,
     ) -> Option<Self> {
-        match settings.name {
-            HarnessName::None | HarnessName::Claude | HarnessName::Codex => return None,
-            HarnessName::OpenaiCompatible => {}
-        }
+        let api = Api::of(settings.name, settings.reply_tokens)?;
+        let base = api.base(&settings.base_url);
         let wait = Duration::from_millis(settings.reply_millis.into());
         // The system's own TLS and its own roots (see `Cargo.toml`).
         let tls = TlsConfig::builder()
@@ -111,7 +105,7 @@ impl OwnKey {
         let agent = ureq::Agent::config_builder()
             .proxy(None)
             .max_redirects(0)
-            .https_only(settings.base_url.starts_with("https://"))
+            .https_only(base.starts_with("https://"))
             // An answer with an error status is read here, for its status.
             .http_status_as_error(false)
             .timeout_global(Some(wait))
@@ -120,7 +114,8 @@ impl OwnKey {
             .build();
         Some(Self {
             agent: agent.into(),
-            base: settings.base_url.trim_end_matches('/').to_owned(),
+            api,
+            base,
             model: settings.model.clone(),
             efforts: Efforts::new(&settings.efforts),
             key: key(&settings.key_env, variable),
@@ -163,19 +158,20 @@ impl Model for OwnKey {
         turn: &Turn<'_>,
         stopped: &mut dyn FnMut() -> bool,
     ) -> Result<String, ModelError> {
-        let said = [
-            json!({ "role": "system", "content": turn.instructions }),
-            json!({ "role": "user", "content": turn.message() }),
-        ];
-        let heard = self.ask(&said, false, stopped)?;
-        answer::judge(heard.status, &heard.body, self.keyed())
+        let heard = self.ask(Some(turn.instructions), &turn.message(), false, stopped)?;
+        self.api.reply(heard.status, &heard.body, self.keyed())
     }
 }
 
 impl OwnKey {
     /// The names of the models the endpoint lists, in its order.
     pub fn models(&self) -> Result<Vec<String>, ModelError> {
-        let heard = self.send(MODELS, None, Instant::now() + self.wait, &mut || false)?;
+        let heard = self.send(
+            self.api.models(),
+            None,
+            Instant::now() + self.wait,
+            &mut || false,
+        )?;
         let mut names = answer::models(heard.status, &heard.body, self.keyed())?;
         if let Ok(Some(key)) = &self.key {
             names.retain(|name| !name.contains(key.as_str()));
@@ -187,12 +183,12 @@ impl OwnKey {
     /// and says how long its first text took to come, and whether it came
     /// before the rest: an endpoint may send its reply whole.
     pub fn first_word(&mut self) -> Result<(Duration, bool), ModelError> {
-        let said = [json!({ "role": "user", "content": "Reply with the one word: ready" })];
-        let heard = self.ask(&said, true, &mut || false)?;
+        let said = "Reply with the one word: ready";
+        let heard = self.ask(None, said, true, &mut || false)?;
         if let (200..=299, Some(first)) = (heard.status, heard.first) {
             return Ok((first, true));
         }
-        answer::judge(heard.status, &heard.body, self.keyed())?;
+        self.api.reply(heard.status, &heard.body, self.keyed())?;
         Ok((heard.took, false))
     }
 
@@ -201,21 +197,25 @@ impl OwnKey {
         matches!(self.key, Ok(Some(_)))
     }
 
-    /// Asks the model to go on from the messages `said`, with the least
+    /// Asks the model for its reply to `said` under `rules`, with the least
     /// thinking it accepts, which may take a request or two more.
     fn ask(
         &mut self,
-        said: &[Value],
+        rules: Option<&str>,
+        said: &str,
         stream: bool,
         stopped: &mut dyn FnMut() -> bool,
     ) -> Result<Heard, ModelError> {
         let late = Instant::now() + self.wait;
         loop {
-            let mut body = json!({ "model": self.model, "messages": said, "stream": stream });
-            if let Some(effort) = self.efforts.word() {
-                body["reasoning_effort"] = effort.into();
-            }
-            let heard = self.send(CHAT, Some(body.to_string()), late, stopped)?;
+            let body = self.api.body(Asked {
+                model: &self.model,
+                rules,
+                said,
+                stream,
+                effort: self.efforts.word(),
+            });
+            let heard = self.send(self.api.route(), Some(body.to_string()), late, stopped)?;
             if !self.efforts.ask_again(heard.status) {
                 return Ok(heard);
             }
@@ -241,23 +241,19 @@ impl OwnKey {
         let (agent, route) = (self.agent.clone(), format!("{}{route}", self.base));
         let given_up = Arc::new(AtomicBool::new(false));
         let (send, answered) = mpsc::channel();
-        let (keyed, gone) = (key.is_some(), Arc::clone(&given_up));
-        let header = key.map(|key| ("authorization", format!("Bearer {key}")));
+        let (keyed, gone, api) = (key.is_some(), Arc::clone(&given_up), self.api);
+        let headers = api.headers(key.as_deref()).into_iter();
         thread::spawn(move || {
             let begun = Instant::now();
             let sent = match body {
                 Some(body) => {
                     let request = agent.post(route).header("content-type", "application/json");
-                    let keyed = header.into_iter();
-                    let request = keyed.fold(request, |to, (name, key)| to.header(name, key));
+                    let request = headers.fold(request, |to, (name, value)| to.header(name, value));
                     request.send(body)
                 }
-                None => {
-                    let (request, keyed) = (agent.get(route), header.into_iter());
-                    keyed
-                        .fold(request, |to, (name, key)| to.header(name, key))
-                        .call()
-                }
+                None => headers
+                    .fold(agent.get(route), |to, (name, value)| to.header(name, value))
+                    .call(),
             };
             let answer = sent.map(|mut answer| {
                 let mut heard = Heard {
@@ -276,7 +272,7 @@ impl OwnKey {
                     match lines.read_until(b'\n', &mut heard.body) {
                         Ok(0) => break Ok(()),
                         Ok(_) if heard.first.is_none() => {
-                            let first = answer::holds_text(&heard.body[from..]);
+                            let first = api.holds_text(&heard.body[from..]);
                             heard.first = first.then(|| begun.elapsed());
                         }
                         Ok(_) => {}

@@ -137,11 +137,12 @@ Options for act:
 
 Options for models:
   --json, --config <path>            As for every command: there is no other. It asks the
-                                     endpoint of the [harness] table (name `openai-compatible`)
-                                     as run does, and sends nothing of the screen. It prints the
-                                     models the endpoint lists, says when harness.model is not
-                                     one of them, and how long its first word took to come. It
-                                     ends with 1 when either question got no answer
+                                     endpoint of the [harness] table (name `openai-compatible` or
+                                     `anthropic`) as run does, and sends nothing of the screen.
+                                     It prints the models the endpoint lists, says when
+                                     harness.model is not one of them, and how long its first
+                                     word took to come. It ends with 1 when either question got
+                                     no answer
 
 Options for run:
   --script <file>                    Take the model's replies from this file, one for each
@@ -149,12 +150,13 @@ Options for run:
                                      the one line `done \"...\"` or `fail \"...\"`. Without
                                      it the model is what the [harness] table of the config
                                      names (name, model, base_url, key_env, efforts,
-                                     reply_millis, standby): a CLI harness, a program on this
-                                     computer, or
-                                     with the name `openai-compatible` the HTTP endpoint at
-                                     base_url, whose key is in the variable key_env names,
-                                     one that begins with OFFHAND_. The task and the window's
-                                     text go to it. With neither, run says no model is set up
+                                     reply_tokens, reply_millis, standby): a CLI harness, a
+                                     program on this computer; with the name `anthropic`
+                                     Anthropic's own API; or with the name `openai-compatible`
+                                     the HTTP endpoint at base_url. The key of either is in the
+                                     variable key_env names, one that begins with OFFHAND_. The
+                                     task and the window's text go to it. With none of them, run
+                                     says no model is set up
   --mode, --desktop                  As for act. A dry run, the default, reads the window and
                                      judges every line of every reply, and does nothing
   --window, --app, --title           The window the task is about: every mode but dry-run needs

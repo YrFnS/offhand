@@ -50,6 +50,7 @@ use self::own_key::OwnKey;
 use self::window::{named, own_window};
 
 mod answer;
+mod api;
 mod claude;
 mod codex;
 mod codex_events;
@@ -62,6 +63,8 @@ mod standby;
 mod timing_file;
 mod window;
 
+#[cfg(test)]
+mod api_tests;
 #[cfg(test)]
 mod auto_tests;
 #[cfg(test)]
