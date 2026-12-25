@@ -151,6 +151,11 @@ in: those still ask you each time. An agent that can edit the config file can
 change it, and the default mode too; if that worries you, start offhand with
 `--mode background`, which never uses them whatever the file says.
 
+One message to or from `offhand mcp` holds at most 1 MiB, which no setting
+changes. A longer one from the client is refused. A picture is made smaller
+until its reply fits, and the text of a window that is longer still is cut,
+with a line that says so.
+
 ## Your desktop and the agent's own
 
 In background mode an agent works behind your windows, or on a desktop of its
