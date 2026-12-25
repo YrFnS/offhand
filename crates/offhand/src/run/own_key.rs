@@ -5,8 +5,8 @@
 //! names, with offhand's rules and the person's notes as the system
 //! message and the turn as the user message, the whole answer at once: no
 //! tools, no pictures, no setting of the model's. The reply is the text of
-//! the first choice, a model's reply like any other: the loop reads it, and
-//! every line of it goes through the session and the gate.
+//! the first choice (see `answer`), a model's reply like any other: the loop
+//! reads it, and every line of it goes through the session and the gate.
 //!
 //! This file is the one place of offhand that opens a connection to
 //! another computer (`crates/core/tests/network_rules.rs`). Where the
@@ -39,19 +39,11 @@ use std::time::{Duration, Instant};
 
 use offhand_core::brain::{Model, ModelError, STOP_LOOK, Turn};
 use offhand_core::config::{self, HarnessName};
-use offhand_core::text::printable;
-use serde_json::{Value, json};
+use serde_json::json;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
+use super::answer;
 use super::harness::REPLY_BYTES_MOST;
-
-/// The most characters an error shows of what the endpoint answered.
-const SHOWN_CHARS_MOST: usize = 200;
-
-/// What an error says in place of what the endpoint wrote, when the
-/// request held the key.
-const NOT_SHOWN: &str = ". The rest is not shown while a key is sent (harness.key_env), since an \
-                         answer may say the key back";
 
 /// What the endpoint is told asks it.
 const USER_AGENT: &str = concat!("offhand/", env!("CARGO_PKG_VERSION"));
@@ -196,7 +188,8 @@ impl Model for OwnKey {
             }
         };
         given_up.store(true, Ordering::Relaxed);
-        judge(answer?, self.wait, key.is_some())
+        let (status, body) = whole(answer?, self.wait, key.is_some())?;
+        answer::judge(status, &body, key.is_some())
     }
 }
 
@@ -208,21 +201,21 @@ fn too_slow(wait: Duration) -> ModelError {
     ))
 }
 
-/// The reply in `answer`, or why it holds none: an error that asking again
-/// may mend is `Transient`, and one that a setting or the endpoint must
-/// mend is `Final`. With `keyed`, the request held the key, and the error
-/// shows nothing the endpoint wrote.
-fn judge(
+/// The status and the body of `answer`, or why it did not come whole: an
+/// error that asking again may mend is `Transient`, and one that a setting
+/// or the endpoint must mend is `Final`. With `keyed`, the request held the
+/// key, and the error shows nothing the endpoint wrote.
+fn whole(
     answer: Result<Answer, ureq::Error>,
     wait: Duration,
     keyed: bool,
-) -> Result<String, ModelError> {
+) -> Result<(u16, Vec<u8>), ModelError> {
     let (status, body) = match answer {
         Ok(answer) => answer,
         Err(ureq::Error::Timeout(_)) => return Err(too_slow(wait)),
         Err(error) => {
             let why = if !keyed {
-                shown(error.to_string().as_bytes(), false, ": ")
+                answer::shown(error.to_string().as_bytes(), false, ": ")
             } else if let ureq::Error::Io(error) = &error {
                 // The standard library's name of the kind, not the text.
                 format!(": {}", error.kind())
@@ -234,7 +227,7 @@ fn judge(
                 ": no secure connection (TLS) was set up".to_owned()
             } else {
                 // Any other error may quote what the client was answered.
-                NOT_SHOWN.to_owned()
+                answer::NOT_SHOWN.to_owned()
             };
             return Err(ModelError::Transient(format!(
                 "the endpoint (harness.base_url) was not reached, or its answer broke off{why}"
@@ -256,60 +249,5 @@ fn judge(
             )));
         }
     };
-    let starts = shown(&body, keyed, ". Its answer starts: ");
-    match status {
-        200..=299 => {}
-        300..=399 => {
-            return Err(ModelError::Final(format!(
-                "the endpoint answered {status}, which sends the request on to another address, \
-                 and offhand follows none: the window's text goes only to the host \
-                 harness.base_url names"
-            )));
-        }
-        // The service was busy, or broke: asking again may work.
-        408 | 429 | 500..=599 => {
-            return Err(ModelError::Transient(format!(
-                "the endpoint answered {status}{starts}"
-            )));
-        }
-        _ => {
-            return Err(ModelError::Final(format!(
-                "the endpoint answered {status}{starts}"
-            )));
-        }
-    }
-    let read: Option<Value> = serde_json::from_slice(&body).ok();
-    let Some(message) = read
-        .as_ref()
-        .and_then(|read| read.pointer("/choices/0/message"))
-    else {
-        return Err(ModelError::Final(format!(
-            "the endpoint answered {status} with what is no chat completion (is \
-             harness.base_url the address of its API?){starts}"
-        )));
-    };
-    let reply = message["content"].as_str().unwrap_or_default().trim();
-    if reply.is_empty() {
-        return Err(ModelError::Transient(format!(
-            "the endpoint answered {status} with a message that holds no text"
-        )));
-    }
-    Ok(reply.to_owned())
-}
-
-/// `intro` and the first `SHOWN_CHARS_MOST` characters of `text`, each
-/// that could end or reorder a line as its escape. Nothing for no text,
-/// and with `keyed` no character of it: the endpoint wrote `text`, and may
-/// have written the key into it in any form.
-fn shown(text: &[u8], keyed: bool, intro: &str) -> String {
-    let text = String::from_utf8_lossy(text);
-    let text = text.trim();
-    if text.is_empty() {
-        String::new()
-    } else if keyed {
-        NOT_SHOWN.to_owned()
-    } else {
-        let cut: String = text.chars().take(SHOWN_CHARS_MOST).collect();
-        format!("{intro}{}", printable(&cut))
-    }
+    Ok((status, body))
 }
