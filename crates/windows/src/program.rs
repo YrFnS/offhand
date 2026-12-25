@@ -12,6 +12,8 @@
 //! not open, and nothing unasked that its name is asked about:
 //! - An entry of that whole name wins, and so do two of them, which open
 //!   nothing: a file name is looked for only when no entry is called that.
+//!   Two that start the same program file with the same arguments are one
+//!   app, listed for the person and for the whole computer, and open it.
 //! - The text is one file name of letters, digits, `-` and `_`, with or
 //!   without `.exe`. Anything else is no file name and finds nothing.
 //! - The entry is the one whose program has that file name. A Store app and
@@ -28,6 +30,9 @@
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{OpenTarget, pick, pick_told};
 use offhand_core::text::quote;
+
+use crate::open::Installed;
+use crate::own_open::{self, Program};
 
 /// What `open` takes on Windows, as the answer for text that opens nothing
 /// says it.
@@ -50,12 +55,24 @@ pub(crate) fn stem(name: &str) -> Option<String> {
     (!stem.is_empty() && stem.bytes().all(in_name) && !device).then(|| stem.to_owned())
 }
 
+/// What `app` starts, or nothing for an entry that names no program file.
+pub(crate) fn starts(app: &Installed) -> Option<Program> {
+    own_open::started("", own_open::read(app).ok()?).ok()
+}
+
+/// Whether both start the same file in the same way.
+fn same(one: &Program, other: &Program) -> bool {
+    one.path.eq_ignore_ascii_case(&other.path) && one.arguments == other.arguments
+}
+
 /// The place among the Start menu's names `shown` of the entry `name`
 /// opens: the entry of that whole name, as `pick` chooses it, or else the
 /// one entry whose program has the file name `name` is. `program` gives the
 /// file name of the program an entry starts, in lower case, and nothing for
 /// a Store app or an entry with no program file; it is asked only when
 /// no entry is called `name` and `name` is written as a file name.
+/// `starts` gives what an entry starts, and is asked only of entries that
+/// share the name.
 ///
 /// It fails with `invalid_command`, as `pick` does, and an error lists
 /// `names` of the Start menu's names at most.
@@ -64,14 +81,24 @@ pub(crate) fn choose<S: AsRef<str>>(
     name: &str,
     names: usize,
     program: impl Fn(usize) -> Option<String>,
+    starts: impl Fn(usize) -> Option<Program>,
 ) -> Result<usize, Error> {
     let none = match pick_told(shown, name, names, TAKES) {
         Ok(place) => return Ok(place),
         Err(none) => none,
     };
-    // As `pick` compares names: two entries of this whole name stay two.
+    // As `pick` compares names.
     let fold = |text: &str| text.trim().to_lowercase();
-    let called = shown.iter().any(|shown| fold(shown.as_ref()) == fold(name));
+    let places = 0..shown.len();
+    let mut named = places.filter(|&place| fold(shown[place].as_ref()) == fold(name));
+    let first = named.next();
+    if let Some(first) = first
+        && let Some(one) = starts(first)
+        && named.all(|other| starts(other).is_some_and(|other| same(&one, &other)))
+    {
+        return Ok(first);
+    }
+    let called = first.is_some();
     let Some(stem) = stem(name).filter(|_| !called) else {
         return Err(none);
     };

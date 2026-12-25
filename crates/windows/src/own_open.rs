@@ -5,8 +5,7 @@
 //! the desktop the shell is on, the person's. So the app is the Start menu
 //! entry `pick` chooses, as on the person's desktop, and what is started is
 //! the program file that entry names, with the arguments the entry holds
-//! and none from the caller. The entry may also be named by the file name
-//! of its program (`program`): it is the same entry, started the same way.
+//! and none from the caller. Its program's file name names it too (`program`).
 //!
 //! Four things are refused before anything is started, each read from the
 //! entry or from the list of processes and never found out by a start:
@@ -75,6 +74,7 @@ use crate::apps_kept;
 use crate::mapping::same_program;
 use crate::open::{self, Installed, on_shell_thread};
 use crate::own_desktop::OwnDesktop;
+use crate::program::{choose, starts};
 use crate::turn::Turn;
 use crate::window_list::image_path;
 
@@ -218,7 +218,7 @@ pub(crate) fn chosen(
         let all: &Vec<Option<Entry>> = read_all.get_or_init(every);
         all[place].as_ref().and_then(file_name)
     };
-    let place = crate::program::choose(&shown, name, names, file)?;
+    let place = choose(&shown, name, names, file, |at| starts(&apps[at]))?;
     let found = read_all.into_inner().and_then(|mut all| all[place].take());
     match found {
         Some(entry) => Ok((apps[place].name.clone(), entry)),

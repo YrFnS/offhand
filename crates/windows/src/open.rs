@@ -210,7 +210,8 @@ pub(crate) fn resolve(target: &OpenTarget, names: usize, kept: &Apps) -> Result<
                 let entry = own_open::read(&apps[place]).ok()?;
                 own_open::file_name(&entry)
             };
-            let picked = &apps[program::choose(&shown, name, names, file)?];
+            let starts = |place: usize| program::starts(&apps[place]);
+            let picked = &apps[program::choose(&shown, name, names, file, starts)?];
             let entry = IdList::of(&picked.entry);
             entry
                 .map(Launch::App)
