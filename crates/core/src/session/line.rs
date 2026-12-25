@@ -107,7 +107,10 @@ impl Session {
         // A second look, between the checks and the act: `admit` can last
         // as long as a question to the person stays open, and they may have
         // stopped the session meanwhile, whatever the question was told.
-        self.stop_key.check(platform)?;
+        // A yes that a stop overtook counts for nothing, later too.
+        self.stop_key
+            .check(platform)
+            .inspect_err(|_| self.asking.forget())?;
         let acts = change::acts(command) && !already;
         // Nor may a window that came in front meanwhile be acted on in a
         // pause (see `auto`).

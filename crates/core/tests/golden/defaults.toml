@@ -215,6 +215,7 @@ risk_keys = [
 open_schemes = ["http", "https"]
 confirm_millis = 30000
 confirm_chars = 300
+send_minutes = 30
 stop_key = "esc"
 stop_presses = 2
 stop_millis = 600

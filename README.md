@@ -177,9 +177,17 @@ In auto mode the setting `allow` under `[drive]` in the config file says
 whether the real mouse and keyboard may be used: `"always"` (the default),
 `"ask"`, which asks you once in each session, or `"never"`. It is read when a
 session starts. It never approves a step that sends, deletes, pays or signs
-in: those still ask you each time. An agent that can edit the config file can
+in: those still ask you each time, but for a button that sends (see below). An
+agent that can edit the config file can
 change it, and the default mode too; if that worries you, start offhand with
 `--mode background`, which never uses them whatever the file says.
+
+When you allow the same Send button a second time in one session, offhand asks
+whether the agent may press it unasked for the next 30 minutes. A no keeps it
+asking each time. offhand does not see what is sent or to whom, so say no where
+that matters. `send_minutes` under `[safety]` sets the time, and `0` never asks
+this. It is for a button that says only that it sends, as "Send" or
+"Send message", and never "Send payment".
 
 To see what an agent does on your desktop, turn on the marks in the config file:
 

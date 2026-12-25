@@ -52,6 +52,11 @@ impl Names {
 
     /// What a reason calls the entry that `name` has, as whole words.
     pub(super) fn find(&self, name: &str) -> Option<&str> {
+        self.every(name).first().copied()
+    }
+
+    /// The same of every entry it has.
+    fn every(&self, name: &str) -> Vec<&str> {
         let spaced = format!(" {} ", normalize(name));
         let joined = |word: &str| spaced.contains(&format!(" {AND}{word} "));
         let after = |word: &str| spaced.strip_prefix(&format!(" {word} "));
@@ -60,11 +65,10 @@ impl Names {
         let alone = |(word, _): &&Entry| {
             after(word).is_some_and(|rest| rest.is_empty() || begins_with_amount(rest))
         };
-        let found = self.within.iter().find(within);
-        found
-            .or_else(|| self.first.iter().find(first))
-            .or_else(|| self.alone.iter().find(alone))
-            .map(|(_, shown)| shown.as_str())
+        let found = self.within.iter().filter(within);
+        let found = found.chain(self.first.iter().filter(first));
+        let found = found.chain(self.alone.iter().filter(alone));
+        found.map(|(_, shown)| shown.as_str()).collect()
     }
 }
 
@@ -172,6 +176,21 @@ impl RiskRules {
     pub fn risky_word(&self, label: &str) -> Option<&str> {
         let as_written = self.risky.find(label);
         as_written.or_else(|| self.risky.find(&unmarked(label)))
+    }
+
+    /// Whether `word`, as a reason names it, is all that makes `label` risky:
+    /// "Send" has the one word `send`, and "Send and delete" has two.
+    pub fn only_risk(&self, label: &str, word: &str) -> bool {
+        let mut found = self.risky.every(label);
+        found.extend(self.risky.every(&unmarked(label)));
+        !found.is_empty() && found.iter().all(|one| *one == word)
+    }
+
+    /// Whether the whole of `label` is one of `names`, in any case, with or
+    /// without the mark of its access key.
+    pub fn is_one_of(label: &str, names: &[&str]) -> bool {
+        let label = [normalize(label), normalize(&unmarked(label))];
+        names.iter().any(|name| label.contains(&normalize(name)))
     }
 
     pub fn risky_key(&self, combo: &KeyCombo) -> bool {
