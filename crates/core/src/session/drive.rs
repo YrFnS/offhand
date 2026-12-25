@@ -3,11 +3,12 @@
 use std::time::Duration;
 use std::{iter, mem};
 
-use super::admit::Step;
+use super::admit::{Holds, Step};
 use super::double::Second;
 use super::fresh::Spot;
 use super::front::{self, Aim};
 use super::held::Held;
+use super::hold;
 use super::menu::{self, Sends};
 use super::pause::Pause;
 use super::point::{self, Place};
@@ -18,7 +19,7 @@ use super::travel;
 use crate::actions::{Button, Command, Modifiers};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
-use crate::platform::{InputEvent, InputKey, Modifier, Platform, WindowHandle};
+use crate::platform::{InputEvent, InputKey, Platform, WindowHandle};
 use crate::safety::{self, RiskRules};
 
 /// A place in a line where the keyboard may have moved: what has it by then
@@ -102,7 +103,14 @@ pub(super) fn perform(
             };
             return state::check(platform, on, *checked, limits, &mut wait);
         }
-        Step::Wait(time) => return person.wait(platform, stop_key, *time, sleep),
+        Step::Wait(time) => {
+            return hold::through(platform, window, *time, (stop_key, person, sleep));
+        }
+        // Neither the window nor the person's input keeps a key down.
+        Step::Release(what) => {
+            person.posted = true;
+            return person.down.release(platform, *what);
+        }
         Step::Approved | Step::Already | Step::Clipboard(_) => return Ok(()),
         // The platform changes the window, which need not be in front; the
         // one key `window front` may post is the module's own affair.
@@ -135,6 +143,11 @@ pub(super) fn perform(
             events
         }
         Step::Move { to } => vec![centre(to)?],
+        Step::Hold(Holds::Mouse { on, button }) => {
+            vec![centre(on)?, InputEvent::ButtonDown(*button)]
+        }
+        Step::Hold(Holds::Keys(modifiers)) => hold::downs(hold::keys_of(*modifiers)),
+        Step::Hold(Holds::Key { key, .. }) => hold::downs(vec![InputKey::Key(*key)]),
         Step::Drag { from, to } => vec![
             centre(from)?,
             InputEvent::ButtonDown(Button::Left),
@@ -222,7 +235,10 @@ pub(super) fn perform(
     // A pointer move travels in steps when the setting says so, each one
     // an event that waits its turn and is looked at as any is.
     let window = window.ok_or_else(super::own_desktop::no_window)?;
-    let keys = matches!(step, Step::Type { .. } | Step::Key { .. });
+    let keys = matches!(
+        step,
+        Step::Type { .. } | Step::Key { .. } | Step::Hold(Holds::Key { .. })
+    );
     // The way to a dialog's element would leave the window, so that is a jump.
     let speed = if aims.iter().any(|aim| aim.owned.is_some()) {
         0
@@ -245,13 +261,16 @@ pub(super) fn perform(
     };
     let mut downs = 0;
     // What the line was judged on last. A space in a text presses nothing.
-    let mut judged = if let Step::Type { judged, .. } | Step::Key { judged, .. } = step {
+    let mut judged = if let Step::Type { judged, .. }
+    | Step::Key { judged, .. }
+    | Step::Hold(Holds::Key { judged, .. }) = step
+    {
         judged.clone()
     } else {
         None
     };
     person.sent.goes_to(judged.as_ref());
-    let mut held = Held::new(platform);
+    let mut held = Held::new(platform, person.down.clone());
     let ended = events.iter().enumerate().try_for_each(|(index, timed)| {
         let look = before.iter().find(|look| look.at == index);
         let text = judged.as_ref().is_some_and(safety::takes_spaces);
@@ -322,6 +341,9 @@ pub(super) fn perform(
         person.sent.count(event);
         Ok(())
     });
+    if ended.is_ok() && matches!(step, Step::Hold(_)) {
+        held.stays();
+    }
     ended.map_err(|error| person.sent.cut(step, error))
 }
 
@@ -340,16 +362,7 @@ pub(super) fn no_place() -> Error {
 /// A press and its release, `times` over, with the modifiers pressed before
 /// and released after in the reverse order.
 fn holding(modifiers: Modifiers, tap: [InputEvent; 2], times: usize) -> Vec<InputEvent> {
-    let keys: Vec<InputKey> = [
-        (modifiers.ctrl, Modifier::Ctrl),
-        (modifiers.shift, Modifier::Shift),
-        (modifiers.alt, Modifier::Alt),
-        (modifiers.meta, Modifier::Meta),
-    ]
-    .into_iter()
-    .filter(|(held, _)| *held)
-    .map(|(_, modifier)| InputKey::Modifier(modifier))
-    .collect();
+    let keys = hold::keys_of(modifiers);
     let down = keys.iter().copied().map(InputEvent::KeyDown);
     let up = keys.iter().rev().copied().map(InputEvent::KeyUp);
     let taps = iter::repeat_n(tap, times).flatten();

@@ -5,8 +5,8 @@ use super::batch::Session;
 use super::cut::Sent;
 use super::point::Frame;
 use super::result::Way;
-use super::{auto, background, change, drive, limits, own_input};
-use crate::actions::Command;
+use super::{auto, background, change, drive, hold, limits, own_input};
+use crate::actions::{Command, Hold};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::Platform;
@@ -39,6 +39,7 @@ impl Session {
             return Err(Error::new(ErrorCode::Refused, why));
         }
         limits::check(command, &self.limits)?;
+        hold::leaves(self.stop_key.key(), command)?;
         let Some(command) = self.looked_up(platform, command)? else {
             return Ok(false);
         };
@@ -52,6 +53,9 @@ impl Session {
         // From here on the line is one of this mode, which auto mode has
         // chosen for it.
         let mode = self.mode_of(platform, command)?;
+        let holds = self.person.down.any();
+        // Nobody is asked while something is held, as in a dry run.
+        let asks = if holds { Mode::DryRun } else { mode };
         let frame = Frame {
             mode,
             ..self.frame()
@@ -63,9 +67,10 @@ impl Session {
         // Before the element is read, so a dialog that opens in between is
         // one the keyboard was not in.
         let typed_in = match (command, self.window) {
-            (Command::Type { .. } | Command::Key { .. }, Some(window)) if drives => {
-                Some(platform.keyboard_in(window)?)
-            }
+            (
+                Command::Type { .. } | Command::Key { .. } | Command::Hold { what: Hold::Key(_) },
+                Some(window),
+            ) if drives => Some(platform.keyboard_in(window)?),
             _ => None,
         };
         let step = admit(
@@ -79,11 +84,12 @@ impl Session {
                 &self.limits,
                 (closing.as_ref(), judged),
             ),
-            match mode {
+            match asks {
                 Mode::DryRun => None,
                 Mode::Background | Mode::Auto | Mode::Drive => Some(self.asking.clone()),
             },
-        )?;
+        )
+        .map_err(|error| if holds { hold::unasked(error) } else { error })?;
         let already = matches!(step, Step::Already);
         if mode == Mode::DryRun {
             return Ok(already);

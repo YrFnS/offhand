@@ -17,6 +17,7 @@
 use super::batch::Session;
 use super::brought::{ChooseWindow, Opened};
 use super::change::Screen;
+use super::hold;
 use super::names::numbers;
 use super::point;
 use super::result::{BatchResult, Stop};
@@ -34,6 +35,8 @@ pub const fn needs_no_window(command: &Command) -> bool {
         | Command::Confirm { .. } => true,
         Command::Click { .. }
         | Command::Move { .. }
+        | Command::Hold { .. }
+        | Command::Release { .. }
         | Command::Drag { .. }
         | Command::Scroll { .. }
         | Command::Type { .. }
@@ -93,6 +96,8 @@ impl Session {
         batch: &[Command],
         choose: &mut ChooseWindow<'_>,
     ) -> Result<BatchResult, Error> {
+        // `run` plans each part again, which holds nothing where it begins.
+        hold::plan(batch)?;
         self.lending(platform, batch, |session, platform| {
             session.run_parts(platform, snapshot, batch, choose)
         })
