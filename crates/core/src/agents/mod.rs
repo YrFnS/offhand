@@ -36,6 +36,7 @@ mod claim;
 mod entry;
 mod files;
 mod list;
+mod lock;
 mod seat;
 
 pub use entry::{Entry, Named, State};
@@ -47,6 +48,8 @@ pub use seat::Seat;
 mod beside_tests;
 #[cfg(test)]
 mod claim_tests;
+#[cfg(test)]
+mod closed_tests;
 #[cfg(test)]
 pub(crate) mod fixtures;
 #[cfg(test)]

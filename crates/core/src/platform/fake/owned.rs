@@ -81,16 +81,38 @@ impl FakePlatform {
 
     /// What `Platform::owned` answers: the scripted windows `window` owns,
     /// front first. It is not one of the calls `fail_next` and `fail_after`
-    /// count, so a test that counts calls counts what it did before.
+    /// count, so a test that counts calls counts what it did before. A hidden
+    /// one is not listed, and what it owns is not told.
     pub(super) fn owned_by(&self, window: WindowHandle) -> Vec<WindowHandle> {
-        let of = self.owned.iter().filter(|(owner, _)| *owner == window);
+        let told = |owner| owner == window && !self.hidden.contains(&owner);
+        let of = self.owned.iter().filter(|(owner, _)| told(*owner));
         let there = |owned: &WindowHandle| self.tree(*owned).is_ok();
         of.map(|(_, owned)| *owned).filter(there).collect()
     }
 
+    /// Hides the scripted window `window`: it is there and owns what it
+    /// owned, and from now on it is neither listed nor read.
+    pub fn hide(&mut self, window: WindowHandle) {
+        self.scripted.retain(|(old, _)| old.handle != window);
+        // What it owned is listed now, as a window that nothing shown owns.
+        self.hidden.push(window);
+    }
+
+    /// What `Platform::owners` answers, of hidden windows too.
+    pub(super) fn owners_of(&self, window: WindowHandle) -> Vec<WindowHandle> {
+        let above = |of: &WindowHandle| {
+            let mut owned = self.owned.iter();
+            owned.find(|(_, owned)| owned == of).map(|(by, _)| *by)
+        };
+        std::iter::successors(above(&window), above).collect()
+    }
+
     /// What `Platform::windows` lists: every scripted window no other owns.
     pub(super) fn listed_windows(&self) -> Vec<Window> {
-        let owned = |window: &Window| self.owned.iter().any(|(_, owned)| *owned == window.handle);
+        let owned = |window: &Window| {
+            let mut owned = self.owned.iter();
+            owned.any(|(by, owned)| *owned == window.handle && !self.hidden.contains(by))
+        };
         let all = self.scripted.iter().map(|(window, _)| window.clone());
         all.filter(|window| !owned(window)).collect()
     }

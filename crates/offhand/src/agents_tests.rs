@@ -11,7 +11,7 @@ use offhand_core::desktop::Desktop;
 use offhand_core::error::ErrorCode;
 use offhand_core::modes::Mode;
 use offhand_core::perception::Bounds;
-use offhand_core::platform::{Window, WindowHandle};
+use offhand_core::platform::{MadeBy, Window, WindowHandle};
 use serde_json::json;
 
 use crate::act_tests::{act, observed};
@@ -117,6 +117,8 @@ fn the_json_of_the_list_has_these_names_and_no_other() {
     let one = scratch.agent("claude-code", Mode::Background, Desktop::Own);
     let two = scratch.agent("run", Mode::Drive, Desktop::Person);
     one.windows(&[&window("charmap", "Character Map")]);
+    let (kin, made_by) = (&mut |_| Ok(Vec::new()), &mut |_| MadeBy::Unknown);
+    (one.claim(None, WindowHandle(103), kin, made_by)).unwrap();
     one.working().unwrap();
     two.rests(State::Paused);
     let (text, mut data) = scratch.show();
@@ -131,7 +133,9 @@ fn the_json_of_the_list_has_these_names_and_no_other() {
     let wanted = json!({ "agents": [
         {
             "number": 1, "id": null, "process": process, "client": "claude-code", "mode": "background",
-            "desktop": "own", "window": { "app": "charmap", "title": "Character Map" },
+            "desktop": "own", "window": {
+                "app": "charmap", "title": "Character Map", "claimed": true,
+            },
             "state": "working", "started": null,
         },
         {
@@ -142,7 +146,7 @@ fn the_json_of_the_list_has_these_names_and_no_other() {
     assert_eq!(data, wanted);
     let lines = format!(
         "1 \"claude-code\" working background own pid {process} window \"charmap\" \"Character \
-         Map\"\n2 \"run\" paused drive person pid {process} window none\n"
+         Map\" claimed\n2 \"run\" paused drive person pid {process} window none\n"
     );
     assert_eq!(text, lines);
 }
@@ -283,7 +287,12 @@ fn the_list_is_for_the_person_alone() {
     let scratch = Scratch::new("rights");
     let agent = scratch.agent("a", Mode::Background, Desktop::Own);
     agent
-        .claim(None, WindowHandle(103), &mut |_| Ok(Vec::new()))
+        .claim(
+            None,
+            WindowHandle(103),
+            &mut |_| Ok(Vec::new()),
+            &mut |_| MadeBy::Unknown,
+        )
         .unwrap();
     halt(&scratch.halt(None)).unwrap();
     assert_eq!(for_others(&scratch.list()), 0);

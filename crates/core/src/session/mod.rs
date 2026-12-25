@@ -50,6 +50,7 @@ mod line;
 mod look;
 mod menu;
 mod names;
+mod opened_in;
 mod opening;
 mod own_desktop;
 mod own_drag;
@@ -153,6 +154,8 @@ mod names_tests;
 mod names_twin_tests;
 #[cfg(test)]
 mod open_tests;
+#[cfg(test)]
+mod opened_in_tests;
 #[cfg(test)]
 mod opening_tests;
 #[cfg(test)]
