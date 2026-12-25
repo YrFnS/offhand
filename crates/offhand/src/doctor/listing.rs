@@ -11,10 +11,10 @@ use super::{
 };
 
 const XWAYLAND: &str = "xwayland";
-const DRIVE: &str = "drive input";
-const PERSON: &str = "the person's own input";
-const WINDOWS: &str = "window list";
-const PICTURES: &str = "screenshots";
+pub(super) const DRIVE: &str = "drive input";
+pub(super) const PERSON: &str = "the person's own input";
+pub(super) const WINDOWS: &str = "window list";
+pub(super) const PICTURES: &str = "screenshots";
 const OWN_DESKTOP: &str = "the agent's own desktop";
 
 /// An accessibility bus that gave no answer.

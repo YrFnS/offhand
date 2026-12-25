@@ -10,6 +10,9 @@ mod replay;
 mod run;
 #[cfg(test)]
 mod run_tests;
+mod setup;
+#[cfg(test)]
+mod setup_tests;
 mod stop;
 #[cfg(test)]
 mod stop_tests;
@@ -29,6 +32,7 @@ pub use self::key::{KeyArgs, KeyTask};
 pub use self::mcp::McpArgs;
 pub use self::replay::ReplayArgs;
 pub use self::run::RunArgs;
+pub use self::setup::SetupArgs;
 pub use self::stop::StopArgs;
 pub use self::values::role;
 use self::values::{display, element, handle, place};
@@ -60,6 +64,7 @@ pub enum Cli {
     Replay(ReplayArgs),
     Run(RunArgs),
     Screenshot(ScreenshotArgs),
+    Setup(SetupArgs),
     Skill,
     Stop(StopArgs),
     Windows(WindowsArgs),
@@ -90,6 +95,7 @@ impl Cli {
             | Self::Replay(_)
             | Self::Run(_)
             | Self::Screenshot(_)
+            | Self::Setup(_)
             | Self::Skill
             | Self::Stop(_)
             | Self::Windows(_)
@@ -193,6 +199,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         "replay" => replay::parse(args),
         "run" => run::parse(args),
         "screenshot" => screenshot(args),
+        "setup" => setup::parse(args),
         // It prints one file and takes no option, `--json` included.
         "skill" => match args.next().as_deref() {
             None => Ok(Cli::Skill),
