@@ -58,6 +58,7 @@ pub enum Received {
 pub struct FakePlatform {
     scripted: Vec<(Window, RawElement)>,
     owned: Vec<(WindowHandle, WindowHandle)>, // see `owned`
+    hidden: Vec<WindowHandle>,                // see `hide`
     menus: owned::Menus,
     received: Vec<Received>,
     in_drive: Vec<ElementAction>,
@@ -78,22 +79,17 @@ pub struct FakePlatform {
     starts: machine::Starts,
     folders: Vec<String>,
     opened: Vec<OpenTarget>,
-    /// How many calls go through before the one that fails, and its error.
-    failure: Option<(usize, Error)>,
-    /// How long the session has slept in all, as `sleeper` counts it.
-    slept: Rc<Cell<Duration>>,
-    reading: Duration, // see `reads_in`
+    failure: Option<(usize, Error)>, // see `fail_after`
+    slept: Rc<Cell<Duration>>,       // see `sleeper`
+    reading: Duration,               // see `reads_in`
     /// The screens still to come, each with the time slept that brings it.
     later: Vec<(Duration, Window, RawElement)>,
-    /// The windows still to close, each with the time slept that closes it.
-    closing: Vec<(Duration, WindowHandle)>,
+    closing: Vec<(Duration, WindowHandle)>, // see `close_window_after`
     /// The rectangles other windows cover, on a desktop that can say which
     /// window shows at a point. None on one that cannot.
     covers: Option<Vec<Bounds>>,
-    /// What `shown_to_person` answers: no, until `set_shown` says yes.
-    shown: bool,
-    /// How often it still says yes, once scripted as lost, and was asked.
-    shown_left: Option<usize>,
+    shown: bool,               // see `set_shown`
+    shown_left: Option<usize>, // see `lose_shown_after`
     shown_asked: usize,
 }
 
@@ -209,6 +205,10 @@ impl Platform for FakePlatform {
 
     fn owned(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
         Ok(self.owned_by(window))
+    }
+
+    fn owners(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        Ok(self.owners_of(window))
     }
 
     fn made_by(&mut self, window: WindowHandle) -> MadeBy {

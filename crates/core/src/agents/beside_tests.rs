@@ -6,13 +6,15 @@ use std::thread;
 use super::fixtures::{Folder, window};
 use super::{Entry, Seat, State, list, stop};
 use crate::error::{Error, ErrorCode};
-use crate::platform::WindowHandle;
+use crate::platform::{MadeBy, WindowHandle};
 
 const NOTES: WindowHandle = WindowHandle(103);
 const MAIL: WindowHandle = WindowHandle(104);
 
 fn claim(seat: &Seat, window: WindowHandle) -> Result<(), Error> {
-    seat.claim(None, window, &mut |_| Ok(Vec::new()))
+    seat.claim(None, window, &mut |_| Ok(Vec::new()), &mut |_| {
+        MadeBy::Unknown
+    })
 }
 
 /// The one agent of `folder`.

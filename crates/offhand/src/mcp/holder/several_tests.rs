@@ -337,7 +337,9 @@ fn the_list_shows_every_window_and_keeps_each_from_other_agents() {
     first.tell();
     let (text, data) = scratch.show();
     let shown = text.lines().next().unwrap();
-    assert!(shown.contains(&format!(" {NOTES} window \"mail\" ").replace("window 101", "window")));
+    let notes_here = NOTES.replace("window 101", "window");
+    assert!(shown.contains(&format!(" {notes_here} claimed window \"mail\" ")));
+    assert!(shown.ends_with(" claimed"), "{shown}");
     let agent = &data["agents"][0];
     assert_eq!(agent["window"]["app"], "notepad");
     assert_eq!(agent["other_windows"].as_array().unwrap().len(), 1);

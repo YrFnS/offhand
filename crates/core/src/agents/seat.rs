@@ -91,8 +91,7 @@ impl Told {
         let state = ranked
             .into_iter()
             .find(|state| doing().any(|part| part.state == *state));
-        let windows = doing().flat_map(|part| &part.windows);
-        let mut windows = windows.map(|(_, named)| named.clone());
+        let mut windows = doing().flat_map(Doing::told);
         self.entry.window = windows.next();
         self.entry.other_windows = windows.collect();
         self.entry.state = state.unwrap_or(State::Ready);
@@ -196,7 +195,12 @@ impl Seat {
     pub fn windows(&self, windows: &[&Window]) {
         let named = |window: &&Window| {
             let [app, title] = [&window.app, &window.title].map(|text| shorten(text, CHARS));
-            (window.handle, Named { app, title })
+            let named = Named {
+                app,
+                title,
+                claimed: false,
+            };
+            (window.handle, named)
         };
         self.say(|_, me| me.windows = windows.iter().map(named).collect());
         let has = |claimed| windows.iter().any(|window| window.handle == claimed);
@@ -235,7 +239,7 @@ impl Seat {
     }
 
     /// `tell`, for what may stay as it was in the list.
-    fn say(&self, change: impl FnOnce(&mut Entry, &mut Doing)) {
+    pub(super) fn say(&self, change: impl FnOnce(&mut Entry, &mut Doing)) {
         // Nothing hangs on it, and the next one tries again.
         _ = self.tell(a_moment(), change);
     }

@@ -110,6 +110,25 @@ pub(crate) fn owns(owner: HWND, window: HWND) -> bool {
         )
 }
 
+/// The windows that own `window`, nearest first, by the rule of this module
+/// but for its first half: `window` and they may be hidden and never listed.
+/// So the dialog of a window its app has hidden still goes with that window.
+pub(super) fn owners(window: HWND) -> Vec<WindowHandle> {
+    let by = window_list::maker(window).seen();
+    let mut owners = Vec::new();
+    let mut at = window;
+    for _ in 0..OWNERS {
+        at = above(at);
+        if at.is_invalid() {
+            break;
+        }
+        if same_maker(by, window_list::maker(at).seen()) {
+            owners.push(WindowHandle(number(at)));
+        }
+    }
+    owners
+}
+
 /// Which of `window` and the windows it owns has the keyboard, while
 /// `front` is the window in front: that one when its owners lead to
 /// `window`, whichever process made it. A picker that another program

@@ -136,9 +136,10 @@ pub fn halt(args: &StopArgs) -> Result<(String, Value), Error> {
     Ok((text, json!({ "stopped": numbers })))
 }
 
-/// `2 "claude-code" working background own pid 1234 window "app" "title"`,
-/// the current one of its windows, and for each other one more `window` with
-/// its names. A client names itself and a window its title, so each is
+/// `2 "claude-code" working background own pid 1234 window "app" "title"
+/// claimed`, the current one of its windows, and for each other one more
+/// `window` with its names. `claimed` is there when this agent works that
+/// window and every other is kept off it. A client names itself and a window its title, so each is
 /// quoted. An agent of which only the number is known is `2 unknown`, and
 /// why.
 fn line(agent: &Agent) -> String {
@@ -149,8 +150,10 @@ fn line(agent: &Agent) -> String {
             agent.number
         );
     };
-    let named = |Named { app, title }: &Named| {
-        format!("{} {}", quote(app, usize::MAX), quote(title, usize::MAX))
+    let named = |window: &Named| {
+        let [app, title] = [&window.app, &window.title].map(|text| quote(text, usize::MAX));
+        let claimed = if window.claimed { " claimed" } else { "" };
+        format!("{app} {title}{claimed}")
     };
     let window = (says.window.as_ref()).map_or_else(|| "none".to_owned(), named);
     let others = says.other_windows.iter();
@@ -170,10 +173,17 @@ fn line(agent: &Agent) -> String {
 /// The names here are a contract. `started` is in seconds since 1970, UTC.
 /// `id` is what `offhand stop --id` takes. Of an agent that says nothing of
 /// itself all but the number and, as a rule, the id is null. `window` is
-/// the current one, and only an agent with more has `other_windows`.
+/// the current one, and only an agent with more has `other_windows`. One that
+/// the agent holds the claim on has `claimed`, which is then true.
 fn json(agent: &Agent) -> Value {
     let says = agent.says.as_ref();
-    let named = |Named { app, title }: &Named| json!({ "app": app, "title": title });
+    let named = |window: &Named| {
+        let mut data = json!({ "app": window.app, "title": window.title });
+        if window.claimed {
+            data["claimed"] = true.into();
+        }
+        data
+    };
     let window = says.and_then(|says| says.window.as_ref());
     let mut data = json!({
         "number": agent.number,

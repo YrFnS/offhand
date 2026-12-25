@@ -105,7 +105,9 @@ pub(super) fn perform(
         }
         // The platform opens it: no input is posted, and the session's
         // window need not be in front.
-        Step::Open(target) => return platform.open(target, limits.open_names),
+        Step::Open(target) => {
+            return super::opened_in::open(platform, target, limits, stop_key, sleep);
+        }
         Step::Click {
             on,
             button,

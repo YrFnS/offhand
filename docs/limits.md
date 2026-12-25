@@ -21,6 +21,10 @@ of these is an open fault: those are in the
   same twice. It is no proof that the window shows the task done.
 - Agents see each other only when they share one `agents.folder` and all have an
   offhand that keeps the list. `offhand act` holds its window for its one run.
+- The browser chooses the window that shows an address. When `open` brings a page
+  into a window that another agent works, the line fails and says so, and the
+  page stays there. A page that opens there later than
+  `limits.settle_most_millis` goes unsaid.
 
 ## All systems
 

@@ -163,6 +163,27 @@ impl LinuxPlatform {
         Ok(lists.chain(owned).collect())
     }
 
+    /// What `Platform::owners` answers. The window manager is not asked, so
+    /// one that its app has hidden, and which is managed no more, counts too.
+    pub(super) fn owners_of(&self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        let mut owners = Vec::new();
+        let Ok(mut at) = u32::try_from(window.0) else {
+            return Ok(owners);
+        };
+        let by = window_list::seen(&self.desktop, at)?;
+        for _ in 0..OWNERS {
+            let Some(of) = window_list::dialog_of(&self.desktop, at)? else {
+                break;
+            };
+            if !same_maker(by, window_list::seen(&self.desktop, of)?) {
+                break;
+            }
+            owners.push(WindowHandle(of.into()));
+            at = of;
+        }
+        Ok(owners)
+    }
+
     /// What `Platform::keyboard_in` answers.
     pub(super) fn has_keyboard(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;

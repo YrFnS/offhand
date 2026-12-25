@@ -182,6 +182,10 @@ impl Platform for WindowsPlatform {
         self.owned_by(hwnd(window))
     }
 
+    fn owners(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        Ok(owned::owners(hwnd(window)))
+    }
+
     fn made_by(&mut self, window: WindowHandle) -> MadeBy {
         now(window.0).into()
     }
