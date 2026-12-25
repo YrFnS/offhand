@@ -177,6 +177,11 @@ Options for act:
                                      that run `open`. The person is asked first, unless a line
                                      of the same run opened the app, another looked in it and
                                      it has no newer window, or it is on the agent's own desktop
+                                     `upload \"C:\\whole\\path.pdf\"` names one file in the open
+                                     dialog that asks for one, as a web page's file button
+                                     opens it, and confirms the dialog. The person is asked
+                                     about every file, in every mode. On Linux it needs the
+                                     agent's own desktop
                                      `clipboard get` prints the text on the clipboard,
                                      `clipboard set \"text\"` and `clipboard clear` change it for
                                      the lines of this run, in drive and auto, and then what

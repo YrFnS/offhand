@@ -8,7 +8,7 @@ pub(crate) use card::{called_password, only_a_number, secret_field, takes_card_d
 pub(crate) use gate::clears;
 pub use gate::{
     Decision, activates, check, closes, copies, follows_a_mover, moves_keyboard, pastes,
-    takes_spaces, types_after_a_mover, types_character,
+    takes_spaces, types_after_a_mover, types_character, uploads,
 };
 pub(crate) use rules::NameWords;
 pub use rules::RiskRules;

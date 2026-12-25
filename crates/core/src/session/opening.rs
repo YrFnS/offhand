@@ -34,6 +34,7 @@ pub const fn needs_no_window(command: &Command) -> bool {
         | Command::Wait { .. }
         | Command::Confirm { .. } => true,
         Command::Click { .. }
+        | Command::Upload { .. }
         | Command::Move { .. }
         | Command::Hold { .. }
         | Command::Release { .. }

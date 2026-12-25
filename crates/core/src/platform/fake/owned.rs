@@ -7,7 +7,8 @@
 //! real app does, or only the keys (`set_drawn_menu`). The fake has one app.
 
 use super::FakePlatform;
-use crate::platform::{Menu, RawElement, Window, WindowHandle};
+use crate::perception::Role;
+use crate::platform::{ElementHandle, Menu, RawElement, Window, WindowHandle};
 
 /// The scripted windows that are menus, and how many more times
 /// `Platform::menu` answers that none is open yet.
@@ -17,6 +18,11 @@ pub(super) struct Menus {
     /// Those that the app draws itself.
     drawn: Vec<WindowHandle>,
     late: usize,
+    /// The dialog that asks for a file, and whether it stays open once it was
+    /// named one.
+    asks: Option<(WindowHandle, bool)>,
+    /// The files it was named.
+    named: Vec<String>,
 }
 
 impl FakePlatform {
@@ -40,6 +46,40 @@ impl FakePlatform {
     pub fn set_drawn_menu(&mut self, owner: WindowHandle, window: Window, tree: RawElement) {
         self.menus.drawn.push(window.handle);
         self.set_owned(owner, window, tree);
+    }
+
+    /// As `set_owned`, for a dialog that asks for a file. Named one, it
+    /// closes, unless `keeps` says that it stays open.
+    pub fn set_file_dialog(&mut self, owner: WindowHandle, window: Window, keeps: bool) {
+        self.menus.asks = Some((window.handle, keeps));
+        let tree = RawElement::new(ElementHandle(0), Role::Dialog, &window.title);
+        self.set_owned(owner, window, tree);
+    }
+
+    /// Every file that a dialog was named, oldest first.
+    pub fn uploaded(&self) -> &[String] {
+        &self.menus.named
+    }
+
+    /// What `Platform::file_dialog` answers.
+    pub(super) fn asks_for_a_file(
+        &mut self,
+        window: WindowHandle,
+        named: Option<&str>,
+    ) -> Option<WindowHandle> {
+        let (dialog, keeps) = self.menus.asks?;
+        let its = dialog == window || self.owned_by(window).contains(&dialog);
+        if !its || self.tree(dialog).is_err() {
+            return None;
+        }
+        if let Some(named) = named {
+            self.menus.named.push(named.to_owned());
+            if !keeps {
+                self.owned.retain(|(_, owned)| *owned != dialog);
+                self.scripted.retain(|(listed, _)| listed.handle != dialog);
+            }
+        }
+        Some(dialog)
     }
 
     /// Scripts a menu that is about to open: the next `asks` answers of

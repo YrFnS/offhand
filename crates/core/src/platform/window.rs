@@ -28,6 +28,21 @@ pub enum WindowState {
 }
 
 /// One window as the OS has it at one moment (see `Platform::window`).
+///
+/// `Move` and `Resize` are asked only of a window that is neither minimized
+/// nor maximized, and `Front` only of one that is not minimized: any other is
+/// answered as it is, with nothing asked. `Move`, `Resize`, `Minimize` and
+/// `Restore` leave the pointer, the keyboard focus and the window in front as
+/// they are, but that a window in front that is minimized hands the front on,
+/// as it does for the person. Where `Platform::restore_takes_front` says that
+/// a minimized window comes back in front, the platform may refuse the
+/// `Restore` of one, which core does not ask for on the person's desktop, and
+/// `Front` is asked of a minimized window too and brings it back. `Maximize`
+/// may bring the window forward where the OS does, so on the person's desktop
+/// core asks for it only of a window in front. `Front` takes the front and the
+/// keyboard, so core asks for it in drive mode only. On the agent's own
+/// desktop nothing is in front, and a platform made for it answers `Front`
+/// with `unsupported`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Placed {
     pub state: WindowState,

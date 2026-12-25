@@ -112,6 +112,7 @@ fn why(command: &Command, reason: &str) -> String {
         | Command::State { .. }
         | Command::Window { .. }
         | Command::Close { .. }
+        | Command::Upload { .. }
         | Command::Clipboard { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
@@ -154,6 +155,7 @@ fn shown(command: &Command, element: Option<&Element>) -> String {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
+        | Command::Upload { .. }
         | Command::Clipboard { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
