@@ -16,6 +16,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     ExpandCollapseState_Expanded, IUIAutomationElement, UIA_E_ELEMENTNOTAVAILABLE,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::core::HRESULT;
 
 use super::WindowsPlatform;
@@ -28,11 +29,13 @@ use crate::tree;
 /// How long a list may take to show its options once it is open, how long a
 /// page to close one itself once an option is chosen, how long a list that
 /// was told to close to read as closed (71 to 94 ms in Edge), how long a
-/// slider to show its new value, and the wait between two looks.
+/// slider to show its new value, how long an app to choose what was clicked,
+/// and the wait between two looks.
 const OPENS: Duration = Duration::from_secs(2);
 const CLOSES: Duration = Duration::from_millis(100);
 const CLOSED: Duration = Duration::from_millis(500);
 const SLIDES: Duration = Duration::from_millis(500);
+const TAKES: Duration = Duration::from_millis(500);
 const LOOK: Duration = Duration::from_millis(20);
 
 /// What setting the value of `element` does, as it was just read.
@@ -51,20 +54,22 @@ pub(super) const fn may_open(own: Option<&OwnDesktop>, drives: bool) -> bool {
 /// Closes a list by `collapse` when it is not `closed` by itself after
 /// `wait`, and lets it show that, so that the next read has it closed.
 pub(super) fn close(closed: impl Fn() -> bool, wait: Duration, collapse: impl FnOnce()) {
-    let within = |wait| {
-        let until = Instant::now() + wait;
-        while !closed() {
-            if Instant::now() >= until {
-                return false;
-            }
-            sleep(LOOK);
-        }
-        true
-    };
-    if !within(wait) {
+    if !within(wait, &closed) {
         collapse();
-        within(CLOSED);
+        within(CLOSED, closed);
     }
+}
+
+/// Whether `is` holds now or within `wait`.
+pub(super) fn within(wait: Duration, is: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + wait;
+    while !is() {
+        if Instant::now() >= until {
+            return false;
+        }
+        sleep(LOOK);
+    }
+    true
 }
 
 impl WindowsPlatform {
@@ -86,7 +91,29 @@ impl WindowsPlatform {
             }
             classic => classic,
         };
-        act::perform(element, window, own, action, setting_off, classic)
+        let clicked = matches!(classic, Some(Classic::Click(_)));
+        act::perform(element, window, own, action, setting_off, classic)?;
+        if clicked && matches!(action, ElementAction::Select) {
+            return self.taken(element, window);
+        }
+        Ok(())
+    }
+
+    /// Fails when `element` of `window`, which was clicked to be chosen, still
+    /// says that it is not after a moment: a radio button can leave that to its
+    /// app (`AutoCheck`). A window that takes no input shows a dialog that the
+    /// click opened, and one that will not say may have gone on it.
+    fn taken(&self, element: &IUIAutomationElement, window: HWND) -> Result<(), Failed> {
+        // SAFETY: the call takes the handle by value, whatever it names.
+        let busy = || !unsafe { IsWindowEnabled(window) }.as_bool();
+        let read = || tree::properties(&self.reader.refresh(element)?);
+        let chosen = || busy() || !read().is_ok_and(|now| now.selected == Some(false));
+        if within(TAKES, chosen) {
+            return Ok(());
+        }
+        Err(act::unsupported(
+            "the app was clicked and did not choose this: look at what it shows now",
+        ))
     }
 
     /// Chooses the option of `list` called `name`, letter for letter, and

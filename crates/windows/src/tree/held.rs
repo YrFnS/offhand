@@ -136,3 +136,22 @@ pub(super) fn content(
         None
     }
 }
+
+/// `holdings`, and what `read` gives of each of `asked` that it lacks, for as
+/// long as `in_time` holds.
+pub(super) fn fill<T>(
+    mut holdings: Holdings,
+    asked: Vec<(Vec<i32>, T)>,
+    in_time: impl Fn() -> bool,
+    read: impl Fn(&T) -> Result<Option<Held>>,
+) -> Result<Holdings> {
+    for (id, node) in asked {
+        if !holdings.contains_key(&id)
+            && in_time()
+            && let Some(held) = read(&node)?
+        {
+            holdings.insert(id, held);
+        }
+    }
+    Ok(holdings)
+}
