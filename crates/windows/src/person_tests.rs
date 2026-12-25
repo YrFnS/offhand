@@ -44,6 +44,24 @@ fn an_injected_click_during_a_press_does_not_count_and_the_persons_own_does() {
     );
 }
 
+/// Windows shows the hooks nothing while a window of an elevated program is in
+/// front, and drops the input: the watch says that it would miss the person's.
+#[test]
+fn a_watch_that_missed_what_offhand_posted_says_that_it_is_blind() {
+    let _alone = alone();
+    let mut watch = InputWatch::begin(true, || Ok(())).expect("a watch with no hooks starts");
+    let seen = watch.posting(|| {
+        note(Verdict::Own);
+        Ok(())
+    });
+    assert!(seen.is_ok() && !watch.seen().blind);
+    assert!(watch.posting(|| Ok(())).is_err());
+    assert!(watch.seen().blind);
+    // An answer to a question forgives input, and gives the hooks no sight.
+    watch.forget();
+    assert!(watch.seen().blind);
+}
+
 #[test]
 fn an_event_without_the_mark_is_not_offhands() {
     let _alone = alone();

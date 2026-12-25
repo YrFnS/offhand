@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use super::person::{PersonInput, PersonWatch};
-use crate::error::Error;
+use crate::error::{Error, ErrorCode};
 
 /// What a test scripts of the person's own mouse and keyboard, and what
 /// the fake's watch for it was asked. Nobody touches either unless a test
@@ -21,7 +21,9 @@ pub struct FakePerson {
     /// How many calls go through before the one that fails, and its error.
     failure: Option<(usize, Error)>,
     /// Set when this desktop cannot tell offhand's input from the person's.
-    blind: bool,
+    mixed: bool,
+    /// How many events are posted before one goes by the watch unseen.
+    misses: Option<usize>,
 }
 
 impl FakePerson {
@@ -48,17 +50,38 @@ impl FakePerson {
     /// Makes this a desktop that cannot tell offhand's input from the
     /// person's: no watch starts, as with the body `Platform` gives.
     pub const fn cannot_tell(&mut self) {
-        self.blind = true;
+        self.mixed = true;
+    }
+
+    /// Lets the watch see the next `events` posted events and miss the one
+    /// after them, whose post then fails, as Windows has it while a window
+    /// of an elevated program is in front.
+    pub const fn misses_after(&mut self, events: usize) {
+        self.misses = Some(events);
+    }
+
+    /// An event is posted. `io` when a running watch does not see it.
+    pub(super) fn posting(&mut self) -> Result<(), Error> {
+        let Some(seen) = &mut self.seen else {
+            return Ok(());
+        };
+        self.misses = match self.misses {
+            Some(0) => {
+                seen.blind = true;
+                self.misses = None;
+                return Err(Error::new(ErrorCode::Io, "the watch did not see the input"));
+            }
+            Some(left) => Some(left - 1),
+            None => None,
+        };
+        Ok(())
     }
 
     /// The person answered a question: a running watch forgets what it saw
     /// and looks from now.
     pub(super) fn answered(&mut self) {
         if let Some(seen) = &mut self.seen {
-            *seen = PersonInput {
-                since: Instant::now(),
-                latest: None,
-            };
+            (seen.since, seen.latest) = (Instant::now(), None);
         }
     }
 
@@ -68,7 +91,7 @@ impl FakePerson {
             Some((calls, error)) => self.failure = Some((calls - 1, error)),
             None => {}
         }
-        if self.blind {
+        if self.mixed {
             return Ok(None);
         }
         match watch {
@@ -77,6 +100,7 @@ impl FakePerson {
                 self.seen = Some(PersonInput {
                     since: Instant::now(),
                     latest: None,
+                    blind: false,
                 });
             }
             PersonWatch::End => {

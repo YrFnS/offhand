@@ -258,7 +258,8 @@ impl Platform for FakePlatform {
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
-        self.injected_failure()?;
+        self.injected_failure()
+            .and_then(|()| self.person.posting())?;
         if let (Some(lag), Some(key)) = (self.echo, self.watched.last())
             && *event == InputEvent::KeyDown(InputKey::Key(*key))
         {

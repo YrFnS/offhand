@@ -44,6 +44,9 @@ of these is an open fault: those are in the
 
 - Taking the keyboard focus brings a window forward, so on the person's desktop
   `focus`, `type` and `key` need drive mode.
+- While a window of a program run as administrator is in front, Windows drops
+  what offhand posts and hides what the person does. A line that posts input
+  then fails, and the session is paused.
 - Windows sometimes leaves an app that has just started behind another window.
   Drive lines are refused until it is in front.
 - Protected video comes out black in a picture, with no warning.

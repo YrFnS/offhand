@@ -26,6 +26,8 @@ mod windows;
 #[cfg(test)]
 mod act_own_tests;
 #[cfg(test)]
+mod act_paused_tests;
+#[cfg(test)]
 mod act_point_tests;
 #[cfg(test)]
 mod act_screen_tests;

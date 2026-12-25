@@ -42,20 +42,6 @@ use crate::platform::{PersonInput, PersonWatch, Platform};
 /// input: the slice in which `StopKey::wait` looks at the stop key.
 const SLICE: Duration = Duration::from_millis(50);
 
-/// What a paused session answers. It names no tool: `offhand act` has none
-/// to offer, and `offhand mcp` adds its own.
-const PAUSED: &str = "input that offhand did not post was seen: the person at the machine used \
-                      their own mouse or keyboard, or another program posted input. The session \
-                      is paused and runs no line until the person says it may go on";
-
-/// The same of an auto session.
-const REAL_INPUT_PAUSED: &str = "input that offhand did not post was seen: the person at the \
-                                 machine used their own mouse or keyboard, or another program \
-                                 posted input. Until the person says it may go on, the session \
-                                 posts no real input, opens and brings forward no window, moves no \
-                                 keyboard focus, and does nothing to its window while that is in \
-                                 front; any other line still runs";
-
 /// A watch that should run and does not: a session that cannot see the
 /// person take the mouse does not post input beside them.
 fn cannot_watch(error: &Error) -> Error {
@@ -120,8 +106,10 @@ pub(super) struct Pause {
     /// person was making is reported as the stop it is.
     stop_within: Duration,
     paused: bool,
-    /// What a line that the pause keeps from running is answered.
-    says: &'static str,
+    /// Whether it is because the watch missed input, and saw none.
+    blind: bool,
+    /// The session's, which says what a pause holds back.
+    mode: Mode,
     /// Whether `window front` may press its one key when the system
     /// refuses it the front (`drive.front_tap`, see `window`). It is kept
     /// here, beside the person's input, because the key is posted input
@@ -142,11 +130,6 @@ impl Pause {
     /// and `[safety]` settings; `drive_as` and `stop_as` take the
     /// configured ones.
     pub fn new(mode: Mode) -> Self {
-        let says = match mode {
-            Mode::Auto => REAL_INPUT_PAUSED,
-            // Only drive mode's is ever said.
-            Mode::DryRun | Mode::Background | Mode::Drive => PAUSED,
-        };
         let mut pause = Self {
             moves: false,
             grace: Duration::ZERO,
@@ -155,7 +138,8 @@ impl Pause {
             quiet: Duration::ZERO,
             stop_within: Duration::ZERO,
             paused: false,
-            says,
+            blind: false,
+            mode,
             front_tap: false,
             pointer_speed: 0,
             posted: false,
@@ -196,11 +180,16 @@ impl Pause {
         self.paused
     }
 
+    /// What the pause says of itself.
+    pub const fn why(&self) -> &'static str {
+        super::paused::why(self.mode, self.blind)
+    }
+
     /// What a batch is answered while the session is paused. `Ok` while it
     /// is not.
     pub fn refuses(&self) -> Result<(), Error> {
         if self.paused {
-            Err(Error::new(ErrorCode::Refused, self.says))
+            Err(Error::new(ErrorCode::Refused, self.why()))
         } else {
             Ok(())
         }
@@ -264,7 +253,8 @@ impl Pause {
 
     /// A look at what the watch has seen: `refused`, and the session
     /// paused, once the person used their mouse or keyboard and no grace
-    /// time excuses it. `Ok` while no watch runs.
+    /// time excuses it, or once the watch missed input offhand posted: it
+    /// would miss theirs. `Ok` while no watch runs.
     pub fn check(&mut self, platform: &mut dyn Platform) -> Result<(), Error> {
         let seen = platform
             .person_input(PersonWatch::Look)
@@ -279,7 +269,10 @@ impl Pause {
             };
             seen.latest.is_some_and(|at| at >= seen.since + grace)
         };
-        self.paused |= seen.is_some_and(counts);
+        if !self.paused {
+            self.paused = seen.is_some_and(|seen| seen.blind || counts(seen));
+            self.blind = self.paused && !seen.is_some_and(counts);
+        }
         self.refuses()
     }
 
@@ -287,7 +280,8 @@ impl Pause {
     /// it saw: the person's input since the look before, during the last
     /// event a line posted or while a line acted without posting, pauses
     /// the session as any does. It fails no line: the lines that ran stay
-    /// reported as run, and the pause refuses the next batch. A session
+    /// reported as run, the result says that the session is paused, and the
+    /// pause refuses the next batch. A session
     /// that is paused by now has nothing to learn from it, and does not
     /// look. An auto line that acts behind takes this look before it.
     pub fn last_look(&mut self, platform: &mut dyn Platform) {
