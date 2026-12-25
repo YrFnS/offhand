@@ -51,9 +51,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use super::choose;
 use super::errors::unknown;
 use super::{WindowsPlatform, number};
-use crate::cache;
 use crate::mapping::Setting;
 use crate::post::is_menu;
+use crate::{cache, dates};
 
 /// The flags Windows sets for a thread that is in a menu's loop.
 const IN_A_MENU: u32 = GUI_INMENUMODE.0 | GUI_POPUPMENUMODE.0 | GUI_SYSTEMMENUMODE.0;
@@ -157,9 +157,19 @@ impl WindowsPlatform {
         let acted = match (action, choose::setting(&fresh)) {
             (ElementAction::SetValue(name), Setting::Option) => self.choose(window, &fresh, name),
             (ElementAction::SetValue(name), Setting::Row) => self.reach(window, &fresh, name),
+            (ElementAction::SetValue(date), Setting::PageDate) => {
+                return self.set_date(window, &fresh, date);
+            }
             (ElementAction::SetValue(value), Setting::Slider) => self.slide(window, &fresh, value),
             (ElementAction::SetValue(value), Setting::Range) => {
                 return self.set_number(window, &fresh, value);
+            }
+            (ElementAction::SetValue(text), Setting::Date) => {
+                match dates::set(&fresh, window, text, self.timeout) {
+                    Ok(None) => return Ok(()),
+                    Ok(Some(why)) => return Err(Error::new(ErrorCode::Unsupported, why)),
+                    Err(error) => Err(error.into()),
+                }
             }
             _ => self.perform(&fresh, window, action),
         };
