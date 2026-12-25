@@ -46,6 +46,7 @@ pub fn list() -> Value {
                     "app": { "type": "string", "description": "The window of this app: its whole name, any case." },
                     "title": { "type": "string", "description": "The window whose title contains this, any case." },
                     "interactive": { "type": "boolean", "description": "Only elements that accept a command; text that is not a control is left out." },
+                    "surfaces": { "type": "boolean", "description": "Only what is in an open menu, dialog or popover; the line `open in it:` names those that are." },
                     "within": { "type": "integer", "description": "Only the element with this id and what is inside it." },
                     "from": { "type": "integer", "description": "With `within`: its whole text, from this character." },
                     "text": { "type": "string", "description": "Only elements whose name or value contains this, any case." },
@@ -259,6 +260,7 @@ fn observe(
         .transpose()?;
     let filter = Filter {
         interactive: args.flag("interactive")?,
+        surfaces: args.flag("surfaces")?,
         subtree: within,
         text: args.text("text")?,
         role: args.text("role")?.map(|word| role(&word)).transpose()?,
@@ -341,11 +343,7 @@ fn resume(args: Args, holder: &mut Holder) -> Result<String, Failed> {
 }
 
 fn lines(count: usize) -> String {
-    if count == 1 {
-        "1 line".to_owned()
-    } else {
-        format!("{count} lines")
-    }
+    format!("{count} line{}", if count == 1 { "" } else { "s" })
 }
 
 /// The arguments of one call. Each is taken out as it is read, so `finish`
