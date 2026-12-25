@@ -60,11 +60,25 @@ fn text_for_a_password_field_is_counted_and_not_shown() {
         format!(
             "{OURS}Command: set #8 (7 characters, not shown)\n\
              Element: field \"Password\"\n\
-             Reason: types into a password field"
+             Reason: sets a password field"
         )
     );
     let one = asked(tree_focused_on("Password"), r#"type "é""#);
     assert!(one.contains("Command: type (1 character, not shown)\n"));
+}
+
+/// Where only the keyboard writes the field, `set` does type.
+#[test]
+fn a_set_that_types_says_that_it_types() {
+    for (typed, does) in [(false, "sets"), (true, "types into")] {
+        let tree = tree_with("Password", |field| {
+            field.capabilities.typed = typed;
+            field.capabilities.set_value = !typed;
+        });
+        let question = asked(tree, r#"set #8 "hunter2""#);
+        let reason = format!("\nReason: {does} a password field");
+        assert!(question.ends_with(&reason), "{question}");
+    }
 }
 
 #[test]
@@ -76,8 +90,14 @@ fn keys_for_a_password_field_are_counted_and_not_shown() {
 
 #[test]
 fn text_for_a_password_field_is_nowhere_in_what_the_platform_is_asked() {
-    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
-        for line in [r#"type "hunter2""#, r#"set #8 "hunter2""#] {
+    let (typed, set) = (r#"type "hunter2""#, r#"set #8 "hunter2""#);
+    for (mode, lines) in [
+        // It asks nobody about a line it never runs.
+        (Mode::Background, vec![set]),
+        (Mode::Auto, vec![typed, set]),
+        (Mode::Drive, vec![typed, set]),
+    ] {
+        for line in lines {
             let mut fake = fake_with(tree_focused_on("Password"));
             let mut session = session_with(mode, Limits::default());
             let (number, _) = session.observe(&mut fake).unwrap();
@@ -95,10 +115,18 @@ fn text_for_a_password_field_is_nowhere_in_what_the_platform_is_asked() {
 #[test]
 fn text_for_a_field_for_card_details_is_counted_and_not_shown() {
     let rules = Config::default().risk_rules().unwrap();
-    for (line, shown) in [
-        (r#"type "4111 1111""#, "type (9 characters, not shown)"),
-        (r#"set #4 "4111 1111""#, "set #4 (9 characters, not shown)"),
-        ("key 4", "key (1 character, not shown)"),
+    for (line, shown, does) in [
+        (
+            r#"type "4111 1111""#,
+            "type (9 characters, not shown)",
+            "types into",
+        ),
+        (
+            r#"set #4 "4111 1111""#,
+            "set #4 (9 characters, not shown)",
+            "sets",
+        ),
+        ("key 4", "key (1 character, not shown)", "types into"),
     ] {
         let mut fake = fake_with(tree_with("To", |to| to.name = "Card number".to_owned()));
         let actions = Actions { scroll_amount: 3 };
@@ -114,7 +142,7 @@ fn text_for_a_field_for_card_details_is_counted_and_not_shown() {
             format!(
                 "{OURS}Command: {shown}\n\
                  Element: field \"Card number\"\n\
-                 Reason: types into a field for card details"
+                 Reason: {does} a field for card details"
             )
         );
     }

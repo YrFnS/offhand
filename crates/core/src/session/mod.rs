@@ -86,6 +86,8 @@ mod ask_hidden_tests;
 #[cfg(test)]
 mod ask_tests;
 #[cfg(test)]
+mod askable_tests;
+#[cfg(test)]
 mod auto_fill_tests;
 #[cfg(test)]
 mod auto_pause_tests;
@@ -183,6 +185,8 @@ mod pause_tests;
 mod piece_tests;
 #[cfg(test)]
 mod point_fixtures;
+#[cfg(test)]
+mod point_over_tests;
 #[cfg(test)]
 mod point_press_tests;
 #[cfg(test)]

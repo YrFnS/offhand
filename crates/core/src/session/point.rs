@@ -131,26 +131,6 @@ pub(super) fn names_one(command: &Command) -> bool {
     !named(command).is_empty()
 }
 
-/// True for a line that presses a mouse button where it points.
-fn presses(command: &Command) -> bool {
-    match command {
-        Command::Named(named) => presses(named.line()),
-        Command::Click { .. } | Command::Drag { .. } => true,
-        Command::Move { .. }
-        | Command::Scroll { .. }
-        | Command::Set { .. }
-        | Command::Focus { .. }
-        | Command::State { .. }
-        | Command::Type { .. }
-        | Command::Key { .. }
-        | Command::Window { .. }
-        | Command::Open { .. }
-        | Command::Wait { .. }
-        | Command::WaitFor { .. }
-        | Command::Confirm { .. } => false,
-    }
-}
-
 /// What a point is answered with when the session has no picture: none
 /// came with the snapshot, or a `window` line made it forget the one that
 /// did, which `reshaped` says.
@@ -183,14 +163,14 @@ pub(super) fn need_a_picture(
 #[derive(Debug, Default)]
 pub(super) struct Points {
     at: Vec<At>,
-    /// For a line that presses a mouse button: the element at each of
-    /// `at`. None where the platform names none of the window's.
+    /// The element at each of `at`. None where the platform names none of
+    /// the window's.
     under: Vec<Option<Element>>,
 }
 
 impl Points {
     /// Maps every pixel `command` names into the window as it is now, and
-    /// for a line that presses a mouse button reads what is there.
+    /// reads what is there.
     ///
     /// `stale_ref` with no picture, or with one of a window that has
     /// another size now; `invalid_command` for a pixel the picture lacks;
@@ -220,20 +200,19 @@ impl Points {
         let window = frame.window.ok_or_else(super::own_desktop::no_window)?;
         let at = locate(platform, window, picture, &pixels)?;
         let mut under = Vec::new();
-        if presses(command) {
-            for at in &at {
-                // An error is no answer, and no answer is asked about.
-                let mut read = platform.element_at(window, at.x, at.y).ok().flatten();
-                // It may be the text of a card's field, which the reason
-                // for a stop would repeat, and nothing here says so.
-                if let Some(raw) = &mut read
-                    && raw.role == Role::Text
-                    && only_a_number(&raw.name)
-                {
-                    raw.name.clear();
-                }
-                under.push(read.map(|raw| Element::read(0, 0, raw)));
+        for at in &at {
+            // An error is no answer: a press is asked about, and a line
+            // that presses nothing runs.
+            let mut read = platform.element_at(window, at.x, at.y).ok().flatten();
+            // It may be the text of a card's field, which the reason for a
+            // stop would repeat, and nothing here says so.
+            if let Some(raw) = &mut read
+                && raw.role == Role::Text
+                && only_a_number(&raw.name)
+            {
+                raw.name.clear();
             }
+            under.push(read.map(|raw| Element::read(0, 0, raw)));
         }
         Ok(Self { at, under })
     }
@@ -245,23 +224,21 @@ impl Points {
         Place::Point(*at, self.under(x, y).map(|under| under.name.clone()))
     }
 
-    /// The element at the pixel `x,y`, when the line presses a mouse
-    /// button there and the platform named one.
+    /// The element at the pixel `x,y`, when the platform named one.
     pub fn under(&self, x: u32, y: u32) -> Option<&Element> {
         let place = self.at.iter().position(|at| at.pixel == (x, y))?;
         self.under.get(place)?.as_ref()
     }
 
-    /// Where on screen the element at each point of a line that presses
-    /// is, in the line's order. None where none is named, and for one
-    /// with no place.
+    /// Where on screen the element at each point is, in the line's order.
+    /// None where none is named, and for one with no place.
     pub fn places(&self) -> Vec<Option<Bounds>> {
         let place = |under: &Option<Element>| under.as_ref()?.bounds;
         self.under.iter().map(place).collect()
     }
 
-    /// `refused` when a press lands on a disabled element, as it is for a
-    /// numbered one.
+    /// `refused` when the element at a point is disabled, whatever the line
+    /// does there, as it is for a numbered one.
     pub fn none_disabled(&self) -> Result<(), Error> {
         let disabled = |under: &Option<Element>| {
             let under = under.as_ref();
