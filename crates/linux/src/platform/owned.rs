@@ -13,7 +13,6 @@
 //! no managed windows: its apps have them in the tree of their window. A
 //! list they do not have there is owned too (`drop_down`).
 
-use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use offhand_core::error::{Error, ErrorCode};
@@ -117,7 +116,7 @@ impl LinuxPlatform {
     }
 
     /// What `Platform::windows` answers: every managed window that no other
-    /// owns.
+    /// owns, front first.
     pub(super) fn list(&mut self) -> Result<Vec<Window>, Error> {
         let made = window_list::made(&self.desktop)?;
         let owners = owners(&self.desktop, &made)?;
@@ -165,8 +164,6 @@ impl LinuxPlatform {
                 owned.push(dialog.handle);
             }
         }
-        let stack = window_list::stacked(&self.desktop)?;
-        owned.sort_by_key(|dialog| Reverse(stack.iter().position(|id| u64::from(*id) == dialog.0)));
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
         let lists = self.drop_downs(id)?.into_iter().map(|open| open.list);
         Ok(lists.chain(owned).collect())

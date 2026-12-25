@@ -222,6 +222,8 @@ mod window_control_tests;
 mod window_control_wm_tests;
 mod window_list;
 #[cfg(test)]
+mod window_list_live_tests;
+#[cfg(test)]
 mod window_list_tests;
 mod window_request;
 #[cfg(test)]
