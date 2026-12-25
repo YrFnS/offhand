@@ -234,6 +234,7 @@ impl Holder {
         Session::unbound(self.mode, rules, limits, self.actions.clone())
             .with_confirmation(&self.safety)
             .with_person(&self.drive)
+            .with_marks(&self.marks)
             .with_seat(self.seat.clone())
             .with_side(self.side.clone())
             .with_windows()

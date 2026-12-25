@@ -1,0 +1,95 @@
+//! What offhand draws over the person's desktop (`Platform::draw`): plain
+//! rectangles in one colour each, and lines of text. What they mean is made in
+//! core, so that each platform has as little to draw as can be.
+
+use crate::config::Corner;
+use crate::perception::Bounds;
+
+/// A colour of a drawing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Colour {
+    #[default]
+    Red,
+    Orange,
+    Green,
+    Blue,
+}
+
+impl Colour {
+    pub const ALL: [Self; 4] = [Self::Red, Self::Orange, Self::Green, Self::Blue];
+
+    /// Its red, green and blue. White text reads well on each.
+    pub const fn rgb(self) -> [u8; 3] {
+        match self {
+            Self::Red => [0xc6, 0x28, 0x28],
+            Self::Orange => [0xb3, 0x5a, 0x00],
+            Self::Green => [0x1b, 0x7a, 0x2f],
+            Self::Blue => [0x15, 0x5f, 0xb8],
+        }
+    }
+}
+
+/// Rectangles of the screen in one colour, which together make one form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Form {
+    pub colour: Colour,
+    pub parts: Vec<Bounds>,
+}
+
+/// Where the text of a label begins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum At {
+    /// Its upper left corner at this point of the screen, as far as the label
+    /// then stays on it.
+    Point(i32, i32),
+    /// In a corner of the person's main display.
+    Corner(Corner),
+}
+
+/// One line of white text on a ground of the colour. The text may be of the
+/// screen or the model: a platform shows what it cannot draw as an escape.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Label {
+    pub text: String,
+    pub colour: Colour,
+    pub at: At,
+}
+
+/// All that is drawn at one time.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Drawing {
+    pub forms: Vec<Form>,
+    pub labels: Vec<Label>,
+}
+
+impl Drawing {
+    pub const fn is_empty(&self) -> bool {
+        self.forms.is_empty() && self.labels.is_empty()
+    }
+}
+
+/// How thick the line of a form is, in pixels.
+const LINE: i32 = 4;
+
+/// The lines of a frame around `around`, just outside of it.
+pub fn frame(around: Bounds) -> Vec<Bounds> {
+    let (left, top) = (around.x - LINE, around.y - LINE);
+    let thick = LINE.unsigned_abs();
+    let (width, height) = (around.width + 2 * thick, around.height + 2 * thick);
+    let part = |x, y, width, height| Bounds {
+        x,
+        y,
+        width,
+        height,
+    };
+    let (right, bottom) = (
+        around.x.saturating_add_unsigned(around.width),
+        around.y.saturating_add_unsigned(around.height),
+    );
+    vec![
+        part(left, top, width, thick),
+        part(left, bottom, width, thick),
+        part(left, around.y, thick, around.height),
+        part(right, around.y, thick, height - 2 * thick),
+    ]
+}

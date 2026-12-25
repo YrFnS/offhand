@@ -9,6 +9,7 @@ use super::action::ElementAction;
 use super::answer::Answer;
 use super::capture::{CaptureTarget, Captured};
 use super::clipboard::Clipboard;
+use super::drawing::Drawing;
 pub use super::fake_person::FakePerson;
 use super::input::{InputEvent, InputKey};
 use super::interface::Platform;
@@ -108,25 +109,21 @@ impl FakePlatform {
         self.failure = Some((calls, error));
     }
 
-    /// Every action and input event that succeeded, oldest first. Reads
-    /// and questions are not listed.
+    /// Every action and input event that succeeded, oldest first.
     pub fn received(&self) -> &[Received] {
         &self.received
     }
 
-    /// The actions of those that `act_in_drive` was asked for.
     pub fn in_drive(&self) -> &[ElementAction] {
         &self.in_drive
     }
 
-    /// Scripts what the person says to one question. Answers are given in
-    /// the order they were scripted, one for each question.
+    /// Scripts what the person says to one question, in their order.
     pub fn answer(&mut self, answer: Answer) {
         self.answers.push_back(answer);
     }
 
-    /// Every question `confirm` showed, oldest first, with how long it was
-    /// told to wait.
+    /// Every question `confirm` showed, oldest first, and how long it waits.
     pub fn asked(&self) -> &[(String, Duration)] {
         &self.asked
     }
@@ -204,6 +201,10 @@ impl Platform for FakePlatform {
     ) -> Result<Option<WindowHandle>, Error> {
         self.injected_failure()?;
         Ok(self.asks_for_a_file(window, named))
+    }
+
+    fn draw(&mut self, drawing: &Drawing) -> Result<(), Error> {
+        self.person.draws(drawing)
     }
 
     fn owners(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {

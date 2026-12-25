@@ -74,6 +74,12 @@ settle_quiet_millis = 150
 settle_most_millis = 1500
 act_window_chars = 4000
 
+[marks]
+next_action = false
+before_millis = 400
+state = false
+corner = "top-right"
+
 [own_desktop]
 packaged_apps = ["Microsoft.Paint"]
 screen_width = 1280

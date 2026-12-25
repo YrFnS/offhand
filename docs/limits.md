@@ -13,6 +13,9 @@ of these is an open fault: those are in the
 - A window is checked right before an action, and Windows and X11 let it change
   between the check and the event. offhand checks before each event and lets go
   of what it holds, but the first moment cannot be closed.
+- The bar of `[marks]` has no buttons, since clicks go through it. The stop key
+  stops the session, and a question has its own window. The frame of `[marks]`
+  is drawn only where the element's window shows, and not for a point.
 - Input is watched while a batch acts and not between batches, by the privacy
   rule. In drive mode a person's input between two batches pauses nothing.
 - A question shows the number of characters bound for a password or card field,

@@ -89,6 +89,7 @@ pub struct Session {
     pub(super) opening: super::brought::Opening,
     pub(super) opens: super::close::Opens,
     pub(super) lent: super::clipboard::Lent,
+    pub(super) drawn: super::marks::Drawn,
     /// Whether a line acted since the window was read at rest (see `names`).
     pub(super) stirred: bool,
     pub(super) pieces: super::piece::Pieces,
@@ -147,6 +148,7 @@ impl Session {
             opening: super::brought::Opening::default(),
             opens: super::close::Opens::default(),
             lent: super::clipboard::Lent::of(&Drive::default()),
+            drawn: super::marks::Drawn::default(),
             stirred: false,
             pieces: super::piece::Pieces::default(),
             asking: Asking::from_settings(&Safety::default()),
@@ -343,7 +345,8 @@ impl Session {
         let screen = self.screen_after(platform, acted, already && !did.began);
         self.unmoved =
             matches!(screen, Screen::Unchanged { .. }) && self.printed_all(batch, typing);
-        let notes = platform.notes().into();
+        let mut notes = platform.notes();
+        self.marks_end(platform, &mut notes);
         Ok(BatchResult {
             done,
             dropped: batch.len() - done - usize::from(stopped.is_some()),
@@ -354,7 +357,7 @@ impl Session {
             // A stop outranks it.
             paused: (!paused && self.paused() && !self.stopped())
                 .then(|| self.person.why().to_owned()),
-            notes,
+            notes: notes.into(),
             clips: Box::default(),
         })
     }

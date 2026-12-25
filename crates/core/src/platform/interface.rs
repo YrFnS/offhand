@@ -7,6 +7,7 @@ use super::answer::Answer;
 use super::cannot;
 use super::capture::{CaptureTarget, Captured};
 use super::clipboard::Clipboard;
+use super::drawing::Drawing;
 use super::input::InputEvent;
 use super::listing::{App, Display};
 use super::made_by::MadeBy;
@@ -260,8 +261,7 @@ pub trait Platform {
         cannot("say which window shows at a point")
     }
 
-    /// The part of `whole`, where `windows` lists `window`, that a picture of
-    /// it shows now: all of it, unless `capture` leaves a rim out.
+    /// The part of `whole`, the place of `window`, that a picture of it shows.
     fn pictured(&mut self, _: WindowHandle, whole: Bounds) -> Bounds {
         whole
     }
@@ -288,17 +288,15 @@ pub trait Platform {
         Ok(self.element_at(on, x, y)?.into_iter().collect())
     }
 
-    /// Whether the person is shown the agent's own desktop right now: true
-    /// only while the window that shows it on theirs is there to be seen, not
-    /// hidden or minimised, on a display, and served. It only looks, and does
-    /// not say that nothing covers that window or that they look at it.
+    /// Whether the person is shown the agent's own desktop right now: true only
+    /// while the window that shows it on theirs is on a display, not hidden or
+    /// minimised, and served. It does not say that nothing covers that window.
     fn shown_to_person(&mut self) -> bool {
         false
     }
 
-    /// Shows the person the agent's own desktop from now on, in the window
-    /// `shown_to_person` speaks of, as `watch` says. It returns once that
-    /// window is there to be seen, or with why it is not.
+    /// Shows the person the agent's own desktop from now on, as `watch` says,
+    /// and returns once that window is there, or with why it is not.
     fn show_to_person(&mut self, watch: &Watch) -> Result<(), Error> {
         let _ = watch;
         cannot("show the person a desktop of the agent's own")
@@ -330,7 +328,7 @@ pub trait Platform {
     /// app shows it, when `post` would send the element's keys through
     /// `window` and not to a window that is the element: an element of a
     /// document a browser shows. Empty for such a page that gives no
-    /// address. None for every other element. It only reads. A browser shows
+    /// address. None for every other element. A browser shows
     /// its settings, its developer tools and files as documents too, and keys
     /// posted there can change it or run script, so core posts none for a page
     /// whose address `open` would not go to unasked.
@@ -352,8 +350,8 @@ pub trait Platform {
     ///
     /// A change is asked without waiting on the app, which may hang. The
     /// window is then read until it shows the change or has stopped changing
-    /// (`Still`), and for no longer than one request to an app may take.
-    /// `Placed` says when each change is asked, and what it leaves alone.
+    /// (`Still`), for one request to an app at most. `Placed` says when each
+    /// change is asked, and what it leaves alone.
     fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
         let _ = (window, to);
         cannot("move, resize, minimize, maximize or restore a window, or bring it to the front")
@@ -386,11 +384,16 @@ pub trait Platform {
         cannot("read or change the clipboard")
     }
 
-    /// Whether this desktop may give a minimized window the front and the
-    /// keyboard when it is brought back: true where a window manager is asked
-    /// for that and decides itself, and for a platform that has not said. Core
-    /// then refuses `Restore` of a minimized window on the person's desktop and
-    /// names `window front`, and asks `Front` of a minimized window.
+    /// Draws `drawing` over the person's desktop in the place of the one
+    /// before; nothing for an empty one. It takes no click, no keyboard and no
+    /// front, and is in no list and no picture that the platform gives.
+    fn draw(&mut self, drawing: &Drawing) -> Result<(), Error> {
+        let _ = drawing;
+        cannot("draw over the desktop")
+    }
+
+    /// Whether a minimized window may get the front and the keyboard when it is
+    /// brought back: true where a window manager decides that, and by default.
     fn restore_takes_front(&mut self) -> bool {
         true
     }
