@@ -9,7 +9,7 @@
 //! `pictured` adds a picture of one that has little to read,
 //! `changing` tells a clock in it from a change that matters,
 //! `plain` answers in the place of the model a task that is one plain step,
-//! `reply` reads that text, `past` lists the lines of the model's earlier
+//! `reply` reads that text, `arriving` a line at a time while it is written, `past` lists the lines of the model's earlier
 //! replies for each turn and `noted` what it wrote down in them for
 //! itself, `words` holds what the model
 //! is told (offhand's rules, then the person's notes from the config
@@ -24,8 +24,10 @@
 //! window the session has, a question to the person, a stop or a pause.
 
 mod again;
+mod arriving;
 mod changing;
 mod ends;
+mod given;
 mod look;
 mod model;
 mod noted;
@@ -39,15 +41,18 @@ mod task;
 mod timing;
 mod words;
 
+pub use given::Task;
 pub use model::{Model, ModelError, STOP_LOOK, Turn};
 pub use plain::is_plain;
 pub use script::Scripted;
 pub use step::{Check, End, Step, Took};
-pub use task::{Task, run};
+pub use task::run;
 pub use timing::{Ended, Timing};
 
 #[cfg(test)]
 mod again_tests;
+#[cfg(test)]
+mod arriving_tests;
 #[cfg(test)]
 mod bounds_tests;
 #[cfg(test)]

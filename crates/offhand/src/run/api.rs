@@ -29,7 +29,6 @@ pub(super) enum Api {
 /// What a model is asked.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Asked<'a> {
-    pub model: &'a str,
     /// offhand's rules and the person's notes.
     pub rules: Option<&'a str>,
     pub said: &'a str,
@@ -96,7 +95,7 @@ impl Api {
         }
     }
 
-    pub fn body(self, asked: Asked<'_>) -> Value {
+    pub fn body(self, model: &str, asked: Asked<'_>) -> Value {
         let content = match (asked.picture, self) {
             (None, _) => asked.said.into(),
             (Some(data), Self::Chat) => {
@@ -120,8 +119,7 @@ impl Api {
             Self::Chat => {
                 let rules = rules.map(|rules| json!({ "role": "system", "content": rules }));
                 let said: Vec<Value> = rules.into_iter().chain([user]).collect();
-                let mut body =
-                    json!({ "model": asked.model, "messages": said, "stream": asked.stream });
+                let mut body = json!({ "model": model, "messages": said, "stream": asked.stream });
                 if let Some(effort) = effort {
                     body["reasoning_effort"] = effort.into();
                 }
@@ -129,7 +127,7 @@ impl Api {
             }
             Self::Messages { reply_tokens } => {
                 let mut body = json!({
-                    "model": asked.model,
+                    "model": model,
                     "max_tokens": reply_tokens,
                     "messages": [user],
                     "stream": asked.stream,
@@ -190,25 +188,12 @@ impl Api {
         }
         Ok(reply.to_owned())
     }
-
-    /// Whether `line` of a reply that is sent piece by piece holds some text
-    /// of it, and not only that it begins or that the model thinks.
-    pub fn holds_text(self, line: &[u8]) -> bool {
-        let read = line.strip_prefix(b"data:");
-        let read = read.and_then(|data| serde_json::from_slice::<Value>(data).ok());
-        let at = match self {
-            Self::Chat => "/choices/0/delta/content",
-            Self::Messages { .. } => "/delta/text",
-        };
-        let text = read.as_ref().and_then(|read| read.pointer(at)?.as_str());
-        text.is_some_and(|text| !text.is_empty())
-    }
 }
 
 /// Whether a message that ended for the reason `stop` is all the model had
 /// to say. One that was cut could end in the middle of a line, and the half
 /// of a line can be a line of its own: `click #1` of `click #12`.
-fn whole(stop: Option<&str>, reply_tokens: u32) -> Result<(), ModelError> {
+pub(super) fn whole(stop: Option<&str>, reply_tokens: u32) -> Result<(), ModelError> {
     match stop {
         Some("end_turn" | "stop_sequence") => Ok(()),
         Some("max_tokens") => Err(ModelError::Final(format!(
