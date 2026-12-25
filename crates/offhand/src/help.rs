@@ -138,8 +138,9 @@ Options for run:
                                      turn, with a line `---` between two: command lines, or
                                      the one line `done \"...\"` or `fail \"...\"`. Without
                                      it the model is what the [harness] table of the config
-                                     names (name, model, base_url, key_env, reply_millis,
-                                     standby): a CLI harness, a program on this computer, or
+                                     names (name, model, base_url, key_env, efforts,
+                                     reply_millis, standby): a CLI harness, a program on this
+                                     computer, or
                                      with the name `openai-compatible` the HTTP endpoint at
                                      base_url, whose key is in the variable key_env names,
                                      one that begins with OFFHAND_. The task and the window's

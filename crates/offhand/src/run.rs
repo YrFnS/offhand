@@ -53,6 +53,7 @@ mod answer;
 mod claude;
 mod codex;
 mod codex_events;
+mod effort;
 mod harness;
 mod own_key;
 mod print;
@@ -74,6 +75,8 @@ mod codex_tests;
 mod config_tests;
 #[cfg(test)]
 mod done_tests;
+#[cfg(test)]
+mod effort_tests;
 #[cfg(test)]
 mod end_tests;
 #[cfg(test)]

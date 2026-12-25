@@ -20,6 +20,14 @@ const URL_CHARS_MOST: usize = 500;
 
 /// The most characters `key_env` may hold.
 const KEY_ENV_CHARS_MOST: usize = 100;
+
+/// The most words `efforts` may hold. Each that a model refuses is one more
+/// request on the first turn of a run.
+const EFFORTS_MOST: usize = 5;
+
+/// The most characters one of them may hold.
+const EFFORT_CHARS_MOST: usize = 20;
+
 /// What the name in `key_env` begins with. The agent that offhand serves
 /// can edit the config file, and the value of the variable goes to the
 /// host the file names: with this, the file can name a variable the person
@@ -82,6 +90,14 @@ pub struct Harness {
     /// as a model server on this computer needs none. `KEY_ENV_START`, then
     /// letters, digits and `_`, at most `KEY_ENV_CHARS_MOST` characters.
     pub key_env: String,
+    /// How little the model of an endpoint is asked to think before each
+    /// reply (`reasoning_effort`), as the service names it, the least first.
+    /// A run asks with the first word its model does not refuse, and with
+    /// none when it refuses each. Empty: nothing is asked for. At most
+    /// `EFFORTS_MOST` words of small letters, digits, `-` and `_`, each at
+    /// most `EFFORT_CHARS_MOST` characters. A CLI harness is asked for none
+    /// of them.
+    pub efforts: Vec<String>,
     /// The longest one reply may take, in milliseconds, before the harness
     /// is ended, or the request given up, and the run with it. At least 1.
     pub reply_millis: u32,
@@ -101,6 +117,7 @@ impl Default for Harness {
             model: String::new(),
             base_url: String::new(),
             key_env: String::new(),
+            efforts: ["minimal", "low"].map(str::to_owned).into(),
             reply_millis: 120_000,
             standby: true,
         }
@@ -139,6 +156,19 @@ impl Harness {
                 "harness.key_env must be the name of an environment variable made for offhand, \
                  never the key itself and no variable of another program: `OFFHAND_`, then \
                  letters, digits and `_`, at most 100 characters",
+            );
+        }
+        let word = |word: &String| {
+            !word.is_empty()
+                && word.len() <= EFFORT_CHARS_MOST
+                && word
+                    .bytes()
+                    .all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_'))
+        };
+        if self.efforts.len() > EFFORTS_MOST || !self.efforts.iter().all(word) {
+            return invalid(
+                "harness.efforts must be at most 5 words, each of at most 20 small letters, \
+                 digits, `-` and `_`, as in `low`",
             );
         }
         match self.name {

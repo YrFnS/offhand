@@ -37,6 +37,7 @@ name = "none"
 model = ""
 base_url = ""
 key_env = ""
+efforts = ["minimal", "low"]
 reply_millis = 120000
 standby = true
 

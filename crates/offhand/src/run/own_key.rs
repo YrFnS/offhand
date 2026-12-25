@@ -4,7 +4,8 @@
 //! answer as OpenAI's API does. It is asked for the model `harness.model`
 //! names, with offhand's rules and the person's notes as the system
 //! message and the turn as the user message, the whole answer at once: no
-//! tools, no pictures, no setting of the model's. The reply is the text of
+//! tools, no pictures, and of the model's settings only how little it is to
+//! think (see `effort`). The reply is the text of
 //! the first choice (see `answer`), a model's reply like any other: the loop
 //! reads it, and every line of it goes through the session and the gate.
 //!
@@ -43,6 +44,7 @@ use serde_json::json;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use super::answer;
+use super::effort::Efforts;
 use super::harness::REPLY_BYTES_MOST;
 
 /// What the endpoint is told asks it.
@@ -57,6 +59,8 @@ pub struct OwnKey {
     /// The chat-completions route under `harness.base_url`.
     route: String,
     model: String,
+    /// How little the model is asked to think.
+    efforts: Efforts,
     /// The key, none when no variable is named, or why there is none to
     /// send. Never printed: this type has no `Debug`.
     key: Result<Option<String>, String>,
@@ -101,6 +105,7 @@ impl OwnKey {
                 settings.base_url.trim_end_matches('/')
             ),
             model: settings.model.clone(),
+            efforts: Efforts::new(&settings.efforts),
             key: key(&settings.key_env, variable),
             wait,
         })
@@ -133,28 +138,54 @@ fn key(name: &str, variable: &dyn Fn(&str) -> Option<OsString>) -> Result<Option
 }
 
 impl Model for OwnKey {
-    /// One request, sent beside the wait for it, so that the stop key is
-    /// looked at every `STOP_LOOK` while the endpoint holds its answer. A
-    /// request that is late or stopped is given up: nothing waits for it,
-    /// and what it is answered after that is not read.
+    /// One request, or some more on the first turn, for as long as the
+    /// model refuses to think as little as it is asked to (see `effort`):
+    /// `harness.reply_millis` is for all of them together.
     fn reply(
         &mut self,
         turn: &Turn<'_>,
         stopped: &mut dyn FnMut() -> bool,
     ) -> Result<String, ModelError> {
         let key = self.key.clone().map_err(ModelError::Final)?;
-        let body = json!({
-            "model": self.model,
-            "messages": [
-                { "role": "system", "content": turn.instructions },
-                { "role": "user", "content": turn.message() },
-            ],
-            "stream": false,
-        });
-        let (agent, route, body) = (self.agent.clone(), self.route.clone(), body.to_string());
+        let late = Instant::now() + self.wait;
+        loop {
+            let mut body = json!({
+                "model": self.model,
+                "messages": [
+                    { "role": "system", "content": turn.instructions },
+                    { "role": "user", "content": turn.message() },
+                ],
+                "stream": false,
+            });
+            if let Some(effort) = self.efforts.word() {
+                body["reasoning_effort"] = effort.into();
+            }
+            let (status, body) = self.send(key.as_deref(), body.to_string(), late, stopped)?;
+            if !self.efforts.ask_again(status) {
+                return answer::judge(status, &body, key.is_some());
+            }
+        }
+    }
+}
+
+impl OwnKey {
+    /// Sends `body` to the route and gives the status and the body of the
+    /// answer. It is sent beside the wait for it, so that the stop key is
+    /// looked at every `STOP_LOOK` while the endpoint holds its answer. A
+    /// request that is not answered by `late`, or that is stopped, is given
+    /// up: nothing waits for it, and what it is answered after that is not
+    /// read.
+    fn send(
+        &self,
+        key: Option<&str>,
+        body: String,
+        late: Instant,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<(u16, Vec<u8>), ModelError> {
+        let (agent, route) = (self.agent.clone(), self.route.clone());
         let given_up = Arc::new(AtomicBool::new(false));
         let (send, answered) = mpsc::channel();
-        let (header, gone) = (key.clone(), Arc::clone(&given_up));
+        let (header, gone) = (key.map(str::to_owned), Arc::clone(&given_up));
         thread::spawn(move || {
             let mut request = agent.post(route).header("content-type", "application/json");
             if let Some(key) = header {
@@ -171,7 +202,6 @@ impl Model for OwnKey {
             });
             _ = send.send(answer);
         });
-        let late = Instant::now() + self.wait;
         let answer: Result<Result<Answer, ureq::Error>, ModelError> = loop {
             let left = late.saturating_duration_since(Instant::now());
             match answered.recv_timeout(left.min(STOP_LOOK)) {
@@ -188,8 +218,7 @@ impl Model for OwnKey {
             }
         };
         given_up.store(true, Ordering::Relaxed);
-        let (status, body) = whole(answer?, self.wait, key.is_some())?;
-        answer::judge(status, &body, key.is_some())
+        whole(answer?, self.wait, key.is_some())
     }
 }
 
