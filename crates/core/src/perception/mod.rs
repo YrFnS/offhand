@@ -6,6 +6,9 @@ mod cut_tests;
 mod element;
 mod json_form;
 mod mark;
+mod numbers;
+#[cfg(test)]
+mod numbers_tests;
 mod owned;
 mod picture;
 mod role;
@@ -26,6 +29,7 @@ mod whole_tests;
 
 pub use cut::BETWEEN_COLUMNS;
 pub use element::{Bounds, Capabilities, Element, State};
+pub use numbers::Numbered;
 pub use picture::{Picture, base64};
 pub use role::Role;
 pub use screenshot::{Screenshot, Shown};

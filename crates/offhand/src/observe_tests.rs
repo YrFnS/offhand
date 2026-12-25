@@ -8,7 +8,7 @@ use crate::args::{Cli, parse};
 use crate::observe::{Observed, run};
 use crate::screenshot_tests::{Out, capped, pictured};
 use crate::test_desktop::{
-    MAIL_TITLE, bare, desktop, golden, hostile_desktop, is_clean, printed, window,
+    MAIL_TITLE, bare, desktop, golden, hostile_desktop, is_clean, place_mail, printed, window,
 };
 
 /// Runs `offhand observe` with `options` against `platform`.
@@ -238,6 +238,33 @@ fn screenshot_writes_the_picture_and_prints_where_its_pixels_are() {
         platform.captured(),
         [CaptureTarget::Window(WindowHandle(103))]
     );
+}
+
+#[test]
+fn numbers_are_drawn_on_the_picture_and_counted() {
+    let (plain, numbered) = (Out::new("plain"), Out::new("numbered"));
+    let seen = |out: &Out, more: &[&str]| {
+        let file = out.0.display().to_string();
+        let options = [&["--role", "button", "--screenshot", &file], more].concat();
+        let mut platform = pictured();
+        place_mail(&mut platform, (-1280, 0));
+        seen_on(&mut platform, &capped(400), &options).unwrap()
+    };
+    let without = seen(&plain, &[]);
+    let with = seen(&numbered, &["--numbers"]);
+    let said = "the numbers of 2 elements are drawn on it\n";
+    assert_eq!(with.text, format!("{}{said}", without.text));
+    assert_eq!(with.data["numbers"], 2);
+    assert_eq!(without.data["numbers"], Value::Null);
+    // The same size, so a pixel of it is the same place.
+    assert_eq!(plain.size(), numbered.size());
+    assert_ne!(
+        std::fs::read(&plain.0).unwrap(),
+        std::fs::read(&numbered.0).unwrap()
+    );
+    let error = parse(["observe", "--numbers"].map(str::to_owned).into_iter()).unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidArgs);
+    assert!(error.message.contains("--screenshot <file.png>"), "{error}");
 }
 
 #[test]

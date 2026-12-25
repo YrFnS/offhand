@@ -25,7 +25,7 @@ use crate::actions::{Command, Hold, Target};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::perception::{Bounds, Element, Role, Shown};
+use crate::perception::{Bounds, Element, Filter, Numbered, Role, Shown, Snapshot};
 use crate::platform::{Platform, WindowHandle};
 use crate::safety::only_a_number;
 
@@ -82,6 +82,14 @@ pub(super) struct At {
 }
 
 impl Session {
+    /// The elements that `filter` lists of the current snapshot whose numbers
+    /// can stand on a picture of the session's window.
+    pub fn numbered(&self, filter: &Filter) -> Vec<Numbered> {
+        let numbered = |snapshot: &Snapshot| snapshot.numbered(filter, &self.limits).ok();
+        let snapshot = self.snapshot.as_ref();
+        snapshot.and_then(numbered).unwrap_or_default()
+    }
+
     /// Tells the session what the picture just sent of its window showed:
     /// its size in pixels and the rectangle of the screen. A point a line
     /// names is a pixel of that picture from here on. The next `observe`

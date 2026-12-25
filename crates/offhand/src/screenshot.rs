@@ -6,7 +6,7 @@ use std::path::Path;
 
 use offhand_core::config::Config;
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::perception::Screenshot;
+use offhand_core::perception::{Numbered, Screenshot};
 use offhand_core::platform::{CaptureTarget, Platform};
 use serde_json::{Value, json};
 
@@ -47,28 +47,44 @@ pub fn run(
             )
         }
     };
-    let (text, mut data) = save(target, &args.out, config, platform)?;
+    let (text, mut data) = save(target, (&args.out, None), config, platform)?;
     data[key] = shown;
     Ok((format!("{line}\n{text}"), data))
 }
 
 /// Captures `target`, writes the picture to `out` in place of any file of
 /// that name, and returns what `print` says of it. `offhand observe
-/// --screenshot` takes its picture here too.
+/// --screenshot` takes its picture here too, with the elements whose numbers
+/// are drawn on it when it is asked for those.
 pub fn save(
     target: CaptureTarget,
-    out: &Path,
+    (out, numbered): (&Path, Option<&[Numbered]>),
     config: &Config,
     platform: &mut dyn Platform,
 ) -> Result<(String, Value), Error> {
     let shot = Screenshot::new(platform.capture(target)?, config.screenshot.side_pixels)?;
+    let (shot, drawn) = shot.with_numbers(numbered.unwrap_or_default());
     fs::write(out, shot.to_png()).map_err(|error| {
         Error::new(
             ErrorCode::Io,
             format!("the picture was not written to {}: {error}", out.display()),
         )
     })?;
-    Ok(print(&shot))
+    let (mut text, mut data) = print(&shot);
+    if numbered.is_some() {
+        text += &format!("{}\n", numbers(drawn));
+        data["numbers"] = drawn.into();
+    }
+    Ok((text, data))
+}
+
+/// What is said of a picture that `drawn` elements have their number on.
+pub fn numbers(drawn: usize) -> String {
+    match drawn {
+        0 => "no numbers: no element that takes a command has a place on it".to_owned(),
+        1 => "the number of 1 element is drawn on it".to_owned(),
+        _ => format!("the numbers of {drawn} elements are drawn on it"),
+    }
 }
 
 /// The picture's size, the place on screen it shows and the scale between

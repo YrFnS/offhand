@@ -172,6 +172,7 @@ fn observe_reads_every_option() {
                 from: None,
             },
             screenshot: None,
+            numbers: false,
             config: Some(PathBuf::from("c.toml")),
             json: true,
         })
