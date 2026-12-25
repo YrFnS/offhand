@@ -189,7 +189,7 @@ pub(super) fn stop_code(result: &BatchResult) -> Option<ErrorCode> {
 /// a line has passed its checks, after what fails here.)
 pub(super) fn fail_after_the_stop_key(fake: &mut FakePlatform, mode: Mode, error: Error) {
     let looks = match mode {
-        Mode::DryRun => 0,
+        Mode::DryRun | Mode::Guide => 0,
         Mode::Background | Mode::Auto | Mode::Drive => 1,
     };
     fake.fail_after(looks, error);

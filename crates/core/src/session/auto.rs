@@ -109,7 +109,7 @@ impl RealInput {
 /// How `command` acted in an auto session that ran it in `mode`.
 pub(super) const fn way(mode: Mode, command: &Command) -> Way {
     match (mode, command) {
-        (Mode::DryRun | Mode::Background, _) => Way::Behind,
+        (Mode::DryRun | Mode::Guide | Mode::Background, _) => Way::Behind,
         (
             Mode::Auto | Mode::Drive,
             Command::Open { .. }
@@ -131,6 +131,8 @@ pub(super) const fn way(mode: Mode, command: &Command) -> Way {
             | Command::Key { .. }
             | Command::Focus { .. }
             | Command::State { .. }
+            | Command::Shape(_)
+            | Command::Clear
             | Command::Wait { .. }
             | Command::WaitFor { .. }
             | Command::Confirm { .. }
@@ -144,7 +146,7 @@ impl Session {
     /// None in every other mode, which has one answer for its whole life.
     pub const fn real_input(&self) -> Option<&RealInput> {
         match self.mode {
-            Mode::DryRun | Mode::Background | Mode::Drive => None,
+            Mode::DryRun | Mode::Guide | Mode::Background | Mode::Drive => None,
             Mode::Auto => Some(&self.real),
         }
     }
@@ -161,7 +163,7 @@ impl Session {
         command: &Command,
     ) -> Result<Mode, Error> {
         match self.mode {
-            Mode::DryRun | Mode::Background | Mode::Drive => return Ok(self.mode),
+            Mode::DryRun | Mode::Guide | Mode::Background | Mode::Drive => return Ok(self.mode),
             Mode::Auto => {}
         }
         let snapshot = self.live();
@@ -267,7 +269,7 @@ impl Session {
     /// auto mode, where other lines go on, only what the pause refused.
     pub fn held_by_pause(&self, error: &Error) -> bool {
         match self.mode {
-            Mode::DryRun | Mode::Background | Mode::Drive => self.paused(),
+            Mode::DryRun | Mode::Guide | Mode::Background | Mode::Drive => self.paused(),
             Mode::Auto => self.person.is(error),
         }
     }

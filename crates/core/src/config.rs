@@ -295,7 +295,7 @@ impl Config {
     pub fn from_toml(text: &str) -> Result<Self, Error> {
         let config: Self = toml::from_str(text).map_err(|error| faults::refused(&error, text))?;
         match config.default_mode {
-            Mode::DryRun | Mode::Background | Mode::Auto => {}
+            Mode::DryRun | Mode::Guide | Mode::Background | Mode::Auto => {}
             Mode::Drive => {
                 return Err(Error::new(
                     ErrorCode::InvalidConfig,

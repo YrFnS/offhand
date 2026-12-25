@@ -80,7 +80,7 @@ fn run_needs_one_task_and_knows_its_options() {
         ),
         (
             &["x", "--mode", "turbo"],
-            "unknown mode `turbo`; use dry-run, background, auto or drive",
+            "unknown mode `turbo`; use dry-run, background, auto, drive or guide",
         ),
         (
             &["x", "--app", "a", "--title", "b"],

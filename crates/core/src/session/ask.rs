@@ -114,6 +114,8 @@ fn why(command: &Command, reason: &str) -> String {
         | Command::Close { .. }
         | Command::Upload { .. }
         | Command::Clipboard { .. }
+        | Command::Shape(_)
+        | Command::Clear
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Named(_) => reason.to_owned(),
@@ -157,6 +159,8 @@ fn shown(command: &Command, element: Option<&Element>) -> String {
         | Command::Close { .. }
         | Command::Upload { .. }
         | Command::Clipboard { .. }
+        | Command::Shape(_)
+        | Command::Clear
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => return command.to_string(),

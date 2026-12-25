@@ -2,7 +2,7 @@
   "command": "act",
   "error": {
     "code": "invalid_args",
-    "message": "unknown mode `turbo`; use dry-run, background, auto or drive"
+    "message": "unknown mode `turbo`; use dry-run, background, auto, drive or guide"
   },
   "ok": false,
   "version": 1

@@ -130,6 +130,8 @@ fn named(command: &Command) -> Vec<(u32, u32)> {
         | Command::Close { .. }
         | Command::Upload { .. }
         | Command::Clipboard { .. }
+        | Command::Shape(_)
+        | Command::Clear
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => Vec::new(),

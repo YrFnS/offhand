@@ -166,7 +166,7 @@ pub(super) fn answered(result: &Result<BatchResult, Error>, mode: Mode) -> Strin
              done, and the window is as it was",
             result.done
         ),
-        Mode::Background | Mode::Auto | Mode::Drive => {
+        Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive => {
             format!("{} of your {total} lines ran", result.done)
         }
     };
@@ -194,11 +194,11 @@ pub(super) fn answered(result: &Result<BatchResult, Error>, mode: Mode) -> Strin
 pub(super) const fn unchanged(mode: Mode, again: bool) -> &'static str {
     match (mode, again) {
         (Mode::DryRun, _) => "",
-        (Mode::Background | Mode::Auto | Mode::Drive, false) => {
+        (Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive, false) => {
             "; the window below is shown as it was before these lines, so nothing they did \
              shows in it"
         }
-        (Mode::Background | Mode::Auto | Mode::Drive, true) => {
+        (Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive, true) => {
             "; the window below is shown as it was before these lines, and you sent these same \
              lines before with the window as it is. They change nothing: do not send them \
              again. Send other lines, or `done \"what was done\"` if the window shows the task \

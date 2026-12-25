@@ -57,7 +57,7 @@ impl Session {
         let marks = &self.drawn.marks;
         let theirs = matches!(self.desktop, Desktop::Person);
         let acts = match self.mode {
-            Mode::DryRun => false,
+            Mode::DryRun | Mode::Guide => false,
             Mode::Background | Mode::Auto | Mode::Drive => true,
         };
         theirs && acts && (marks.next_action || marks.state)
@@ -106,7 +106,9 @@ impl Session {
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         match self.mode {
             Mode::Drive => self.person.wait(platform, stop_key, before, sleep),
-            Mode::DryRun | Mode::Background | Mode::Auto => stop_key.wait(platform, before, sleep),
+            Mode::DryRun | Mode::Guide | Mode::Background | Mode::Auto => {
+                stop_key.wait(platform, before, sleep)
+            }
         }
     }
 

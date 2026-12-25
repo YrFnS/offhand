@@ -90,6 +90,8 @@ pub struct Session {
     pub(super) opens: super::close::Opens,
     pub(super) lent: super::clipboard::Lent,
     pub(super) drawn: super::marks::Drawn,
+    /// What guide mode has drawn (see `guide`).
+    pub(super) shapes: crate::platform::Drawing,
     /// Whether a line acted since the window was read at rest (see `names`).
     pub(super) stirred: bool,
     pub(super) pieces: super::piece::Pieces,
@@ -149,6 +151,7 @@ impl Session {
             opens: super::close::Opens::default(),
             lent: super::clipboard::Lent::of(&Drive::default()),
             drawn: super::marks::Drawn::default(),
+            shapes: crate::platform::Drawing::default(),
             stirred: false,
             pieces: super::piece::Pieces::default(),
             asking: Asking::from_settings(&Safety::default()),
@@ -305,7 +308,7 @@ impl Session {
         // in auto mode as `mode_of` says, line by line.
         let auto = self.real_input().is_some();
         let mut watching = match self.mode {
-            Mode::DryRun | Mode::Background => self.person.watch(platform, false)?,
+            Mode::DryRun | Mode::Guide | Mode::Background => self.person.watch(platform, false)?,
             Mode::Auto => Watching::later(platform),
             Mode::Drive => self.person.watch(platform, true)?,
         };

@@ -13,9 +13,8 @@ impl Holder {
     /// and on the agent's own desktop, which no real input reaches.
     pub(super) fn real_input(&self) -> String {
         match (self.mode, self.own.desktop) {
-            (Mode::DryRun | Mode::Background | Mode::Drive, _) | (Mode::Auto, Desktop::Own) => {
-                String::new()
-            }
+            (Mode::DryRun | Mode::Guide | Mode::Background | Mode::Drive, _)
+            | (Mode::Auto, Desktop::Own) => String::new(),
             (Mode::Auto, Desktop::Person) => {
                 let session = self.bound.as_ref().map(|bound| &bound.session);
                 let session = session.or(self.own.opening.as_ref());

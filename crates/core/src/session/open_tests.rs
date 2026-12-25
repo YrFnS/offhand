@@ -111,7 +111,7 @@ fn a_folder_and_another_scheme_wait_for_the_person_in_every_mode_that_opens() {
             let mut fake = machine();
             let result = run(mode, &mut fake, line);
             let (code, asked) = match mode {
-                Mode::DryRun => (ErrorCode::NeedsConfirm, 0),
+                Mode::DryRun | Mode::Guide => (ErrorCode::NeedsConfirm, 0),
                 // It opens nothing on the person's desktop, so it asks nobody.
                 Mode::Background => (ErrorCode::NeedsDrive, 0),
                 Mode::Auto | Mode::Drive => (ErrorCode::NeedsConfirm, 1),

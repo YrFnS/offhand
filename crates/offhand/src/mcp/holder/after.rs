@@ -45,7 +45,9 @@ impl Holder {
         let text = text.filter(|_| result.stopped.is_none());
         let looks = match self.mode {
             Mode::DryRun => false,
-            Mode::Background | Mode::Auto | Mode::Drive => may_have_moved(result) || text.is_some(),
+            Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive => {
+                may_have_moved(result) || text.is_some()
+            }
         };
         let told = self.limits.act_window_chars > 0 || text.is_some();
         if !looks || !told || self.running().is_err() {

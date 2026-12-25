@@ -162,7 +162,7 @@ fn a_press_where_nothing_is_named_waits_for_the_person() {
         let result = run_pictured(mode, &mut desk, "click 540,210");
         let code = match mode {
             Mode::Background => ErrorCode::NeedsDrive,
-            Mode::DryRun | Mode::Auto | Mode::Drive => ErrorCode::NeedsConfirm,
+            Mode::DryRun | Mode::Guide | Mode::Auto | Mode::Drive => ErrorCode::NeedsConfirm,
         };
         assert_eq!(stop_code(&result), Some(code), "{mode:?}");
         assert!(desk.fake.received().is_empty(), "{mode:?}");

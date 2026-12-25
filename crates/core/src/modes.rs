@@ -1,4 +1,4 @@
-//! The four ways a session may act.
+//! The five ways a session may act, one of which acts on nothing but shows.
 
 use std::str::FromStr;
 
@@ -21,6 +21,9 @@ pub enum Mode {
     Auto,
     /// Post real mouse and keyboard input.
     Drive,
+    /// Point at what the person may do themselves, with shapes over their
+    /// desktop. Every line that acts is refused (see `session::guide`).
+    Guide,
 }
 
 impl Mode {
@@ -31,6 +34,7 @@ impl Mode {
             Self::Background => "background",
             Self::Auto => "auto",
             Self::Drive => "drive",
+            Self::Guide => "guide",
         }
     }
 }
@@ -44,9 +48,10 @@ impl FromStr for Mode {
             "background" => Ok(Self::Background),
             "auto" => Ok(Self::Auto),
             "drive" => Ok(Self::Drive),
+            "guide" => Ok(Self::Guide),
             other => Err(Error::new(
                 ErrorCode::InvalidArgs,
-                format!("unknown mode `{other}`; use dry-run, background, auto or drive"),
+                format!("unknown mode `{other}`; use dry-run, background, auto, drive or guide"),
             )),
         }
     }
