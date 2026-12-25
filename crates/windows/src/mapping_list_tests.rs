@@ -1,6 +1,11 @@
-//! What is said of a list that has more rows than it shows.
+//! What is said of a list that has more rows than it shows, and of the lists
+//! and links of Firefox.
 
-use crate::mapping::{Properties, Setting, capabilities, percent, state};
+use windows::Win32::UI::Accessibility::{
+    UIA_ComboBoxControlTypeId, UIA_EditControlTypeId, UIA_HyperlinkControlTypeId,
+};
+
+use crate::mapping::{GECKO, Properties, Setting, capabilities, percent, setting, state};
 
 /// Such a list takes the name of a row with `set`, which the safety gate
 /// judges as a click on that row (`chosen`).
@@ -43,4 +48,29 @@ fn a_list_is_at_its_top_or_its_end_only_when_it_is() {
         ..Properties::default()
     };
     assert_eq!(state(&scrolled).scrolled, Some(40));
+}
+
+#[test]
+fn only_a_field_with_parts_takes_a_date() {
+    assert_eq!(Setting::PageDate.or_no_parts(|| true), Setting::PageDate);
+    assert_eq!(Setting::PageDate.or_no_parts(|| false), Setting::Nothing);
+    let asked = || panic!("nothing else is asked for its parts");
+    assert_eq!(Setting::Text.or_no_parts(asked), Setting::Text);
+}
+
+/// What Firefox says can be written: its address bar and a field take a text,
+/// a `select` the name of an option, and a link nothing, though the call that
+/// writes one succeeds.
+#[test]
+fn firefox_takes_a_value_only_where_it_does_something() {
+    for (control_type, text, does) in [
+        (UIA_ComboBoxControlTypeId, true, Setting::OptionOrText),
+        (UIA_ComboBoxControlTypeId, false, Setting::Option),
+        (UIA_EditControlTypeId, true, Setting::Text),
+        (UIA_HyperlinkControlTypeId, true, Setting::Nothing),
+        (UIA_HyperlinkControlTypeId, false, Setting::Nothing),
+    ] {
+        let does_it = setting(control_type, GECKO, Some(false), text);
+        assert_eq!(does_it, does, "{control_type:?} {text}");
+    }
 }
