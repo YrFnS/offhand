@@ -12,6 +12,8 @@
 //!
 //! What ends a task:
 //!
+//! - The line of a task that is one plain command, once it ran (see `plain`).
+//!   Nobody said what the window has to show then, so no look follows.
 //! - `done`, once a fresh look agrees. The model says `done` of the window
 //!   it was shown. The loop then reads the window again: when it reads the
 //!   same, the task ends. When it reads otherwise, the model said `done`
@@ -60,21 +62,22 @@ use std::time::Duration;
 
 use super::again;
 use super::changing::Changing;
+use super::ends::{halted, unanswered};
 use super::look::look;
 use super::model::{Model, Turn};
 use super::noted::Noted;
 use super::past::{self, Past};
 use super::pictured::picture;
+use super::plain::Plain;
 use super::reply::{self, Reply};
 use super::step::{Check, End, Step, Took};
 use super::timing::{Ended, Timing};
 use super::words;
 use crate::actions::Command;
 use crate::config::{Limits, Run, ScreenshotSettings};
-use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::Platform;
-use crate::session::{BatchResult, ChooseWindow, Session};
+use crate::session::{ChooseWindow, Session};
 
 /// A task and the settings that bound it.
 #[derive(Debug, Clone, Copy)]
@@ -92,18 +95,15 @@ pub struct Task<'a> {
     /// How the pictures of a window with little to read are taken, for a
     /// model that takes them. None: no picture is (see `pictured`).
     pub pictures: Option<&'a ScreenshotSettings>,
+    /// Whether a task that is one plain command runs with no model.
+    pub plain: bool,
 }
 
 /// The reply before the look that is being taken.
 enum Last {
-    /// `done`, for this reason; `said` is the whole reply, and `timing`
-    /// what its step took up to the reply.
-    Claim {
-        said: String,
-        reason: String,
-        pictured: bool,
-        timing: Timing,
-    },
+    /// `done`, for this reason, in the step so far: what became of it is
+    /// known after this look.
+    Claim { reason: String, step: Box<Step> },
     /// Lines: whether one of them ran, whether the model had sent the same
     /// lines before of the window as it read then, and the lines as `past`
     /// lists them.
@@ -137,6 +137,7 @@ pub fn run(
     window: &mut ChooseWindow<'_>,
     told: &mut dyn FnMut(Step),
 ) -> Ended {
+    let mut plain = Plain::of(task.words).filter(|_| task.plain);
     // What the model is told of its last reply, and the window it was
     // shown then.
     let (mut answer, mut shown) = (String::new(), None);
@@ -177,23 +178,13 @@ pub fn run(
         }
         match last.take() {
             None => changing.forget(),
-            Some(Last::Claim {
-                said,
-                reason,
-                pictured,
-                timing,
-            }) => {
+            Some(Last::Claim { reason, mut step }) => {
                 let check = changing.check(shown.as_ref(), &screen, may_change);
-                let took = Took::Done {
+                step.took = Took::Done {
                     reason: reason.clone(),
                     check,
                 };
-                told(Step {
-                    said,
-                    took,
-                    pictured,
-                    timing,
-                });
+                told(*step);
                 answer = match check {
                     Check::Same | Check::Ticking => return ended(End::Done(reason)),
                     Check::Changed => words::changed_since(&reason, changing.told(may_change)),
@@ -231,7 +222,11 @@ pub fn run(
             let (number, app) = (&mut number, &mut app);
             look(session, platform, window, task.limits, number, app, true)
         };
-        let (of, begun) = (task.pictures, session.now());
+        let plain = plain
+            .take()
+            .and_then(|plain| plain.line(session.was_shown()));
+        let of = task.pictures.filter(|_| plain.is_none());
+        let begun = session.now();
         let picture = picture(session, platform, model, of, &mut screen, &mut again);
         let pictured = picture.is_some();
         let observe = observe + session.now().saturating_sub(begun);
@@ -246,7 +241,11 @@ pub fn run(
             picture: picture.as_ref(),
         };
         let asking = session.now();
-        let said = again::reply(model, &turn, task.run, session, platform);
+        let said = match plain.clone() {
+            Some(line) => Ok(line),
+            None => again::reply(model, &turn, task.run, session, platform),
+        };
+        let plain = plain.is_some();
         let replied = session.now().saturating_sub(asking);
         let timing = Timing::replied(observe, replied, model.transport());
         // Stopped while the model was asked: what it answered is not read.
@@ -263,16 +262,18 @@ pub fn run(
             end,
             last_look: None,
         };
+        let step = |said, took, timing| Step {
+            said,
+            plain,
+            took,
+            pictured,
+            timing,
+        };
         match reply::parse(&said, task.limits.batch_lines) {
             Err(why) => {
                 answer = words::asked_again(&why);
                 let took = Took::Nothing(why);
-                told(Step {
-                    said,
-                    took,
-                    pictured,
-                    timing,
-                });
+                told(step(said, took, timing));
                 unusable += 1;
                 if unusable > task.run.ask_again {
                     return inside(End::NoCommand);
@@ -280,22 +281,19 @@ pub fn run(
             }
             Ok(Reply::Fail(reason)) => {
                 let took = Took::Fail(reason.clone());
-                told(Step {
-                    said,
-                    took,
-                    pictured,
-                    timing,
-                });
+                told(step(said, took, timing));
                 return inside(End::Failed(reason));
             }
             Ok(Reply::Done(reason)) => {
                 unusable = 0;
-                last = Some(Last::Claim {
-                    said,
-                    reason,
-                    pictured,
-                    timing,
-                });
+                // Held against the next look, which says what became of it.
+                let check = Check::Unread;
+                let took = Took::Done {
+                    reason: reason.clone(),
+                    check,
+                };
+                let step = Box::new(step(said, took, timing));
+                last = Some(Last::Claim { reason, step });
             }
             Ok(Reply::Lines(lines, notes)) => {
                 unusable = 0;
@@ -323,55 +321,22 @@ pub fn run(
                 if !again {
                     tried.push(lines.clone());
                 }
+                let over = result.as_ref().is_ok_and(|ran| ran.stopped.is_none());
+                let reason = words::ran_plain(&said, session.mode());
                 let took = Took::Lines {
                     lines,
                     answer: result,
                 };
-                told(Step {
-                    said,
-                    took,
-                    pictured,
-                    timing,
-                });
+                told(step(said, took, timing));
                 if let Some(asked) = asked {
                     return inside(End::NeedsConfirm(asked));
+                }
+                if plain && over && halted(session).is_none() {
+                    return inside(End::Done(reason));
                 }
                 last = Some(Last::Lines { ran, again, sent });
             }
         }
         shown = Some(screen);
-    }
-}
-
-/// Why the run ends when the person has stopped or paused the session.
-/// The stop outranks the pause, as in the session.
-fn halted(session: &Session) -> Option<End> {
-    if session.stopped() {
-        Some(End::Stopped)
-    } else if session.paused() {
-        Some(End::Paused)
-    } else {
-        None
-    }
-}
-
-/// What the session answered for a line that waited for the person's yes
-/// and did not get it. None for a batch that met no such line.
-pub(super) fn unanswered(result: &Result<BatchResult, Error>) -> Option<String> {
-    let error = match result {
-        Ok(result) => &result.stopped.as_ref()?.error,
-        Err(error) => error,
-    };
-    match error.code {
-        ErrorCode::NeedsConfirm => Some(error.message.clone()),
-        ErrorCode::InvalidArgs
-        | ErrorCode::InvalidCommand
-        | ErrorCode::InvalidConfig
-        | ErrorCode::Io
-        | ErrorCode::NeedsDrive
-        | ErrorCode::PermissionMissing
-        | ErrorCode::Refused
-        | ErrorCode::StaleRef
-        | ErrorCode::Unsupported => None,
     }
 }

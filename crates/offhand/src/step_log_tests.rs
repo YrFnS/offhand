@@ -45,6 +45,7 @@ fn steps() -> Vec<Step> {
         Step {
             said: "secret-said-1".to_owned(),
             took: Took::Nothing("secret-why".to_owned()),
+            plain: false,
             pictured: false,
             timing: timed(None, None),
         },
@@ -64,6 +65,7 @@ fn steps() -> Vec<Step> {
                     clips: Default::default(),
                 }),
             },
+            plain: false,
             pictured: false,
             timing: timed(Some(800), Some(150_000)),
         },
@@ -73,6 +75,7 @@ fn steps() -> Vec<Step> {
                 lines: lines(&["type \"secret-typed\"", "expand #8"]),
                 answer: Err(Error::new(ErrorCode::StaleRef, "secret-stale")),
             },
+            plain: false,
             pictured: false,
             timing: Timing {
                 transport: Some(micros(900)),
@@ -85,12 +88,14 @@ fn steps() -> Vec<Step> {
                 reason: "secret-reason".to_owned(),
                 check: Check::Changed,
             },
+            plain: false,
             pictured: false,
             timing: timed(None, None),
         },
         Step {
             said: "secret-said-5".to_owned(),
             took: Took::Fail("secret-fail".to_owned()),
+            plain: false,
             pictured: false,
             timing: timed(None, None),
         },
