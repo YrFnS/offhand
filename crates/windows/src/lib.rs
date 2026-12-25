@@ -32,6 +32,7 @@ mod classic;
 mod classic_tests;
 mod com;
 mod combo_list;
+mod dates;
 mod dialog;
 mod display_list;
 #[cfg(test)]
@@ -72,6 +73,9 @@ mod own_desktop_tests;
 mod own_open;
 #[cfg(test)]
 mod own_open_tests;
+mod page_dates;
+#[cfg(test)]
+mod page_dates_tests;
 mod person;
 #[cfg(test)]
 mod person_tests;

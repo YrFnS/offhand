@@ -271,8 +271,8 @@ fn only_a_value_that_its_app_takes_can_be_set() {
         (UIA_SliderControlTypeId, false, Setting::Slider),
         // A part of a date, a date, a time and a colour.
         (UIA_SpinnerControlTypeId, false, Setting::Nothing),
-        (edit, false, Setting::Nothing),
-        (UIA_GroupControlTypeId, false, Setting::Nothing),
+        (edit, false, Setting::PageDate),
+        (UIA_GroupControlTypeId, false, Setting::PageDate),
         (UIA_ButtonControlTypeId, false, Setting::Nothing),
         (UIA_RadioButtonControlTypeId, false, Setting::Nothing),
         (check, false, Setting::Nothing),

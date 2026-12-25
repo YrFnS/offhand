@@ -82,7 +82,7 @@ pub(super) fn whole_of(value: &str, text: String) -> Result<Option<String>, Erro
     let start = |text: &str| text.replace("\r\n", "\r");
     if start(&text).starts_with(start(value).trim_end_matches('\u{fffd}')) {
         Ok(Some(text))
-    } else if value.encode_utf16().count() != VALUE_UNITS {
+    } else if !VALUE_UNITS.contains(&value.encode_utf16().count()) {
         Ok(None)
     } else {
         Err(Error::new(
