@@ -69,6 +69,40 @@ fn a_reader_slower_than_the_wait_after_a_character_reads_every_lent_one() {
     );
 }
 
+#[test]
+#[ignore = "needs a virtual X server; see platform_tests"]
+fn a_slow_reader_reads_a_text_with_more_lent_characters_than_there_are_spare_keys() {
+    if skipped("typing more lent characters than there are spare keys") {
+        return;
+    }
+    let _turn = turn();
+    let _kept = kept();
+    let mut platform = platform();
+    let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
+    let window = typed_into(&own);
+    let before = Layout::read(&own).expect("the layout");
+    let spares = before.spares().len();
+    // Twice as many Chinese characters, each another one. The reader falls
+    // further behind with each, by less than the settle time in all.
+    let count = spares * 2;
+    let text: String = ('\u{4e00}'..).take(count).collect();
+    let behind = LATE * u32::try_from(count).expect("a few keys");
+    platform.set_typing_settle(behind * 3 / 2);
+    let recording = recorder(window, count, LATE);
+    let began = Instant::now();
+    type_each(&mut platform, &text);
+    let typed = began.elapsed();
+    assert_eq!(recording.join().expect("the recorder ends"), text);
+
+    drop(platform);
+    assert_eq!(Layout::read(&own).expect("the layout"), before);
+    done(own.conn().destroy_window(window));
+    println!(
+        "RAN: {count} lent characters on {spares} spare keys typed in {typed:?} and read as \
+         typed by a reader up to {behind:?} behind"
+    );
+}
+
 /// Set for the child of the test below, which waits to be killed, and
 /// says what it does first: `shift`, or `key`.
 const CHILD: &str = "OFFHAND_TEST_LENDS_AND_WAITS";

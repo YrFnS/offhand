@@ -69,7 +69,8 @@ pub struct Drive {
     /// Linux only: X sends a key and not a character, and an app that
     /// gets to the press after the key is given back reads nothing for
     /// it. A batch that typed through a lent key ends up to this much
-    /// later; nothing waits where none was lent. 0 gives back at once. At
+    /// later, and so does a character that finds every spare key lent;
+    /// nothing waits where none was lent. 0 gives back at once. At
     /// most `TYPE_SETTLE_MILLIS_MOST`.
     pub type_settle_millis: u32,
     /// Whether a move of the person's own mouse pauses a drive session. A
