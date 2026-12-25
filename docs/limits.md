@@ -62,6 +62,11 @@ of these is an open fault: those are in the
 - The clipboard is shared with the person's desktop.
 - An app that allows only one copy of itself, and is open on the person's
   desktop, cannot be used there.
+- Some file managers show a window of their own in the place of Windows' file
+  dialog, and Windows opens it on the person's desktop, whichever desktop the app
+  that asked is on. offhand cannot read or move it. It tells the agent when a
+  window opened there within some 15 seconds of a line, and cannot tell it from
+  one that the person opened meanwhile.
 - Posted input is only queued. An app may ignore it and offhand cannot tell, so
   the caller reads the result back.
 - `offhand act` there names elements the caller has not seen. Each is checked by

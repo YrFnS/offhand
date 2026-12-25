@@ -57,7 +57,7 @@ mod whole_tests;
 pub struct WindowsPlatform {
     pub(crate) reader: TreeReader,
     next_handle: u64,
-    timeout: Duration,
+    pub(crate) timeout: Duration,
     listed: Listed,
     given: owned::Given,
     /// The watch on the one key `presses` was last asked about.
@@ -193,6 +193,7 @@ impl Platform for WindowsPlatform {
     }
 
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
+        self.before_acting();
         if matches!(action, ElementAction::Press) {
             let on_persons = self.own.is_none();
             return crate::person::pressing(on_persons, || self.act_on(element, action));
@@ -284,6 +285,7 @@ impl Platform for WindowsPlatform {
         target: &offhand_core::platform::OpenTarget,
         names: usize,
     ) -> Result<(), Error> {
+        self.before_acting();
         match &self.own {
             Some(own) => crate::own_open::open(own, target, names, self.timeout),
             None => crate::open::open(target, names, self.timeout),
@@ -328,13 +330,14 @@ impl Platform for WindowsPlatform {
     }
 
     fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
+        self.before_acting();
         let own = crate::post::only_there(self.own.as_ref())?;
         let admitted = self.admit(hwnd(window));
         crate::post::post(&self.reader, hwnd(window), admitted, what, &own.dragging)
     }
 
     fn notes(&mut self) -> Vec<String> {
-        (self.own.as_ref()).map_or_else(Vec::new, |own| own.notes.take())
+        (self.own.as_ref()).map_or_else(Vec::new, |own| own.noted(self.timeout))
     }
 
     fn page(&mut self, window: WindowHandle, of: ElementHandle) -> Result<Option<String>, Error> {
