@@ -133,6 +133,7 @@ fn each_later_turn_lists_the_notes_under_words_that_say_whose_they_are() {
         earlier: &model.earlier[1],
         answer: "1 of your 1 lines ran",
         screen: "#1 window \"Mail\"\n",
+        picture: None,
     };
     assert_eq!(
         turn.message(),

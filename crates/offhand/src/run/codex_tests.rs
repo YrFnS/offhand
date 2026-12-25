@@ -28,6 +28,7 @@ pub(super) const TURN: Turn<'static> = Turn {
     earlier: "",
     answer: "ANSWER-WORDS",
     screen: "#1 field \"Name\"=\"SCREEN-WORDS\"\n",
+    picture: None,
 };
 
 #[test]
