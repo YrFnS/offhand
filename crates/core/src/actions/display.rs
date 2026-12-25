@@ -125,6 +125,8 @@ pub(super) fn line(
             Clip::Set(text) => write!(f, "clipboard set {}", quote(text)),
             Clip::Clear => f.write_str("clipboard clear"),
         },
+        Command::Shape(shape) => shape.line(f, &element(shape.element)),
+        Command::Clear => f.write_str("clear"),
         Command::Wait { millis } => write!(f, "wait {millis}"),
         Command::WaitFor { text, gone, millis } => {
             write!(f, "wait {}", quote(text))?;

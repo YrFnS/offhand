@@ -98,7 +98,7 @@ fn a_resize_is_judged_at_the_place_the_window_has() {
     };
     for mode in [Mode::Drive, Mode::Auto, Mode::Background] {
         let desktop = match mode {
-            Mode::Auto | Mode::Drive | Mode::DryRun => Desktop::Person,
+            Mode::Auto | Mode::Drive | Mode::DryRun | Mode::Guide => Desktop::Person,
             Mode::Background => Desktop::Own,
         };
         let mut fake = desk(true);

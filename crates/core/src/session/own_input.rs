@@ -2,17 +2,14 @@
 //! a click no accessibility action performs, the wheel at a point, `drag`,
 //! `type` and a plain `key`.
 //!
-//! That desktop has no pointer and no keyboard: real input reaches the
-//! person's desktop only. So these lines go to one window as messages
-//! (`Platform::post`), and the rules are:
+//! Real input reaches the person's desktop only. So these lines go to one
+//! window as messages (`Platform::post`), and the rules are:
 //!
 //! 1. Where typed text goes. Nothing holds keyboard focus there, so `type` and
 //!    `key` go to the typing target: the element the last `focus #N` line
-//!    named. On that desktop `focus` asks nothing of the platform and only
-//!    notes the element, which must say it can take focus. The target is an
-//!    element of one snapshot, as every ref is: the next `observe` forgets it,
-//!    and so does `settle` in a window that changed. A batch that types after
-//!    either names it again. With no target the line is `refused` and says so.
+//!    named, which must say it can take focus. The target is an element of one
+//!    snapshot, as every ref is: the next `observe` forgets it, and so does
+//!    `settle` in a window that changed. With no target the line is `refused`.
 //!    A platform posts keys to the window that is the element itself. An
 //!    element drawn by its parent has none: where a platform can show that a
 //!    key posted to the session's window reaches the element, as for a web page
@@ -24,9 +21,8 @@
 //!    (`own_post::page`): a browser shows its settings, its developer tools and
 //!    a file as documents too. `type`, and a `key` that makes a character (one
 //!    with no `ctrl`), go only to a text field or a combo box that can be
-//!    written: by its role and by the `set` it offers, both. Any other target
-//!    is `refused` before anybody is asked (see `takes`). A key with a name
-//!    goes to any target.
+//!    written (`takes`), and else are `refused` before anybody is asked. A key
+//!    with a name goes to any target.
 //! 2. What the gate judges. The typing target stands where the focused element
 //!    stands on the person's desktop: it is read again when the line runs, and
 //!    the same gate judges it, so a password field waits for a yes, as does
@@ -50,17 +46,15 @@
 //!    up, so an app gives nothing to another window from posted messages.
 //! 4. Reading back. A posted message is queued, not answered: a line is
 //!    done when the platform has queued it, and an app may still ignore
-//!    it. What it did shows in the batch's look at the window (`change`),
-//!    and in the next `observe`, which is what a caller checks a typed
-//!    text against before it presses anything that uses the text.
+//!    it. What it did shows in the batch's look at the window (`change`)
+//!    and in the next `observe`.
 //! 5. What stays refused, with nothing posted: `move`, a `scroll` that
 //!    names nothing, a `drag` from one window to another, and a click or a
 //!    key with the Windows key. So do an access key and what uses the
 //!    clipboard (`holds`). All are `needs_drive`, before anything is read and
-//!    before the gate (`performs`): the person is not asked about a line that
-//!    cannot run, however risky the name of what it names. Any other click or
-//!    key may hold modifiers (`Posted::Held`), and the gate judges it as it
-//!    does in drive mode.
+//!    before the gate (`performs`): nobody is asked about a line that cannot
+//!    run. Any other click or key may hold modifiers (`Posted::Held`), and the
+//!    gate judges it as it does in drive mode.
 //! 6. Never on the person's desktop. Only a session whose desktop is
 //!    `Desktop::Own` gets here, and that is a background session.
 //! 7. Only while the person is shown that desktop. The platform is asked
@@ -131,6 +125,8 @@ pub(super) fn keys_to(
         | Command::Close { .. }
         | Command::Upload { .. }
         | Command::Clipboard { .. }
+        | Command::Shape(_)
+        | Command::Clear
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Named(_)
@@ -267,6 +263,8 @@ pub(super) fn performs(
         | Command::Close { .. }
         | Command::Upload { .. }
         | Command::Clipboard { .. }
+        | Command::Shape(_)
+        | Command::Clear
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => return Ok(()),
@@ -375,6 +373,8 @@ pub(super) fn posted(desktop: Desktop, command: &Command, element: Option<&Eleme
             | Command::Close { .. }
             | Command::Upload { .. }
             | Command::Clipboard { .. }
+            | Command::Shape(_)
+            | Command::Clear
             | Command::Wait { .. }
             | Command::WaitFor { .. }
             | Command::Confirm { .. },

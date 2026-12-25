@@ -295,7 +295,7 @@ fn only_real_input_holds() {
         let mut fake = fake();
         let ran = run(mode, &mut fake, "hold w\nclick #2");
         let code = match mode {
-            Mode::DryRun | Mode::Auto | Mode::Drive => None,
+            Mode::DryRun | Mode::Guide | Mode::Auto | Mode::Drive => None,
             Mode::Background => Some(ErrorCode::NeedsDrive),
         };
         assert_eq!(stop_code(&ran), code, "{mode:?}");

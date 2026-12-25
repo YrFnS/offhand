@@ -82,6 +82,8 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::Close { .. } => "close",
         Command::Upload { .. } => "upload",
         Command::Clipboard { .. } => "clipboard",
+        Command::Shape(shape) => shape.kind.word(),
+        Command::Clear => "clear",
         Command::Wait { .. } | Command::WaitFor { .. } => "wait",
         Command::Confirm { .. } => "confirm",
     }

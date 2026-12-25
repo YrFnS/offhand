@@ -121,7 +121,7 @@ impl Session {
     pub(super) fn reshaping(&mut self, mode: Mode, step: &Step<'_>) {
         let runs = match (mode, self.desktop) {
             (Mode::Auto | Mode::Drive, _) | (Mode::Background, Desktop::Own) => true,
-            (Mode::DryRun, _) | (Mode::Background, Desktop::Person) => false,
+            (Mode::DryRun | Mode::Guide, _) | (Mode::Background, Desktop::Person) => false,
         };
         let reshapes = match step {
             Step::Window(WindowChange::Front) => false,

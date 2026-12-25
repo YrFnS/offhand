@@ -37,12 +37,18 @@ fn auto_may_be_the_default_mode_and_drive_still_may_not() {
 
 #[test]
 fn every_mode_is_written_as_it_is_read() {
-    for mode in [Mode::DryRun, Mode::Background, Mode::Auto, Mode::Drive] {
+    for mode in [
+        Mode::DryRun,
+        Mode::Background,
+        Mode::Auto,
+        Mode::Drive,
+        Mode::Guide,
+    ] {
         assert_eq!(mode.as_str().parse(), Ok(mode));
     }
     let error = "Auto".parse::<Mode>().expect_err("names are exact");
     assert_eq!(
         error.message,
-        "unknown mode `Auto`; use dry-run, background, auto or drive"
+        "unknown mode `Auto`; use dry-run, background, auto, drive or guide"
     );
 }

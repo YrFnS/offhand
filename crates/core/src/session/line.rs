@@ -5,7 +5,7 @@ use super::batch::Session;
 use super::cut::Sent;
 use super::point::Frame;
 use super::result::Way;
-use super::{auto, background, change, drive, hold, limits, own_input};
+use super::{auto, background, change, drive, guide, hold, limits, own_input};
 use crate::actions::{Command, Hold};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -38,12 +38,17 @@ impl Session {
             let why = why + " allows; start a new session";
             return Err(Error::new(ErrorCode::Refused, why));
         }
+        guide::held_to_guide(self.mode, command)?;
         limits::check(command, &self.limits)?;
         hold::leaves(self.stop_key.key(), command)?;
         let Some(command) = self.looked_up(platform, command)? else {
             return Ok(false);
         };
         let command = &*command;
+        if guide::draws(command) {
+            self.guides(platform, command)?;
+            return Ok(false);
+        }
         self.marks_line(platform, number, command)?;
         let closing = self.closing(platform, command)?;
         let chars = self.limits.snapshot_text_chars;
@@ -64,7 +69,7 @@ impl Session {
             ..self.frame()
         };
         let drives = match mode {
-            Mode::DryRun | Mode::Background => false,
+            Mode::DryRun | Mode::Guide | Mode::Background => false,
             Mode::Auto | Mode::Drive => true,
         };
         // Before the element is read, so a dialog that opens in between is
@@ -89,7 +94,9 @@ impl Session {
             ),
             match asks {
                 Mode::DryRun => None,
-                Mode::Background | Mode::Auto | Mode::Drive => Some(self.asking.clone()),
+                Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive => {
+                    Some(self.asking.clone())
+                }
             },
         )
         .map_err(|error| if holds { hold::unasked(error) } else { error })?;

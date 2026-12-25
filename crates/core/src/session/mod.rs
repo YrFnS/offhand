@@ -46,6 +46,9 @@ mod fill;
 mod fresh;
 mod front;
 mod glance;
+mod guide;
+#[cfg(test)]
+mod guide_tests;
 mod held;
 mod hold;
 mod last_seen;
@@ -72,6 +75,9 @@ mod rejudge;
 mod result;
 mod settle;
 mod several;
+mod shapes;
+#[cfg(test)]
+mod shapes_tests;
 mod shared;
 mod side;
 mod state;

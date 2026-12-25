@@ -285,7 +285,9 @@ pub fn run(
                 let asked = unanswered(&result);
                 let again = match session.mode() {
                     Mode::DryRun => false,
-                    Mode::Background | Mode::Auto | Mode::Drive => tried.contains(&lines),
+                    Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive => {
+                        tried.contains(&lines)
+                    }
                 };
                 if !again {
                     tried.push(lines.clone());

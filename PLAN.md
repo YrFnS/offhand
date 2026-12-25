@@ -54,7 +54,7 @@ app window, and v3 is what comes on demand.
 | Brain | None shipped. v1: the user's harness drives offhand over MCP. v2: the user's own key, or their CLI harness. No hosted model service is a default: the person names the service before any screen content is sent to it |
 | Perception | Accessibility tree first (UI Automation, AT-SPI, AX), screenshot as fallback |
 | Action format | One command per line, run in order |
-| Modes | dry-run (default), background, auto, drive; guide in v2. Auto takes real input only for a line background cannot do. The owner's decision of 2026-12-23: whether it may is a setting, `drive.allow`, and the default is `always` |
+| Modes | dry-run (default), background, auto, drive, guide. Auto takes real input only for a line background cannot do. The owner's decision of 2026-12-23: whether it may is a setting, `drive.allow`, and the default is `always` |
 | The agent's own desktop | The owner's decision of 2026-12-18: the agent gets a place of its own to work, where it opens, uses, moves and closes its own windows while the person's pointer and keyboard focus stay where they are, and the person can watch. Built in v2, before the app window. Windows: background mode gains a second desktop object, which needs no install and no administrator step and is tied to no edition (run on Windows 11 Pro only); offhand never calls `SwitchDesktop`. A Remote Desktop child session would add real input, drag and a clipboard of its own, but needs Pro or better, an administrator step and an account password, so it is not the first route. That is what the outside projects Anode and BgDesk say of it; it was not run, and they are named for the idea only: no code of theirs is used. Linux X11: an X server without a screen that offhand finds installed, whose window manager offhand is itself, with a session bus of its own, and not a second pointer on the real display through XInput2, whose support in the toolkits is uneven (from documentation). macOS can post events to one process and act behind other windows, but has no second pointer or focus, so it can match background mode only (also from documentation) |
 | Interface | CLI and MCP stdio server. No window in v1 |
 | App window | Slint, the owner's pick of 2026-12-18, for the tray app, the settings window and first-run onboarding. They live in a crate of their own, built as a program of its own, which talks to offhand only through the TOML config file and the `offhand` CLI: the CLI and MCP binary gains no toolkit dependency, and replacing the toolkit means replacing that one crate. Slint was the only candidate that had a tray icon, full form controls, bidirectional text, screen-reader support and a near-native look with no web view. It is used under its royalty-free licence, which asks for a visible attribution; offhand's own code stays Apache-2.0. The guide-mode overlay and the small window that shows the agent's own desktop are not built with the toolkit: they are window attributes and 2D drawing in the platform crates. What would reverse the pick: if every dependency must be under a permissive open-source licence, the choice becomes egui, with Arabic text in the wrong order until egui gains bidirectional text |
@@ -91,7 +91,7 @@ its top left. A session that sent no such picture refuses a point.
 | `window` | `window front`, `window move 100,80`, `window resize 900x600`, `window minimize`, `window maximize`, `window restore` | built |
 | `hold`, `release` | `hold shift`, `hold mouse #3`, `release mouse` | built |
 | `look`, `say`, `done` | `look screenshot`, `done "Saved"` | `done` in `offhand run` only; `look` is [#191](https://github.com/YrFnS/offhand/issues/191), `say` is [#235](https://github.com/YrFnS/offhand/issues/235) |
-| `circle`, `arrow`, `box`, `highlight`, `note`, `draw`, `clear` | `circle #42 "Dark mode" red` | [#260](https://github.com/YrFnS/offhand/issues/260) |
+| `circle`, `box`, `arrow`, `highlight`, `note`, `clear` | `circle #42 "Dark mode" red` | built, in guide mode |
 
 ## What works
 
@@ -144,6 +144,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `open` for apps, folders and web addresses | G F | works | works | none |
 | `close` for an app: unasked for one the session opened itself, never by force | A G | compiles | compiles | none |
 | `upload` hands a file to a web page or an app, in the file dialog it opened: the common one of Windows, and that of GTK 3 on the agent's own desktop of Linux; the person is asked about every file | B U | compiles | works | none |
+| Guide mode: every line that acts is refused, and shapes with a text point at elements for the person | D F G | compiles | works | none |
 | A frame around the next element and a bar that says what the session does, both off by default, click-through and in no picture of offhand's | A D F G | compiles | works | none |
 | Notifications of the apps on the agent's own desktop, read, pressed and dismissed as a window `Notifications` | A | none | works | none |
 | `toggle`, `check`, `uncheck`, `expand`, `collapse` and `select` | A | works | works | none |

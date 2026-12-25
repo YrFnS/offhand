@@ -94,7 +94,7 @@ fn answered(mode: Mode, text: &mut String, result: &BatchResult) -> std::fmt::Re
             "  {} passed every check; nothing was done",
             lines(result.done)
         )?,
-        Mode::Background | Mode::Auto | Mode::Drive => {
+        Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive => {
             writeln!(text, "  ran {}", lines(result.done))?;
         }
     }
