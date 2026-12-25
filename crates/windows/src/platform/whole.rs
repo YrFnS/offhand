@@ -1,6 +1,6 @@
 //! The text an app shows in one element, through its Text pattern: what a
 //! document, a log or a long field holds, of which a snapshot prints only
-//! the start.
+//! the start. And of an element that holds none, what a tooltip of it says.
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{ElementHandle, RawElement};
@@ -48,7 +48,7 @@ impl WindowsPlatform {
             return Ok(Some(text));
         }
         let Some((value, text)) = self.of_window(live, units).map_err(failed)? else {
-            return Ok(None);
+            return self.reader.explained(live).map_err(failed);
         };
         whole_of(&value, text)
     }

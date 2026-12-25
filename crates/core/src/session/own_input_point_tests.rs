@@ -1,8 +1,9 @@
 //! A click at a point on the agent's own desktop is posted at the pixel's
-//! place in the session's window, or not at all.
+//! place in the session's window, or not at all. And `move`, which no message
+//! makes there, says where the text of a tooltip is.
 
 use super::fixtures::{batch, fake, session};
-use super::own_input_tests::{posted, run, untouched};
+use super::own_input_tests::{observed, posted, run, untouched};
 use super::point_fixtures::click;
 use crate::desktop::Desktop;
 use crate::error::ErrorCode;
@@ -50,4 +51,22 @@ fn a_point_that_is_not_the_sessions_window_takes_no_click() {
     let ran = session.run(&mut fake, number, &batch("click 10,10"));
     assert_eq!(ran.expect_err("no picture").code, ErrorCode::StaleRef);
     assert!(untouched(&fake));
+}
+
+#[test]
+fn a_move_is_refused_and_says_where_to_read_the_text_of_a_tooltip() {
+    for line in ["move #2", "move button \"Save draft\"", "move 10,10"] {
+        let mut fake = fake();
+        let (mut session, number) = observed(Mode::Background, Desktop::Own, &mut fake);
+        let result = session.run(&mut fake, number, &batch(line)).unwrap();
+        let stop = result.stopped.expect(line);
+        assert_eq!(stop.error.code, ErrorCode::NeedsDrive, "{line}");
+        for part in [
+            "no tooltip shows",
+            "`observe` with `within` its number and `from` 0",
+        ] {
+            assert!(stop.error.message.contains(part), "{line}: {}", stop.error);
+        }
+        assert!(untouched(&fake), "{line}");
+    }
 }
