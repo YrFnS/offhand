@@ -109,6 +109,7 @@ fn why(command: &Command, reason: &str) -> String {
         | Command::Focus { .. }
         | Command::State { .. }
         | Command::Window { .. }
+        | Command::Close { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Named(_) => reason.to_owned(),
@@ -142,6 +143,7 @@ fn shown(command: &Command, element: Option<&Element>) -> String {
         | Command::State { .. }
         | Command::Window { .. }
         | Command::Open { .. }
+        | Command::Close { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => return command.to_string(),

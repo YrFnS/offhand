@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use super::ask::{self, Asking};
+use super::close::Closing;
 use super::fresh::{self, Spot};
 use super::names::named_elements;
 use super::point::{Frame, Place, Points};
@@ -11,7 +12,6 @@ use super::{background, own_input, own_mouse};
 use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target, WindowChange};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
-use crate::modes::Mode;
 use crate::perception::{Bounds, Capabilities, Element, Role, Snapshot};
 use crate::platform::{ElementAction, ElementHandle, OpenTarget, Platform};
 use crate::safety::{self, Decision, RiskRules};
@@ -77,6 +77,8 @@ pub(super) enum Step<'a> {
     /// whether it is there; the platform does, in drive mode and in
     /// background mode on the agent's own desktop.
     Open(OpenTarget),
+    /// `close`: the windows it takes away (see `close`).
+    Close(&'a Closing),
     Wait(Duration),
     /// A `confirm` line the person at the machine said yes to: nothing is
     /// left to do, and the batch goes on.
@@ -147,6 +149,7 @@ impl Seen {
             | Command::State { .. }
             | Command::Window { .. }
             | Command::Open { .. }
+            | Command::Close { .. }
             | Command::Wait { .. }
             | Command::WaitFor { .. }
             | Command::Named(_)
@@ -182,32 +185,12 @@ fn see(
     })
 }
 
-/// The element that holds keyboard focus, which the `verb` line acts on.
-/// Focus outside the session's window stops the line before the gate, a
-/// risk shortcut too, and asks nobody: drive mode would send the keys to
-/// another window, so it refuses the line, and so does a dry run. Background
-/// mode posts no keys, so there the answer is the one it gives with focus
-/// inside. On the agent's own desktop `own_input::keys_to` answers instead.
-pub(super) fn focused(
-    platform: &mut dyn Platform,
-    frame: Frame,
-    verb: &str,
-) -> Result<Element, Error> {
-    let window = frame.window.ok_or_else(super::own_desktop::no_window)?;
-    fresh::focused(platform, window)?.ok_or_else(|| match frame.mode {
-        Mode::Background => background::keyboard(frame.desktop, verb),
-        Mode::DryRun | Mode::Auto | Mode::Drive => Error::new(
-            ErrorCode::Refused,
-            "keyboard focus is outside the session's window, so the keys would go to another one",
-        ),
-    })
-}
-
 /// Checks one line against the screen as it is now and the risk rules.
 /// `frame` is the session's window and the picture a point is a pixel of,
 /// `snapshot` says which elements the line's ids name, and `scroll_amount`
 /// is what a `scroll` with no amount turns the wheel by. `limits` are for
-/// what only the element tells of a line. `asking` is how the person at the
+/// what only the element tells of a line, and `closing` is what a `close`
+/// line found, None where nobody looked. `asking` is how the person at the
 /// machine is asked about a line the gate stops; None, in a dry run, asks
 /// nobody and stops the line there.
 pub(super) fn admit<'a>(
@@ -216,7 +199,7 @@ pub(super) fn admit<'a>(
     snapshot: Option<&Snapshot>,
     command: &'a Command,
     rules: &RiskRules,
-    (scroll_amount, limits): (u32, &Limits),
+    (scroll_amount, limits, closing): (u32, &Limits, Option<&'a Closing>),
     asking: Option<Asking>,
 ) -> Result<Step<'a>, Error> {
     // 1. Every element the line acts on is read again, and judged below as
@@ -249,7 +232,9 @@ pub(super) fn admit<'a>(
     // them. A yes covers this line, this once, and what they were shown:
     // the screen is read again, and an element that is no longer that one
     // stops the line.
-    let approved = match safety::check(command, element, end, rules) {
+    let judged = closing.map(|closing| closing.decision(limits.snapshot_text_chars));
+    let judged = judged.unwrap_or_else(|| safety::check(command, element, end, rules));
+    let approved = match judged {
         // A dry run reads no keyboard focus again and posts nothing, so it
         // cannot see where a tab or a key would take the keyboard: it does
         // not say that text after one would run unasked.
@@ -360,15 +345,16 @@ pub(super) fn admit<'a>(
                 "`confirm` waits for a person at the machine",
             ));
         }
+        Command::Close { .. } => Step::Close(closing.ok_or_else(unread)?),
         // `names` has made the one a line with a number and ended the
         // other, so neither comes here.
-        Command::Named(_) | Command::WaitFor { .. } => {
-            return Err(Error::new(
-                ErrorCode::Refused,
-                "the window was not read for this line, so it did nothing",
-            ));
-        }
+        Command::Named(_) | Command::WaitFor { .. } => return Err(unread()),
     })
+}
+
+fn unread() -> Error {
+    let why = "the window was not read for this line, so it did nothing";
+    Error::new(ErrorCode::Refused, why)
 }
 
 /// `refused` when `element`, which a line names, is disabled.

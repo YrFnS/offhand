@@ -183,6 +183,7 @@ impl Session {
                     self.may_have(window.handle)?;
                     self.forget();
                     self.bind_to(&window)?;
+                    self.knows_own(platform);
                     // The caller read nothing of it yet; 0 is of no snapshot.
                     self.windows.unread |= self.number != 0;
                     self.opening.unseen = false;

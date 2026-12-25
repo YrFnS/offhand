@@ -114,6 +114,12 @@ pub(super) fn perform(
         Step::Open(target) => {
             return super::opened_in::open(platform, target, limits, stop_key, sleep);
         }
+        Step::Close(closing) => {
+            let mut wait = |platform: &mut dyn Platform, time| {
+                person.wait(platform, stop_key, time, &mut *sleep)
+            };
+            return super::close::perform(platform, closing, limits, &mut wait);
+        }
         Step::Click {
             on,
             button,

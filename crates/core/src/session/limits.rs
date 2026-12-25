@@ -75,6 +75,7 @@ pub(super) fn check(command: &Command, limits: &Limits) -> Result<(), Error> {
         // are read when it runs (see `window`).
         | Command::Window { .. }
         | Command::Open { .. }
+        | Command::Close { .. }
         | Command::Confirm { .. } => None,
     };
     over.map_or(Ok(()), |message| {

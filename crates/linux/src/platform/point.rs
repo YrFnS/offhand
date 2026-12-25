@@ -10,9 +10,19 @@ use offhand_core::platform::{RawElement, WindowHandle};
 use super::{LinuxPlatform, gone};
 use crate::point_element::holds;
 use crate::point_look::look;
+use crate::x11::lost;
 use crate::{point_shows, window_list};
+use x11rb::protocol::xproto::ConnectionExt as _;
 
 impl LinuxPlatform {
+    /// Where the pointer is now, in root (screen) coordinates, read from
+    /// the server at this moment; nothing is kept.
+    pub(super) fn pointer_at(&self) -> Result<(i32, i32), Error> {
+        let asked = self.desktop.conn().query_pointer(self.desktop.root);
+        let at = asked.map_err(lost)?.reply().map_err(lost)?;
+        Ok((i32::from(at.root_x), i32::from(at.root_y)))
+    }
+
     /// Whether `window` is the top-level window the X server has on top at
     /// the point: `point_shows` says what counts as being on top.
     pub(super) fn shows(&self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {

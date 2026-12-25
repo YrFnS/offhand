@@ -143,6 +143,7 @@ impl Session {
             | Step::Check { .. }
             | Step::Already
             | Step::Open(_)
+            | Step::Close(_)
             | Step::Wait(_)
             | Step::Approved => false,
         };

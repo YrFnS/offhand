@@ -13,9 +13,9 @@ use crate::modes::Mode;
 use crate::platform::{Platform, WindowHandle};
 
 /// Whether `command` acts on the session's window. `open` starts or shows
-/// something else.
+/// something else, and `close` looks itself who works what it closes.
 fn on_the_window(command: &Command) -> bool {
-    change::acts(command) && !matches!(command, Command::Open { .. })
+    change::acts(command) && !matches!(command, Command::Open { .. } | Command::Close { .. })
 }
 
 /// The windows that go with `of`: those it owns, and those that own it. One
