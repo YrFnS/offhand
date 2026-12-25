@@ -72,6 +72,9 @@ pub(crate) enum Setting {
     /// The element is a list with more rows than it shows, and the row of
     /// that name is brought on screen and chosen (`platform::reach`).
     Row,
+    /// The element is a field of a web page for a date or a time, whose
+    /// parts are given their numbers (`platform::choose::date`).
+    PageDate,
 }
 
 impl Setting {
@@ -95,6 +98,16 @@ impl Setting {
             self
         }
     }
+
+    /// The same, but for a field for a date that has no `parts` to give a
+    /// number to: only these tell it from what else a page makes.
+    pub(crate) fn or_no_parts(self, parts: impl FnOnce() -> bool) -> Self {
+        if self == Self::PageDate && !parts() {
+            Self::Nothing
+        } else {
+            self
+        }
+    }
 }
 
 /// The `FrameworkId` of what a Chromium-family browser draws.
@@ -111,7 +124,8 @@ pub(crate) const CHROMIUM: &str = "Chrome";
 /// slider of its own, and for none of these: a radio button, a check box, a
 /// switch, a list, a colour, a date, a time and the parts of the last two.
 /// Nor did it for a closed list, a `select` of the page, whose options can
-/// be chosen.
+/// be chosen, but the parts of a date and a time take keys. A field for a
+/// date is an edit field to UI Automation, and one for a time a group.
 pub(crate) fn setting(
     control_type: UIA_CONTROLTYPE_ID,
     framework: &str,
@@ -128,6 +142,8 @@ pub(crate) fn setting(
         Setting::Slider
     } else if control_type == UIA_ComboBoxControlTypeId {
         Setting::Option
+    } else if [UIA_EditControlTypeId, UIA_GroupControlTypeId].contains(&control_type) {
+        Setting::PageDate
     } else {
         Setting::Nothing
     }

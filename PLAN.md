@@ -134,6 +134,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `set` checks that the keyboard is in the field, where only the keyboard can write it | G | none | compiles | none |
 | `open` for apps, folders and web addresses | G F | works | works | none |
 | `toggle`, `check`, `uncheck`, `expand`, `collapse` and `select` | A | works | works | none |
+| `set` puts a date or a time into a field of a web page, on the agent's own desktop | – | works | none | none |
 | `window` lines: front, move, resize, minimize, maximize, restore | A | works | compiles | none |
 | `open` also takes the file name of a listed app's program | A G | works | none | none |
 | A pointer that travels at a set speed instead of jumping | G D | compiles | works | compiles |

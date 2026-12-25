@@ -20,6 +20,7 @@ use super::columns;
 use super::held::{self, Held};
 use super::{TreeReader, alone, properties};
 use crate::cache::{self, request};
+use crate::mapping::Setting;
 
 /// The handle of the element `focused` or `at` (`point`) returns. The counter that
 /// numbers a snapshot's elements starts above it, so it names no element
@@ -233,6 +234,8 @@ impl TreeReader {
     ) -> Result<RawElement> {
         let mut properties = properties(node)?;
         properties.password |= inside_password;
+        let parts = || self.parts(node).is_ok_and(|parts| !parts.is_empty());
+        properties.setting = properties.setting.or_no_parts(parts);
         let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
         let mut held = None;
         if held::asked(control_type, &properties) {
@@ -251,7 +254,11 @@ impl TreeReader {
             }
             held = Some(there);
         }
-        alone(node, &properties, handle, held)
+        let mut read = alone(node, &properties, handle, held)?;
+        if properties.setting == Setting::PageDate && !properties.password {
+            read.value = self.parts_value(node).or(read.value);
+        }
+        Ok(read)
     }
 
     /// The value of `element` as it is now. None for a password field.

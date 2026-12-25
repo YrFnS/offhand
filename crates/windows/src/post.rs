@@ -81,6 +81,8 @@ mod drag;
 pub(crate) use drag::Pressed;
 #[cfg(test)]
 mod drag_tests;
+mod to_page;
+pub(crate) use to_page::post_to;
 mod drawn;
 pub(crate) use drawn::page_of;
 #[cfg(test)]

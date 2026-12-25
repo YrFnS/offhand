@@ -76,6 +76,11 @@ of these is an open fault: those are in the
 
 - Windows refuses real input and a picture of the whole display there. offhand
   uses accessibility actions, posted messages and pictures of single windows.
+- A date, time, month or week field of a web page takes only keys, so `set` on one
+  posts them, part by part, with the watch window on. The page is told of each
+  key and sees other dates on the way. A field that can only be read is offered
+  `set` all the same, and the line then fails. On the person's desktop the line
+  always fails: there `focus` each part in turn and `type` what goes into it.
 - The clipboard is shared with the person's desktop.
 - An app that allows only one copy of itself, and is open on the person's
   desktop, cannot be used there.
