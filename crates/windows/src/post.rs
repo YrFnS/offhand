@@ -40,9 +40,11 @@
 //!
 //! Every message of one call is laid out before the first is posted, so
 //! a call that cannot be laid out whole posts nothing. Posting returns
-//! when Windows has queued the message: the app has not answered, and may
-//! ignore it. Windows holds 10 000 posted messages for one thread; when
-//! the queue is full the post is tried again, for `QUEUE_WAIT` at most.
+//! when Windows has queued the message, and text and a key once the app
+//! has taken them too (`keys_taken`), so that an accessibility action after them
+//! finds them there: the app has not answered, and may ignore them. Windows
+//! holds 10 000 posted messages for one thread; when the queue is full the
+//! post is tried again, for `QUEUE_WAIT` at most.
 //!
 //! What the mouse did in which app is in `tests/own_mouse*.rs`. What ran
 //! with text, on Character Map (`tests/own_input.rs`): its field took
@@ -97,6 +99,9 @@ mod plain_tests;
 // shortcut: a constant, since no run filled a queue; make it a setting
 // when an app is met that reads its messages slower than this allows.
 const QUEUE_WAIT: Duration = Duration::from_secs(2);
+
+/// How long an app is given to take a text or a key before the next line runs.
+const TAKES: Duration = Duration::from_secs(5);
 
 /// One message: its number, `wParam` and `lParam`.
 pub(crate) type Message = (u32, usize, isize);
@@ -197,7 +202,12 @@ fn post_held(
     let auto_set_focus_off = reader.auto_set_focus_off();
     queued(window, to, (&messages, held), || {
         hold.map_or(Ok(()), |element| drawn::hold(element, auto_set_focus_off))
-    })
+    })?;
+    if what.element().is_some() {
+        // An accessibility action after this line would go past what waits.
+        _ = crate::keys_taken::posted(to, messages.len(), TAKES);
+    }
+    Ok(())
 }
 
 /// Queues `messages` for the window `to`, behind `guarded`: every post but

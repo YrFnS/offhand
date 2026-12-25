@@ -47,6 +47,11 @@ of these is an open fault: those are in the
 - Windows sometimes leaves an app that has just started behind another window.
   Drive lines are refused until it is in front.
 - Protected video comes out black in a picture, with no warning.
+- A typed key waits in its app's queue, so offhand types the next once the app
+  has answered often enough to have taken it, for 3 seconds at most. A dialog that
+  the key opens is seen before the next key goes out. The rest of the line is not
+  typed for an app that is busy for longer. An app that has many messages of its
+  own waiting, and one run as administrator, can still be given a key too early.
 - A page script that blocks for more than 200 ms can give an old answer, and an
   app slower than the double-click time sees two single clicks.
 - A slider or list that a web page builds from other elements is offered `set`,

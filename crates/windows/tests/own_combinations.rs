@@ -1,6 +1,7 @@
 //! Ctrl+S on a desktop of offhand's own, in the menus of Windows Forms, the
 //! older `MainMenu` and `MenuStrip`, and in a WPF window, and that no key after
-//! it comes with Ctrl. Ignored by default; run by hand with
+//! it comes with Ctrl. And a long text with an accessibility action right after
+//! it, which finds the whole text there. Ignored by default; run by hand with
 //! `cargo test -p offhand-windows --test own_combinations -- --ignored --nocapture`.
 //!
 //! Windows PowerShell makes the windows on that desktop, and nothing of them
@@ -19,7 +20,7 @@ use std::time::Duration;
 
 use offhand_core::actions::{Key, Modifiers};
 use offhand_core::perception::Role;
-use offhand_core::platform::{Platform, Posted, RawElement, WindowHandle};
+use offhand_core::platform::{ElementAction, Platform, Posted, RawElement, WindowHandle};
 use offhand_windows::WindowsPlatform;
 use own_browser_edge::{Job, start};
 use own_desk::{all, in_front, same_front, wait_for};
@@ -43,6 +44,16 @@ const FORM: &str = "Add-Type -AssemblyName System.Windows.Forms; \
         $strip = New-Object Windows.Forms.MenuStrip; [void]$strip.Items.Add($file); \
         $form.Controls.Add($strip); $form.MainMenuStrip = $strip }; \
     [void]$form.ShowDialog()";
+
+/// A window with a field and a box, which says how long the text is when it is
+/// ticked.
+const TICKED: &str = "Add-Type -AssemblyName System.Windows.Forms; \
+    $form = New-Object Windows.Forms.Form -Property @{ Text='stand-in' }; \
+    $said = New-Object Windows.Forms.Label -Property @{ Text='saved:'; Top=120 }; \
+    $field = New-Object Windows.Forms.TextBox -Property @{ Top=60 }; \
+    $box = New-Object Windows.Forms.CheckBox -Property @{ Text='Tick'; Top=90 }; \
+    $box.Add_CheckedChanged({ $said.Text = 'saved: ' + $field.Text.Length }); \
+    $form.Controls.AddRange(@($said, $field, $box)); [void]$form.ShowDialog()";
 
 /// The same of WPF, which hears the key on its window, with the modifiers.
 const WPF: &str = "$said = New-Object Windows.Controls.TextBlock -Property @{ Text='saved:' }; \
@@ -97,26 +108,60 @@ fn shown(platform: &mut WindowsPlatform) -> WindowHandle {
     shown.expect("the stand-in shows its window")
 }
 
+/// The platform on a desktop of its own, and the window that `script` makes
+/// there, which ends with the job.
+fn form(script: &str) -> (WindowsPlatform, Job, WindowHandle) {
+    let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
+        .expect("Windows makes a desktop and UI Automation starts");
+    let job = Job::new();
+    let desktop = platform.own_desktop().expect("it has one").to_owned();
+    let system = std::env::var_os("SystemRoot").expect("Windows has a folder");
+    let shell = PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let arguments = format!("-NoProfile -Sta -Command \"{script}\"");
+    start(&job, &desktop, &shell, &arguments).expect("the stand-in starts");
+    let window = shown(&mut platform);
+    (platform, job, window)
+}
+
+fn the(role: Role, read: &RawElement) -> RawElement {
+    let elements = all(read);
+    let found = elements.into_iter().find(|e| e.role == role);
+    found.expect("the window has one").clone()
+}
+
+/// The text is posted and the tick is not, so the tick would go past it.
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn an_action_right_after_a_long_text_finds_all_of_it() {
+    let front = in_front();
+    let (mut platform, job, window) = form(TICKED);
+    let read = platform.snapshot(window).expect("the window is read");
+    let (field, tick) = (the(Role::TextField, &read), the(Role::CheckBox, &read));
+    let text = "0123456789".repeat(50);
+    let to = field.handle;
+    let post = Posted::Text { to, text };
+    platform.post(window, &post).expect("it is posted");
+    platform
+        .act(tick.handle, &ElementAction::Toggle)
+        .expect("the box is ticked");
+    let mut last = String::new();
+    let came = wait_for(|| {
+        last = said(&platform.snapshot(window).expect("the window is read"));
+        (last != SAID).then_some(())
+    });
+    println!("RAN: {last:?}");
+    assert!(came.is_some() && last == "saved: 500", "{last:?}");
+    drop(job);
+    same_front(front);
+}
+
 #[test]
 #[ignore = "makes two desktops of its own in turn and starts Windows PowerShell on each"]
 fn ctrl_s_saves_in_both_kinds_of_windows_forms_menus_and_the_next_key_is_plain() {
     let front = in_front();
     for kind in ["older", "newer"] {
-        let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
-            .expect("Windows makes a desktop and UI Automation starts");
-        let job = Job::new();
-        let desktop = platform.own_desktop().expect("it has one").to_owned();
-        let system = std::env::var_os("SystemRoot").expect("Windows has a folder");
-        let shell = PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe");
-        let script = FORM.replace("KIND", kind);
-        let arguments = format!("-NoProfile -Sta -Command \"{script}\"");
-        start(&job, &desktop, &shell, &arguments).expect("the stand-in starts");
-        let window = shown(&mut platform);
-        let field = |read: &RawElement| {
-            let elements = all(read);
-            let field = elements.into_iter().find(|e| e.role == Role::TextField);
-            field.expect("the window has a field").clone()
-        };
+        let (mut platform, job, window) = form(&FORM.replace("KIND", kind));
+        let field = |read: &RawElement| the(Role::TextField, read);
         // The plain S is text, which saves nothing.
         let after = ["saved: once", "saved: once"];
         saves(&mut platform, window, field, after);

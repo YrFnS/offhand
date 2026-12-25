@@ -60,13 +60,13 @@ impl Desktop {
     }
 }
 
-/// Posts `event`. `pause` is the wait after each character of a `Text`,
-/// the last one too: core sends a text one character to an event, and the
-/// wait has to separate those as well. A character or a key is `refused`
-/// while a modifier is down that is not offhand's own (`modifiers`), and a
-/// notch of the wheel where it `chooses` from a closed list at the point.
+/// Posts `event`, waits `pause` after each character of a `Text`, and then
+/// until the app in front has taken it (`keys_taken`). A character or a key is
+/// `refused` while a modifier is down that is not offhand's own (`modifiers`),
+/// and a notch of the wheel where it `chooses` from a closed list there.
 pub(crate) fn post(event: &InputEvent, pause: Duration, chooses: Chooses) -> Result<(), Error> {
-    crate::modifiers::posting(event, || unguarded(event, pause, chooses))
+    let send = || unguarded(event, pause, chooses);
+    crate::modifiers::posting(event, || crate::keys_taken::typing(event, send))
 }
 
 /// Whether the wheel would choose at a point (`TreeReader::wheel_chooses`).
