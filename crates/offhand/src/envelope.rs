@@ -48,6 +48,16 @@ pub fn show(text: impl Display) -> ExitCode {
     ended(print(text), ExitCode::SUCCESS)
 }
 
+/// Prints a command's result as the JSON envelope on one line: the last of
+/// a command that prints a line for each thing it did.
+pub fn report_line(command: &str, result: Result<(String, Value), Error>) -> ExitCode {
+    let (line, code) = match result {
+        Ok((_, data)) => (output::success(command, data), ExitCode::SUCCESS),
+        Err(error) => (output::failure(command, &error), ExitCode::FAILURE),
+    };
+    ended(print(format_args!("{line}\n")), code)
+}
+
 /// Prints a command's result as text or as the JSON envelope.
 pub fn report(command: &str, json: bool, result: Result<(String, Value), Error>) -> ExitCode {
     let code = if result.is_ok() {

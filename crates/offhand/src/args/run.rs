@@ -22,6 +22,8 @@ pub struct RunArgs {
     pub pick: Pick,
     pub config: Option<PathBuf>,
     pub json: bool,
+    /// Whether each step is printed as a line of JSON as the run goes.
+    pub json_lines: bool,
 }
 
 pub(super) fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
@@ -32,6 +34,7 @@ pub(super) fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error
         match option {
             "--help" | "-h" => return Ok(Cli::Help),
             "--json" => parsed.json = true,
+            "--json-lines" => parsed.json_lines = true,
             "--script" => parsed.script = Some(PathBuf::from(value(&mut args, option)?)),
             "--mode" => parsed.mode = Some(value(&mut args, option)?.parse()?),
             "--desktop" => parsed.desktop = Some(value(&mut args, option)?.parse()?),
@@ -52,6 +55,12 @@ pub(super) fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error
             }
             _ => task = Some(arg),
         }
+    }
+    if parsed.json && parsed.json_lines {
+        return Err(invalid(
+            "give --json, one result at the end, or --json-lines, one line for each step"
+                .to_owned(),
+        ));
     }
     let task = task.filter(|task| !task.trim().is_empty());
     parsed.task = task.ok_or_else(|| {

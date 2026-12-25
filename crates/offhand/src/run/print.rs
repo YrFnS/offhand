@@ -264,7 +264,7 @@ fn error_json(error: &Error) -> Value {
     json!({ "code": error.code.as_str(), "message": error.message })
 }
 
-fn step_json(step: &Step) -> Value {
+pub(super) fn step_json(step: &Step) -> Value {
     let mut data = match &step.took {
         Took::Nothing(why) => json!({ "took": "nothing", "why": why }),
         Took::Lines { lines, answer } => {
