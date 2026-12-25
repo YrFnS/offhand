@@ -120,6 +120,9 @@ of these is an open fault: those are in the
   under `[watch]`. `show` is read when a run starts.
 - Some popups of the system are missing from the watch window. With several
   agents, watch windows overlap once no place is free.
+- No tooltip shows there, since that desktop has no pointer. Where the app gives
+  its text out, as WPF and web pages do, the text of the element has it:
+  `observe` with `within` and `from`. Windows Forms gives none.
 
 ## Linux
 
