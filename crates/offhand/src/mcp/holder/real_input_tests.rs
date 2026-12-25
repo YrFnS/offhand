@@ -159,9 +159,10 @@ fn a_pause_says_what_it_holds_and_only_its_refusals_name_unpause() {
     let config = config(Allow::Always);
     let out = calls_on(Ok(&mut platform), Mode::Auto, &config, &script);
     assert!(out[1].1 && out[1].0.contains(ADVICE), "{out:?}");
-    let paused = "\npaused by the person's own mouse or keyboard, or by input another program \
-                  posted: no real input, no focus and no line on the window while it is in \
-                  front, and any other line still runs; unpause lifts it when the person says so";
+    let paused = "\npaused by the person's own mouse or keyboard, by input another program \
+                  posted, or because neither can be watched: no real input, no focus and no line \
+                  on the window while it is in front, and any other line still runs; unpause \
+                  lifts it when the person says so";
     assert!(out[2].0.ends_with(paused), "{out:?}");
     // The window is in front: nothing is done to it, and a wait goes on.
     let ran = "ran 1 line\nline 2 stopped the batch: refused: ";

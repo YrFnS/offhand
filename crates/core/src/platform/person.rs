@@ -30,8 +30,8 @@ pub enum PersonWatch {
     End,
 }
 
-/// What a running watch has seen. It holds two moments and nothing else of
-/// what the person did.
+/// What a running watch has seen. Of what the person did it
+/// holds two moments and nothing else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PersonInput {
     /// Since when the watch has looked: its start, or the end of the latest
@@ -40,4 +40,7 @@ pub struct PersonInput {
     /// The moment of the latest input since then that offhand did not
     /// post. None when there was none.
     pub latest: Option<Instant>,
+    /// Whether the watch missed input offhand posted since its start, so
+    /// that it would miss the person's too.
+    pub blind: bool,
 }

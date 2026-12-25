@@ -203,6 +203,8 @@ impl Tally {
         Ok(PersonInput {
             since: self.since,
             latest: self.latest,
+            // It is told what offhand posts, and a look that fails ends it.
+            blind: false,
         })
     }
 }

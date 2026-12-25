@@ -21,7 +21,7 @@ use offhand_core::session::{BatchResult, Screen, Session};
 use offhand_core::text::printable;
 use serde_json::{Value, json};
 
-use crate::act_text::{add_ways, held, ways_line};
+use crate::act_text::{add_pause, add_ways, held, pause_line, ways_line};
 use crate::agents::seat;
 use crate::args::{ActArgs, Pick};
 use crate::config_file;
@@ -282,8 +282,8 @@ impl Plan {
 impl Ran {
     /// The lines that ran, then, when one stopped the batch, that line with
     /// its error code and how many lines were dropped, then in auto mode
-    /// how each ran, then what the session saw of its window afterwards:
-    /// what the MCP tool `act` says, after the mode.
+    /// how each ran, then what the session saw of its window afterwards, then
+    /// that the session is now paused, where only this says so: what the MCP tool `act` says, after the mode.
     pub fn to_text(&self) -> String {
         let mut text = self.on.head(&format!("ran {}", lines(self.result.done)));
         if let Some(stop) = &self.result.stopped {
@@ -298,7 +298,11 @@ impl Ran {
                 lines(self.result.dropped)
             );
         }
-        let after = [ways_line(&self.result), screen_line(&self.result.screen)];
+        let after = [
+            ways_line(&self.result),
+            screen_line(&self.result.screen),
+            pause_line(&self.result),
+        ];
         for line in after.into_iter().flatten() {
             text.push_str(&line);
             text.push('\n');
@@ -327,6 +331,7 @@ impl Ran {
             "screen": screen_json(&self.result.screen),
         });
         add_ways(&mut data, &self.result);
+        add_pause(&mut data, &self.result);
         if let Some((_, held)) = &self.held {
             data["text"] = held.clone();
         }
