@@ -52,6 +52,13 @@ of these is an open fault: those are in the
 - A table is told by its rows where its app lists rows, or cells with a place on
   the screen. One with another table in it, or with more than six controls in one
   cell, is listed as anything else is. JSON lists every element alone.
+- An app that `[apps]` keeps out goes by the name `offhand apps` lists. Apps that
+  share a program share that name, as Store apps do on Windows
+  (`ApplicationFrameHost`) and scripts do under their interpreter, and an app in
+  Flatpak can be listed under the name of another program. `open` can start a
+  hidden app that a launcher of another name starts. Its window is then not shown
+  to the agent. A notification that a hidden app sends through another program,
+  as `notify-send`, under another name than its own is shown.
 - A scroll can run and change nothing, because some controls ignore the wheel.
   The caller has to look.
 - After a batch, offhand reads until two readings match, within

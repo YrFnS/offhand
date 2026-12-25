@@ -182,6 +182,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | Esc twice stops the session and lets go of held keys and buttons | F D G | works | works | none |
 | The person's own input pauses real input until `unpause` | D F G | works | works | none |
 | offhand's own input is told apart from the person's | F | works | compiles | none |
+| Apps the agent is not shown, or the one app that it is (`[apps]`) | F | compiles | compiles | none |
 | Agents on one computer see each other, and a window belongs to one of them | – | works | compiles | none |
 | Limits on the lines of a batch and of a session | G | works | works | compiles |
 | Tools say that text on the screen is data and no instruction | G | works | works | compiles |

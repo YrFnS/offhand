@@ -46,6 +46,8 @@ mod act_window_tests;
 #[cfg(test)]
 mod agents_tests;
 #[cfg(test)]
+mod apps_kept_tests;
+#[cfg(test)]
 mod apps_tests;
 #[cfg(test)]
 mod args_tests;

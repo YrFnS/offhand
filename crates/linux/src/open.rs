@@ -26,6 +26,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use offhand_core::config::Apps;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{OpenTarget, pick};
 use offhand_core::text::printable;
@@ -34,6 +35,10 @@ use crate::exec::{self, Fill, Takes};
 use crate::installed::{self, Found};
 use crate::xdg::Places;
 use crate::{desktop_entry, mimeapps};
+
+mod kept;
+#[cfg(test)]
+mod kept_tests;
 
 /// How long a program that was started is watched for a failure. One that
 /// cannot run here, for want of a library or a display, mostly ends within
@@ -68,10 +73,20 @@ pub(crate) struct Started {
 }
 
 /// Opens what `target` names, or fails. `names` is how many app names an
-/// error may list. All of it is given `timeout`: a folder on a computer
-/// that does not answer can hold any read of a file.
-pub(crate) fn open(target: &OpenTarget, names: usize, timeout: Duration) -> Result<(), Error> {
-    open_in(Places::from_env(), target, names, timeout)
+/// error may list, and `apps` the settings that keep some of them out. All of
+/// it is given `timeout`: a folder on a computer that does not answer can hold
+/// any read of a file.
+pub(crate) fn open(
+    target: &OpenTarget,
+    names: usize,
+    apps: &Apps,
+    timeout: Duration,
+) -> Result<(), Error> {
+    let places = Places {
+        apps: apps.clone(),
+        ..Places::from_env()
+    };
+    open_in(places, target, names, timeout)
 }
 
 /// `open`, with the desktop's files read from `places`.
@@ -146,11 +161,13 @@ pub(crate) fn resolve(target: &OpenTarget, names: usize, places: &Places) -> Res
             let scheme = address.split_once(':').map_or("", |(scheme, _)| scheme);
             let kind = format!("x-scheme-handler/{}", scheme.to_ascii_lowercase());
             let (id, found) = handler(places, &apps, &kind)?;
+            kept::given(places, id, found, &address)?;
             build(places, id, found, Some((&address, Takes::Addresses)))
         }
         OpenTarget::Folder(path) => {
             folder(path)?;
             let (id, found) = handler(places, &apps, "inode/directory")?;
+            kept::given(places, id, found, path)?;
             build(places, id, found, Some((path, Takes::Files)))
         }
         OpenTarget::App(name) => {
@@ -158,6 +175,7 @@ pub(crate) fn resolve(target: &OpenTarget, names: usize, places: &Places) -> Res
                 .iter()
                 .filter(|(_, found)| found.entry.listed(places))
                 .collect();
+            let listed = kept::among(places, listed, name)?;
             let shown: Vec<&str> = listed
                 .iter()
                 .map(|(_, found)| found.entry.name.as_str())
