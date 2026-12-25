@@ -4,9 +4,11 @@
 //! under the pointer, so the session's window must be the one that takes
 //! the keys, and must hold every point the line moves the pointer to.
 
+use super::admit::Step;
+use super::point::Place;
 use crate::error::{Error, ErrorCode};
 use crate::perception::Bounds;
-use crate::platform::{Platform, WindowHandle, WindowState};
+use crate::platform::{InputEvent, Platform, WindowHandle, WindowState};
 
 /// A point a line moves the pointer to: the middle of element `#id`.
 #[derive(Debug, Clone, Copy)]
@@ -104,14 +106,34 @@ fn behind(platform: &mut dyn Platform, window: WindowHandle) -> Error {
     )
 }
 
+/// How many of `aims`, from the first, have had their press when `event` of
+/// the line `step` is next and `presses` says whether a button is down. The
+/// press may have opened a menu over its element, or show a picture under
+/// the pointer of what is dragged, and a platform cannot always say whose
+/// such a window is. Before a release it is all of them: `Held` would post
+/// that one all the same, and the answer would deny a click that was made.
+pub(super) fn done(step: &Step<'_>, event: &InputEvent, presses: bool, aims: &[Aim]) -> usize {
+    if matches!(event, InputEvent::ButtonUp(_) | InputEvent::KeyUp(_)) {
+        return aims.len();
+    }
+    // The other end of a drag may be a point, which is no aim.
+    let (Step::Click { on: first, .. } | Step::Drag { from: first, .. }) = step else {
+        return 0;
+    };
+    usize::from(presses && matches!(first, Place::Element(_)))
+}
+
 /// Reads `window` as it is right now: `stale_ref` when it is no longer
 /// listed, `refused` when it is not the window in front or when one of
 /// `aims` lies outside it. `Ok` is its rectangle as listed. An aim at an
 /// element of a window it owns is held to that window instead (`held`):
 /// the session's window still has to be the one in front, which a
-/// platform says of it while a window it owns has the keyboard. While it
-/// owns one, an aim at an element of its own is `refused` where another
-/// window shows.
+/// platform says of it while a window it owns has the keyboard. An aim at
+/// an element of its own is `refused` where another window shows, a dialog
+/// it owns or one of any other program, as a point a line names is.
+///
+/// What shows over the first `done` of `aims` (`done`) is not asked, but
+/// while the window owns another: a dialog that a press opened ends the line.
 ///
 /// A window's left and top edges are inside it; its right and bottom
 /// edges, at `x + width` and `y + height`, are not. So a window with no
@@ -119,7 +141,7 @@ fn behind(platform: &mut dyn Platform, window: WindowHandle) -> Error {
 pub(super) fn check(
     platform: &mut dyn Platform,
     window: WindowHandle,
-    aims: &[Aim],
+    (aims, done): (&[Aim], usize),
 ) -> Result<Bounds, Error> {
     let listed = platform.windows()?;
     let now = listed
@@ -140,8 +162,12 @@ pub(super) fn check(
             held(platform, of, aim)?;
         }
     }
-    let own: Vec<&Aim> = aims.iter().filter(|aim| aim.owned.is_none()).collect();
-    for aim in &own {
+    let own = || {
+        aims.iter()
+            .enumerate()
+            .filter(|(_, aim)| aim.owned.is_none())
+    };
+    for (_, aim) in own() {
         if !bounds.holds(aim.x, aim.y) && !platform.popup_at(window, aim.x, aim.y)? {
             return Err(Error::new(
                 ErrorCode::Refused,
@@ -149,22 +175,29 @@ pub(super) fn check(
             ));
         }
     }
-    // A click on what a dialog covers would land on the dialog, on an
-    // element no check has read.
-    if own.is_empty() || platform.owned(window)?.is_empty() {
-        return Ok(bounds);
-    }
-    for aim in own {
+    // A click on what another window covers would land on that window, on
+    // an element no check has read.
+    for (at, aim) in own() {
+        if at < done && platform.owned(window)?.is_empty() {
+            continue;
+        }
         if !shows(platform, (window, bounds), aim)? {
-            return Err(Error::new(
-                ErrorCode::Refused,
-                format!(
-                    "#{} is behind another window, which may be a dialog or a menu of the \
-                     session's window: act on that one first",
-                    aim.id
-                ),
-            ));
+            return Err(covered(aim));
         }
     }
     Ok(bounds)
+}
+
+/// What an aim at an element that does not show is refused with. No
+/// platform says which window is there, so the answer holds for each.
+fn covered(aim: &Aim) -> Error {
+    Error::new(
+        ErrorCode::Refused,
+        format!(
+            "#{} does not show at its middle, where the pointer goes: another window is on top \
+             there, or the place is off the screen. Act on a dialog or a menu of the session's \
+             window first; move the window of another program, or the session's, out of the way",
+            aim.id
+        ),
+    )
 }

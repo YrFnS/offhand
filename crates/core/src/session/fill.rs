@@ -82,7 +82,7 @@ pub(super) fn perform(
     (on, text): (&Spot, &str),
     act: &mut Act<'_>,
 ) -> Result<(), Error> {
-    front::check(platform, window, &[])?;
+    front::check(platform, window, (&[], 0))?;
     let focus = Step::Act {
         handle: on.handle,
         action: ElementAction::Focus,

@@ -185,6 +185,10 @@ impl Platform for WindowsPlatform {
         self.keyboard_of(hwnd(window))
     }
 
+    fn popup_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+        self.list_at(hwnd(window), x, y)
+    }
+
     fn menu(&mut self, window: WindowHandle) -> Result<Menu, Error> {
         self.menu_of(hwnd(window))
     }
