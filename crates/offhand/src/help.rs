@@ -255,7 +255,7 @@ Options for run:
                                      the one line `done \"...\"` or `fail \"...\"`. Without
                                      it the model is what the [harness] table of the config
                                      names (name, model, base_url, key_env, key_file, efforts,
-                                     reply_tokens, reply_millis, standby): a CLI harness, a
+                                     reply_tokens, reply_millis, standby, session): a CLI harness, a
                                      program on this computer; with the name `anthropic`
                                      Anthropic's own API; with `openai-compatible` the HTTP
                                      endpoint at base_url; or with `vendor` a known service,

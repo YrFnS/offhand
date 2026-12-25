@@ -18,12 +18,13 @@ fn no_harness_is_the_default_and_the_golden_file_names_each_key() {
         reply_tokens: 16_000,
         reply_millis: 120_000,
         standby: true,
+        session: false,
     };
     assert_eq!(config.harness, harness);
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("harness").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(10));
+    assert_eq!(named.map(toml::Table::len), Some(11));
 }
 
 /// A config that asks an endpoint, with `base_url` and `key_env` as given.
