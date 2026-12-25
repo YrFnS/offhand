@@ -75,8 +75,10 @@
 //!
 //! A modifier the browser takes as held is `plain`'s to stop.
 //!
-//! Not run: any framework but Chromium's, so another one's elements stay
-//! `unsupported` (`SHOWN`); a frame that another process draws.
+//! All of this is for Chromium's elements (`SHOWN`). Of another framework
+//! only the text fields of WPF get keys, by the same ask and under rules of
+//! their own (`wpf`); what else a parent window draws stays `unsupported`.
+//! Not run: a frame that another process draws.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -194,17 +196,42 @@ pub(crate) struct Page {
 /// The page of `element`, which is no window itself, when its keys can be
 /// posted through the window that draws it: its framework is one of
 /// `SHOWN`, and it is of a page (`drawn_by`). None for any other element.
+pub(crate) fn page(element: &IUIAutomationElement) -> Result<Option<Page>, Error> {
+    if !shown(&framework(element)?) {
+        return Ok(None);
+    }
+    let above = above(element)?;
+    Ok(above.page.map(|top| Page {
+        host: above.host,
+        top,
+        automation: above.automation,
+    }))
+}
+
+/// What draws `element`, by the name its app gives.
+pub(super) fn framework(element: &IUIAutomationElement) -> Result<String, Error> {
+    // SAFETY: `element` is a live COM object, which is all the call needs.
+    unsafe { element.CurrentFrameworkId() }
+        .map(|framework| String::from_utf16_lossy(&framework))
+        .map_err(|failed| uia(failed, "say what draws the element"))
+}
+
+/// What is above an element up to the window that draws it (`drawn_by`).
+pub(super) struct Above {
+    pub host: HWND,
+    /// Its topmost document.
+    page: Option<IUIAutomationElement>,
+    /// The control type of the element, and of each above it.
+    pub kinds: Vec<UIA_CONTROLTYPE_ID>,
+    automation: IUIAutomation,
+}
+
+/// What is above `element`, up to the window that draws it.
 ///
 /// Three requests to the element's app for each element on the way up. It
 /// walks with a UI Automation client of its own, which costs 0.05 ms to
 /// make: the reader's own is the reader's alone.
-pub(crate) fn page(element: &IUIAutomationElement) -> Result<Option<Page>, Error> {
-    // SAFETY: `element` is a live COM object, which is all the call needs.
-    let framework = unsafe { element.CurrentFrameworkId() }
-        .map_err(|failed| uia(failed, "say what draws the element"))?;
-    if !shown(&String::from_utf16_lossy(&framework)) {
-        return Ok(None);
-    }
+pub(super) fn above(element: &IUIAutomationElement) -> Result<Above, Error> {
     let walking = "say which window draws the element";
     // SAFETY: the class id is a valid GUID, and COM is initialised on this
     // thread for as long as the platform lives, which holds `element`.
@@ -213,7 +240,7 @@ pub(crate) fn page(element: &IUIAutomationElement) -> Result<Option<Page>, Error
             .map_err(|failed| uia(failed, walking))?;
     // SAFETY: `automation` is a live COM object, which is all the call needs.
     let walker = unsafe { automation.RawViewWalker() }.map_err(|failed| uia(failed, walking))?;
-    let (mut next, mut walked) = (Some(element.clone()), Vec::new());
+    let (mut next, mut walked, mut kinds) = (Some(element.clone()), Vec::new(), Vec::new());
     let way_up = std::iter::from_fn(|| {
         let at = next.take()?;
         // SAFETY: `at` and `walker` are live COM objects, which is all
@@ -227,17 +254,19 @@ pub(crate) fn page(element: &IUIAutomationElement) -> Result<Option<Page>, Error
         Some(
             read.map_err(|failed| uia(failed, walking))
                 .map(|(step, above)| {
+                    kinds.push(step.0);
                     next = above;
                     step
                 }),
         )
     });
-    let (host, top) = drawn_by(way_up)?;
-    Ok(top.map(|top| Page {
+    let (host, page) = drawn_by(way_up)?;
+    Ok(Above {
         host,
-        top: walked.swap_remove(top),
+        page: page.map(|at| walked.swap_remove(at)),
+        kinds,
         automation,
-    }))
+    })
 }
 
 impl Page {
@@ -286,13 +315,13 @@ impl Page {
 
 /// What `Platform::page` answers: the address of the page of the
 /// element `to` of `window`'s latest snapshot, when its keys would go
-/// through `window` (`post::own_window`), and None for any other element.
+/// through `window` (`post::field`), and None for any other element.
 pub(crate) fn page_of(
     reader: &TreeReader,
     window: HWND,
     to: ElementHandle,
 ) -> Result<Option<String>, Error> {
-    let (element, own) = super::named(reader, window, to)?;
+    let (element, own) = super::field::named(reader, window, to)?;
     if !own.is_invalid() {
         return Ok(None);
     }
@@ -343,9 +372,10 @@ pub(crate) fn waited(
         if started.elapsed() >= wait {
             return Err(Error::new(
                 ErrorCode::Refused,
-                "the element was asked to take the keyboard of its page and does not read as \
-                 the one that has it, so nothing shows that a key would reach it: the page may \
-                 hand the keyboard to another element, or the element takes none as it is now. \
+                "the element was asked to take the keyboard of its page or window and does not \
+                 read as the one that has it, so nothing shows that a key would reach it: the \
+                 app may hand the keyboard to another element, or the element takes none as it \
+                 is now. \
                  Nothing was posted. Observe again; `set #N \"text\"` fills a field that lists \
                  `set`",
             ));
