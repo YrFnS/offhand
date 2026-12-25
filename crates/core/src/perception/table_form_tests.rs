@@ -216,3 +216,32 @@ fn a_part_of_a_table_that_the_cap_leaves_is_told_by_its_rows_too() {
         "#9 group\n #10 listitem: #11 \"Apple\" | #13 \"3\" | #16 link \"Edit\" click\n"
     );
 }
+
+#[test]
+fn a_cell_whose_name_differs_from_the_text_in_it_shows_the_text() {
+    let cell =
+        |role, name: &str, text: &str| node(role, name, NONE, vec![leaf(Role::Text, text, NONE)]);
+    let row = |cells| node(Role::ListItem, "", NONE, cells);
+    let table = node(
+        Role::Table,
+        "Jobs",
+        NONE,
+        vec![
+            row(vec![
+                cell(Role::Other, "Job", "Job"),
+                cell(Role::Other, "State", "State"),
+            ]),
+            row(vec![
+                cell(Role::Other, "Backup", "Backup"),
+                cell(Role::Other, "Status", "Failed"),
+            ]),
+            row(vec![
+                cell(Role::Other, "Upload", "Upload"),
+                cell(Role::Heading, "Status", "Done"),
+            ]),
+        ],
+    );
+    let text = printed(table);
+    assert!(text.contains("\"Failed\""), "{text}");
+    assert!(text.contains("\"Done\""), "{text}");
+}
