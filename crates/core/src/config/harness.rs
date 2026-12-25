@@ -57,6 +57,9 @@ pub enum HarnessName {
     Claude,
     /// OpenAI's Codex CLI, whose program is `codex`.
     Codex,
+    /// OpenCode, whose program is `opencode`, asked over the Agent Client
+    /// Protocol.
+    Opencode,
     /// No program: the chat-completions route of the HTTP endpoint
     /// `base_url` names, which many model services and local model servers
     /// answer as OpenAI's API does.
@@ -76,6 +79,7 @@ impl HarnessName {
             Self::None => "none",
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Opencode => "opencode",
             Self::OpenaiCompatible => "openai-compatible",
             Self::Anthropic => "anthropic",
             Self::Vendor => "vendor",
@@ -87,14 +91,15 @@ impl HarnessName {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Harness {
-    /// What is asked: `none`, `claude`, `codex`, `openai-compatible`,
-    /// `anthropic` or `vendor`.
+    /// What is asked: `none`, `claude`, `codex`, `opencode`,
+    /// `openai-compatible`, `anthropic` or `vendor`.
     pub name: HarnessName,
     /// The model that is asked for, as the harness or the endpoint names
     /// it. Empty: the harness's own choice; an endpoint has none, so
     /// `openai-compatible` and `anthropic` need a name. It holds no space, does not start
     /// with `-`, and is at most `MODEL_CHARS_MOST` characters. For `vendor`
-    /// it is the service and its model, as in `openai:<model>`.
+    /// it is the service and its model, as in `openai:<model>`, and OpenCode
+    /// names them as `openai/<model>`.
     pub model: String,
     /// Where an endpoint is sent each turn: `/chat/completions` is put after
     /// it, or `/messages` for `anthropic`, as in `https://api.example.com/v1`. `https`, or `http`
@@ -226,7 +231,10 @@ impl Harness {
             return invalid("harness.key_file is for a harness.name of `vendor` alone");
         }
         match self.name {
-            HarnessName::None | HarnessName::Claude | HarnessName::Codex => Ok(()),
+            HarnessName::None
+            | HarnessName::Claude
+            | HarnessName::Codex
+            | HarnessName::Opencode => Ok(()),
             HarnessName::OpenaiCompatible if self.base_url.is_empty() => invalid(
                 "harness.base_url must name the endpoint when harness.name is \
                  `openai-compatible`, as in `https://api.example.com/v1`: offhand has no \

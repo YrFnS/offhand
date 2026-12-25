@@ -45,9 +45,11 @@ impl Api {
     pub const fn of(name: HarnessName, reply_tokens: u32) -> Option<Self> {
         match name {
             // A service of the list has the form its line in it says.
-            HarnessName::None | HarnessName::Claude | HarnessName::Codex | HarnessName::Vendor => {
-                None
-            }
+            HarnessName::None
+            | HarnessName::Claude
+            | HarnessName::Codex
+            | HarnessName::Opencode
+            | HarnessName::Vendor => None,
             HarnessName::OpenaiCompatible => Some(Self::Chat),
             HarnessName::Anthropic => Some(Self::Messages { reply_tokens }),
         }
