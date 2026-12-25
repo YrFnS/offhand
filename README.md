@@ -214,6 +214,31 @@ your display shows you what happens there, as on Windows, and clicks go through
 it. `screen_width` and
 `screen_height` under `[own_desktop]` in the config file set its size.
 
+## A client that asks over HTTP
+
+A harness starts `offhand mcp` itself and talks to it over standard input. For
+one that only takes an address, start the server yourself:
+
+```sh
+offhand mcp --mode background --http 7878
+```
+
+It serves `http://127.0.0.1:7878/mcp`, which no other computer reaches, and
+answers only a client that sends the header `Authorization: Bearer <token>`.
+offhand makes the token at the first start, keeps it in `.offhand/mcp-token` in
+your home folder, which nobody else can open, and says where it is, never what
+it is. Delete the file to have a new one. A web page in your browser is not let
+in, with or without the token. For Claude Code:
+
+```sh
+claude mcp add --transport http offhand http://127.0.0.1:7878/mcp \
+  --header "Authorization: Bearer $(cat ~/.offhand/mcp-token)"
+```
+
+It is one session for one client, as over standard input, and what stops one
+stops the other. When the client ends the session the server ends too; start it
+again for the next.
+
 ## Keep an app from the agent
 
 `[apps]` in the config file names the apps an agent is not shown, as
@@ -320,7 +345,8 @@ there.
 ## Privacy
 
 offhand opens no network connection but the one you set up: no telemetry, no
-crash reports, no update check. That one is `offhand run` with `[harness]
+crash reports, no update check. It listens for none either, but with
+`offhand mcp --http`, and then for this computer alone. The one it opens is `offhand run` with `[harness]
 name = "openai-compatible"`, `"anthropic"` or `"vendor"` in the config file,
 off unless you write it there: the task and the window's text then go to the
 endpoint at `base_url`, or to Anthropic's own API for `"anthropic"` with no
@@ -355,7 +381,8 @@ The files it writes are the picture you name with
 agent is at work, its entry in the list of agents: the client's name, the
 mode, and the app and title of its windows, but no task, no text it types and
 no command. The entry goes when the agent ends, or after a crash when the list
-is next read.
+is next read. `offhand mcp --http` also makes the file of its token, which stays
+until you delete it.
 
 Three things can stay after a run:
 
@@ -394,7 +421,8 @@ own code names a network API outside the files it lists. One of them names
 that client, for the endpoint above, and the test holds it to the two names
 it shows other files; it reads text, so it is a guard and no proof. The
 others open or
-listen on a socket of the same computer: on Linux offhand reaches the X
+listen on a socket of the same computer: `offhand mcp --http` listens on
+127.0.0.1, and on Linux offhand reaches the X
 server, the session bus and the accessibility bus through their Unix
 sockets, never over the network, and refuses a `DISPLAY` that names a host
 and a bus address that names anything but a Unix socket.

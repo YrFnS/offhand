@@ -28,7 +28,7 @@ const CLIENT: &str = "io.modelcontextprotocol/clientInfo";
 const SERVER_INFO: &str = "io.modelcontextprotocol/serverInfo";
 
 /// The code the specification defines for a version a server does not speak.
-const UNSUPPORTED_VERSION: i64 = -32022;
+pub const UNSUPPORTED_VERSION: i64 = -32022;
 
 /// How long a client may keep the tool list and the `server/discover`
 /// answer, in milliseconds. Both are compiled in, so nothing changes them
@@ -43,6 +43,11 @@ const CACHE_SCOPE: &str = "private";
 /// Whether a request is of this revision: its `_meta` names a version.
 pub fn marks(params: &Map<String, Value>) -> bool {
     meta(params).is_some_and(|meta| meta.contains_key(VERSION))
+}
+
+/// The version a request of this revision names.
+pub fn version(params: &Map<String, Value>) -> Option<&str> {
+    meta(params)?.get(VERSION)?.as_str()
 }
 
 fn meta(params: &Map<String, Value>) -> Option<&Map<String, Value>> {

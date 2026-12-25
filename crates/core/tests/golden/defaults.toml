@@ -89,6 +89,11 @@ before_millis = 400
 state = false
 corner = "top-right"
 
+[mcp]
+# The file of the token that `offhand mcp --http` asks a client for. offhand
+# makes it. A relative path is one in `.offhand` in the home folder.
+token_file = "mcp-token"
+
 [own_desktop]
 packaged_apps = ["Microsoft.Paint"]
 screen_width = 1280
