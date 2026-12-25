@@ -312,14 +312,15 @@ pub(super) fn perform(
     })
 }
 
-/// What a `scroll` with no target is refused with: the wheel turns under the
-/// pointer, and only a place the line names can be held to the session's
-/// window.
+/// What a `scroll` with no target is refused with, in every mode: the wheel
+/// turns under the pointer, and only a place the line names can be held to
+/// the session's window. It names no point, because not every caller has a
+/// picture to take one from.
 pub(super) fn no_place() -> Error {
     Error::new(
         ErrorCode::Refused,
         "a scroll that names no place turns the wheel wherever the pointer is, which may be over \
-         another window; name an element or a point, as in `scroll #20 down`",
+         another window; name the element to scroll, as in `scroll #20 down`",
     )
 }
 

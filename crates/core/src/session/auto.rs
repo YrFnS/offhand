@@ -29,7 +29,7 @@ use super::ask;
 use super::background::{beyond, needs_drive};
 use super::batch::Session;
 use super::change;
-use super::drive::{middle, no_place};
+use super::drive::middle;
 use super::fresh;
 use super::front;
 use super::names::named_elements;
@@ -234,9 +234,6 @@ impl Session {
         }
         if matches!(command, Command::Open { .. }) {
             return Ok(());
-        }
-        if matches!(command, Command::Scroll { target: None, .. }) {
-            return Err(no_place());
         }
         let mut aims = Vec::new();
         for id in named_elements(command) {

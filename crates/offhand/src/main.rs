@@ -2,6 +2,7 @@
 
 mod act;
 mod act_own;
+mod act_point;
 mod act_text;
 mod agents;
 mod apps;
@@ -50,6 +51,8 @@ mod displays_tests;
 #[cfg(test)]
 mod doctor_tests;
 #[cfg(test)]
+mod help_tests;
+#[cfg(test)]
 mod observe_tests;
 #[cfg(test)]
 mod replay_tests;
@@ -77,10 +80,10 @@ use offhand_core::desktop::{Desktop, Desktops};
 use offhand_core::error::Error;
 use offhand_core::output;
 use offhand_core::platform::Platform;
-use offhand_core::text::printable;
 
 use crate::args::{ActArgs, Cli, McpArgs};
 use crate::envelope::report;
+#[cfg(test)]
 use crate::help::HELP;
 
 fn main() -> ExitCode {
@@ -113,6 +116,7 @@ fn main() -> ExitCode {
         })
         .filter(|_| args.iter().any(|arg| arg == "--json"))
         .cloned();
+    let command = args.first().cloned().unwrap_or_default();
     let cli = match args::parse(args.into_iter()) {
         Ok(cli) => cli,
         Err(error) => {
@@ -120,8 +124,8 @@ fn main() -> ExitCode {
                 _ = envelope::print(format_args!("{:#}\n", output::failure(&command, &error)));
             } else {
                 eprintln!(
-                    "offhand: {}\nRun `offhand help` for usage.",
-                    printable(&error.message)
+                    "{}\nRun `offhand help` for usage.",
+                    envelope::failed(&error)
                 );
             }
             return ExitCode::from(2);
@@ -130,7 +134,7 @@ fn main() -> ExitCode {
     // Where an `act` or `mcp` line runs, and whether it is watched.
     let (desktop, no_watch) = cli.place();
     match cli {
-        Cli::Help => envelope::show(HELP),
+        Cli::Help => envelope::show(help::of(&command)),
         Cli::Version => envelope::show(format_args!("offhand {}\n", env!("CARGO_PKG_VERSION"))),
         Cli::Act(args) | Cli::ActOn(_, args) | Cli::ActNoWatch(_, args) => {
             act(&args, desktop, no_watch)
@@ -222,7 +226,7 @@ fn serve(args: &McpArgs, desktop: Option<Desktops>, no_watch: bool) -> ExitCode 
         Ok(()) => ExitCode::SUCCESS,
         // Standard output is the protocol's, so the reason goes to a person.
         Err(error) => {
-            eprintln!("offhand: {}", printable(&error.message));
+            eprintln!("{}", envelope::failed(&error));
             ExitCode::FAILURE
         }
     }

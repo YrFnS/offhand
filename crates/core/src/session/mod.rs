@@ -73,6 +73,7 @@ pub use batch::Session;
 pub use brought::ChooseWindow;
 pub use change::Screen;
 pub use opening::{by_name, looks, needs_no_window};
+pub use point::names_one as names_a_point;
 pub use result::{BatchResult, Stop, Way};
 pub use settle::Settled;
 pub use several::Before;
