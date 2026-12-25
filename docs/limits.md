@@ -87,6 +87,8 @@ of these is an open fault: those are in the
   because nothing tells it apart. The line then fails and says where to look.
 - A slider of an older Windows control or of Windows Forms that only takes a
   number by its range is not offered `set`: its app may never hear of it.
+- An empty cell of a table in a Windows Forms app that keeps the accessibility of
+  before .NET Framework 4.8 is listed as `(null)`, which is what the app says.
 - A list or table can make the elements of its rows only as they come on screen,
   as those of WPF do. The others are in no snapshot, so a search names the list
   and does not look through them. That a list does so is told from its own word
