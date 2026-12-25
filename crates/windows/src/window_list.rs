@@ -15,14 +15,17 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumThreadWindows, EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor,
-    GetForegroundWindow, GetShellWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsWindow, IsWindowVisible, WINDOW_EX_STYLE, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
+    GetClassNameW, GetForegroundWindow, GetShellWindow, GetWindow, GetWindowLongW, GetWindowRect,
+    GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, WINDOW_EX_STYLE,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
 };
 use windows::core::{BOOL, PWSTR, Result};
 
 use crate::listed::{Owner, Seen};
 use crate::mapping;
+
+/// The class of a dialog of Windows, a message box among them.
+const DIALOG: &str = "#32770";
 
 /// The longest path Windows allows, in UTF-16 units.
 const PATH_UNITS: usize = 32_768;
@@ -50,7 +53,7 @@ pub(crate) fn made(desktop: Option<HDESK>) -> Result<Vec<(Window, Maker)>> {
         .into_iter()
         .filter(|&hwnd| shown(hwnd) && in_switcher(extended_style(hwnd), owned(hwnd)))
         .map(|hwnd| (hwnd, maker(hwnd)))
-        .filter(|(_, maker)| !maker.ours())
+        .filter(|(hwnd, maker)| !maker.ours() && !asks(*hwnd))
         .collect();
 
     // SAFETY: the call takes no argument.
@@ -130,6 +133,20 @@ impl Maker {
         let path = self.path.as_deref();
         path.map_or_else(String::new, mapping::app_name)
     }
+}
+
+/// Whether `hwnd` is a question of offhand, whatever program shows it: one
+/// that offhand was built into as a library has a file name of its own, so
+/// `Maker::ours` does not know it in another process. The box is known by
+/// its class, the one Windows gives a dialog, and by its whole title. A
+/// dialog of another app with that title is taken for one too, and then
+/// nobody but the person presses it.
+pub(crate) fn asks(hwnd: HWND) -> bool {
+    let mut class = [0_u16; 16];
+    // SAFETY: the call writes only inside the slice it is given.
+    let length = unsafe { GetClassNameW(hwnd, &mut class) };
+    let class = &class[..usize::try_from(length).unwrap_or(0)];
+    String::from_utf16_lossy(class) == DIALOG && title(hwnd) == crate::dialog::TITLE
 }
 
 /// The process that made the window `hwnd`.
