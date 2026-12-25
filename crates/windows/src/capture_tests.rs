@@ -4,7 +4,7 @@ use offhand_core::error::ErrorCode;
 use offhand_core::perception::Bounds;
 use offhand_core::platform::Missed;
 
-use crate::capture::{in_order, not_drawn, rgb};
+use crate::capture::{Turn, in_order, not_drawn, part, rgb};
 
 fn display(x: i32, y: i32) -> Bounds {
     Bounds {
@@ -52,4 +52,40 @@ fn a_window_that_was_not_drawn_fails_and_says_why() {
         assert_eq!(error.code, ErrorCode::Io, "{missed:?}");
         assert!(error.message.contains(words), "{}", error.message);
     }
+}
+
+#[test]
+fn a_picture_is_cut_to_the_part_of_the_window_that_shows() {
+    // Four pixels across and three down; a pixel's red is its number.
+    let pixels: Vec<u8> = (0..12).flat_map(|at| [0, 0, at, 0]).collect();
+    let whole = Bounds {
+        x: -10,
+        y: 20,
+        width: 4,
+        height: 3,
+    };
+    let reds = |shows: Bounds| -> Vec<u8> {
+        let rgb = part(&pixels, whole, shows);
+        rgb.into_iter().step_by(3).collect()
+    };
+    assert_eq!(reds(whole), (0..12).collect::<Vec<u8>>());
+    // One pixel of rim at the left, the right and the bottom.
+    let shows = Bounds {
+        x: -9,
+        y: 20,
+        width: 2,
+        height: 2,
+    };
+    assert_eq!(reds(shows), [1, 2, 5, 6]);
+}
+
+#[test]
+fn a_window_whose_drawing_has_not_ended_is_not_drawn_again() {
+    // No other test draws windows with these numbers.
+    let first = Turn::of(1_000_001).expect("nothing draws it");
+    assert!(Turn::of(1_000_001).is_none());
+    let other = Turn::of(1_000_002);
+    assert!(other.is_some(), "another window is drawn meanwhile");
+    drop(first);
+    assert!(Turn::of(1_000_001).is_some(), "it ended");
 }

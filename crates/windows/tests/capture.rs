@@ -164,9 +164,17 @@ fn character_map_is_captured_as_itself() {
     let alone = capture(&mut platform, &behind);
     let (_, away) = listed(&mut platform, &behind);
     assert_eq!((away.bounds.x, away.bounds.y), (OFF_SCREEN, OFF_SCREEN));
-    // The picture is the window's rectangle, pixel for point.
-    assert_eq!(alone.bounds, away.bounds);
-    assert_eq!((alone.width, alone.height), (home.width, home.height));
+    // The picture is the part of the window that shows, pixel for point: the
+    // window's rectangle without the unseen border of one that can be
+    // resized, which has a few pixels at the left, the right and the bottom.
+    let (shown, whole) = (alone.bounds, away.bounds);
+    assert_eq!(platform.pictured(behind.handle, whole), shown);
+    assert_eq!((alone.width, alone.height), (shown.width, shown.height));
+    let right = whole.x + whole.width as i32 - shown.x - shown.width as i32;
+    let down = whole.y + whole.height as i32 - shown.y - shown.height as i32;
+    let rim = [shown.x - whole.x, shown.y - whole.y, right, down];
+    println!("RAN: the rim left out at the left, the top, the right and the bottom: {rim:?}");
+    assert!(rim.iter().all(|edge| (0..=16).contains(edge)), "{rim:?}");
     assert_eq!(
         alone.rgb.len(),
         alone.width as usize * alone.height as usize * 3
@@ -189,7 +197,10 @@ fn character_map_is_captured_as_itself() {
         listed(&mut platform, &front),
         listed(&mut platform, &behind),
     );
-    assert_eq!(picture.bounds, behind.bounds);
+    assert_eq!(
+        picture.bounds,
+        platform.pictured(behind.handle, behind.bounds)
+    );
     assert_eq!(behind.bounds, home);
     let under = front_place < behind_place
         && (front.bounds.x - home.x, front.bounds.y - home.y) == (SHIFT.0 as i32, SHIFT.1 as i32);
