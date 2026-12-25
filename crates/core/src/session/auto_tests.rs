@@ -21,7 +21,7 @@ use crate::platform::{Answer, ElementAction};
 
 /// Lines that background mode answers `needs_drive` on the person's desktop.
 /// None is stopped by the gate or by where it points.
-const BEYOND: [&str; 17] = [
+const BEYOND: [&str; 16] = [
     "type \"hi\"",
     "key tab",
     "key ctrl+a",
@@ -32,7 +32,6 @@ const BEYOND: [&str; 17] = [
     "click #2 double",
     "click #2 ctrl",
     "click #7",
-    "scroll down 2",
     "scroll #2 down",
     "window front",
     "window move 10,20",

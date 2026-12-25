@@ -127,7 +127,7 @@ fn named(command: &Command) -> Vec<(u32, u32)> {
 }
 
 /// Whether a line names a point.
-pub(super) fn names_one(command: &Command) -> bool {
+pub fn names_one(command: &Command) -> bool {
     !named(command).is_empty()
 }
 

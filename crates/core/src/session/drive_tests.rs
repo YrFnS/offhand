@@ -108,17 +108,20 @@ fn a_scroll_moves_to_its_element_then_turns_the_wheel() {
 #[test]
 fn a_scroll_that_names_no_place_is_refused_before_any_input() {
     // The pointer may be over another window, and the wheel turns there.
-    let mut fake = fake();
-    let result = run(Mode::Drive, &mut fake, "scroll up\nclick #2");
-    assert_eq!((result.done, result.dropped), (0, 1));
-    let error = result.stopped.expect("the batch stopped").error;
-    assert_eq!(error.code, ErrorCode::Refused);
-    assert_eq!(
-        error.message,
-        "a scroll that names no place turns the wheel wherever the pointer is, which may be \
-         over another window; name an element or a point, as in `scroll #20 down`"
-    );
-    assert!(fake.received().is_empty());
+    // Each mode says the same, and none sends the agent to another mode.
+    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
+        let mut fake = fake();
+        let result = run(mode, &mut fake, "scroll up\nclick #2");
+        assert_eq!((result.done, result.dropped), (0, 1), "{mode:?}");
+        let error = result.stopped.expect("the batch stopped").error;
+        assert_eq!(error.code, ErrorCode::Refused, "{mode:?}");
+        assert_eq!(
+            error.message,
+            "a scroll that names no place turns the wheel wherever the pointer is, which may be \
+             over another window; name the element to scroll, as in `scroll #20 down`"
+        );
+        assert!(fake.received().is_empty());
+    }
 }
 
 #[test]

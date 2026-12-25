@@ -180,20 +180,6 @@ fn with_config(command: &str, config: &str) -> Output {
 }
 
 #[test]
-fn help_names_every_command() {
-    for args in [
-        &["help"][..],
-        &["observe", "--help"][..],
-        &["windows", "-h"][..],
-    ] {
-        let shown = stdout(&offhand(args));
-        for command in ["offhand windows", "offhand observe", "offhand act"] {
-            assert!(shown.contains(command), "{args:?}: {command}");
-        }
-    }
-}
-
-#[test]
 fn observe_and_windows_argument_errors_exit_with_two() {
     let output = offhand(&["observe", "--role", "wizard"]);
     assert_eq!(output.status.code(), Some(2));

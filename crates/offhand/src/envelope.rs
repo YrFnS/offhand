@@ -24,13 +24,20 @@ pub fn print(text: impl Display) -> Result<(), Error> {
         })
 }
 
+/// How a command that failed says why, for a person and a script: the code
+/// first, as the answer about a batch puts it.
+pub fn failed(error: &Error) -> String {
+    let (code, message) = (error.code.as_str(), printable(&error.message));
+    format!("offhand: {code}: {message}")
+}
+
 /// `code` for what was printed. What was not is said on standard error,
 /// which may be closed as well, and ends with a failure.
 fn ended(printed: Result<(), Error>, code: ExitCode) -> ExitCode {
     match printed {
         Ok(()) => code,
         Err(error) => {
-            _ = writeln!(io::stderr(), "offhand: {}", printable(&error.message));
+            _ = writeln!(io::stderr(), "{}", failed(&error));
             ExitCode::FAILURE
         }
     }
