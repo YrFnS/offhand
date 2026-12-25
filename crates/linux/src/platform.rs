@@ -8,8 +8,8 @@ use offhand_core::config::Drive;
 use offhand_core::error::Error;
 use offhand_core::platform::{
     Answer, App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent,
-    OpenTarget, PersonInput, PersonWatch, Placed, Platform, RawElement, ReadPresses, Window,
-    WindowHandle,
+    MadeBy, OpenTarget, PersonInput, PersonWatch, Placed, Platform, RawElement, ReadPresses,
+    Window, WindowHandle,
 };
 
 use crate::a11y_bus::{self, Named};
@@ -158,6 +158,10 @@ impl Platform for LinuxPlatform {
         self.owned_by(window)
     }
 
+    fn made_by(&mut self, window: WindowHandle) -> MadeBy {
+        self.maker_of(window)
+    }
+
     fn keyboard_in(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
         self.has_keyboard(window)
     }
@@ -174,8 +178,7 @@ impl Platform for LinuxPlatform {
     /// bus (AT-SPI). Which of the app's frames the window is, and when
     /// that is refused, is the rule of `frame`.
     // shortcut: each read connects to the bus anew, two or three local
-    // handshakes; keep the connection once reads come often enough to
-    // show in a timing.
+    // handshakes; keep the connection once a timing shows them.
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
         let (mut bus, frame) = self.frame_of(window)?;
         let first = self.next_element;
@@ -185,9 +188,8 @@ impl Platform for LinuxPlatform {
     }
 
     /// The element that has the keyboard, of the window or of the dialog of
-    /// it that has it, read as `element` reads one, with no handle that names
-    /// it: core acts through none it is given here. Which one it is of those
-    /// that say so, and when that is `refused`, is the rule of `keyboard`.
+    /// it that has it, with no handle: core acts through none it is given
+    /// here. Which one, and when it is `refused`, is the rule of `keyboard`.
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
         let window = self.has_keyboard(window)?;
         let (mut bus, frame) = self.frame_of(window)?;
@@ -278,8 +280,7 @@ impl Platform for LinuxPlatform {
     }
 
     /// Reads the desktop's own files and starts a program of their naming
-    /// (`open`); it needs no X server. Core calls it in drive mode only, as
-    /// offhand has no desktop of its own on Linux yet.
+    /// (`open`); it needs no X server.
     fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
         open::open(target, names, self.request)
     }
@@ -308,11 +309,9 @@ impl Platform for LinuxPlatform {
         self.watch.iter().for_each(|watch| watch.read_by(reader));
     }
 
-    /// The watch on the person's own mouse and keyboard (`person`). One
-    /// whose thread has lost the server answers `io` at each `Look` until
-    /// `End` or a new `Start`; on XWayland, or a server without XInput
-    /// 2.1, `Start` is `unsupported` and no watch runs, so drive mode
-    /// refuses.
+    /// The watch on the person's own mouse and keyboard (`person`). One that
+    /// lost the server answers `io` at each `Look` until `End` or a new
+    /// `Start`, which is `unsupported` on XWayland or without XInput 2.1.
     fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
         match watch {
             PersonWatch::Start { moves } => {

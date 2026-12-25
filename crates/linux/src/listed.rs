@@ -3,6 +3,8 @@
 //! window it names; the id together with the process behind the window
 //! does.
 
+use offhand_core::platform::MadeBy;
+
 /// The process behind a window. Linux gives the id of a process that ended
 /// to a new one too, so the time the process started is kept beside it:
 /// the two together name one process and no later one.
@@ -23,6 +25,19 @@ pub(crate) enum Seen {
     Unknown,
     /// A window has it, and this process is behind it.
     Owned(Owner),
+}
+
+impl From<Seen> for MadeBy {
+    fn from(seen: Seen) -> Self {
+        match seen {
+            Seen::Gone => Self::Gone,
+            Seen::Unknown => Self::Unknown,
+            Seen::Owned(Owner { process, started }) => Self::Process {
+                id: process,
+                started,
+            },
+        }
+    }
 }
 
 /// Whether an id still names the window it was listed for.

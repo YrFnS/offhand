@@ -14,6 +14,7 @@ mod fake_person;
 mod input;
 mod interface;
 mod listing;
+mod made_by;
 mod menu;
 mod open;
 #[cfg(test)]
@@ -40,6 +41,7 @@ pub use capture::{CaptureTarget, Captured};
 pub use input::{InputEvent, InputKey, Modifier};
 pub use interface::Platform;
 pub use listing::{App, Display};
+pub use made_by::MadeBy;
 pub use menu::Menu;
 pub use open::{OpenTarget, Started, pick, pick_told};
 pub use person::{PersonInput, PersonWatch};
