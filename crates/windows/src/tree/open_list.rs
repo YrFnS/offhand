@@ -31,6 +31,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::{HRESULT, Result};
 
+use super::columns::ToAsk;
 use super::{Kept, TreeReader, element, left_out};
 use crate::cache;
 use crate::until_modal::timed_out;
@@ -191,7 +192,13 @@ impl TreeReader {
             let read = || unsafe { node.BuildUpdatedCache(&self.tree_request) };
             let tree = self.for_long(above, read)?;
             let (given, live) = (parts.given, &mut parts.live);
-            let ask = self.to_ask(above, &tree, given.1)?;
+            // Of what is in a password field there is nothing to ask.
+            let mut ask = ToAsk::default();
+            if inside_password {
+                ask.in_password = true;
+            } else {
+                ask = self.to_ask(above, &tree, given.1)?;
+            }
             let mut holdings = self.holdings((above, node), &tree, &ask)?;
             let mut rows = self.columns(ask, &holdings)?;
             let held = (&mut holdings, &mut rows);
