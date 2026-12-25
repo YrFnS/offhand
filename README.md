@@ -111,6 +111,14 @@ Unpack the archive, put `offhand` (`offhand.exe` on Windows) in a folder on
 your `PATH` and run `offhand doctor`: it says what offhand can do on this
 computer and what is missing.
 
+Then run `offhand setup`, or `offhand` alone. It says in plain words what works
+here, looks for the settings files of Claude Code, Codex, Cursor and OpenCode,
+and shows for each the lines that let that agent use offhand. It adds them only
+when you type `y`, and changes nothing else in the file. The agent then starts
+offhand in background mode; `offhand setup --mode auto` lets it use your mouse
+and keyboard too. For another agent, `offhand mcp --print-config` prints what to
+paste.
+
 The other route is to build it, with [Rust](https://rustup.rs) installed:
 
 ```sh
