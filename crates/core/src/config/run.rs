@@ -1,6 +1,7 @@
 //! The `[run]` settings.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use serde::Deserialize;
 
@@ -105,6 +106,14 @@ pub struct Run {
     /// Notepad`, runs at once with no model asked. Its line passes the same
     /// checks. A run with `--script` asks its script in any case.
     pub plain_commands: bool,
+    /// Whether each task that ended is added to `history_file`, for
+    /// `offhand history` to list: when, the task in the person's words, the
+    /// mode, how it ended, and how long it took. No text of the screen or
+    /// the model is. The file grows until `offhand history --delete`.
+    pub history: bool,
+    /// The file of that list. A relative path is taken from the folder of the
+    /// config file. Not empty.
+    pub history_file: PathBuf,
     /// What the person wants the model told about every task, in their
     /// own words. It is shown to the model beside offhand's own rules and
     /// changes none of them. Empty: nothing is added. At most
@@ -133,6 +142,8 @@ impl Default for Run {
             changing_texts: 3,
             remembers: 10,
             plain_commands: true,
+            history: false,
+            history_file: PathBuf::from("history.jsonl"),
             instructions: String::new(),
             app_notes: BTreeMap::new(),
         }
@@ -178,6 +189,12 @@ impl Run {
                     format!("run.{key} must be at least 1 and at most {most}"),
                 ));
             }
+        }
+        if self.history_file.as_os_str().is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidConfig,
+                "run.history_file must name a file",
+            ));
         }
         let chars = sent_chars(&self.instructions);
         if chars > INSTRUCTIONS_CHARS_MOST {

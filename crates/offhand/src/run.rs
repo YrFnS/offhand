@@ -31,6 +31,7 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::process::ExitCode;
+use std::time::Instant;
 
 use offhand_core::brain::{self, End, Model, Scripted, Step, Task};
 use offhand_core::config::{Config, Run};
@@ -44,7 +45,9 @@ use serde_json::Value;
 use crate::agents::seat;
 use crate::args::RunArgs;
 use crate::envelope::{report, report_line};
+use crate::history::{self, Finished};
 use crate::observe::{COMMAND_LINE, choose};
+use crate::step_log::state;
 use crate::{act_own, config_file, this_os};
 
 use self::asked::Asked;
@@ -255,6 +258,7 @@ fn run_given<'p, M: Model>(
     model: impl FnOnce(&str) -> M,
     screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
 ) -> Result<Outcome, Error> {
+    let begun = Instant::now();
     let config = config_file::load(args.config.as_deref())?;
     let asked = Asked::of(args, &config, given.path, given.key)?;
     let rules = config.risk_rules()?;
@@ -330,6 +334,19 @@ fn run_given<'p, M: Model>(
             eprintln!("offhand: {failed}");
         }
     }
+    history::add(
+        &config.run,
+        used.as_deref(),
+        &Finished {
+            task: &args.task,
+            new_tasks: &told.new_tasks,
+            mode,
+            desktop,
+            state: state(&ended.end),
+            steps: told.steps.len(),
+            took: begun.elapsed(),
+        },
+    );
     let end = ended.end;
     Ok(Outcome {
         mode,

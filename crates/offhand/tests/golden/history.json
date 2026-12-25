@@ -1,0 +1,34 @@
+{
+  "command": "history",
+  "data": {
+    "file": "history.jsonl",
+    "on": true,
+    "other_lines": 0,
+    "tasks": [
+      {
+        "desktop": "person",
+        "ended": 1798189200,
+        "millis": 900,
+        "mode": "background",
+        "new_tasks": [],
+        "state": "done",
+        "steps": 1,
+        "task": "open Ana's\nmessage"
+      },
+      {
+        "desktop": "person",
+        "ended": 1798192861,
+        "millis": 61000,
+        "mode": "background",
+        "new_tasks": [
+          "write to Ana"
+        ],
+        "state": "max_steps",
+        "steps": 30,
+        "task": "write to Sam"
+      }
+    ]
+  },
+  "ok": true,
+  "version": 1
+}

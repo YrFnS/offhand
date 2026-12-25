@@ -352,6 +352,13 @@ Three things can stay after a run:
   commands ran, and no text of the screen, the model or the task. It is
   `timing.jsonl` beside the config file, or the file `file` names there, and
   it grows with each run until you delete it.
+- **The history of `offhand run`**, which is off unless you write
+  `history = true` under `[run]`. It holds a line for each task that ended:
+  when, the task in your words, the mode, how it ended, how many steps it took
+  and how long, and no text of the screen or the model. A password you write
+  into a task is in it too. It is `history.jsonl` beside the config file, or the
+  file `history_file` names there. `offhand history` lists it, and `offhand
+  history --delete` deletes the file.
 
 offhand keeps no other log, cache or history. The network half is
 checked on every push: [`deny.toml`](deny.toml) bans network, telemetry and

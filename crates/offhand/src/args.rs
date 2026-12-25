@@ -1,6 +1,7 @@
 //! Command-line argument parsing.
 
 mod bench;
+mod history;
 mod mcp;
 mod replay;
 mod run;
@@ -20,6 +21,7 @@ use offhand_core::perception::Filter;
 use offhand_core::platform::WindowHandle;
 
 pub use self::bench::BenchArgs;
+pub use self::history::HistoryArgs;
 pub use self::mcp::McpArgs;
 pub use self::replay::ReplayArgs;
 pub use self::run::RunArgs;
@@ -41,6 +43,7 @@ pub enum Cli {
     Bench(BenchArgs),
     Displays(ListArgs),
     Doctor(DoctorArgs),
+    History(HistoryArgs),
     Mcp(McpArgs),
     /// `mcp` with `--desktop`: the desktop the server's session works on.
     McpOn(Desktop, McpArgs),
@@ -75,6 +78,7 @@ impl Cli {
             | Self::Bench(_)
             | Self::Displays(_)
             | Self::Doctor(_)
+            | Self::History(_)
             | Self::Mcp(_)
             | Self::Observe(_)
             | Self::Replay(_)
@@ -175,6 +179,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         "bench" => bench::parse(args),
         "displays" => list(args, Cli::Displays),
         "doctor" => doctor(args),
+        "history" => history::parse(args),
         "mcp" => mcp::parse(args),
         "models" => list(args, Cli::Models),
         "observe" => observe(args),

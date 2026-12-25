@@ -19,6 +19,8 @@ fn the_defaults_bound_a_task_and_the_golden_file_names_each() {
         changing_texts: 3,
         remembers: 10,
         plain_commands: true,
+        history: false,
+        history_file: "history.jsonl".into(),
         instructions: String::new(),
         app_notes: BTreeMap::new(),
     };
@@ -26,7 +28,7 @@ fn the_defaults_bound_a_task_and_the_golden_file_names_each() {
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("run").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(12));
+    assert_eq!(named.map(toml::Table::len), Some(14));
 }
 
 #[test]
@@ -280,4 +282,10 @@ fn a_note_names_one_app() {
     assert_eq!(error.code, ErrorCode::InvalidConfig);
     let error = Config::from_toml("[run]\napp_notes = { mail = 3 }").expect_err("not text");
     assert_eq!(error.code, ErrorCode::InvalidConfig);
+}
+
+#[test]
+fn a_history_with_an_empty_file_name_is_refused_by_name() {
+    let error = Config::from_toml("[run]\nhistory_file = ''").expect_err("no file is named");
+    assert_eq!(error.message, "run.history_file must name a file");
 }
