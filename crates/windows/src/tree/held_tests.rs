@@ -7,7 +7,8 @@ use std::time::Duration;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     UIA_ButtonControlTypeId, UIA_DataItemControlTypeId, UIA_EditControlTypeId,
-    UIA_ListItemControlTypeId, UIA_TitleBarControlTypeId, UIA_TreeItemControlTypeId,
+    UIA_ListItemControlTypeId, UIA_SliderControlTypeId, UIA_TitleBarControlTypeId,
+    UIA_TreeItemControlTypeId,
 };
 
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -17,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, w};
 
 use super::TreeReader;
-use super::held::{Held, asked, content, of_window};
+use super::held::{Held, VALUE_UNITS, asked, content, cut, of_window};
 use crate::com::ComApartment;
 use crate::mapping::Properties;
 
@@ -176,6 +177,25 @@ fn a_row_of_a_report_list_holds_its_other_columns() {
 }
 
 #[test]
+fn a_value_as_long_as_one_can_be_is_taken_for_the_start_of_a_text() {
+    let held = |units| Held {
+        value: Some("\u{e9}".repeat(units)),
+        described: None,
+    };
+    assert!(cut(&valued(false), &held(VALUE_UNITS)));
+    // What says its value by itself can have a longer one, which is whole.
+    for units in [0, 80, VALUE_UNITS - 1, VALUE_UNITS + 1, 10_008] {
+        assert!(!cut(&valued(false), &held(units)), "{units}");
+    }
+    let password = Properties {
+        password: true,
+        ..valued(false)
+    };
+    assert!(!cut(&password, &held(VALUE_UNITS)));
+    assert!(!cut(&plain(), &described("Size: 4 KB")));
+}
+
+#[test]
 fn a_row_with_one_column_holds_nothing() {
     // An item of a plain list is described by nothing: it gets no value,
     // not an empty one.
@@ -278,4 +298,19 @@ fn only_an_element_that_may_hold_something_costs_a_request() {
     assert!(asked(UIA_ButtonControlTypeId, &valued(true)));
     assert!(!asked(UIA_ButtonControlTypeId, &plain()));
     assert!(!asked(UIA_TreeItemControlTypeId, &plain()));
+}
+
+#[test]
+fn a_slider_holds_the_number_its_range_says() {
+    let slider = Properties {
+        range: true,
+        ..plain()
+    };
+    let held = Held {
+        value: Some("2.5".to_owned()),
+        described: None,
+    };
+    assert!(asked(UIA_SliderControlTypeId, &slider));
+    let shown = content(UIA_SliderControlTypeId, "WPF", &slider, held);
+    assert_eq!(shown.as_deref(), Some("2.5"));
 }

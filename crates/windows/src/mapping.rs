@@ -36,6 +36,8 @@ pub(crate) struct Properties {
     pub selected: Option<bool>,
     /// Value pattern: whether the value is read-only.
     pub value_read_only: Option<bool>,
+    /// It holds a number and no other value (`range::is_one`).
+    pub range: bool,
     pub setting: Setting,
     /// The Scroll pattern is available and can scroll along an axis.
     pub scrollable: bool,
@@ -55,6 +57,11 @@ pub(crate) enum Setting {
     /// the value; one the page made of other elements does not, and the
     /// call succeeds all the same (`platform::choose`).
     Slider,
+    /// The element takes a number inside the range it says (`range`).
+    Range,
+    /// The element is a date picker, which takes a date, a time or both
+    /// (`dates`).
+    Date,
     /// The element is a closed list, and the option of that name is chosen
     /// (`platform::choose`).
     Option,
@@ -68,6 +75,16 @@ pub(crate) enum Setting {
 }
 
 impl Setting {
+    /// The same, but for an element that no other pattern sets and whose
+    /// range is `read_only` or not; None is one with no such range.
+    pub(crate) fn or_range(self, read_only: Option<bool>) -> Self {
+        if self == Self::Nothing && read_only == Some(false) {
+            Self::Range
+        } else {
+            self
+        }
+    }
+
     /// The same, but for an element whose value cannot be set and that
     /// `finds_rows`: it goes on under what it shows, and its app finds a
     /// row by its name (the ItemContainer pattern).
@@ -81,7 +98,7 @@ impl Setting {
 }
 
 /// The `FrameworkId` of what a Chromium-family browser draws.
-const CHROMIUM: &str = "Chrome";
+pub(crate) const CHROMIUM: &str = "Chrome";
 
 /// What setting the value of an element does. `read_only` is what its Value
 /// pattern says, None without one, and `text` whether it offers the Text
@@ -162,6 +179,10 @@ pub(crate) fn state(properties: &Properties) -> State {
         scrolled: properties.scrolled,
         // `tree` says so of a row whose columns it did not come to.
         columns_unread: false,
+        // `tree` says so of a list, once it has its rows (`unloaded`), and
+        // of a text, once it has what the element holds (`held`).
+        rows_unread: false,
+        text_unread: false,
     }
 }
 
@@ -197,7 +218,7 @@ fn checked(state: ToggleState) -> Option<bool> {
 /// Whether an element's value may be asked for and kept: it has one, and
 /// it is neither a password field nor inside one.
 pub(crate) fn value_may_be_read(properties: &Properties) -> bool {
-    !properties.password && properties.value_read_only.is_some()
+    !properties.password && (properties.value_read_only.is_some() || properties.range)
 }
 
 /// The `FrameworkId` of the system's own window controls, rich-edit fields

@@ -182,6 +182,9 @@ fn differs(platform: &mut dyn Platform, snapshot: &Snapshot, most: usize) -> Res
             now.value.clone_from(&listed.value);
             now.state.columns_unread = true;
         }
+        // Read alone, an element says nothing of what is or is not in it.
+        now.state.rows_unread = listed.state.rows_unread;
+        now.state.text_unread = listed.state.text_unread;
         if now != *listed {
             return Ok(true);
         }

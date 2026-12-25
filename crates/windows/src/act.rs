@@ -51,6 +51,7 @@ use windows::core::{BSTR, Interface};
 use crate::cache;
 use crate::classic::{self, Classic};
 use crate::mapping::{self, Properties, Setting};
+use crate::range;
 use crate::tree;
 use crate::until_modal;
 use crate::window_list;
@@ -302,9 +303,11 @@ pub(crate) fn perform(
                     unsafe { value.SetValue(&string(&text)) }
                 })?;
             }
+            // `WindowsPlatform::set_number` has asked for its range.
+            (Setting::Range, _) => range::set(element, window, text)?,
             (_, Some(true)) => return Err(unsupported("the element's value is read-only")),
             // Chosen by `WindowsPlatform::choose`, a row by `reach`.
-            (Setting::Nothing | Setting::Option | Setting::Row, _) => {
+            (Setting::Nothing | Setting::Date | Setting::Option | Setting::Row, _) => {
                 return Err(unsupported("the element holds no value that can be set"));
             }
         },

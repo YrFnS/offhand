@@ -295,6 +295,27 @@ fn held(holder: &mut Holder, platform: &mut FakePlatform, lines: &str, text: &st
     holder.after(platform, &result, Some(text)).unwrap()
 }
 
+/// The window itself does not say which rows were not searched, whether it
+/// changed or not.
+#[test]
+fn a_text_no_element_holds_comes_with_the_rows_that_were_not_searched() {
+    let (mut holder, mut platform, _) = opened(&limits(|_| {}));
+    let mut tree = platform.snapshot(MAIL).unwrap();
+    tree.children[3].state.rows_unread = true;
+    let windows = platform.windows().unwrap();
+    let mail = windows.into_iter().find(|window| window.handle == MAIL);
+    platform.set_window(mail.unwrap(), tree);
+    let hint = "rows not searched, as the app has not loaded them, in #5 list \"Messages\": \
+                `scroll` #5 and search again";
+    let changed = held(&mut holder, &mut platform, "click #7", "nowhere");
+    let said = format!("\nno element holds the text\n{hint}\n#1 window ");
+    assert!(changed.contains(&said), "{changed}");
+    let result = holder.act(&mut platform, 2, "click #7").unwrap();
+    let same = holder.after(&mut platform, &result, Some("nowhere"));
+    let holds = "snapshot 2 still holds: no element holds the text, and the window reads as before";
+    assert_eq!(same, Some(format!("{holds}\n{hint}")));
+}
+
 #[test]
 fn a_text_is_answered_with_the_elements_that_hold_it_under_a_number_that_is_good() {
     let (mut holder, mut platform, _) = opened(&limits(|_| {}));

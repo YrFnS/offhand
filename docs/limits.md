@@ -57,8 +57,20 @@ of these is an open fault: those are in the
   label, a control the app draws itself, a table button that is partly scrolled
   out of view and, in an app with the accessibility of before .NET Framework 4.8,
   every table button still go through the accessibility action.
+- `set` on a date picker of Windows Forms ends with an arrow key, which is what
+  tells its app. The app can hear of another date or two just before, as while a
+  person types one. One of .NET Framework is listed without its date. On the
+  agent's own desktop, typed digits reach a picker that had no key yet only after
+  `key "right"`, which selects the first part of its date.
 - A slider or list that a web page builds from other elements is offered `set`,
   because nothing tells it apart. The line then fails and says where to look.
+- A slider of an older Windows control or of Windows Forms that only takes a
+  number by its range is not offered `set`: its app may never hear of it.
+- A list or table can make the elements of its rows only as they come on screen,
+  as those of WPF do. The others are in no snapshot, so a search names the list
+  and does not look through them. That a list does so is told from its own word
+  for its rows or its height. A tree view, and a list a web page builds that
+  way, does not say it.
 
 ### The agent's own desktop
 

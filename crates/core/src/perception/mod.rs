@@ -13,6 +13,7 @@ mod screenshot;
 mod since;
 mod snapshot;
 mod text_form;
+mod unsearched;
 mod view;
 #[cfg(test)]
 mod view_tests;
@@ -27,6 +28,7 @@ pub use role::Role;
 pub use screenshot::{Screenshot, Shown};
 pub use since::after;
 pub use snapshot::Snapshot;
+pub(crate) use unsearched::Unsearched;
 pub use view::{Filter, View};
 pub use whole::Piece;
 pub(crate) use whole::{grew, secret, text_of};

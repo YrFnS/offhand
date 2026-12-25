@@ -32,6 +32,7 @@ mod classic;
 mod classic_tests;
 mod com;
 mod combo_list;
+mod dates;
 mod dialog;
 mod display_list;
 #[cfg(test)]
@@ -81,6 +82,9 @@ mod post_tests;
 mod program;
 #[cfg(test)]
 mod program_tests;
+mod range;
+#[cfg(test)]
+mod range_tests;
 mod tree;
 mod until_modal;
 #[cfg(test)]
