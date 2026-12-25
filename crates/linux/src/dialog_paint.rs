@@ -2,11 +2,15 @@
 //! its text and frames with core requests.
 
 use x11rb::connection::Connection as _;
-use x11rb::protocol::xproto::{Char2b, ConnectionExt as _, CoordMode, Point, Rectangle};
+use x11rb::protocol::xproto::{
+    Char2b, ConnectionExt as _, CoordMode, Drawable, Gcontext, Point, Rectangle,
+};
+use x11rb::rust_connection::RustConnection;
 
 use crate::dialog::Shown;
 use crate::dialog_arabic::{self as arabic, ours};
 use crate::dialog_font::Face;
+use crate::local::Local;
 
 pub(crate) const PAD: i32 = 12;
 pub(crate) const BUTTON_HEIGHT: i32 = 32;
@@ -79,6 +83,46 @@ fn dots(unit: u16, x: i32, y: i32) -> Vec<Point> {
     dots
 }
 
+/// Draws `line` on the window or pixmap `on`, with the pen at `at` on the base
+/// line.
+pub(crate) fn write(
+    conn: &RustConnection<Local>,
+    (on, gc): (Drawable, Gcontext),
+    face: &Face,
+    line: &[u16],
+    at: (i32, i32),
+) {
+    let (mut x, y) = at;
+    for run in line.chunk_by(|a, b| ours(*a) == ours(*b)) {
+        if ours(run[0]) {
+            for (at, unit) in run.iter().enumerate() {
+                // A mark goes on the letter that follows it here, past
+                // the mark that is on it already.
+                let marks = run[at..].iter().take_while(|unit| face.width(**unit) == 0);
+                let mut marks: Vec<u16> = marks.copied().collect();
+                marks.reverse();
+                let letter = run.get(at + marks.len());
+                let right = letter.and_then(|letter| arabic::place(*letter, &marks));
+                let dots = dots(*unit, x + right.unwrap_or(0), y);
+                _ = conn.poly_point(CoordMode::ORIGIN, on, gc, &dots);
+                x += face.width(*unit);
+            }
+            continue;
+        }
+        for chunk in run.chunks(200) {
+            let text: Vec<Char2b> = chunk
+                .iter()
+                .map(|unit| Char2b {
+                    byte1: (unit >> 8) as u8,
+                    byte2: *unit as u8,
+                })
+                .collect();
+            _ = conn.image_text16(on, gc, px(x), px(y), &text);
+            x += chunk.iter().map(|unit| face.width(*unit)).sum::<i32>();
+        }
+    }
+}
+
 /// Draws the whole window.
 pub(crate) fn paint(
     shown: &Shown,
@@ -105,35 +149,7 @@ pub(crate) fn paint(
     _ = conn.poly_rectangle(window, gc, &[whole]);
     let mut y = PAD + face.ascent();
     for line in lines {
-        let mut x = PAD;
-        for run in line.chunk_by(|a, b| ours(*a) == ours(*b)) {
-            if ours(run[0]) {
-                for (at, unit) in run.iter().enumerate() {
-                    // A mark goes on the letter that follows it here, past
-                    // the mark that is on it already.
-                    let marks = run[at..].iter().take_while(|unit| face.width(**unit) == 0);
-                    let mut marks: Vec<u16> = marks.copied().collect();
-                    marks.reverse();
-                    let letter = run.get(at + marks.len());
-                    let right = letter.and_then(|letter| arabic::place(*letter, &marks));
-                    let dots = dots(*unit, x + right.unwrap_or(0), y);
-                    _ = conn.poly_point(CoordMode::ORIGIN, window, gc, &dots);
-                    x += face.width(*unit);
-                }
-                continue;
-            }
-            for chunk in run.chunks(200) {
-                let text: Vec<Char2b> = chunk
-                    .iter()
-                    .map(|unit| Char2b {
-                        byte1: (unit >> 8) as u8,
-                        byte2: *unit as u8,
-                    })
-                    .collect();
-                _ = conn.image_text16(window, gc, px(x), px(y), &text);
-                x += chunk.iter().map(|unit| face.width(*unit)).sum::<i32>();
-            }
-        }
+        write(conn, (window, gc), face, line, (PAD, y));
         y += face.height();
     }
     let [no, yes] = buttons(width, height);

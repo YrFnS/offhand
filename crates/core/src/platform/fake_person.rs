@@ -3,6 +3,8 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use super::cannot;
+use super::drawing::Drawing;
 use super::person::{PersonInput, PersonWatch};
 use crate::error::{Error, ErrorCode};
 
@@ -24,6 +26,10 @@ pub struct FakePerson {
     mixed: bool,
     /// How many events are posted before one goes by the watch unseen.
     misses: Option<usize>,
+    /// What was drawn over their desktop, oldest first, and whether nothing
+    /// can be.
+    drawn: Vec<Drawing>,
+    bare: bool,
 }
 
 impl FakePerson {
@@ -33,6 +39,24 @@ impl FakePerson {
     /// they were scripted, each counting its looks from the one before.
     pub fn acts_after(&mut self, looks: usize, at: Duration) {
         self.script.push_back((looks, at));
+    }
+
+    /// Everything `Platform::draw` was given, oldest first.
+    pub fn drawn(&self) -> &[Drawing] {
+        &self.drawn
+    }
+
+    /// Makes this a desktop that nothing can be drawn over.
+    pub const fn cannot_draw(&mut self) {
+        self.bare = true;
+    }
+
+    pub(super) fn draws(&mut self, drawing: &Drawing) -> Result<(), Error> {
+        if self.bare {
+            return cannot("draw over the desktop");
+        }
+        self.drawn.push(drawing.clone());
+        Ok(())
     }
 
     /// Every `Start` and `End` the watch was asked, oldest first. A look

@@ -41,6 +41,7 @@ mod display_list;
 #[cfg(test)]
 mod display_list_tests;
 mod dpi;
+mod drawn;
 mod elevation;
 #[cfg(test)]
 mod elevation_tests;

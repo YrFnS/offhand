@@ -47,6 +47,7 @@ impl Acting {
             Session::unbound(mode, config.risk_rules()?, limits, config.actions.clone())
                 .with_confirmation(&config.safety)
                 .with_person(&config.drive)
+                .with_marks(&config.marks)
                 .with_seat(seat(config, "bench", mode, Desktop::Person))
                 .on_desktop(Desktop::Person)?;
         session.bind_to(window)?;
