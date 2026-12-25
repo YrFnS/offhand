@@ -1,0 +1,24 @@
+# The C library: a session of offhand inside another program. Its header is
+# `include/offhand.h`.
+[package]
+name = "offhand-c"
+description = "offhand as a C library: read a window and act in it from another program"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+# Not `offhand`, whose files the program beside it has.
+name = "offhand_c"
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+offhand.workspace = true
+offhand-core.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
