@@ -266,20 +266,24 @@ impl TreeReader {
         tree: &IUIAutomationElement,
         ask: &ToAsk,
     ) -> Result<Holdings> {
-        if !ask.in_password && ask.rows.len() <= ask.others.len() {
-            let all = || held::of_window(window, tree, &self.holdings_request);
-            return self.for_long(hwnd, all);
-        }
-        let mut holdings = Holdings::new();
+        let mut others = Vec::new();
         for node in &ask.others {
-            let held = match self.held(node) {
-                // It went since the tree was read.
-                Err(gone) if gone.code() == HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32) => None,
-                held => held?,
-            };
-            holdings.extend(cache::runtime_id(node)?.zip(held));
+            others.extend(cache::runtime_id(node)?.map(|id| (id, node)));
         }
-        Ok(holdings)
+        let read = |node: &&IUIAutomationElement| match self.held(node) {
+            // It went since the tree was read.
+            Err(gone) if gone.code() == HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32) => Ok(None),
+            held => held,
+        };
+        if ask.in_password || ask.rows.len() > ask.others.len() {
+            return held::fill(Holdings::new(), others, || true, read);
+        }
+        let all = || held::of_window(window, tree, &self.holdings_request);
+        let holdings = self.for_long(hwnd, all)?;
+        // One that the request said nothing of, as a closed list of Windows
+        // Forms, says it when it is asked alone, as it is after a line.
+        let end = Instant::now() + self.timeout;
+        held::fill(holdings, others, || Instant::now() < end, read)
     }
 
     /// Reads the columns of the rows to `ask`: one request for each, of

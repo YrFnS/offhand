@@ -4,7 +4,7 @@
 use std::cell::Cell;
 
 use super::columns::{beside, joined, shown_first};
-use super::held::Held;
+use super::held::{Held, Holdings, fill};
 use crate::classic::Column;
 
 /// The app's columns `order`, from left to right, of which `hidden` are.
@@ -106,4 +106,26 @@ fn the_description_of_a_row_with_a_password_in_it_is_not_told() {
     };
     assert_eq!(beside(held(), true).described, None);
     assert_eq!(beside(held(), false), held());
+}
+
+/// A closed list of Windows Forms had no value in a snapshot and one when it
+/// was read again, so a batch that did nothing had changed the window.
+#[test]
+fn what_the_request_for_all_says_nothing_of_is_asked_alone() {
+    let held = |value: &str| Held {
+        value: Some(value.to_owned()),
+        described: None,
+    };
+    let said = || Holdings::from([(vec![1], held("Sam"))]);
+    let asked = || vec![(vec![1], "field"), (vec![2], "list"), (vec![3], "gone")];
+    let alone = |name: &&str| {
+        assert_ne!(*name, "field", "it was read");
+        Ok((*name == "list").then(|| held("Pears")))
+    };
+    let all = fill(said(), asked(), || true, alone).expect("all is read");
+    let both = [(vec![1], held("Sam")), (vec![2], held("Pears"))];
+    assert_eq!(all, Holdings::from(both));
+    // With no time left what is known stands.
+    let late = fill(said(), asked(), || false, alone).expect("nothing is read");
+    assert_eq!(late, said());
 }

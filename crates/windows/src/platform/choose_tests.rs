@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-use super::choose::{close, may_open};
+use super::choose::{close, may_open, within};
 
 /// That a list opens on the agent's own desktop, and not in background mode
 /// on the person's, is seen by the ignored tests in `tests/own_lists.rs`.
@@ -30,4 +30,16 @@ fn a_list_is_told_to_close_only_when_it_does_not_by_itself_and_not_waited_for_wi
     assert_eq!(told.get(), 0);
     close(|| false, Duration::ZERO, || told.set(told.get() + 1));
     assert_eq!(told.get(), 1);
+}
+
+#[test]
+fn what_an_app_does_with_a_click_is_waited_for_and_not_without_end() {
+    let looks = Cell::new(0);
+    let third = || {
+        looks.set(looks.get() + 1);
+        looks.get() == 3
+    };
+    assert!(within(Duration::from_secs(5), third));
+    assert_eq!(looks.get(), 3);
+    assert!(!within(Duration::from_millis(1), || false));
 }
