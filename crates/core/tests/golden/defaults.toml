@@ -10,6 +10,13 @@ scroll_amount = 3
 [agents]
 folder = "agents"
 
+[apps]
+# The apps the agent is not shown, by the names `offhand apps` lists: their
+# windows are in no listing, reading or picture, and `open` starts none.
+hidden = []
+# The one app that the agent is shown. Empty for every app.
+only = ""
+
 [bench]
 runs = 5
 

@@ -6,7 +6,7 @@ use std::fs::{DirBuilder, OpenOptions};
 use std::path::{Path, PathBuf};
 
 use offhand_core::agents::{Agent, Files, Named, Seat, State, list, stop, stop_one};
-use offhand_core::config::{Agents, Config};
+use offhand_core::config::{Agents, Apps, Config};
 use offhand_core::desktop::Desktops;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
@@ -16,6 +16,10 @@ use crate::args::{ListArgs, StopArgs};
 use crate::config_file::{self, Broken};
 use crate::envelope;
 use crate::window_form::quote;
+
+/// What stands for an app that the `[apps]` settings keep from the agent,
+/// which may be who asks.
+pub const KEPT_OUT: &str = "(kept out by [apps])";
 
 /// Makes the folder of the list, for nobody but the person. On Windows
 /// what is made in the home folder is theirs alone already.
@@ -175,7 +179,16 @@ impl Found {
 /// them is built on.
 pub fn show(args: &ListArgs) -> Result<(String, Value), Error> {
     let found = found(args.config.as_deref())?;
-    let agents = list(&found.files)?;
+    let mut agents = list(&found.files)?;
+    // Another agent's settings may let it have an app that these keep out.
+    let apps =
+        config_file::load(args.config.as_deref()).map_or_else(|_| Apps::default(), |c| c.apps);
+    let windows = (agents.iter_mut().filter_map(|agent| agent.says.as_mut()))
+        .flat_map(|says| says.window.iter_mut().chain(&mut says.other_windows));
+    for window in windows.filter(|window| !apps.shows(&window.app)) {
+        window.app = KEPT_OUT.to_owned();
+        window.title.clear();
+    }
     let mut text: String = agents.iter().map(line).collect();
     if agents.is_empty() {
         text.push_str("no agent is at work\n");

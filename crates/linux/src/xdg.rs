@@ -6,6 +6,8 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use offhand_core::config::Apps;
+
 /// The folders and names `open` reads, each as the environment gave it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Places {
@@ -19,6 +21,9 @@ pub(crate) struct Places {
     pub(crate) desktops: Vec<String>,
     /// The folders of `$PATH`, where a program named without a path is.
     pub(crate) path: Vec<PathBuf>,
+    /// The apps that `open` does not start (`open::Kept`). The environment
+    /// names none: they are the `[apps]` settings.
+    pub(crate) apps: Apps,
 }
 
 impl Places {
@@ -60,6 +65,7 @@ impl Places {
             config: absolute_once(config),
             desktops,
             path: absolute_once(path),
+            apps: Apps::default(),
         }
     }
 }
