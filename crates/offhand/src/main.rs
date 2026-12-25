@@ -7,6 +7,7 @@ mod agents;
 mod apps;
 mod args;
 mod bench;
+mod bench_line;
 mod config_file;
 mod displays;
 mod doctor;
@@ -41,6 +42,8 @@ mod agents_tests;
 mod apps_tests;
 #[cfg(test)]
 mod args_tests;
+#[cfg(test)]
+mod bench_line_tests;
 #[cfg(test)]
 mod bench_tests;
 #[cfg(test)]
@@ -143,7 +146,7 @@ fn main() -> ExitCode {
         Cli::Bench(args) => {
             let started = Instant::now();
             let result = on_screen(args.config.as_deref(), |config, platform| {
-                bench::run(&args, &config.limits, platform, &mut || started.elapsed())
+                bench::run(&args, config, platform, &mut || started.elapsed())
             });
             report("bench", args.json, result)
         }

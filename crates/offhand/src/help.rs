@@ -73,14 +73,20 @@ Options for screenshot:
 Options for bench:
   --window, --app, --title           Choose the window as for observe. With none of them,
                                      the window that has the keyboard
-  --runs <count>                     Measure each step this many times (default: 5)
+  --runs <count>                     Measure each step this many times (default: bench.runs
+                                     in the config, 5 unless set)
                                      It prints the fastest, the median and the slowest time
                                      of each step, in milliseconds: `windows` lists the open
                                      windows, `snapshot` reads the window's elements, `text`
                                      builds the text observe prints, `element` reads one
                                      element again as is done just before an action, and
                                      `capture` takes the window's picture and keeps none.
-                                     It acts on nothing and writes no file
+                                     It acts on nothing and writes no file, but with --line
+  --line <command>                   Also run this one line on the window in each run, in
+                                     background mode, and time it as `line`: `click \"Save\"`.
+                                     It names its element, acts as often as there are runs,
+                                     and passes the safety gate each time: a risky one asks
+                                     the person, whose answer is then in the time
 
 Options for act:
   --mode <name>                      How to act: dry-run, background, auto or drive
