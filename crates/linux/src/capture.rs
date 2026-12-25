@@ -195,6 +195,18 @@ pub(crate) fn display(desktop: &Desktop, number: u32) -> Result<Captured, Error>
     picture(desktop, shown, root.visual, &image)
 }
 
+/// Whether the pixels of this screen can be read as colours, and whether a
+/// compositing manager runs, under which a covered window has a picture
+/// too. It takes none.
+pub(crate) fn possible(desktop: &Desktop) -> Result<bool, Error> {
+    let conn = desktop.conn();
+    let mut screens = conn.setup().roots.iter();
+    let screen = screens.find(|screen| screen.root == desktop.root);
+    let screen = screen.expect("the connection was opened on one of the server's screens");
+    Layout::of(conn.setup(), screen.root_depth, screen.root_visual)?;
+    stacking::composited(desktop)
+}
+
 /// The pixels of `shown`, a part of the desktop, out of `drawable`, which
 /// holds the pixels of `place`. `shown` is inside `place`. A picture
 /// larger than `pixels::PIXELS_MOST` is not asked for.

@@ -12,4 +12,6 @@ unknown  stop key: not checked, because the X server could not be asked: no X se
          Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.
 unknown  window list: not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0
          Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.
-no problems found; 5 checks could not be made
+unknown  screenshots: not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0
+         Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.
+no problems found; 6 checks could not be made

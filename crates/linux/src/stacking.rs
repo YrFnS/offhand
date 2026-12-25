@@ -154,7 +154,7 @@ fn kept(desktop: &Desktop, id: Id) -> Result<Option<Pixmap>, Error> {
 
 /// Whether a compositing manager runs on the screen of `desktop`: a
 /// program owns the selection `_NET_WM_CM_Sn`, n the number of the screen.
-fn composited(desktop: &Desktop) -> Result<bool, Error> {
+pub(crate) fn composited(desktop: &Desktop) -> Result<bool, Error> {
     let conn = desktop.conn();
     let mut screens = conn.setup().roots.iter();
     let screen = screens.position(|screen| screen.root == desktop.root);

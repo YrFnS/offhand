@@ -8,4 +8,5 @@ ok       drive input: the XTEST extension answers, so drive mode can post input
 ok       the person's own input: XInput 2.1 or later answers, so offhand can tell when you use your mouse or keyboard and pause
 ok       stop key: `esc`, the key that stops offhand, is on your keyboard and the X server answers a look at it
 ok       window list: the window manager publishes a window list, so `offhand windows` and window lines work
+ok       screenshots: pictures of windows and displays work, and a compositing manager runs, so a window that another one covers has a picture too
 1 problem found

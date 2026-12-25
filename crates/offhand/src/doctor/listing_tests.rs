@@ -1,5 +1,4 @@
-use crate::doctor::listing::Acting;
-use crate::doctor::listing::Unread;
+use crate::doctor::listing::{Acting, Unread};
 use crate::doctor::{ConfigFact, DisplayServer, Report};
 use crate::test_desktop::{golden, is_clean, printed};
 
@@ -17,18 +16,30 @@ fn found(x11: Option<(&str, Result<(), &str>)>, wayland: bool) -> DisplayServer 
 }
 
 /// An X server that can do everything acting needs.
-fn capable() -> Acting {
+pub(super) fn capable() -> Acting {
     Acting {
         xwayland: Ok(false),
         xtest: Some(Ok(())),
         xinput: Some(Ok(())),
         stop_key: Some(Ok(())),
         windows: Ok(()),
+        pictures: Ok(true),
+    }
+}
+
+/// The same where drive mode does not get its checks.
+fn unprobed(xwayland: Result<bool, String>) -> Acting {
+    Acting {
+        xwayland,
+        xtest: None,
+        xinput: None,
+        stop_key: None,
+        ..capable()
     }
 }
 
 /// A working X server and bus, with `acting` found of the server.
-fn acting(acting: Acting) -> DisplayServer {
+pub(super) fn acting(acting: Acting) -> DisplayServer {
     DisplayServer {
         acting: Some(Ok(acting)),
         ..reading(Ok(true))
@@ -82,35 +93,19 @@ fn cases() -> [(&'static str, DisplayServer); 17] {
             reading(unread(true, false, "")),
         ),
         ("doctor_linux_reading_silent", reading(silent(late))),
-        (
-            "doctor_linux_xwayland",
-            acting(Acting {
-                xwayland: Ok(true),
-                xtest: None,
-                xinput: None,
-                stop_key: None,
-                ..capable()
-            }),
-        ),
+        ("doctor_linux_xwayland", acting(unprobed(Ok(true)))),
         (
             "doctor_linux_xwayland_no_window_list",
             acting(Acting {
-                xwayland: Ok(true),
-                xtest: None,
-                xinput: None,
-                stop_key: None,
                 windows: Err("this desktop publishes no window list".to_owned()),
+                ..unprobed(Ok(true))
             }),
         ),
         (
             "doctor_linux_xwayland_unknown",
-            acting(Acting {
-                xwayland: Err("the X server stopped answering: broken pipe".to_owned()),
-                xtest: None,
-                xinput: None,
-                stop_key: None,
-                ..capable()
-            }),
+            acting(unprobed(Err(
+                "the X server stopped answering: broken pipe".to_owned()
+            ))),
         ),
         (
             "doctor_linux_acting_not_asked",
@@ -151,13 +146,14 @@ fn cases() -> [(&'static str, DisplayServer); 17] {
             "doctor_linux_no_window_manager",
             acting(Acting {
                 windows: Err("no window manager runs on this X server".to_owned()),
+                pictures: Ok(false),
                 ..capable()
             }),
         ),
     ]
 }
 
-fn report(display: &DisplayServer) -> Report {
+pub(super) fn report(display: &DisplayServer) -> Report {
     Report::of_linux(&ConfigFact::Defaults, display, "esc")
 }
 
@@ -182,7 +178,7 @@ fn the_json_is_frozen() {
 }
 
 #[test]
-fn every_case_has_the_same_nine_checks_and_a_fix_for_each_that_is_not_ok() {
+fn every_case_has_the_same_ten_checks_and_a_fix_for_each_that_is_not_ok() {
     for (name, display) in cases() {
         let data = report(&display).to_json();
         let checks = data["checks"].as_array().unwrap();
@@ -202,6 +198,7 @@ fn every_case_has_the_same_nine_checks_and_a_fix_for_each_that_is_not_ok() {
                 "the person's own input",
                 "stop key",
                 "window list",
+                "screenshots",
             ],
             "{name}"
         );
@@ -242,14 +239,7 @@ fn nothing_is_a_problem_where_everything_works_and_each_failure_is_one_problem()
 
 #[test]
 fn xwayland_says_that_drive_is_refused_and_that_nothing_is_broken() {
-    let text = report(&acting(Acting {
-        xwayland: Ok(true),
-        xtest: None,
-        xinput: None,
-        stop_key: None,
-        ..capable()
-    }))
-    .to_text();
+    let text = report(&acting(unprobed(Ok(true)))).to_text();
     assert!(text.contains("drive mode is refused") && text.contains("pure X11 session"));
     assert!(text.contains("Nothing on this computer is broken"));
     for name in ["drive input", "the person's own input", "stop key"] {
@@ -259,7 +249,7 @@ fn xwayland_says_that_drive_is_refused_and_that_nothing_is_broken() {
         );
     }
     assert!(!text.contains("so drive mode can post input"));
-    assert!(text.contains("1 problem found; 3 checks could not be made"));
+    assert!(text.contains("1 problem found; 4 checks could not be made"));
     assert_eq!(
         text.matches("reading and background acting go through")
             .count(),
@@ -275,7 +265,7 @@ fn on_a_wayland_desktop_the_window_list_fix_is_not_to_run_a_window_manager() {
         .unwrap();
     let text = report(&display).to_text();
     assert!(text.contains("gives X11 programs no list") && !text.contains("Run a window manager"));
-    assert!(text.contains("2 problems found; 3 checks could not be made"));
+    assert!(text.contains("2 problems found; 4 checks could not be made"));
 }
 
 #[test]
@@ -350,7 +340,7 @@ fn no_at_bridge_is_a_problem_for_the_values_that_switch_gtks_bridge_off() {
 fn without_an_x_server_the_checks_of_acting_are_not_made() {
     let data = report(&found(Some((":7", Err("refused"))), false)).to_json();
     assert_eq!(data["problems"], 1);
-    assert_eq!(data["unknown"], 7);
+    assert_eq!(data["unknown"], 8);
 }
 
 #[test]
@@ -385,15 +375,15 @@ fn a_display_name_cannot_forge_a_line() {
         Some((":0\nok       platform: fine\u{1b}[2J", Ok(()))),
         false,
     );
-    // Nine checks, the line under each of the seven that are not ok, the sum.
-    assert!(is_clean(&report(&display).to_text(), 17));
+    // Ten checks, the line under each of the eight that are not ok, the sum.
+    assert!(is_clean(&report(&display).to_text(), 19));
 }
 
 #[test]
 fn the_words_of_a_bus_cannot_forge_a_line() {
     let forged = "gone\nok       screen reading: fine\u{1b}[2J";
     for found_of_the_bus in [no_session_bus(forged), silent(forged)] {
-        // Nine checks, the line under the two that are not ok, the sum.
-        assert!(is_clean(&report(&reading(found_of_the_bus)).to_text(), 12));
+        // Ten checks, the line under the two that are not ok, the sum.
+        assert!(is_clean(&report(&reading(found_of_the_bus)).to_text(), 13));
     }
 }

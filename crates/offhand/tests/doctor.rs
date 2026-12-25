@@ -100,6 +100,7 @@ fn json_carries_the_same_checks_in_the_envelope() {
         "the person's own input",
         "stop key",
         "window list",
+        "screenshots",
     ];
     assert_eq!(names, expected);
     assert_eq!(checks[0]["status"], "problem");
