@@ -118,6 +118,12 @@ impl Snapshot {
         (self.elements.iter().map(says)).eq(other.elements.iter().map(says))
     }
 
+    /// Whether the OS says of every element that it is the one `other` has in
+    /// its place, so that a handle of `other` still names it.
+    pub(crate) fn same_elements(&self, other: &Self) -> bool {
+        self.identities == other.identities && self.identities.iter().all(Option::is_some)
+    }
+
     /// Whether the OS says that an element with others of its role and name
     /// is another one than `before`, which lists the same, has in its place.
     /// Two of them may have changed places, and nothing they list shows it.

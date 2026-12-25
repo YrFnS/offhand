@@ -90,6 +90,8 @@ impl Session {
                 let look = || after_batch(platform, &mut looks, limits, stop_key, &mut **pause);
                 let screen = self.clock.response(look);
                 self.strayed = looks.strayed;
+                let seen = looks.seen;
+                self.glanced = seen.map(|seen| (seen, self.now()));
                 screen
             }
             (Mode::Background | Mode::Auto | Mode::Drive, Some(_) | None) if already && !acted => {
