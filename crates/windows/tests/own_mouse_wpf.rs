@@ -75,6 +75,9 @@ fn a_wpf_window_takes_clicks_and_the_wheel_only_over_the_corner_of_the_screen() 
         let refused = desk.stops("focus {Button}\nkey down");
         let drawn = "a menu is open that the app draws itself";
         assert!(refused.message.contains(drawn), "{refused}");
+        // Escape does not close it, and may press a button of the window.
+        let refused = desk.stops("focus {stand-in}\nkey escape");
+        assert_eq!(refused.code, ErrorCode::Refused);
         desk.does("click {Rename}", |desk| desk.told().ends_with(" renamed"));
 
         let refused = desk.stops("drag {Pad@0.1,0.5} {Pad@0.6,0.5}");
