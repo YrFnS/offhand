@@ -166,6 +166,7 @@ fn observe_reads_every_option() {
             pick: Pick::App("mail".to_owned()),
             filter: Filter {
                 interactive: true,
+                surfaces: false,
                 subtree: Some(7),
                 text: Some("sam".to_owned()),
                 role: Some(Role::TextField),
