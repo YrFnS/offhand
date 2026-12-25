@@ -15,10 +15,11 @@
 //!    either names it again. With no target the line is `refused` and says so.
 //!    A platform posts keys to the window that is the element itself. An
 //!    element drawn by its parent has none: where a platform can show that a
-//!    key posted to the session's window reaches the element, as for a web
-//!    page, it asks the element to take the keyboard of its page before every
-//!    post, and answers `refused` with nothing posted when the element does not
-//!    then read as the one that has it; anywhere else it answers `unsupported`.
+//!    key posted to the session's window reaches the element, as for a web page
+//!    and a text field of a WPF app, it asks the element to take the keyboard of
+//!    its page or window before every post, and answers `refused` with nothing
+//!    posted when the element does not then read as the one that has it;
+//!    anywhere else it answers `unsupported`.
 //!    A page gets keys only when its address is one `open` goes to unasked
 //!    (`own_post::page`): a browser shows its settings, its developer tools and
 //!    a file as documents too. `type`, and a `key` that makes a character (one
@@ -36,18 +37,17 @@
 //!    or a line break is judged again before it is posted, as in drive mode
 //!    (`rejudge`): the target is read once more, and it is the element the
 //!    platform then asks to take the keyboard.
-//! 3. The mouse. A plain `click #N` presses through the accessibility
-//!    action when the element has one. When it has none, and for `right`,
-//!    `middle` and `double`, the click is posted at the element's middle;
-//!    `click X,Y` is posted at the pixel, which `point` has held to the
-//!    window and its picture as in every mode, and so is the wheel of a
-//!    `scroll` that names a point. A press can change what is under it, so
-//!    the second click of a `double` one is judged again (`own_mouse`), as
-//!    is the end of a `drag` before the button goes up there. `drag` is
-//!    posted in steps, each behind the checks a click has, and lets go of
-//!    the button however it ends (`own_drag`). Both its ends are in one window: the window a button
-//!    went down in has the mouse until the button goes up, so an app gives
-//!    nothing to another window from posted messages.
+//! 3. The mouse. A plain `click #N` presses through the accessibility action when
+//!    the element has one. When it has none, and for `right`, `middle` and
+//!    `double`, the click is posted at the element's middle; `click X,Y` is posted
+//!    at the pixel, which `point` has held to the window and its picture as in
+//!    every mode, and so is the wheel of a `scroll` that names a point. A press
+//!    can change what is under it, so the second click of a `double` one is judged
+//!    again (`own_mouse`), as is the end of a `drag` before the button goes up
+//!    there. `drag` is posted in steps, each behind the checks a click has, and
+//!    lets go of the button however it ends (`own_drag`). Both its ends are in one
+//!    window: the window a button went down in has the mouse until the button goes
+//!    up, so an app gives nothing to another window from posted messages.
 //! 4. Reading back. A posted message is queued, not answered: a line is
 //!    done when the platform has queued it, and an app may still ignore
 //!    it. What it did shows in the batch's look at the window (`change`),

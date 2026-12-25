@@ -26,7 +26,8 @@ use own_browser_edge::{Job, start};
 use own_desk::{all, in_front, same_front, wait_for};
 
 /// A window with a field and a label that counts how often it was saved. Its
-/// menu of the kind `KIND` has Save with the shortcut Ctrl+S.
+/// menu of the kind `KIND` has Save with the shortcut Ctrl+S. As a plain text
+/// that shortcut would be taken for the name of the item.
 const FORM: &str = "Add-Type -AssemblyName System.Windows.Forms; \
     $form = New-Object Windows.Forms.Form -Property @{ Text='stand-in' }; \
     $said = New-Object Windows.Forms.Label -Property @{ Text='saved:'; Top=120 }; \
@@ -38,7 +39,8 @@ const FORM: &str = "Add-Type -AssemblyName System.Windows.Forms; \
         $file = New-Object Windows.Forms.MenuItem 'File', @($item); \
         $form.Menu = New-Object Windows.Forms.MainMenu (,@($file)) \
     } else { \
-        $item = New-Object Windows.Forms.ToolStripMenuItem 'Save', $null, $save, 'Control, S'; \
+        $item = New-Object Windows.Forms.ToolStripMenuItem 'Save', $null, $save, \
+            ([Windows.Forms.Keys]'Control, S'); \
         $file = New-Object Windows.Forms.ToolStripMenuItem 'File'; \
         [void]$file.DropDownItems.Add($item); \
         $strip = New-Object Windows.Forms.MenuStrip; [void]$strip.Items.Add($file); \
