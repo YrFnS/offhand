@@ -105,6 +105,8 @@ mod own_key_server;
 #[cfg(test)]
 mod own_key_tests;
 #[cfg(test)]
+mod picture_tests;
+#[cfg(test)]
 mod print_tests;
 #[cfg(test)]
 mod standby_tests;
@@ -326,6 +328,7 @@ fn run_keyed<'p, M: Model>(
         run: &config.run,
         limits: &config.limits,
         app: app.as_deref(),
+        pictures: config.harness.pictures.then_some(&config.screenshot),
     };
     if let Some(out) = out.as_deref_mut() {
         show(

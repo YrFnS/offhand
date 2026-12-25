@@ -13,6 +13,8 @@ pub struct Step {
     /// The reply, as the model gave it.
     pub said: String,
     pub took: Took,
+    /// Whether a picture of the window went to the model with the turn.
+    pub pictured: bool,
     /// How long each part of the step took.
     pub timing: Timing,
 }
