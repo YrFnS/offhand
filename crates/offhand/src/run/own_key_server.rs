@@ -8,6 +8,7 @@ use std::io::{Read, Write as _};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use serde_json::json;
 
@@ -15,6 +16,8 @@ use serde_json::json;
 pub(super) enum Answer {
     /// Writes these bytes and closes the connection.
     Says(Vec<u8>),
+    /// Writes the first bytes, waits, writes the others and closes.
+    Late(Vec<u8>, Duration, Vec<u8>),
     /// Reads the request, writes nothing and keeps the connection open.
     Holds,
 }
@@ -77,6 +80,11 @@ impl Server {
                 kept.lock().expect("no test panics with it").push(request);
                 match answers.pop_front() {
                     Some(Answer::Says(bytes)) => _ = stream.write_all(&bytes),
+                    Some(Answer::Late(first, pause, rest)) => {
+                        _ = stream.write_all(&first);
+                        thread::sleep(pause);
+                        _ = stream.write_all(&rest);
+                    }
                     Some(Answer::Holds) | None => held.push(stream),
                 }
             }

@@ -17,6 +17,8 @@ Usage:
   offhand act [options] [LINE]...   Run command lines, one command per LINE
   offhand run [options] TASK        Work on TASK in one window with offhand's own loop:
                                     look, ask a model, run the lines it answers with
+  offhand models [options]          Ask the endpoint the config names for its models, and its
+                                    model for one word: is the name right, the key, the speed
   offhand replay [options] FILE     Print how long each step of each run in FILE took, a
                                     log run writes while timing.log is on. It reads FILE
                                     alone and acts on nothing; --json is its one option
@@ -132,6 +134,14 @@ Options for act:
                                      what is under it, and is in no picture and no list of
                                      windows offhand gives. The [watch] table of the config
                                      sets it: show, corner, side_pixels, refresh_millis, on_top
+
+Options for models:
+  --json, --config <path>            As for every command: there is no other. It asks the
+                                     endpoint of the [harness] table (name `openai-compatible`)
+                                     as run does, and sends nothing of the screen. It prints the
+                                     models the endpoint lists, says when harness.model is not
+                                     one of them, and how long its first word took to come. It
+                                     ends with 1 when either question got no answer
 
 Options for run:
   --script <file>                    Take the model's replies from this file, one for each
