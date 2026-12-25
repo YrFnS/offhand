@@ -6,6 +6,7 @@
 //! - `start`, before the first step: `mode`, `desktop` and `task`.
 //! - `step`, once what became of a reply is known: its number from 1 as
 //!   `step`, and what `--json` holds of it in `steps`.
+//! - `task`, when the person typed a new `task` in place of the one before.
 //! - `end`, last: `state` and `message`, as `--json` holds them in `end`,
 //!   and how many `steps` it took.
 //!
@@ -33,6 +34,10 @@ pub fn start(mode: Mode, desktop: Desktop, task: &str) -> String {
         "desktop": desktop.as_str(),
         "task": task,
     }))
+}
+
+pub fn new_task(task: &str) -> String {
+    line(json!({ "event": "task", "task": task }))
 }
 
 /// Step `number` of a run, counted from 1.

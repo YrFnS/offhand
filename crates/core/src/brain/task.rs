@@ -55,6 +55,12 @@
 //! - A model that gives no reply. One whose service failed for a moment is
 //!   asked again first (see `again`).
 //!
+//! A line the person types meanwhile is a new task (`Task::typed`). It takes
+//! the place of the old one from the next step on: the reply that is awaited
+//! or run by then is still of the old one. A `done` or a `fail` of the old one
+//! then ends nothing. The limits on steps and on time go on counting, and the
+//! model is shown its earlier lines and notes as before.
+//!
 //! Every other answer of a batch (`refused`, `needs_drive`, `stale_ref`
 //! and the rest) is told to the model, and the task goes on.
 
@@ -80,7 +86,7 @@ use crate::platform::Platform;
 use crate::session::{ChooseWindow, Session};
 
 /// A task and the settings that bound it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Task<'a> {
     /// The task, in the person's words.
     pub words: &'a str,
@@ -97,6 +103,9 @@ pub struct Task<'a> {
     pub pictures: Option<&'a ScreenshotSettings>,
     /// Whether a task that is one plain command runs with no model.
     pub plain: bool,
+    /// What the person typed since it was last asked: a task that takes the
+    /// place of the one that is worked on, from the next step on.
+    pub typed: &'a dyn Fn() -> Option<String>,
 }
 
 /// The reply before the look that is being taken.
@@ -137,7 +146,10 @@ pub fn run(
     window: &mut ChooseWindow<'_>,
     told: &mut dyn FnMut(Step),
 ) -> Ended {
-    let mut plain = Plain::of(task.words).filter(|_| task.plain);
+    let mut words = task.words.to_owned();
+    let mut plain = Plain::of(&words).filter(|_| task.plain);
+    // A task the person typed while a reply ended the one before.
+    let mut next: Option<String> = None;
     // What the model is told of its last reply, and the window it was
     // shown then.
     let (mut answer, mut shown) = (String::new(), None);
@@ -176,6 +188,7 @@ pub fn run(
         if changed {
             tried.clear();
         }
+        let mut done = None;
         match last.take() {
             None => changing.forget(),
             Some(Last::Claim { reason, mut step }) => {
@@ -186,7 +199,11 @@ pub fn run(
                 };
                 told(*step);
                 answer = match check {
-                    Check::Same | Check::Ticking => return ended(End::Done(reason)),
+                    Check::Same | Check::Ticking => {
+                        let answer = words::was_done(&reason);
+                        done = Some(End::Done(reason));
+                        answer
+                    }
                     Check::Changed => words::changed_since(&reason, changing.told(may_change)),
                     Check::Unread => words::unread_since(&reason),
                 };
@@ -205,8 +222,16 @@ pub fn run(
                 };
             }
         }
-        if let Some(end) = halted(session) {
+        let typed = (task.typed)().or(next.take());
+        if let Some(end) = done.filter(|_| typed.is_none()).or_else(|| halted(session)) {
             return ended(end);
+        }
+        if let Some(typed) = typed {
+            answer = words::new_task(&answer);
+            (idle, unusable) = (0, 0);
+            tried.clear();
+            plain = Plain::of(&typed).filter(|_| task.plain);
+            words = typed;
         }
         if idle >= task.run.no_progress_turns {
             return ended(End::NoProgress);
@@ -234,7 +259,7 @@ pub fn run(
         let earlier = past.shown() + &noted.shown();
         let turn = Turn {
             instructions: &instructions,
-            task: task.words,
+            task: &words,
             earlier: &earlier,
             answer: &answer,
             screen: screen.shown(),
@@ -276,13 +301,20 @@ pub fn run(
                 told(step(said, took, timing));
                 unusable += 1;
                 if unusable > task.run.ask_again {
-                    return inside(End::NoCommand);
+                    next = (task.typed)();
+                    if next.is_none() {
+                        return inside(End::NoCommand);
+                    }
                 }
             }
             Ok(Reply::Fail(reason)) => {
                 let took = Took::Fail(reason.clone());
                 told(step(said, took, timing));
-                return inside(End::Failed(reason));
+                next = (task.typed)();
+                if next.is_none() {
+                    return inside(End::Failed(reason));
+                }
+                answer = words::was_failed(&reason);
             }
             Ok(Reply::Done(reason)) => {
                 unusable = 0;
@@ -332,7 +364,10 @@ pub fn run(
                     return inside(End::NeedsConfirm(asked));
                 }
                 if plain && over && halted(session).is_none() {
-                    return inside(End::Done(reason));
+                    next = (task.typed)();
+                    if next.is_none() {
+                        return inside(End::Done(reason));
+                    }
                 }
                 last = Some(Last::Lines { ran, again, sent });
             }
