@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::fixtures::{Ran, Told, fake, handle, run_in, run_with, unbound, window};
 use super::noted_tests::listed;
-use super::task::End;
+use super::step::End;
 use crate::config::{Limits, Run};
 use crate::error::ErrorCode;
 use crate::modes::Mode;

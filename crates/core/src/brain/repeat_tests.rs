@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use super::fixtures::{Told, fake, handle, run_in, run_with, tree, unbound, window};
-use super::task::End;
+use super::step::End;
 use crate::config::{Limits, Run};
 use crate::modes::Mode;
 use crate::platform::ElementAction;

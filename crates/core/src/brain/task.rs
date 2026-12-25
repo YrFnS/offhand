@@ -17,6 +17,9 @@
 //!   same, the task ends. When it reads otherwise, the model said `done`
 //!   of a window that is no more: it is shown the new reading, told so,
 //!   and the task goes on until it says `done` of a window that holds.
+//!   A clock or a progress bar never holds: once the model was told which
+//!   few texts changed, `done` said again is taken though the same texts
+//!   changed again, and nothing else did (see `changing`).
 //!   A look that could not read the window agrees with nothing: when the
 //!   window could not be read as the model said `done`, or on the look
 //!   after, the model is told so and the task goes on. So while no window
@@ -47,11 +50,13 @@
 //! Every other answer of a batch (`refused`, `needs_drive`, `stale_ref`
 //! and the rest) is told to the model, and the task goes on.
 
+use super::changing::Changing;
 use super::look::look;
-use super::model::{Model, ModelError, Turn};
+use super::model::{Model, Turn};
 use super::noted::Noted;
 use super::past::{self, Past};
 use super::reply::{self, Reply};
+use super::step::{Check, End, Step, Took};
 use super::timing::{Ended, Timing};
 use super::words;
 use crate::actions::Command;
@@ -74,70 +79,6 @@ pub struct Task<'a> {
     /// the platform lists it. None for a session with no window yet: it
     /// learns the app of the window `run` is given.
     pub app: Option<&'a str>,
-}
-
-/// One reply of the model, and what became of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Step {
-    /// The reply, as the model gave it.
-    pub said: String,
-    pub took: Took,
-    /// How long each part of the step took.
-    pub timing: Timing,
-}
-
-/// What became of a reply.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Took {
-    /// Nothing ran, for this reason, which the model was told.
-    Nothing(String),
-    /// Its lines went to the session as one batch, which answered.
-    Lines {
-        lines: Vec<Command>,
-        answer: Result<BatchResult, Error>,
-    },
-    /// It said `done` for this reason, and what the fresh look found.
-    Done { reason: String, check: Check },
-    /// It said `fail` for this reason.
-    Fail(String),
-}
-
-/// What the look after a `done` found, held against the look the model
-/// said it of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Check {
-    /// Both read the window, and it read the same: the task is done.
-    Same,
-    /// Both read the window, and it read otherwise: `done` was said of a
-    /// window that is no more.
-    Changed,
-    /// One of the two could not read the window, so nothing holds `done`.
-    Unread,
-}
-
-/// Why a task ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum End {
-    /// The model said `done`, with this reason, of a window that read the
-    /// same on a fresh look.
-    Done(String),
-    /// The model said `fail`, with this reason.
-    Failed(String),
-    /// It took the replies `run.max_steps` allows.
-    Steps,
-    /// `run.no_progress_turns` turns in a row made no progress.
-    NoProgress,
-    /// More replies in a row than `run.ask_again` allows ran nothing.
-    NoCommand,
-    /// A line waited for the person's yes and did not get it: what the
-    /// session answered for that line.
-    NeedsConfirm(String),
-    /// The person at the machine stopped the session.
-    Stopped,
-    /// The person's own mouse or keyboard paused the session.
-    Paused,
-    /// The model gave no reply.
-    Model(ModelError),
 }
 
 /// The reply before the look that is being taken.
@@ -193,6 +134,8 @@ pub fn run(
     // The lines of each reply since the window last read otherwise.
     let mut tried: Vec<Vec<Command>> = Vec::new();
     let (mut past, mut noted) = (Past::default(), Noted::default());
+    let mut changing = Changing::default();
+    let may_change = task.run.changing_texts;
     loop {
         let looked = session.now();
         let screen = look(
@@ -215,26 +158,27 @@ pub fn run(
             tried.clear();
         }
         match last.take() {
-            None => {}
+            None => changing.forget(),
             Some(Last::Claim {
                 said,
                 reason,
                 timing,
             }) => {
-                let check = screen.check(shown.as_ref());
+                let check = changing.check(shown.as_ref(), &screen, may_change);
                 let took = Took::Done {
                     reason: reason.clone(),
                     check,
                 };
                 told(Step { said, took, timing });
                 answer = match check {
-                    Check::Same => return ended(End::Done(reason)),
-                    Check::Changed => words::changed_since(&reason),
+                    Check::Same | Check::Ticking => return ended(End::Done(reason)),
+                    Check::Changed => words::changed_since(&reason, changing.told(may_change)),
                     Check::Unread => words::unread_since(&reason),
                 };
                 idle = if changed { 0 } else { idle + 1 };
             }
             Some(Last::Lines { ran, again, sent }) => {
+                changing.forget();
                 past.add(steps, changed, &sent);
                 if ran && !changed {
                     answer.push_str(words::unchanged(session.mode(), again));

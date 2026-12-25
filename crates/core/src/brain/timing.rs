@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use super::task::End;
+use super::step::End;
 
 /// The parts of one step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

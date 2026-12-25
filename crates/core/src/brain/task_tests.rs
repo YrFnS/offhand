@@ -5,7 +5,8 @@ use std::time::Duration;
 use super::fixtures::{Told, WINDOW, fake, handle, rules, run_in, run_with, tree, unbound, window};
 use super::model::ModelError;
 use super::script::Scripted;
-use super::task::{Check, End, Step, Task, Took, run};
+use super::step::{Check, End, Step, Took};
+use super::task::{Task, run};
 use crate::config::{Actions, Limits, Run};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
@@ -174,7 +175,7 @@ fn done_is_held_against_a_fresh_look() {
     assert_eq!(ran.steps[0].took, claim("nothing to do", Check::Changed));
     assert!(
         model.shown[1].0.starts_with(
-            "you said the task is done (nothing to do), and the window reads otherwise now"
+            "you said the task is done (nothing to do), and since then the text of #4 changed"
         ),
         "{}",
         model.shown[1].0

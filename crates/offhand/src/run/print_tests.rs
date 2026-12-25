@@ -1,7 +1,14 @@
 //! The text of a run shows what the model and the screen said on its own
 //! line, escaped and cut; `--json` keeps the whole text.
 
+use offhand_core::brain::{Check, End, Step, Timing, Took};
+use offhand_core::config::Run;
+use offhand_core::desktop::Desktop;
+use offhand_core::modes::Mode;
+
+use super::Outcome;
 use super::config_tests::run_with;
+use crate::step_log;
 use crate::test_desktop::{desktop, is_clean};
 
 /// More characters than any line of the text shows, behind characters
@@ -72,4 +79,40 @@ fn a_done_and_its_end_are_escaped_and_cut() {
         ran.to_json()["steps"][0]["reason"].as_str(),
         Some(long.as_str())
     );
+}
+
+#[test]
+fn every_finding_of_the_look_after_a_done_has_its_word_and_only_two_agree() {
+    for (check, word, agreed) in [
+        (Check::Same, "same", true),
+        (Check::Ticking, "ticking", true),
+        (Check::Changed, "changed", false),
+        (Check::Unread, "unread", false),
+    ] {
+        let step = Step {
+            said: "done \"saved\"".to_owned(),
+            took: Took::Done {
+                reason: "saved".to_owned(),
+                check,
+            },
+            timing: Timing::default(),
+        };
+        // The timing log knows the same word, and reads it back.
+        let record = step_log::step("1-1", 1, &step);
+        assert_eq!(record["check"], word);
+        assert!(step_log::read::CHECKS.contains(&word));
+        let ran = Outcome {
+            mode: Mode::Background,
+            desktop: Desktop::Person,
+            aside: None,
+            task: "save".to_owned(),
+            steps: vec![step],
+            end: End::Done("saved".to_owned()),
+            bounds: Run::default(),
+        };
+        let data = ran.to_json();
+        assert_eq!(data["steps"][0]["look"], word);
+        assert_eq!(data["steps"][0]["agreed"], agreed);
+        assert_eq!(!ran.to_text().contains("task goes on"), agreed);
+    }
 }
