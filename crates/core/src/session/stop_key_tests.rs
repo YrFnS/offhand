@@ -15,7 +15,7 @@ use crate::platform::fake::{FakePlatform, Received};
 use crate::platform::{Answer, ElementAction, InputEvent, InputKey, Modifier};
 
 const ACTING: [Mode; 3] = [Mode::Background, Mode::Auto, Mode::Drive];
-const STOPPED: &str = "the person at the machine stopped the session with the stop key (esc); \
+pub(super) const STOPPED: &str = "the person at the machine stopped the session with the stop key (esc); \
                        it runs nothing more";
 
 /// Moments `millis` after one start, oldest first.
@@ -25,9 +25,14 @@ pub(super) fn moments<const N: usize>(millis: [u64; N]) -> [Instant; N] {
 }
 
 pub(super) fn is_stopped_at(result: &BatchResult, line: usize) {
+    is_cut_at(result, line, "");
+}
+
+/// The same of a line that says `before` first: what it had posted.
+pub(super) fn is_cut_at(result: &BatchResult, line: usize, before: &str) {
     let stop = result.stopped.as_ref().expect("the batch stopped");
     assert_eq!((stop.line, stop.error.code), (line, ErrorCode::Refused));
-    assert_eq!(stop.error.message, STOPPED);
+    assert_eq!(stop.error.message, format!("{before}{STOPPED}"));
 }
 
 /// Scripts `looks` looks at the stop key that see no press. A line that

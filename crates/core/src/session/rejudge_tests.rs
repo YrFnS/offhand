@@ -157,7 +157,11 @@ fn a_key_after_a_press_that_moves_the_keyboard_to_a_password_field_asks() {
         let stop = result.stopped.expect(line);
         assert_eq!(stop.error.code, ErrorCode::NeedsConfirm, "{line}");
         assert!(stop.error.message.contains("types into a password field"));
-        assert!(stop.error.message.contains("1 of 2 presses were posted"));
+        assert!(
+            stop.error
+                .message
+                .contains("the first 1 of the 2 presses were posted, and then: ")
+        );
         assert_eq!(screen.fake.asked().len(), 1, "{line}");
         // The first press went, and nothing after it.
         assert_eq!(screen.fake.received().len(), 2, "{line}");
@@ -195,7 +199,7 @@ fn text_after_a_tab_that_reaches_a_password_field_waits_for_a_yes() {
     assert!(
         stop.error
             .message
-            .contains("4 of 11 characters were posted")
+            .contains("the first 4 of the 11 characters were posted, and then: ")
     );
     assert_eq!(texts(&screen.fake), ["s", "a", "m", "\t"].map(String::from));
     let [(question, _)] = screen.fake.asked() else {
@@ -317,7 +321,11 @@ fn a_space_can_move_the_keyboard_for_the_press_after_it() {
         .stopped
         .unwrap();
     assert_eq!(stop.error.code, ErrorCode::NeedsConfirm);
-    assert!(stop.error.message.contains("1 of 2 presses were posted"));
+    assert!(
+        stop.error
+            .message
+            .contains("the first 1 of the 2 presses were posted, and then: ")
+    );
     // Characters that follow characters move nothing.
     for line in ["key a b", "key ctrl+a ctrl+c", "key down*3", "key tab*2"] {
         let result = run(Mode::DryRun, &mut fake(), line);
@@ -333,7 +341,11 @@ fn an_answer_for_one_field_does_not_cover_another() {
     screen.after_answer = Some(password_named("PIN"));
     let stop = run(Mode::Drive, &mut screen, "key tab a").stopped.unwrap();
     assert_eq!(stop.error.code, ErrorCode::StaleRef);
-    assert!(stop.error.message.contains("1 of 2 presses were posted"));
+    assert!(
+        stop.error
+            .message
+            .contains("the first 1 of the 2 presses were posted, and then: ")
+    );
     assert_eq!(screen.fake.received().len(), 2);
 }
 
@@ -346,6 +358,10 @@ fn a_disabled_field_the_keyboard_reached_takes_no_keys() {
     let mut screen = Moves::to(disabled);
     let stop = run(Mode::Drive, &mut screen, "key tab a").stopped.unwrap();
     assert_eq!(stop.error.code, ErrorCode::Refused);
-    assert!(stop.error.message.contains("1 of 2 presses were posted"));
+    assert!(
+        stop.error
+            .message
+            .contains("the first 1 of the 2 presses were posted, and then: ")
+    );
     assert_eq!(screen.fake.received().len(), 2);
 }

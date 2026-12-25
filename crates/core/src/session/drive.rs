@@ -28,8 +28,6 @@ struct Look {
     at: usize,
     /// The rest of the line from there.
     rest: Command,
-    /// How much of the line went before.
-    said: String,
     /// It comes after a press that acts, which an app needs time to answer.
     pressed: bool,
     /// The press before it is the same one, repeated.
@@ -79,15 +77,23 @@ pub(super) fn perform(
         Step::Act { handle, action } => return platform.act_in_drive(*handle, action),
         Step::SetByHand { on, value } => {
             let window = window.ok_or_else(super::own_desktop::no_window)?;
+            person.sent.part = true;
+            person.sent.goes_to(Some(&on.element));
+            // An error of `fill` or of `choose` says itself what became of it.
+            let mut cut = false;
             let mut act = |platform: &mut dyn Platform, step: &Step<'_>, of| {
                 let person = (limits, rules, &mut *stop_key, &mut *person);
-                perform(platform, Some(window), (step, of), person, sleep, again)
+                let done = perform(platform, Some(window), (step, of), person, sleep, again);
+                cut |= done.is_err();
+                done
             };
-            return if on.element.capabilities.typed {
+            let done = if on.element.capabilities.typed {
                 super::fill::perform(platform, window, (on, value), &mut act)
             } else {
                 super::choose::perform(platform, window, (on, value), &mut act)
             };
+            person.sent.part = !cut;
+            return done.map_err(|error| person.sent.cut(step, error));
         }
         // Accessibility actions and reads, as in background mode.
         Step::Check { on, checked } => {
@@ -154,7 +160,6 @@ pub(super) fn perform(
                 before.push(Look {
                     at,
                     rest,
-                    said: format!("{at} of {} characters", chars.len()),
                     pressed: typed != '\t',
                     repeat: false,
                     space,
@@ -167,8 +172,6 @@ pub(super) fn perform(
         }
         Step::Key { presses, .. } => {
             let mut events = Vec::new();
-            let all: usize = presses.iter().map(|press| usize::from(press.repeat)).sum();
-            let mut sent = 0;
             // An Enter or a Space went since the last look.
             let mut acted = false;
             for (at, press) in presses.iter().enumerate() {
@@ -188,14 +191,12 @@ pub(super) fn perform(
                         before.push(Look {
                             at: events.len(),
                             rest: Command::Key { presses: rest },
-                            said: format!("{sent} of {all} presses"),
                             pressed: mem::take(&mut acted),
                             repeat: part > 0,
                             space: false,
                         });
                     }
                     events.extend(holding(press.combo.modifiers, tap.clone(), times));
-                    sent += times;
                     acted |= safety::activates(press);
                 }
             }
@@ -236,13 +237,14 @@ pub(super) fn perform(
     };
     let mut downs = 0;
     // What the line was judged on last. A space in a text presses nothing.
-    let mut judged = if let Step::Type { judged, .. } = step {
+    let mut judged = if let Step::Type { judged, .. } | Step::Key { judged, .. } = step {
         judged.clone()
     } else {
         None
     };
+    person.sent.goes_to(judged.as_ref());
     let mut held = Held::new(platform);
-    events.iter().enumerate().try_for_each(|(index, timed)| {
+    let ended = events.iter().enumerate().try_for_each(|(index, timed)| {
         let look = before.iter().find(|look| look.at == index);
         let text = judged.as_ref().is_some_and(safety::takes_spaces);
         if let Some(look) = look.filter(|look| !(look.space && text)) {
@@ -255,12 +257,8 @@ pub(super) fn perform(
                 _ => typed_in = Some(held.platform().keyboard_in(window)?),
             }
             let known = judged.as_ref().filter(|_| look.space);
-            judged = again(held.platform(), &look.rest, known).map_err(|error| {
-                Error::new(
-                    error.code,
-                    format!("{} ({} were posted)", error.message, look.said),
-                )
-            })?;
+            judged = again(held.platform(), &look.rest, known)?;
+            person.sent.goes_to(judged.as_ref());
             person.check(held.platform())?;
         }
         downs += u8::from(matches!(timed.event, InputEvent::ButtonDown(_)));
@@ -308,8 +306,11 @@ pub(super) fn perform(
         }
         // Before it goes out: one that fails can have reached the app.
         person.posted = true;
-        stop_key.posting(event, || held.post(event), sleep)
-    })
+        stop_key.posting(event, || held.post(event), sleep)?;
+        person.sent.count(event);
+        Ok(())
+    });
+    ended.map_err(|error| person.sent.cut(step, error))
 }
 
 /// What a `scroll` with no target is refused with: the wheel turns under the

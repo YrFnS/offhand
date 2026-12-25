@@ -31,6 +31,7 @@
 
 use std::time::{Duration, Instant};
 
+use super::cut::Sent;
 use super::stop_key::StopKey;
 use crate::config::{Drive, Safety};
 use crate::error::{Error, ErrorCode};
@@ -132,6 +133,8 @@ pub(super) struct Pause {
     pointer_speed: u32,
     /// Whether the line that runs has posted input beside the person's.
     pub posted: bool,
+    /// How much of it, for the answer of one that ends part way.
+    pub sent: Sent,
 }
 
 impl Pause {
@@ -156,6 +159,7 @@ impl Pause {
             front_tap: false,
             pointer_speed: 0,
             posted: false,
+            sent: Sent::default(),
         };
         pause.drive_as(&Drive::default());
         pause.stop_as(&Safety::default());
@@ -202,9 +206,18 @@ impl Pause {
         }
     }
 
-    /// Whether `error` is the one of `refuses`.
+    /// Whether `error` is the one of `refuses`, also behind what a line that
+    /// it cut had posted (see `cut`).
     pub fn is(&self, error: &Error) -> bool {
-        self.refuses().as_ref() == Err(error)
+        self.before(error).is_some()
+    }
+
+    /// What `error`, one of `refuses`, says before its words. None for any
+    /// other error.
+    fn before<'a>(&self, error: &'a Error) -> Option<&'a str> {
+        let paused = self.refuses().err()?;
+        let before = error.message.strip_suffix(&paused.message)?;
+        (error.code == paused.code).then_some(before)
     }
 
     /// Starts the watch for one batch when `drives`, and for nothing
@@ -308,8 +321,9 @@ impl Pause {
     /// line began this pause, the stop key is looked at for as long as a
     /// stop may take: a person who presses it is seen by the watch at the
     /// first press, before the presses add up to a stop. If they do, the
-    /// stop is what the batch reports. The line has let go of what it held
-    /// down by now, so nothing stays down while this waits.
+    /// stop is what the batch reports, behind what the line had posted. The
+    /// line has let go of what it held down by now, so nothing stays down
+    /// while this waits.
     pub fn or_stop(
         &self,
         platform: &mut dyn Platform,
@@ -318,11 +332,13 @@ impl Pause {
         error: Error,
     ) -> Error {
         // An auto line can fail for a reason of its own while paused.
-        if !self.is(&error) {
+        let Some(before) = self.before(&error) else {
             return error;
-        }
+        };
         match stop_key.wait(platform, self.stop_within + SLICE, sleep) {
-            Err(stop) if stop_key.stopped() => stop,
+            Err(stop) if stop_key.stopped() => {
+                Error::new(stop.code, format!("{before}{}", stop.message))
+            }
             // A key that can no longer be watched is no stop.
             Ok(()) | Err(_) => error,
         }

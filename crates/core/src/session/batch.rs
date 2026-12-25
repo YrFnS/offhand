@@ -204,7 +204,8 @@ impl Session {
     /// first `observe` and with no window. The first line that fails or is
     /// refused stops the batch and drops the rest. So does the person at the
     /// machine, with the stop key: the line about to run is `refused`, and
-    /// so is a drive line it cuts short, which does not count as done.
+    /// so is a drive line it cuts short, which does not count as done and
+    /// whose answer says how much of it had been posted (see `cut`).
     ///
     /// Fails as a whole with `stale_ref`, before any line runs, when
     /// `snapshot` is not the current number, when a line gives an element by

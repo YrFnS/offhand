@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::fixtures::{batch, fake, session, session_with};
 use super::stop_key::StopKey;
-use super::stop_key_tests::{is_stopped_at, quiet, watching};
+use super::stop_key_tests::{is_cut_at, is_stopped_at, quiet, watching};
 use super::{BatchResult, Screen, Session};
 use crate::actions::{Key, NamedKey};
 use crate::config::{Limits, Safety};
@@ -166,7 +166,11 @@ fn the_settle_time_comes_from_the_settings() {
     let result = session.run(&mut fake, number, &lines).unwrap();
     // Both presses count as the person's; the second is seen with Esc
     // down, and the guard lets it go.
-    is_stopped_at(&result, 1);
+    is_cut_at(
+        &result,
+        1,
+        "the first 2 of the 2 presses were posted, and then: ",
+    );
     assert_eq!(fake.received(), [ESC_DOWN, ESC_UP, ESC_DOWN, ESC_UP]);
     assert!(session.stopped());
 }
@@ -178,7 +182,11 @@ fn a_press_stamped_outside_those_moments_is_the_persons() {
     let after = Instant::now() + Duration::from_secs(3600);
     for late in [before, after] {
         let (result, fake) = two_presses_reported_midway(late);
-        is_stopped_at(&result, 1);
+        is_cut_at(
+            &result,
+            1,
+            "the first 1 of the 2 presses were posted, and then: ",
+        );
         assert_eq!(fake.received(), [ESC_DOWN, ESC_UP]);
     }
 }
