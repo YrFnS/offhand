@@ -10,6 +10,10 @@ pub struct State {
     pub focused: bool,
     /// True for a field that hides what is typed.
     pub password: bool,
+    /// True for the root of a browser's window whose web page was not there
+    /// in all the reads a snapshot has for it: what is listed below is the
+    /// browser's own frame alone.
+    pub page_unread: bool,
     /// None for an element that cannot be checked, and for a box in a
     /// third, mixed state, which is neither: that one has
     /// `capabilities.toggle`.
@@ -37,6 +41,7 @@ impl Default for State {
             enabled: true,
             focused: false,
             password: false,
+            page_unread: false,
             checked: None,
             expanded: None,
             selected: None,

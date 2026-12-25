@@ -76,7 +76,8 @@ fn read(
     let mark = marked.map(|handle| snapshot.mark(handle));
     let head = (mark.as_ref()).map(|mark| format!("snapshot {mark}\n"));
     let lines = match view.elements() {
-        [] => "no element holds the text\n".to_owned(),
+        // What follows, if anything, says what the search did not see.
+        [] => "no element holds the text\n".to_owned() + &view.to_text(),
         [_, ..] => view.to_text(),
     };
     Ok((

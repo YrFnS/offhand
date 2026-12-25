@@ -203,6 +203,12 @@ impl<'a> View<'a> {
         self.total
     }
 
+    /// Whether a window of the snapshot is a browser's whose web page was not
+    /// there yet: no filter could find what is in it.
+    pub(super) fn page_unread(&self) -> bool {
+        self.all.iter().any(|element| element.state.page_unread)
+    }
+
     /// How many rows of the snapshot, printed or not, have columns that were
     /// not read: a filter by text could not find what is in them.
     pub(super) fn columns_unread(&self) -> usize {
