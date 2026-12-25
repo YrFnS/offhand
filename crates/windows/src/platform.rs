@@ -8,13 +8,14 @@ use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{
-    Answer, CaptureTarget, Captured, Clipboard, ElementAction, ElementHandle, InputEvent, MadeBy,
-    Menu, PersonInput, PersonWatch, Placed, Platform, Posted, RawElement, ReadPresses, Window,
-    WindowHandle,
+    Answer, CaptureTarget, Captured, Clipboard, Drawing, ElementAction, ElementHandle, InputEvent,
+    MadeBy, Menu, PersonInput, PersonWatch, Placed, Platform, Posted, RawElement, ReadPresses,
+    Window, WindowHandle,
 };
 
 use crate::clipboard::WindowsClipboard;
 use crate::com::ComApartment;
+use crate::drawn::Drawn;
 use crate::listed::{Listed, Seen};
 use crate::own_desktop::OwnDesktop;
 use crate::person::InputWatch;
@@ -79,6 +80,8 @@ pub struct WindowsPlatform {
     /// The desktop of its own this platform works on, when it was made
     /// for one (`own_desktop`); none works on the person's.
     pub(crate) own: Option<OwnDesktop>,
+    /// What `draw` drew over the person's desktop.
+    drawn: Option<Drawn>,
     /// The person's clipboard, which every desktop shares.
     clipboard: WindowsClipboard,
     // Last, because fields drop in this order and COM must outlive `reader`.
@@ -131,15 +134,10 @@ impl WindowsPlatform {
             drives: false,
             typing_pause: Duration::from_millis(Drive::default().type_pause_millis.into()),
             own: None,
+            drawn: None,
             clipboard: WindowsClipboard::new(timeout),
             _apartment: apartment,
         })
-    }
-
-    /// Sets how long typing waits after each character, which is the
-    /// setting `drive.type_pause_millis`. A new platform has its default.
-    pub const fn set_typing_pause(&mut self, pause: Duration) {
-        self.typing_pause = pause;
     }
 
     /// Sets how many milliseconds input that is posted has to reach the watch
@@ -348,6 +346,10 @@ impl Platform for WindowsPlatform {
 
     fn shown_to_person(&mut self) -> bool {
         self.person_is_shown()
+    }
+
+    fn draw(&mut self, drawing: &Drawing) -> Result<(), Error> {
+        self.draws(drawing)
     }
 
     fn show_to_person(&mut self, watch: &offhand_core::config::Watch) -> Result<(), Error> {

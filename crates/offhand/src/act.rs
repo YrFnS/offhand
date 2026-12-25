@@ -136,6 +136,7 @@ pub fn run_on<'p>(
     let mut session = Session::unbound(mode, rules, limits, config.actions.clone())
         .with_confirmation(&config.safety)
         .with_person(&config.drive)
+        .with_marks(&config.marks)
         .with_seat(seat(&config, "act", mode, desktop))
         .on_desktop(desktop)?;
     let ran = |session: &mut Session, platform: &mut dyn Platform, marked, result: BatchResult| {

@@ -25,6 +25,7 @@ mod floor_question_tests;
 #[cfg(test)]
 mod floor_tests;
 mod harness;
+mod marks;
 mod own_desktop;
 mod request;
 mod run;
@@ -43,6 +44,7 @@ pub use browser::{
 };
 pub use drive::{Allow, Drive};
 pub use harness::{Harness, HarnessName};
+pub use marks::Marks;
 pub use own_desktop::OwnDesktop;
 pub use run::Run;
 pub use screenshot::ScreenshotSettings;
@@ -59,8 +61,7 @@ pub use web::Web;
 pub struct Config {
     /// The mode used when a call names none.
     pub default_mode: Mode,
-    /// The desktop background and auto mode work on when a call names none.
-    /// `both` is for `offhand mcp`, in background, auto and drive mode.
+    /// The desktop used when a call names none. `both` is for `offhand mcp`.
     pub default_desktop: Desktops,
     pub actions: Actions,
     pub agents: Agents,
@@ -69,6 +70,7 @@ pub struct Config {
     pub drive: Drive,
     pub harness: Harness,
     pub limits: Limits,
+    pub marks: Marks,
     pub own_desktop: OwnDesktop,
     pub run: Run,
     pub safety: Safety,
@@ -293,7 +295,6 @@ impl Config {
     pub fn from_toml(text: &str) -> Result<Self, Error> {
         let config: Self = toml::from_str(text).map_err(|error| faults::refused(&error, text))?;
         match config.default_mode {
-            // What `auto` may do beyond background mode, `drive.allow` says.
             Mode::DryRun | Mode::Background | Mode::Auto => {}
             Mode::Drive => {
                 return Err(Error::new(
@@ -375,6 +376,7 @@ impl Config {
         config.browser.check()?;
         config.drive.check()?;
         config.harness.check()?;
+        config.marks.check()?;
         config.own_desktop.check()?;
         config.run.check()?;
         config.timing.check()?;

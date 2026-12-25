@@ -52,6 +52,9 @@ mod last_seen;
 mod limits;
 mod line;
 mod look;
+mod marks;
+#[cfg(test)]
+mod marks_tests;
 mod menu;
 mod names;
 mod opened_in;

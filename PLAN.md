@@ -143,6 +143,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `open` for apps, folders and web addresses | G F | works | works | none |
 | `close` for an app: unasked for one the session opened itself, never by force | A G | compiles | compiles | none |
 | `upload` hands a file to a web page or an app, in the file dialog it opened: the common one of Windows, and that of GTK 3 on the agent's own desktop of Linux; the person is asked about every file | B U | compiles | works | none |
+| A frame around the next element and a bar that says what the session does, both off by default, click-through and in no picture of offhand's | A D F G | compiles | works | none |
 | Notifications of the apps on the agent's own desktop, read, pressed and dismissed as a window `Notifications` | A | none | works | none |
 | `toggle`, `check`, `uncheck`, `expand`, `collapse` and `select` | A | works | works | none |
 | The clipboard, read, written and cleared for one batch, then given back to the person | A | compiles | compiles | none |
