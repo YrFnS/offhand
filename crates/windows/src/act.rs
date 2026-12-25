@@ -1,6 +1,6 @@
 //! One accessibility action on one element, through UI Automation patterns
-//! only. Nothing here posts input, moves the pointer or touches the
-//! clipboard.
+//! only, but for the controls that `classic` sends messages to. Nothing here
+//! posts input, moves the pointer or touches the clipboard.
 //!
 //! `Platform::act` must leave the window in front as it was. Invoke, Toggle,
 //! Select, SetValue and Scroll do, on a window that is not in front too,
@@ -264,6 +264,9 @@ pub(crate) fn perform(
     }
     if !properties.enabled {
         return Err(unsupported("the element is disabled"));
+    }
+    if let Some(click @ Classic::Click(_)) = classic {
+        return Ok(until_modal::apart(window, || click.act(|| Ok(())))?);
     }
     // An item of such a control is chosen, whatever else it offers.
     let press = (classic.as_ref()).map_or_else(|| press(&properties), |_| Some(Press::Select));

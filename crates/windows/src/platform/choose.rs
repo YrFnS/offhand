@@ -21,7 +21,7 @@ use windows::core::HRESULT;
 
 use super::WindowsPlatform;
 use crate::act::{self, Failed};
-use crate::classic;
+use crate::classic::{self, Classic, forms};
 use crate::mapping::Setting;
 use crate::own_desktop::OwnDesktop;
 use crate::range::{self, number};
@@ -80,7 +80,14 @@ impl WindowsPlatform {
         let setting_off = self.reader.auto_set_focus_off();
         let own = self.own.is_some();
         let opens = may_open(self.own.as_ref(), self.drives);
-        let classic = classic::of(&self.reader, element, action, self.timeout, opens)?;
+        let classic = match classic::of(&self.reader, element, action, self.timeout, opens)? {
+            None => {
+                let popups = || self.popups(window).unwrap_or_default();
+                let click = forms::of(&self.reader, element, window, action, self.timeout, popups)?;
+                click.map(Classic::Click)
+            }
+            classic => classic,
+        };
         act::perform(element, window, own, action, setting_off, classic)
     }
 
