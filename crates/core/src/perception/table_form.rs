@@ -106,14 +106,15 @@ fn label(cell: Tree<'_>) -> String {
         return String::new();
     };
     let own = shows(root);
-    if !own.trim().is_empty() {
+    let texts = inside.iter().filter(|one| is_text(one)).map(shows);
+    let texts: Vec<&str> = texts.filter(|text| !text.trim().is_empty()).collect();
+    // A page can name a cell by something else than the text in it, as
+    // `aria-label="Status"` over "Failed", and a person sees the text.
+    let told = root.value.is_some() || texts.iter().all(|text| own.contains(text.trim()));
+    if told && !own.trim().is_empty() {
         return own.to_owned();
     }
-    let texts = inside.iter().filter(|one| is_text(one)).map(shows);
-    texts
-        .filter(|text| !text.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+    texts.join(" ")
 }
 
 fn is_text(element: &Element) -> bool {
@@ -162,6 +163,9 @@ fn print_cell(cell: Tree<'_>, printed: &dyn Fn(&Element) -> bool, most: Most) ->
                 root.name.clear();
             }
             parts.push(whole(&root));
+            if shows(&root) != label {
+                parts.push(quote(&most.of_cell(&label), usize::MAX));
+            }
         } else {
             let text = quote(&most.of_cell(&label), usize::MAX);
             parts.push(format!("#{} {text}{}", root.id, words(root)));
