@@ -3,7 +3,8 @@
 //! its system prompt and the turn on its standard input, and prints its
 //! reply. With `harness.standby` on, the program for the next reply is
 //! started ahead of its turn, for a harness that can wait for one (see
-//! `standby`). Each harness has a module that says what its program is
+//! `standby`), and with `harness.session` on one program answers every turn of
+//! a run, for a harness that can (see `session`). Each harness has a module that says what its program is
 //! started with and how its reply is read (`claude`, `codex`), and a line
 //! in `Harness::new`.
 //!
@@ -21,7 +22,7 @@ use std::env;
 use std::ffi::OsStr;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -29,6 +30,7 @@ use std::time::{Duration, Instant};
 use offhand_core::brain::{Model, ModelError, STOP_LOOK, Turn};
 use offhand_core::config::{self, HarnessName};
 
+use super::session::Session;
 use super::standby::{self, Standby};
 use super::{claude, codex};
 
@@ -64,12 +66,20 @@ pub struct Harness {
     model: String,
     /// The longest one reply may take.
     wait: Duration,
-    /// What starts a program for one reply and reads it.
-    reply: Reply,
-    /// The program started ahead of its turn, and what starts one. None
-    /// with `harness.standby` off, and for a harness that cannot wait for
-    /// its turn: each program is then started when its reply is asked for.
-    standby: Option<(Standby, Start)>,
+    way: Way,
+}
+
+/// How the program of a harness is asked for the replies of a run.
+#[derive(Debug)]
+enum Way {
+    /// One is started for each reply when it is asked for, and read by this:
+    /// with `harness.standby` off, and for a harness that cannot wait for its
+    /// turn.
+    Each(Reply),
+    /// One is started for each reply, by this, ahead of its turn.
+    Ahead(Standby, Start),
+    /// One, started by this, gives every reply of the run.
+    One(Session, Start),
 }
 
 impl Harness {
@@ -91,13 +101,16 @@ impl Harness {
             HarnessName::Claude => ("claude", claude::reply, Some(standby::claude)),
             HarnessName::Codex => ("codex", codex::reply, None),
         };
-        let ahead = ahead.filter(|_| settings.standby);
+        let way = match ahead {
+            Some(start) if settings.session => Way::One(Session::default(), start),
+            Some(start) if settings.standby => Way::Ahead(Standby::default(), start),
+            Some(_) | None => Way::Each(reply),
+        };
         Some(Self {
             program: find(name, path),
             model: settings.model.clone(),
             wait: Duration::from_millis(settings.reply_millis.into()),
-            reply,
-            standby: ahead.map(|ahead| (Standby::default(), ahead)),
+            way,
         })
     }
 }
@@ -111,11 +124,15 @@ impl Model for Harness {
         let program = self.program.as_ref();
         let program = program.map_err(|why| ModelError::Final(why.clone()))?;
         let (model, rules, said) = (self.model.as_str(), turn.instructions, turn.message());
-        match &mut self.standby {
-            None => (self.reply)(program, model, rules, &said, self.wait, stopped),
-            Some((standby, ahead)) => {
-                let start = || ahead(program, model, rules);
+        match &mut self.way {
+            Way::Each(reply) => reply(program, model, rules, &said, self.wait, stopped),
+            Way::Ahead(standby, start) => {
+                let start = || start(program, model, rules);
                 standby.reply(&start, rules, &said, self.wait, stopped)
+            }
+            Way::One(session, start) => {
+                let start = || start(program, model, rules);
+                session.reply(&start, rules, &said, self.wait, stopped)
             }
         }
     }
@@ -163,6 +180,28 @@ pub(super) fn find(name: &str, path: Option<&OsStr>) -> Result<PathBuf, String> 
              `{file}`"
         )
     })
+}
+
+/// Why there is no reply of a harness that took longer than `wait`.
+pub(super) fn too_slow(wait: Duration) -> ModelError {
+    let wait = wait.as_millis();
+    ModelError::Transient(format!(
+        "the harness gave no reply in {wait} ms (harness.reply_millis), and was ended"
+    ))
+}
+
+/// Why there is none of one that was asked as the person stopped the run.
+pub(super) fn halted() -> ModelError {
+    let said = "the person stopped the session while the harness was asked, and it was ended";
+    ModelError::Final(said.to_owned())
+}
+
+/// Why none is taken of one that prints without end.
+pub(super) fn too_much() -> ModelError {
+    ModelError::Final(format!(
+        "the harness printed more than the {REPLY_BYTES_MOST} bytes a reply may hold, and was \
+         ended"
+    ))
 }
 
 /// One reply of the program `command` starts now (see `Started::ask`).
@@ -253,17 +292,6 @@ impl Started {
             }
             _ = send.send((bytes, closed));
         });
-        let too_slow = || {
-            let wait = wait.as_millis();
-            ModelError::Transient(format!(
-                "the harness gave no reply in {wait} ms (harness.reply_millis), and was ended"
-            ))
-        };
-        let halted = || {
-            let said =
-                "the person stopped the session while the harness was asked, and it was ended";
-            ModelError::Final(said.to_owned())
-        };
         let (bytes, closed) = loop {
             let left = late.saturating_duration_since(Instant::now());
             match printed.recv_timeout(left.min(STOP_LOOK)) {
@@ -271,15 +299,12 @@ impl Started {
                 Err(_) if stopped() => return Err(halted()),
                 Err(mpsc::RecvTimeoutError::Timeout) if !left.is_zero() => {}
                 Err(mpsc::RecvTimeoutError::Timeout | mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(too_slow());
+                    return Err(too_slow(wait));
                 }
             }
         };
         if bytes.len() > REPLY_BYTES_MOST {
-            return Err(ModelError::Final(format!(
-                "the harness printed more than the {REPLY_BYTES_MOST} bytes a reply may hold, \
-                 and was ended"
-            )));
+            return Err(too_much());
         }
         // A reply that is whole does not wait for its program to end.
         let status = loop {
@@ -290,7 +315,7 @@ impl Started {
                 Ok(Some(status)) => break Some(status),
                 Ok(None) if stopped() => return Err(halted()),
                 Ok(None) if Instant::now() < late => thread::sleep(PAUSE),
-                Ok(None) | Err(_) => return Err(too_slow()),
+                Ok(None) | Err(_) => return Err(too_slow(wait)),
             }
         };
         if let Some(status) = status.filter(|status| !status.success()) {
@@ -312,6 +337,13 @@ impl Started {
             ));
         }
         Ok(reply.to_owned())
+    }
+}
+
+impl Started {
+    /// The program's standard input and output, once.
+    pub(super) fn pipes(&mut self) -> (Option<ChildStdin>, Option<ChildStdout>) {
+        (self.0.stdin.take(), self.0.stdout.take())
     }
 }
 

@@ -226,6 +226,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | Limits on the time of a run and on the questions it puts to the person | – | compiles | compiles | compiles |
 | The person's own instructions and notes for each app | G F | compiles | compiles | none |
 | Claude Code or Codex as the model | G F P | works | works | none |
+| One session of Claude Code for a whole run, off by default | G F P | compiles | compiles | none |
 | A list of the tasks that ended, off by default, with `offhand history` to read and delete it | F | compiles | compiles | compiles |
 | A script of replies in place of a model, for demos and tests | F | works | compiles | compiles |
 

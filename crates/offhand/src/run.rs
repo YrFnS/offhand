@@ -64,10 +64,12 @@ mod codex;
 mod codex_events;
 mod effort;
 mod harness;
+mod kept;
 mod key;
 pub mod models;
 mod own_key;
 mod print;
+mod session;
 mod standby;
 mod timing_file;
 mod told;
@@ -118,6 +120,8 @@ mod own_key_tests;
 mod picture_tests;
 #[cfg(test)]
 mod print_tests;
+#[cfg(test)]
+mod session_tests;
 #[cfg(test)]
 mod standby_tests;
 #[cfg(test)]
