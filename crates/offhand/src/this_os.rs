@@ -10,6 +10,8 @@ use offhand_core::config::Config;
 use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::Error;
 use offhand_core::platform::Platform;
+#[cfg(any(windows, target_os = "linux"))]
+use offhand_core::platform::keep;
 
 use crate::args::Pick;
 use crate::doctor::{DisplayServer, OsFacts};
@@ -34,11 +36,12 @@ pub(crate) fn maker(desktop: Desktop) -> Maker {
 /// settings a platform has: the longest one request to an app may take,
 /// the wait after each typed character, and how a snapshot waits for a web
 /// page. On `Desktop::Own` it makes a desktop of its own and works there
-/// until it is dropped, the calling thread with it.
+/// until it is dropped, the calling thread with it. The apps that the
+/// `[apps]` settings keep from the agent are left out of what it says.
 pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, Error> {
     #[cfg(windows)]
     {
-        Ok(Box::new(made(config, desktop)?))
+        Ok(keep(Box::new(made(config, desktop)?), &config.apps))
     }
     #[cfg(target_os = "linux")]
     {
@@ -54,7 +57,8 @@ pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, 
         };
         platform.set_typing_pause(millis(config.drive.type_pause_millis));
         platform.set_typing_settle(millis(config.drive.type_settle_millis));
-        Ok(Box::new(platform))
+        platform.set_apps(&config.apps);
+        Ok(keep(Box::new(platform), &config.apps))
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -78,6 +82,7 @@ fn made(config: &Config, desktop: Desktop) -> Result<offhand_windows::WindowsPla
     platform.set_page_reads(config.web.page_reads, millis(config.web.page_pause_millis));
     platform.set_own_browser(&config.browser);
     platform.set_own_packaged(&config.own_desktop);
+    platform.set_apps(&config.apps);
     Ok(platform)
 }
 
@@ -121,7 +126,7 @@ pub fn watched(
         let mut platform = made(config, desktop)?;
         let asks = asks(config, desktop, no_watch);
         let shown = shown(asks, || platform.show_own_desktop(&config.watch));
-        Ok((Box::new(platform), shown))
+        Ok((keep(Box::new(platform), &config.apps), shown))
     }
     #[cfg(target_os = "linux")]
     {

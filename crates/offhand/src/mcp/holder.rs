@@ -7,7 +7,9 @@
 
 use offhand_core::actions::parse_batch;
 use offhand_core::agents::{Name, Seat, Session as Listed};
-use offhand_core::config::{Actions, Config, Drive, Limits, Marks, Safety, ScreenshotSettings};
+use offhand_core::config::{
+    Actions, Apps, Config, Drive, Limits, Marks, Safety, ScreenshotSettings,
+};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::perception::{Filter, Numbered, Picture};
@@ -73,6 +75,8 @@ pub struct Holder {
     /// How the person's own mouse and keyboard pause a drive session.
     drive: Drive,
     marks: Marks,
+    /// The apps that the agent is not told of.
+    apps: Apps,
     bound: Option<Bound>,
     /// The stop of the caller and of the person's key (see `stopped`), and
     /// the count of lines: this session's alone, or shared with the one on
@@ -110,6 +114,7 @@ impl Holder {
             screenshot: config.screenshot.clone(),
             drive: config.drive.clone(),
             marks: config.marks.clone(),
+            apps: config.apps.clone(),
             bound: None,
             side: Side::default(),
             seat: None,

@@ -279,7 +279,8 @@ fn a_programs_file_name_finds_the_entry_its_name_finds_on_the_real_start_menu() 
     let resolve = |name: &'static str| {
         let target = OpenTarget::App(name.to_owned());
         on_shell_thread(Duration::from_secs(20), move || {
-            crate::open::resolve(&target, 10).map(|launch| matches!(launch, Launch::App(_)))
+            crate::open::resolve(&target, 10, &Default::default())
+                .map(|launch| matches!(launch, Launch::App(_)))
         })
     };
     assert_eq!(resolve("charmap"), Ok(true));

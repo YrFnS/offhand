@@ -27,6 +27,7 @@ use std::marker::PhantomData;
 use std::path::Path;
 use std::time::Duration;
 
+use offhand_core::config::Apps;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{Aside, Missed, OpenTarget};
 use offhand_core::text::printable;
@@ -43,7 +44,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, w};
 
-use crate::{own_open, program};
+use crate::{apps_kept, own_open, program};
 
 /// Where the shell is asked. A call that it never answers leaves its thread
 /// behind.
@@ -72,9 +73,14 @@ pub(crate) enum Launch {
 /// says so, `target` can still open, seconds later or once what the shell
 /// waits on answers, and a second `open` then opens it twice: whoever tries
 /// again looks for the window first.
-pub(crate) fn open(target: &OpenTarget, names: usize, timeout: Duration) -> Result<(), Error> {
-    let target = target.clone();
-    on_shell_thread(timeout, move || launch(&resolve(&target, names)?))
+pub(crate) fn open(
+    target: &OpenTarget,
+    names: usize,
+    apps: &Apps,
+    timeout: Duration,
+) -> Result<(), Error> {
+    let (target, apps) = (target.clone(), apps.clone());
+    on_shell_thread(timeout, move || launch(&resolve(&target, names, &apps)?))
 }
 
 /// What `work` returns, when it returns within `timeout`, and otherwise an
@@ -170,8 +176,9 @@ pub(crate) fn failed(to: &str, error: &windows::core::Error) -> Error {
 /// Finds what the shell is to be given for `target`. It opens nothing: it
 /// looks at the one path a folder names, or reads the list of apps, of
 /// whose names an error lists `names` at most. For an app it needs COM, so
-/// call it inside `on_shell_thread`.
-pub(crate) fn resolve(target: &OpenTarget, names: usize) -> Result<Launch, Error> {
+/// call it inside `on_shell_thread`. What `kept` keeps out is `refused`.
+pub(crate) fn resolve(target: &OpenTarget, names: usize, kept: &Apps) -> Result<Launch, Error> {
+    apps_kept::shows(target, kept)?;
     match target {
         OpenTarget::Address(address) => {
             // `OpenTarget::of` makes no such address. To the shell, `file:`
@@ -195,7 +202,7 @@ pub(crate) fn resolve(target: &OpenTarget, names: usize) -> Result<Launch, Error
         }
         OpenTarget::Folder(path) => folder(path),
         OpenTarget::App(name) => {
-            let apps = apps().map_err(|error| failed("list its apps", &error))?;
+            let apps = apps_kept::installed(kept, name)?;
             let shown: Vec<&str> = apps.iter().map(|app| app.name.as_str()).collect();
             // The entry found by its program's file name is opened as the
             // one found by its name is: by its own id list, just below.

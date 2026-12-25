@@ -13,7 +13,9 @@
 //! leaves those alone.
 //!
 //! What an app says is data from that app. A picture it sends is dropped, and
-//! no program is started for it.
+//! no program is started for it. Beside the name an app gives itself, the
+//! program it runs is noted, which the bus knows: an app that the `[apps]`
+//! settings keep out is known by either.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -21,12 +23,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use offhand_core::config::Apps;
 use offhand_core::error::Error;
 use zbus::OwnedVariant;
 use zbus::message::{Message, Type};
 
-use crate::bus::{Bus, lost};
+use crate::bus::{Bus, DAEMON, lost, read};
 use crate::local::Door;
+use crate::process;
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
@@ -61,8 +65,25 @@ pub(crate) struct Notice {
     pub(super) body: String,
     /// The key of each action, and what its button says.
     pub(super) actions: Vec<(String, String)>,
+    /// What else the app goes by: the name of its entry, when it gave one.
+    entry: Option<String>,
+    /// The file name of the program that asked. Empty when nothing says it.
+    program: String,
     /// Whether it stays once an action of it was pressed.
     stays: bool,
+}
+
+impl Notice {
+    /// Whether `apps` lets the agent see it. One of a program that nothing
+    /// names may be of an app that is kept out.
+    pub(super) fn seen(&self, apps: &Apps) -> bool {
+        let names = [
+            &*self.app,
+            self.entry.as_deref().unwrap_or(""),
+            &self.program,
+        ];
+        !apps.any() || (!self.program.is_empty() && apps.opens(&names))
+    }
 }
 
 /// What is done with one.
@@ -104,6 +125,7 @@ impl Notices {
         let (orders, ordered) = channel();
         let mut service = Service {
             bus,
+            asks: Bus::open(door, limit)?,
             shown: shown.clone(),
             last: 0,
         };
@@ -144,6 +166,9 @@ impl Notices {
 
 struct Service {
     bus: Bus,
+    /// What the bus itself is asked over: a call that comes to `bus` while an
+    /// answer is waited for there would be lost.
+    asks: Bus,
     shown: Shown,
     /// The id the last new one got.
     last: u32,
@@ -156,8 +181,8 @@ fn cut(text: String) -> String {
     }
 }
 
-/// The notification that `Notify` asked for, under `id`.
-pub(super) fn notice(id: u32, asked: Asked) -> Notice {
+/// The notification that `program` asked for by `Notify`, under `id`.
+fn notice(id: u32, asked: Asked, program: String) -> Notice {
     let (app, _, _, title, body, actions, hints, _) = asked;
     let mut texts = actions.into_iter();
     let mut actions = Vec::new();
@@ -172,12 +197,16 @@ pub(super) fn notice(id: u32, asked: Asked) -> Notice {
     }
     let stays = hints.get("resident");
     let stays = stays.and_then(|stays| bool::try_from(stays).ok());
+    let entry = hints.get("desktop-entry");
+    let entry = entry.and_then(|entry| <&str>::try_from(entry).ok());
     Notice {
         id,
         app: cut(app),
         title: cut(title),
         body: cut(body),
         actions,
+        entry: entry.map(str::to_owned),
+        program,
         stays: stays.unwrap_or(false),
     }
 }
@@ -235,7 +264,9 @@ impl Service {
             }
             Some("Notify") => match body.deserialize::<Asked>() {
                 Ok(asked) => {
-                    let id = self.shows(asked);
+                    let sender = header.sender().map(ToString::to_string);
+                    let program = self.program(&sender.unwrap_or_default());
+                    let id = self.shows(asked, program);
                     self.bus.returns(call, &id)
                 }
                 Err(_) => self.bus.refuses(call),
@@ -259,18 +290,28 @@ impl Service {
         }
     }
 
+    /// The file name of the program behind the connection `sender`, which waits
+    /// for its answer and so still runs. Empty when the bus does not say.
+    fn program(&mut self, sender: &str) -> String {
+        let (path, member) = ("/org/freedesktop/DBus", "GetConnectionUnixProcessID");
+        let call = self.asks.method(DAEMON, path, DAEMON, member, &sender);
+        let answer = call.and_then(|call| self.asks.answers(&[call]));
+        let id = answer.ok().and_then(|answer| read::<u32>(answer.first()?));
+        id.map_or_else(String::new, |id| process::read(id).1)
+    }
+
     /// Keeps what an app shows, in the place of the one it replaces, and
     /// gives its id.
-    fn shows(&mut self, asked: Asked) -> u32 {
+    fn shows(&mut self, asked: Asked, program: String) -> u32 {
         let replaced = asked.1;
         let mut shown = lock(&self.shown);
         if let Some(old) = shown.iter_mut().find(|notice| notice.id == replaced) {
-            *old = notice(replaced, asked);
+            *old = notice(replaced, asked, program);
             return replaced;
         }
         // 0 is no id.
         self.last = self.last.checked_add(1).unwrap_or(1);
-        shown.push(notice(self.last, asked));
+        shown.push(notice(self.last, asked, program));
         if shown.len() > MOST {
             shown.remove(0);
         }

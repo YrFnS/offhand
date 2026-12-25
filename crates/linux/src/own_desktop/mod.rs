@@ -30,7 +30,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use offhand_core::config::Watch;
+use offhand_core::config::{Apps, Watch};
 use offhand_core::error::{Error, ErrorCode};
 
 use crate::a11y_bus::Named;
@@ -268,6 +268,11 @@ impl OwnDesktop {
             room,
         };
         Ok((own, desktop))
+    }
+
+    /// Sets which apps are not started here.
+    pub(crate) fn keeps_out(&mut self, apps: &Apps) {
+        self.places.apps.clone_from(apps);
     }
 
     /// The variables that a program is given to start on this desktop, as

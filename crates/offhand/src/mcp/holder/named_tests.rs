@@ -77,6 +77,12 @@ fn a_later_server_goes_on_in_the_windows_with_the_lines_counted() {
     let line = "sessions by name, for `session` of the first observe: orders (mail, in use by \
                 another offhand)\n";
     assert!(listed.contains(line), "{listed}");
+    // Nor is its app named to a server whose settings keep that out.
+    let mut config = scratch.config();
+    config.apps.hidden = vec!["Mail".to_owned()];
+    let third = server_with(&config).status_after_look(&mut platform);
+    let line = "orders (kept out by [apps], in use by another offhand)\n";
+    assert!(third.contains(line) && !third.contains("mail"), "{third}");
     drop(first);
     let listed = second.status_after_look(&mut platform);
     assert!(listed.contains("observe: orders (mail)\n"), "{listed}");

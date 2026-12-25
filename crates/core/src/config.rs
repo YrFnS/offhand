@@ -10,6 +10,7 @@ use crate::safety::RiskRules;
 
 mod actions;
 mod agents;
+mod apps;
 mod bench;
 mod browser;
 mod built_in;
@@ -38,6 +39,7 @@ mod web;
 
 pub use actions::Actions;
 pub use agents::Agents;
+pub use apps::Apps;
 pub use bench::Bench;
 pub use browser::{
     Browser, MARK, PROFILE_CHARS, PROFILE_FLAG, SHOWN, SIGNED_OUT, own_folder, profile_text,
@@ -65,6 +67,7 @@ pub struct Config {
     pub default_desktop: Desktops,
     pub actions: Actions,
     pub agents: Agents,
+    pub apps: Apps,
     pub bench: Bench,
     pub browser: Browser,
     pub drive: Drive,
@@ -294,13 +297,12 @@ impl Config {
     /// file's name instead of later.
     pub fn from_toml(text: &str) -> Result<Self, Error> {
         let config: Self = toml::from_str(text).map_err(|error| faults::refused(&error, text))?;
+        let invalid = |message: String| Err(Error::new(ErrorCode::InvalidConfig, message));
         match config.default_mode {
             Mode::DryRun | Mode::Guide | Mode::Background | Mode::Auto => {}
             Mode::Drive => {
-                return Err(Error::new(
-                    ErrorCode::InvalidConfig,
-                    "default_mode cannot be drive; drive is chosen per run with --mode drive",
-                ));
+                let why = "default_mode cannot be drive; drive is chosen per run with --mode drive";
+                return invalid(why.to_owned());
             }
         }
         let (limits, safety) = (&config.limits, &config.safety);
@@ -336,22 +338,17 @@ impl Config {
             ("web.page_reads", config.web.page_reads == 0),
         ] {
             if zero {
-                return Err(Error::new(
-                    ErrorCode::InvalidConfig,
-                    format!("{key} must be at least 1"),
-                ));
+                return invalid(format!("{key} must be at least 1"));
             }
         }
         if limits.stdin_bytes > STDIN_BYTES_MOST {
-            return Err(Error::new(
-                ErrorCode::InvalidConfig,
-                format!("limits.stdin_bytes must be at most {STDIN_BYTES_MOST}"),
+            return invalid(format!(
+                "limits.stdin_bytes must be at most {STDIN_BYTES_MOST}"
             ));
         }
         if limits.change_looks > CHANGE_LOOKS_MOST {
-            return Err(Error::new(
-                ErrorCode::InvalidConfig,
-                format!("limits.change_looks must be at most {CHANGE_LOOKS_MOST}"),
+            return invalid(format!(
+                "limits.change_looks must be at most {CHANGE_LOOKS_MOST}"
             ));
         }
         // What the looks after one batch may pause in all: no longer than
@@ -359,19 +356,17 @@ impl Config {
         let pauses = u64::from(limits.change_looks.saturating_sub(1))
             * u64::from(limits.change_pause_millis);
         if pauses > u64::from(limits.wait_millis) {
-            return Err(Error::new(
-                ErrorCode::InvalidConfig,
-                format!(
-                    "limits.change_looks and limits.change_pause_millis make a batch pause \
+            return invalid(format!(
+                "limits.change_looks and limits.change_pause_millis make a batch pause \
                      {pauses} ms between its looks, longer than the {} ms of \
                      limits.wait_millis; lower one of the two, or raise limits.wait_millis",
-                    limits.wait_millis
-                ),
+                limits.wait_millis
             ));
         }
         request::check(limits.request_millis)?;
         config.web.check(limits.request_millis)?;
         config.agents.check()?;
+        config.apps.check()?;
         config.bench.check()?;
         config.browser.check()?;
         config.drive.check()?;

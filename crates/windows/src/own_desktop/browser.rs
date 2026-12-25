@@ -71,7 +71,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, PCWSTR, w};
 
 use super::OwnDesktop;
-use crate::open::{self, on_shell_thread};
+use crate::apps_kept;
+use crate::open::on_shell_thread;
 use crate::own_open::{self, Entry, beside};
 use crate::platform::WindowsPlatform;
 
@@ -146,11 +147,16 @@ pub(crate) fn open(
     let program = match own.browser_program.get() {
         Some(started) => started.clone(),
         None => {
-            let apps = settings.apps.clone();
+            let (apps, kept) = (settings.apps.clone(), own.apps.clone());
             on_shell_thread(timeout, move || {
-                let installed =
-                    open::apps().map_err(|error| open::failed("list its apps", &error))?;
-                first_program(&apps, |name| own_open::entry_among(&installed, name, names))
+                let installed = apps_kept::installed(&kept, "")?;
+                let read = |name: &str| own_open::entry_among(&installed, name, names);
+                let program = first_program(&apps, read);
+                if kept.any() {
+                    let why = "the [apps] settings keep apps from the agent";
+                    return program.map_err(|error| error.context(why));
+                }
+                program
             })?
         }
     };
