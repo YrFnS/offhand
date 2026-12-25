@@ -96,6 +96,7 @@ retries = 2
 retry_millis = 1000
 changing_texts = 3
 remembers = 10
+plain_commands = true
 instructions = ""
 
 [run.app_notes]

@@ -12,6 +12,9 @@ use crate::session::BatchResult;
 pub struct Step {
     /// The reply, as the model gave it.
     pub said: String,
+    /// Whether no model was asked: the task is one plain command, and `said`
+    /// is its line (see `plain`).
+    pub plain: bool,
     pub took: Took,
     /// Whether a picture of the window went to the model with the turn.
     pub pictured: bool,
@@ -56,7 +59,8 @@ pub enum Check {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum End {
     /// The model said `done`, with this reason, of a window that read the
-    /// same on a fresh look, but for a text that never holds still.
+    /// same on a fresh look, but for a text that never holds still. Or the
+    /// task was one plain command, and its line ran.
     Done(String),
     /// The model said `fail`, with this reason.
     Failed(String),

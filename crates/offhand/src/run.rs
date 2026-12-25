@@ -26,16 +26,15 @@
 //! one result at its end, and `--json-lines` a line of JSON where the text
 //! prints a step (see `json_lines`).
 
+use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
-use std::path::Path;
 use std::process::ExitCode;
-use std::{env, fs};
 
 use offhand_core::brain::{self, End, Model, Scripted, Step, Task};
 use offhand_core::config::{Config, Run};
 use offhand_core::desktop::{Desktop, Shown};
-use offhand_core::error::{Error, ErrorCode};
+use offhand_core::error::Error;
 use offhand_core::modes::Mode;
 use offhand_core::platform::Platform;
 use offhand_core::session::Session;
@@ -45,14 +44,14 @@ use crate::agents::seat;
 use crate::args::RunArgs;
 use crate::envelope::{report, report_line};
 use crate::observe::{COMMAND_LINE, choose};
-use crate::{act_own, config_file, step_log, this_os};
+use crate::{act_own, config_file, this_os};
 
-use self::harness::Harness;
-use self::own_key::OwnKey;
+use self::asked::Asked;
 use self::window::{named, own_window};
 
 mod answer;
 mod api;
+mod asked;
 mod claude;
 mod codex;
 mod codex_events;
@@ -72,6 +71,8 @@ mod json_lines_tests;
 
 #[cfg(test)]
 mod api_tests;
+#[cfg(test)]
+mod asked_tests;
 #[cfg(test)]
 mod auto_tests;
 #[cfg(test)]
@@ -114,16 +115,6 @@ mod standby_tests;
 mod stream_tests;
 #[cfg(test)]
 mod timing_tests;
-
-/// Where the replies of a run come from.
-enum Asked<'a> {
-    /// The file of replies the command line names.
-    Script(&'a Path),
-    /// The person's harness, which the config file names.
-    Harness(Harness),
-    /// The endpoint the config file names.
-    OwnKey(OwnKey),
-}
 
 /// What became of a task.
 pub struct Outcome {
@@ -260,48 +251,14 @@ fn run_keyed<'p, M: Model>(
     screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
 ) -> Result<Outcome, Error> {
     let config = config_file::load(args.config.as_deref())?;
-    // The key's variable is read only when the endpoint is the one asked.
-    let endpoint = || OwnKey::new(&config.harness, key);
-    let asked = match (&args.script, args.script.is_none().then(endpoint).flatten()) {
-        (Some(script), _) => Asked::Script(script),
-        (None, Some(endpoint)) => Asked::OwnKey(endpoint),
-        (None, None) => Asked::Harness(Harness::new(&config.harness, path).ok_or_else(|| {
-            Error::new(
-                ErrorCode::Unsupported,
-                "no model is set up yet: this build of offhand asks no model of its own. Pass \
-                 --script <file> to run the task with replies written by hand, one for each \
-                 turn and a line `---` between two",
-            )
-        })?),
-    };
+    let asked = Asked::of(args, &config, path, key)?;
     let rules = config.risk_rules()?;
     let mode = args.mode.unwrap_or(config.default_mode);
     let desktop = Desktop::of_run(args.desktop, config.default_desktop, mode)?;
     let aside = Desktop::set_aside(args.desktop, config.default_desktop, mode);
     named(&args.pick, mode, desktop)?;
-    let (mut scripted, mut harness, mut endpoint);
     // The model, and its word in the timing log.
-    let (model, by): (&mut dyn Model, _) = match asked {
-        Asked::Script(script) => {
-            let replies = fs::read_to_string(script).map_err(|error| {
-                let script = script.display();
-                Error::new(
-                    ErrorCode::Io,
-                    format!("reading the script {script}: {error}"),
-                )
-            })?;
-            scripted = model(&replies);
-            (&mut scripted, step_log::MODEL)
-        }
-        Asked::Harness(found) => {
-            harness = found;
-            (&mut harness, config.harness.name.word())
-        }
-        Asked::OwnKey(found) => {
-            endpoint = found;
-            (&mut endpoint, config.harness.name.word())
-        }
-    };
+    let (mut model, by) = asked.model(model, &config)?;
     let used = config_file::used(args.config.as_deref());
     let mut log = timing_file::TimingFile::open(&config.timing, used.as_deref())?;
     let platform = screen(&config, desktop)?;
@@ -329,6 +286,7 @@ fn run_keyed<'p, M: Model>(
         limits: &config.limits,
         app: app.as_deref(),
         pictures: config.harness.pictures.then_some(&config.screenshot),
+        plain: config.run.plain_commands && args.script.is_none(),
     };
     if let Some(out) = out.as_deref_mut() {
         show(
@@ -348,7 +306,7 @@ fn run_keyed<'p, M: Model>(
         &task,
         &mut session,
         platform,
-        model,
+        &mut *model,
         &mut |platform, windows| match desktop {
             Desktop::Person => choose(&args.pick, windows, &COMMAND_LINE),
             Desktop::Own => own_window(&args.pick, platform, windows),

@@ -1,9 +1,9 @@
 //! What the model is told: every text from the screen or the model on one
 //! line, and every count as the batch gave it.
 
+use super::ends::unanswered;
 use super::fixtures::{Told, WINDOW, fake, handle, run_with, window};
 use super::noted::NOTE_CHARS;
-use super::task::unanswered;
 use super::words::{answered, changed_since, instructions, unread_since};
 use crate::config::Run;
 use crate::desktop::Desktop;
