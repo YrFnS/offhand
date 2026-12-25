@@ -19,10 +19,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::desktop::Desktop;
+use crate::platform::KEPT;
 
-/// How many stretches of own presses two sessions keep: as many as the
-/// presses a watch holds until its session asks for them.
-const STRETCHES: usize = 256;
+/// How many stretches of own presses two sessions keep: more than the
+/// presses a watch holds until they are read, since a stretch is noted
+/// before its press is seen, and the watch may miss one.
+const STRETCHES: usize = 2 * KEPT;
 
 /// A stretch of moments in which offhand itself was posting the stop key.
 struct Own {
@@ -46,6 +48,9 @@ struct Shared {
     lifted: AtomicUsize,
     lines: AtomicUsize,
     own: Mutex<VecDeque<Own>>,
+    /// What each session has read of its watch that a later press could
+    /// still complete to a stop (`stop_key::read`), oldest first.
+    recent: [Mutex<Vec<Instant>>; 2],
 }
 
 /// One session's side of what it shares: with the other session of its
@@ -147,6 +152,17 @@ impl Side {
         self.shared.lines.load(SeqCst) >= most
     }
 
+    /// Which of the two sessions this is. One that is alone is the first.
+    fn which(&self) -> usize {
+        usize::from(self.of_two == Some(Desktop::Own))
+    }
+
+    /// The presses this session has read that a later one could complete.
+    pub(super) fn recent(&self) -> MutexGuard<'_, Vec<Instant>> {
+        let recent = self.shared.recent[self.which()].lock();
+        recent.unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn own(&self) -> MutexGuard<'_, VecDeque<Own>> {
         let own = self.shared.own.lock();
         own.unwrap_or_else(PoisonError::into_inner)
@@ -191,7 +207,7 @@ impl Side {
     /// Whether this session leaves out `press` as offhand's own: one for
     /// each that was posted. Any more are the person's.
     pub(super) fn leaves_out(&self, press: Instant) -> bool {
-        let side = usize::from(self.of_two == Some(Desktop::Own));
+        let side = self.which();
         let mut all = self.own();
         let own = all.iter_mut().find(|own| {
             (own.first..=own.last).contains(&press) && own.left_out[side] < own.pressed

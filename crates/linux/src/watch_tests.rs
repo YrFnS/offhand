@@ -4,17 +4,17 @@
 //! and what it needs. It posts real input, so it runs only where
 //! `OFFHAND_REQUIRE_DISPLAY` says the display is a virtual one.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::{InputEvent, InputKey, Platform};
+use offhand_core::platform::{InputEvent, InputKey, KEPT, Platform, ReadPresses};
 
 use crate::platform_tests::{platform, required, turn, wait_for};
-use crate::watch::{EVERY, KEPT, Shared, Unread, is_down, spawn, unlooked};
+use crate::watch::{EVERY, Shared, is_down, spawn, unlooked};
 
 const FAST: Duration = Duration::from_millis(1);
 
@@ -84,15 +84,34 @@ fn a_key_already_down_when_the_watch_starts_is_no_press() {
     assert_eq!(take(&unread).expect("a watch that runs"), []);
 }
 
+/// What there is no room for is read, and the thread looks on.
 #[test]
-fn a_press_more_than_are_kept_breaks_the_watch_for_good() {
-    let mut unread = Unread::default();
-    let now = Instant::now();
-    assert!((0..KEPT).all(|_| unread.keep(now)));
-    assert!(!unread.keep(now));
-    assert_eq!(unread.take().expect_err("broken").code, ErrorCode::Io);
-    assert!(!unread.keep(now));
-    assert_eq!(unread.take().expect_err("for good").code, ErrorCode::Io);
+fn a_watch_that_nobody_asks_holds_any_number_of_presses() {
+    let (mut looks, read) = (0, Arc::new(Mutex::new(Vec::new())));
+    let all = 2 * KEPT + 10;
+    // Up and down by turns, and up from then on.
+    let state = move || {
+        looks += 1;
+        Ok(looks % 2 == 0 && looks <= 2 * all)
+    };
+    let unread = spawn(Duration::from_micros(1), state).expect("a thread starts");
+    let into = Arc::clone(&read);
+    let reader: ReadPresses = Arc::new(move |mut pressed| {
+        into.lock().expect("no reader panics").append(&mut pressed);
+    });
+    unlooked(&unread).read_by(&reader);
+    let seen = || read.lock().expect("no reader panics").len();
+    let mut pressed = Vec::new();
+    let taken = wait_for(|| {
+        if seen() == 2 * KEPT {
+            pressed.append(&mut take(&unread).expect("a watch that runs"));
+        }
+        (seen() + pressed.len() == all).then_some(())
+    });
+    taken.expect("each press is read or taken");
+    let mut every = read.lock().expect("no reader panics").clone();
+    every.append(&mut pressed);
+    assert!(every.is_sorted());
 }
 
 #[test]

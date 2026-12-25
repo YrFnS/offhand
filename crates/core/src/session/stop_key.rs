@@ -2,6 +2,7 @@
 //! runs nothing more. A stop asked for from outside, with `offhand stop`,
 //! is looked for at the same places and has the same force.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::side::Side;
@@ -9,7 +10,7 @@ use crate::actions::Key;
 use crate::agents::Seat;
 use crate::config::Safety;
 use crate::error::{Error, ErrorCode};
-use crate::platform::{InputEvent, InputKey, Platform};
+use crate::platform::{InputEvent, InputKey, Platform, ReadPresses};
 
 /// The longest a `wait` line sleeps between two looks at the stop key. A
 /// stop ends a wait within 100 ms, and a sleep can overrun.
@@ -22,6 +23,26 @@ pub(super) fn is_stop(presses: &[Instant], count: usize, within: Duration) -> bo
         let ends = run.first().zip(run.last());
         ends.is_some_and(|(first, last)| last.duration_since(*first) <= within)
     })
+}
+
+/// Reads `pressed`, oldest first, what a watch saw since `side` read its
+/// last, and stops the session when a stop of `count` presses `within` that
+/// time ends in them. `check` does so with each answer of the platform, and
+/// the watch itself when more go unread than it holds, so a session that is
+/// called by nobody meanwhile is stopped by the same presses.
+///
+/// One press is left out for each one offhand posted, as `posting` noted
+/// them. Any more are the person's, and the latest of those that a later
+/// one could still complete, fewer than `count`, are kept for the next time.
+pub(super) fn read(side: &Side, (count, within): (usize, Duration), mut pressed: Vec<Instant>) {
+    pressed.retain(|press| !side.leaves_out(*press));
+    let mut recent = side.recent();
+    recent.append(&mut pressed);
+    if is_stop(&recent, count, within) {
+        side.stop_by_key();
+    }
+    let spare = recent.len().saturating_sub(count - 1);
+    recent.drain(..spare);
 }
 
 /// What a session stopped from outside answers.
@@ -54,9 +75,6 @@ pub(super) struct StopKey {
     settle: Duration,
     /// How long to sleep after each own event of the key.
     pace: Duration,
-    /// The latest presses that a later one could still complete, oldest
-    /// first: fewer than `count`.
-    recent: Vec<Instant>,
     /// Whether the person stopped it from outside, and not with the key.
     outside: bool,
 }
@@ -72,7 +90,6 @@ impl StopKey {
             within: Duration::from_millis(u64::from(safety.stop_millis)),
             settle: Duration::from_millis(u64::from(safety.stop_settle_millis)),
             pace: Duration::from_millis(u64::from(safety.stop_pace_millis)),
-            recent: Vec::new(),
             outside: false,
         }
     }
@@ -81,6 +98,7 @@ impl StopKey {
     /// what the session shares.
     pub fn set(&mut self, safety: &Safety) {
         let (seat, side) = (self.seat.take(), self.side.clone());
+        side.recent().clear();
         *self = Self {
             seat,
             side,
@@ -121,18 +139,13 @@ impl StopKey {
         };
         let key = *self.key.as_ref().map_err(cannot_watch)?;
         if !self.side.stopped_by_key() {
-            let mut pressed = platform
+            let pressed = platform
                 .presses(key)
                 .map_err(|error| cannot_watch(&error))?;
-            // One press is left out for each one offhand posted, as
-            // `posting` noted them. Any more are the person's.
-            pressed.retain(|press| !self.side.leaves_out(*press));
-            self.recent.append(&mut pressed);
-            if is_stop(&self.recent, self.count, self.within) {
-                self.side.stop_by_key();
-            }
-            let spare = self.recent.len().saturating_sub(self.count - 1);
-            self.recent.drain(..spare);
+            let (side, stop) = (self.side.clone(), (self.count, self.within));
+            let reader: ReadPresses = Arc::new(move |pressed| read(&side, stop, pressed));
+            reader(pressed);
+            platform.read_presses_by(&reader);
         }
         if self.side.stopped_by_key() {
             return Err(Error::new(

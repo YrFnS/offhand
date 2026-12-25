@@ -13,6 +13,7 @@ use super::open::{OpenTarget, Started};
 use super::person::{PersonInput, PersonWatch};
 use super::post::Posted;
 use super::tree::{ElementHandle, RawElement};
+use super::unread::ReadPresses;
 use super::window::{Placed, Window, WindowHandle};
 use crate::actions::{Key, WindowChange};
 use crate::config::Watch;
@@ -157,20 +158,17 @@ pub trait Platform {
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error>;
 
     /// Watches one key of the person's own keyboard. The first call that
-    /// names `key` starts the watch and returns nothing. Each call after it
-    /// returns the moments the person pressed the key since the call
-    /// before, oldest first; a key held down is one press. Naming another
-    /// key ends the watch of the first.
-    ///
-    /// The watch only looks: the key reaches the person's app as it always
-    /// did, and nothing is kept of any other key. It returns at once. A
-    /// platform that cannot watch `key` fails with `unsupported`.
-    ///
-    /// No press is dropped silently. A platform holds the presses nobody
-    /// has asked about yet, 256 of them or more; when one more arrives than
-    /// it holds, the watch is broken for good, and this call and every
-    /// later one for the key fail with `io`.
+    /// names `key` starts the watch and returns nothing. Each after it returns,
+    /// at once, the moments the person pressed the key since the one before,
+    /// oldest first; a key held down is one press. Naming another key ends the
+    /// watch of the first, and one it cannot watch is `unsupported`. It only
+    /// looks: the key reaches the person's app as it always did, and nothing is
+    /// kept of any other key. `Unread` holds what nobody has asked about yet.
     fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error>;
+
+    /// Has `reader` read, in the watch that runs, the presses `Unread` has no
+    /// room for. Core calls this after each `presses`.
+    fn read_presses_by(&mut self, _reader: &ReadPresses) {}
 
     /// The pixels of one window or one display, as they are right now. A
     /// window is captured as itself, whatever covers it on screen; a

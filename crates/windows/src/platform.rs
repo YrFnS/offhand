@@ -8,7 +8,7 @@ use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{
     Answer, CaptureTarget, Captured, ElementAction, ElementHandle, InputEvent, Menu, PersonInput,
-    PersonWatch, Placed, Platform, Posted, RawElement, Window, WindowHandle,
+    PersonWatch, Placed, Platform, Posted, RawElement, ReadPresses, Window, WindowHandle,
 };
 
 use crate::com::ComApartment;
@@ -273,6 +273,12 @@ impl Platform for WindowsPlatform {
         self.watch = None;
         self.watch = Some(Watch::start(key)?);
         Ok(Vec::new())
+    }
+
+    fn read_presses_by(&mut self, reader: &ReadPresses) {
+        if let Some(watch) = &self.watch {
+            watch.read_by(reader);
+        }
     }
 
     fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
