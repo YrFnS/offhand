@@ -12,6 +12,8 @@ pub enum Role {
     ComboBox,
     List,
     ListItem,
+    /// A table, with its rows or its cells in it.
+    Table,
     Menu,
     MenuItem,
     Tab,
@@ -34,7 +36,7 @@ pub enum Role {
 impl Role {
     /// Every role. `parse` reads this list, so a new role is added here as
     /// well as to `word`.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Button,
         Self::Link,
         Self::TextField,
@@ -43,6 +45,7 @@ impl Role {
         Self::ComboBox,
         Self::List,
         Self::ListItem,
+        Self::Table,
         Self::Menu,
         Self::MenuItem,
         Self::Tab,
@@ -70,6 +73,7 @@ impl Role {
             Self::ComboBox => "combobox",
             Self::List => "list",
             Self::ListItem => "listitem",
+            Self::Table => "table",
             Self::Menu => "menu",
             Self::MenuItem => "menuitem",
             Self::Tab => "tab",
@@ -89,7 +93,7 @@ impl Role {
     /// Whether an element of this role is there for the ones inside it, so
     /// that the pointer in its middle is on one of those and not on what its
     /// name says. A heading is one, as many hold a link. `Other` is one: a
-    /// toolbar, a table and a tree have no role of their own here.
+    /// toolbar and a tree have no role of their own here.
     pub const fn holds_others(self) -> bool {
         match self {
             Self::Window
@@ -97,6 +101,7 @@ impl Role {
             | Self::Document
             | Self::Group
             | Self::List
+            | Self::Table
             | Self::Menu
             | Self::Heading
             | Self::Other => true,

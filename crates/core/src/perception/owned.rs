@@ -49,6 +49,7 @@ impl Kind {
             | Role::ComboBox
             | Role::List
             | Role::ListItem
+            | Role::Table
             | Role::MenuItem
             | Role::Tab
             | Role::TreeItem
