@@ -236,7 +236,11 @@ fn ask(
     let conn = desktop.conn();
     // Whole pixels (`Z_PIXMAP`), and every bit of each.
     let asked = conn.get_image(ImageFormat::Z_PIXMAP, drawable, x, y, width, height, !0);
-    there(asked.map_err(lost)?.reply())?.ok_or_else(failed)
+    let asked = asked.map_err(lost)?;
+    // At most four bytes a pixel, and the head of the answer.
+    let bytes = usize::from(width) * usize::from(height) * 4 + 32;
+    let answer = conn.stream().with_room(bytes, || asked.reply());
+    there(answer)?.ok_or_else(failed)
 }
 
 /// The picture of `shown` that `image` holds in the layout of `visual`.

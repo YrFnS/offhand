@@ -118,6 +118,7 @@ impl LinuxPlatform {
     /// What `Platform::windows` answers: every managed window that no other
     /// owns, front first.
     pub(super) fn list(&mut self) -> Result<Vec<Window>, Error> {
+        let _within = self.looks();
         let made = window_list::made(&self.desktop)?;
         let owners = owners(&self.desktop, &made)?;
         let known = made
@@ -152,6 +153,7 @@ impl LinuxPlatform {
     /// What `Platform::owned` answers: the drop-down lists and the dialogs
     /// of the listed window `window`, front first. Their handles are good from here on.
     pub(super) fn owned_by(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        let _within = self.looks();
         self.admit(window)?;
         let made = window_list::made(&self.desktop)?;
         let owners = owners(&self.desktop, &made)?;

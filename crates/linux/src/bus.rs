@@ -99,9 +99,11 @@ pub(crate) struct Bus {
 impl Bus {
     /// Connects to the bus at `door` as the user offhand runs as. What the
     /// bus says to each thing it is sent, now and in every later call,
-    /// comes within `limit` or not at all.
+    /// comes within `limit` or not at all, and so does all of this once the
+    /// connection is there.
     pub(crate) fn open(door: &Door, limit: Duration) -> Result<Self, Error> {
         let mut wire = Wire::open(door, limit).map_err(lost)?;
+        let _within = wire.over.within(limit);
         // The byte that comes before the first line, then `AUTH EXTERNAL`
         // with no name and an empty answer to what the bus asks back: the
         // bus then goes by who holds the socket, which the kernel tells it.
@@ -131,6 +133,12 @@ impl Bus {
             Ok(_) => Ok(bus),
             Err(refusal) => Err(lost(refusal.words)),
         }
+    }
+
+    /// Gives all that is asked from here on `all` together: an app of many
+    /// elements is asked many times, and each answer has a limit of its own.
+    pub(crate) fn lasts(&self, all: Duration) {
+        self.wire.over.lasts(all);
     }
 
     /// The bus's own answer to its method `member`.

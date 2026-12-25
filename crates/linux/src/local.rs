@@ -2,7 +2,10 @@
 //! this computer. Nothing here can open a connection to another one, and no
 //! other file of the crate opens a connection at all. Every wait on the
 //! socket ends when the limit the caller gives has passed, so a server that
-//! stops answering costs one such wait and not the command.
+//! stops answering costs one such wait and not the command. What needs many
+//! waits, as a picture or the read of a window does, is given a time for
+//! all of them (`Over`), so that a server that answers each of them late
+//! costs no more than that.
 
 use std::cell::{Cell, RefCell};
 use std::io::{BufReader, Error, ErrorKind, Read, Result, Write};
@@ -10,14 +13,39 @@ use std::os::linux::net::SocketAddrExt;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{SocketAddr, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::channel;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use x11rb::rust_connection::{PollMode, Stream};
 use x11rb::utils::RawFdContainer;
 
+use crate::frames::Frames;
+use crate::over::{Over, late};
+
 /// How much `poll` reads ahead at most; the size of the buffer x11rb reads
 /// into.
 const AHEAD: usize = 4096;
+
+/// The longest packet of an X server that is read, but for a picture, in
+/// bytes. Its head says the length and x11rb sets that much aside before
+/// the rest comes, so a faulty server could cost 16 GiB. The longest
+/// one offhand asks for is a list of windows, at four bytes each.
+const PACKET_MOST: usize = 1024 * 1024;
+
+/// A connection to the socket `named`, or the error of a wait that reached
+/// `limit`. std has no call that connects a Unix socket and waits for so
+/// long only, and one whose queue of new connections is full lets a caller
+/// wait without end, so a thread of its own does it and is left behind then.
+fn connected(named: SocketAddr, limit: Duration) -> Result<UnixStream> {
+    let (tell, told) = channel();
+    // By address, and not by the call that x11rb's own ways to a server
+    // share their name with, which no file may name (`network_rules`).
+    let work = move || _ = tell.send(UnixStream::connect_addr(&named));
+    let name = "offhand connects".to_owned();
+    thread::Builder::new().name(name).spawn(work)?;
+    told.recv_timeout(limit).map_err(|_| late(limit))?
+}
 
 /// A connection to the Unix socket of an X server, as x11rb's stream.
 ///
@@ -32,60 +60,70 @@ pub(crate) struct Local {
     /// Whether the server closed the connection.
     closed: Cell<bool>,
     limit: Duration,
+    /// Which part of a packet is read.
+    frames: RefCell<Frames>,
+    /// When the wait for the packet under way is over.
+    until: Cell<Option<Instant>>,
+    over: Over,
+    /// The longest packet that is read now.
+    most: Cell<usize>,
 }
 
 impl Local {
     /// Connects to the socket file `path`, or, when no such file is there,
     /// to the abstract socket of the same name, which an X server on Linux
-    /// may listen on as well. Each later wait for the server ends after
-    /// `limit`.
-    // shortcut: the connecting itself has no limit, and waits for as long
-    // as the server's queue of new connections is full; bound it once std
-    // can connect a Unix socket with a limit.
+    /// may listen on as well. This ends after `limit`, and so does each
+    /// later wait for a packet of the server, however its bytes come.
     pub(crate) fn open(path: &Path, limit: Duration) -> Result<Self> {
-        // By address, and not by the call that x11rb's own ways to a server
-        // share their name with, which no file may name (`network_rules`).
-        let stream = match UnixStream::connect_addr(&SocketAddr::from_pathname(path)?) {
+        let stream = match connected(SocketAddr::from_pathname(path)?, limit) {
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 let named = SocketAddr::from_abstract_name(path.as_os_str().as_bytes())?;
                 // No file and no abstract socket: the file is the one a
                 // person can look for.
-                UnixStream::connect_addr(&named).map_err(|_| error)?
+                connected(named, limit).map_err(|_| error)?
             }
             opened => opened?,
         };
-        stream.set_read_timeout(Some(limit))?;
-        stream.set_write_timeout(Some(limit))?;
         Ok(Self {
             stream,
             ahead: RefCell::new(Vec::new()),
             closed: Cell::new(false),
             limit,
+            frames: RefCell::default(),
+            until: Cell::new(None),
+            over: Over::default(),
+            most: Cell::new(PACKET_MOST),
         })
     }
 
-    /// `call` made again for as long as a signal cuts it short, with the
-    /// error of a wait that reached the limit put in words.
-    fn waited(&self, mut call: impl FnMut() -> Result<usize>) -> Result<usize> {
+    /// What gives several waits a time for all of them.
+    pub(crate) const fn over(&self) -> &Over {
+        &self.over
+    }
+
+    /// Lets packets of `bytes` bytes through while `work` runs, for a
+    /// picture, whose size is known before it is asked for.
+    pub(crate) fn with_room<T>(&self, bytes: usize, work: impl FnOnce() -> T) -> T {
+        self.most.set(bytes.max(PACKET_MOST));
+        let done = work();
+        self.most.set(PACKET_MOST);
+        done
+    }
+
+    /// `call` made again until it is done, with how long it may wait. It is
+    /// cut short by a signal, or by the socket's clock a moment too early.
+    fn waited(
+        &self,
+        until: Instant,
+        mut call: impl FnMut(Duration) -> Result<usize>,
+    ) -> Result<usize> {
         loop {
-            match call() {
-                Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                done => return done.map_err(|error| late(error, self.limit)),
+            match call(self.over.left(until, self.limit)?) {
+                Err(error) if WAITED.contains(&error.kind()) => {}
+                done => return done,
             }
         }
     }
-}
-
-/// `error` with a wait that reached `limit` put in words.
-fn late(error: Error, limit: Duration) -> Error {
-    if !matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) {
-        return error;
-    }
-    let waited = limit.as_millis();
-    Error::new(
-        ErrorKind::TimedOut,
-        format!("no answer within {waited} ms (limits.request_millis)"),
-    )
 }
 
 impl Stream for Local {
@@ -95,9 +133,25 @@ impl Stream for Local {
             return Ok(());
         }
         let mut read = vec![0; AHEAD];
-        let count = self.waited(|| (&self.stream).read(&mut read))?;
+        let begun = self.until.get();
+        let until = begun.unwrap_or_else(|| Instant::now() + self.limit);
+        self.until.set(Some(until));
+        let count = self.waited(until, |left| {
+            self.stream.set_read_timeout(Some(left))?;
+            (&self.stream).read(&mut read)
+        })?;
         read.truncate(count);
         self.closed.set(count == 0);
+        let mut frames = self.frames.borrow_mut();
+        let ended = frames.pass(&read, self.most.get()).map_err(|length| {
+            let what = format!("it began a packet of {length} bytes, more than was asked for");
+            Error::new(ErrorKind::InvalidData, what)
+        })?;
+        if ended {
+            // The wait for the next one has begun when a part of it is here.
+            let next = frames.midway().then(|| Instant::now() + self.limit);
+            self.until.set(next);
+        }
         *self.ahead.borrow_mut() = read;
         Ok(())
     }
@@ -126,7 +180,10 @@ impl Stream for Local {
                 "offhand passes no file to the X server",
             ));
         }
-        self.waited(|| (&self.stream).write(buf))
+        self.waited(Instant::now() + self.limit, |left| {
+            self.stream.set_write_timeout(Some(left))?;
+            (&self.stream).write(buf)
+        })
     }
 }
 
@@ -150,9 +207,11 @@ pub(crate) struct Wire {
     limit: Duration,
     /// When the wait for what the bus says to the last `send` is over.
     until: Instant,
+    pub(crate) over: Over,
 }
 
-/// What a read that ended with nothing read says, which is no failure.
+/// What a wait that ended with nothing done says, which is no failure: when
+/// it is over is looked at apart.
 const WAITED: [ErrorKind; 3] = [
     ErrorKind::Interrupted,
     ErrorKind::WouldBlock,
@@ -160,32 +219,36 @@ const WAITED: [ErrorKind; 3] = [
 ];
 
 impl Wire {
-    /// Connects to the socket `door` names, and to no other.
-    // shortcut: the connecting itself has no limit, as in `Local::open`.
+    /// Connects to the socket `door` names, and to no other, within `limit`.
     pub(crate) fn open(door: &Door, limit: Duration) -> Result<Self> {
         let named = match door {
             Door::File(path) => SocketAddr::from_pathname(path)?,
             Door::Abstract(name) => SocketAddr::from_abstract_name(name)?,
         };
-        let stream = UnixStream::connect_addr(&named)?;
-        stream.set_write_timeout(Some(limit))?;
         Ok(Self {
-            stream: BufReader::new(stream),
+            stream: BufReader::new(connected(named, limit)?),
             limit,
             until: Instant::now() + limit,
+            over: Over::default(),
         })
     }
 
     /// Writes all of `bytes`, and starts the wait for what the bus says
-    /// to them.
-    // shortcut: each single write waits up to the limit, so a bus that
-    // takes what is sent a few bytes at a time is waited on for longer;
-    // bound the whole write once more is sent at once than a socket holds
-    // unread (100 calls are some 20 kB).
-    pub(crate) fn send(&mut self, bytes: &[u8]) -> Result<()> {
+    /// to them, which the writing is a part of.
+    pub(crate) fn send(&mut self, mut bytes: &[u8]) -> Result<()> {
         self.until = Instant::now() + self.limit;
-        let written = self.stream.get_mut().write_all(bytes);
-        written.map_err(|error| late(error, self.limit))
+        while !bytes.is_empty() {
+            let left = self.over.left(self.until, self.limit)?;
+            let stream = self.stream.get_mut();
+            stream.set_write_timeout(Some(left))?;
+            match stream.write(bytes) {
+                Ok(0) => return Err(ErrorKind::WriteZero.into()),
+                Ok(count) => bytes = &bytes[count..],
+                Err(error) if WAITED.contains(&error.kind()) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
     }
 
     /// Reads until `into` is full, or the wait is over. A bus that closed
@@ -193,10 +256,7 @@ impl Wire {
     pub(crate) fn fill(&mut self, into: &mut [u8]) -> Result<()> {
         let mut filled = 0;
         while filled < into.len() {
-            let left = self.until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(late(ErrorKind::TimedOut.into(), self.limit));
-            }
+            let left = self.over.left(self.until, self.limit)?;
             // What was read ahead is handed out without a wait.
             if self.stream.buffer().is_empty() {
                 self.stream.get_ref().set_read_timeout(Some(left))?;

@@ -12,11 +12,7 @@ use offhand_core::platform::{
     Window, WindowHandle,
 };
 
-use crate::a11y_bus::{self, Named};
-use crate::atspi::Node;
-use crate::bus::Bus;
 use crate::dialog;
-use crate::frame::{self, Shown};
 use crate::handles::Handles;
 use crate::input::announced;
 use crate::keyboard;
@@ -32,6 +28,9 @@ use crate::{
 };
 use x11rb::protocol::xproto::ConnectionExt as _;
 
+mod bounded;
+#[cfg(test)]
+mod bounded_tests;
 mod drop_down;
 #[cfg(test)]
 mod drop_down_tests;
@@ -92,7 +91,8 @@ impl LinuxPlatform {
     /// none answers, the error says which (`NoDisplay`). `request` is the
     /// longest one wait for the server may take, now and in every later
     /// call, and the longest one for the accessibility bus; a server or a
-    /// bus silent for longer is an `io` error.
+    /// bus silent for longer is an `io` error. `bounded` says how long what
+    /// takes many waits may last.
     pub fn new(request: Duration) -> Result<Self, Error> {
         let drive = Drive::default();
         let millis = |millis: u32| Duration::from_millis(millis.into());
@@ -119,28 +119,6 @@ impl LinuxPlatform {
     /// press: `drive.type_settle_millis`. A new platform has its default.
     pub fn set_typing_settle(&mut self, settle: Duration) {
         self.lends.settle(settle);
-    }
-}
-
-impl LinuxPlatform {
-    /// A connection to the accessibility bus, and the frame of its app that
-    /// is `window`, which is admitted first.
-    fn frame_of(&self, window: WindowHandle) -> Result<(Bus, Node), Error> {
-        self.admit(window)?;
-        let handle = window.0;
-        let id = u32::try_from(handle).map_err(|_| gone(handle))?;
-        let read = window_list::read(&self.desktop, id)?;
-        let (shown, maker) = read.ok_or_else(|| gone(handle))?;
-        let process = maker.pid.ok_or_else(|| gone(handle))?;
-        let shown = Shown {
-            title: shown.title,
-            inner: shown.bounds,
-            outer: window_list::framed(&self.desktop, id, shown.bounds)?,
-        };
-        let named = Named::read(Some(&self.desktop));
-        let (mut bus, _) = a11y_bus::open(&named, self.request)?;
-        let frame = frame::find(&mut bus, process, &shown)?;
-        Ok((bus, frame))
     }
 }
 
@@ -207,8 +185,7 @@ impl Platform for LinuxPlatform {
             .find(element.0)
             .ok_or_else(|| unknown(element))?;
         self.admit(WindowHandle(window))?;
-        let named = Named::read(Some(&self.desktop));
-        let (mut bus, _) = a11y_bus::open(&named, self.request)?;
+        let mut bus = self.bus()?;
         tree::read_one(&mut bus, kept, element)
     }
 
@@ -237,8 +214,7 @@ impl Platform for LinuxPlatform {
             return keyboard::give(&mut bus, (&frame, ELEMENTS_MOST), kept, active);
         }
         self.admit(WindowHandle(window))?;
-        let named = Named::read(Some(&self.desktop));
-        let (mut bus, _) = a11y_bus::open(&named, self.request)?;
+        let mut bus = self.bus()?;
         act::perform(&mut bus, kept, action, false)
     }
 
@@ -342,6 +318,7 @@ impl Platform for LinuxPlatform {
     /// A window as the server holds it or refused, and a display as the screen
     /// shows it. When a window's pixels can be had is the rule of `capture`.
     fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
+        let _within = self.looks();
         match target {
             CaptureTarget::Window(window) => {
                 self.admit(window)?;
@@ -353,6 +330,7 @@ impl Platform for LinuxPlatform {
     }
 
     fn apps(&mut self) -> Result<Vec<App>, Error> {
+        let _within = self.looks();
         let made = window_list::made(&self.desktop)?;
         let behind = made
             .iter()
@@ -367,6 +345,8 @@ impl Platform for LinuxPlatform {
     /// The window as the window manager keeps it, and a change asked of
     /// that window manager: `window_control` says how, and what is refused.
     fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
+        // One look, and the wait for a change after it.
+        let _within = self.desktop.within(self.request * 2);
         self.admit(window)?;
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
         window_control::arrange(&self.desktop, id, to, self.request)

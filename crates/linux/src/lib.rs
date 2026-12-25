@@ -109,6 +109,9 @@ mod exec_tests;
 mod frame;
 #[cfg(test)]
 mod frame_tests;
+mod frames;
+#[cfg(test)]
+mod frames_tests;
 mod gone;
 mod handles;
 #[cfg(test)]
@@ -154,6 +157,7 @@ mod open;
 mod open_launch_tests;
 #[cfg(test)]
 mod open_tests;
+mod over;
 mod pane;
 mod person;
 #[cfg(test)]

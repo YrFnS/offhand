@@ -5,7 +5,8 @@
 //! The server is one of this computer, reached through its Unix socket
 //! (`local`): a `DISPLAY` that names a host is refused, and nothing here
 //! opens a network connection. No wait for the server is longer than the
-//! limit the caller sets, `limits.request_millis`.
+//! limit the caller sets, `limits.request_millis`, and `Desktop::within`
+//! puts one on what needs many of them.
 
 use std::ffi::OsStr;
 use std::fmt::Display;
@@ -22,6 +23,7 @@ use x11rb::rust_connection::RustConnection;
 
 use crate::display_name::{self, Named, Unnamed};
 use crate::local::Local;
+use crate::over::{Over, Within};
 
 x11rb::atom_manager! {
     /// The names the listings ask the server about.
@@ -127,6 +129,7 @@ pub(crate) struct Desktop {
     conn: RustConnection<Local>,
     pub(crate) root: Window,
     pub(crate) atoms: Atoms,
+    over: Over,
     /// What `DISPLAY` named, and the number in it.
     display: String,
     pub(crate) number: u16,
@@ -185,7 +188,8 @@ impl Desktop {
     }
 
     /// Connects to the X server that listens at the file `door`, for the
-    /// display `named`, which `DISPLAY` spells `display`.
+    /// display `named`, which `DISPLAY` spells `display`. All of it ends
+    /// within `limit`, once the connection is there.
     pub(crate) fn connect_at(
         door: &Path,
         named: Named,
@@ -198,6 +202,8 @@ impl Desktop {
         };
         let stream = Local::open(door, limit).map_err(|error| refused(error.to_string()))?;
         let (kind, key) = key(named.number);
+        let over = stream.over().clone();
+        let _within = over.within(limit);
         let screen = named.screen;
         let conn = RustConnection::connect_to_stream_with_auth_info(stream, screen, kind, key)
             .map_err(|error| refused(error.to_string()))?;
@@ -211,9 +217,16 @@ impl Desktop {
             conn,
             root,
             atoms,
+            over,
             display: display.to_owned(),
             number: named.number,
         })
+    }
+
+    /// Gives all waits for the server `all` together, for as long as what it
+    /// returns lives.
+    pub(crate) fn within(&self, all: Duration) -> Within {
+        self.over.within(all)
     }
 
     pub(crate) const fn conn(&self) -> &RustConnection<Local> {
