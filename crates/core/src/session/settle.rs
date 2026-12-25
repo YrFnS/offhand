@@ -38,6 +38,17 @@ pub struct Settled<'a> {
     pub on_screen_only: bool,
 }
 
+impl Settled<'_> {
+    /// Whether the window changed and shows nothing new: the same elements with
+    /// the same names and values, and only the focus, a state or a place is
+    /// another. A press moves the focus at once and can bring a page a second
+    /// later, which no wait is sure to be long enough for, so the caller is
+    /// told. That nothing changed at all it is told as it is.
+    pub fn early(&self) -> bool {
+        (self.before.as_ref()).is_some_and(|before| before.says_as(self.snapshot))
+    }
+}
+
 impl Session {
     /// Reads the window once when it reads as the current snapshot lists
     /// it. Otherwise it reads it into a new one, when two reads

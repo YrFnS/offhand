@@ -67,17 +67,14 @@ const ELEMENTS_MOST: usize = 50_000;
 pub struct LinuxPlatform {
     desktop: Desktop,
     listed: HashMap<u64, Owner>,
-    /// The longest one wait for a bus may take.
-    request: Duration,
+    request: Duration, // the longest one wait for a bus may take
     /// The handle the next element read gets. No handle is given twice.
     next_element: u64,
     /// What stands behind the handles of each window's latest snapshot.
     handles: Handles,
-    watch: Option<Watch>, // see `presses`
-    /// The watch on the person's own input, while core runs one.
-    person: Option<Person>,
-    /// The wait after each typed character.
-    typing_pause: Duration,
+    watch: Option<Watch>,   // see `presses`
+    person: Option<Person>, // see `person_input`
+    typing_pause: Duration, // see `set_typing_pause`
     /// The spare keys lent to typed characters and not yet given back.
     lends: Lends,
 }
@@ -112,15 +109,14 @@ impl LinuxPlatform {
         })
     }
 
-    /// Sets the wait after each character a `Text` types, which is the
-    /// setting `drive.type_pause_millis`. A new platform has its default.
+    /// Sets the wait after each character a `Text` types, the setting
+    /// `drive.type_pause_millis`. A new platform has its default.
     pub const fn set_typing_pause(&mut self, pause: Duration) {
         self.typing_pause = pause;
     }
 
-    /// Sets how long a key lent to a typed character stays lent after its
-    /// last press, which is the setting `drive.type_settle_millis`. A new
-    /// platform has its default.
+    /// Sets how long a key lent to a typed character stays lent after its last
+    /// press: `drive.type_settle_millis`. A new platform has its default.
     pub fn set_typing_settle(&mut self, settle: Duration) {
         self.lends.settle(settle);
     }
@@ -188,6 +184,10 @@ impl Platform for LinuxPlatform {
         let (tree, kept) = tree::read_tree(&mut bus, frame, ELEMENTS_MOST, &mut self.next_element)?;
         self.handles.keep(window.0, first, kept);
         Ok(tree)
+    }
+
+    fn glance(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        self.glance_at(window).map(Some)
     }
 
     /// The element that has the keyboard, of the window or of the dialog of

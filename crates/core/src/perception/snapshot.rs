@@ -111,6 +111,13 @@ impl Snapshot {
         *self.identities.get(index(id)?)?
     }
 
+    /// Whether `other` lists elements of the same roles, names and values, in
+    /// the same order.
+    pub(crate) fn says_as(&self, other: &Self) -> bool {
+        let says = |element: &Element| (element.role, element.name.clone(), element.value.clone());
+        (self.elements.iter().map(says)).eq(other.elements.iter().map(says))
+    }
+
     /// Whether the OS says that an element with others of its role and name
     /// is another one than `before`, which lists the same, has in its place.
     /// Two of them may have changed places, and nothing they list shows it.

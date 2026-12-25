@@ -11,6 +11,7 @@ use offhand_core::session::BatchResult;
 
 use super::Holder;
 use super::own_tests::{BEGIN, OWN, holder, machine};
+use crate::act_text::EARLY;
 use crate::args::Pick;
 use crate::test_desktop::{bare, window};
 
@@ -247,6 +248,22 @@ fn a_changed_window_comes_with_its_new_title_and_number() {
     // The refs of the old number are as old as after an `observe`.
     let stale = holder.act(&mut platform, 1, "click #7").unwrap_err();
     assert_eq!(stale.code, ErrorCode::StaleRef);
+}
+
+#[test]
+fn a_window_in_which_only_the_focus_moved_is_said_to_be_early() {
+    let (mut holder, mut platform, _) = opened(&limits(|_| {}));
+    let mut tree = platform.snapshot(MAIL).unwrap();
+    tree.children[2].state.focused = false;
+    tree.children[0].state.focused = true;
+    let mut windows = platform.windows().unwrap().into_iter();
+    let mail = windows.find(|window| window.handle == MAIL);
+    platform.set_window(mail.unwrap(), tree);
+    let said = act(&mut holder, &mut platform, 1, "click #7").1.unwrap();
+    assert!(said.contains(&format!("\n{EARLY}\n")), "{said}");
+    change(&mut platform);
+    let said = act(&mut holder, &mut platform, 2, "click #7").1;
+    assert!(!said.unwrap().contains("early"));
 }
 
 #[test]

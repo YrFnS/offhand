@@ -52,6 +52,14 @@ pub trait Platform {
     /// It ends the life of the handles from that window's earlier snapshot.
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error>;
 
+    /// The tree `snapshot` answers, read whole, without ending the life of any
+    /// handle: those in it name nothing. It waits for nothing in the window.
+    /// None where a platform cannot, as the body here.
+    fn glance(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        let _ = window;
+        Ok(None)
+    }
+
     /// Whether what `window` shows on screen reads otherwise than when it
     /// was last read, by `snapshot` or by this call. It ends the life of no
     /// handle. None when nothing of it is on screen, and where a platform
@@ -289,15 +297,11 @@ pub trait Platform {
     }
 
     /// Whether the person is shown the agent's own desktop right now. A
-    /// platform made for that desktop that shows it to the person, in a
-    /// window on theirs, answers true only while that window is there to
-    /// be seen at this moment: it exists, is not hidden or minimised, lies
-    /// on a display, and what serves it still runs. That it once was shown
-    /// is no answer. False on the person's desktop, which they see without
-    /// it. It only looks.
-    ///
-    /// It does not say that nothing covers that window, or that the person
-    /// looks at it.
+    /// platform made for that desktop, which shows it in a window on theirs,
+    /// answers true only while that window is there to be seen: it is not
+    /// hidden or minimised, lies on a display, and what serves it still runs.
+    /// False on the person's desktop. It only looks, and does not say that
+    /// nothing covers that window or that the person looks at it.
     fn shown_to_person(&mut self) -> bool {
         false
     }
@@ -386,14 +390,10 @@ pub trait Platform {
     }
 
     /// Whether this desktop may give a minimized window the front and the
-    /// keyboard when it is brought back: true where bringing a window back
-    /// is asked of a window manager, which decides that itself. Core then
-    /// refuses `Restore` of a minimized window on the person's desktop and
-    /// names `window front`, the line that takes the front, and asks
-    /// `Front` of a minimized window. It says what the desktop does and
-    /// asks nothing of it.
-    ///
-    /// A platform that has not said is taken for one that may.
+    /// keyboard when it is brought back: true where a window manager is asked
+    /// for that and decides itself, and for a platform that has not said. Core
+    /// then refuses `Restore` of a minimized window on the person's desktop and
+    /// names `window front`, and asks `Front` of a minimized window.
     fn restore_takes_front(&mut self) -> bool {
         true
     }
