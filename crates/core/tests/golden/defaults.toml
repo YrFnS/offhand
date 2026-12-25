@@ -98,6 +98,7 @@ retry_millis = 1000
 changing_texts = 3
 remembers = 10
 plain_commands = true
+lines_as_they_arrive = false
 history = false
 history_file = "history.jsonl"
 instructions = ""

@@ -29,6 +29,7 @@
 //! It may have more than one window, and works on one at a time (`several`).
 
 mod admit;
+mod arrived;
 mod ask;
 mod auto;
 mod background;
@@ -90,6 +91,7 @@ mod upload;
 mod upload_tests;
 mod window;
 
+pub use arrived::Arrived;
 pub use auto::RealInput;
 pub use batch::Session;
 pub use brought::ChooseWindow;
