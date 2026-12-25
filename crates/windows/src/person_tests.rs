@@ -2,8 +2,9 @@
 //! forgets. The hooks themselves need a desktop: `tests/person.rs`.
 
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use offhand_core::config::Drive;
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT_KEYBOARD, INPUT_MOUSE};
 use windows::Win32::UI::WindowsAndMessaging::{
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
@@ -11,7 +12,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::input::{keyboard, mouse};
-use crate::person::{InputWatch, Kind, MARK, Verdict, judge, mouse_kind, note, pressing};
+use crate::person::{
+    InputWatch, Kind, MARK, Verdict, judge, mouse_kind, note, pressing, see_within,
+};
 use crate::person_thread_tests::alone;
 
 const KINDS: [Kind; 3] = [Kind::Act, Kind::Release, Kind::Move];
@@ -136,4 +139,27 @@ fn forgetting_forgives_what_came_before_and_loses_nothing_after() {
         let counts = seen.latest.is_some_and(|at| at >= seen.since);
         assert!(counts, "round {round}: an event after the forget was lost");
     }
+}
+
+#[test]
+fn a_post_has_the_time_the_setting_gives_it_to_reach_the_watch() {
+    let _alone = alone();
+    let watch = InputWatch::begin(true, || Ok(())).expect("a watch with no hooks starts");
+    // No hook is there, so nothing of offhand's own is ever seen.
+    see_within(40);
+    let start = Instant::now();
+    let error = watch.posting(|| Ok(())).expect_err("nobody saw it");
+    let took = start.elapsed();
+    see_within(Drive::default().seen_millis);
+    assert!(took >= Duration::from_millis(40), "{took:?}");
+    assert!(
+        error.message.contains("within 40 ms (drive.seen_millis)"),
+        "{error}"
+    );
+    // One that a hook sees is let through, however short the time.
+    let seen = watch.posting(|| {
+        note(Verdict::Own);
+        Ok(())
+    });
+    assert_eq!(seen, Ok(()));
 }

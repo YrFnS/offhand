@@ -132,6 +132,12 @@ impl WindowsPlatform {
         self.typing_pause = pause;
     }
 
+    /// Sets how many milliseconds input that is posted has to reach the watch
+    /// for the person's own (`drive.seen_millis`). It holds for the process.
+    pub fn set_seen_millis(&mut self, millis: u32) {
+        crate::person::see_within(millis);
+    }
+
     /// Sets how a snapshot reads a browser's window while no web page is
     /// in what it read: at most `reads` times, once when that is below 2,
     /// with `pause` before each after the first, and each one request. A new

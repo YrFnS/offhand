@@ -29,6 +29,10 @@ type_settle_millis = 200
 pause_on_move = true
 pause_grace_millis = 300
 pause_quiet_millis = 1000
+# How long offhand waits for its own watch of the person's mouse and keyboard
+# to see each event it posts. When the watch does not, the line fails. Raise
+# it when good lines fail so on a busy computer. Windows only.
+seen_millis = 250
 front_tap = false
 pointer_speed = 0
 

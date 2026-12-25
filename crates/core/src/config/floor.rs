@@ -50,6 +50,13 @@ const STOP_GAP_MILLIS_LEAST: u32 = 200;
 /// and of escaped characters, and fails when one outgrows this.
 const REASON_CHARS: usize = 199;
 
+/// The most `safety.confirm_chars` may be: twice the default. The question
+/// shows at most four texts of this length, 30 lines of 80 characters, which
+/// with its own words still fit above the buttons on a screen 768 points
+/// high. That is reckoned, not run: a message box of Windows does not scroll,
+/// and the window on Linux cuts a longer question and says to answer no.
+const CONFIRM_CHARS_MOST: usize = 600;
+
 /// The least `safety.confirm_chars` may be with `rules`: the longest
 /// reason their gate words, 221 with the built-in words and 2 more for
 /// each character by which a word of the config file is longer.
@@ -88,6 +95,31 @@ pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
         ));
     }
     let chars = confirm_chars_least(rules);
+    if chars > CONFIRM_CHARS_MOST {
+        let most = (CONFIRM_CHARS_MOST - REASON_CHARS) / 2;
+        return Err(Error::new(
+            ErrorCode::InvalidConfig,
+            format!(
+                "safety.risk_words names a word or phrase of {} characters, and the question \
+                 to the person has room for {most}; write a shorter one",
+                rules.longest_word()
+            ),
+        ));
+    }
+    if safety.confirm_chars > CONFIRM_CHARS_MOST {
+        return refuse(
+            "confirm_chars",
+            &format!(
+                "is {}, so many characters that the question may not fit on a screen",
+                safety.confirm_chars
+            ),
+            ASKS,
+            &format!(
+                "give {CONFIRM_CHARS_MOST} or less, as in confirm_chars = {}",
+                Safety::default().confirm_chars
+            ),
+        );
+    }
     if safety.confirm_chars < chars {
         return refuse(
             "confirm_chars",

@@ -75,8 +75,10 @@ use crate::person_thread::{Claim, Thread};
 /// letters "OFFH". The hooks know offhand's own events by it.
 pub(crate) const MARK: usize = 0x4F46_4648;
 
-/// How long `posting` waits for the hooks to see an event offhand posted.
-const SEEN_WITHIN: Duration = Duration::from_millis(250);
+/// How long `posting` waits for the hooks to see an event offhand posted, in
+/// milliseconds: the setting `drive.seen_millis`, and its default until
+/// `see_within` says another. One for the process, as the watch is.
+static SEEN_MILLIS: AtomicU64 = AtomicU64::new(250);
 
 /// The microseconds from `EPOCH` to the latest event that was not
 /// offhand's and counted, plus one. 0 while there was none.
@@ -94,6 +96,11 @@ static EPOCH: OnceLock<Instant> = OnceLock::new();
 fn micros() -> u64 {
     let micros = EPOCH.get_or_init(Instant::now).elapsed().as_micros();
     u64::try_from(micros).unwrap_or(u64::MAX - 1)
+}
+
+/// Sets how long a post waits for the hooks to see it.
+pub(crate) fn see_within(millis: u32) {
+    SEEN_MILLIS.store(u64::from(millis), Ordering::Relaxed);
 }
 
 /// The kind of an input event, which is all the hooks read of what the
@@ -317,15 +324,19 @@ impl InputWatch {
     pub(crate) fn posting(&self, post: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {
         let before = OWN.load(Ordering::Relaxed);
         post()?;
-        let deadline = Instant::now() + SEEN_WITHIN;
+        let millis = SEEN_MILLIS.load(Ordering::Relaxed);
+        let deadline = Instant::now() + Duration::from_millis(millis);
         while OWN.load(Ordering::Relaxed) == before {
             if Instant::now() > deadline {
                 self.blind.set(true);
                 return Err(Error::new(
                     ErrorCode::Io,
-                    "the watch for the person's own input did not see the input offhand just \
-                     posted: Windows has removed the watch, or has dropped the input, as it does \
-                     for a window of a program run as administrator",
+                    format!(
+                        "the watch for the person's own input did not see the input offhand just \
+                         posted within {millis} ms (drive.seen_millis): Windows has removed the \
+                         watch, or has dropped the input, as it does for a window of a program \
+                         run as administrator, or this computer is busy and needs longer"
+                    ),
                 ));
             }
             sleep(Duration::from_millis(1));
