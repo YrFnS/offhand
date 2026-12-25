@@ -19,8 +19,9 @@
 //! was never lent while one is left, a key that was given back included,
 //! so that an app still behind reads nothing for a press of that key and
 //! not a later character. Once every spare key was lent, the one pressed
-//! longest ago is lent anew, and an app that has not yet read that press
-//! reads the new character in its place.
+//! longest ago is lent anew, and not before the settle time has passed
+//! since that press: an app that gets to it later reads the new character
+//! in its place.
 //!
 //! A key that is lent, and each key while it is held down, is in this
 //! process's mark on the root window (`mark`), written before the key
@@ -33,15 +34,14 @@
 //! to (`post`), and a lent key is not given back while such a line holds
 //! it down, except where a batch or the platform ends.
 
-use std::cell::{Cell, OnceCell};
-use std::collections::HashSet;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{InputEvent, InputKey};
 use x11rb::connection::Connection;
-use x11rb::errors::ReplyError;
 use x11rb::protocol::xproto::{Atom, ConnectionExt as _, KEY_PRESS_EVENT, KEY_RELEASE_EVENT};
 
 use crate::input::{self, fake, keycode};
@@ -49,6 +49,10 @@ use crate::keysym::{self, NO_SYMBOL, RETURN, SHIFT_L, TAB};
 use crate::mark;
 use crate::typing::{Layout, Undo, untyped};
 use crate::x11::{Desktop, lost};
+
+mod remap;
+
+use remap::{blank, remap};
 
 /// The keys one platform has lent and holds down.
 #[derive(Debug, Default)]
@@ -58,6 +62,8 @@ pub(crate) struct Lends {
     lent: Vec<(u8, u32)>,
     /// When a lent key was last pressed.
     pressed: Cell<Option<Instant>>,
+    /// When each key that is or was lent was last pressed.
+    each: RefCell<HashMap<u8, Instant>>,
     /// How long after that the lent keys stay lent.
     settle: Duration,
     /// The keys held down now, 0 for none: Shift, and the key of a
@@ -91,7 +97,7 @@ impl Lends {
     #[cfg(test)]
     pub(crate) fn holding(lent: Vec<(u8, u32)>, settle: Duration) -> Self {
         let lends = Self::settling(settle);
-        lends.pressed.set(Some(Instant::now()));
+        lent.iter().for_each(|(code, _)| lends.pressing(*code));
         Self { lent, ..lends }
     }
 
@@ -162,6 +168,7 @@ impl Lends {
             return Ok(code);
         }
         let code = self.next(spares).ok_or_else(no_spare)?;
+        sleep(self.busy(code, Instant::now()));
         let lent = self.with(code, keysym);
         self.write(desktop, &lent)?;
         if let Err(failed) = remap(desktop, code, &keysym::lent(per, keysym)) {
@@ -217,7 +224,7 @@ impl Lends {
     pub(crate) fn tap(&self, desktop: &Desktop, code: u8) -> Result<(), Error> {
         let up = self.press(desktop, 1, code)?;
         if self.has_lent(code) {
-            self.pressed.set(Some(Instant::now()));
+            self.pressing(code);
         }
         up.now()
     }
@@ -236,7 +243,7 @@ impl Lends {
                 self.held.push((*key, code));
                 if self.has_lent(code) {
                     self.down(desktop, 1, code)?;
-                    self.pressed.set(Some(Instant::now()));
+                    self.pressing(code);
                 }
                 fake(desktop, KEY_PRESS_EVENT, code, 0, 0)
             }
@@ -266,6 +273,21 @@ impl Lends {
     fn has_lent(&self, code: u8) -> bool {
         let lent = |(lent, keysym): &(u8, u32)| *lent == code && *keysym != NO_SYMBOL;
         self.lent.iter().any(lent)
+    }
+
+    /// Notes that the lent key `code` is pressed now.
+    fn pressing(&self, code: u8) {
+        let now = Instant::now();
+        self.pressed.set(Some(now));
+        self.each.borrow_mut().insert(code, now);
+    }
+
+    /// How long the key `code` still gives what it was lent for its last
+    /// press: what is left of the settle time since then.
+    pub(crate) fn busy(&self, code: u8, now: Instant) -> Duration {
+        let pressed = self.each.borrow().get(&code).copied();
+        let since = pressed.map(|pressed| now.saturating_duration_since(pressed));
+        since.map_or(Duration::ZERO, |since| self.settle.saturating_sub(since))
     }
 
     /// How long the lent keys still stay lent: what is left of the settle
@@ -354,39 +376,9 @@ fn typed(layout: &Layout, code: u8) -> bool {
         .is_some_and(|names| names.iter().any(pressed))
 }
 
-/// Empties each key of `lent` that `layout`, the layout now, still lists
-/// as it was lent. A key that lists anything else is another program's
-/// now, or was never changed, and is left as it is.
-fn blank(desktop: &Desktop, layout: &Layout, lent: &[(u8, u32)]) -> Result<(), Error> {
-    let nothing = vec![NO_SYMBOL; layout.per];
-    let ours = |lent: &&(u8, u32)| lent.1 != NO_SYMBOL && still(layout, **lent);
-    let mut ours = lent.iter().filter(ours);
-    ours.try_for_each(|(code, _)| remap(desktop, *code, &nothing))
-}
-
 fn no_spare() -> Error {
     Error::new(
         ErrorCode::Unsupported,
         "the keyboard layout of this X server has no spare key to lend a character to",
     )
-}
-
-/// Gives the key `code` the keysyms `names`, one for each level.
-fn remap(desktop: &Desktop, code: u8, names: &[u32]) -> Result<(), Error> {
-    let per = u8::try_from(names.len()).map_err(|_| {
-        Error::new(
-            ErrorCode::Io,
-            "a key of the layout lists more keysyms than X allows",
-        )
-    })?;
-    let sent = desktop.conn().change_keyboard_mapping(1, code, per, names);
-    sent.map_err(lost)?.check().map_err(|error| match error {
-        ReplyError::X11Error(error) => Error::new(
-            ErrorCode::Io,
-            format!(
-                "the X server did not change the keyboard layout for a typed character: {error:?}"
-            ),
-        ),
-        ReplyError::ConnectionError(error) => lost(error),
-    })
 }
