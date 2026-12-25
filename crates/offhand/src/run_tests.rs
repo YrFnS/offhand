@@ -12,7 +12,7 @@ use serde_json::json;
 
 use crate::agents_tests::shared_folder;
 use crate::args::{Cli, parse};
-use crate::run::{Outcome, run_on, run_watched};
+use crate::run::{Outcome, Typed, run_on, run_watched};
 use crate::test_desktop::{bare, desktop, window};
 
 const TASK: &str = "open Ana's message";
@@ -310,7 +310,9 @@ fn a_run_the_person_was_not_shown_says_so_and_ends_by_its_task() {
     platform.set_window(window(103, "mail", "Inbox"), bare("Inbox"));
     let args = args(&[&["--script", &file], &OWN[..]].concat());
     let failed = Some(Shown::Failed("no watch window on this machine".to_owned()));
-    let (printed, done) = run_watched(&args, None, |_, _| Ok((Box::new(platform), failed)));
+    let (printed, done) = run_watched(&args, None, &Typed::nothing(), |_, _| {
+        Ok((Box::new(platform), failed))
+    });
     let (text, data) = printed.unwrap();
     assert!(done);
     let last = "done in 1 step: nothing to do\nthe person is not shown this desktop: no watch \
