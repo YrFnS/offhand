@@ -26,6 +26,10 @@ of these is an open fault: those are in the
   mode, and in auto mode while a line uses the real mouse or keyboard, typing is
   the person's own input, which pauses the session, and the run ends there. Type
   it while the model is asked.
+- With `run.lines_as_they_arrive` a reply that goes wrong further down has run the
+  lines before that place. In drive and auto mode replies are read whole: a
+  person's input is watched while a batch acts, and not while offhand waits for
+  the next line.
 - A question shows the number of characters bound for a password or card field,
   and never the text.
 - `harness.pictures` sends no picture of a window in which offhand found a field

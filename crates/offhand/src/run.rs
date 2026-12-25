@@ -68,6 +68,7 @@ mod kept;
 mod key;
 pub mod models;
 mod own_key;
+mod parts;
 mod print;
 mod session;
 mod standby;
@@ -116,6 +117,8 @@ mod own_key_run_tests;
 mod own_key_server;
 #[cfg(test)]
 mod own_key_tests;
+#[cfg(test)]
+mod parts_tests;
 #[cfg(test)]
 mod picture_tests;
 #[cfg(test)]

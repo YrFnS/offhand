@@ -106,6 +106,12 @@ pub struct Run {
     /// Notepad`, runs at once with no model asked. Its line passes the same
     /// checks. A run with `--script` asks its script in any case.
     pub plain_commands: bool,
+    /// Whether the lines of a reply run while the model still writes the rest
+    /// of it, each once it is whole: for an endpoint, and in background mode or
+    /// a dry run. A reply that goes wrong further down has then run the lines
+    /// before that place. Off: a reply is read whole first, and one with a
+    /// line that is no command runs nothing.
+    pub lines_as_they_arrive: bool,
     /// Whether each task that ended is added to `history_file`, for
     /// `offhand history` to list: when, the task in the person's words, the
     /// mode, how it ended, and how long it took. No text of the screen or
@@ -142,6 +148,7 @@ impl Default for Run {
             changing_texts: 3,
             remembers: 10,
             plain_commands: true,
+            lines_as_they_arrive: false,
             history: false,
             history_file: PathBuf::from("history.jsonl"),
             instructions: String::new(),
