@@ -32,6 +32,11 @@ pub struct State {
     /// True for a row of a list whose other columns, which are its value,
     /// were not read in the time a snapshot has for them.
     pub columns_unread: bool,
+    /// True for a list or a table with rows that its app made no element
+    /// for, so that no snapshot holds them.
+    pub rows_unread: bool,
+    /// True for a text of which a snapshot has the start alone, or nothing.
+    pub text_unread: bool,
 }
 
 impl Default for State {
@@ -47,6 +52,8 @@ impl Default for State {
             selected: None,
             scrolled: None,
             columns_unread: false,
+            rows_unread: false,
+            text_unread: false,
         }
     }
 }

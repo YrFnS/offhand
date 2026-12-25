@@ -56,9 +56,11 @@ mod rich_text_tests;
 mod single;
 #[cfg(test)]
 mod single_tests;
+mod unloaded;
 
 use asked::TREE_PROPERTIES;
 pub(crate) use asked::properties;
+pub(crate) use held::VALUE_UNITS;
 use held::{Held, Holdings};
 pub(crate) use page::PageReads;
 
@@ -330,6 +332,8 @@ fn element(
         columns::leave_out(&mut below)?;
     }
     let columns_unread = matches!(row, Some(None));
+    let rows_unread = unloaded::some_rows(node, &below)?;
+    let no_text = held::says_nothing(node, &properties, below.is_empty())?;
     let held = row.unwrap_or(held);
     let children = below
         .iter()
@@ -345,6 +349,8 @@ fn element(
         ..alone(node, &properties, handle, held)?
     };
     element.state.columns_unread = columns_unread;
+    element.state.rows_unread = rows_unread;
+    element.state.text_unread |= no_text;
     Ok(element)
 }
 
@@ -359,6 +365,10 @@ fn alone(
     held: Option<Held>,
 ) -> Result<RawElement> {
     let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
+    let mut state = mapping::state(properties);
+    state.text_unread = held
+        .as_ref()
+        .is_some_and(|held| held::cut(properties, held));
     let value = match held {
         Some(held) => {
             let framework = cache::text(node, UIA_FrameworkIdPropertyId)?;
@@ -373,7 +383,7 @@ fn alone(
         role: mapping::role(control_type),
         name: cache::text(node, UIA_NamePropertyId)?.unwrap_or_default(),
         value,
-        state: mapping::state(properties),
+        state,
         bounds: mapping::bounds(cache::rectangle(node)?),
         capabilities: mapping::capabilities(properties),
         children: Vec::new(),

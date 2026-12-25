@@ -148,6 +148,28 @@ fn a_dry_run_refuses_a_size_no_display_could_show() {
     assert!(platform.window_changes().is_empty());
 }
 
+/// A list with rows that its app has not loaded is named, by `observe` and
+/// by `act`, when no element holds the text.
+#[test]
+fn a_text_that_is_not_found_comes_with_the_rows_that_were_not_searched() {
+    let mut platform = machine();
+    let mut tree = platform.snapshot(MAIL).unwrap();
+    tree.children[3].state.rows_unread = true;
+    let windows = platform.windows().unwrap();
+    let window = windows.into_iter().find(|window| window.handle == MAIL);
+    platform.set_window(window.unwrap(), tree);
+    let hint = "rows not searched, as the app has not loaded them, in #5 list \"Messages\": \
+                `scroll` #5 and search again\n";
+    let (mark, seen) = observed(&mut platform, &["--text", "nowhere"]);
+    assert!(seen.ends_with(&format!("\" focused\n{hint}")), "{seen}");
+    let options = ["--mode", "background", "--app", "MAIL", "--text", "nowhere"];
+    let own = ["--snapshot", &mark, "click #7"];
+    let ran = act(&mut platform, &[&options[..], &own[..]].concat()).unwrap();
+    let said = ran.to_text();
+    let none = format!("\nno element holds the text\n{hint}");
+    assert!(said.ends_with(&none), "{said}");
+}
+
 #[test]
 fn a_text_is_answered_under_the_mark_the_next_run_takes() {
     let mut platform = machine();

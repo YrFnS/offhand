@@ -24,6 +24,9 @@ mod open_program_tests;
 mod open_tests;
 mod person;
 mod post;
+mod rows;
+#[cfg(test)]
+mod rows_tests;
 mod tree;
 mod unread;
 #[cfg(test)]
@@ -41,6 +44,7 @@ pub use menu::Menu;
 pub use open::{OpenTarget, Started, pick, pick_told};
 pub use person::{PersonInput, PersonWatch};
 pub use post::{DragPart, Posted};
+pub use rows::LoadedRows;
 pub use tree::{ElementHandle, RawElement};
 pub use unread::{KEPT, ReadPresses, Unread};
 pub use window::{Placed, Window, WindowHandle, WindowState};

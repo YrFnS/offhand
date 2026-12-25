@@ -18,12 +18,12 @@ fn a_value_is_the_start_of_the_windows_text_or_a_text_of_its_own() {
     }
     // The window has another text, and the value is not cut: it is shorter
     // or longer than one that is.
-    for units in [0, 5, 4094, 4096, 10_008] {
+    for units in [0, 5, 4094, 4097, 10_008] {
         let value = "x".repeat(units);
         let whole = whole_of(&value, "Pears".to_owned());
         let wanted = (units == 0).then(|| "Pears".to_owned());
         assert_eq!(whole, Ok(wanted), "{units}");
     }
-    let cut = whole_of(&"x".repeat(4095), "Pears".to_owned());
+    let cut = whole_of(&"x".repeat(4096), "Pears".to_owned());
     assert_eq!(cut.map_err(|error| error.code), Err(ErrorCode::Unsupported));
 }
