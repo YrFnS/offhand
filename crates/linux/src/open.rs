@@ -18,10 +18,12 @@ use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{OpenTarget, pick};
@@ -32,6 +34,14 @@ use crate::installed::{self, Found};
 use crate::xdg::Places;
 use crate::{desktop_entry, mimeapps};
 
+/// How long a program that was started is watched for a failure. One that
+/// cannot run here, for want of a library or a display, mostly ends within
+/// it. An app mostly takes longer to show its window, so the line loses
+/// little by it.
+// shortcut: a constant, and a program that fails later is told as opened;
+// make it a setting when one is met that needs longer.
+const ENDS_AT_ONCE: Duration = Duration::from_millis(200);
+
 /// A program to start, found and not started yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Launch {
@@ -40,6 +50,15 @@ pub(crate) struct Launch {
     pub(crate) args: Vec<String>,
     /// The folder it runs in, when its entry names one.
     pub(crate) folder: Option<PathBuf>,
+}
+
+/// A program that `launch` started.
+#[derive(Debug)]
+pub(crate) struct Started {
+    /// Its path, as an error shows it.
+    program: String,
+    /// How it ended, once it has.
+    ended: Receiver<ExitStatus>,
 }
 
 /// Opens what `target` names, or fails. `names` is how many app names an
@@ -56,20 +75,54 @@ pub(crate) fn open_in(
     names: usize,
     timeout: Duration,
 ) -> Result<(), Error> {
-    let target = target.clone();
+    let (target, asked) = (target.clone(), Instant::now());
+    let find = move || resolve(&target, names, &places);
+    let started = in_time(timeout, find, launch)?;
+    let left = timeout.saturating_sub(asked.elapsed());
+    started.runs(left.min(ENDS_AT_ONCE))
+}
+
+/// Starts with `start` what `find` finds within `timeout`. What is found
+/// later is not started: the search and the end of the wait each go for
+/// `over`, and only the first to take it goes on. A start that was just
+/// begun when the time was up is waited for as long again, so that the line
+/// tells what became of it.
+pub(crate) fn in_time<T: Send + 'static>(
+    timeout: Duration,
+    find: impl FnOnce() -> Result<Launch, Error> + Send + 'static,
+    start: impl FnOnce(&Launch) -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    let over = Arc::new(AtomicBool::new(false));
+    let first = Arc::clone(&over);
     let (sender, receiver) = mpsc::channel();
     // shortcut: a thread whose read never returns stays until offhand ends.
     thread::spawn(move || {
-        // The receiver is gone once the wait below has timed out.
-        _ = sender.send(resolve(&target, names, &places).and_then(|found| launch(&found)));
+        let found = find();
+        if found.is_ok() && first.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        // The receiver is gone once the waits below have timed out.
+        _ = sender.send(found.and_then(|found| start(&found)));
     });
+    if let Ok(answer) = receiver.recv_timeout(timeout) {
+        return answer;
+    }
+    let waited = timeout.as_millis();
+    if !over.swap(true, Ordering::AcqRel) {
+        return Err(Error::new(
+            ErrorCode::Io,
+            format!(
+                "the files that say which app opens it gave no answer within {waited} ms, so \
+                 offhand stopped waiting and started nothing"
+            ),
+        ));
+    }
     receiver.recv_timeout(timeout).unwrap_or_else(|_| {
         Err(Error::new(
             ErrorCode::Io,
             format!(
-                "the files that say which app opens it gave no answer within {} ms, so offhand \
-                 stopped waiting; what was asked for may still open",
-                timeout.as_millis()
+                "Linux was told to start the app and did not say within {waited} ms that it \
+                 had; the app may still open, so look for its window before you try again"
             ),
         ))
     })
@@ -263,7 +316,7 @@ fn build(
 /// so a stop sent to offhand's group does not reach it, with nothing to
 /// read and nowhere to write. No shell reads its words. A thread waits for
 /// it to end, so that it leaves no zombie behind.
-pub(crate) fn launch(launch: &Launch) -> Result<(), Error> {
+pub(crate) fn launch(launch: &Launch) -> Result<Started, Error> {
     let mut command = Command::new(&launch.program);
     command
         .args(&launch.args)
@@ -274,15 +327,34 @@ pub(crate) fn launch(launch: &Launch) -> Result<(), Error> {
     if let Some(folder) = &launch.folder {
         command.current_dir(folder);
     }
+    let program = printable(&launch.program.to_string_lossy());
     let mut child = command.spawn().map_err(|error| {
         Error::new(
             ErrorCode::Io,
-            format!(
-                "Linux could not start `{}`: {error}",
-                printable(&launch.program.to_string_lossy())
-            ),
+            format!("Linux could not start `{program}`: {error}"),
         )
     })?;
-    thread::spawn(move || child.wait());
-    Ok(())
+    let (sender, ended) = mpsc::channel();
+    // Nobody listens to a program that ends later than `runs` looks.
+    thread::spawn(move || child.wait().map(|status| sender.send(status)));
+    Ok(Started { program, ended })
+}
+
+impl Started {
+    /// Fails when the program ends within `watched` with a failure: a
+    /// status that is not 0, or a signal. One that ends with 0 is no
+    /// failure: a second start of an app hands what it was given to the
+    /// copy that runs, and ends.
+    fn runs(&self, watched: Duration) -> Result<(), Error> {
+        match self.ended.recv_timeout(watched) {
+            Ok(status) if !status.success() => Err(Error::new(
+                ErrorCode::Io,
+                format!(
+                    "`{}` was started and ended at once with a failure ({status})",
+                    self.program
+                ),
+            )),
+            Ok(_) | Err(_) => Ok(()),
+        }
+    }
 }

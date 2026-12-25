@@ -1,11 +1,19 @@
 //! What a program that `launch` starts is given: a small script of the
 //! test's own writes down what it was started with, and the test reads it.
+//! And what a line says of a program that ends at once, or of one whose
+//! files answer only after the limit.
 
 use std::fs;
 use std::path::Path;
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
 
-use crate::open::launch;
-use crate::open_tests::{Scratch, appears};
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::OpenTarget;
+
+use crate::open::{in_time, launch, open_in};
+use crate::open_tests::{Scratch, appears, launched};
 
 /// Writes into the folder it is given what the program was started with:
 /// its open files as links in `fd`, the `stat` of one of its processes,
@@ -90,4 +98,84 @@ fn a_launched_program_has_no_input_or_output_and_a_group_of_its_own() {
     let ours = group(&fs::read_to_string("/proc/self/stat").unwrap());
     assert_eq!(theirs, pid, "the program leads a group of its own");
     assert_ne!(theirs, ours);
+}
+
+impl Scratch {
+    /// Opens the app `name` as an `open` line does.
+    fn open(&self, name: &str, timeout: Duration) -> Result<(), Error> {
+        let target = OpenTarget::App(name.to_owned());
+        open_in(self.places.clone(), &target, 3, timeout)
+    }
+
+    /// Lists an app `name` that runs `script`.
+    fn script(&self, name: &str, script: &str) {
+        let file = self.at(&format!("{name}.sh"));
+        fs::write(&file, script).unwrap();
+        let exec = format!("Name={name}\nExec=/bin/sh {file}");
+        self.entry(&format!("{name}.desktop"), &exec);
+    }
+}
+
+#[test]
+fn a_program_that_fails_at_once_fails_the_line() {
+    let scratch = Scratch::new("fails");
+    scratch.entry("false.desktop", "Name=False\nExec=/usr/bin/false");
+    scratch.script("Killed", "kill -9 $$\n");
+    for (name, how) in [("False", "exit status: 1"), ("Killed", "signal: 9")] {
+        let failed = scratch.open(name, Duration::from_secs(5)).unwrap_err();
+        assert_eq!(failed.code, ErrorCode::Io, "{name}");
+        assert!(failed.message.contains(how), "{}", failed.message);
+    }
+}
+
+#[test]
+fn a_program_that_hands_over_or_stays_is_opened() {
+    let scratch = Scratch::new("stays");
+    // As one does that hands what it was given to the copy that runs.
+    scratch.entry("over.desktop", "Name=Over\nExec=/usr/bin/true");
+    assert_eq!(scratch.open("Over", Duration::from_secs(5)), Ok(()));
+    // The line does not wait to see how one ends that stays.
+    scratch.script("Stays", "sleep 3\nexit 1\n");
+    let start = Instant::now();
+    assert_eq!(scratch.open("Stays", Duration::from_secs(20)), Ok(()));
+    assert!(start.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn nothing_is_started_once_the_wait_is_over() {
+    let scratch = Scratch::new("late");
+    let made = scratch.at("made");
+    let entry = scratch.root.join("data/applications/late.desktop");
+    let fifo = Command::new("/usr/bin/mkfifo").arg(&entry).status();
+    assert!(fifo.unwrap().success());
+    let failed = scratch.open("Late", Duration::from_millis(300));
+    let message = failed.unwrap_err().message;
+    // The file answers now, and names a program that can be started.
+    let text =
+        format!("[Desktop Entry]\nType=Application\nName=Late\nExec=/usr/bin/touch {made}\n");
+    fs::write(&entry, text).unwrap();
+    thread::sleep(Duration::from_secs(1));
+    assert!(!Path::new(&made).exists(), "started after: {message}");
+    assert!(message.contains("started nothing"), "{message}");
+}
+
+#[test]
+fn a_start_that_was_begun_in_time_is_told_as_it_went() {
+    let start = |takes: u64| {
+        let slow = move |_: &_| {
+            thread::sleep(Duration::from_millis(takes));
+            Ok(7)
+        };
+        let found = || Ok(launched("/nowhere/offhand-app", &[]));
+        in_time(Duration::from_millis(200), found, slow)
+    };
+    assert_eq!(start(300), Ok(7));
+    // One that never comes back is not waited for without end.
+    let failed = start(3000).unwrap_err();
+    assert_eq!(failed.code, ErrorCode::Io);
+    assert!(
+        failed.message.contains("may still open"),
+        "{}",
+        failed.message
+    );
 }
