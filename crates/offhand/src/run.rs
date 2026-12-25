@@ -66,6 +66,8 @@ mod codex_events;
 mod effort;
 mod harness;
 mod kept;
+#[cfg(test)]
+mod kept_tests;
 mod key;
 pub use self::key::sendable;
 pub mod models;

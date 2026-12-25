@@ -32,6 +32,8 @@ pub(super) struct Asking<'a> {
     wait: Duration,
     late: Instant,
     read: usize,
+    /// When `stopped` was last asked.
+    looked: Instant,
     stopped: &'a mut dyn FnMut() -> bool,
 }
 
@@ -41,6 +43,7 @@ impl<'a> Asking<'a> {
             wait,
             late: Instant::now() + wait,
             read: 0,
+            looked: Instant::now(),
             stopped,
         }
     }
@@ -112,7 +115,18 @@ impl Kept {
     /// after one of them this is to be let go.
     pub fn line(&self, asking: &mut Asking<'_>) -> Result<Vec<u8>, ModelError> {
         loop {
+            // Also between lines that are there already: a program that never
+            // rests would be read past its time, and past the person's stop.
+            if asking.looked.elapsed() >= STOP_LOOK {
+                asking.looked = Instant::now();
+                if (asking.stopped)() {
+                    return Err(halted());
+                }
+            }
             let left = asking.late.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(too_slow(asking.wait));
+            }
             match self.lines.recv_timeout(left.min(STOP_LOOK)) {
                 Ok(line) => {
                     asking.read += line.len();
@@ -122,8 +136,7 @@ impl Kept {
                     return Ok(line);
                 }
                 Err(_) if (asking.stopped)() => return Err(halted()),
-                Err(RecvTimeoutError::Timeout) if !left.is_zero() => {}
-                Err(RecvTimeoutError::Timeout) => return Err(too_slow(asking.wait)),
+                Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
                     return Err(ModelError::Transient(
                         "the harness ended before it had replied. offhand reads none of what it \

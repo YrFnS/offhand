@@ -7,7 +7,7 @@
 use offhand_core::brain::ModelError;
 use serde_json::Value;
 
-use super::api::{Api, whole};
+use super::api::{Api, whole, whole_chat};
 
 /// The JSON of the event in `line`. None for a line that is none, as a blank
 /// one, a comment and `data: [DONE]`.
@@ -57,20 +57,7 @@ impl Api {
             next = events.next();
         }
         let ended = match self {
-            Self::Chat => match stop.as_deref() {
-                Some("stop") => Ok(()),
-                Some("length") => Err(ModelError::Final(
-                    "the reply was cut off at the most its endpoint lets it hold".to_owned(),
-                )),
-                Some("content_filter") => Err(ModelError::Final(
-                    "the model's service cut the reply off".to_owned(),
-                )),
-                Some(_) | None => Err(ModelError::Transient(
-                    "the endpoint did not say that its reply was whole (its `finish_reason` is \
-                     not `stop`)"
-                        .to_owned(),
-                )),
-            },
+            Self::Chat => whole_chat(stop.as_deref()),
             Self::Messages { reply_tokens } => whole(stop.as_deref(), reply_tokens),
         };
         Some(ended.and_then(|()| {
