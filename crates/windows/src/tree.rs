@@ -204,7 +204,8 @@ impl TreeReader {
     /// password fields, so a password's value is never asked for. The two
     /// answers are joined by runtime id. The columns of the rows of a list
     /// are asked for last (`columns`), and where such rows are most of the
-    /// window, that second request is one for each of the few others.
+    /// window, that second request is one for each of the few others. So it
+    /// is where anything is inside a password field, and that is not asked.
     ///
     /// Each of `skip` is a window that `hwnd` owns and that is read on its
     /// own (`platform::owned`): UI Automation hands an owned window's
