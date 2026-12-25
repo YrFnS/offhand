@@ -11,7 +11,23 @@ fn only_paint_is_named_unless_a_file_says_otherwise_and_the_golden_file_names_th
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("own_desktop").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(1));
+    assert_eq!(named.map(toml::Table::len), Some(3));
+}
+
+#[test]
+fn the_screen_has_a_size_that_a_file_can_change_within_bounds() {
+    let read = |text: &str| Config::from_toml(&format!("[own_desktop]\n{text}"));
+    let own = Config::default().own_desktop;
+    assert_eq!((own.screen_width, own.screen_height), (1280, 800));
+    let own = read("screen_width = 4096\nscreen_height = 480");
+    let own = own.expect("a valid config").own_desktop;
+    assert_eq!((own.screen_width, own.screen_height), (4096, 480));
+    for (name, value) in [("screen_width", 479), ("screen_height", 4097)] {
+        let error = read(&format!("{name} = {value}")).expect_err(name);
+        assert_eq!(error.code, ErrorCode::InvalidConfig);
+        let said = format!("own_desktop.{name} must be at least 480 and at most 4096");
+        assert_eq!(error.message, said);
+    }
 }
 
 #[test]

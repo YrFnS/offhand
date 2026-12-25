@@ -196,12 +196,23 @@ impl Desktop {
         display: &str,
         limit: Duration,
     ) -> Result<Self, NoDisplay> {
+        Self::connect_with(door, named, display, limit, key(named.number))
+    }
+
+    /// `connect_at`, with the key the server asks for and the name of its
+    /// kind.
+    pub(crate) fn connect_with(
+        door: &Path,
+        named: Named,
+        display: &str,
+        limit: Duration,
+        (kind, key): (Vec<u8>, Vec<u8>),
+    ) -> Result<Self, NoDisplay> {
         let refused = |error: String| NoDisplay::Refused {
             display: display.to_owned(),
             error,
         };
         let stream = Local::open(door, limit).map_err(|error| refused(error.to_string()))?;
-        let (kind, key) = key(named.number);
         let over = stream.over().clone();
         let _within = over.within(limit);
         let screen = named.screen;

@@ -12,4 +12,5 @@ unknown  stop key: not checked, because it could not be told whether this X serv
          Nothing to do here: the xwayland line says what went wrong.
 ok       window list: the window manager publishes a window list, so `offhand windows` and window lines work
 ok       screenshots: pictures of windows and displays work, and a compositing manager runs, so a window that another one covers has a picture too
+ok       the agent's own desktop: what a desktop of the agent's own needs is installed (`--desktop own`)
 no problems found; 4 checks could not be made

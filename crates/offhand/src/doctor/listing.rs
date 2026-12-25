@@ -15,6 +15,7 @@ const DRIVE: &str = "drive input";
 const PERSON: &str = "the person's own input";
 const WINDOWS: &str = "window list";
 const PICTURES: &str = "screenshots";
+const OWN_DESKTOP: &str = "the agent's own desktop";
 
 /// An accessibility bus that gave no answer.
 pub struct Unread {
@@ -46,6 +47,9 @@ pub struct DisplayServer {
     /// `Err` holds the words of the failure where one answered and could not
     /// be asked.
     pub acting: Option<Result<Acting, String>>,
+    /// Whether what a desktop of the agent's own needs is installed, or what
+    /// is not and what to do.
+    pub own_desktop: Result<(), String>,
 }
 
 /// What was found of what acting needs of the X server. Each `Err` holds
@@ -216,7 +220,24 @@ impl Report {
                 .into(),
         };
         let checks = [config_check(config), platform, screen, behind].into_iter();
-        Self(checks.chain(rest).collect())
+        let own = own_desktop(&display.own_desktop);
+        Self(checks.chain(rest).chain([own]).collect())
+    }
+}
+
+/// A desktop of the agent's own is a choice, so one that cannot be made is no
+/// problem of this computer.
+fn own_desktop(installed: &Result<(), String>) -> Check {
+    match installed {
+        Ok(()) => ok(
+            OWN_DESKTOP,
+            "what a desktop of the agent's own needs is installed (`--desktop own`)",
+        ),
+        Err(missing) => unknown(
+            OWN_DESKTOP,
+            missing,
+            "Nothing to do here unless an agent is to work on a desktop of its own.",
+        ),
     }
 }
 

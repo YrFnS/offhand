@@ -169,6 +169,7 @@ mod open_launch_tests;
 #[cfg(test)]
 mod open_tests;
 mod over;
+mod own_desktop;
 mod pane;
 mod person;
 #[cfg(test)]
@@ -274,5 +275,6 @@ mod xwayland_tests;
 
 pub use a11y_bus::{Accessibility, accessibility};
 pub use acting::{Acting, acting};
+pub use own_desktop::installed as own_desktop;
 pub use platform::LinuxPlatform;
 pub use x11::{NoDisplay, display_server};

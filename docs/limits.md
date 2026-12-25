@@ -277,5 +277,19 @@ of these is an open fault: those are in the
   more, so it can be seen to jump by a few points.
 - Reading a window or running `offhand doctor` starts the accessibility bus when
   it is not running.
+- The agent's own desktop needs `Xvfb` and `dbus-daemon`, which offhand looks for
+  in the folders of `PATH` and never installs. The question to the person and
+  the stop key stay on the person's display, so without one, or on XWayland, no
+  line acts there.
+- On that desktop `open` starts an app by its name only, no address and no
+  folder. An app whose program runs already outside it is refused, since one
+  that allows a single copy could open its window in front of the person. A
+  script that starts an app under another name is not told apart, so an app that
+  ends at once with no window is reported as that.
+- The apps there run as the person, with their files and settings. An app that
+  clears its environment and shows no window can outlive the session. When
+  offhand is killed, the X server and the session bus end with it, and with them
+  every app that has a window; the folder it kept them in goes with the next
+  desktop.
 - `open` watches the program it started for 200 ms. One that fails later is
   reported as opened, so look for its window.
