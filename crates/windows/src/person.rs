@@ -41,15 +41,22 @@
 //!
 //! While the hooks are there, each event of the person's waits for this
 //! process to answer before its app gets it: a switch to the hook thread
-//! and back, for a handful of instructions. Windows removes, without a
-//! word, a hook that takes longer than `LowLevelHooksTimeout` (at most one
-//! second since Windows 10 1709), and the person's input lags by that long
-//! once. A watch whose hooks are gone would see nobody, so `posting`
+//! and back, for a handful of instructions. That made a key and a move of the
+//! pointer 0.06 to 0.17 ms later, the median of 2000 each in three runs of
+//! `tests/hook_cost.rs` on Windows Server 2025, and no later with every
+//! processor busy. A fast mouse tells of itself once in 1 ms. Windows removes,
+//! without a word, a hook that takes longer than `LowLevelHooksTimeout` (at
+//! most one second since Windows 10 1709), and the person's input lags by that
+//! long once. A watch whose hooks are gone would see nobody, so `posting`
 //! checks that the hooks saw what offhand itself just posted.
 //!
 //! Microsoft documents the injected flag and the extra value for these
 //! hooks; it recommends raw input over them, but does not document how
-//! raw input reports an injected event or its mark. Another program that
+//! raw input reports an injected event or its mark. In those runs it told of
+//! every posted event with the mark it had, so it could tell whose an event is.
+//! It is not used all the same: it made input 0.1 ms faster at most, and it
+//! told of a move only 50 ms after it, in which offhand would post on beside
+//! the person. A hook sees an event before its app does. Another program that
 //! posts input with the same mark passes for offhand.
 
 use std::cell::Cell;
