@@ -161,6 +161,23 @@ pub fn watched_from_first_open(
     watched(config, desktop, no_watch)
 }
 
+/// Fills `bytes` with random ones of the system, fit for a secret.
+pub fn random(bytes: &mut [u8]) -> Result<(), Error> {
+    #[cfg(windows)]
+    {
+        offhand_windows::random(bytes)
+    }
+    #[cfg(not(windows))]
+    {
+        use std::io::Read as _;
+        let read = std::fs::File::open("/dev/urandom").and_then(|mut from| from.read_exact(bytes));
+        read.map_err(|error| {
+            let message = format!("the system gave no random bytes: {error}");
+            Error::new(offhand_core::error::ErrorCode::Io, message)
+        })
+    }
+}
+
 /// Whether the person has a window of the app `name` on their desktop. No
 /// also when nothing says so soon. It reads the list of windows and nothing
 /// in one, on a thread of its own: the one of a session on the agent's own

@@ -17,6 +17,9 @@ pub struct McpArgs {
     pub print_config: bool,
     /// Serve only the tools that change nothing.
     pub read_only: bool,
+    /// The port of this computer to serve on in place of standard input and
+    /// output, 0 for any that is free.
+    pub http: Option<u16>,
 }
 
 pub(super) fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
@@ -35,8 +38,23 @@ pub(super) fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error
             "--config" => parsed.config = Some(PathBuf::from(value(&mut args, "--config")?)),
             "--print-config" => parsed.print_config = true,
             "--read-only" => parsed.read_only = true,
+            "--http" => {
+                let port = value(&mut args, "--http")?;
+                let digits = port.bytes().all(|c| c.is_ascii_digit());
+                let read = port.parse().ok().filter(|_| digits);
+                parsed.http = Some(read.ok_or_else(|| {
+                    invalid(format!("--http needs a port from 0 to 65535, not `{port}`"))
+                })?);
+            }
             other => return Err(unexpected(other)),
         }
+    }
+    if parsed.print_config && parsed.http.is_some() {
+        return Err(invalid(
+            "--print-config prints entries that start a server over standard input and output, so \
+             it does not go with --http"
+                .to_owned(),
+        ));
     }
     let acts = match parsed.mode {
         Some(mode @ (Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive)) => Some(mode),
