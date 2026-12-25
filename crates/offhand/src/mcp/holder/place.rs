@@ -38,7 +38,8 @@ impl Holder {
 
     /// Tells the list, after a call, the windows and what the session does
     /// until the next one.
-    pub fn tell(&self) {
+    pub fn tell(&mut self) {
+        self.ends_with_a_stop();
         let Some(seat) = &self.seat else {
             return;
         };
