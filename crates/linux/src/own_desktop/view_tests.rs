@@ -50,9 +50,12 @@ fn the_person_is_shown_what_the_agent_does_and_nothing_takes_the_view_away() {
         desk.platform.shown_to_person(),
         "a picture takes it for a moment"
     );
-    // Another program hides it: it is told, and comes back.
-    done(persons.conn().unmap_window(id));
-    assert!(soon(|| !desk.platform.shown_to_person()));
+    // Another program hides it, each time it comes back: that is told.
+    assert!(soon(|| {
+        done(persons.conn().unmap_window(id));
+        !desk.platform.shown_to_person()
+    }));
+    // Left alone it comes back.
     assert!(soon(|| desk.platform.shown_to_person()));
     // It ends with the platform.
     drop(desk);
