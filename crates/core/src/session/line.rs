@@ -2,6 +2,7 @@
 
 use super::admit::{Step, admit};
 use super::batch::Session;
+use super::cut::Sent;
 use super::point::Frame;
 use super::result::Way;
 use super::{auto, background, change, drive, limits, own_input};
@@ -89,7 +90,7 @@ impl Session {
         }
         (did.began, self.stirred) = (did.began | acts, self.stirred | acts);
         self.reshaping(mode, &step);
-        self.person.posted = false;
+        (self.person.posted, self.person.sent) = (false, Sent::default());
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let (limits, person, window) = (&self.limits, &mut self.person, self.window);
         let (snapshot, rules) = (self.later.as_ref().or(self.snapshot.as_ref()), &self.rules);

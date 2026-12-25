@@ -22,9 +22,9 @@ fn from_a_button(next: RawElement) -> Moves {
 #[test]
 fn a_typed_space_on_a_button_is_a_press_the_next_character_is_judged_after() {
     for (line, count) in [
-        (r#"type "  ""#, "1 of 2 characters"),
-        (r#"type "a  ""#, "2 of 3 characters"),
-        (r#"type " a b""#, "1 of 4 characters"),
+        (r#"type "  ""#, "the first 1 of the 2 characters"),
+        (r#"type "a  ""#, "the first 2 of the 3 characters"),
+        (r#"type " a b""#, "the first 1 of the 4 characters"),
     ] {
         let mut screen = from_a_button(tree_focused_on("Send"));
         let stop = run(Mode::Drive, &mut screen, line).stopped.expect(line);

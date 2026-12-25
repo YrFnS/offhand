@@ -156,6 +156,7 @@ pub(super) fn perform(
         Step::Key {
             presses,
             on: Some(to),
+            ..
         } => {
             let window = posting.window(*to, window);
             own_post::keys(platform, window, *to, presses, stop_key, posting.rules)

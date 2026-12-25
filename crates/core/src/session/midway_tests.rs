@@ -1,7 +1,8 @@
 //! The person's stop ends a drive line between two of its events.
 
+use super::cut_tests::{BEGUN, DRAG_CUT};
 use super::fixtures::{batch, fake};
-use super::stop_key_tests::{is_stopped_at, moments, quiet, watching};
+use super::stop_key_tests::{is_cut_at, is_stopped_at, moments, quiet, watching};
 use super::{BatchResult, Session};
 use crate::actions::{Button, Key, NamedKey};
 use crate::error::{Error, ErrorCode};
@@ -15,7 +16,7 @@ const TAB: InputKey = InputKey::Key(Key::Named(NamedKey::Tab));
 
 /// Runs `lines` in drive mode, and the person stops the session when
 /// `posted` events of the first line have gone out.
-fn stop_after(posted: usize, lines: &str) -> (BatchResult, FakePlatform, Session) {
+pub(super) fn stop_after(posted: usize, lines: &str) -> (BatchResult, FakePlatform, Session) {
     let mut fake = fake();
     let (mut session, number) = watching(Mode::Drive, &mut fake);
     // The line's two looks, then one before each event.
@@ -39,9 +40,13 @@ fn posted(fake: &FakePlatform) -> Vec<InputEvent> {
 fn a_stop_ends_a_repeated_key_at_the_next_event() {
     let lines = "key tab*50\nclick #2\nclick #2";
     let (result, mut fake, mut session) = stop_after(4, lines);
-    // Reported as a stop before a line is: this line, and the rest dropped.
+    // This line is reported, with what it had posted, and the rest dropped.
     assert_eq!((result.done, result.dropped), (0, 2));
-    is_stopped_at(&result, 1);
+    is_cut_at(
+        &result,
+        1,
+        "the first 2 of the 50 presses were posted, and then: ",
+    );
     let two_taps = [TAB, TAB].map(|tab| [InputEvent::KeyDown(tab), InputEvent::KeyUp(tab)]);
     assert_eq!(posted(&fake), two_taps.concat(), "4 of 100 events");
 
@@ -56,7 +61,11 @@ fn a_stop_ends_a_repeated_key_at_the_next_event() {
 fn a_stop_between_a_press_and_its_release_lets_everything_go() {
     // Ctrl and `a` are down when the person stops the session.
     let (result, fake, _) = stop_after(2, "key ctrl+a*3");
-    is_stopped_at(&result, 1);
+    is_cut_at(
+        &result,
+        1,
+        "the first 1 of the 3 presses were posted, and then: ",
+    );
     assert_eq!(
         posted(&fake),
         [
@@ -70,7 +79,7 @@ fn a_stop_between_a_press_and_its_release_lets_everything_go() {
 
     // The button is down, and the pointer has not left for the far end.
     let (result, fake, _) = stop_after(2, "drag #2 #6");
-    is_stopped_at(&result, 1);
+    is_cut_at(&result, 1, DRAG_CUT);
     assert_eq!(
         posted(&fake),
         [
@@ -84,7 +93,11 @@ fn a_stop_between_a_press_and_its_release_lets_everything_go() {
 #[test]
 fn a_stop_ends_a_type_line_at_the_next_character() {
     let (result, fake, session) = stop_after(2, r#"type "hello""#);
-    is_stopped_at(&result, 1);
+    is_cut_at(
+        &result,
+        1,
+        "the first 2 of the 5 characters were posted, and then: ",
+    );
     let typed = ["h", "e"].map(|typed| InputEvent::Text(typed.to_owned()));
     assert_eq!(posted(&fake), typed);
     assert!(session.stopped());
@@ -113,13 +126,11 @@ fn a_watch_that_breaks_midway_ends_the_line_and_lets_everything_go() {
     assert_eq!((result.done, result.dropped), (0, 1));
     let error = result.stopped.expect("the batch stopped").error;
     assert_eq!(error.code, ErrorCode::Refused);
-    assert!(
-        error
-            .message
-            .starts_with("the stop key cannot be watched (io: the watch broke)"),
-        "{}",
-        error.message
+    let said = format!(
+        "{BEGUN} before its first key was pressed, and then: the stop key cannot be watched \
+         (io: the watch broke)"
     );
+    assert!(error.message.starts_with(&said), "{}", error.message);
     assert_eq!(
         posted(&fake),
         [InputEvent::KeyDown(CTRL), InputEvent::KeyUp(CTRL)]

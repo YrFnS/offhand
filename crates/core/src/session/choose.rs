@@ -279,6 +279,7 @@ fn press(
     let step = Step::Key {
         presses: &presses,
         on: None,
+        judged: None,
     };
     act(platform, &step, Some(list))
 }

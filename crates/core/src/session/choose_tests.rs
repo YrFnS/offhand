@@ -4,8 +4,10 @@
 use std::time::{Duration, Instant};
 
 use super::BatchResult;
+use super::cut_tests::BEGUN;
 use super::fixtures::{WINDOW, batch, fake_with, session, stop_code, tree_with};
 use super::point_fixtures::window_at;
+use super::stop_key_tests::{is_cut_at, moments, quiet};
 use crate::actions::{Key, NamedKey, WindowChange};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -303,4 +305,33 @@ fn a_dry_run_opens_no_list() {
     let mut screen = Screen::new(&LETTERS);
     let result = run(&mut screen, Mode::DryRun, "set #4 \"b\"");
     assert_eq!((stop_code(&result), screen.clicks), (None, 0));
+}
+
+#[test]
+fn a_stop_part_way_says_how_far_the_clicks_came() {
+    let mut seen = [false; 3];
+    for looks in 2.. {
+        let mut screen = Screen::new(&LETTERS);
+        let mut session = session(Mode::Drive);
+        let (number, _) = session.observe(&mut screen).unwrap();
+        quiet(&mut screen.fake, looks);
+        screen.fake.press(&moments([0, 300]));
+        let line = batch("set #4 \"b\"");
+        let result = session.run(&mut screen, number, &line).unwrap();
+        if result.stopped.is_none() {
+            break;
+        }
+        let far = match (screen.clicks, screen.pointer) {
+            (0, (0, 0)) => {
+                is_cut_at(&result, 1, "");
+                continue;
+            }
+            (0, _) => "before a button was pressed",
+            (1, _) => "after a click, and its list may still be open",
+            _ => "after the click on the option, which may or may not be chosen",
+        };
+        seen[screen.clicks] = true;
+        is_cut_at(&result, 1, &format!("{BEGUN} {far}, and then: "));
+    }
+    assert_eq!(seen, [true; 3]);
 }
