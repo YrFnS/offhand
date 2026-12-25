@@ -82,6 +82,19 @@ jobs:
           display_tests 1 -p offhand --test linux_pointer
           display_tests 1 -p offhand --test linux_screenshot
 
+  # The Windows tests that need a desktop: a runner is signed in to one. The
+  # script names those left out, and why. A primary display with another scale
+  # a runner does not have, and what needs one stays NOT VERIFIED.
+  windows-desktop:
+    name: windows desktop
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install --no-self-update
+      - run: bash scripts/windows-desktop-tests.sh
+        shell: bash
+
   # The app window, a workspace of its own in `app`. Not on macOS, where
   # offhand has no platform yet and so no agent to list.
   app:
