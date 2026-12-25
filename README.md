@@ -277,8 +277,24 @@ The files it writes are the picture you name with
 agent is at work, its entry in the list of agents: the client's name, the
 mode, and the app and title of its windows, but no task, no text it types and
 no command. The entry goes when the agent ends, or after a crash when the list
-is next read. No log, no cache, no history.
-The network half is
+is next read.
+
+Two things stay after a run:
+
+- **The profile of the agent's own browser** (Windows): the sign-ins,
+  cookies, history and cache of the browser the agent opens on its own
+  desktop, never those of yours. It is the folder `browser` in
+  `%LOCALAPPDATA%\offhand`, or the one `profile` names under `[browser]`.
+  With `keep_profile = false` there it is emptied after each session. To
+  delete it, delete the folder while no agent is at work; offhand makes it
+  again when it needs one.
+- **The timing log of `offhand run`**, which is off unless you write
+  `log = true` under `[timing]`. It holds how long each step took and which
+  commands ran, and no text of the screen, the model or the task. It is
+  `timing.jsonl` beside the config file, or the file `file` names there, and
+  it grows with each run until you delete it.
+
+offhand keeps no other log, cache or history. The network half is
 checked on every push: [`deny.toml`](deny.toml) bans network, telemetry and
 crash-report crates, but for one HTTP client under the binary alone, and
 [`network_rules.rs`](crates/core/tests/network_rules.rs) fails when offhand's

@@ -8,9 +8,10 @@
 //! watches the person's own mouse and keyboard, so that drive mode runs
 //! and their input pauses it, and asks the window manager to move,
 //! resize, minimize, maximize or restore a window or bring it to the front
-//! (`window_control`). The question to the person answers `unsupported`.
-//! On XWayland the two watches do too, and so nothing posts
-//! input there (`xwayland`).
+//! (`window_control`). The question to the person at the machine is a
+//! small window with a No and a Yes, which only their own mouse answers
+//! (`dialog`). On XWayland the two watches answer `unsupported`, and so
+//! nothing posts input there (`xwayland`).
 //!
 //! It speaks the X11 protocol itself, over the Unix socket of the display
 //! `DISPLAY` names, which is one of this computer or is refused, and a
@@ -18,8 +19,9 @@
 //! an app. A window's elements come from its app, over the accessibility
 //! bus (AT-SPI on D-Bus), which is a Unix socket of this computer too or
 //! is refused; there every wait for the app has the same limit as a wait
-//! for the server. offhand makes no window of its own on Linux yet, so no
-//! window is left out as its own. Off Linux the crate is empty.
+//! for the server. The one window offhand makes on Linux is that question,
+//! and `window_list` leaves it out, so no caller lists it, reads it or acts
+//! on it. Off Linux the crate is empty.
 //!
 //! `open` needs no X server: it starts an app by its name, and a folder or
 //! an address with the app the desktop has for it, from the desktop's own
