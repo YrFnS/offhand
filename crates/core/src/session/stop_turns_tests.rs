@@ -138,10 +138,16 @@ fn two_agents_that_press_at_once_never_make_a_stop_together() {
 #[test]
 fn an_agent_that_is_alone_presses_as_fast_as_ever() {
     let folder = Folder::new("stop-turns-alone");
-    let mut one = Agent::new(&folder, &safety(), 7);
+    // So long that a slow machine does not pass for one that waits.
+    let safety = Safety {
+        stop_millis: 5000,
+        ..safety()
+    };
+    let mut one = Agent::new(&folder, &safety, 7);
     one.run("key esc*2");
     let pressed = one.pressed();
-    assert!(pressed[1] - pressed[0] < WITHIN, "{pressed:?}");
+    let within = Duration::from_secs(5);
+    assert!(pressed[1] - pressed[0] < within, "{pressed:?}");
 }
 
 #[test]
