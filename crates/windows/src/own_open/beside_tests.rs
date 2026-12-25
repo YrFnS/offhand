@@ -1,13 +1,16 @@
 //! Which running copies of a program refuse a second start on the agent's
 //! own desktop, and what becomes of one that ran and showed no window.
 //!
-//! The test that makes desktops is ignored by default; run it by hand with
+//! The tests that make desktops are ignored by default; run each by hand with
 //! `cargo test -p offhand-windows --lib own_open::beside -- --ignored --nocapture`.
-//! The program it starts is a copy of this test program, which has no window.
+//! The program they start is a copy of this test program, which has no window.
 
+use std::fs::OpenOptions;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::thread::sleep;
+use std::sync::Barrier;
+use std::thread::{self, sleep};
 use std::time::{Duration, Instant};
 
 use offhand_core::error::ErrorCode;
@@ -77,6 +80,19 @@ fn stand_in_that_waits_with_no_window() {
 #[test]
 #[ignore = "the stand-in another test starts"]
 const fn stand_in_that_ends_at_once() {}
+
+/// Not a test: what a copy runs that allows one of itself, as the file beside
+/// it that it holds open says. It ends at once when another has that file.
+#[test]
+#[ignore = "the stand-in another test starts"]
+fn stand_in_that_allows_one_copy() {
+    let this = std::env::current_exe().expect("this program has a path");
+    let mut one = OpenOptions::new();
+    one.write(true).create(true).truncate(false).share_mode(0);
+    if let Ok(_only) = one.open(this.with_extension("one")) {
+        sleep(Duration::from_secs(60));
+    }
+}
 
 /// What starts the stand-in `test` of the copy of this program at `copy`.
 fn stand_in(copy: &Path, test: &str) -> Program {
@@ -155,11 +171,55 @@ fn beside_another_agents_copy_a_slow_app_opens_one_that_hands_over_says_so_and_a
     // The last made goes first: each puts this thread back where it was.
     drop(two);
     drop(one);
+    removed(&copy);
+}
+
+/// Removes the program at `copy`, once no copy runs any more.
+fn removed(copy: &Path) {
     for _ in 0..50 {
-        if std::fs::remove_file(&copy).is_ok() {
+        if std::fs::remove_file(copy).is_ok() {
             return;
         }
         sleep(Duration::from_millis(100));
     }
     panic!("a copy outlived its desktop: {}", copy.display());
+}
+
+/// Two agents, each on a thread of its own, start an app that allows one copy
+/// at the same moment. One has it, and the other is told where it went.
+#[test]
+#[ignore = "makes two desktops of offhand's own at a time, and starts copies of this test program there, none with a window"]
+fn of_two_agents_that_start_a_one_copy_app_at_once_the_loser_is_told_where_it_went() {
+    let this = std::env::current_exe().expect("this program has a path");
+    let copy = std::env::temp_dir().join(format!("{WAITS}one-{}.exe", std::process::id()));
+    // Marked as an app with windows, which Windows waits for until it is
+    // ready: byte 92 of the header that the word at 60 points to.
+    let mut program = std::fs::read(this).expect("the program is read");
+    let word = program[60..64].try_into().expect("four bytes");
+    program[u32::from_le_bytes(word) as usize + 92] = 2;
+    std::fs::write(&copy, program).expect("the copy is written");
+    let one = stand_in(&copy, "stand_in_that_allows_one_copy");
+    for round in 0..5 {
+        let (ready, both) = (&Barrier::new(2), &Barrier::new(2));
+        let agent = || {
+            let own = OwnDesktop::make().expect("a desktop is made");
+            ready.wait();
+            let answer = start(&own, "Stand-in", &one, Duration::from_secs(3));
+            // Neither app ends before the other agent has its answer.
+            both.wait();
+            answer
+        };
+        let answers = thread::scope(|scope| {
+            [scope.spawn(agent), scope.spawn(agent)].map(|agent| agent.join().expect("it ran"))
+        });
+        println!("RAN: round {round}: {answers:?}");
+        let ([Ok(()), Err(lost)] | [Err(lost), Ok(())]) = answers else {
+            panic!("one has the app and the other is told: {answers:?}");
+        };
+        assert_eq!(lost.code, ErrorCode::Refused);
+        let told = "Another agent has it open on a desktop of its own";
+        assert!(lost.message.contains(told), "{lost}");
+    }
+    removed(&copy);
+    _ = std::fs::remove_file(copy.with_extension("one"));
 }
