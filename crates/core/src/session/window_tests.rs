@@ -232,7 +232,8 @@ fn a_size_the_app_does_not_take_is_refused_with_what_the_window_is() {
         "`window resize 100x100` was asked for and the window does not read so: it is neither \
          minimized nor maximized, at -400,0, 300 by 200, and not in front. Its app or the \
          system took none of the change, or a part of it, as an app does that holds its window \
-         to a size; observe again"
+         to a size. The request cannot be taken back, and one that hangs or is busy may still do \
+         it later; observe again"
     );
     assert_eq!(listed(&mut fake).bounds, at(-400, 0, 300, 200));
 

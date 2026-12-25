@@ -158,7 +158,10 @@ fn a_window_manager_moves_folds_and_fronts_a_window_and_no_workspace_is_switched
     elsewhere.expect("the window manager put the window on the second workspace");
     let current = || number(&own, own.root, atoms._NET_CURRENT_DESKTOP);
     let before = current();
-    // It reads as minimized there, and a restore would map it.
+    // A restore could map it. It is not minimized there, though openbox
+    // marks it Iconic.
+    let there = platform.window(one, None).expect("the window is read");
+    assert_eq!(there.state, WindowState::Normal);
     for to in [WindowChange::Front, WindowChange::Restore] {
         let error = refused(platform.window(one, Some(to)), to);
         assert_eq!(error.code, ErrorCode::Refused, "{error:?}");
@@ -300,15 +303,25 @@ fn a_window_comes_back_from_maximized_to_the_place_it_was_moved_to() {
     let mut platform = platform();
     let own = Desktop::open(PATIENCE).expect("a connection of the test's own");
     // One of north-west gravity, as a window that names none, and one of
-    // static gravity (10, with the flag PWinGravity): openbox frames both.
-    let (plain, fixed) = (shown(&own), made(&own, 0));
-    let mut hints = [0; 18];
-    (hints[0], hints[17]) = (1 << 9, 10);
-    hint(&own, fixed, hints);
-    done(own.conn().map_window(fixed));
+    // each of these, with the flag PWinGravity: openbox frames them all.
+    let mut windows = vec![(shown(&own), "north-west")];
+    for (number, gravity) in [
+        (3, "north-east"),
+        (4, "west"),
+        (5, "center"),
+        (9, "south-east"),
+        (10, "static"),
+    ] {
+        let id = made(&own, 0);
+        let mut hints = [0; 18];
+        (hints[0], hints[17]) = (1 << 9, number);
+        hint(&own, id, hints);
+        done(own.conn().map_window(id));
+        windows.push((id, gravity));
+    }
     let _window_manager = window_manager(&mut platform);
 
-    for (id, gravity) in [(plain, "north-west"), (fixed, "static")] {
+    for (id, gravity) in windows {
         let window = WindowHandle(id.into());
         listed(&mut platform, |listed| listed.handle == window);
         let moved = change(&mut platform, window, MOVE);
