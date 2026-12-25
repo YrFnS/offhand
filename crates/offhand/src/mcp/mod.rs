@@ -39,6 +39,8 @@ mod holder_tests;
 #[cfg(test)]
 mod modern_tests;
 #[cfg(test)]
+mod picture_line_tests;
+#[cfg(test)]
 mod picture_tests;
 #[cfg(test)]
 mod point_tests;

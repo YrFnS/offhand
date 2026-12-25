@@ -4,7 +4,7 @@
 //! name one of its pixels.
 
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::perception::Picture;
+use offhand_core::perception::{Picture, Screenshot};
 use offhand_core::platform::Platform;
 use serde_json::{Value, json};
 
@@ -15,11 +15,31 @@ use crate::screenshot::print;
 
 /// Room for the text of the line about a picture, and for nothing else:
 /// it is set aside before the picture is taken, and what the line says
-/// comes from the picture. The longest line has 79 characters of words,
-/// eight whole numbers of 32 bits, at most 11 characters each, and two
-/// scales, each one such number divided by another and at most 28
-/// characters: 223 in all, none of which JSON escapes.
-const LINE_BYTES: usize = 256;
+/// comes from the picture. A line has ten whole numbers of 32 bits, at most
+/// 11 characters each, and two scales, each one such number divided by
+/// another and at most 28 characters. With its words that is less than 340
+/// as text. As JSON it is less than 512, the escapes of its quotation marks
+/// counted. A test measures both.
+pub const LINE_BYTES: usize = 512;
+
+/// What `act` takes as a point, which is none of the numbers of the screen
+/// that the line gives: a pixel of the picture, up to `last`.
+fn point((right, down): (u32, u32)) -> String {
+    format!("a point in act is a pixel of this image, 0,0 to {right},{down}, not a place on screen")
+}
+
+/// The line about `shot`, as text or as JSON: what `offhand screenshot`
+/// prints of a picture, and what `act` takes.
+pub fn about(shot: &Screenshot, json: bool) -> String {
+    let (text, mut data) = print(shot);
+    let last = |side: u32| side.saturating_sub(1);
+    let point = point((last(shot.width), last(shot.height)));
+    if json {
+        data["point"] = point.into();
+        return data.to_string();
+    }
+    format!("{}; {point}", text.trim_end().replace('\n', "; "))
+}
 
 /// Adds to `reply`, which is complete, the content that follows the
 /// snapshot's text in the result of an `observe` that worked. Nothing when
@@ -28,8 +48,9 @@ const LINE_BYTES: usize = 256;
 /// one could be taken.
 ///
 /// The line gives the picture's size, the place on screen it shows and the
-/// scale between the two, in the words of `offhand screenshot`. With no
-/// picture it says why there is none, which is not a failure of `observe`.
+/// scale between the two, in the words of `offhand screenshot`, and what
+/// `act` takes as a point. With no picture it says why there is none, which
+/// is not a failure of `observe`. It is JSON when the snapshot is.
 ///
 /// A picture gets what `reply` leaves of the size a message may have,
 /// whatever fills the rest: the caller's id, the snapshot, the wrapping of
@@ -41,6 +62,8 @@ pub fn add(reply: &mut Value, holder: &mut Holder, platform: Result<&mut dyn Pla
     let (true, Ok(platform)) = (holder.owes_picture(), platform) else {
         return;
     };
+    let snapshot = reply.pointer("/result/content/0/text");
+    let json = (snapshot.and_then(Value::as_str)).is_some_and(|text| text.starts_with('{'));
     let line = |text: String| json!({ "type": "text", "text": text });
     let image = |data: String| json!({ "type": "image", "data": data, "mimeType": "image/png" });
     // What an item to come adds around its text: itself and a comma.
@@ -64,10 +87,12 @@ pub fn add(reply: &mut Value, holder: &mut Holder, platform: Result<&mut dyn Pla
         holder.picture(platform, room)
     };
     let more = match picture {
-        Ok(picture) => vec![
-            line(print(&picture.shot).0.trim_end().replace('\n', "; ")),
-            image(picture.base64),
-        ],
+        Ok(picture) => vec![line(about(&picture.shot, json)), image(picture.base64)],
+        Err(error) if json => {
+            let (code, message) = (error.code.as_str(), error.message);
+            let said = json!({ "no_picture": { "code": code, "message": message } });
+            vec![line(said.to_string())]
+        }
         Err(error) => vec![line(format!("no picture: {}", coded(&error)))],
     };
     if let Some(content) = reply

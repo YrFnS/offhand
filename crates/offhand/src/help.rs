@@ -123,6 +123,8 @@ Options for screenshot:
                                      no --display, the window that has the keyboard
   --display <number>                 Capture a whole display in place of a window: 1 is the
                                      main display, the others follow from left to right
+                                     A number holds until a display is added, removed or
+                                     moved: run `offhand displays` again after that
                                      A picture whose longer side has more pixels than
                                      screenshot.side_pixels in the config (1568 unless set)
                                      is scaled down. Under the window or display it prints

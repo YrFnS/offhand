@@ -27,6 +27,11 @@ use crate::mapping;
 /// The longest path Windows allows, in UTF-16 units.
 const PATH_UNITS: usize = 32_768;
 
+/// The most UTF-16 units of a title that are read. Windows sets no bound, and
+/// an app that names its window with megabytes would have each listing copy
+/// them.
+const TITLE_UNITS: usize = 65_536;
+
 /// The windows the task switcher would offer, front to back, without
 /// offhand's own, each with what Windows says of the process that made it.
 /// None of these calls waits on the app that owns a window, so a hung app
@@ -321,10 +326,17 @@ pub(crate) fn image_path(handle: HANDLE) -> Option<String> {
     Some(String::from_utf16_lossy(&path[..length as usize]))
 }
 
-fn title(hwnd: HWND) -> String {
-    // shortcut: a title longer than 511 UTF-16 units is cut; read the length
-    // first if a real title ever is.
-    let mut text = [0_u16; 512];
+/// The window's whole title, up to `TITLE_UNITS`, so that a part near its
+/// end still finds the window.
+pub(crate) fn title(hwnd: HWND) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextLengthW;
+    // SAFETY: the call takes no pointer; a handle that names no window makes
+    // it return 0.
+    let length = unsafe { GetWindowTextLengthW(hwnd) };
+    // One more for the zero at the end, and some for a title that grows
+    // between the two calls or whose length Windows did not say.
+    let units = usize::try_from(length).unwrap_or(0).saturating_add(1);
+    let mut text = vec![0_u16; units.clamp(512, TITLE_UNITS)];
     // SAFETY: the call writes only inside the slice it is given.
     let length = unsafe { GetWindowTextW(hwnd, &mut text) };
     String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0)])

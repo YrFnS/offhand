@@ -79,7 +79,10 @@ fn a_window_that_says_too_little_gets_its_picture_after_the_snapshot() {
             line(
                 "snapshot 1\nwindow 101 \"notepad\" \"notes.txt - Notepad\"\n#1 window \"notes.txt - Notepad\""
             ),
-            line("image 8x6 pixels; screen 10,20 4x3 points; scale 0.5 0.5 points per pixel"),
+            line(
+                "image 8x6 pixels; screen 10,20 4x3 points; scale 0.5 0.5 points per pixel; \
+                 a point in act is a pixel of this image, 0,0 to 7,5, not a place on screen"
+            ),
             image(&picture, 1568),
         ]);
         assert_eq!(content, expected, "{mode:?}");
@@ -101,7 +104,8 @@ fn the_picture_is_no_larger_than_the_size_cap() {
         content[1],
         line(
             "image 4x3 pixels, scaled down from 8x6; screen 10,20 4x3 points; \
-             scale 1 1 points per pixel"
+             scale 1 1 points per pixel; \
+             a point in act is a pixel of this image, 0,0 to 3,2, not a place on screen"
         )
     );
     assert_eq!(content[2], image(&picture, 4));
