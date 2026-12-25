@@ -64,7 +64,9 @@ offhand knows the address of, with its model in one line (`model =
 "openai:<model>"`; also `anthropic`, `gemini`, `groq`, `mistral` and
 `openrouter`). Its key is in `key_env`, or on Linux and macOS in the file
 `key_file` names, one line `openai = <your key>` for each service: offhand
-takes no key from a file that others than you can open. With no script, no
+takes no key from a file that others than you can open. For each of the three,
+`key_store = true` takes the key from the key store of your system instead,
+where `offhand key set` puts it (see [Your key](#your-key-in-the-systems-key-store)). With no script, no
 harness and no endpoint named, it asks nobody. On Linux
 (X11) offhand lists the windows, apps and displays, reads a window through
 the accessibility bus, saves a screenshot of a display or a window, and acts
@@ -342,6 +344,27 @@ mkdir -p ~/.claude/skills/offhand && offhand skill > ~/.claude/skills/offhand/SK
 Windows PowerShell 5 writes such a file as UTF-16: use PowerShell 7 or `cmd`
 there.
 
+## Your key in the system's key store
+
+```sh
+offhand key set openai
+```
+
+asks for the key of your model service, shows nothing of what you type, and puts
+it into Credential Manager on Windows or the Secret Service on Linux (GNOME
+Keyring, KWallet). In place of `openai` it takes any service offhand knows, or
+the host of another one. Then the config file needs no variable and no file:
+
+```toml
+[harness]
+name = "vendor"
+model = "openai:<model>"
+key_store = true
+```
+
+The key is stored for the host it goes to, so a config file that names another
+host gets no key. `offhand key remove openai` removes it.
+
 ## Privacy
 
 offhand opens no network connection but the one you set up: no telemetry, no
@@ -358,7 +381,8 @@ window goes with them when the window has little to read, but not of a window
 in which offhand found a field for a password or a payment card, or which it
 knows it did not read whole. They go to that host alone: offhand follows no redirect and
 takes no proxy from the environment. Your key is read from the environment
-variable `key_env` names, or for `"vendor"` from your own `key_file`, and
+variable `key_env` names, for `"vendor"` from your own `key_file`, or with
+`key_store` from the key store of your system, and
 goes in the one header of that request that is for a key (`Authorization`,
 or `x-api-key` for `"anthropic"`); offhand writes it into no file and no
 log, and prints it nowhere itself.

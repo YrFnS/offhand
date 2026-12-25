@@ -24,7 +24,8 @@
 //!   offhand, so that is turned off.
 //!
 //! The key is read from the environment variable `harness.key_env` names, or
-//! from the private file `harness.key_file` names (see `key`), and is sent in the one header its form of API has for it, alone. It is
+//! from the private file `harness.key_file` names, or from the key store of
+//! the system (see `key`), and is sent in the one header its form of API has for it, alone. It is
 //! in no argument, no file and no log, and offhand writes it into no
 //! output. An endpoint may say a key back in its answer, in a form no
 //! search of the answer is sure to find, so while a key is sent an error
@@ -103,13 +104,15 @@ pub struct OwnKey {
 
 impl OwnKey {
     /// The model that asks the endpoint `settings` names, with the key that
-    /// `variable` gives for the name of an environment variable. None when
+    /// `variable` gives for the name of an environment variable, or `stored`
+    /// for a host. None when
     /// they name a harness or nothing. A key that is missing makes a model
     /// all the same: its first reply says what is missing, and sends
     /// nothing.
     pub fn new(
         settings: &config::Harness,
         variable: &dyn Fn(&str) -> Option<OsString>,
+        stored: key::Stored<'_>,
     ) -> Option<Self> {
         let (name, base_url, model) = settings.endpoint();
         let api = Api::of(name, settings.reply_tokens)?;
@@ -137,7 +140,7 @@ impl OwnKey {
             model: model.to_owned(),
             efforts: Efforts::new(&settings.efforts),
             pictures: settings.pictures,
-            key: key::key(settings, variable),
+            key: key::key(settings, variable, stored),
             wait,
         })
     }

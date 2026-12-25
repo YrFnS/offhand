@@ -12,6 +12,7 @@ use offhand_core::config::{self, HarnessName};
 use serde_json::{Value, json};
 
 use super::harness::REPLY_BYTES_MOST;
+use super::key::no_store;
 use super::own_key::OwnKey;
 use super::own_key_server::{Answer, Server, body, closed_port, header, header_names};
 
@@ -60,7 +61,8 @@ pub(super) fn with_key(name: &str) -> Option<OsString> {
 
 /// One reply of the endpoint `settings` names.
 fn ask(settings: &config::Harness) -> Result<String, ModelError> {
-    let mut model = OwnKey::new(settings, &with_key).expect("the settings name an endpoint");
+    let mut model =
+        OwnKey::new(settings, &with_key, &no_store).expect("the settings name an endpoint");
     model.reply(&TURN, &mut || false)
 }
 
@@ -79,7 +81,7 @@ pub(super) fn answered_unkeyed(answer: Answer) -> Result<String, ModelError> {
         ..settings(&server.base())
     };
     let none = |name: &str| -> Option<OsString> { panic!("{name} was read") };
-    let mut model = OwnKey::new(&unnamed, &none).expect("an endpoint");
+    let mut model = OwnKey::new(&unnamed, &none, &no_store).expect("an endpoint");
     model.reply(&TURN, &mut || false)
 }
 
@@ -143,7 +145,7 @@ fn no_key_is_read_or_sent_when_no_variable_is_named() {
         ..settings("")
     };
     let none = |name: &str| -> Option<OsString> { panic!("{name} was read") };
-    let mut model = OwnKey::new(&unnamed, &none).expect("an endpoint");
+    let mut model = OwnKey::new(&unnamed, &none, &no_store).expect("an endpoint");
     assert_eq!(model.reply(&TURN, &mut || false).as_deref(), Ok("click #7"));
     let requests = server.requests();
     assert_eq!(header(&requests[0], "authorization"), None);
@@ -155,7 +157,7 @@ fn no_key_is_read_or_sent_when_no_variable_is_named() {
             name,
             ..settings("")
         };
-        assert!(OwnKey::new(&other, &none).is_none());
+        assert!(OwnKey::new(&other, &none, &no_store).is_none());
     }
 }
 
@@ -173,7 +175,7 @@ fn a_key_that_is_missing_or_is_no_key_sends_nothing_and_is_not_shown() {
         (Some(odd), "holds no key"),
     ] {
         let variable = |_: &str| value.map(OsString::from);
-        let mut model = OwnKey::new(&named, &variable).expect("an endpoint");
+        let mut model = OwnKey::new(&named, &variable, &no_store).expect("an endpoint");
         let error = model.reply(&TURN, &mut || false).expect_err("no key");
         let ModelError::Final(why) = &error else {
             panic!("{error:?}");
@@ -189,7 +191,8 @@ fn a_key_that_is_missing_or_is_no_key_sends_nothing_and_is_not_shown() {
     // The blank a shell leaves at either end of a value is not the key's.
     let server = Server::new(vec![Answer::completion("click #7")]);
     let padded = |_: &str| Some(OsString::from(format!(" {KEY}\r\n")));
-    let mut model = OwnKey::new(&settings(&server.base()), &padded).expect("an endpoint");
+    let mut model =
+        OwnKey::new(&settings(&server.base()), &padded, &no_store).expect("an endpoint");
     assert!(model.reply(&TURN, &mut || false).is_ok());
     let key = format!("Bearer {KEY}");
     assert_eq!(header(&server.requests()[0], "authorization"), Some(key));
@@ -335,7 +338,8 @@ fn an_endpoint_that_never_answers_or_is_not_there_ends_the_reply() {
 #[test]
 fn the_stop_key_ends_the_wait_for_an_answer_that_is_held() {
     let server = Server::new(vec![Answer::Holds]);
-    let mut model = OwnKey::new(&settings(&server.base()), &with_key).expect("an endpoint");
+    let mut model =
+        OwnKey::new(&settings(&server.base()), &with_key, &no_store).expect("an endpoint");
     let (started, mut looks) = (Instant::now(), 0);
     // The person stops the session at the fourth look.
     let stopped = model.reply(&TURN, &mut || {
@@ -359,7 +363,7 @@ fn a_proxy_of_the_environment_is_not_asked() {
     if let Some(base) = std::env::var_os(ASKS) {
         let settings = settings(&base.to_string_lossy());
         let read = |name: &str| std::env::var_os(name);
-        let mut model = OwnKey::new(&settings, &read).expect("an endpoint");
+        let mut model = OwnKey::new(&settings, &read, &no_store).expect("an endpoint");
         assert_eq!(model.reply(&TURN, &mut || false).as_deref(), Ok("click #7"));
         return;
     }

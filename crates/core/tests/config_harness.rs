@@ -13,6 +13,7 @@ fn no_harness_is_the_default_and_the_golden_file_names_each_key() {
         base_url: String::new(),
         key_env: String::new(),
         key_file: std::path::PathBuf::new(),
+        key_store: false,
         efforts: vec!["minimal".to_owned(), "low".to_owned()],
         pictures: false,
         reply_tokens: 16_000,
@@ -24,7 +25,7 @@ fn no_harness_is_the_default_and_the_golden_file_names_each_key() {
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("harness").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(11));
+    assert_eq!(named.map(toml::Table::len), Some(12));
 }
 
 /// A config that asks an endpoint, with `base_url` and `key_env` as given.
@@ -372,4 +373,27 @@ fn a_key_file_goes_with_no_address_the_file_can_choose() {
         harness.endpoint(),
         (HarnessName::OpenaiCompatible, wanted, "openai:8b")
     );
+}
+
+/// The key goes to the host it is stored for, so an address in the file is no
+/// way to have it sent elsewhere.
+#[test]
+fn a_stored_key_is_for_the_host_of_the_endpoint() {
+    let place = |text: &str| {
+        let config = Config::from_toml(&format!("[harness]\nkey_store = true\n{text}"));
+        config.map(|config| config.harness.place())
+    };
+    let own = |place: &str| Ok(Some(place.to_owned()));
+    let service = "name = 'vendor'\nmodel = 'groq:m'";
+    assert_eq!(place(service), own("api.groq.com"));
+    let named = "name = 'anthropic'\nmodel = 'm'";
+    assert_eq!(place(named), own("api.anthropic.com"));
+    let other = "name = 'openai-compatible'\nmodel = 'm'\nbase_url = 'https://A.example:8/v1'";
+    assert_eq!(place(other), own("a.example:8"));
+    assert_eq!(place("name = 'claude'"), Ok(None));
+    for more in ["key_env = 'OFFHAND_K'", "key_file = 'k'"] {
+        let error = place(&format!("{service}\n{more}")).expect_err(more);
+        let instead = "harness.key_store is in place of";
+        assert!(error.message.starts_with(instead), "{more}: {error}");
+    }
 }

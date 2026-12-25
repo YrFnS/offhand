@@ -98,7 +98,7 @@ impl From<NoBus> for Error {
 }
 
 /// A connection to the session bus.
-fn session(named: &Named, limit: Duration) -> Result<Bus, NoBus> {
+pub(crate) fn session(named: &Named, limit: Duration) -> Result<Bus, NoBus> {
     let door = match (&named.session, &named.runtime) {
         (Some(address), runtime) => {
             bus_address::door(address, runtime.as_deref()).map_err(NoBus::Failed)?

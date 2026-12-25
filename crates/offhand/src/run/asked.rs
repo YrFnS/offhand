@@ -13,6 +13,7 @@ use super::harness::Harness;
 use super::own_key::OwnKey;
 use crate::args::RunArgs;
 use crate::step_log;
+use crate::this_os;
 
 /// What a run says that names no model.
 const NO_MODEL: &str = "no model is set up yet: this build of offhand asks no model of its own. \
@@ -34,8 +35,9 @@ pub(super) enum Asked<'a> {
 impl<'a> Asked<'a> {
     /// The script `args` names; with none the endpoint or the harness that
     /// `harness.name` names, the harness looked for in the folders of `path`
-    /// and the endpoint's key taken from `key`; and with neither nobody, which
-    /// is an error unless the task needs no model.
+    /// and the endpoint's key taken from `key` or from the system's key store;
+    /// and with neither nobody, which is an error unless the task needs no
+    /// model.
     pub(super) fn of(
         args: &'a RunArgs,
         config: &Config,
@@ -45,8 +47,9 @@ impl<'a> Asked<'a> {
         if let Some(script) = &args.script {
             return Ok(Self::Script(script));
         }
-        // The key's variable is read only when the endpoint is the one asked.
-        if let Some(endpoint) = OwnKey::new(&config.harness, key) {
+        // The key is read only when the endpoint is the one asked.
+        let stored = |place: &str| this_os::keys::stored(config, place);
+        if let Some(endpoint) = OwnKey::new(&config.harness, key, &stored) {
             return Ok(Self::OwnKey(endpoint));
         }
         match Harness::new(&config.harness, path) {
