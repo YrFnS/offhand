@@ -22,7 +22,7 @@
 //!    `unsupported`. A page gets keys only when its address is one `open`
 //!    goes to unasked (`own_post::page`): a browser shows its settings,
 //!    its developer tools and a file as documents too. `type`, and a `key`
-//!    that makes a character (a letter, a digit, punctuation), go only to
+//!    that makes a character (one with no `ctrl`), go only to
 //!    a text field or a combo box that can be written: by its role and by
 //!    the `set` it offers, both. Any other target is `refused` before
 //!    anybody is asked (see `takes`). A key with a name goes to any
@@ -57,11 +57,12 @@
 //!    text against before it presses anything that uses the text.
 //! 5. What stays refused, with nothing posted: `move`, a `scroll` that
 //!    names nothing, a `drag` from one window to another, and a click or a
-//!    key with a modifier, which no posted message can hold down for an
-//!    app that asks for the keyboard's state. All are `needs_drive`, before
-//!    anything is read and before the gate (`performs`): the person is not
-//!    asked about a line that cannot run, however risky the name of what it
-//!    names.
+//!    key with the Windows key. So do an access key and what uses the
+//!    clipboard (`holds`). All are `needs_drive`, before anything is read and
+//!    before the gate (`performs`): the person is not asked about a line that
+//!    cannot run, however risky the name of what it names. Any other click or
+//!    key may hold modifiers (`Posted::Held`), and the gate judges it as it
+//!    does in drive mode.
 //! 6. Never on the person's desktop. Only a session whose desktop is
 //!    `Desktop::Own` gets here, and that is a background session.
 //! 7. Only while the person is shown that desktop. The platform is asked
@@ -86,9 +87,9 @@ use super::admit;
 use super::background::{needs_drive, plain_click};
 use super::fresh;
 use super::own_desktop::no_window;
-use super::own_post::{self, HOLDS_A_KEY};
+use super::own_post;
 use super::point::Frame;
-use crate::actions::{Command, Key, KeyPress, Target};
+use crate::actions::{Command, Key, KeyPress, NamedKey, Target};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::perception::{Element, Role, Snapshot};
@@ -151,7 +152,10 @@ pub(super) fn keys_to(
                 )
             })?;
             let target = fresh::named(platform, snapshot, id)?;
-            let character = |press: &&KeyPress| matches!(press.combo.key, Key::Char(_));
+            // With Ctrl it is a shortcut, which the whole window hears.
+            let character = |press: &&KeyPress| {
+                matches!(press.combo.key, Key::Char(_)) && !press.combo.modifiers.ctrl
+            };
             match presses.iter().find(character) {
                 Some(press) => takes(&target.element, &format!("the key `{}`", press.combo))?,
                 None if matches!(command, Command::Type { .. }) => takes(&target.element, verb)?,
@@ -221,9 +225,10 @@ fn takes(target: &Element, what: &str) -> Result<(), Error> {
 
 /// `needs_drive` for a line that a session on `desktop`, the agent's own,
 /// cannot perform whatever is on screen: `move`, a `scroll` at nothing, a
-/// `drag` whose ends `snapshot` lists in two windows, and a click or a key
-/// with a modifier. `admit` asks this first, before anything is read and
-/// before the safety gate, so the person is never asked about such a line.
+/// `drag` whose ends `snapshot` lists in two windows, a click with the
+/// Windows key, and the keys that `holds` names. `admit` asks this first,
+/// before anything is read and before the safety gate, so the person is never
+/// asked about such a line.
 pub(super) fn performs(
     desktop: Desktop,
     snapshot: Option<&Snapshot>,
@@ -243,11 +248,11 @@ pub(super) fn performs(
         Command::Drag { from, to } if window(from) != window(to) => {
             "a drag from one window to another"
         }
-        Command::Click { modifiers, .. } if !modifiers.is_empty() => HOLDS_A_KEY,
+        Command::Click { modifiers, .. } if modifiers.meta => "a click with the Windows key held",
         Command::Scroll { target: None, .. } => {
             "a scroll that names no element; name the one to scroll, as in `scroll #20 down`"
         }
-        Command::Key { presses } => return plain(presses),
+        Command::Key { presses } => return holds(presses),
         Command::Click { .. }
         | Command::Drag { .. }
         | Command::Scroll { .. }
@@ -276,18 +281,43 @@ pub(super) const fn target_after(
     Some(*element)
 }
 
-/// `needs_drive` when one of `presses` holds a modifier: a posted key
-/// changes no keyboard state, which is where an app reads a modifier from.
-pub(super) fn plain(presses: &[KeyPress]) -> Result<(), Error> {
-    let held = presses
+/// `needs_drive` when one of `presses` is a combination that no key posted
+/// to one window makes, or that is not to be made there unseen:
+/// - one with the Windows key, which the system takes and no app;
+/// - an access key (`alt` and a character), which presses whatever control
+///   of the window has that letter, while the gate judges the target alone;
+/// - one that copies, cuts or pastes: that desktop has the person's
+///   clipboard, and background mode leaves it alone.
+pub(super) fn holds(presses: &[KeyPress]) -> Result<(), Error> {
+    let why = |press: &KeyPress| {
+        let (held, key) = (press.combo.modifiers, press.combo.key);
+        let clipboard = match key {
+            Key::Char(key) => held.ctrl && matches!(key.to_ascii_lowercase(), 'c' | 'x' | 'v'),
+            Key::Named(NamedKey::Insert) => held.ctrl || held.shift,
+            Key::Named(NamedKey::Delete) => held.shift,
+            Key::Named(_) => false,
+        };
+        if held.meta {
+            Some("holds the Windows key, which the system takes, on the person's desktop")
+        } else if held.alt && matches!(key, Key::Char(_)) {
+            Some(
+                "is an access key, and nothing shows which control it would press: name that \
+                 one in a `click` line",
+            )
+        } else if clipboard {
+            Some(
+                "uses the clipboard, which that desktop shares with the person's: `type` or \
+                 `set` writes a text, and `observe` reads one",
+            )
+        } else {
+            None
+        }
+    };
+    let found = presses
         .iter()
-        .find(|press| !press.combo.modifiers.is_empty());
-    held.map_or(Ok(()), |press| {
-        let combo = press.combo;
-        Err(needs_drive(
-            Desktop::Own,
-            &format!("`{combo}` holds a modifier key down, and a key posted to a window cannot"),
-        ))
+        .find_map(|press| Some((press.combo, why(press)?)));
+    found.map_or(Ok(()), |(combo, why)| {
+        Err(needs_drive(Desktop::Own, &format!("`{combo}` {why}")))
     })
 }
 

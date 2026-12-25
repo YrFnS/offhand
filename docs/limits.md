@@ -118,6 +118,21 @@ of these is an open fault: those are in the
   one that the person opened meanwhile.
 - Posted input is only queued. An app may ignore it and offhand cannot tell, so
   the caller reads the result back.
+- A posted key or click can hold Ctrl, Shift and Alt, for the app it goes to
+  alone. It cannot hold the Windows key. Two kinds of combination are refused
+  there: an access key (`alt` and a character), which can press a control that
+  nobody judged, and what copies, cuts or pastes, since the clipboard is the
+  person's.
+- A modifier is let go of once the app has answered often enough to have taken the
+  key. An app that had many messages of its own waiting could take it later, as
+  the plain key.
+- A posted drag does nothing on a classic scroll bar, in a rich edit field, in a
+  WPF app, and in the system's drag and drop, which a web page's `draggable`
+  elements use too: these ask for the real pointer and button. `scroll`, `set`,
+  and the buttons an app has for the same thing are the way there.
+- The frame of a window (its title bar and borders) takes no posted click. `window`
+  lines move and size it. A WPF app takes one only in a window that covers the
+  top left corner of the screen.
 - `offhand act` there names elements the caller has not seen. Each is checked by
   role and name when its line runs. `offhand mcp` shows the window first.
 - Accessibility actions run with the watch window off; posted input does not.

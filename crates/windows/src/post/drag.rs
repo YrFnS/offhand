@@ -20,6 +20,7 @@ use std::cell::Cell;
 use std::thread::sleep;
 use std::time::Duration;
 
+use offhand_core::actions::Modifiers;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::{DragPart, Menu};
 use windows::Win32::Foundation::{HWND, POINT};
@@ -62,7 +63,7 @@ pub(super) fn post(
 ) -> Result<(), Error> {
     if part == DragPart::Press {
         let (to, message) = press(window, (x, y))?;
-        queued(window, to, &[message], || Ok(()))?;
+        queued(window, to, (&[message], Modifiers::default()), || Ok(()))?;
         pressed.set((to, maker(to)));
         return Ok(());
     }
