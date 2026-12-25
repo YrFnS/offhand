@@ -70,6 +70,12 @@ impl Colour {
             .then_some(Self { shift, most })
     }
 
+    /// The bits of a pixel that hold `value`, from 0 to 255: the nearest to
+    /// it they can.
+    fn write(self, value: u8) -> u32 {
+        ((u32::from(value) * self.most + 127) / 255) << self.shift
+    }
+
     /// The colour in `pixel`, from 0 to 255, to the nearest.
     fn read(self, pixel: u32) -> u8 {
         let held = pixel >> self.shift & self.most;
@@ -133,12 +139,43 @@ impl Layout {
         )
     }
 
+    /// The pixel that shows `rgb`.
+    pub(crate) fn pixel(&self, rgb: [u8; 3]) -> u32 {
+        let each = self.colours.iter().zip(rgb);
+        each.fold(0, |pixel, (colour, value)| pixel | colour.write(value))
+    }
+
+    /// How many bytes a row of `width` pixels takes.
+    pub(crate) fn row(&self, width: u32) -> usize {
+        (width as usize * self.bytes * 8).div_ceil(self.pad) * self.pad / 8
+    }
+
+    /// `rgb`, rows of `width` pixels of red, green and blue, as an image in
+    /// this layout: what `rgb` undoes.
+    pub(crate) fn image(&self, rgb: &[u8], width: u32) -> Vec<u8> {
+        let row = self.row(width);
+        let rows = rgb.chunks_exact(width.max(1) as usize * 3);
+        let mut image = Vec::with_capacity(rows.len() * row);
+        for (at, colours) in rows.enumerate() {
+            for colour in colours.as_chunks::<3>().0 {
+                let pixel = self.pixel(*colour);
+                if self.msb_first {
+                    image.extend(&pixel.to_be_bytes()[4 - self.bytes..]);
+                } else {
+                    image.extend(&pixel.to_le_bytes()[..self.bytes]);
+                }
+            }
+            image.resize((at + 1) * row, 0);
+        }
+        image
+    }
+
     /// `data`, an image of `width` by `height` pixels in this layout, as
     /// red, green and blue. Data too short for that size is `io`.
     pub(crate) fn rgb(&self, data: &[u8], width: u32, height: u32) -> Result<Vec<u8>, Error> {
         let (width, height) = (width as usize, height as usize);
         let used = width * self.bytes;
-        let row = (used * 8).div_ceil(self.pad) * self.pad / 8;
+        let row = self.row(width as u32);
         if row == 0 || data.len() / row < height {
             return Err(Error::new(
                 ErrorCode::Io,

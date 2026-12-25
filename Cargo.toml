@@ -30,7 +30,8 @@ ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no
 # The X11 protocol in Rust, with no C library under it. `randr` is the
 # extension that lists the displays. `composite` is the one that says
 # whether the server keeps a window's own picture, and names it; it brings
-# the requests of `xfixes` and `shape` with it, which offhand does not send.
+# the requests of `xfixes` with it, which offhand does not send, and those of
+# `shape`, by which a click goes through what offhand lays over the desktop.
 # `xinput` is the one that reports the person's own input, as raw events.
 x11rb = { version = "0.14.0", features = ["composite", "randr", "xinput", "xtest"] }
 # The D-Bus protocol in Rust, for AT-SPI. `core` alone is its messages and
