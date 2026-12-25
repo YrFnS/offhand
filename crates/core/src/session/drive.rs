@@ -304,8 +304,8 @@ pub(super) fn perform(
             (!points.is_empty(), sends),
         );
         menu::drive(held.platform(), window, in_windows, sent)?;
-        // shortcut: a line that names a point lists the windows twice for
-        // each event, above and here; hand `front` the points if that costs.
+        // A line that names a point lists the windows twice, above and here:
+        // 0.2 to 1.1 ms each, of 10.6 a character (`tests/type_cost.rs`).
         point::check(held.platform(), window, &points)?;
         let event = &timed.event;
         // A key that opens a dialog as it goes down is let go there.
