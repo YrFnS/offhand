@@ -132,6 +132,8 @@ pub struct ObserveArgs {
     pub filter: Filter,
     /// The file a picture of the window is written to, when one is asked for.
     pub screenshot: Option<PathBuf>,
+    /// Whether the numbers of the elements are drawn on that picture.
+    pub numbers: bool,
     pub config: Option<PathBuf>,
     pub json: bool,
 }
@@ -294,8 +296,13 @@ fn observe(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
             "--text" => parsed.filter.text = Some(value(&mut args, option)?),
             "--role" => parsed.filter.role = Some(role(&value(&mut args, option)?)?),
             "--screenshot" => parsed.screenshot = Some(PathBuf::from(value(&mut args, option)?)),
+            "--numbers" => parsed.numbers = true,
             other => return Err(unexpected(other)),
         }
+    }
+    if parsed.numbers && parsed.screenshot.is_none() {
+        let why = "--numbers draws on the picture that --screenshot <file.png> writes; give both";
+        return Err(invalid(why.to_owned()));
     }
     Ok(Cli::Observe(parsed))
 }

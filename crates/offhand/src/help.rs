@@ -117,6 +117,10 @@ Options for observe:
                                      and `scale` under the elements, as screenshot does. When
                                      no picture is written, the last line starts `no picture`
                                      (`no_picture` in JSON) and the command ends with 1
+  --numbers                          With --screenshot: draw on the picture the `#id` of each
+                                     printed element that takes a command, beside a frame of
+                                     its colour. A last line (`numbers` in JSON) says of how
+                                     many
 
 Options for screenshot:
   --out <file.png>                   Write the picture to this file, in place of any file

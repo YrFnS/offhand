@@ -10,7 +10,7 @@ use offhand_core::agents::Seat;
 use offhand_core::config::{Actions, Config, Drive, Limits, Safety, ScreenshotSettings};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
-use offhand_core::perception::{Filter, Picture};
+use offhand_core::perception::{Filter, Numbered, Picture};
 use offhand_core::platform::{CaptureTarget, Platform, Window};
 use offhand_core::safety::RiskRules;
 use offhand_core::session::{BatchResult, HALTED, OVERTAKEN, Session, Side};
@@ -79,6 +79,9 @@ pub struct Holder {
     seat: Option<Seat>,
     /// Whether the reply now being written is owed a picture.
     owed: bool,
+    /// The elements whose numbers go on that picture. None when nobody asked
+    /// for numbers.
+    numbered: Option<Vec<Numbered>>,
     /// Whether the server offers only the tools that change nothing.
     read_only: bool,
     /// The desktop the session works on, and what that asks of it (`own`).
@@ -104,6 +107,7 @@ impl Holder {
             side: Side::default(),
             seat: None,
             owed: false,
+            numbered: None,
             read_only: false,
             own: own::Own::new(config),
             other: None,
@@ -188,8 +192,20 @@ impl Holder {
 
     /// Notes whether the reply to the `observe` that just worked is owed a
     /// picture: the caller `asked` for one, or the snapshot says too little.
-    pub fn owe_picture(&mut self, asked: bool) {
-        self.owed = asked || self.bound.as_ref().is_some_and(|bound| bound.sparse);
+    /// With `numbers`, those of the elements that this filter listed are drawn
+    /// on it, and it is asked for by that too.
+    pub fn owe_picture(&mut self, asked: bool, numbers: Option<&Filter>) {
+        let bound = self.bound.as_ref();
+        self.owed = asked || numbers.is_some() || bound.is_some_and(|bound| bound.sparse);
+        self.numbered = numbers.map(|filter| {
+            let numbered = bound.map(|bound| bound.session.numbered(filter));
+            numbered.unwrap_or_default()
+        });
+    }
+
+    /// Whether the picture just made was asked for with numbers.
+    pub const fn draws_numbers(&self) -> bool {
+        self.numbered.is_some()
     }
 
     /// Whether the reply now being written is owed a picture. It is asked
@@ -214,7 +230,8 @@ impl Holder {
         };
         let window = bound.handle().ok_or_else(own::no_window)?;
         let captured = platform.capture(CaptureTarget::Window(window))?;
-        let picture = Picture::fitting(&captured, self.screenshot.side_pixels, room)?;
+        let numbered = self.numbered.as_deref().unwrap_or_default();
+        let picture = Picture::fitting(&captured, self.screenshot.side_pixels, room, numbered)?;
         bound.session.pictured(picture.shot.shown());
         Ok(picture)
     }

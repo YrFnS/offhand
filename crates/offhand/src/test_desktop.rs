@@ -93,6 +93,21 @@ pub fn desktop() -> FakePlatform {
     platform
 }
 
+/// Gives the elements right under the mail window places on screen, from the
+/// corner (`x`, `y`) of the window down.
+pub fn place_mail(platform: &mut FakePlatform, (x, y): (i32, i32)) {
+    let mut root = mail_tree();
+    for (node, down) in root.children.iter_mut().zip([10, 30, 50, 70, 90]) {
+        node.bounds = Some(Bounds {
+            x: x + 40,
+            y: y + down,
+            width: 60,
+            height: 16,
+        });
+    }
+    platform.set_window(mail(), root);
+}
+
 /// The same with no mail window until `open "Mail"` brings it.
 pub fn mail_to_open() -> FakePlatform {
     let mut platform = without_mail();
