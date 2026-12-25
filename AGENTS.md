@@ -161,8 +161,10 @@ CI runs the same three on Windows, Linux and macOS, those of `app/` on Windows
 and Linux, plus `cargo deny check` (the dependency policy in `deny.toml` and
 `app/deny.toml`) and `scripts/check-commits.sh` (the Git
 rules below). Its Ubuntu job also runs the tests that need an X server, on a
-virtual one (Xvfb). `main` takes changes only through a pull request with CI
-green.
+virtual one (Xvfb), and one job runs the Windows tests that need a desktop, with
+`scripts/windows-desktop-tests.sh`. That script names the ones left for a person
+to run before a release. `main` takes changes only through a pull request with
+CI green.
 
 ## Git
 
