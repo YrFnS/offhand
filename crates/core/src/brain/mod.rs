@@ -6,6 +6,7 @@
 //! `offhand mcp` uses too, and a `Model`, which is shown a `Turn` and
 //! answers with text (`again` asks it, and asks once more when its service
 //! failed for a moment). `look` reads the window for it through the session,
+//! `pictured` adds a picture of one that has little to read,
 //! `changing` tells a clock in it from a change that matters,
 //! `reply` reads that text, `past` lists the lines of the model's earlier
 //! replies for each turn and `noted` what it wrote down in them for
@@ -26,6 +27,7 @@ mod look;
 mod model;
 mod noted;
 mod past;
+mod pictured;
 mod reply;
 mod script;
 mod step;
@@ -63,6 +65,8 @@ mod noted_tests;
 mod notes_tests;
 #[cfg(test)]
 mod past_tests;
+#[cfg(test)]
+mod pictured_tests;
 #[cfg(test)]
 mod repeat_tests;
 #[cfg(test)]

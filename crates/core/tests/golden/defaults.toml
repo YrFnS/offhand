@@ -47,6 +47,7 @@ base_url = ""
 key_env = ""
 key_file = ""
 efforts = ["minimal", "low"]
+pictures = false
 reply_tokens = 16000
 reply_millis = 120000
 standby = true

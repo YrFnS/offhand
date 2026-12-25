@@ -3,8 +3,9 @@
 //! chat-completions form of OpenAI's API, which many services and local
 //! model servers answer in, and Anthropic's Messages API. A form says
 //! where a request goes, how the key and the turn are written, and how the
-//! reply is read. Neither is sent a tool or a picture, and of the model's
-//! settings only how little it is to think (see `effort`).
+//! reply is read. Neither is sent a tool, and of the model's settings only how
+//! little it is to think (see `effort`). A picture goes along only when the
+//! loop made one (`Turn::picture`).
 
 use offhand_core::brain::ModelError;
 use offhand_core::config::{ANTHROPIC_URL, HarnessName};
@@ -32,6 +33,8 @@ pub(super) struct Asked<'a> {
     /// offhand's rules and the person's notes.
     pub rules: Option<&'a str>,
     pub said: &'a str,
+    /// The PNG file of a picture that goes before `said`, in base64.
+    pub picture: Option<&'a str>,
     /// Whether the reply is to come piece by piece.
     pub stream: bool,
     pub effort: Option<&'a str>,
@@ -94,7 +97,24 @@ impl Api {
     }
 
     pub fn body(self, asked: Asked<'_>) -> Value {
-        let user = json!({ "role": "user", "content": asked.said });
+        let content = match (asked.picture, self) {
+            (None, _) => asked.said.into(),
+            (Some(data), Self::Chat) => {
+                let url = format!("data:image/png;base64,{data}");
+                json!([
+                    { "type": "image_url", "image_url": { "url": url } },
+                    { "type": "text", "text": asked.said },
+                ])
+            }
+            (Some(data), Self::Messages { .. }) => json!([
+                {
+                    "type": "image",
+                    "source": { "type": "base64", "media_type": "image/png", "data": data },
+                },
+                { "type": "text", "text": asked.said },
+            ]),
+        };
+        let user = json!({ "role": "user", "content": content });
         let (rules, effort) = (asked.rules, asked.effort);
         match self {
             Self::Chat => {

@@ -46,7 +46,12 @@ pub fn head(mode: Mode, desktop: Desktop, aside: Option<&str>, task: &str) -> St
 /// on one line, then what became of it.
 pub fn step_text(mode: Mode, number: usize, step: &Step) -> String {
     let said = quote(&step.said, SAID_CHARS);
-    let mut text = format!("step {number}: the model said {said}\n");
+    let shown = if step.pictured {
+        "was shown a picture of the window and "
+    } else {
+        ""
+    };
+    let mut text = format!("step {number}: the model {shown}said {said}\n");
     took(mode, &mut text, &step.took);
     text
 }
@@ -235,7 +240,8 @@ impl Outcome {
         }
     }
 
-    /// `mode`, `desktop` and `task`; `steps`, each with `said`, the kind
+    /// `mode`, `desktop` and `task`; `steps`, each with `said`, `pictured`
+    /// when a picture of the window went to the model with the turn, the kind
     /// of reply as `took`, and what belongs to that kind (a `done` has
     /// `agreed`, and `look`: `same`, `ticking` when only texts that keep
     /// changing did, `changed`, or `unread` when a look could not read the
@@ -307,5 +313,8 @@ pub(super) fn step_json(step: &Step) -> Value {
         Took::Fail(reason) => json!({ "took": "fail", "reason": reason }),
     };
     data["said"] = step.said.as_str().into();
+    if step.pictured {
+        data["pictured"] = true.into();
+    }
     data
 }
