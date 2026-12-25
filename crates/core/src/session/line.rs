@@ -44,6 +44,7 @@ impl Session {
             return Ok(false);
         };
         let command = &*command;
+        self.marks_line(platform, number, command)?;
         let closing = self.closing(platform, command)?;
         let chars = self.limits.snapshot_text_chars;
         let uploading = self.uploading(platform, command)?;

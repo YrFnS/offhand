@@ -80,6 +80,7 @@ mod profile_tests;
 mod profile_turn_tests;
 pub(crate) mod start;
 mod view;
+pub(crate) use view::style as view_style;
 #[cfg(test)]
 mod view_tests;
 

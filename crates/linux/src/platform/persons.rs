@@ -1,13 +1,44 @@
 //! The watch on the person's own input, as a batch starts and ends it, and
-//! the keys that are given back with it.
+//! the keys that are given back with it; and what is drawn for them.
+
+use std::time::Duration;
 
 use offhand_core::error::Error;
-use offhand_core::platform::{PersonInput, PersonWatch};
+use offhand_core::platform::{Drawing, PersonInput, PersonWatch};
 
 use super::LinuxPlatform;
+use crate::drawn::Drawn;
 use crate::person::Person;
 
 impl LinuxPlatform {
+    /// Sets the wait after each character a `Text` types, the setting
+    /// `drive.type_pause_millis`. A new platform has its default.
+    pub const fn set_typing_pause(&mut self, pause: Duration) {
+        self.typing_pause = pause;
+    }
+
+    /// Sets how long a key lent to a typed character stays lent after its last
+    /// press: `drive.type_settle_millis`. A new platform has its default.
+    pub fn set_typing_settle(&mut self, settle: Duration) {
+        self.lends.settle(settle);
+    }
+
+    /// What `Platform::draw` does. A connection of its own holds what is drawn,
+    /// made with the first drawing.
+    pub(super) fn draws(&mut self, drawing: &Drawing) -> Result<(), Error> {
+        if drawing.is_empty() {
+            self.drawn = None;
+            return Ok(());
+        }
+        let mut drawn = match self.drawn.take() {
+            Some(drawn) => drawn,
+            None => Drawn::new(self.request)?,
+        };
+        drawn.draw(drawing)?;
+        self.drawn = Some(drawn);
+        Ok(())
+    }
+
     /// What `Platform::person_input` answers.
     pub(super) fn watch_person(
         &mut self,

@@ -44,6 +44,7 @@ use notices::Notices;
 use notices_window::Buttons;
 pub(crate) use notices_window::WINDOW as NOTICES;
 use opened::Opened;
+pub(crate) use place::Placing;
 use room::Room;
 use server::{Programs, STARTS, Server};
 use view::View;

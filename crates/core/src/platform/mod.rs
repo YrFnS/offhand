@@ -10,6 +10,9 @@ mod aside;
 mod aside_tests;
 mod capture;
 mod clipboard;
+mod drawing;
+#[cfg(test)]
+mod drawing_tests;
 pub mod fake;
 mod fake_person;
 mod input;
@@ -44,6 +47,7 @@ pub use answer::Answer;
 pub use aside::{Aside, Missed};
 pub use capture::{CaptureTarget, Captured};
 pub use clipboard::{Clipboard, Held};
+pub use drawing::{At, Colour, Drawing, Form, Label, frame};
 pub use input::{InputEvent, InputKey, Modifier};
 pub use interface::Platform;
 pub use listing::{App, Display};

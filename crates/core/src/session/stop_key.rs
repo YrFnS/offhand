@@ -114,6 +114,15 @@ impl StopKey {
         self.key.as_ref().ok().copied()
     }
 
+    /// What the person does to stop the session, in words.
+    pub fn said(&self) -> Option<String> {
+        let key = self.key()?;
+        Some(match self.count {
+            1 => key.to_string(),
+            count => format!("{key} {count} times"),
+        })
+    }
+
     /// Whether the person has stopped the session.
     pub fn stopped(&self) -> bool {
         self.outside || self.side.stopped_by_key()
