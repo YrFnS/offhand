@@ -125,6 +125,7 @@ impl Session {
             None
         };
         self.before_copy(platform, mode, command)?;
+        let field = super::took::Given::before(platform, &step)?;
         (self.person.posted, self.person.sent) = (false, Sent::default());
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let (limits, person, window) = (&self.limits, &mut self.person, self.window);
@@ -144,6 +145,10 @@ impl Session {
             background::perform(platform, &step, limits, on, stop_key, sleep, posting)
         };
         drop(go);
+        let performed = match (performed, &field) {
+            (Ok(()), Some(field)) => field.took(platform, &mut self.stop_key, &mut *self.pause),
+            (performed, _) => performed,
+        };
         // Once the mode has looked whether the person took over.
         let performed = if let Step::Clipboard(does) = &step {
             performed.and_then(|()| self.clipboard(platform, (number, does, mode)))

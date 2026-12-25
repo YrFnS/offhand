@@ -62,6 +62,10 @@ pub(crate) struct LinuxClipboard {
     request: Duration,
     /// What `keep` took aside.
     kept: Option<Vec<Form>>,
+    /// The stamp of what was there when `give_back` last failed. While it
+    /// stays, `kept` is still what the person had, and a newer one says that
+    /// somebody copied since.
+    owed: Option<u64>,
     /// What offhand answers pastes with, while it owns the selection.
     server: Option<Server>,
 }
@@ -71,8 +75,15 @@ impl LinuxClipboard {
         Self {
             request,
             kept: None,
+            owed: None,
             server: None,
         }
+    }
+
+    /// What tells one copy from the next. None when the server does not say.
+    fn stamp(&self) -> Option<u64> {
+        let held = Asker::open(self.request).and_then(|asker| asker.held());
+        held.ok().map(|held| held.stamp)
     }
 
     /// Owns the selection with `forms`. With none, nobody owns it.
@@ -101,6 +112,10 @@ impl Clipboard for LinuxClipboard {
     }
 
     fn keep(&mut self) -> Result<(), Error> {
+        let owed = self.owed.take();
+        if self.kept.is_some() && owed.is_some() && owed == self.stamp() {
+            return Ok(());
+        }
         let mut asker = Asker::open(self.request)?;
         if asker.owned()? && !asker.managed()? {
             return Err(Error::new(
@@ -127,9 +142,12 @@ impl Clipboard for LinuxClipboard {
     /// did not answer just now, it is given back when the platform ends.
     fn give_back(&mut self, leave: bool) -> Result<(), Error> {
         if let Some(forms) = self.kept.clone().filter(|_| !leave) {
-            self.own(forms, true)?;
+            if let Err(error) = self.own(forms, true) {
+                self.owed = self.stamp();
+                return Err(error);
+            }
         }
-        self.kept = None;
+        (self.kept, self.owed) = (None, None);
         Ok(())
     }
 }
@@ -138,6 +156,7 @@ impl Drop for LinuxClipboard {
     /// However the platform ends, a panic included: first what is still kept
     /// is given back, then `server` hands it on.
     fn drop(&mut self) {
-        _ = self.give_back(false);
+        let newer = self.owed.is_some() && self.stamp().is_some_and(|now| Some(now) != self.owed);
+        _ = self.give_back(newer);
     }
 }

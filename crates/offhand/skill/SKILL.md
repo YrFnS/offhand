@@ -12,8 +12,7 @@ moment.
 
 Run `offhand doctor` first. It prints a line per check, `ok`, `problem` or
 `unknown`, and what to do about each that is not `ok`: give that to the
-person, do not work around it. What works differs by system and release:
-`doctor` says.
+person, do not work around it.
 
 ## The loop
 
@@ -117,7 +116,8 @@ Leave `offhand run "task"`: it is offhand's own loop, on the person's model.
   about real input, or keep it off (see `status`): `needs_drive` is then their
   no. Tell them, and look for no way round.
 
-Prefer `set` to `focus` and `type`: where listed, it uses no keyboard. When
+Prefer `set` to `focus` and `type`: where listed, it uses no keyboard. Some
+chat boxes take keys only: it is `unsupported` then. When
 background answers `needs_drive` and no other line does the same, tell the
 person it takes `--mode auto`, on the next CLI run or a restarted server.
 

@@ -1,10 +1,12 @@
 //! The scripted clipboard: what the person has there, what an app copies when
 //! it is asked to by key, and every change a session made.
 
+use std::time::Duration;
+
 use super::FakePlatform;
 use crate::actions::Key;
 use crate::error::{Error, ErrorCode};
-use crate::platform::{Clipboard, Held, InputEvent, InputKey};
+use crate::platform::{Clipboard, Held, InputEvent, InputKey, PersonInput, PersonWatch};
 
 /// What the fake clipboard was told to do, but for looks and reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +30,8 @@ pub struct FakeClipboard {
     changed: Vec<Changed>,
     /// What was there each time a paste went by.
     pasted: Vec<String>,
+    /// What the person copies, and how long the session has slept by then.
+    theirs: Option<(String, Duration)>,
 }
 
 impl FakeClipboard {
@@ -45,6 +49,12 @@ impl FakeClipboard {
     /// Scripts what the app in front copies on `ctrl+c`. Nothing otherwise.
     pub fn app_copies(&mut self, text: &str) {
         self.copy = Some(text.to_owned());
+    }
+
+    /// Scripts that the person copies `text` once the session has slept for
+    /// `slept`. The next look of a watch sees their input.
+    pub fn person_copies(&mut self, text: &str, slept: Duration) {
+        self.theirs = Some((text.to_owned(), slept));
     }
 
     /// Scripts that what is there cannot be put back whole.
@@ -130,6 +140,22 @@ impl FakePlatform {
             let text = clipboard.text.clone().unwrap_or_default();
             clipboard.pasted.push(text);
         }
+    }
+
+    /// One call of the watch on the person's input.
+    pub(super) fn person_looked_for(
+        &mut self,
+        watch: PersonWatch,
+    ) -> Result<Option<PersonInput>, Error> {
+        let slept = self.slept();
+        if watch == PersonWatch::Look
+            && let Some(clipboard) = &mut self.starts.clipboard
+            && let Some((text, _)) = clipboard.theirs.take_if(|(_, at)| slept >= *at)
+        {
+            clipboard.copies(&text);
+            self.person.acts_after(0, Duration::ZERO);
+        }
+        self.person.input(watch)
     }
 
     pub(super) fn has_clipboard(&mut self) -> Result<&mut dyn Clipboard, Error> {
