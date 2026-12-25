@@ -105,25 +105,25 @@ fn too_little_is_fewer_than_the_setting_and_never_with_zero() {
 #[test]
 fn a_picture_that_fits_is_the_screenshot_at_the_size_cap() {
     let captured = noise(40, 30);
-    let whole = Picture::fitting(&captured, 1568, 1 << 20).unwrap();
+    let whole = Picture::fitting(&captured, 1568, 1 << 20, &[]).unwrap();
     assert_eq!(whole.shot, Screenshot::new(captured.clone(), 1568).unwrap());
     assert_eq!(whole.base64, base64(&whole.shot.to_png()));
     assert!(!whole.shot.scaled_down());
 
     // The cap comes first, and the room exactly as long as the text fits.
-    let capped = Picture::fitting(&captured, 20, whole.base64.len()).unwrap();
+    let capped = Picture::fitting(&captured, 20, whole.base64.len(), &[]).unwrap();
     assert_eq!((capped.shot.width, capped.shot.height), (20, 15));
-    let exact = Picture::fitting(&captured, 1568, whole.base64.len()).unwrap();
+    let exact = Picture::fitting(&captured, 1568, whole.base64.len(), &[]).unwrap();
     assert_eq!(exact, whole);
 }
 
 #[test]
 fn a_picture_too_long_is_made_smaller_until_it_fits() {
     let captured = noise(256, 192);
-    let whole = Picture::fitting(&captured, 1568, 1 << 20).unwrap();
+    let whole = Picture::fitting(&captured, 1568, 1 << 20, &[]).unwrap();
     let room = whole.base64.len() * 2 / 5;
 
-    let small = Picture::fitting(&captured, 1568, room).unwrap();
+    let small = Picture::fitting(&captured, 1568, room, &[]).unwrap();
     assert!(small.base64.len() <= room, "{}", small.base64.len());
     assert_eq!(small.base64, base64(&small.shot.to_png()));
     // Three quarters of each side, twice: the first is still too long.
@@ -139,7 +139,7 @@ fn a_picture_too_long_is_made_smaller_until_it_fits() {
 #[test]
 fn a_picture_that_never_fits_is_given_up_after_a_bounded_number_of_steps() {
     // Eight steps of three quarters leave 24 of 256 pixels, and no fewer.
-    let error = Picture::fitting(&noise(256, 192), 1568, 16).unwrap_err();
+    let error = Picture::fitting(&noise(256, 192), 1568, 16, &[]).unwrap_err();
     assert_eq!(error.code, ErrorCode::Io);
     assert!(
         error.message.starts_with("a picture of 24x18 pixels is "),
@@ -147,7 +147,7 @@ fn a_picture_that_never_fits_is_given_up_after_a_bounded_number_of_steps() {
     );
     assert!(error.message.ends_with("room for 16"), "{error}");
     // One pixel cannot be made smaller.
-    let error = Picture::fitting(&noise(1, 1), 1568, 0).unwrap_err();
+    let error = Picture::fitting(&noise(1, 1), 1568, 0, &[]).unwrap_err();
     assert!(
         error.message.starts_with("a picture of 1x1 pixels"),
         "{error}"
@@ -159,12 +159,12 @@ fn the_least_room_a_picture_needs_is_that_of_one_black_pixel() {
     let least = Picture::least();
     let mut black = noise(1, 1);
     black.rgb = vec![0; 3];
-    let fitted = Picture::fitting(&black, 1568, least).unwrap();
+    let fitted = Picture::fitting(&black, 1568, least, &[]).unwrap();
     assert_eq!(fitted.base64.len(), least);
-    assert!(Picture::fitting(&black, 1568, least - 1).is_err());
+    assert!(Picture::fitting(&black, 1568, least - 1, &[]).is_err());
     // No other pixel packs smaller, and nor do more pixels.
     for other in [noise(1, 1), noise(2, 1)] {
-        let fitted = Picture::fitting(&other, 1568, 1 << 20).unwrap();
+        let fitted = Picture::fitting(&other, 1568, 1 << 20, &[]).unwrap();
         assert!(fitted.base64.len() >= least, "{}", fitted.base64.len());
     }
 }
@@ -173,6 +173,6 @@ fn the_least_room_a_picture_needs_is_that_of_one_black_pixel() {
 fn a_capture_whose_pixels_do_not_fit_its_size_is_no_picture() {
     let mut short = noise(4, 3);
     short.rgb.pop();
-    let error = Picture::fitting(&short, 1568, 1 << 20).unwrap_err();
+    let error = Picture::fitting(&short, 1568, 1 << 20, &[]).unwrap_err();
     assert_eq!(error.code, ErrorCode::Io);
 }
