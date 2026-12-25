@@ -87,18 +87,52 @@ fn fewer_bytes_than_the_size_needs_are_an_error() {
 }
 
 #[test]
+fn colours_of_fewer_or_more_bits_than_eight_are_brought_to_eight() {
+    // 16 bits: five of red, six of green, five of blue. The brightest of
+    // each, none, and one of the middle: 16 of 31 is 131.6, 32 of 63 129.5.
+    let masks = [0xf800, 0x07e0, 0x001f];
+    let low = Layout::new(16, 16, 32, LOW_FIRST, masks).unwrap();
+    let high = Layout::new(16, 16, 32, HIGH_FIRST, masks).unwrap();
+    for (pixel, rgb) in [
+        (0xffff_u16, [255, 255, 255]),
+        (0, [0, 0, 0]),
+        (0xf800, [255, 0, 0]),
+        (0x07e0, [0, 255, 0]),
+        (0x001f, [0, 0, 255]),
+        (16 << 11 | 32 << 5 | 1, [132, 130, 8]),
+    ] {
+        // One pixel, filled up to a row of 32 bits.
+        let row = |[one, two]: [u8; 2]| [one, two, 99, 99];
+        let read = low.rgb(&row(pixel.to_le_bytes()), 1, 1).unwrap();
+        assert_eq!(read, rgb, "{pixel:#x}");
+        let read = high.rgb(&row(pixel.to_be_bytes()), 1, 1).unwrap();
+        assert_eq!(read, rgb, "{pixel:#x}");
+    }
+    // 30 bits: ten of each. 512 of 1023 is 127.6.
+    let masks = [0x3ff0_0000, 0x000f_fc00, 0x0000_03ff];
+    let layout = Layout::new(30, 32, 32, LOW_FIRST, masks).unwrap();
+    let pixels = [1023_u32 << 20 | 512 << 10, 1023, 4 << 20 | 2 << 10 | 1];
+    let bytes: Vec<u8> = pixels.iter().flat_map(|one| one.to_le_bytes()).collect();
+    let read = layout.rgb(&bytes, 3, 1).unwrap();
+    assert_eq!(read, [255, 128, 0, 0, 0, 255, 1, 0, 0]);
+    // 8 bits: three, three and two, with no table.
+    let layout = Layout::new(8, 8, 32, LOW_FIRST, [0x07, 0x38, 0xc0]).unwrap();
+    let read = layout.rgb(&[0xff, 0x07, 0xc0, 0x38], 4, 1).unwrap();
+    assert_eq!(read, [255, 255, 255, 255, 0, 0, 0, 0, 255, 0, 255, 0]);
+}
+
+#[test]
 fn a_layout_that_is_not_converted_is_refused_by_its_depth() {
     let refused = [
-        // 16 bits: five of red, six of green, five of blue.
-        (16, 16, [0xf800, 0x07e0, 0x001f]),
-        // 30 bits: ten of each.
-        (30, 32, [0x3ff0_0000, 0x000f_fc00, 0x0000_03ff]),
         // 8 bits: a number of a colour table.
         (8, 8, [0, 0, 0]),
-        // A depth that is neither 24 nor 32, with a byte of each.
-        (25, 32, RGB),
         // A pixel too narrow for its three bytes.
         (24, 16, RGB),
+        // Two pixels in a byte.
+        (4, 4, [0x8, 0x6, 0x1]),
+        // Bits of one colour that are apart, and more of it than any has.
+        (24, 32, [0xf0f0_0000, 0xff00, 0xff]),
+        (24, 32, [0xffff_f000, 0xf00, 0xff]),
     ];
     for (depth, bits, masks) in refused {
         let error = Layout::new(depth, bits, 32, LOW_FIRST, masks).unwrap_err();

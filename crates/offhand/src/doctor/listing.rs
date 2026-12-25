@@ -3,7 +3,7 @@
 //! accessibility bus answers, and the lines after it what acting needs of
 //! the X server (background acting goes through the bus; drive mode needs
 //! XTEST, XInput and the stop-key watch, and refuses XWayland) and of the
-//! window manager. Like `Report::of`, it asks nothing of the OS.
+//! window manager, and whether pictures can be taken. Like `Report::of`, it asks nothing of the OS.
 
 use super::{
     BEHIND, Check, ConfigFact, PLATFORM, Report, SCREEN, STOP_KEY, config_check, ok, problem,
@@ -14,6 +14,7 @@ const XWAYLAND: &str = "xwayland";
 const DRIVE: &str = "drive input";
 const PERSON: &str = "the person's own input";
 const WINDOWS: &str = "window list";
+const PICTURES: &str = "screenshots";
 
 /// An accessibility bus that gave no answer.
 pub struct Unread {
@@ -62,6 +63,8 @@ pub struct Acting {
     pub stop_key: Option<Result<(), String>>,
     /// The window manager publishes a window list.
     pub windows: Result<(), String>,
+    /// Pictures can be taken, and whether a compositing manager runs.
+    pub pictures: Result<bool, String>,
 }
 
 /// A check not made, because no X11 display answered.
@@ -205,10 +208,10 @@ impl Report {
         let behind = behind(display);
         let rest = match &display.acting {
             Some(Ok(acting)) => acting_checks(acting, stop_key),
-            Some(Err(error)) => [XWAYLAND, DRIVE, PERSON, STOP_KEY, WINDOWS]
+            Some(Err(error)) => [XWAYLAND, DRIVE, PERSON, STOP_KEY, WINDOWS, PICTURES]
                 .map(|name| not_asked(name, error))
                 .into(),
-            None => [XWAYLAND, DRIVE, PERSON, STOP_KEY, WINDOWS]
+            None => [XWAYLAND, DRIVE, PERSON, STOP_KEY, WINDOWS, PICTURES]
                 .map(no_x11)
                 .into(),
         };
@@ -321,5 +324,33 @@ fn acting_checks(acting: &Acting, key: &str) -> Vec<Check> {
             },
         ),
     };
-    vec![xwayland, drive, person, stop, windows]
+    vec![xwayland, drive, person, stop, windows, pictures(acting)]
+}
+
+/// Whether pictures of windows and displays work here, and of which windows.
+fn pictures(acting: &Acting) -> Check {
+    match &acting.pictures {
+        Err(error) => problem(
+            PICTURES,
+            format!("offhand cannot take pictures of windows or displays here: {error}"),
+            "Use an X server whose screen has 16, 24 or 30 bits of colour (`DefaultDepth 24` in \
+             the X server's settings). Reading and acting on windows need no picture.",
+        ),
+        Ok(_) if acting.xwayland == Ok(true) => unknown(
+            PICTURES,
+            "this X server is XWayland, where offhand's pictures were never tried: the Wayland \
+             desktop draws the screen, so a picture of a display may not show it",
+            "Look at a picture before you go by it, or log in to a pure X11 session.",
+        ),
+        Ok(true) => ok(
+            PICTURES,
+            "pictures of windows and displays work, and a compositing manager runs, so a window \
+             that another one covers has a picture too",
+        ),
+        Ok(false) => ok(
+            PICTURES,
+            "pictures of windows and displays work; no compositing manager runs, so a window has \
+             a picture only while no other window is in front of it",
+        ),
+    }
 }

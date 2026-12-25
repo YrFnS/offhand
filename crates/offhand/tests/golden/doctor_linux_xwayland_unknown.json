@@ -55,6 +55,12 @@
         "message": "the window manager publishes a window list, so `offhand windows` and window lines work",
         "name": "window list",
         "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "pictures of windows and displays work, and a compositing manager runs, so a window that another one covers has a picture too",
+        "name": "screenshots",
+        "status": "ok"
       }
     ],
     "problems": 0,

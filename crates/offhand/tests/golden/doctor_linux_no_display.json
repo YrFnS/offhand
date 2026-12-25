@@ -55,10 +55,16 @@
         "message": "not checked, because no X11 display answered",
         "name": "window list",
         "status": "unknown"
+      },
+      {
+        "fix": "Fix the platform line first, then run `offhand doctor` again.",
+        "message": "not checked, because no X11 display answered",
+        "name": "screenshots",
+        "status": "unknown"
       }
     ],
     "problems": 1,
-    "unknown": 7
+    "unknown": 8
   },
   "ok": true,
   "version": 1

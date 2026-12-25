@@ -1,6 +1,7 @@
 //! What acting on this X server needs, for `offhand doctor`: the extension
 //! that posts input, the one that tells the person's input from offhand's
-//! own, the watch on the stop key and the window manager's window list.
+//! own, the watch on the stop key and the window manager's window list. What
+//! pictures need is asked with them.
 //! Every probe only asks: nothing is posted, grabbed or kept, and the
 //! stop-key watch it starts ends with the probe.
 
@@ -14,6 +15,7 @@ use x11rb::protocol::xinput::ConnectionExt as _;
 use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::protocol::xtest::ConnectionExt as _;
 
+use crate::capture;
 use crate::watch::Watch;
 use crate::x11::{Desktop, NoDisplay, lost};
 
@@ -36,6 +38,9 @@ pub struct Acting {
     pub stop_key: Option<Result<(), String>>,
     /// The window manager publishes a window list.
     pub windows: Result<(), String>,
+    /// Pictures can be taken, and whether a compositing manager runs, so
+    /// that a window that another one covers has one too.
+    pub pictures: Result<bool, String>,
 }
 
 /// Asks the X server `DISPLAY` names, waiting for it no longer than
@@ -65,6 +70,7 @@ pub(crate) fn probe(
         xinput: drive.then(|| xinput(desktop).map_err(words)),
         stop_key: drive.then(|| stop(desktop, stop_key, request).map_err(words)),
         windows: windows(desktop).map_err(words),
+        pictures: capture::possible(desktop).map_err(words),
     }
 }
 

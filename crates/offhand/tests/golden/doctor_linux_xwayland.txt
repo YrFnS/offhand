@@ -11,4 +11,6 @@ unknown  the person's own input: not checked, because this X server is XWayland,
 unknown  stop key: not checked, because this X server is XWayland, where drive mode is refused
          Nothing to do here: the xwayland line says why drive mode is refused.
 ok       window list: the window manager publishes a window list, so `offhand windows` and window lines work
-1 problem found; 3 checks could not be made
+unknown  screenshots: this X server is XWayland, where offhand's pictures were never tried: the Wayland desktop draws the screen, so a picture of a display may not show it
+         Look at a picture before you go by it, or log in to a pure X11 session.
+1 problem found; 4 checks could not be made

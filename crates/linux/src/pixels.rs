@@ -38,12 +38,47 @@ pub(crate) fn fits(width: u32, height: u32) -> Result<(), Error> {
 /// How the server lays out the pixels of one image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Layout {
-    /// How many bytes a pixel takes: 4 or 3.
+    /// How many bytes a pixel takes: 1 to 4.
     bytes: usize,
     /// How many bits a row is filled up to a multiple of.
     pad: usize,
-    /// Which of a pixel's bytes hold red, green and blue.
-    colours: [usize; 3],
+    /// Whether a pixel's highest byte comes first.
+    msb_first: bool,
+    /// Where in a pixel red, green and blue are.
+    colours: [Colour; 3],
+}
+
+/// The bits of a pixel that hold one colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Colour {
+    /// How far above the lowest bit they begin.
+    shift: u32,
+    /// The most they hold: the colour at its brightest.
+    most: u32,
+}
+
+impl Colour {
+    /// The colour that `mask` names, or None when it names no bit, bits that
+    /// are apart, or more than a pixel's channel has anywhere (16).
+    fn of(mask: u32) -> Option<Self> {
+        if mask == 0 {
+            return None;
+        }
+        let shift = mask.trailing_zeros();
+        let most = mask >> shift;
+        (most.leading_zeros() + most.count_ones() == 32 && most <= 0xffff)
+            .then_some(Self { shift, most })
+    }
+
+    /// The colour in `pixel`, from 0 to 255, to the nearest.
+    fn read(self, pixel: u32) -> u8 {
+        let held = pixel >> self.shift & self.most;
+        if self.most == 0xff {
+            return held as u8;
+        }
+        // At most 255, as `held` is at most `most`.
+        ((held * 255 + self.most / 2) / self.most) as u8
+    }
 }
 
 impl Layout {
@@ -58,21 +93,22 @@ impl Layout {
         msb_first: bool,
         masks: [u32; 3],
     ) -> Result<Self, Error> {
-        let bytes = usize::from(bits / 8);
-        // The byte of a pixel that a colour fills, counted from the lowest.
-        let byte = |mask: u32| (0..bytes).find(|&byte| mask == 0xff << (byte * 8));
-        let [Some(red), Some(green), Some(blue)] = masks.map(byte) else {
+        let known = matches!(bits, 8 | 16 | 24 | 32) && pad > 0 && pad.is_multiple_of(8);
+        // A colour above the bits of a pixel would read as black.
+        let fits = masks
+            .iter()
+            .all(|mask| mask.leading_zeros() + u32::from(bits) >= 32);
+        let [Some(red), Some(green), Some(blue)] = masks.map(Colour::of) else {
             return Err(unread(depth, bits, masks));
         };
-        let known = matches!(depth, 24 | 32) && matches!(bits, 24 | 32) && pad.is_multiple_of(8);
-        if !known || pad == 0 {
+        if !known || !fits {
             return Err(unread(depth, bits, masks));
         }
-        let place = |byte: usize| if msb_first { bytes - 1 - byte } else { byte };
         Ok(Self {
-            bytes,
+            bytes: usize::from(bits / 8),
             pad: usize::from(pad),
-            colours: [red, green, blue].map(place),
+            msb_first,
+            colours: [red, green, blue],
         })
     }
 
@@ -115,7 +151,13 @@ impl Layout {
         let mut rgb = Vec::with_capacity(width * height * 3);
         for row in data.chunks_exact(row).take(height) {
             for pixel in row[..used].chunks_exact(self.bytes) {
-                rgb.extend(self.colours.map(|colour| pixel[colour]));
+                let next = |all: u32, byte: &u8| all << 8 | u32::from(*byte);
+                let pixel = if self.msb_first {
+                    pixel.iter().fold(0, next)
+                } else {
+                    pixel.iter().rev().fold(0, next)
+                };
+                rgb.extend(self.colours.map(|colour| colour.read(pixel)));
             }
         }
         Ok(rgb)
@@ -127,9 +169,9 @@ fn unread(depth: u8, bits: u8, [red, green, blue]: [u32; 3]) -> Error {
     Error::new(
         ErrorCode::Unsupported,
         format!(
-            "offhand reads pictures of 24 or 32 bits of colour with a byte each of red, green \
-             and blue, and the X server keeps this one in {depth} bits ({bits} bits a pixel, \
-             red {red:#x}, green {green:#x}, blue {blue:#x})"
+            "offhand reads pictures whose pixels hold red, green and blue, and the X server \
+             keeps this one in {depth} bits ({bits} bits a pixel, red {red:#x}, green \
+             {green:#x}, blue {blue:#x}), where the numbers may be those of a table of colours"
         ),
     )
 }

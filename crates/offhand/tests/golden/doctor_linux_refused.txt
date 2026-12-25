@@ -15,4 +15,6 @@ unknown  stop key: not checked, because no X11 display answered
          Fix the platform line first, then run `offhand doctor` again.
 unknown  window list: not checked, because no X11 display answered
          Fix the platform line first, then run `offhand doctor` again.
-1 problem found; 7 checks could not be made
+unknown  screenshots: not checked, because no X11 display answered
+         Fix the platform line first, then run `offhand doctor` again.
+1 problem found; 8 checks could not be made

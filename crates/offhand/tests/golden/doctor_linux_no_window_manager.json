@@ -55,6 +55,12 @@
         "message": "`offhand windows` and window lines are unsupported here: no window manager runs on this X server",
         "name": "window list",
         "status": "problem"
+      },
+      {
+        "fix": null,
+        "message": "pictures of windows and displays work; no compositing manager runs, so a window has a picture only while no other window is in front of it",
+        "name": "screenshots",
+        "status": "ok"
       }
     ],
     "problems": 1,
