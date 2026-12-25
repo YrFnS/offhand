@@ -23,3 +23,4 @@
   #24 slider "Volume"="40" set
  #25 document ="invoice\u{202e}fdp.exe\u{200b}" set scroll focus
   #26 text "Dear Sam,"
+ #28 heading "Folders"
