@@ -40,6 +40,7 @@ const PAGE: &str = r##"<!doctype html>
   <button aria-label="Apart" role="combobox" aria-expanded="false" aria-controls="apart">none</button>
   <div id="apart" role="listbox" hidden><div role="option">Here</div></div>
   <p><select aria-label="Tags" multiple><option>red</option><option>blue</option></select></p>
+  <p><select aria-label="Slow"><option>First</option></select></p>
   <p id="told">told:</p>
   <p>the end</p>
   <script>
@@ -49,6 +50,13 @@ const PAGE: &str = r##"<!doctype html>
       apart.setAttribute("aria-expanded", String(!open));
       document.getElementById("apart").hidden = open;
     });
+    // An option that comes a moment after the list opened.
+    const slow = document.querySelector("[aria-label=Slow]");
+    const wait = setInterval(() => {
+      if (!slow.matches(":open")) return;
+      clearInterval(wait);
+      setTimeout(() => slow.add(new Option("Later")), 400);
+    }, 50);
     for (const control of document.querySelectorAll("select, input"))
       control.addEventListener("change", () => {
         document.getElementById("told").textContent +=
@@ -96,9 +104,14 @@ impl Page {
     /// Waits until the page says it was told of `changes` and no other.
     fn told(&mut self, changes: &str) {
         let line = format!("told:{changes}");
-        let is = |root: RawElement| all(&root).iter().any(|text| text.name == line);
-        let told = wait_for(|| is(self.read()).then_some(()));
-        assert!(told.is_some(), "the page was told of{changes}");
+        let mut last = None;
+        let told = wait_for(|| {
+            let root = self.read();
+            let told = |text: &&RawElement| text.name.starts_with("told:");
+            last = all(&root).into_iter().find(told).map(|e| e.name.clone());
+            (last.as_ref() == Some(&line)).then_some(())
+        });
+        assert!(told.is_some(), "the page says {last:?}, not {line:?}");
     }
 
     /// The value of the list `name`, and whether it is open.
@@ -170,5 +183,9 @@ fn set_chooses_an_option_by_name_and_is_offered_only_where_it_does_something() {
             assert!(refused.message.contains(why), "{refused}");
         }
         wait_for(|| (page.list("Apart").1 == Some(false)).then_some(())).expect("it is closed");
+        page.set((Role::ComboBox, "Slow"), "Later")
+            .expect("the late option is chosen");
+        // The slider went to its end at 99, which the line above said.
+        page.told(" Country=Norway City=Madrid Fruit=Plum Loud=7 Loud=10 Slow=Later");
     });
 }
