@@ -255,6 +255,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | --- | --- | --- | --- | --- |
 | Windows 10 and later, x64 | A F D | works | – | – |
 | Linux X11, x86_64 | A F D | – | works | – |
+| ARM64 archives for Windows and Linux in a release | A D | none | none | – |
 | macOS 13 and later | A G F | – | – | none |
 | Tests of the source rules | A | works | works | compiles |
 | CI on Windows, Linux and macOS | A | works | works | works |
