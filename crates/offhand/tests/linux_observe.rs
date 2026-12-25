@@ -137,7 +137,9 @@ fn the_binary_reads_the_demo_window_by_its_app_and_by_its_handle() {
     let acted_on = offhand(&[&by_app[..], &["--interactive"]].concat(), None);
     let acted_on = acted_on.expect("the elements that can be acted on");
     let acted_on = acted_on.lines().count();
-    assert!(acted_on > 2 && acted_on < lines.len(), "{acted_on}");
+    // Not held to the lines of the whole read, which has one for each row of
+    // a table where this has one for each cell.
+    assert!(acted_on > 2 && acted_on - 2 < elements.len(), "{acted_on}");
     println!(
         "RAN: offhand observe --app {DEMO}: {}, {} elements, {} with --interactive",
         lines[1],
