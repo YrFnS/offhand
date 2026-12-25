@@ -232,8 +232,8 @@ fn an_entry_found_by_its_program_is_started_and_refused_as_by_its_name() {
     let shown = [entries[0].0, entries[1].0];
     let file = |place: usize| file_name(&entries[place].1);
     let by_file = file(1).expect("a classic app's entry");
-    assert_eq!(choose(&shown, &by_file, 10, file), Ok(1));
-    assert_eq!(choose(&shown, "tested", 10, file), Ok(1));
+    assert_eq!(choose(&shown, &by_file, 10, file, |_| None), Ok(1));
+    assert_eq!(choose(&shown, "tested", 10, file, |_| None), Ok(1));
 
     let started = program(shown[1], entries[1].1.clone()).expect("a classic app");
     assert_eq!(started.arguments, "--flag");

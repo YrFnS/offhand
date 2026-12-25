@@ -30,7 +30,8 @@ fn pick_in(
     listed: usize,
 ) -> Result<usize, (ErrorCode, String)> {
     let program = |place: usize| menu[place].1.map(str::to_owned);
-    choose(&names(menu), name, listed, program).map_err(|error| (error.code, error.message))
+    choose(&names(menu), name, listed, program, |_| None)
+        .map_err(|error| (error.code, error.message))
 }
 
 fn picked(name: &str) -> Result<usize, (ErrorCode, String)> {
@@ -136,7 +137,7 @@ fn every_other_form_is_no_file_name_and_no_entrys_program_is_asked_for() {
         let asked = |place: usize| -> Option<String> {
             panic!("{name:?}: the program of entry {place} was asked for")
         };
-        let refused = choose(&names(&MENU), name, 10, asked).unwrap_err();
+        let refused = choose(&names(&MENU), name, 10, asked, |_| None).unwrap_err();
         assert_eq!(refused.code, ErrorCode::InvalidCommand, "{name:?}");
     }
     // Spaces around a name are not part of it, as for an app's name: core
@@ -154,11 +155,14 @@ fn an_entry_of_that_whole_name_wins_and_no_program_is_asked_for() {
         ("twin", Some("two.exe")),
     ];
     let asked = |place: usize| -> Option<String> { panic!("entry {place} was asked for") };
-    assert_eq!(choose(&names(&menu), "CharMap", 10, asked), Ok(1));
-    assert_eq!(choose(&names(&menu), "Character Map", 10, asked), Ok(0));
+    assert_eq!(choose(&names(&menu), "CharMap", 10, asked, |_| None), Ok(1));
+    assert_eq!(
+        choose(&names(&menu), "Character Map", 10, asked, |_| None),
+        Ok(0)
+    );
     // Two entries of that name open nothing, as before, and it is not
     // looked for as a file name.
-    let twice = choose(&names(&menu), "twin", 10, asked).unwrap_err();
+    let twice = choose(&names(&menu), "twin", 10, asked, |_| None).unwrap_err();
     assert_eq!(twice.code, ErrorCode::InvalidCommand);
     assert!(twice.message.starts_with("2 apps are called `twin`"));
 }
@@ -275,4 +279,33 @@ fn the_language_of_the_start_menu_changes_nothing() {
     assert_eq!(pick_in(&german, "calc", 10), Err(neither("calc")));
     assert_eq!(pick_in(&german, "notepad", 10), Err(neither("notepad")));
     assert_eq!(pick_in(&german, "winver", 10), Err(neither("winver")));
+}
+
+/// An app installed for the person and for the whole computer is listed
+/// twice, under one name. That is one app, and only then.
+#[test]
+fn two_entries_of_one_name_that_start_the_same_program_are_one_app() {
+    use crate::own_open::Program;
+
+    let shown = ["Mail", "Chat", "Chat"];
+    let chosen = |second: Option<(&str, &str)>| {
+        let starts = |place: usize| {
+            let (path, arguments) = if place == 1 {
+                (r"C:\Apps\Chat.exe", "")
+            } else {
+                second?
+            };
+            let (path, arguments) = (path.to_owned(), arguments.to_owned());
+            Some(Program { path, arguments })
+        };
+        choose(&shown, "chat", 10, |_| None, starts).map_err(|error| error.code)
+    };
+    assert_eq!(chosen(Some((r"c:\apps\chat.exe", ""))), Ok(1));
+    for other in [
+        Some((r"C:\Other\Chat.exe", "")),
+        Some((r"C:\Apps\Chat.exe", "--beta")),
+        None,
+    ] {
+        assert_eq!(chosen(other), Err(ErrorCode::InvalidCommand), "{other:?}");
+    }
 }
