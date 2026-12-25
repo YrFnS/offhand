@@ -37,6 +37,7 @@ mod brought;
 mod change;
 mod choose;
 mod clock;
+mod cut;
 mod double;
 mod drive;
 mod fill;
@@ -109,6 +110,8 @@ mod choose_tests;
 mod clock_tests;
 #[cfg(test)]
 mod confirm_tests;
+#[cfg(test)]
+mod cut_tests;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]

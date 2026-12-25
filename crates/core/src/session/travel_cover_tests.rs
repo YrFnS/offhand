@@ -2,6 +2,7 @@
 //! another window shows ends the line, as a point a line names is refused
 //! there.
 
+use super::cut_tests::{BEGUN, DRAG_CUT};
 use super::fixtures::batch;
 use super::pause_tests::observed;
 use super::point_fixtures::picture;
@@ -32,12 +33,11 @@ fn covered() -> FakePlatform {
     covered_at(170, 200)
 }
 
-fn over_the_fourth_step() -> Error {
-    Error::new(
-        ErrorCode::Refused,
-        "the pointer's way passes 175,210, where another window shows over the session's window, \
-         so the rest of the line was not posted",
-    )
+/// The error of a line that says `before` first: what it had posted.
+fn over_the_fourth_step(before: &str) -> Error {
+    let message = "the pointer's way passes 175,210, where another window shows over the \
+                   session's window, so the rest of the line was not posted";
+    Error::new(ErrorCode::Refused, format!("{before}{message}"))
 }
 
 #[test]
@@ -45,7 +45,7 @@ fn a_step_another_window_covers_ends_the_line() {
     let mut fake = covered();
     let result = run_at(1000, &mut fake, "drag #2 #3");
     let stop = result.stopped.expect("the line was refused");
-    assert_eq!((stop.line, stop.error), (1, over_the_fourth_step()));
+    assert_eq!((stop.line, stop.error), (1, over_the_fourth_step(DRAG_CUT)));
     // The steps before the cover, then the button let go: no step on the
     // cover or past it.
     assert_eq!(posted(&fake), three_steps_held(&[to(140, 210)]));
@@ -60,7 +60,8 @@ fn a_move_to_a_point_ends_at_a_cover_on_its_way() {
     let lines = batch("move 540,210\nmove 640,210");
     let result = session.run(&mut fake, number, &lines).unwrap();
     let stop = result.stopped.expect("the line was refused");
-    assert_eq!((stop.line, stop.error), (2, over_the_fourth_step()));
+    let begun = format!("{BEGUN} on the pointer's way, and then: ");
+    assert_eq!((stop.line, stop.error), (2, over_the_fourth_step(&begun)));
     let before = [to(140, 210), to(143, 210), to(150, 210), to(162, 210)];
     assert_eq!(posted(&fake), before);
 }

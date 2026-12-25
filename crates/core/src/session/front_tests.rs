@@ -237,7 +237,8 @@ fn a_window_that_leaves_the_front_midway_gets_none_of_the_rest() {
     let lines = batch("type \"hello\"\nkey tab");
     let result = session.run(&mut platform, number, &lines).unwrap();
     let stopped = result.stopped.map(|stop| stop.error);
-    assert_eq!(stopped, Some(Error::new(ErrorCode::Refused, BEHIND)));
+    let said = format!("the first 2 of the 5 characters were posted, and then: {BEHIND}");
+    assert_eq!(stopped, Some(Error::new(ErrorCode::Refused, said)));
     assert_eq!(result.done, 0);
     let typed = |text: &str| Received::Input(InputEvent::Text(text.to_owned()));
     assert_eq!(platform.fake.received(), [typed("h"), typed("e")]);

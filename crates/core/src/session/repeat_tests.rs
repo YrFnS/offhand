@@ -50,7 +50,10 @@ fn a_stop_between_repeats_counts_every_press_that_went() {
     let mut screen = Moves::to(tree_focused_on("Send"));
     let stop = run(Mode::Drive, &mut screen, "key tab*3 enter*2").stopped;
     let said = stop.expect("Send is asked about").error.message;
-    assert!(said.contains("3 of 5 presses were posted"), "{said}");
+    assert!(
+        said.contains("the first 3 of the 5 presses were posted, and then: "),
+        "{said}"
+    );
 }
 
 /// How long `line` waits, with the keyboard on `next` after its first press.
@@ -88,5 +91,8 @@ fn a_field_that_stayed_the_same_for_a_while_can_still_lead_to_a_button() {
     screen.steps = vec![plain_next(); 4];
     let stop = run(Mode::Drive, &mut screen, "key enter*9").stopped;
     let said = stop.expect("Send is asked about").error.message;
-    assert!(said.contains("5 of 9 presses were posted"), "{said}");
+    assert!(
+        said.contains("the first 5 of the 9 presses were posted, and then: "),
+        "{said}"
+    );
 }

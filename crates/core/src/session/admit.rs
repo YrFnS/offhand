@@ -40,18 +40,17 @@ pub(super) enum Step<'a> {
         direction: Direction,
         amount: u32,
     },
-    /// `on`, for both: the element the keys are posted to on the agent's
-    /// own desktop (see `own_input`). None on the person's, where they go
-    /// to whatever holds keyboard focus.
+    /// `on`, for both: the element the keys are posted to on the agent's own
+    /// desktop (see `own_input`), None elsewhere. `judged`: what has the keyboard.
     Type {
         text: &'a str,
         on: Option<ElementHandle>,
-        /// What has the keyboard, as it was judged.
         judged: Option<Element>,
     },
     Key {
         presses: &'a [KeyPress],
         on: Option<ElementHandle>,
+        judged: Option<Element>,
     },
     /// `set`, `focus` or a change of an element's state: one accessibility
     /// action, in background and drive.
@@ -285,9 +284,8 @@ pub(super) fn admit<'a>(
     } = seen;
 
     // 4. None of them is disabled.
-    if focused
-        .as_ref()
-        .is_some_and(|element| !element.state.enabled)
+    if let Some(element) = &focused
+        && !element.state.enabled
     {
         return Err(Error::new(
             ErrorCode::Refused,
@@ -337,7 +335,11 @@ pub(super) fn admit<'a>(
             on,
             judged: focused,
         },
-        Command::Key { presses } => Step::Key { presses, on },
+        Command::Key { presses } => Step::Key {
+            presses,
+            on,
+            judged: focused,
+        },
         Command::Set { element, value } => super::choose::step(spot(*element), value)?,
         Command::Focus { element } => act(
             &spot(*element),
