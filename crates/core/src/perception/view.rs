@@ -37,6 +37,8 @@ pub struct View<'a> {
     pub(super) elements: Vec<&'a Element>,
     /// Every element of the snapshot, printed or not.
     pub(super) all: &'a [Element],
+    /// What the OS tells each of those by, in their order.
+    pub(super) identities: &'a [Option<u64>],
     /// How many elements the filter kept that say something, before the
     /// cap.
     pub(super) total: usize,
@@ -93,6 +95,7 @@ impl Snapshot {
         Ok(View {
             elements,
             all: self.elements(),
+            identities: &self.identities,
             total,
             outside,
             plain: !filter.interactive && filter.text.is_none() && filter.role.is_none(),
@@ -210,6 +213,12 @@ impl<'a> View<'a> {
     /// The elements to print, in id order.
     pub fn elements(&self) -> &[&'a Element] {
         &self.elements
+    }
+
+    /// What the OS tells the element `id` by, if it does.
+    pub(super) fn identity(&self, id: u32) -> Option<u64> {
+        let at = usize::try_from(id).ok()?.checked_sub(1)?;
+        *self.identities.get(at)?
     }
 
     /// How many elements the filter kept, printed or not.
