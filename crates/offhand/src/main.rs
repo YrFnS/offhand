@@ -20,6 +20,7 @@ mod observe;
 mod replay;
 mod run;
 mod screenshot;
+mod setup;
 mod skill;
 mod step_log;
 mod this_os;
@@ -74,6 +75,8 @@ mod replay_tests;
 mod run_tests;
 #[cfg(test)]
 mod screenshot_tests;
+#[cfg(test)]
+mod setup_tests;
 #[cfg(test)]
 mod skill_tests;
 #[cfg(test)]
@@ -136,6 +139,9 @@ fn main() -> ExitCode {
         })
         .filter(|_| args.iter().any(|arg| arg == "--json"))
         .cloned();
+    if args.is_empty() && setup::is_first_start() {
+        return setup::first_start();
+    }
     let command = args.first().cloned().unwrap_or_default();
     let cli = match args::parse(args.into_iter()) {
         Ok(cli) => cli,
@@ -230,6 +236,7 @@ fn main() -> ExitCode {
             });
             report("screenshot", args.json, result)
         }
+        Cli::Setup(args) => setup::command(&args),
         Cli::Skill => envelope::show(skill::SKILL),
         Cli::Stop(args) => report("stop", args.json, agents::halt(&args)),
         Cli::Windows(args) => {

@@ -66,6 +66,9 @@ pub const HELP: &str = "\
 offhand: let an AI agent use your computer while you keep using it
 
 Usage:
+  offhand setup [options]           Say what works on this computer and add offhand to the
+                                    settings of your agents, each after your yes. offhand
+                                    alone does this too until one of them has it
   offhand agents [options]          List the agents at work on this computer
   offhand stop [options] <number>   Stop one of them, by its number in that list, for good.
                                     `stop --all` stops every one. With --id, from
@@ -103,7 +106,16 @@ Usage:
 
 Options for every command:
   --config <path>                    Use this config file
-  --json                             Print one JSON object instead of text (not for mcp)
+  --json                             Print one JSON object instead of text (not for mcp and setup)
+
+Options for setup:
+  --mode <name>                      The mode an agent starts offhand in, as for mcp
+                                     (default: background)
+                                     It looks for the settings of Claude Code, Codex, Cursor
+                                     and OpenCode that are yours for every project, shows the
+                                     lines it would add to each, and adds them only when you
+                                     type yes at a terminal. A --config given with it goes into
+                                     the entry
 
 Options for observe:
   --window <handle>                  Read the window with this handle

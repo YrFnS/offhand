@@ -13,7 +13,7 @@ mod http;
 mod lines;
 mod modern;
 mod picture;
-mod print_config;
+pub mod print_config;
 mod protocol;
 mod read_only;
 mod tools;

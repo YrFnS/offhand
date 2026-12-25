@@ -26,6 +26,9 @@ mod listing_tests;
 mod own_desktop_tests;
 #[cfg(test)]
 mod pictures_tests;
+mod plain;
+#[cfg(test)]
+mod plain_tests;
 
 pub use listing::DisplayServer;
 
