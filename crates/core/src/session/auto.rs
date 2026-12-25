@@ -110,7 +110,10 @@ impl RealInput {
 pub(super) const fn way(mode: Mode, command: &Command) -> Way {
     match (mode, command) {
         (Mode::DryRun | Mode::Background, _) => Way::Behind,
-        (Mode::Auto | Mode::Drive, Command::Open { .. } | Command::Window { .. }) => Way::Screen,
+        (
+            Mode::Auto | Mode::Drive,
+            Command::Open { .. } | Command::Close { .. } | Command::Window { .. },
+        ) => Way::Screen,
         (
             Mode::Auto | Mode::Drive,
             Command::Click { .. }
@@ -214,7 +217,7 @@ impl Session {
             mode: Mode::Drive,
             ..self.frame()
         };
-        let amounts = (self.actions.scroll_amount, &self.limits);
+        let amounts = (self.actions.scroll_amount, &self.limits, None);
         match admit(
             platform,
             frame,
@@ -232,7 +235,7 @@ impl Session {
             let on = (self.window.ok_or_else(no_window)?, Desktop::Person);
             return window::askable(platform, on, *change).map(drop);
         }
-        if matches!(command, Command::Open { .. }) {
+        if matches!(command, Command::Open { .. } | Command::Close { .. }) {
             return Ok(());
         }
         let mut aims = Vec::new();

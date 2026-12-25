@@ -43,6 +43,7 @@ impl Session {
             return Ok(false);
         };
         let command = &*command;
+        let closing = self.closing(platform, command)?;
         // From here on the line is one of this mode, which auto mode has
         // chosen for it.
         let mode = self.mode_of(platform, command)?;
@@ -68,7 +69,7 @@ impl Session {
             self.live(),
             command,
             &self.rules,
-            (self.actions.scroll_amount, &self.limits),
+            (self.actions.scroll_amount, &self.limits, closing.as_ref()),
             match mode {
                 Mode::DryRun => None,
                 Mode::Background | Mode::Auto | Mode::Drive => Some(self.asking.clone()),
@@ -88,8 +89,16 @@ impl Session {
         if acts && !drives && self.mode == Mode::Auto {
             self.keeps_off(platform, command)?;
         }
+        if let Some(closing) = &closing {
+            self.unworked(platform, closing)?;
+        }
         (did.began, self.stirred) = (did.began | acts, self.stirred | acts);
         self.reshaping(mode, &step);
+        let opened = if let Step::Open(target) = &step {
+            self.opens(platform, mode, target)
+        } else {
+            None
+        };
         (self.person.posted, self.person.sent) = (false, Sent::default());
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let (limits, person, window) = (&self.limits, &mut self.person, self.window);
@@ -116,6 +125,8 @@ impl Session {
             did.ways.extend(way.map(|way| (number, way)));
         }
         performed?;
+        drop(go);
+        self.has_opened(opened);
         self.typing = own_input::target_after(self.desktop, command, self.typing);
         Ok(already)
     }

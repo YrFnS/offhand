@@ -151,6 +151,10 @@ pub enum Command {
     Open {
         what: String,
     },
+    /// `close "App"`: every window of that app (see `session::close`).
+    Close {
+        app: String,
+    },
     Wait {
         millis: u32,
     },

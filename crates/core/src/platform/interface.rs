@@ -198,11 +198,7 @@ pub trait Platform {
     /// window is captured as itself, whatever covers it on screen; a
     /// display is captured as the person sees it. It only looks: it posts
     /// no input and leaves the pointer, the focused window and the
-    /// clipboard as they were.
-    ///
-    /// It fails with `unsupported` when the OS will not give the pixels:
-    /// the window is minimised, or its app keeps its content out of
-    /// captures. A display number that names no display is `stale_ref`.
+    /// clipboard as they were. `CaptureTarget` says how it fails.
     fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error>;
 
     /// Every running app that has a window `windows` lists, one entry for
@@ -252,12 +248,7 @@ pub trait Platform {
     /// tells from theirs. Core runs the watch while a drive batch runs, in
     /// an auto batch from its first line of real input on, and at no other
     /// time. What counts as input, and what the watch may keep of it, is
-    /// said at `PersonWatch`.
-    ///
-    /// A platform that cannot tell its own input from the person's returns
-    /// None from `Start` too, and core then pauses for nobody. One that
-    /// can, and whose watch does not start or no longer runs, fails with
-    /// `io`.
+    /// said at `PersonWatch`, and so is how it fails.
     fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error>;
 
     /// Whether `window` is the top-level window that shows at the screen
@@ -383,6 +374,15 @@ pub trait Platform {
     fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
         let _ = (window, to);
         cannot("move, resize, minimize, maximize or restore a window, or bring it to the front")
+    }
+
+    /// Asks the listed `window` to close, as the button in its corner does,
+    /// and returns once it was asked: the app may put a question first, or
+    /// stay. Never by ending a process, and `refused` where the
+    /// system shows that the person could not press that button.
+    fn close(&mut self, window: WindowHandle) -> Result<(), Error> {
+        let _ = window;
+        cannot("close a window")
     }
 
     /// Whether this desktop may give a minimized window the front and the

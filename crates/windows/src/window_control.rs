@@ -49,12 +49,13 @@ use offhand_core::actions::WindowChange;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::window_still::Still;
 use offhand_core::platform::{Placed, WindowState};
-use windows::Win32::Foundation::{E_ACCESSDENIED, HWND};
+use windows::Win32::Foundation::{E_ACCESSDENIED, HWND, LPARAM, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::{
-    IsIconic, IsZoomed, SET_WINDOW_POS_FLAGS, SHOW_WINDOW_CMD, SW_MAXIMIZE, SW_MINIMIZE,
-    SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
-    ShowWindowAsync,
+    IsIconic, IsZoomed, PostMessageW, SET_WINDOW_POS_FLAGS, SHOW_WINDOW_CMD, SW_MAXIMIZE,
+    SW_MINIMIZE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
+    ShowWindowAsync, WM_CLOSE,
 };
 
 use crate::window_list;
@@ -177,22 +178,42 @@ pub(crate) fn arrange(
     }
 }
 
+/// Asks `hwnd`, which the platform has admitted, to close: `WM_CLOSE`, which
+/// the button in its corner ends in too. It is posted, so an app that hangs
+/// holds nothing up. A window that is disabled, as one is behind a dialog of
+/// its own, gives the person no button to press, and its app expects none.
+pub(crate) fn close(hwnd: HWND) -> Result<(), Error> {
+    // SAFETY: the call takes the handle by value.
+    if !unsafe { IsWindowEnabled(hwnd) }.as_bool() {
+        return Err(Error::new(
+            ErrorCode::Refused,
+            "the window is disabled, as it is behind a dialog of its app; answer that first. It \
+             was not asked to close",
+        ));
+    }
+    // SAFETY: the call takes its arguments by value; a handle that names no
+    // window makes it fail.
+    let posted = unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+    posted.map_err(failed)
+}
+
+fn failed(error: windows::core::Error) -> Error {
+    let why = if error.code() == E_ACCESSDENIED {
+        "Windows denied access to it; if its app runs as administrator, run offhand as \
+         administrator too"
+            .to_owned()
+    } else {
+        error.message()
+    };
+    Error::new(
+        ErrorCode::Io,
+        format!("Windows did not take the request to change the window: {why}"),
+    )
+}
+
 /// Hands `request` to Windows. False when Windows said at once that it
 /// will not do it, which only a request for the front is answered with.
 fn ask(hwnd: HWND, request: Request) -> Result<bool, Error> {
-    let failed = |error: windows::core::Error| {
-        let why = if error.code() == E_ACCESSDENIED {
-            "Windows denied access to it; if its app runs as administrator, run offhand as \
-             administrator too"
-                .to_owned()
-        } else {
-            error.message()
-        };
-        Error::new(
-            ErrorCode::Io,
-            format!("Windows did not take the request to change the window: {why}"),
-        )
-    };
     match request {
         Request::Show(command) => {
             // SAFETY: the call takes the handle and the command by value,

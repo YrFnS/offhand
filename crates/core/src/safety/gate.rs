@@ -63,6 +63,8 @@ pub fn check(
                 printable(what)
             )
         }),
+        // A session that knows whose app it is judges that (`Closing`).
+        Command::Close { app } => Some(closes(app)),
         // A `window` line sends, deletes, pays and closes nothing, changes
         // nothing the window holds, and another of them undoes it.
         Command::Move { .. }
@@ -73,6 +75,12 @@ pub fn check(
         | Command::WaitFor { .. } => None,
     };
     reason.map_or(Decision::Allow, Decision::Confirm)
+}
+
+/// Why a `close` line is asked about, unless the session opened `app` itself.
+pub fn closes(app: &str) -> String {
+    let app = quote_shown(app, LABEL_CHARS);
+    format!("closes every window of {app}, an app this session is not known to have opened")
 }
 
 /// An element a line calls `name` and nobody has looked up. Unless the line

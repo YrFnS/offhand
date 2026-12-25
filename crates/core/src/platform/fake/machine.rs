@@ -7,8 +7,16 @@ use std::time::Duration;
 use super::FakePlatform;
 use crate::error::{Error, ErrorCode};
 use crate::platform::{
-    App, CaptureTarget, Captured, Display, OpenTarget, RawElement, Started, Window,
+    App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent, OpenTarget,
+    RawElement, Started, Window,
 };
+
+/// One act the fake was asked to perform.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Received {
+    Action(ElementHandle, ElementAction),
+    Input(InputEvent),
+}
 
 /// What is scripted of the starts `open` makes.
 #[derive(Debug, Default)]

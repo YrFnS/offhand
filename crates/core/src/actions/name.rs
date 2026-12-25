@@ -65,6 +65,7 @@ impl Command {
             | Self::Open { .. }
             | Self::Wait { .. }
             | Self::WaitFor { .. }
+            | Self::Close { .. }
             | Self::Confirm { .. } => [None, None],
         }
     }
