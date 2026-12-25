@@ -64,6 +64,38 @@ fn it_ends_when_the_text_is_gone() {
 }
 
 #[test]
+fn a_text_is_not_gone_while_the_web_page_is_not_there() {
+    // A browser's window whose page is not in what was read, and whose page
+    // then comes with the text or without it.
+    let missing = || {
+        let mut window = tree();
+        window.state.page_unread = true;
+        window
+    };
+    let line = r#"wait "loading" gone 500"#;
+    let mut fake = fake_with(missing());
+    let stop = error(&mut fake, line);
+    assert_eq!(stop.code, ErrorCode::StaleRef);
+    assert_eq!(
+        stop.message,
+        "the text \"loading\" can still be in the web page, which was not there to read, after \
+         500 ms"
+    );
+    assert_eq!(fake.slept(), millis(500));
+    // A part of the window that was read has it.
+    let stop = error(&mut fake, r#"wait "3 unread" gone 200"#);
+    assert!(stop.message.contains("was still there"), "{stop:?}");
+
+    let mut fake = fake_with(missing());
+    fake.set_window_after(millis(300), window(), tree());
+    assert_eq!(run(&mut fake, line).stopped, None);
+    assert_eq!(fake.slept(), millis(300), "gone once the page is there");
+    // A wait for a text to come is what it was.
+    let mut fake = fake_with(missing());
+    assert_eq!(run(&mut fake, r#"wait "3 unread""#).stopped, None);
+}
+
+#[test]
 fn a_text_is_not_gone_while_columns_are_not_read() {
     let part = || tree_with("3 unread", |row| row.state.columns_unread = true);
     let mut fake = fake_with(part());
