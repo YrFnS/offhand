@@ -26,7 +26,8 @@ pub fn list() -> Value {
         {
             "name": "observe",
             "description": "Read one window as a numbered list of its elements, one per line: \
-                `#id role \"name\"=\"value\"`, its state, then the commands it accepts. Choose the \
+                `#id role \"name\"=\"value\"`, its state, then the commands it accepts. A table has a line for \
+                each row, its header first: `#5 listitem: #6 \"Apple\" | #7 \"3\"`. Choose the \
                 window with one of `window`, `app` or `title`; with none it is the window that \
                 has the keyboard. The window read last is the current one: later calls need no \
                 choice, and `act` runs in it alone, but for lines after an `open` line, which \

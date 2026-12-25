@@ -13,7 +13,7 @@
 //! it goes on under what is listed. An empty name is left out. A caller
 //! pays for every character, so nothing else is printed, but one line
 //! before each part of a snapshot that holds what windows its window owns
-//! (see `owned`).
+//! (see `owned`). A table has a line for each row (see `table_form`).
 
 use super::cut::Most;
 use super::element::{Capabilities, Element, State};
@@ -25,10 +25,25 @@ impl View<'_> {
     /// not look through (see `unsearched`).
     pub fn to_text(&self) -> String {
         let (mut text, mut part) = (String::new(), None);
+        let mut rows = self.rows().into_iter().peekable();
+        let mut told = 0;
         for (indent, element) in self.indented() {
+            if element.id <= told {
+                continue;
+            }
             if let Some(heading) = self.heading(element.id, &mut part) {
                 text.push_str(heading);
                 text.push('\n');
+            }
+            // A row starts with its own element or, where that says nothing
+            // and is not printed, with the first one in it that is.
+            while rows.next_if(|(_, last, _)| *last < element.id).is_some() {}
+            if let Some((_, last, row)) = rows.next_if(|(first, ..)| *first <= element.id) {
+                text.push_str(&" ".repeat(indent));
+                text.push_str(&row);
+                text.push('\n');
+                told = last;
+                continue;
             }
             line(&mut text, indent, element, self.most);
         }
@@ -143,6 +158,13 @@ pub(super) fn line(text: &mut String, indent: usize, element: &Element, most: Mo
         text.push_str(if element.name.is_empty() { " =" } else { "=" });
         text.push_str(&quote(&value, usize::MAX));
     }
+    text.push_str(&words(element));
+    text.push('\n');
+}
+
+/// The states and the commands of an element, each after a space.
+pub(super) fn words(element: &Element) -> String {
+    let mut text = String::new();
     for (holds, word) in marks(element.state, element.capabilities) {
         if holds {
             text.push(' ');
@@ -152,7 +174,7 @@ pub(super) fn line(text: &mut String, indent: usize, element: &Element, most: Mo
             text.push_str(&format!(" {percent}%"));
         }
     }
-    text.push('\n');
+    text
 }
 
 /// Every state and command word, each with whether the element prints it.

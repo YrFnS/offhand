@@ -1,0 +1,6 @@
+#1 window "Shop"
+ #2 table "Stock" scroll
+  row #4 "Fruit" | #5 "Pieces" | -
+  #7 listitem "Row 1" selected select: #8 "Apple" | #9 field ="3" set | #11 link "Edit" click
+  #12 listitem: #13 "Pear" | #14 "5" | -
+ #16 other "2 kinds"

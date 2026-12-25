@@ -43,6 +43,9 @@ pub struct View<'a> {
     /// How many of those the cap left out are off screen. None when the cap
     /// left nothing out, or cut in tree order alone.
     pub(super) outside: Option<usize>,
+    /// Whether no filter picked single elements out of what is around them,
+    /// so that a table is printed by its rows (see `table_form`).
+    pub(super) plain: bool,
     /// The most characters of a name or value to print.
     pub(super) most: Most,
     /// The windows the snapshot's window owned (see `owned`).
@@ -92,6 +95,7 @@ impl Snapshot {
             all: self.elements(),
             total,
             outside,
+            plain: !filter.interactive && filter.text.is_none() && filter.role.is_none(),
             most: Most::of(limits),
             layers: &self.layers,
             unsearched,

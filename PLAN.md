@@ -107,6 +107,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | --- | --- | --- | --- | --- |
 | A window as a numbered list of elements: role, name, value, state, place and what each can do | A G F | works | works | none |
 | The whole of a long list, a tree or a long text, by scrolling or by the row's name | A | works | compiles | none |
+| A table by its rows: its header, then a line for each row, with a number for each cell | A | compiles | compiles | none |
 | Numbers hold for one snapshot: an older one is refused with `stale_ref` | A G | works | works | compiles |
 | Filters: interactive elements only, what is under one element, a chosen app or window | A | works | works | compiles |
 | One short line for each element, and JSON on request | – | works | works | compiles |

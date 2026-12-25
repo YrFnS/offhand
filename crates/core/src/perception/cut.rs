@@ -48,6 +48,11 @@ impl Most {
         shorten(&element.name, if read { self.plain } else { self.label })
     }
 
+    /// What a cell of a table shows, which is there to be read.
+    pub fn of_cell(self, text: &str) -> String {
+        shorten(text, self.plain)
+    }
+
     /// The value of `element` as printed: cut to
     /// `limits.snapshot_text_chars`, but that of a row nobody can set is
     /// its columns, there to be read as a text is, and gets

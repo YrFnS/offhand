@@ -249,9 +249,11 @@ fn every_role_has_one_word_that_reads_back() {
     assert_eq!(Role::parse("Button"), None);
     assert_eq!(Role::parse(""), None);
 
-    // The sample, and so the golden files, show every role.
+    // The sample, and so the golden files, show every role but the table's,
+    // which has a golden file of its own (`snapshot_table`).
     let snapshot = sample();
-    for role in Role::ALL {
+    let shown = Role::ALL.into_iter().filter(|role| *role != Role::Table);
+    for role in shown {
         assert!(
             snapshot
                 .elements()
