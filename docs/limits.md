@@ -42,6 +42,10 @@ of these is an open fault: those are in the
 
 ## Windows
 
+- A `key` line names a punctuation key by what it gives with nothing held on the
+  keyboard layout of the window in front. A mark that takes Shift there, as `?`
+  often does, is refused with the line that presses it. The agent's own desktop
+  presses none: text goes there with `type`.
 - Taking the keyboard focus brings a window forward, so on the person's desktop
   `focus`, `type` and `key` need drive mode.
 - Windows sometimes leaves an app that has just started behind another window.

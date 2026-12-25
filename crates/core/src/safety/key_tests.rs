@@ -33,6 +33,9 @@ fn a_key_that_makes_a_character_into_a_password_field_needs_approval() {
     for line in [
         "key a",
         "key shift+a",
+        "key /",
+        "key shift+/",
+        "key ctrl+alt+/",
         "key 1*3",
         "key space",
         "key a enter",
@@ -48,11 +51,28 @@ fn a_key_that_makes_a_character_into_a_password_field_needs_approval() {
         "key tab",
         "key backspace",
         "key ctrl+a",
+        "key ctrl+/",
         "key esc*2",
     ] {
         assert!(!asks(line, &field), "{line}");
     }
     assert!(!asks("key a", &element("Name", false)));
+}
+
+#[test]
+fn a_shortcut_with_a_punctuation_key_is_a_risk_when_it_is_listed() {
+    let keys = ["ctrl+/".to_owned(), "ctrl+shift+=".to_owned()];
+    let rules = RiskRules::new(&[], &keys, &[]).unwrap();
+    for (line, asked) in [
+        ("key ctrl+/", true),
+        ("key a ctrl+shift+=*2", true),
+        ("key /", false),
+        ("key ctrl+=", false),
+    ] {
+        let line = parse_line(line).unwrap();
+        let says = check(&line, None, None, &rules);
+        assert_eq!(matches!(says, Decision::Confirm(_)), asked, "{line}");
+    }
 }
 
 #[test]
