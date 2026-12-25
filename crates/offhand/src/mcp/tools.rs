@@ -86,8 +86,9 @@ pub fn list() -> Value {
                 than the one opened, and after a web address. \
                 The answer ends with the window as the lines left \
                 it, once it has stopped changing, under the snapshot number the next `act` \
-                takes: go on from there with no `observe` and no `wait`. Of a long window it \
-                holds only what is new since the snapshot before. When it still shows the page \
+                takes: go on from there with no `observe` and no `wait`. It says what is \
+                new, changed or gone since the snapshot before, and of a long window \
+                holds no more than that. When it still shows the page \
                 before a slow one, `wait 1000` answers with the new one. The agent's own \
                 desktop starts empty, so there the first call is act with `snapshot` 0 and an \
                 `open` line; an address is shown there in a browser of offhand's own, on a \

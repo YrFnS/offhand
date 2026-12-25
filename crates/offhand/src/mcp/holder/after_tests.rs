@@ -50,10 +50,10 @@ fn opened(config: &Config) -> (Holder, FakePlatform, Option<String>) {
     (holder, platform, added)
 }
 
-/// Gives the mail window another title and another address in "To".
-fn change(platform: &mut FakePlatform) {
+/// Gives the mail window this title and another address in "To".
+fn change(title: &str, platform: &mut FakePlatform) {
     let mut tree = platform.snapshot(MAIL).unwrap();
-    tree.name = "Drafts".to_owned();
+    tree.name = title.to_owned();
     tree.children[2].value = Some("ana@example.com".to_owned());
     let windows = platform.windows().unwrap();
     let mail = windows.into_iter().find(|window| window.handle == MAIL);
@@ -233,7 +233,7 @@ fn a_window_that_says_too_little_is_owed_a_picture() {
 #[test]
 fn a_changed_window_comes_with_its_new_title_and_number() {
     let (mut holder, mut platform, _) = opened(&limits(|_| {}));
-    change(&mut platform);
+    change("Drafts", &mut platform);
     let (_, added) = act(&mut holder, &mut platform, 1, "click #7");
     let added = added.unwrap();
     assert!(
@@ -261,25 +261,23 @@ fn a_window_in_which_only_the_focus_moved_is_said_to_be_early() {
     platform.set_window(mail.unwrap(), tree);
     let said = act(&mut holder, &mut platform, 1, "click #7").1.unwrap();
     assert!(said.contains(&format!("\n{EARLY}\n")), "{said}");
-    change(&mut platform);
+    change("Drafts", &mut platform);
     let said = act(&mut holder, &mut platform, 2, "click #7").1;
     assert!(!said.unwrap().contains("early"));
 }
 
 #[test]
 fn of_a_window_longer_than_the_setting_only_what_is_new_is_added() {
-    let (mut holder, mut platform, added) = opened(&limits(|limits| limits.act_window_chars = 230));
+    let (mut holder, mut platform, added) = opened(&limits(|limits| limits.act_window_chars = 200));
     // There is no list before the first one, so that is whole.
     assert!(added.unwrap().ends_with("\n #8 text \"2 messages\""));
-    change(&mut platform);
+    let title = platform.snapshot(MAIL).unwrap().name;
+    change(&title, &mut platform);
     let (_, added) = act(&mut holder, &mut platform, 1, "click #7");
     let added = added.unwrap();
-    assert!(added.contains("\n2 of 8 elements are new or read otherwise than in snapshot 1"));
-    assert!(
-        added.contains("\n#4 field \"To\"=\"ana@example.com\""),
-        "{added}"
-    );
-    assert!(!added.contains("Delete"), "{added}");
+    let to = "\nsince snapshot 1: 0 new, 1 changed, 0 gone; the other 7 read as before, with the \
+              same numbers\nchanged #4 field \"To\"=\"ana@example.com\"";
+    assert!(added.contains(to), "{added}");
 }
 
 #[test]
@@ -325,7 +323,8 @@ fn a_text_no_element_holds_comes_with_the_rows_that_were_not_searched() {
     let hint = "rows not searched, as the app has not loaded them, in #5 list \"Messages\": \
                 `scroll` #5 and search again";
     let changed = held(&mut holder, &mut platform, "click #7", "nowhere");
-    let said = format!("\nno element holds the text\n{hint}\n#1 window ");
+    let said =
+        format!("\nno element holds the text\n{hint}\nsince snapshot 1: changed #5\n#1 window ");
     assert!(changed.contains(&said), "{changed}");
     let result = holder.act(&mut platform, 2, "click #7").unwrap();
     let same = holder.after(&mut platform, &result, Some("nowhere"));
@@ -340,7 +339,7 @@ fn a_text_is_answered_with_the_elements_that_hold_it_under_a_number_that_is_good
     let same = held(&mut holder, &mut platform, "click #7", "ANA");
     let ana = "#7 listitem \"Hello from Ana\" click";
     assert_eq!(same, format!("snapshot 1 still holds\n{ana}"));
-    change(&mut platform);
+    change("Drafts", &mut platform);
     let changed = held(&mut holder, &mut platform, "click #7", "ana");
     let to = "#4 field \"To\"=\"ana@example.com\" focused set focus";
     let window = "window 103 \"mail\" \"Drafts\" focused";
@@ -352,7 +351,7 @@ fn a_text_is_answered_with_the_elements_that_hold_it_under_a_number_that_is_good
 #[test]
 fn a_text_no_element_holds_and_a_line_that_stopped_are_answered_as_without_it() {
     let (mut holder, mut platform, _) = opened(&limits(|_| {}));
-    change(&mut platform);
+    change("Drafts", &mut platform);
     // Said in so many words, before the window.
     let none = held(&mut holder, &mut platform, "click #7", "nowhere");
     assert!(none.contains("\nno element holds the text\n"), "{none}");
