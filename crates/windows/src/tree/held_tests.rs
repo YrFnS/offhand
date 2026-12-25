@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, w};
 
 use super::TreeReader;
-use super::held::{Held, VALUE_UNITS, asked, content, cut, of_window};
+use super::held::{Held, VALUE_UNITS, asked, content, cut, of_window, said};
 use crate::com::ComApartment;
 use crate::mapping::Properties;
 
@@ -316,4 +316,27 @@ fn a_slider_holds_the_number_its_range_says() {
     assert!(asked(UIA_SliderControlTypeId, &slider));
     let shown = content(UIA_SliderControlTypeId, "WPF", &slider, held);
     assert_eq!(shown.as_deref(), Some("2.5"));
+}
+
+#[test]
+fn a_cell_that_only_msaa_knows_the_text_of_holds_that_text() {
+    let text = |text: &str| Some(text.to_owned());
+    // A cell of a table of Windows Forms before .NET Framework 4.8, and what
+    // it says when it is empty.
+    for shown in ["Baghdad", "(null)"] {
+        let described = said(text(""), text(shown));
+        let held = Held {
+            value: text(""),
+            described,
+        };
+        let cell = content(UIA_DataItemControlTypeId, "WinForm", &plain(), held.clone());
+        assert_eq!(cell.as_deref(), Some(shown));
+        // No other element's is told: a tree's item has its level there.
+        let other = content(UIA_TreeItemControlTypeId, "WinForm", &plain(), held);
+        assert_eq!(other, None);
+    }
+    // The columns of a system list stay what they were.
+    assert_eq!(said(text("Value: PC"), text("x")), text("Value: PC"));
+    assert_eq!(said(text(""), text("")), None);
+    assert_eq!(said(None, None), None);
 }
