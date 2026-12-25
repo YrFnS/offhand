@@ -23,7 +23,7 @@ use offhand_core::platform::{
 };
 use x11rb::protocol::xproto::ConnectionExt as _;
 
-use crate::platform::{LinuxPlatform, gone};
+use crate::platform::LinuxPlatform;
 use crate::x11::lost;
 
 /// What GTK 2 and GTK 3 write as the role of the dialog's window.
@@ -78,7 +78,10 @@ impl LinuxPlatform {
     }
 
     fn asks_for_a_file(&self, window: WindowHandle) -> Result<bool, Error> {
-        let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
+        // A window that is no X server's asks for none.
+        let Ok(id) = u32::try_from(window.0) else {
+            return Ok(false);
+        };
         let asked = self.desktop.conn().intern_atom(true, b"WM_WINDOW_ROLE");
         let kind = asked.map_err(lost)?.reply().map_err(lost)?.atom;
         // 0 where no window on this server ever had a role.

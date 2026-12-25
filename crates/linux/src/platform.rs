@@ -68,7 +68,7 @@ pub struct LinuxPlatform {
     listed: HashMap<u64, Owner>,
     pub(crate) request: Duration, // the longest one wait for a bus may take
     /// The handle the next element read gets. No handle is given twice.
-    next_element: u64,
+    pub(crate) next_element: u64,
     /// What stands behind the handles of each window's latest snapshot.
     handles: Handles,
     watch: Option<Watch>,              // see `presses`
@@ -184,6 +184,9 @@ impl Platform for LinuxPlatform {
 
     /// What the snapshot took for a password field is still one.
     fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
+        if let Some(button) = self.notice_button(element) {
+            return Ok(button);
+        }
         let (window, kept) = self.kept(element)?;
         self.admit(WindowHandle(window))?;
         let mut bus = self.bus()?;
@@ -192,12 +195,14 @@ impl Platform for LinuxPlatform {
 
     /// One accessibility action, as `act` decides it from what the app says of
     /// the element now. It posts no input. `Focus` is `unsupported` unless the
-    /// element's window is the active one, which it would become, and `refused`
-    /// when the element does not have the keyboard after it; a GTK text field
-    /// then selects its text, for X's PRIMARY and never the CLIPBOARD. A press that opens a menu or a list is `unsupported`, as GTK 3
-    /// opens those with a grab of both devices. An app that does not answer ends
-    /// the call with `io` at the limit, and the action may have happened.
+    /// element's window is the active one, and `refused` when the element does
+    /// not have the keyboard after it. A press that opens a menu or a list is
+    /// `unsupported`, as GTK 3 opens those with a grab of both devices. After
+    /// `io` at the limit the action may have happened.
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
+        if let Some(pressed) = self.press_notice(element, action) {
+            return pressed;
+        }
         let (window, kept) = self.kept(element)?;
         if *action == ElementAction::Focus {
             let (mut bus, frame) = self.frame_of(WindowHandle(window))?;
@@ -307,11 +312,11 @@ impl Platform for LinuxPlatform {
 
     fn apps(&mut self) -> Result<Vec<App>, Error> {
         let _within = self.looks();
-        let made = window_list::made(&self.desktop)?;
-        let behind = made
-            .iter()
-            .map(|(window, maker)| (maker.pid, maker.started, window.app.as_str()));
-        Ok(app_list::count(behind))
+        Ok(app_list::of(&window_list::made(&self.desktop)?))
+    }
+
+    fn notes(&mut self) -> Vec<String> {
+        self.notices_told()
     }
 
     fn displays(&mut self) -> Result<Vec<Display>, Error> {
