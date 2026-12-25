@@ -39,12 +39,11 @@
 //!   unasked, which `page_of` reads for it.
 //!
 //! Every message of one call is laid out before the first is posted, so
-//! a call that cannot be laid out whole posts nothing. Posting returns
-//! when Windows has queued the message, and text and a key once the app
-//! has taken them too (`keys_taken`), so that an accessibility action after them
-//! finds them there: the app has not answered, and may ignore them. Windows
-//! holds 10 000 posted messages for one thread; when the queue is full the
-//! post is tried again, for `QUEUE_WAIT` at most.
+//! a call that cannot be laid out whole posts nothing. Posting returns when
+//! Windows has queued the message, and for text and a key once the app took it
+//! (`keys_taken`), so an accessibility action after them finds them there. The
+//! app may ignore them. Windows holds 10 000 posted messages for one thread;
+//! when that is full the post is tried again, for `QUEUE_WAIT` at most.
 //!
 //! What the mouse did in which app is in `tests/own_mouse*.rs`. What ran
 //! with text, on Character Map (`tests/own_input.rs`): its field took
