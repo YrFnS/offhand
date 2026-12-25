@@ -12,6 +12,7 @@ fn no_harness_is_the_default_and_the_golden_file_names_each_key() {
         model: String::new(),
         base_url: String::new(),
         key_env: String::new(),
+        efforts: vec!["minimal".to_owned(), "low".to_owned()],
         reply_millis: 120_000,
         standby: true,
     };
@@ -19,7 +20,7 @@ fn no_harness_is_the_default_and_the_golden_file_names_each_key() {
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("harness").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(6));
+    assert_eq!(named.map(toml::Table::len), Some(7));
 }
 
 /// A config that asks an endpoint, with `base_url` and `key_env` as given.
@@ -259,5 +260,30 @@ fn a_typo_in_the_table_is_an_error() {
     ] {
         let error = Config::from_toml(text).expect_err(text);
         assert_eq!(error.code, ErrorCode::InvalidConfig, "{text}");
+    }
+}
+
+#[test]
+fn the_efforts_are_a_few_plain_words() {
+    let read = |list: &str| Config::from_toml(&format!("[harness]\nefforts = {list}"));
+    for (list, words) in [("[]", 0), ("['none', 'x-high_2']", 2)] {
+        let harness = read(list).expect("a valid config").harness;
+        assert_eq!(harness.efforts.len(), words);
+    }
+    assert!(read(&format!("['{}']", "a".repeat(20))).is_ok());
+    let long = format!("['{}']", "a".repeat(21));
+    for list in [
+        "['']",
+        "['Low']",
+        "['very low']",
+        "['a','b','c','d','e','f']",
+        &long,
+    ] {
+        let error = read(list).expect_err(list);
+        assert_eq!(error.code, ErrorCode::InvalidConfig, "{list}");
+        assert!(
+            error.message.starts_with("harness.efforts must be"),
+            "{list}"
+        );
     }
 }

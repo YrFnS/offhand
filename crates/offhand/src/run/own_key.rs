@@ -4,9 +4,10 @@
 //! answer as OpenAI's API does. It is asked for the model `harness.model`
 //! names, with offhand's rules and the person's notes as the system
 //! message and the turn as the user message, the whole answer at once: no
-//! tools, no pictures, no setting of the model's. The reply is the text of
-//! the first choice, a model's reply like any other: the loop reads it, and
-//! every line of it goes through the session and the gate.
+//! tools, no pictures, and of the model's settings only how little it is to
+//! think (see `effort`). The reply is the text of
+//! the first choice (see `answer`), a model's reply like any other: the loop
+//! reads it, and every line of it goes through the session and the gate.
 //!
 //! This file is the one place of offhand that opens a connection to
 //! another computer (`crates/core/tests/network_rules.rs`). Where the
@@ -39,19 +40,12 @@ use std::time::{Duration, Instant};
 
 use offhand_core::brain::{Model, ModelError, STOP_LOOK, Turn};
 use offhand_core::config::{self, HarnessName};
-use offhand_core::text::printable;
-use serde_json::{Value, json};
+use serde_json::json;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
+use super::answer;
+use super::effort::Efforts;
 use super::harness::REPLY_BYTES_MOST;
-
-/// The most characters an error shows of what the endpoint answered.
-const SHOWN_CHARS_MOST: usize = 200;
-
-/// What an error says in place of what the endpoint wrote, when the
-/// request held the key.
-const NOT_SHOWN: &str = ". The rest is not shown while a key is sent (harness.key_env), since an \
-                         answer may say the key back";
 
 /// What the endpoint is told asks it.
 const USER_AGENT: &str = concat!("offhand/", env!("CARGO_PKG_VERSION"));
@@ -65,6 +59,8 @@ pub struct OwnKey {
     /// The chat-completions route under `harness.base_url`.
     route: String,
     model: String,
+    /// How little the model is asked to think.
+    efforts: Efforts,
     /// The key, none when no variable is named, or why there is none to
     /// send. Never printed: this type has no `Debug`.
     key: Result<Option<String>, String>,
@@ -109,6 +105,7 @@ impl OwnKey {
                 settings.base_url.trim_end_matches('/')
             ),
             model: settings.model.clone(),
+            efforts: Efforts::new(&settings.efforts),
             key: key(&settings.key_env, variable),
             wait,
         })
@@ -141,28 +138,54 @@ fn key(name: &str, variable: &dyn Fn(&str) -> Option<OsString>) -> Result<Option
 }
 
 impl Model for OwnKey {
-    /// One request, sent beside the wait for it, so that the stop key is
-    /// looked at every `STOP_LOOK` while the endpoint holds its answer. A
-    /// request that is late or stopped is given up: nothing waits for it,
-    /// and what it is answered after that is not read.
+    /// One request, or some more on the first turn, for as long as the
+    /// model refuses to think as little as it is asked to (see `effort`):
+    /// `harness.reply_millis` is for all of them together.
     fn reply(
         &mut self,
         turn: &Turn<'_>,
         stopped: &mut dyn FnMut() -> bool,
     ) -> Result<String, ModelError> {
         let key = self.key.clone().map_err(ModelError::Final)?;
-        let body = json!({
-            "model": self.model,
-            "messages": [
-                { "role": "system", "content": turn.instructions },
-                { "role": "user", "content": turn.message() },
-            ],
-            "stream": false,
-        });
-        let (agent, route, body) = (self.agent.clone(), self.route.clone(), body.to_string());
+        let late = Instant::now() + self.wait;
+        loop {
+            let mut body = json!({
+                "model": self.model,
+                "messages": [
+                    { "role": "system", "content": turn.instructions },
+                    { "role": "user", "content": turn.message() },
+                ],
+                "stream": false,
+            });
+            if let Some(effort) = self.efforts.word() {
+                body["reasoning_effort"] = effort.into();
+            }
+            let (status, body) = self.send(key.as_deref(), body.to_string(), late, stopped)?;
+            if !self.efforts.ask_again(status) {
+                return answer::judge(status, &body, key.is_some());
+            }
+        }
+    }
+}
+
+impl OwnKey {
+    /// Sends `body` to the route and gives the status and the body of the
+    /// answer. It is sent beside the wait for it, so that the stop key is
+    /// looked at every `STOP_LOOK` while the endpoint holds its answer. A
+    /// request that is not answered by `late`, or that is stopped, is given
+    /// up: nothing waits for it, and what it is answered after that is not
+    /// read.
+    fn send(
+        &self,
+        key: Option<&str>,
+        body: String,
+        late: Instant,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<(u16, Vec<u8>), ModelError> {
+        let (agent, route) = (self.agent.clone(), self.route.clone());
         let given_up = Arc::new(AtomicBool::new(false));
         let (send, answered) = mpsc::channel();
-        let (header, gone) = (key.clone(), Arc::clone(&given_up));
+        let (header, gone) = (key.map(str::to_owned), Arc::clone(&given_up));
         thread::spawn(move || {
             let mut request = agent.post(route).header("content-type", "application/json");
             if let Some(key) = header {
@@ -179,7 +202,6 @@ impl Model for OwnKey {
             });
             _ = send.send(answer);
         });
-        let late = Instant::now() + self.wait;
         let answer: Result<Result<Answer, ureq::Error>, ModelError> = loop {
             let left = late.saturating_duration_since(Instant::now());
             match answered.recv_timeout(left.min(STOP_LOOK)) {
@@ -196,7 +218,7 @@ impl Model for OwnKey {
             }
         };
         given_up.store(true, Ordering::Relaxed);
-        judge(answer?, self.wait, key.is_some())
+        whole(answer?, self.wait, key.is_some())
     }
 }
 
@@ -208,21 +230,21 @@ fn too_slow(wait: Duration) -> ModelError {
     ))
 }
 
-/// The reply in `answer`, or why it holds none: an error that asking again
-/// may mend is `Transient`, and one that a setting or the endpoint must
-/// mend is `Final`. With `keyed`, the request held the key, and the error
-/// shows nothing the endpoint wrote.
-fn judge(
+/// The status and the body of `answer`, or why it did not come whole: an
+/// error that asking again may mend is `Transient`, and one that a setting
+/// or the endpoint must mend is `Final`. With `keyed`, the request held the
+/// key, and the error shows nothing the endpoint wrote.
+fn whole(
     answer: Result<Answer, ureq::Error>,
     wait: Duration,
     keyed: bool,
-) -> Result<String, ModelError> {
+) -> Result<(u16, Vec<u8>), ModelError> {
     let (status, body) = match answer {
         Ok(answer) => answer,
         Err(ureq::Error::Timeout(_)) => return Err(too_slow(wait)),
         Err(error) => {
             let why = if !keyed {
-                shown(error.to_string().as_bytes(), false, ": ")
+                answer::shown(error.to_string().as_bytes(), false, ": ")
             } else if let ureq::Error::Io(error) = &error {
                 // The standard library's name of the kind, not the text.
                 format!(": {}", error.kind())
@@ -234,7 +256,7 @@ fn judge(
                 ": no secure connection (TLS) was set up".to_owned()
             } else {
                 // Any other error may quote what the client was answered.
-                NOT_SHOWN.to_owned()
+                answer::NOT_SHOWN.to_owned()
             };
             return Err(ModelError::Transient(format!(
                 "the endpoint (harness.base_url) was not reached, or its answer broke off{why}"
@@ -256,60 +278,5 @@ fn judge(
             )));
         }
     };
-    let starts = shown(&body, keyed, ". Its answer starts: ");
-    match status {
-        200..=299 => {}
-        300..=399 => {
-            return Err(ModelError::Final(format!(
-                "the endpoint answered {status}, which sends the request on to another address, \
-                 and offhand follows none: the window's text goes only to the host \
-                 harness.base_url names"
-            )));
-        }
-        // The service was busy, or broke: asking again may work.
-        408 | 429 | 500..=599 => {
-            return Err(ModelError::Transient(format!(
-                "the endpoint answered {status}{starts}"
-            )));
-        }
-        _ => {
-            return Err(ModelError::Final(format!(
-                "the endpoint answered {status}{starts}"
-            )));
-        }
-    }
-    let read: Option<Value> = serde_json::from_slice(&body).ok();
-    let Some(message) = read
-        .as_ref()
-        .and_then(|read| read.pointer("/choices/0/message"))
-    else {
-        return Err(ModelError::Final(format!(
-            "the endpoint answered {status} with what is no chat completion (is \
-             harness.base_url the address of its API?){starts}"
-        )));
-    };
-    let reply = message["content"].as_str().unwrap_or_default().trim();
-    if reply.is_empty() {
-        return Err(ModelError::Transient(format!(
-            "the endpoint answered {status} with a message that holds no text"
-        )));
-    }
-    Ok(reply.to_owned())
-}
-
-/// `intro` and the first `SHOWN_CHARS_MOST` characters of `text`, each
-/// that could end or reorder a line as its escape. Nothing for no text,
-/// and with `keyed` no character of it: the endpoint wrote `text`, and may
-/// have written the key into it in any form.
-fn shown(text: &[u8], keyed: bool, intro: &str) -> String {
-    let text = String::from_utf8_lossy(text);
-    let text = text.trim();
-    if text.is_empty() {
-        String::new()
-    } else if keyed {
-        NOT_SHOWN.to_owned()
-    } else {
-        let cut: String = text.chars().take(SHOWN_CHARS_MOST).collect();
-        format!("{intro}{}", printable(&cut))
-    }
+    Ok((status, body))
 }
