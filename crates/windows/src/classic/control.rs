@@ -129,7 +129,7 @@ impl Control {
         }
     }
 
-    fn style(self) -> i32 {
+    pub(crate) fn style(self) -> i32 {
         // SAFETY: a handle that names no window makes the call return 0.
         unsafe { GetWindowLongW(self.window(), GWL_STYLE) }
     }
@@ -138,7 +138,7 @@ impl Control {
     /// message below `WM_USER`, whose text Windows copies over, a string,
     /// the room for one of `w` characters, or a structure that says its own
     /// size.
-    fn send(self, message: u32, w: usize, l: isize) -> Result<isize> {
+    pub(crate) fn send(self, message: u32, w: usize, l: isize) -> Result<isize> {
         let mut answer = 0_usize;
         let (w, l) = (WPARAM(w), LPARAM(l));
         // SAFETY: `answer` outlives the call, and so does what `l` points

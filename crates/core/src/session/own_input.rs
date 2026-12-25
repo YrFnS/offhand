@@ -15,8 +15,9 @@
 //!    that types after either names it again. With no target the line is
 //!    `refused` and says so. A platform posts keys to the window that is
 //!    the element itself. An element drawn by its parent has none: where a platform can show that a key posted to the
-//!    session's window reaches the element, as for a web page, it asks
-//!    the element to take the keyboard of its page before every post, and
+//!    session's window reaches the element, as for a web page and a text
+//!    field of a WPF app, it asks the element to take the keyboard of its
+//!    page or window before every post, and
 //!    answers `refused` with nothing posted when the element does not
 //!    then read as the one that has it; anywhere else it answers
 //!    `unsupported`. A page gets keys only when its address is one `open`
