@@ -8,13 +8,13 @@
 
 mod both;
 mod fit;
-mod holder;
+pub mod holder;
 mod http;
 mod lines;
 mod modern;
 mod picture;
 pub mod print_config;
-mod protocol;
+pub mod protocol;
 mod read_only;
 mod tools;
 mod unpause;
@@ -85,22 +85,34 @@ pub fn run(args: &McpArgs, desktop: Option<Desktops>, no_watch: bool) -> Result<
     if args.print_config {
         return print_config::run(args, desktop, no_watch);
     }
-    let mut config = config_file::load(args.config.as_deref())?;
-    let make =
-        |config: &Config, desktop| this_os::watched_from_first_open(config, desktop, no_watch);
-    let mode = args.mode.unwrap_or(config.default_mode);
-    let desktop = named(desktop, &mut config);
+    let config = config_file::load(args.config.as_deref())?;
     let serve = |input: &mut dyn BufRead, output: &mut (dyn Write + Send)| {
-        if on_both(args, mode, desktop, &config) {
-            return both::serve(mode, &config, (input, output), make);
-        }
-        let io = (input, output as _);
-        serve_session(args, desktop, &config, io, make, this_os::person_has)
+        serve_over(args, desktop, no_watch, config.clone(), (input, output))
     };
     match args.http {
         Some(port) => http::serve(port, &config, serve),
         None => serve(&mut io::stdin().lock(), &mut io::stdout()),
     }
+}
+
+/// Serves over `input` and `output` until `input` ends, on what `desktop`
+/// names or else the config, with the platform of this system.
+pub fn serve_over(
+    args: &McpArgs,
+    desktop: Option<Desktops>,
+    no_watch: bool,
+    mut config: Config,
+    (input, output): (&mut dyn BufRead, &mut (dyn Write + Send)),
+) -> Result<(), Error> {
+    let make =
+        |config: &Config, desktop| this_os::watched_from_first_open(config, desktop, no_watch);
+    let mode = args.mode.unwrap_or(config.default_mode);
+    let desktop = named(desktop, &mut config);
+    if on_both(args, mode, desktop, &config) {
+        return both::serve(mode, &config, (input, output), make);
+    }
+    let io = (input, output as _);
+    serve_session(args, desktop, &config, io, make, this_os::person_has)
 }
 
 /// The one desktop that `--desktop` named, if it named one. `both` is put

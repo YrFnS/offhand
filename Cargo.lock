@@ -292,6 +292,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "offhand-c"
+version = "0.1.0"
+dependencies = [
+ "offhand",
+ "offhand-core",
+ "serde_json",
+]
+
+[[package]]
 name = "offhand-core"
 version = "0.1.0"
 dependencies = [
