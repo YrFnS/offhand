@@ -29,6 +29,10 @@
             "description": "Return JSON instead of text.",
             "type": "boolean"
           },
+          "numbers": {
+            "description": "Add it with the `#id` of each listed element that takes a command drawn beside it, in a frame of its colour.",
+            "type": "boolean"
+          },
           "role": {
             "description": "Only elements with this role.",
             "enum": [

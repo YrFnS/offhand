@@ -61,6 +61,20 @@ impl Screenshot {
         })
     }
 
+    #[cfg(test)]
+    pub(super) fn pixel(&self, x: u32, y: u32) -> [u8; 3] {
+        let at = (y * self.width + x) as usize * 3;
+        self.rgb[at..at + 3].try_into().unwrap()
+    }
+
+    /// Gives the pixel `(x, y)` of the picture this colour.
+    pub(super) fn put(&mut self, x: u32, y: u32, colour: [u8; 3]) {
+        let at = (y as usize * self.width as usize + x as usize) * 3;
+        if let Some(pixel) = self.rgb.get_mut(at..at + 3) {
+            pixel.copy_from_slice(&colour);
+        }
+    }
+
     /// True when the picture is smaller than what the platform captured.
     pub fn scaled_down(&self) -> bool {
         self.captured != (self.width, self.height)

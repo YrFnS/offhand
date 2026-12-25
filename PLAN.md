@@ -119,6 +119,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | Password values are never read, and payment card details are never listed | G F | works | works | none |
 | A picture of a display or a window as PNG | D G A | works | works | compiles |
 | A picture by itself when a window has few usable elements | G | works | works | compiles |
+| The numbers of the elements drawn on the picture of the window, in a frame each | B M W | compiles | compiles | compiles |
 | Pixels of a picture mapped to points on the screen | G F | works | compiles | compiles |
 | Lists of the running apps, windows and displays | A | works | works | none |
 | After a batch, what is new, changed and gone since the snapshot before, by the identity the system gives an element | – | compiles | compiles | compiles |

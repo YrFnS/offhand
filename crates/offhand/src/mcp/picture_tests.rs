@@ -10,7 +10,7 @@ use super::holder::Holder;
 use super::protocol::{MESSAGE_BYTES, serve};
 use super::test_client::{exchange, failure, hello, modern, request};
 use super::tools;
-use crate::test_desktop::{bare, desktop, window};
+use crate::test_desktop::{bare, desktop, place_mail, window};
 
 /// The Notepad window that holds nothing, and the mail window that holds
 /// seven elements a caller could act on or read.
@@ -89,6 +89,38 @@ fn a_window_that_says_too_little_gets_its_picture_after_the_snapshot() {
         // Looking posted nothing.
         assert!(platform.received().is_empty());
     }
+}
+
+#[test]
+fn numbers_bring_the_picture_and_are_drawn_on_it() {
+    let mut platform = desktop();
+    place_mail(&mut platform, (10, 20));
+    platform.set_picture(MAIL, captured(400, 300, None));
+    let mut observed = |more: Value| {
+        let mut arguments = json!({ "window": 103 });
+        let more = more.as_object().unwrap().clone();
+        arguments.as_object_mut().unwrap().extend(more);
+        observed(
+            &mut platform,
+            Mode::Background,
+            &Config::default(),
+            arguments,
+        )
+    };
+    let plain = observed(json!({ "screenshot": true }));
+    let numbered = observed(json!({ "numbers": true }));
+    assert_eq!(numbered.as_array().unwrap().len(), 3);
+    let said = numbered[1]["text"].as_str().unwrap();
+    let told = "; the numbers of 4 elements are drawn on it";
+    assert!(said.contains(told), "{said}");
+    assert_eq!(said.replace(told, ""), plain[1]["text"]);
+    assert_ne!(plain[2]["data"], numbered[2]["data"]);
+    // The next picture has none again.
+    assert_eq!(observed(json!({ "screenshot": true }))[2], plain[2]);
+    // Of a filtered list, those it has.
+    let one = observed(json!({ "numbers": true, "text": "no such text" }));
+    let said = one[1]["text"].as_str().unwrap();
+    assert!(said.contains("; no numbers: no element"), "{said}");
 }
 
 #[test]
