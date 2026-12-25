@@ -52,6 +52,10 @@ of these is an open fault: those are in the
 - A table is told by its rows where its app lists rows, or cells with a place on
   the screen. One with another table in it, or with more than six controls in one
   cell, is listed as anything else is. JSON lists every element alone.
+- `offhand setup` looks at the settings file each of Claude Code, Codex, Cursor
+  and OpenCode keeps for all your projects, not at those inside a project. It
+  leaves a JSON file with comments alone and says so, and it does not notice
+  when an entry it finds starts an `offhand` that is no longer there.
 - An app that `[apps]` keeps out goes by the name `offhand apps` lists. Apps that
   share a program share that name, as Store apps do on Windows
   (`ApplicationFrameHost`) and scripts do under their interpreter, and an app in
