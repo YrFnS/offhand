@@ -1,6 +1,6 @@
 //! The checks every line passes, in every mode, before it may act.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::ask::{self, Asking};
 use super::close::Closing;
@@ -10,7 +10,7 @@ use super::point::{Frame, Place, Points};
 use super::state;
 pub(super) use super::step::{Holds, Step};
 use super::upload::Uploading;
-use super::{background, own_input, own_mouse};
+use super::{background, lasting, own_input, own_mouse};
 use crate::actions::{Command, Hold, Target};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
@@ -183,7 +183,8 @@ pub(super) fn admit<'a>(
     super::hold::offered(command, element)?;
 
     // 3. The safety gate, then the person at the machine when it asks for
-    // them. A yes covers this line, this once, and what they were shown:
+    // them. A yes covers this line, this once, unless they made one to a
+    // button that sends last (see `lasting`), and what they were shown:
     // the screen is read again, and an element that is no longer that one
     // stops the line.
     let judged = judged.unwrap_or_else(|| safety::check(command, element, end, rules));
@@ -201,7 +202,19 @@ pub(super) fn admit<'a>(
             };
             background::askable(frame, command, &seen.named)?;
             own_mouse::would_land(platform, frame, command, &seen.named, rules)?;
-            ask::approval(platform, asking, command, (element, end), &reason)?;
+            let spot = seen.named.first();
+            let button =
+                lasting::button(platform, frame, command, (element, spot), (snapshot, rules));
+            // The element was read just above, as for a line nobody is asked about.
+            if !button
+                .as_ref()
+                .is_some_and(|button| asking.lasts(button, Instant::now()))
+            {
+                ask::approval(platform, asking.clone(), command, (element, end), &reason)?;
+                if let Some(button) = button {
+                    asking.offer(platform, button);
+                }
+            }
             let now = see(platform, frame, snapshot, command, rules)?;
             if approved_for(&now, command) != approved_for(&seen, command) {
                 return Err(Error::new(

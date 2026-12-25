@@ -160,6 +160,7 @@ impl Session {
         let mut closed: Vec<_> = handles.chain(self.window).collect();
         closed.dedup();
         closed.retain(|window| is_closed(platform, *window));
+        self.asking.over(&closed);
         if self.windows.most == 1 || closed.is_empty() {
             return closed;
         }
@@ -180,6 +181,8 @@ impl Session {
     /// stays.
     pub fn unbind(&mut self) {
         let window = self.window;
+        // Nothing says later that a window it does not have has closed.
+        self.asking.over(window.as_slice());
         self.windows.all.retain(|had| Some(had.handle) != window);
         self.forget();
     }

@@ -1,9 +1,10 @@
 //! Asking the person at the machine about a line the safety gate stopped.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
+use super::lasting::{self, Said};
 use crate::actions::{Command, Hold, Key, KeyCombo};
 use crate::config::Safety;
 use crate::error::{Error, ErrorCode};
@@ -24,6 +25,10 @@ pub(super) struct Asking {
     /// of this counts together.
     pub most: usize,
     put: Rc<Cell<usize>>,
+    /// How long a yes to a button that sends may last (see `lasting`), and
+    /// what was said of each, which every copy of this shares.
+    pub lasting: Duration,
+    pub said: Rc<RefCell<Vec<Said>>>,
 }
 
 impl Asking {
@@ -33,12 +38,14 @@ impl Asking {
             chars: safety.confirm_chars,
             most: usize::MAX,
             put: Rc::default(),
+            lasting: lasting::minutes(safety.send_minutes),
+            said: Rc::default(),
         }
     }
 
     /// Puts `question` to the person and gives their answer. Once the
     /// session has put as many as it may, nobody is asked, which is no yes.
-    fn put(&self, platform: &mut dyn Platform, question: &str) -> Result<Answer, Error> {
+    pub fn put(&self, platform: &mut dyn Platform, question: &str) -> Result<Answer, Error> {
         if self.put.get() >= self.most {
             let most = self.most;
             return Err(Error::new(
@@ -224,7 +231,7 @@ pub(super) fn real_input(platform: &mut dyn Platform, asking: &Asking) -> Result
          A step of its work cannot be done behind your windows. With a yes, offhand moves your \
          pointer, types, and opens or brings forward windows for the steps that need it.\n\
          Your own mouse or keyboard pauses that. A step that sends, deletes, pays or signs in \
-         still asks you each time."
+         still asks you."
     );
     match asking.put(platform, &question) {
         Ok(Answer::Yes) => Ok(()),

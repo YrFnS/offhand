@@ -13,6 +13,12 @@ of these is an open fault: those are in the
 - A window is checked right before an action, and Windows and X11 let it change
   between the check and the event. offhand checks before each event and lets go
   of what it holds, but the first moment cannot be closed.
+- A yes that lasts (`safety.send_minutes`) is for buttons of one name, in one
+  window and on one site. A page whose address offhand cannot read, as Firefox's
+  and those on Linux, is asked about each time, and so is a button in a dialog of
+  the window. offhand does not see what is sent or to whom, so an agent can send
+  anything there until the time is over. It ends with the session, and each run of
+  `offhand act` is a session of its own.
 - The shapes of guide mode stay while the window under them moves or scrolls,
   until `clear`, the next answer after a stop, or the end of offhand. They are
   drawn at an element that shows, on the person's desktop only, and in no other
@@ -192,6 +198,12 @@ of these is an open fault: those are in the
   Firefox asks for a profile, is read `web.page_reads` times over, since nothing
   tells it from one whose page is still to come. That took 0.3 s in place of
   0.02 s, and the answer says that no page was read.
+- An editor that a web page draws, in a browser or in an app built on one, can
+  drop a text that `set` gives it and take keys only. `set` reads such a field
+  back and fails. On the person's desktop Chromium takes no posted key while its
+  window is behind, and brings the window forward when a field of it is given the
+  keyboard (Edge, seen 2026-12-26), so background mode cannot type there. The
+  agent's own desktop can.
 - A slider or list that a web page builds from other elements is offered `set`,
   because nothing tells it apart. The line then fails and says where to look.
 - A slider of an older Windows control or of Windows Forms that only takes a

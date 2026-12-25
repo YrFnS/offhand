@@ -50,6 +50,9 @@ const STOP_GAP_MILLIS_LEAST: u32 = 200;
 /// and of escaped characters, and fails when one outgrows this.
 const REASON_CHARS: usize = 199;
 
+/// The most `safety.send_minutes` may be: a day's work.
+const SEND_MINUTES_MOST: u32 = 480;
+
 /// The most `safety.confirm_chars` may be: twice the default. The question
 /// shows at most four texts of this length, 30 lines of 80 characters, which
 /// with its own words still fit above the buttons on a screen 768 points
@@ -105,6 +108,14 @@ pub(super) fn check(safety: &Safety, rules: &RiskRules) -> Result<(), Error> {
                 rules.longest_word()
             ),
         ));
+    }
+    if safety.send_minutes > SEND_MINUTES_MOST {
+        return refuse(
+            "send_minutes",
+            &format!("is {}, longer than a yes may last", safety.send_minutes),
+            ASKS,
+            &format!("give {SEND_MINUTES_MOST} or less, or 0 to be asked each time"),
+        );
     }
     if safety.confirm_chars > CONFIRM_CHARS_MOST {
         return refuse(

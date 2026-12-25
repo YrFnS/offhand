@@ -117,6 +117,9 @@ Safety outranks speed and binary size.
   from every entry point.
 - Sending, deleting, paying and entering credentials wait for a confirmation
   that only a person at the machine can give. An MCP caller cannot confirm.
+  A yes is for one line. The one that may last is to a button whose only risk
+  is that it sends, when the person says so in a question of its own:
+  `safety.send_minutes`, the owner's choice of 2026-12-26.
 - Esc twice stops everything and releases held keys and buttons. The user's
   own mouse or keyboard input pauses the session.
 - Of several agents on one computer, a window belongs to the first that acts

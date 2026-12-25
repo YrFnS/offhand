@@ -53,6 +53,9 @@ mod guide_tests;
 mod held;
 mod hold;
 mod last_seen;
+mod lasting;
+#[cfg(test)]
+mod lasting_tests;
 mod limits;
 mod line;
 mod little;
