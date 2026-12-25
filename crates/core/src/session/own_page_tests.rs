@@ -210,19 +210,20 @@ fn the_stop_key_ends_a_line_before_the_next_ask_of_a_page() {
 }
 
 #[test]
-fn a_key_with_a_modifier_stays_needs_drive_for_an_element_of_a_page() {
-    for line in ["key ctrl+a", "key shift+a", "key tab ctrl+enter"] {
+fn a_combination_for_an_element_of_a_page_has_it_take_the_keyboard_first() {
+    for (line, code, posts) in [
+        ("key ctrl+a", None, 1),
+        ("key tab ctrl+f", None, 2),
+        // A risk shortcut: the person is asked.
+        ("key alt+f4", Some(ErrorCode::NeedsConfirm), 0),
+        // The clipboard is theirs.
+        ("key tab ctrl+v", Some(ErrorCode::NeedsDrive), 0),
+    ] {
         let mut fake = page(tree(), true);
-        fake.answer(Answer::Yes);
-        let lines = format!("focus #4\n{line}");
-        assert_eq!(
-            run(&mut fake, &lines),
-            Some(ErrorCode::NeedsDrive),
-            "{line}"
-        );
-        assert!(fake.asked().is_empty(), "{line}: the person was asked");
-        assert!(fake.asked_to_hold().is_empty(), "{line}");
-        assert!(untouched(&fake), "{line}");
+        let ran = run(&mut fake, &format!("focus #4\n{line}"));
+        assert_eq!(ran, code, "{line}");
+        assert_eq!(fake.posted().len(), posts, "{line}");
+        assert_eq!(fake.asked_to_hold(), asked(4, posts), "{line}");
     }
 }
 

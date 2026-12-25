@@ -20,10 +20,7 @@ pub(super) struct Posts {
 impl Posts {
     /// What `Platform::post` answers.
     pub(super) fn take(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
-        let to = match what {
-            Posted::Click { .. } | Posted::Wheel { .. } | Posted::Drag { .. } => None,
-            Posted::Text { to, .. } | Posted::Key { to, .. } => Some(*to),
-        };
+        let to = what.element();
         if to.is_some_and(|to| self.drawn_by_parent.contains(&to)) {
             return Err(Error::new(
                 ErrorCode::Unsupported,

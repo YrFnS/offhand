@@ -105,7 +105,10 @@ fn what_the_first_press_brings_up_is_judged_for_a_name_too() {
         let harmless = match last {
             Posted::Click { double, .. } => !double,
             Posted::Drag { part, .. } => *part == DragPart::LetGo,
-            Posted::Wheel { .. } | Posted::Text { .. } | Posted::Key { .. } => false,
+            Posted::Wheel { .. }
+            | Posted::Text { .. }
+            | Posted::Key { .. }
+            | Posted::Held { .. } => false,
         };
         assert!(harmless, "{named}: {last:?}");
     }

@@ -6,9 +6,9 @@ use std::iter;
 
 use super::menu::{self, Sends};
 use super::own_desktop::no_window;
-use super::own_input::plain;
+use super::own_input::holds;
 use super::stop_key::StopKey;
-use crate::actions::{Command, KeyPress};
+use crate::actions::{Command, KeyCombo, KeyPress};
 use crate::error::{Error, ErrorCode};
 use crate::perception::Snapshot;
 use crate::platform::{ElementHandle, Platform, Posted, WindowHandle};
@@ -19,9 +19,6 @@ use crate::safety::{self, RiskRules};
 // how much is typed after they pressed the key, and the agent can edit the
 // config file.
 const CHUNK: usize = 100;
-
-/// Why a click with a modifier is not posted.
-pub(super) const HOLDS_A_KEY: &str = "a click posted to a window cannot hold a modifier key down";
 
 /// What a `type` or a `key` line is posted under: the rules that say which
 /// pages get keys, and the call that judges the rest of a line as a line
@@ -195,8 +192,8 @@ pub(super) fn text(
 /// Posts each of `presses` to the typing target `to`, as often as it
 /// repeats, with a look at the stop key before each key after the first,
 /// as between the parts of a text, and at the watch window and the page's
-/// address before every key. Nothing is posted when one of them holds a
-/// modifier.
+/// address before every key. Nothing is posted when one of them is one that
+/// `holds` refuses.
 pub(super) fn keys(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
@@ -205,20 +202,26 @@ pub(super) fn keys(
     stop_key: &mut StopKey,
     rules: &RiskRules,
 ) -> Result<(), Error> {
-    plain(presses)?;
+    holds(presses)?;
     let window = window.ok_or_else(no_window)?;
     let all = presses.iter().map(|press| usize::from(press.repeat)).sum();
     let keys = presses
         .iter()
-        .flat_map(|press| iter::repeat_n(press.combo.key, usize::from(press.repeat)));
-    for (index, key) in keys.enumerate() {
+        .flat_map(|press| iter::repeat_n(press.combo, usize::from(press.repeat)));
+    for (index, KeyCombo { key, modifiers }) in keys.enumerate() {
         if index > 0 {
             stop_key.check(platform)?;
         }
+        let sends = if modifiers.is_empty() {
+            Sends::key(key)
+        } else {
+            Sends::Keys
+        };
+        let press = Posted::Key { to, key }.held(modifiers);
         let posted = shown(platform)
-            .and_then(|()| menu::clear(platform, window, Sends::key(key)))
+            .and_then(|()| menu::clear(platform, window, sends))
             .and_then(|()| page(platform, window, to, rules))
-            .and_then(|()| platform.post(window, &Posted::Key { to, key }));
+            .and_then(|()| platform.post(window, &press));
         posted.map_err(|error| after(index, all, "keys", error))?;
     }
     Ok(())

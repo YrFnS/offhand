@@ -166,6 +166,8 @@ mod own_address_tests;
 #[cfg(test)]
 mod own_break_tests;
 #[cfg(test)]
+mod own_combination_tests;
+#[cfg(test)]
 mod own_desktop_tests;
 #[cfg(test)]
 mod own_drag_tests;
