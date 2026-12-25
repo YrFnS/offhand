@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use super::admit::Step;
+use super::drive::no_place;
 use super::fresh::Spot;
 use super::own_drag;
 use super::own_mouse;
@@ -126,7 +127,7 @@ pub(super) fn perform(
             };
             platform.act(on.handle, &action)
         }
-        Step::Scroll { on: None, .. } => Err(needs_drive("a scroll with no element")),
+        Step::Scroll { on: None, .. } => Err(no_place()),
         Step::Open(target) => match desktop {
             Desktop::Person => Err(needs_drive(
                 "what `open` opens comes to the front and takes the keyboard",
@@ -202,7 +203,6 @@ pub(super) fn beyond(
             target: Some(Target::Element(id)),
             ..
         } => (!read(*id)?.capabilities.scroll).then_some("the element has no scroll action"),
-        Command::Scroll { target: None, .. } => Some("a scroll with no element"),
         Command::Set { element, .. } => match read(*element)? {
             field if field.capabilities.typed => Some("only the keyboard sets it"),
             list if list.lists_when_open() => Some("only a click opens the list"),
@@ -225,7 +225,9 @@ pub(super) fn beyond(
         } => Some("a `window` line changes what the person sees on their desktop"),
         Command::Open { .. } => Some("what `open` opens comes to the front and takes the keyboard"),
         // `names` has given a line that names its element the number of it.
+        // No mode turns the wheel at nothing, so drive mode is no way out.
         Command::Named(_)
+        | Command::Scroll { target: None, .. }
         | Command::Focus { .. }
         | Command::State { .. }
         | Command::Wait { .. }

@@ -236,7 +236,9 @@ pub(super) fn performs(
             "a drag from one window to another"
         }
         Command::Click { modifiers, .. } if !modifiers.is_empty() => HOLDS_A_KEY,
-        Command::Scroll { target: None, .. } => "a scroll with no element",
+        Command::Scroll { target: None, .. } => {
+            "a scroll that names no element; name the one to scroll, as in `scroll #20 down`"
+        }
         Command::Key { presses } => return plain(presses),
         Command::Click { .. }
         | Command::Drag { .. }

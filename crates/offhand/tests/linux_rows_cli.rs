@@ -141,12 +141,12 @@ fn a_point_is_a_pixel_of_the_picture_mapped_to_the_screen_and_nothing_else_is_ac
         reply.text
     );
     println!("RAN: offhand mcp drive: a point after an observe that sent no picture: stale_ref");
-    // `offhand act` sends no picture: a point is stale_ref in both real modes.
+    // `offhand act` sends no picture, so it takes no point in either real mode.
     for mode in ["drive", "background"] {
         let ran = act(A, &empty, &NONE, Some(mode), &["click 5,5"]);
-        assert_eq!(ran.code(), "stale_ref", "{}", ran.out);
+        assert_eq!(ran.code(), "invalid_command", "{}", ran.out);
     }
-    println!("RAN: offhand act --mode drive|background \"click 5,5\": stale_ref");
+    println!("RAN: offhand act --mode drive|background \"click 5,5\": invalid_command");
 }
 
 #[test]
