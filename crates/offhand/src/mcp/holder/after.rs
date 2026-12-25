@@ -86,10 +86,15 @@ impl Holder {
         };
         let asked = (text.is_some())
             .then(|| settled.snapshot.view(&asked, &self.limits))
-            .transpose()?
-            .filter(|view| !view.elements().is_empty())
-            .map(|view| view.to_text());
-        let missed = text.is_some() && asked.is_none();
+            .transpose()?;
+        let missed = (asked.as_ref()).is_some_and(|view| view.elements().is_empty());
+        let asked = asked.map(|view| view.to_text());
+        // With no element it is what the search did not see, if anything.
+        let (asked, not_seen) = if missed {
+            (None, asked.unwrap_or_default())
+        } else {
+            (asked, String::new())
+        };
         // Whatever else is answered: nobody may take it for the window that
         // `open` brought. A name is refused here until `observe` too.
         let aside = |window: &Window| {
@@ -119,7 +124,8 @@ impl Holder {
             } else {
                 "the window reads as before"
             };
-            return Ok(Some(format!("snapshot {was} still holds: {what}{aside}")));
+            let said = format!("snapshot {was} still holds: {what}{aside}\n{not_seen}");
+            return Ok(Some(said.trim_end().to_owned()));
         }
         bound.sparse = settled
             .snapshot
@@ -142,11 +148,12 @@ impl Holder {
             None if chars == 0 => String::new(),
             None => after(&now, before.as_ref().map(|view| (was, view)), chars),
         };
-        let missed = if missed {
-            "no element holds the text\n"
-        } else {
-            ""
-        };
+        // The window says some of it below by itself.
+        let not_seen = not_seen.lines().filter(|line| !shown.contains(line));
+        let missed: String = (missed.then_some("no element holds the text").into_iter())
+            .chain(not_seen)
+            .map(|line| format!("{line}\n"))
+            .collect();
         let aside = aside(&window).map(|said| said + "\n");
         let answer = format!(
             "snapshot {}\nwindow {}\n{}{missed}{shown}",
