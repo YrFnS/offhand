@@ -14,6 +14,7 @@
 //! read as a command. What the files say is data: their keys are read,
 //! and nothing in them is followed but the command line the entry names.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::process::CommandExt;
@@ -52,9 +53,14 @@ pub(crate) struct Launch {
     pub(crate) folder: Option<PathBuf>,
 }
 
+/// A variable of the environment a program is started with, and what it holds
+/// there, or None for one that is taken away.
+pub(crate) type Variable = (&'static str, Option<OsString>);
+
 /// A program that `launch` started.
 #[derive(Debug)]
 pub(crate) struct Started {
+    pub(crate) id: u32,
     /// Its path, as an error shows it.
     program: String,
     /// How it ended, once it has.
@@ -77,7 +83,7 @@ pub(crate) fn open_in(
 ) -> Result<(), Error> {
     let (target, asked) = (target.clone(), Instant::now());
     let find = move || resolve(&target, names, &places);
-    let started = in_time(timeout, find, launch)?;
+    let started = in_time(timeout, find, |found| launch(found, &[]))?;
     let left = timeout.saturating_sub(asked.elapsed());
     started.runs(left.min(ENDS_AT_ONCE))
 }
@@ -315,8 +321,9 @@ fn build(
 /// Starts `launch` as a program of its own: in a process group of its own,
 /// so a stop sent to offhand's group does not reach it, with nothing to
 /// read and nowhere to write. No shell reads its words. A thread waits for
-/// it to end, so that it leaves no zombie behind.
-pub(crate) fn launch(launch: &Launch) -> Result<Started, Error> {
+/// it to end, so that it leaves no zombie behind. Its environment is the one
+/// offhand runs in, but for `variables`.
+pub(crate) fn launch(launch: &Launch, variables: &[Variable]) -> Result<Started, Error> {
     let mut command = Command::new(&launch.program);
     command
         .args(&launch.args)
@@ -327,6 +334,12 @@ pub(crate) fn launch(launch: &Launch) -> Result<Started, Error> {
     if let Some(folder) = &launch.folder {
         command.current_dir(folder);
     }
+    for (name, value) in variables {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
     let program = printable(&launch.program.to_string_lossy());
     let mut child = command.spawn().map_err(|error| {
         Error::new(
@@ -334,10 +347,11 @@ pub(crate) fn launch(launch: &Launch) -> Result<Started, Error> {
             format!("Linux could not start `{program}`: {error}"),
         )
     })?;
+    let id = child.id();
     let (sender, ended) = mpsc::channel();
     // Nobody listens to a program that ends later than `runs` looks.
     thread::spawn(move || child.wait().map(|status| sender.send(status)));
-    Ok(Started { program, ended })
+    Ok(Started { id, program, ended })
 }
 
 impl Started {
@@ -345,7 +359,7 @@ impl Started {
     /// status that is not 0, or a signal. One that ends with 0 is no
     /// failure: a second start of an app hands what it was given to the
     /// copy that runs, and ends.
-    fn runs(&self, watched: Duration) -> Result<(), Error> {
+    pub(crate) fn runs(&self, watched: Duration) -> Result<(), Error> {
         match self.ended.recv_timeout(watched) {
             Ok(status) if !status.success() => Err(Error::new(
                 ErrorCode::Io,

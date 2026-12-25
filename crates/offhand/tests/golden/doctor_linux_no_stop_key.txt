@@ -9,4 +9,5 @@ problem  stop key: offhand cannot watch for `esc`, the key that stops it: the ke
          Set safety.stop_key in the settings file to a named key such as esc or f12, a letter from a to z or a digit that your keyboard layout has.
 ok       window list: the window manager publishes a window list, so `offhand windows` and window lines work
 ok       screenshots: pictures of windows and displays work, and a compositing manager runs, so a window that another one covers has a picture too
+ok       the agent's own desktop: what a desktop of the agent's own needs is installed (`--desktop own`)
 1 problem found

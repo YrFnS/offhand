@@ -37,7 +37,10 @@ impl LinuxPlatform {
 
     /// A connection to the accessibility bus for one call of the platform.
     pub(super) fn bus(&self) -> Result<Bus, Error> {
-        let named = Named::read(Some(&self.desktop));
+        let named = match &self.own {
+            Some(own) => own.buses(&self.desktop),
+            None => Named::read(Some(&self.desktop)),
+        };
         let (bus, _) = a11y_bus::open(&named, self.request)?;
         bus.lasts(self.request * READS);
         Ok(bus)

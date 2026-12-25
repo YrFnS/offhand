@@ -61,6 +61,12 @@
         "message": "not checked, because no X11 display answered",
         "name": "screenshots",
         "status": "unknown"
+      },
+      {
+        "fix": null,
+        "message": "what a desktop of the agent's own needs is installed (`--desktop own`)",
+        "name": "the agent's own desktop",
+        "status": "ok"
       }
     ],
     "problems": 1,

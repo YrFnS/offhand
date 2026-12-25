@@ -242,6 +242,7 @@ fn two_agents_have_the_same_classic_and_the_same_packaged_app_open() {
     // names its package.
     let none = OwnDesktop {
         packaged_apps: Vec::new(),
+        ..OwnDesktop::default()
     };
     agent.0.set_own_packaged(&none);
     let refused = agent.open("mspaint").expect_err("no setting names it");
