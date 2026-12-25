@@ -11,6 +11,7 @@ fn kept(paths: &[&str]) -> Vec<Kept> {
         password: false,
         parent_selects: false,
         pane: None,
+        reads_text: false,
     };
     paths.iter().map(node).collect()
 }
