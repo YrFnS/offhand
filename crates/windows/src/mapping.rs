@@ -59,6 +59,9 @@ pub(crate) enum Setting {
     Slider,
     /// The element takes a number inside the range it says (`range`).
     Range,
+    /// The element is a date picker, which takes a date, a time or both
+    /// (`dates`).
+    Date,
     /// The element is a closed list, and the option of that name is chosen
     /// (`platform::choose`).
     Option,
