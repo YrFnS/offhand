@@ -98,6 +98,9 @@ of these is an open fault: those are in the
 - `offhand act` there names elements the caller has not seen. Each is checked by
   role and name when its line runs. `offhand mcp` shows the window first.
 - Accessibility actions run with the watch window off; posted input does not.
+- The watch window lets clicks through, so nobody can drag or close it. While a
+  run lasts, move and size it in the config file: `corner` and `side_pixels`
+  under `[watch]`. `show` is read when a run starts.
 - Some popups of the system are missing from the watch window. With several
   agents, watch windows overlap once no place is free.
 

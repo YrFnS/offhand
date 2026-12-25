@@ -32,6 +32,7 @@ mod screenshot;
 mod timing;
 mod vendor;
 mod watch;
+mod watch_now;
 mod web;
 
 pub use actions::Actions;
@@ -48,6 +49,7 @@ pub use screenshot::ScreenshotSettings;
 pub use timing::TimingLog;
 pub use vendor::{ANTHROPIC_URL, VENDORS, Vendor};
 pub use watch::{Corner, Watch};
+pub use watch_now::WatchNow;
 pub use web::Web;
 
 /// The config file. A missing key keeps its default; an unknown key is an

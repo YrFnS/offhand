@@ -171,17 +171,24 @@ fn named(app: &str) -> String {
     format!("\"{}\"", visible(app).replace('"', &escape('"')))
 }
 
+/// What the watch window says at its top, the fullest wording first: the
+/// first one that fits is painted, and else the last, cut at its end.
+pub(super) type Lines = [String; 3];
+
 /// The line at the top of the watch window: what it is, and the program in
 /// front of what it draws. When it draws nothing it says why: nothing is
 /// open, or programs run there and none has a window to draw, with their
 /// number, so that a desktop with something on it never reads as empty.
 /// Windows it does not draw because they are off the screen are counted in
-/// it. The program's name comes last: a line too long for the window is
-/// cut at its end, and that is then the name and not offhand's words.
-/// A watch window that is not in the first place says which it is in, as
+/// it. A watch window that is not in the first place says which it is in, as
 /// "agent 2's desktop", so that the person can tell several apart. That is
 /// no wider than "the agent's desktop" up to 99.
-pub(super) fn caption(scene: &Scene) -> String {
+///
+/// The program's name comes last, and a longer one takes the room of the
+/// words before it: the second wording says less of what the window is, and
+/// the third counts nothing off the screen beside a name. What is cut of the
+/// third is then the end of the name, and not offhand's own first word.
+pub(super) fn lines(scene: &Scene) -> Lines {
     let off = format!("{} off screen", some(scene.outside, "window"));
     let programs = some(scene.programs, "program");
     let said = match (&scene.app, scene.programs, scene.outside) {
@@ -191,10 +198,42 @@ pub(super) fn caption(scene: &Scene) -> String {
         (None, _, 0) => format!("{programs}, no window to show"),
         (None, _, _) => format!("{programs}, {off}"),
     };
-    match scene.place {
-        0 => format!("{TITLE}: {said}"),
-        place => format!("offhand: agent {}'s desktop: {said}", place + 1),
+    let (title, short) = match scene.place {
+        0 => (TITLE.to_owned(), "offhand".to_owned()),
+        place => {
+            let agent = place + 1;
+            (
+                format!("offhand: agent {agent}'s desktop"),
+                format!("offhand, agent {agent}"),
+            )
+        }
+    };
+    let least = scene.app.as_deref().map_or_else(|| said.clone(), named);
+    [
+        format!("{title}: {said}"),
+        format!("{short}: {said}"),
+        format!("{short}: {least}"),
+    ]
+}
+
+/// `cut`, a part of a window counted from the window's own corner, as a
+/// thumbnail counts it whose source is `source` pixels wide and high. One of
+/// a window that Windows moved counted from that corner, unseen border and
+/// all. A source of the size of the `frame` the window is drawn in, which
+/// starts `inset` right of and below that corner, has no such border.
+pub(super) fn counted(
+    cut: [i32; 4],
+    (frame, inset): (Bounds, (i32, i32)),
+    source: (i32, i32),
+) -> [i32; 4] {
+    if (i64::from(source.0), i64::from(source.1))
+        != (i64::from(frame.width), i64::from(frame.height))
+    {
+        return cut;
     }
+    let [left, top, right, bottom] = cut;
+    let (across, down) = inset;
+    [left - across, top - down, right - across, bottom - down]
 }
 
 /// Where a side that starts at `start` and is `size` long ends.

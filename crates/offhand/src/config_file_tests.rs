@@ -42,6 +42,15 @@ fn file(folder: &Path, profile: &Path) -> PathBuf {
     file
 }
 
+/// The watch window reads the file again while it is there.
+#[test]
+fn the_config_says_which_file_it_came_from() {
+    let folder = scratch("watched");
+    let file = file(&folder, &folder.join("profile"));
+    let config = load(Some(&file)).expect("a valid config");
+    assert_eq!(config.watch.file, Some(file));
+}
+
 /// Every command loads the config, so loading reads no folder: one that
 /// cannot be read, or is a browser's own, fails the start of a browser
 /// (see the Windows platform's tests) and no other command.
