@@ -2,6 +2,8 @@
 //! `_NET_CLIENT_LIST` (EWMH), each with what is known of the process
 //! behind it.
 
+use std::cmp::Reverse;
+
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{Window, WindowHandle};
@@ -16,6 +18,8 @@ use crate::x11::{Desktop, lost, there};
 // shortcut: a title longer than 4096 bytes is cut; read the rest (the reply
 // says how much is left) if a real title ever is.
 const TITLE_LONGS: u32 = 1024;
+/// How many of the types a window names are read. EWMH has thirteen.
+const TYPES_MOST: u32 = 32;
 
 /// The process behind a window, as the window and `/proc` report it at one
 /// moment.
@@ -39,11 +43,11 @@ impl Maker {
     }
 }
 
-/// The managed windows in the window manager's own order, which is the
-/// order they were first shown in, each with the process behind it.
-// shortcut: every managed window is listed, a panel or a desktop window
-// too; leave out the types and states a task bar skips once a desktop that
-// has them is run.
+/// The managed windows from the one in front to the one at the back, each
+/// with the process behind it, without the panels and the desktop windows
+/// (`furniture`). Where the window manager publishes no stacking order, they
+/// come in the order they were first shown in, and so does what that order
+/// leaves out, after the rest.
 pub(crate) fn made(desktop: &Desktop) -> Result<Vec<(Window, Maker)>, Error> {
     let atoms = desktop.atoms;
     let clients = desktop.property(desktop.root, atoms._NET_CLIENT_LIST, u32::MAX)?;
@@ -60,14 +64,37 @@ pub(crate) fn made(desktop: &Desktop) -> Result<Vec<(Window, Maker)>, Error> {
     for id in clients.value32().into_iter().flatten() {
         // A window that closed while it was listed is left out.
         if let Some((mut window, maker)) = read(desktop, id)? {
-            if asks(desktop, id, question, &maker, &own)? {
+            if furniture(desktop, id)? || asks(desktop, id, question, &maker, &own)? {
                 continue;
             }
             window.focused = active == Some(id);
             found.push((window, maker));
         }
     }
+    let stack = stacked(desktop)?;
+    let place = |window: &Window| {
+        stack
+            .iter()
+            .position(|id| u64::from(*id) == window.handle.0)
+    };
+    found.sort_by_key(|(window, _)| Reverse(place(window)));
     Ok(found)
+}
+
+/// Whether the window `id` is a part of the desktop itself and no app's
+/// window: a panel or the window behind all others, as its
+/// `_NET_WM_WINDOW_TYPE` (EWMH) says. The property names types from the one
+/// that fits best to the one that fits least, and a desktop's own type may
+/// come first, so any of them counts.
+fn furniture(desktop: &Desktop, id: Id) -> Result<bool, Error> {
+    let atoms = desktop.atoms;
+    let kinds = [
+        atoms._NET_WM_WINDOW_TYPE_DOCK,
+        atoms._NET_WM_WINDOW_TYPE_DESKTOP,
+    ];
+    let named = desktop.property(id, atoms._NET_WM_WINDOW_TYPE, TYPES_MOST)?;
+    let named = named.as_ref().and_then(GetPropertyReply::value32);
+    Ok(named.is_some_and(|mut named| named.any(|kind| kinds.contains(&kind))))
 }
 
 /// The window the window manager says has the keyboard.
@@ -84,7 +111,7 @@ pub(crate) fn dialog_of(desktop: &Desktop, id: Id) -> Result<Option<Id>, Error> 
 
 /// The managed windows from the one at the back to the one in front, or
 /// none where the window manager does not say.
-pub(crate) fn stacked(desktop: &Desktop) -> Result<Vec<Id>, Error> {
+fn stacked(desktop: &Desktop) -> Result<Vec<Id>, Error> {
     let stack = desktop.atoms._NET_CLIENT_LIST_STACKING;
     let stack = desktop.property(desktop.root, stack, u32::MAX)?;
     let ids = stack.as_ref().and_then(GetPropertyReply::value32);
