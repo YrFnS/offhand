@@ -130,6 +130,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | A line names its element: `click "Save"` | A | works | compiles | compiles |
 | An element is checked again right before the action, and refused if it changed or is disabled | G F | works | works | compiles |
 | Typing in any keyboard layout, at a set pace | G F D | works | works | none |
+| A key line presses punctuation keys, by the keyboard layout of the window in front | – | compiles | none | none |
 | `set` checks that the keyboard is in the field, where only the keyboard can write it | G | none | compiles | none |
 | `open` for apps, folders and web addresses | G F | works | works | none |
 | `toggle`, `check`, `uncheck`, `expand`, `collapse` and `select` | A | works | works | none |
