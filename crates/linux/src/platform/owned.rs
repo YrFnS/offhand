@@ -17,7 +17,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::{Window, WindowHandle};
+use offhand_core::platform::{MadeBy, Window, WindowHandle};
 use x11rb::protocol::xproto::Window as Id;
 
 use super::{LinuxPlatform, gone};
@@ -76,6 +76,15 @@ pub(crate) fn leads(desktop: &Desktop, window: Id, of: Id) -> Result<bool, Error
 }
 
 impl LinuxPlatform {
+    /// What `Platform::made_by` answers. A server that is not asked, or does
+    /// not answer, says nothing.
+    pub(super) fn maker_of(&self, window: WindowHandle) -> MadeBy {
+        let Ok(id) = u32::try_from(window.0) else {
+            return MadeBy::Gone;
+        };
+        window_list::seen(&self.desktop, id).map_or(MadeBy::Unknown, MadeBy::from)
+    }
+
     /// Fails unless `window` is still the window the latest listing gave
     /// its handle out for.
     pub(super) fn admit(&self, window: WindowHandle) -> Result<(), Error> {

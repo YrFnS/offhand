@@ -5,7 +5,9 @@ use crate::text::{is_invisible, is_unprintable, printable, quote, visible};
 
 /// The one thing an `open` line names. Which of the three it is shows in
 /// how the text is written, so telling them apart reads nothing on the
-/// machine: whether the thing is there is the platform's to find out.
+/// machine: whether the thing is there is the platform's to find out. The
+/// text is never run as a command and no shell reads it: an app's name is only
+/// matched, and a path or an address goes to its app as itself, no option.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenTarget {
     /// An address: a scheme of two characters or more, a colon and the
@@ -15,7 +17,8 @@ pub enum OpenTarget {
     /// A folder, by its path: text that starts with a drive letter and a
     /// colon, or holds a `/` or a `\`.
     Folder(String),
-    /// An app, by its name: any other text, without the spaces around it.
+    /// An app, by its name: any other text, without the spaces around it. It
+    /// is the one `pick` chooses among those installed, running or not.
     App(String),
 }
 

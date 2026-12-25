@@ -2,7 +2,7 @@
 //! means the same in both.
 
 use offhand_core::perception::{Bounds, Role, Snapshot};
-use offhand_core::platform::{ElementHandle, RawElement, WindowHandle};
+use offhand_core::platform::{ElementHandle, MadeBy, RawElement, WindowHandle};
 
 /// The window the trees below are read from, unless a test says another.
 const WINDOW: WindowHandle = WindowHandle(1);
@@ -30,7 +30,7 @@ fn tree() -> RawElement {
 fn mark(change: impl FnOnce(&mut RawElement)) -> String {
     let mut tree = tree();
     change(&mut tree);
-    Snapshot::from_tree(tree).mark(WINDOW)
+    Snapshot::from_tree(tree).mark(WINDOW, MadeBy::Unknown)
 }
 
 /// A mark is printed by one run and compared by another, which may be a
@@ -45,19 +45,37 @@ fn mark(change: impl FnOnce(&mut RawElement)) -> String {
 fn the_mark_of_a_tree_in_a_window_is_fixed_for_good() {
     assert_eq!(mark(|_| {}), "9ee6288c90e2e3f8");
     let empty = Snapshot::from_tree(node(Role::Window, "", vec![]));
-    assert_eq!(empty.mark(WINDOW), "a22faed54a33810b");
+    assert_eq!(empty.mark(WINDOW, MadeBy::Unknown), "a22faed54a33810b");
 }
 
 /// Two windows can show the same tree, as two apps do with one common
 /// dialog: a ref read from one names nothing in the other.
 #[test]
 fn the_same_tree_in_another_window_has_another_mark() {
-    let in_window = |handle| Snapshot::from_tree(tree()).mark(WindowHandle(handle));
+    let in_window =
+        |handle| Snapshot::from_tree(tree()).mark(WindowHandle(handle), MadeBy::Unknown);
     assert_eq!(in_window(1), "9ee6288c90e2e3f8");
     assert_eq!(in_window(2), "187eeb6e80ad1d99");
     // Every byte of the handle counts, in a fixed order.
     assert_eq!(in_window(0x0102_0304_0506_0708), "295c9e9e4c423093");
     assert_eq!(in_window(0x0807_0605_0403_0201), "06fd4c43b235bb5b");
+}
+
+/// An OS gives the handle of a window that closed to a new one, which can show
+/// the same elements, as the same app does when it is started again.
+#[test]
+fn the_same_tree_in_a_window_of_another_process_has_another_mark() {
+    let by = |id, started| {
+        let made = MadeBy::Process { id, started };
+        Snapshot::from_tree(tree()).mark(WINDOW, made)
+    };
+    // `struct.pack("<IQ", id, started)` after the handle.
+    assert_eq!(by(0x0102_0304, 0x0102_0304_0506_0708), "7336b3e3c6491384");
+    assert_eq!(by(7, 100), by(7, 100));
+    assert_ne!(by(7, 100), by(8, 100));
+    // The id of a process that ended goes to a new one as well.
+    assert_ne!(by(7, 100), by(7, 101));
+    assert_ne!(by(7, 100), mark(|_| {}));
 }
 
 #[test]

@@ -5,7 +5,7 @@ use super::{FakePlatform, Received};
 use crate::actions::WindowChange;
 use crate::error::Error;
 use crate::perception::Bounds;
-use crate::platform::{Placed, WindowHandle, WindowState};
+use crate::platform::{MadeBy, Placed, WindowHandle, WindowState};
 
 /// How the scripted desktop answers a request to bring a window to the
 /// front.
@@ -33,9 +33,28 @@ pub(super) struct Placing {
     stuck: bool,
     /// What `Platform::restore_takes_front` answers.
     back_in_front: bool,
+    /// Who made a window, where a test says so.
+    made: Vec<(WindowHandle, MadeBy)>,
 }
 
 impl FakePlatform {
+    /// Scripts who made the window that has the handle `window` from now on.
+    pub fn set_made_by(&mut self, window: WindowHandle, made: MadeBy) {
+        self.placing.made.retain(|(of, _)| *of != window);
+        self.placing.made.push((window, made));
+    }
+
+    /// What `Platform::made_by` answers: that nobody knows, unless a test
+    /// said, and that nothing has the handle where no window is scripted.
+    pub(super) fn maker_of(&self, window: WindowHandle) -> MadeBy {
+        if self.tree(window).is_err() {
+            return MadeBy::Gone;
+        }
+        let mut made = self.placing.made.iter();
+        made.find(|(of, _)| *of == window)
+            .map_or(MadeBy::Unknown, |(_, made)| *made)
+    }
+
     /// Every change `window` was asked for, oldest first, each with its
     /// window, whether the desktop made it or not. A look is not listed.
     pub fn window_changes(&self) -> &[(WindowHandle, WindowChange)] {
