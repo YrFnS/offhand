@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::api::Api;
 use super::config_tests::Temporary;
+use super::key::no_store;
 use super::own_key::OwnKey;
 use super::own_key_server::{Answer, Server, body};
 use super::own_key_tests::{TURN, settings, with_key};
@@ -60,7 +61,7 @@ fn model(server: &Server, name: HarnessName) -> OwnKey {
         name,
         ..settings(&server.base())
     };
-    OwnKey::new(&settings, &with_key).expect("an endpoint")
+    OwnKey::new(&settings, &with_key, &no_store).expect("an endpoint")
 }
 
 /// The reply to one turn, and every text that was handed over before it.
@@ -178,7 +179,7 @@ fn a_text_is_handed_over_while_the_next_one_is_still_written() {
         reply_millis: 900,
         ..settings(&server.base())
     };
-    let mut hasty = OwnKey::new(&hasty, &with_key).expect("an endpoint");
+    let mut hasty = OwnKey::new(&hasty, &with_key, &no_store).expect("an endpoint");
     let reply = hasty.reply_in_parts(&TURN, &mut |text| {
         if text.is_some() {
             std::thread::sleep(Duration::from_millis(700));

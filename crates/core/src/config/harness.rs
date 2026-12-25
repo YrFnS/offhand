@@ -118,6 +118,12 @@ pub struct Harness {
     /// folder of the config file. No key is taken from a file that others can
     /// open. Empty: none.
     pub key_file: PathBuf,
+    /// Take the key of the endpoint from the key store of the system, where
+    /// `offhand key set` put it: Credential Manager on Windows, the Secret
+    /// Service on Linux. It is stored for the host it goes to, so a file that
+    /// names another host gets none of it. Not beside `key_env` or
+    /// `key_file`.
+    pub key_store: bool,
     /// How little the model of an endpoint is asked to think before each
     /// reply (`reasoning_effort`), as the service names it, the least first.
     /// A run asks with the first word its model does not refuse, and with
@@ -165,6 +171,7 @@ impl Default for Harness {
             base_url: String::new(),
             key_env: String::new(),
             key_file: PathBuf::new(),
+            key_store: false,
             efforts: ["minimal", "low"].map(str::to_owned).into(),
             pictures: false,
             reply_tokens: 16_000,
@@ -230,6 +237,12 @@ impl Harness {
         if self.name != HarnessName::Vendor && !self.key_file.as_os_str().is_empty() {
             return invalid("harness.key_file is for a harness.name of `vendor` alone");
         }
+        if self.key_store && (!self.key_env.is_empty() || !self.key_file.as_os_str().is_empty()) {
+            return invalid(
+                "harness.key_store is in place of harness.key_env and harness.key_file, so give \
+                 one of the three",
+            );
+        }
         match self.name {
             HarnessName::None
             | HarnessName::Claude
@@ -248,10 +261,13 @@ impl Harness {
                 "harness.model must name the model when harness.name is `anthropic`: offhand has \
                  no model of its own",
             ),
-            HarnessName::Anthropic if self.base_url.is_empty() && self.key_env.is_empty() => {
+            HarnessName::Anthropic
+                if self.base_url.is_empty() && self.key_env.is_empty() && !self.key_store =>
+            {
                 invalid(
                     "harness.key_env must name the variable that holds your key when \
-                     harness.name is `anthropic`: `OFFHAND_`, then letters, digits and `_`",
+                     harness.name is `anthropic`: `OFFHAND_`, then letters, digits and `_`; or \
+                     set harness.key_store = true",
                 )
             }
             HarnessName::OpenaiCompatible | HarnessName::Anthropic => Ok(()),
