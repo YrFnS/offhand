@@ -16,6 +16,7 @@
 //! as "Closes the window"), not content.
 
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
@@ -38,10 +39,11 @@ pub(super) const PROPERTIES: [UIA_PROPERTY_ID; 3] = [
 ];
 
 /// The most UTF-16 units of a text that UI Automation gives as the value of
-/// a text box it reads through MSAA (Windows 11, a text box and a rich text
-/// box of Windows Forms with 176,427). A control that says its value by
-/// itself can have more: one of Windows Forms gave 10,008.
-pub(crate) const VALUE_UNITS: usize = 4095;
+/// a text box it reads through MSAA. A text box and a rich text box of
+/// Windows Forms with 176,427 gave 4,095 on Windows 11. On Windows Server
+/// 2025 a text box gave 4,096 and a rich one 4,095. A control that says its
+/// value by itself can have more: one of Windows Forms gave 10,008.
+pub(crate) const VALUE_UNITS: RangeInclusive<usize> = 4095..=4096;
 
 /// The control types of a row: an item of a list, and an item of a grid.
 pub(super) const ROWS: [UIA_CONTROLTYPE_ID; 2] =
@@ -123,10 +125,10 @@ fn gather(node: &IUIAutomationElement, holdings: &mut Holdings) -> Result<()> {
 }
 
 /// Whether the value an element `held` is the start of a longer one, for all
-/// that can be told from it: one that has `VALUE_UNITS` by chance is taken
+/// that can be told from it: one that has that many by chance is taken
 /// for it too. `platform::whole` reads the rest.
 pub(super) fn cut(properties: &Properties, held: &Held) -> bool {
-    let full = |value: &String| value.encode_utf16().count() == VALUE_UNITS;
+    let full = |value: &String| VALUE_UNITS.contains(&value.encode_utf16().count());
     mapping::value_may_be_read(properties) && held.value.as_ref().is_some_and(full)
 }
 

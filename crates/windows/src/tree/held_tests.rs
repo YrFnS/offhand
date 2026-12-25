@@ -138,16 +138,19 @@ fn a_value_as_long_as_one_can_be_is_taken_for_the_start_of_a_text() {
         value: Some("\u{e9}".repeat(units)),
         described: None,
     };
-    assert!(cut(&valued(false), &held(VALUE_UNITS)));
+    let (few, most) = (*VALUE_UNITS.start(), *VALUE_UNITS.end());
+    for units in VALUE_UNITS {
+        assert!(cut(&valued(false), &held(units)), "{units}");
+    }
     // What says its value by itself can have a longer one, which is whole.
-    for units in [0, 80, VALUE_UNITS - 1, VALUE_UNITS + 1, 10_008] {
+    for units in [0, 80, few - 1, most + 1, 10_008] {
         assert!(!cut(&valued(false), &held(units)), "{units}");
     }
     let password = Properties {
         password: true,
         ..valued(false)
     };
-    assert!(!cut(&password, &held(VALUE_UNITS)));
+    assert!(!cut(&password, &held(few)));
     assert!(!cut(&plain(), &described("Size: 4 KB")));
 }
 
