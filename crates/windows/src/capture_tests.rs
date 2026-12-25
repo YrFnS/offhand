@@ -66,7 +66,7 @@ fn a_picture_is_cut_to_the_part_of_the_window_that_shows() {
     };
     let reds = |shows: Bounds| -> Vec<u8> {
         let rgb = part(&pixels, whole, shows);
-        rgb.chunks_exact(3).map(|pixel| pixel[0]).collect()
+        rgb.into_iter().step_by(3).collect()
     };
     assert_eq!(reds(whole), (0..12).collect::<Vec<u8>>());
     // One pixel of rim at the left, the right and the bottom.
