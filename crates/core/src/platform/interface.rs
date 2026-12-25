@@ -19,6 +19,7 @@ use super::window::{Placed, Window, WindowHandle};
 use crate::actions::{Key, WindowChange};
 use crate::config::Watch;
 use crate::error::Error;
+use crate::perception::Bounds;
 
 /// One operating system, as core sees it: it reports facts and performs
 /// acts, and decides nothing. Core checks the safety gate and the mode
@@ -261,6 +262,12 @@ pub trait Platform {
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
         let _ = (window, x, y);
         cannot("say which window shows at a point")
+    }
+
+    /// The part of `whole`, where `windows` lists `window`, that a picture of
+    /// it shows now: all of it, unless `capture` leaves a rim out.
+    fn pictured(&mut self, _: WindowHandle, whole: Bounds) -> Bounds {
+        whole
     }
 
     /// The element of `window` at the screen point (`x`, `y`) right now, with

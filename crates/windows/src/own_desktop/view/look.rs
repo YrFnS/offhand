@@ -21,8 +21,7 @@ use offhand_core::perception::Bounds;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE,
-    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DWMWA_EXTENDED_FRAME_BOUNDS,
-    DwmGetWindowAttribute, DwmRegisterThumbnail, DwmUnregisterThumbnail,
+    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmRegisterThumbnail, DwmUnregisterThumbnail,
     DwmUpdateThumbnailProperties,
 };
 use windows::Win32::Graphics::Gdi::{
@@ -279,22 +278,10 @@ fn maker(process: u32, job: HANDLE) -> (bool, String) {
 /// own rectangle it starts, to the right and down. None for a window that
 /// covers no pixel.
 fn bounds(hwnd: HWND) -> Option<(Bounds, (i32, i32))> {
-    let (mut own, mut drawn) = (RECT::default(), RECT::default());
+    let mut own = RECT::default();
     // SAFETY: the pointer is to `own`, which the call fills.
     unsafe { GetWindowRect(hwnd, &raw mut own) }.ok()?;
-    // SAFETY: this attribute is one `RECT`, and the pointer and size
-    // passed are those of `drawn`.
-    let framed = unsafe {
-        DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_EXTENDED_FRAME_BOUNDS,
-            (&raw mut drawn).cast(),
-            size_of::<RECT>() as u32,
-        )
-    };
-    if framed.is_err() {
-        drawn = own;
-    }
+    let drawn = crate::frame::drawn(hwnd).unwrap_or(own);
     Some((
         mapping::bounds(drawn)?,
         (drawn.left - own.left, drawn.top - own.top),
