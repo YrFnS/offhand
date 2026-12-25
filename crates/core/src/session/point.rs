@@ -114,6 +114,7 @@ fn named(command: &Command) -> Vec<(u32, u32)> {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
+        | Command::Clipboard { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => Vec::new(),

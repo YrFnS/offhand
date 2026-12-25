@@ -83,7 +83,7 @@ pub(super) fn paths(folder: &Path, window: Numbered) -> (PathBuf, PathBuf) {
 }
 
 /// The lock on `path`. None while another holds it.
-fn locked(files: &Files, path: &Path) -> Result<Option<File>, Error> {
+pub(super) fn locked(files: &Files, path: &Path) -> Result<Option<File>, Error> {
     let file = files.lock(path);
     let file = file.map_err(|error| failed("opening", path, &error))?;
     match file.try_lock() {

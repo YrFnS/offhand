@@ -30,7 +30,7 @@ use crate::observe::{COMMAND_LINE, choose};
 /// What the command did.
 pub enum Outcome {
     Planned(Plan),
-    Ran(Ran),
+    Ran(Box<Ran>),
 }
 
 /// What a dry run would do, step by step.
@@ -143,7 +143,7 @@ pub fn run_on<'p>(
         let text = args.text.as_deref().filter(|_| result.stopped.is_none());
         let window = (marked, result.began);
         let held = text.map(|text| held(session, platform, text, window, &config.limits));
-        Ok(Outcome::Ran(Ran { on, result, held }))
+        Ok(Outcome::Ran(Box::new(Ran { on, result, held })))
     };
     match desktop {
         Desktop::Person => {}

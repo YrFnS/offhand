@@ -9,7 +9,7 @@ use super::names::named_elements;
 use super::point::{Frame, Place, Points};
 use super::state;
 use super::{background, own_input, own_mouse};
-use crate::actions::{Button, Command, Direction, KeyPress, Modifiers, Target, WindowChange};
+use crate::actions::{Button, Clip, Command, Direction, KeyPress, Modifiers, Target, WindowChange};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::perception::{Bounds, Capabilities, Element, Role, Snapshot};
@@ -79,11 +79,17 @@ pub(super) enum Step<'a> {
     Open(OpenTarget),
     /// `close`: the windows it takes away (see `close`).
     Close(&'a Closing),
+    /// A `clipboard` line (see `clipboard`).
+    Clipboard(&'a Clip),
     Wait(Duration),
     /// A `confirm` line the person at the machine said yes to: nothing is
     /// left to do, and the batch goes on.
     Approved,
 }
+
+/// What a `close` line found, and what the gate says of a line that only the
+/// session can judge. Neither is there where nobody looked.
+pub(super) type Known<'a> = (Option<&'a Closing>, Option<Decision>);
 
 const AFTER_A_MOVER: &str = "a character after a tab, a line break or a key that can move the \
      keyboard goes to the element that has it by then, which a dry run cannot see";
@@ -150,6 +156,7 @@ impl Seen {
             | Command::Window { .. }
             | Command::Open { .. }
             | Command::Close { .. }
+            | Command::Clipboard { .. }
             | Command::Wait { .. }
             | Command::WaitFor { .. }
             | Command::Named(_)
@@ -189,17 +196,16 @@ fn see(
 /// `frame` is the session's window and the picture a point is a pixel of,
 /// `snapshot` says which elements the line's ids name, and `scroll_amount`
 /// is what a `scroll` with no amount turns the wheel by. `limits` are for
-/// what only the element tells of a line, and `closing` is what a `close`
-/// line found, None where nobody looked. `asking` is how the person at the
-/// machine is asked about a line the gate stops; None, in a dry run, asks
-/// nobody and stops the line there.
+/// what only the element tells of a line, with what is `Known`. `asking` is
+/// how the person at the machine is asked about a line the gate stops; None,
+/// in a dry run, asks nobody and stops the line there.
 pub(super) fn admit<'a>(
     platform: &mut dyn Platform,
     frame: Frame,
     snapshot: Option<&Snapshot>,
     command: &'a Command,
     rules: &RiskRules,
-    (scroll_amount, limits, closing): (u32, &Limits, Option<&'a Closing>),
+    (scroll_amount, limits, (closing, judged)): (u32, &Limits, Known<'a>),
     asking: Option<Asking>,
 ) -> Result<Step<'a>, Error> {
     // 1. Every element the line acts on is read again, and judged below as
@@ -232,7 +238,6 @@ pub(super) fn admit<'a>(
     // them. A yes covers this line, this once, and what they were shown:
     // the screen is read again, and an element that is no longer that one
     // stops the line.
-    let judged = closing.map(|closing| closing.decision(limits.snapshot_text_chars));
     let judged = judged.unwrap_or_else(|| safety::check(command, element, end, rules));
     let approved = match judged {
         // A dry run reads no keyboard focus again and posts nothing, so it
@@ -345,6 +350,7 @@ pub(super) fn admit<'a>(
                 "`confirm` waits for a person at the machine",
             ));
         }
+        Command::Clipboard { does } => Step::Clipboard(does),
         Command::Close { .. } => Step::Close(closing.ok_or_else(unread)?),
         // `names` has made the one a line with a number and ended the
         // other, so neither comes here.

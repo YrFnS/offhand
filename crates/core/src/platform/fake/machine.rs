@@ -30,6 +30,8 @@ pub(super) struct Starts {
     empty: bool,
     /// See `note`.
     pub(super) notes: Vec<String>,
+    /// See `clipboard_of`.
+    pub(super) clipboard: Option<super::clipboard::FakeClipboard>,
 }
 
 fn name_of(target: &OpenTarget) -> &str {

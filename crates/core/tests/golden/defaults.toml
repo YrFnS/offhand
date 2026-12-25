@@ -37,6 +37,7 @@ pause_quiet_millis = 1000
 # it when good lines fail so on a busy computer. Windows only.
 seen_millis = 250
 front_tap = false
+clipboard_millis = 500
 pointer_speed = 0
 
 [harness]
