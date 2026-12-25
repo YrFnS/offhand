@@ -37,6 +37,7 @@ name = "none"
 model = ""
 base_url = ""
 key_env = ""
+key_file = ""
 efforts = ["minimal", "low"]
 reply_tokens = 16000
 reply_millis = 120000

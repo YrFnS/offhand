@@ -7,13 +7,10 @@
 //! settings only how little it is to think (see `effort`).
 
 use offhand_core::brain::ModelError;
-use offhand_core::config::HarnessName;
+use offhand_core::config::{ANTHROPIC_URL, HarnessName};
 use serde_json::{Value, json};
 
 use super::answer;
-
-/// Where Anthropic's own API is, for a config that names no other place.
-const ANTHROPIC: &str = "https://api.anthropic.com/v1";
 
 /// The version of its API that offhand was written for.
 const ANTHROPIC_VERSION: &str = "2026-10-21";
@@ -45,7 +42,10 @@ impl Api {
     /// `reply_tokens` at the most. None for what is no endpoint.
     pub const fn of(name: HarnessName, reply_tokens: u32) -> Option<Self> {
         match name {
-            HarnessName::None | HarnessName::Claude | HarnessName::Codex => None,
+            // A service of the list has the form its line in it says.
+            HarnessName::None | HarnessName::Claude | HarnessName::Codex | HarnessName::Vendor => {
+                None
+            }
             HarnessName::OpenaiCompatible => Some(Self::Chat),
             HarnessName::Anthropic => Some(Self::Messages { reply_tokens }),
         }
@@ -55,7 +55,7 @@ impl Api {
     /// person named the service and no address.
     pub fn base(self, base_url: &str) -> String {
         match self {
-            Self::Messages { .. } if base_url.is_empty() => ANTHROPIC,
+            Self::Messages { .. } if base_url.is_empty() => ANTHROPIC_URL,
             Self::Chat | Self::Messages { .. } => base_url.trim_end_matches('/'),
         }
         .to_owned()

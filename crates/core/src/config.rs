@@ -25,6 +25,7 @@ mod own_desktop;
 mod run;
 mod screenshot;
 mod timing;
+mod vendor;
 mod watch;
 mod web;
 
@@ -39,6 +40,7 @@ pub use own_desktop::OwnDesktop;
 pub use run::Run;
 pub use screenshot::ScreenshotSettings;
 pub use timing::TimingLog;
+pub use vendor::{ANTHROPIC_URL, VENDORS, Vendor};
 pub use watch::{Corner, Watch};
 pub use web::Web;
 

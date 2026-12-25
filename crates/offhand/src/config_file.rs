@@ -27,6 +27,11 @@ pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
     })?;
     let mut config = Config::from_toml(&text).map_err(|error| error.context(path.display()))?;
     settle(&mut config);
+    // A relative key file is one beside the config file.
+    let folder = path.parent().unwrap_or(Path::new(""));
+    if !config.harness.key_file.as_os_str().is_empty() {
+        config.harness.key_file = folder.join(&config.harness.key_file);
+    }
     Ok(config)
 }
 

@@ -7,7 +7,10 @@
 //! address of Anthropic's API is taken only when the person names that
 //! service. The
 //! key of an endpoint is never a value of this file, which agents read and
-//! errors print: the file names the environment variable that holds it.
+//! errors print: the file names the environment variable that holds it, or
+//! for a service of `vendor` a private file.
+
+use std::path::PathBuf;
 
 use serde::Deserialize;
 
@@ -61,6 +64,9 @@ pub enum HarnessName {
     /// No program: Anthropic's own API, asked with the person's own key, or
     /// the endpoint `base_url` names when it answers as that API does.
     Anthropic,
+    /// No program: a service of `VENDORS`, which `model` names with its
+    /// model as `vendor:model`.
+    Vendor,
 }
 
 impl HarnessName {
@@ -72,6 +78,7 @@ impl HarnessName {
             Self::Codex => "codex",
             Self::OpenaiCompatible => "openai-compatible",
             Self::Anthropic => "anthropic",
+            Self::Vendor => "vendor",
         }
     }
 }
@@ -80,13 +87,14 @@ impl HarnessName {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Harness {
-    /// What is asked: `none`, `claude`, `codex`, `openai-compatible` or
-    /// `anthropic`.
+    /// What is asked: `none`, `claude`, `codex`, `openai-compatible`,
+    /// `anthropic` or `vendor`.
     pub name: HarnessName,
     /// The model that is asked for, as the harness or the endpoint names
     /// it. Empty: the harness's own choice; an endpoint has none, so
     /// `openai-compatible` and `anthropic` need a name. It holds no space, does not start
-    /// with `-`, and is at most `MODEL_CHARS_MOST` characters.
+    /// with `-`, and is at most `MODEL_CHARS_MOST` characters. For `vendor`
+    /// it is the service and its model, as in `openai:<model>`.
     pub model: String,
     /// Where an endpoint is sent each turn: `/chat/completions` is put after
     /// it, or `/messages` for `anthropic`, as in `https://api.example.com/v1`. `https`, or `http`
@@ -100,6 +108,11 @@ pub struct Harness {
     /// as a model server on this computer needs none. `KEY_ENV_START`, then
     /// letters, digits and `_`, at most `KEY_ENV_CHARS_MOST` characters.
     pub key_env: String,
+    /// For `vendor`, in place of `key_env`: a file that holds a key for each
+    /// service, as lines `openai = <key>`. A relative path is taken from the
+    /// folder of the config file. No key is taken from a file that others can
+    /// open. Empty: none.
+    pub key_file: PathBuf,
     /// How little the model of an endpoint is asked to think before each
     /// reply (`reasoning_effort`), as the service names it, the least first.
     /// A run asks with the first word its model does not refuse, and with
@@ -132,6 +145,7 @@ impl Default for Harness {
             model: String::new(),
             base_url: String::new(),
             key_env: String::new(),
+            key_file: PathBuf::new(),
             efforts: ["minimal", "low"].map(str::to_owned).into(),
             reply_tokens: 16_000,
             reply_millis: 120_000,
@@ -190,6 +204,11 @@ impl Harness {
                  digits, `-` and `_`, as in `low`",
             );
         }
+        // A key in a file goes to the address of its service alone, which the
+        // config file cannot change.
+        if self.name != HarnessName::Vendor && !self.key_file.as_os_str().is_empty() {
+            return invalid("harness.key_file is for a harness.name of `vendor` alone");
+        }
         match self.name {
             HarnessName::None | HarnessName::Claude | HarnessName::Codex => Ok(()),
             HarnessName::OpenaiCompatible if self.base_url.is_empty() => invalid(
@@ -212,6 +231,7 @@ impl Harness {
                 )
             }
             HarnessName::OpenaiCompatible | HarnessName::Anthropic => Ok(()),
+            HarnessName::Vendor => self.vendor_fault().map_or(Ok(()), |why| invalid(&why)),
         }
     }
 }

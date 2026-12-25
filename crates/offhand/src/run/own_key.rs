@@ -23,8 +23,8 @@
 //!   (`HTTPS_PROXY`, `ALL_PROXY`), where the person did not name it to
 //!   offhand, so that is turned off.
 //!
-//! The key is read from the environment variable `harness.key_env` names
-//! and is sent in the one header its form of API has for it, alone. It is
+//! The key is read from the environment variable `harness.key_env` names, or
+//! from the private file `harness.key_file` names (see `key`), and is sent in the one header its form of API has for it, alone. It is
 //! in no argument, no file and no log, and offhand writes it into no
 //! output. An endpoint may say a key back in its answer, in a form no
 //! search of the answer is sure to find, so while a key is sent an error
@@ -49,6 +49,7 @@ use super::answer;
 use super::api::{Api, Asked};
 use super::effort::Efforts;
 use super::harness::REPLY_BYTES_MOST;
+use super::key;
 
 /// What the endpoint is told asks it.
 const USER_AGENT: &str = concat!("offhand/", env!("CARGO_PKG_VERSION"));
@@ -77,7 +78,7 @@ pub struct OwnKey {
     model: String,
     /// How little the model is asked to think.
     efforts: Efforts,
-    /// The key, none when no variable is named, or why there is none to
+    /// The key, none when none is named, or why there is none to
     /// send. Never printed: this type has no `Debug`.
     key: Result<Option<String>, String>,
     /// The longest one reply may take.
@@ -94,8 +95,9 @@ impl OwnKey {
         settings: &config::Harness,
         variable: &dyn Fn(&str) -> Option<OsString>,
     ) -> Option<Self> {
-        let api = Api::of(settings.name, settings.reply_tokens)?;
-        let base = api.base(&settings.base_url);
+        let (name, base_url, model) = settings.endpoint();
+        let api = Api::of(name, settings.reply_tokens)?;
+        let base = api.base(base_url);
         let wait = Duration::from_millis(settings.reply_millis.into());
         // The system's own TLS and its own roots (see `Cargo.toml`).
         let tls = TlsConfig::builder()
@@ -116,37 +118,12 @@ impl OwnKey {
             agent: agent.into(),
             api,
             base,
-            model: settings.model.clone(),
+            model: model.to_owned(),
             efforts: Efforts::new(&settings.efforts),
-            key: key(&settings.key_env, variable),
+            key: key::key(settings, variable),
             wait,
         })
     }
-}
-
-/// The key in the variable `name`, without the blank at either end; none
-/// for no name; or why the variable gives no key, in words that hold
-/// nothing of its value.
-fn key(name: &str, variable: &dyn Fn(&str) -> Option<OsString>) -> Result<Option<String>, String> {
-    if name.is_empty() {
-        return Ok(None);
-    }
-    let Some(value) = variable(name) else {
-        return Err(format!(
-            "the environment has no variable `{name}` (harness.key_env), which is to hold the \
-             key of the endpoint, and nothing was sent"
-        ));
-    };
-    let value = value.to_str().map(str::trim).unwrap_or_default();
-    // What a header can carry, so that no error of the client's speaks of
-    // the value.
-    if value.is_empty() || !value.bytes().all(|c| c.is_ascii_graphic()) {
-        return Err(format!(
-            "the variable `{name}` (harness.key_env) holds no key: it is empty, or holds a \
-             character that is not visible ASCII. Nothing was sent"
-        ));
-    }
-    Ok(Some(value.to_owned()))
 }
 
 impl Model for OwnKey {

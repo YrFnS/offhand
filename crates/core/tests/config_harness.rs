@@ -1,7 +1,7 @@
 //! The `[harness]` settings are a contract: their names, defaults and
 //! bounds.
 
-use offhand_core::config::{Config, Harness, HarnessName};
+use offhand_core::config::{Config, Harness, HarnessName, VENDORS};
 use offhand_core::error::ErrorCode;
 
 #[test]
@@ -12,6 +12,7 @@ fn no_harness_is_the_default_and_the_golden_file_names_each_key() {
         model: String::new(),
         base_url: String::new(),
         key_env: String::new(),
+        key_file: std::path::PathBuf::new(),
         efforts: vec!["minimal".to_owned(), "low".to_owned()],
         reply_tokens: 16_000,
         reply_millis: 120_000,
@@ -21,7 +22,7 @@ fn no_harness_is_the_default_and_the_golden_file_names_each_key() {
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("harness").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(8));
+    assert_eq!(named.map(toml::Table::len), Some(9));
 }
 
 /// A config that asks an endpoint, with `base_url` and `key_env` as given.
@@ -313,4 +314,60 @@ fn anthropic_needs_a_model_and_a_key_and_no_address() {
         assert_eq!(error.code, ErrorCode::InvalidConfig, "{text}");
         assert!(error.message.starts_with(setting), "{}", error.message);
     }
+}
+
+#[test]
+fn a_service_of_the_list_is_named_with_its_model() {
+    let read = |rest: &str| Config::from_toml(&format!("[harness]\nname = 'vendor'\n{rest}"));
+    for vendor in VENDORS {
+        // The model's own name may hold a `:` and a `/`.
+        let text = format!(
+            "model = '{}:some/model:free'\nkey_file = 'keys'",
+            vendor.word
+        );
+        let harness = read(&text).expect("a valid config").harness;
+        let wanted = (vendor.speaks, vendor.base_url, "some/model:free");
+        assert_eq!(harness.endpoint(), wanted);
+        // The address keeps to the rules a person's own one is held to.
+        let own = endpoint(vendor.base_url, "");
+        assert!(Config::from_toml(&own).is_ok(), "{}", vendor.word);
+        assert!(vendor.base_url.starts_with("https://"));
+    }
+    assert!(read("model = 'openai:m'\nkey_env = 'OFFHAND_K'").is_ok());
+    let named = "harness.model must be a service and its model";
+    for (text, says) in [
+        ("key_file = 'k'", named),
+        ("model = 'some-model'\nkey_file = 'k'", named),
+        ("model = 'openai:'\nkey_file = 'k'", named),
+        ("model = 'OpenAI:m'\nkey_file = 'k'", named),
+        ("model = 'nobody:m'\nkey_file = 'k'", named),
+        ("model = 'openai:m'", "harness.key_env or harness.key_file"),
+        (
+            "model = 'openai:m'\nkey_file = 'k'\nkey_env = 'OFFHAND_K'",
+            "harness.key_env or harness.key_file",
+        ),
+        (
+            "model = 'openai:m'\nkey_file = 'k'\nbase_url = 'https://example.com'",
+            "harness.base_url must be empty",
+        ),
+    ] {
+        let error = read(text).expect_err(text);
+        assert_eq!(error.code, ErrorCode::InvalidConfig, "{text}");
+        assert!(error.message.starts_with(says), "{}", error.message);
+    }
+}
+
+#[test]
+fn a_key_file_goes_with_no_address_the_file_can_choose() {
+    let text = endpoint("https://example.com/v1", "") + "\nkey_file = 'keys'";
+    let error = Config::from_toml(&text).expect_err("the key could go anywhere");
+    assert!(error.message.starts_with("harness.key_file is for"));
+    // A `:` in the name of a model is no service elsewhere.
+    let local = endpoint("http://127.0.0.1:9/v1", "").replace("some-model", "openai:8b");
+    let harness = Config::from_toml(&local).expect("a valid config").harness;
+    let wanted = "http://127.0.0.1:9/v1";
+    assert_eq!(
+        harness.endpoint(),
+        (HarnessName::OpenaiCompatible, wanted, "openai:8b")
+    );
 }
