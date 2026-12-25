@@ -10,7 +10,7 @@ use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::CreateEventW;
 use windows::core::HSTRING;
 
-use super::place::{Scene, caption, layout};
+use super::place::{Scene, layout, lines};
 use super::spot::{Places, Spot};
 
 const CORNERS: [Corner; 4] = [
@@ -109,10 +109,11 @@ fn up_to_twelve_windows_are_on_the_display_and_apart_while_there_is_room() {
 #[test]
 fn a_window_that_is_not_in_the_first_place_says_which_it_is_in() {
     let said = |place| {
-        caption(&Scene {
+        let [full, ..] = lines(&Scene {
             place,
             ..Scene::default()
-        })
+        });
+        full
     };
     assert_eq!(said(0), "offhand: the agent's desktop: nothing is open");
     assert_eq!(said(1), "offhand: agent 2's desktop: nothing is open");

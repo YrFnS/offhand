@@ -318,3 +318,33 @@ fn it_is_gone_when_offhand_is_killed() {
     assert!(wait_for(|| (!runs(pid)).then_some(())).is_some(), "its app");
     same(before);
 }
+
+#[test]
+#[ignore = "shows the watch window on the real desktop for a few seconds, and moves it"]
+fn the_person_moves_and_sizes_it_in_the_config_file_while_it_is_there() {
+    let file = std::env::temp_dir().join(format!("offhand-watch-{}.toml", std::process::id()));
+    let write = |text: &str| std::fs::write(&file, text).expect("the config file is written");
+    write("");
+    let mut own = own();
+    let watch = Watch {
+        refresh_millis: 100,
+        file: Some(file.clone()),
+        ..Watch::default()
+    };
+    let (window, first, _) = own.show(&watch);
+    write("[watch]\ncorner = \"top-left\"\nside_pixels = 240\n");
+    let moved = wait_for(|| watch_window().filter(|seen| seen.1.x < 200 && seen.1.y < 200));
+    let (same_window, moved, ..) = moved.expect("it moves to the top left");
+    assert_eq!(same_window, window);
+    assert!(moved.width <= first.width, "{moved:?} from {first:?}");
+
+    // It cannot be hidden from there: the agent can edit the file too.
+    write("[watch]\nshow = false\non_top = false\n");
+    let back = wait_for(|| watch_window().filter(|seen| seen.1 == first));
+    let (_, _, style, visible) = back.expect("it goes back to its corner");
+    assert!(visible && own.platform.shown_to_person());
+    assert_ne!(style & WS_EX_TOPMOST.0, 0, "it is still kept on top");
+    std::fs::remove_file(&file).expect("the config file is removed");
+    println!("RAN: moved to {moved:?}, and back to where it was, {first:?}");
+    same(own.before);
+}

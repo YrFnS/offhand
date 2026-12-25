@@ -286,11 +286,15 @@ fn a_run_whose_watch_window_could_not_be_made_says_so_and_no_other_result_change
     let (text, data) = unseen(Some(&failed), result());
     let said = "the person is not shown this desktop: Windows could not make the watch window: no";
     assert_eq!(text, format!("ran 1 line\n{said}\n"));
-    assert_eq!(data, json!({ "done": 1, "watch": said }));
-    // Shown, turned off, and a run on the person's desktop: as it was.
-    for shown in [Some(Shown::Yes), Some(Shown::Off), None] {
-        assert_eq!(unseen(shown.as_ref(), result()), result(), "{shown:?}");
+    assert_eq!(data, json!({ "done": 1, "watch": said, "watched": false }));
+    // Shown and turned off: the text is as it was, and the JSON tells them
+    // apart. A run on the person's desktop is as it was.
+    for (shown, watched) in [(Shown::Yes, true), (Shown::Off, false)] {
+        let (text, data) = unseen(Some(&shown), result());
+        assert_eq!(text, "ran 1 line\n", "{shown:?}");
+        assert_eq!(data, json!({ "done": 1, "watched": watched }), "{shown:?}");
     }
+    assert_eq!(unseen(None, result()), result());
 }
 
 /// `offhand act` as `main` runs it, with a scripted platform in place of

@@ -8,8 +8,10 @@
 //! switcher and the taskbar leave it out. It is see-through to the mouse:
 //! a click on it lands on whatever is under it, so no click can activate
 //! it or be swallowed by it, and it needs no button to close or move it.
-//! The price is that the person cannot drag it: `watch.corner` moves it,
-//! and `watch.show` or `--no-watch` takes it away.
+//! The price is that the person cannot drag it. They move it with
+//! `watch.corner` and size it with `watch.side_pixels` in the config file,
+//! which each look goes by (`WatchNow`), and `watch.show` or `--no-watch`
+//! leaves it out of the next run.
 //!
 //! It is in no picture offhand takes: Windows is told to leave it out of
 //! every capture of the display, and it is a window of offhand's, which
@@ -41,7 +43,10 @@ mod look_tests;
 mod paint;
 mod place;
 #[cfg(test)]
+mod place_line_tests;
+#[cfg(test)]
 mod place_tests;
+mod shows;
 mod spot;
 #[cfg(test)]
 mod spot_tests;
@@ -75,7 +80,6 @@ use self::look::Look;
 use self::place::TITLE;
 use self::spot::Spot;
 use super::OwnDesktop;
-use crate::platform::WindowsPlatform;
 
 /// The class of the watch window, registered once for the process.
 pub(crate) const CLASS: PCWSTR = w!("offhand watch window");
@@ -304,7 +308,7 @@ impl View {
     /// Shows the windows of `own` to the person as `watch` says. It
     /// returns once the watch window is on their desktop, or with why it
     /// is not.
-    fn start(own: &OwnDesktop, watch: &Watch) -> Result<Self, Error> {
+    pub(super) fn start(own: &OwnDesktop, watch: &Watch) -> Result<Self, Error> {
         // Handles are numbers any thread may use; this one ends before
         // `own` closes them.
         let handles = (own.desktop.0 as usize, own.job.0 as usize);
@@ -328,7 +332,7 @@ impl View {
 
     /// Whether the person is shown the desktop at this moment (see `seen`),
     /// read off the window now. A thread that panicked serves nothing.
-    fn shown(&self) -> bool {
+    pub(super) fn shown(&self) -> bool {
         let served = self
             .thread
             .as_ref()
@@ -367,33 +371,5 @@ impl Drop for View {
         if thread.is_finished() {
             _ = thread.join();
         }
-    }
-}
-
-impl WindowsPlatform {
-    /// Shows the agent's own desktop to the person, in a watch window on
-    /// theirs that is never activated, until the platform is dropped. It
-    /// is `unsupported` for a platform on the person's desktop and `io`
-    /// when Windows will not make the window; the platform works on
-    /// either way.
-    pub fn show_own_desktop(&mut self, watch: &Watch) -> Result<(), Error> {
-        let Some(own) = &mut self.own else {
-            return Err(Error::new(
-                ErrorCode::Unsupported,
-                "this session works on the person's desktop, which they see already",
-            ));
-        };
-        // One at a time: the earlier one ends before the next is made.
-        own.view = None;
-        own.view = Some(View::start(own, watch)?);
-        Ok(())
-    }
-
-    /// `Platform::shown_to_person`: whether the watch window shows the
-    /// person the agent's own desktop at this moment. No on the person's
-    /// desktop and before `show_own_desktop`.
-    pub(crate) fn person_is_shown(&self) -> bool {
-        let view = self.own.as_ref().and_then(|own| own.view.as_ref());
-        view.is_some_and(View::shown)
     }
 }

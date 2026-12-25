@@ -17,6 +17,8 @@ pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
     let Some(path) = used(explicit) else {
         let mut config = Config::default();
         settle(&mut config);
+        // It may be written while a run lasts.
+        config.watch.file = default_path();
         return Ok(config);
     };
     let text = fs::read_to_string(&path).map_err(|error| {
@@ -26,6 +28,7 @@ pub fn load(explicit: Option<&Path>) -> Result<Config, Error> {
         )
     })?;
     let mut config = Config::from_toml(&text).map_err(|error| error.context(path.display()))?;
+    config.watch.file = Some(path.clone());
     settle(&mut config);
     Ok(config)
 }
