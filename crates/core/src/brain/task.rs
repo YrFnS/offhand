@@ -17,6 +17,9 @@
 //!   same, the task ends. When it reads otherwise, the model said `done`
 //!   of a window that is no more: it is shown the new reading, told so,
 //!   and the task goes on until it says `done` of a window that holds.
+//!   A clock or a progress bar never holds: once the model was told which
+//!   few texts changed, `done` said again is taken though the same texts
+//!   changed again, and nothing else did (see `changing`).
 //!   A look that could not read the window agrees with nothing: when the
 //!   window could not be read as the model said `done`, or on the look
 //!   after, the model is told so and the task goes on. So while no window
@@ -47,6 +50,7 @@
 //! Every other answer of a batch (`refused`, `needs_drive`, `stale_ref`
 //! and the rest) is told to the model, and the task goes on.
 
+use super::changing::Changing;
 use super::look::look;
 use super::model::{Model, Turn};
 use super::noted::Noted;
@@ -130,6 +134,8 @@ pub fn run(
     // The lines of each reply since the window last read otherwise.
     let mut tried: Vec<Vec<Command>> = Vec::new();
     let (mut past, mut noted) = (Past::default(), Noted::default());
+    let mut changing = Changing::default();
+    let may_change = task.run.changing_texts;
     loop {
         let looked = session.now();
         let screen = look(
@@ -152,26 +158,27 @@ pub fn run(
             tried.clear();
         }
         match last.take() {
-            None => {}
+            None => changing.forget(),
             Some(Last::Claim {
                 said,
                 reason,
                 timing,
             }) => {
-                let check = screen.check(shown.as_ref());
+                let check = changing.check(shown.as_ref(), &screen, may_change);
                 let took = Took::Done {
                     reason: reason.clone(),
                     check,
                 };
                 told(Step { said, took, timing });
                 answer = match check {
-                    Check::Same => return ended(End::Done(reason)),
-                    Check::Changed => words::changed_since(&reason),
+                    Check::Same | Check::Ticking => return ended(End::Done(reason)),
+                    Check::Changed => words::changed_since(&reason, changing.told(may_change)),
                     Check::Unread => words::unread_since(&reason),
                 };
                 idle = if changed { 0 } else { idle + 1 };
             }
             Some(Last::Lines { ran, again, sent }) => {
+                changing.forget();
                 past.add(steps, changed, &sent);
                 if ran && !changed {
                     answer.push_str(words::unchanged(session.mode(), again));

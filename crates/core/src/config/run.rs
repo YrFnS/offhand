@@ -20,6 +20,10 @@ const NO_PROGRESS_TURNS_MOST: usize = 100;
 /// a model that has not kept to the format so far.
 const ASK_AGAIN_MOST: usize = 10;
 
+/// The most `changing_texts` may be: a window in which more texts than this
+/// keep changing is one at work, not one with a clock in it.
+const CHANGING_TEXTS_MOST: usize = 20;
+
 /// The most characters `instructions` may hold, counted as the model is
 /// sent them (see `sent_chars`). The text goes to the model with every
 /// turn, which the person pays for, and the agent that offhand serves can
@@ -52,6 +56,12 @@ pub struct Run {
     /// holds no command line, or one the grammar does not take. 0 gives up
     /// at the first such reply. At most `ASK_AGAIN_MOST`.
     pub ask_again: usize,
+    /// How many texts of the window may go on changing while the task ends
+    /// as done, as a clock does: the model said `done`, was told which texts
+    /// changed since, said it again, and nothing but the same ones changed.
+    /// 0: `done` is taken only of a window that reads the same twice. At
+    /// most `CHANGING_TEXTS_MOST`.
+    pub changing_texts: usize,
     /// What the person wants the model told about every task, in their
     /// own words. It is shown to the model beside offhand's own rules and
     /// changes none of them. Empty: nothing is added. At most
@@ -73,6 +83,7 @@ impl Default for Run {
             max_steps: 30,
             no_progress_turns: 3,
             ask_again: 2,
+            changing_texts: 3,
             instructions: String::new(),
             app_notes: BTreeMap::new(),
         }
@@ -91,6 +102,12 @@ impl Run {
                 NO_PROGRESS_TURNS_MOST,
             ),
             ("ask_again", self.ask_again, 0, ASK_AGAIN_MOST),
+            (
+                "changing_texts",
+                self.changing_texts,
+                0,
+                CHANGING_TEXTS_MOST,
+            ),
         ] {
             if value < least || value > most {
                 return Err(Error::new(

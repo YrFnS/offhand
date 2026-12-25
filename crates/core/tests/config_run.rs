@@ -12,6 +12,7 @@ fn the_defaults_bound_a_task_and_the_golden_file_names_each() {
         max_steps: 30,
         no_progress_turns: 3,
         ask_again: 2,
+        changing_texts: 3,
         instructions: String::new(),
         app_notes: BTreeMap::new(),
     };
@@ -19,7 +20,7 @@ fn the_defaults_bound_a_task_and_the_golden_file_names_each() {
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("run").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(5));
+    assert_eq!(named.map(toml::Table::len), Some(6));
 }
 
 #[test]
@@ -38,6 +39,7 @@ fn each_number_is_held_to_its_bounds_by_name() {
         ("max_steps", 1_usize, 1000_usize),
         ("no_progress_turns", 1, 100),
         ("ask_again", 0, 10),
+        ("changing_texts", 0, 20),
     ] {
         for inside in [least, most] {
             let text = format!("[run]\n{key} = {inside}");

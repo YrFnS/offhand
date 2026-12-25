@@ -21,7 +21,7 @@ const RUN_CHARS: usize = 40;
 pub const TOOK: [&str; 4] = ["nothing", "lines", "done", "fail"];
 
 /// What the look after a `done` found.
-pub const CHECKS: [&str; 3] = ["same", "changed", "unread"];
+pub const CHECKS: [&str; 4] = ["same", "ticking", "changed", "unread"];
 
 /// What the look after a batch saw, as `offhand act` says it.
 pub const SCREENS: [&str; 5] = ["not_looked", "already", "changed", "unchanged", "unknown"];

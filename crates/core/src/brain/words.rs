@@ -196,8 +196,20 @@ pub(super) fn asked_again(why: &str) -> String {
 }
 
 /// What a model is told that said `done` of a window that reads otherwise
-/// on the look after.
-pub(super) fn changed_since(reason: &str) -> String {
+/// on the look after. `texts` are the numbers of the elements whose texts
+/// changed when nothing else did and `done` said again may be taken, though
+/// they go on changing.
+pub(super) fn changed_since(reason: &str, texts: Option<String>) -> String {
+    if let Some(texts) = texts {
+        return format!(
+            "you said the task is done ({}), and since then the text of {texts} changed, and \
+             nothing else in the window. If that is a clock or another text that never holds \
+             still, and the window below shows the task done, reply `done` again: it is taken \
+             though that text goes on changing. If it says that something the task needs is \
+             still going on or went wrong, do not: send the next lines, such as `wait 5000`",
+            printable(reason)
+        );
+    }
     format!(
         "you said the task is done ({}), and the window reads otherwise now than when you \
          said so, so the task goes on. If the window below shows the task done, reply `done` \

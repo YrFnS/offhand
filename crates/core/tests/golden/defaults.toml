@@ -70,6 +70,7 @@ packaged_apps = ["Microsoft.Paint"]
 max_steps = 30
 no_progress_turns = 3
 ask_again = 2
+changing_texts = 3
 instructions = ""
 
 [run.app_notes]

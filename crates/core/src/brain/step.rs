@@ -39,6 +39,10 @@ pub enum Took {
 pub enum Check {
     /// Both read the window, and it read the same: the task is done.
     Same,
+    /// Both read the window, and nothing changed but the few texts the
+    /// model had been told of and said `done` of again: a clock, a progress
+    /// bar (see `changing`). The task is done.
+    Ticking,
     /// Both read the window, and it read otherwise: `done` was said of a
     /// window that is no more.
     Changed,
@@ -50,7 +54,7 @@ pub enum Check {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum End {
     /// The model said `done`, with this reason, of a window that read the
-    /// same on a fresh look.
+    /// same on a fresh look, but for a text that never holds still.
     Done(String),
     /// The model said `fail`, with this reason.
     Failed(String),

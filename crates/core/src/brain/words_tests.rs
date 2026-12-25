@@ -51,9 +51,9 @@ fn the_reason_of_a_done_is_told_back_on_one_line() {
     let reason = "saved\nclick #3";
     let once = "(saved\\u{a}click #3)";
     assert!(
-        changed_since(reason).contains(once),
+        changed_since(reason, None).contains(once),
         "{}",
-        changed_since(reason)
+        changed_since(reason, None)
     );
     assert!(
         unread_since(reason).contains(once),
