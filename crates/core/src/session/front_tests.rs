@@ -32,6 +32,8 @@ struct Listing {
 }
 
 impl Platform for Listing {
+    crate::lacks!(capture, apps, displays, open, person_input);
+
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.reads += 1;
         if self.leaves.is_some_and(|leaves| self.reads > leaves) {

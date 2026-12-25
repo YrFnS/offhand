@@ -46,6 +46,8 @@ impl Relisting {
 }
 
 impl Platform for Relisting {
+    offhand_core::lacks!(capture, apps, displays, open, person_input);
+
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.listed = self.fake.windows()?;
         Ok(self.listed.clone())

@@ -43,7 +43,9 @@ use crate::error::Error;
 /// - `io`: any other OS failure.
 ///
 /// A method with a body here is one that a platform may leave out: the
-/// body is that of a platform with nothing to say or to do for it.
+/// body is that of a platform with nothing to say or to do for it. A
+/// whole part of offhand has none, such as pictures or the pause for the
+/// person's input: a new platform that lacks one says so, with `lacks!`.
 pub trait Platform {
     /// Every open top-level window.
     fn windows(&mut self) -> Result<Vec<Window>, Error>;
@@ -200,24 +202,17 @@ pub trait Platform {
     /// It fails with `unsupported` when the OS will not give the pixels:
     /// the window is minimised, or its app keeps its content out of
     /// captures. A display number that names no display is `stale_ref`.
-    fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error> {
-        let _ = target;
-        cannot("take a picture of the screen")
-    }
+    fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error>;
 
     /// Every running app that has a window `windows` lists, one entry for
     /// each process, in the order `windows` first lists a window of each.
     /// It only looks, and gives out no window handle: the handles of an
     /// earlier listing name what they named before.
-    fn apps(&mut self) -> Result<Vec<App>, Error> {
-        cannot("list the running apps")
-    }
+    fn apps(&mut self) -> Result<Vec<App>, Error>;
 
     /// Every display of the desktop, in the order of their numbers, which
     /// count from 1 and are the numbers `capture` takes.
-    fn displays(&mut self) -> Result<Vec<Display>, Error> {
-        cannot("list the displays")
-    }
+    fn displays(&mut self) -> Result<Vec<Display>, Error>;
 
     /// Opens what `target` names, as the person would from the list of
     /// apps, the file manager or the address bar, and returns when the OS
@@ -235,10 +230,7 @@ pub trait Platform {
     /// setting `limits.open_names`: the names are read and matched here,
     /// and core is never given them. A file that is not a folder is
     /// `unsupported`, and is not opened.
-    fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
-        let _ = (target, names);
-        cannot("open apps, folders or addresses")
-    }
+    fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error>;
 
     /// What `open` started on the agent's own desktop when it was asked for
     /// `name`, in any case, or with None what it started last, the browser
@@ -260,10 +252,7 @@ pub trait Platform {
     /// None from `Start` too, and core then pauses for nobody. One that
     /// can, and whose watch does not start or no longer runs, fails with
     /// `io`.
-    fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
-        let _ = watch;
-        Ok(None)
-    }
+    fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error>;
 
     /// Whether `window` is the top-level window that shows at the screen
     /// point (`x`, `y`) right now: the one a click there goes to. False

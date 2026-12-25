@@ -81,6 +81,8 @@ struct Desk {
 }
 
 impl Platform for Desk {
+    offhand_core::lacks!(capture, apps, displays);
+
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.seen.read();
         self.fake.windows()
