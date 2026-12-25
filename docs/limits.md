@@ -77,6 +77,17 @@ of these is an open fault: those are in the
   manager. A minimised window, or one on another workspace, gives none.
 - GTK 3 keeps no cache of its elements, so a large window is read level by
   level: 12,036 elements took 1.36 s.
+- A program built on GTK 4 gives no place on the screen for its windows and
+  what is in them. So its window is found by its title alone: two windows of it
+  with one title are refused, and so is one whose accessible name is another
+  than its title. Its elements have no place, so none is clicked at.
+- A read of a window ends at 50,000 elements, and the snapshot then says that
+  there are more.
+- A program built on Chromium, a browser or an app, lists its page only when it
+  was started with `--force-renderer-accessibility`. `open` does not add that; a
+  snapshot without the page says so.
+- A description is read only as the name of a control that has none, and of its
+  relations to others only the one to its label is.
 - Accessibility calls cannot write a field of a page in Chromium, so `set` types
   there, in auto and drive mode only.
 - What a window line does depends on the window manager. Without one, or for a
