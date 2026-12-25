@@ -38,7 +38,7 @@ pub(super) const fn why(mode: Mode, blind: bool) -> &'static str {
         (Mode::Auto, false) => REAL_INPUT_PAUSED,
         (Mode::Auto, true) => REAL_INPUT_BLIND,
         // Only drive mode's is ever said.
-        (Mode::DryRun | Mode::Background | Mode::Drive, false) => PAUSED,
-        (Mode::DryRun | Mode::Background | Mode::Drive, true) => BLIND,
+        (Mode::DryRun | Mode::Guide | Mode::Background | Mode::Drive, false) => PAUSED,
+        (Mode::DryRun | Mode::Guide | Mode::Background | Mode::Drive, true) => BLIND,
     }
 }

@@ -240,7 +240,7 @@ impl Session {
                     .push((self.lent.before + number, shorten(&text, most)));
                 Ok(())
             }
-            (Clip::Set(_) | Clip::Clear, Mode::DryRun | Mode::Background) => {
+            (Clip::Set(_) | Clip::Clear, Mode::DryRun | Mode::Guide | Mode::Background) => {
                 Err(super::background::needs_drive(self.desktop, CHANGES))
             }
             (Clip::Set(_) | Clip::Clear, Mode::Auto | Mode::Drive) => {

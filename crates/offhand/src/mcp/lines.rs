@@ -27,7 +27,13 @@ const HOLD: &str = "`hold shift`, `hold w` or `hold mouse #3` keeps a key or a b
     `release mouse` or `release`, and no longer than the call. It runs in drive and auto mode only, \
     and a line that needs the person's yes is `refused` meanwhile. ";
 
+/// What guide mode draws.
+const GUIDE: &str = "In guide mode no line acts, and these draw over the person's screen to show \
+    them where: `circle #5 \"Press this\" green`, `box`, `arrow`, `highlight` and `note #7 \"Your \
+    name goes here\"`, each with a text of 120 characters at most and red, orange, green or blue \
+    where it is given. They stay until `clear`. ";
+
 /// All of them, for the description of `act`.
 pub fn act() -> String {
-    [CLOSE, UPLOAD, CLIPBOARD, HOLD].concat()
+    [CLOSE, UPLOAD, CLIPBOARD, HOLD, GUIDE].concat()
 }

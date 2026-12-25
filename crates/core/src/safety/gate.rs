@@ -95,6 +95,8 @@ pub fn check(
         | Command::Scroll { .. }
         | Command::Focus { .. }
         | Command::Window { .. }
+        | Command::Shape(_)
+        | Command::Clear
         | Command::Wait { .. }
         | Command::WaitFor { .. } => None,
     };

@@ -18,6 +18,16 @@ pub enum Colour {
 impl Colour {
     pub const ALL: [Self; 4] = [Self::Red, Self::Orange, Self::Green, Self::Blue];
 
+    /// Its name in a line that draws.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Red => "red",
+            Self::Orange => "orange",
+            Self::Green => "green",
+            Self::Blue => "blue",
+        }
+    }
+
     /// Its red, green and blue. White text reads well on each.
     pub const fn rgb(self) -> [u8; 3] {
         match self {

@@ -63,6 +63,8 @@ pub(super) fn acts(command: &Command) -> bool {
         // Neither the clipboard, a pause nor a question to the person does
         // anything to the window.
         Command::Clipboard { .. }
+        | Command::Shape(_)
+        | Command::Clear
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => false,
@@ -84,12 +86,12 @@ impl Session {
         let read = self.later.as_ref().map(Snapshot::elements);
         match (self.mode, &self.snapshot) {
             (Mode::DryRun, Some(_) | None) => Screen::NotLooked,
-            (Mode::Background | Mode::Auto | Mode::Drive, Some(snapshot))
+            (Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive, Some(snapshot))
                 if read.is_some_and(|read| read != snapshot.elements()) =>
             {
                 Screen::Changed { looks: 1 }
             }
-            (Mode::Background | Mode::Auto | Mode::Drive, Some(snapshot))
+            (Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive, Some(snapshot))
                 if acted && !self.stop_key.stopped() =>
             {
                 let live = self.later.as_ref().unwrap_or(snapshot);
@@ -102,10 +104,14 @@ impl Session {
                 self.glanced = seen.map(|seen| (seen, self.now()));
                 screen
             }
-            (Mode::Background | Mode::Auto | Mode::Drive, Some(_) | None) if already && !acted => {
+            (Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive, Some(_) | None)
+                if already && !acted =>
+            {
                 Screen::Already
             }
-            (Mode::Background | Mode::Auto | Mode::Drive, Some(_) | None) => Screen::NotLooked,
+            (Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive, Some(_) | None) => {
+                Screen::NotLooked
+            }
         }
     }
 

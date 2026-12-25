@@ -3,6 +3,7 @@
 use super::hold::{Hold, Release};
 use super::key::{KeyPress, Modifiers};
 use super::name::NamedLine;
+use super::shape::Shape;
 
 /// Where a command acts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +32,18 @@ pub enum Direction {
     Down,
     Left,
     Right,
+}
+
+impl Direction {
+    pub(super) fn parse(word: &str) -> Option<Self> {
+        match word {
+            "up" => Some(Self::Up),
+            "down" => Some(Self::Down),
+            "left" => Some(Self::Left),
+            "right" => Some(Self::Right),
+            _ => None,
+        }
+    }
 }
 
 /// What a line asks of one element's own state: whether it is checked,
@@ -199,6 +212,11 @@ pub enum Command {
         /// None waits as long as `limits.wait_millis` allows.
         millis: Option<u32>,
     },
+    /// `circle`, `box`, `arrow`, `highlight` or `note`: a shape over the
+    /// person's screen, in guide mode (see `session::guide`).
+    Shape(Shape),
+    /// `clear`: takes every shape away.
+    Clear,
     /// One of the lines above that take an element, which it calls by its
     /// name: `click button "Select"`.
     Named(NamedLine),
