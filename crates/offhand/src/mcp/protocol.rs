@@ -16,15 +16,16 @@ use offhand_core::text::{printable, shorten};
 use serde_json::{Map, Value, json};
 
 use super::holder::Holder;
-use super::{modern, picture, read_only, tools};
+use super::{fit, modern, picture, read_only, tools};
 
 /// The revisions with a handshake that this server speaks, newest first.
 /// The older one differs in nothing this server sends or reads.
 pub const LEGACY: [&str; 2] = ["2025-11-25", "2025-06-18"];
 
-/// The most bytes one incoming message may hold.
-// shortcut: one fixed size; make it a `[limits]` setting when the config
-// next gains keys.
+/// The most bytes one message may hold, its line break not counted in one
+/// that comes in and counted in one that goes out. It is fixed and no
+/// setting: MCP gives a client no way to ask how long a message may be, so
+/// it can only be written down, as `README.md` does.
 pub const MESSAGE_BYTES: usize = 1 << 20;
 
 /// The most characters of a method or tool name an error repeats.
@@ -35,6 +36,8 @@ const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
 pub const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
+/// A server that broke down over a request, or cannot send what came of it.
+pub const INTERNAL_ERROR: i64 = -32603;
 
 /// Why a request gets an error and no result: a JSON-RPC code, a sentence,
 /// and what else the code is defined to carry.
@@ -94,10 +97,9 @@ fn lent<'a>(platform: &'a mut Result<&mut dyn Platform, &Error>) -> Screen<'a> {
     }
 }
 
-/// Writes one message. `Value` prints as one line: JSON escapes a new line
-/// in a string.
+/// Writes one message, on one line and no longer than a message may be.
 pub fn write(output: &mut dyn Write, message: &Value) -> io::Result<()> {
-    writeln!(output, "{message}")?;
+    writeln!(output, "{}", fit::line(message))?;
     output.flush()
 }
 
@@ -128,19 +130,21 @@ pub fn next(input: &mut dyn BufRead) -> io::Result<Option<Result<Request, Value>
 /// message starts where it should.
 fn read_line(input: &mut dyn BufRead) -> io::Result<Option<Result<Vec<u8>, TooLong>>> {
     let mut line = Vec::new();
-    // One byte more than a message may hold: the line break, or the proof
-    // that the line is too long.
-    let most = u64::try_from(MESSAGE_BYTES).map_or(u64::MAX, |most| most.saturating_add(1));
+    // Two bytes more than a message may hold: a line break of either kind,
+    // or the proof that the line is too long.
+    let most = u64::try_from(MESSAGE_BYTES).map_or(u64::MAX, |most| most.saturating_add(2));
     if io::Read::take(&mut *input, most).read_until(b'\n', &mut line)? == 0 {
         return Ok(None);
     }
-    if line.last() == Some(&b'\n') {
-        line.pop();
-    } else if line.len() > MESSAGE_BYTES {
-        input.skip_until(b'\n')?;
-        return Ok(Some(Err(TooLong)));
+    let whole = line.pop_if(|last| *last == b'\n').is_some();
+    line.pop_if(|last| *last == b'\r');
+    if line.len() <= MESSAGE_BYTES {
+        return Ok(Some(Ok(line)));
     }
-    Ok(Some(Ok(line)))
+    if !whole {
+        input.skip_until(b'\n')?;
+    }
+    Ok(Some(Err(TooLong)))
 }
 
 /// The request in one message, or the reply to one that is no request.
