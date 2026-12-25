@@ -121,6 +121,8 @@ pub(super) const fn way(mode: Mode, command: &Command) -> Way {
             Mode::Auto | Mode::Drive,
             Command::Click { .. }
             | Command::Move { .. }
+            | Command::Hold { .. }
+            | Command::Release { .. }
             | Command::Drag { .. }
             | Command::Scroll { .. }
             | Command::Type { .. }
@@ -163,7 +165,12 @@ impl Session {
         }
         let snapshot = self.live();
         let mut read = |id| fresh::named(platform, snapshot, id).map(|spot| spot.element);
-        let Some(why) = beyond(command, &mut read)? else {
+        let why = if self.person.down.any() {
+            Some("a key or a mouse button is held")
+        } else {
+            beyond(command, &mut read)?
+        };
+        let Some(why) = why else {
             if change::acts(command) {
                 self.keeps_off(platform, command)?;
             }

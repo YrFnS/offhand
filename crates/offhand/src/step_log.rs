@@ -73,6 +73,8 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::Type { .. } => "type",
         Command::Set { .. } => "set",
         Command::Key { .. } => "key",
+        Command::Hold { .. } => "hold",
+        Command::Release { .. } => "release",
         Command::Focus { .. } => "focus",
         Command::State { verb, .. } => verb.word(),
         Command::Window { .. } => "window",

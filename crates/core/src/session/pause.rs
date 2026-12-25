@@ -32,6 +32,7 @@
 use std::time::{Duration, Instant};
 
 use super::cut::Sent;
+use super::hold::Down;
 use super::stop_key::StopKey;
 use crate::config::{Drive, Safety};
 use crate::error::{Error, ErrorCode};
@@ -119,6 +120,8 @@ pub(super) struct Pause {
     /// `travel`), kept here as `front_tap` is: each step of the way is
     /// posted input that their own pauses.
     pointer_speed: u32,
+    /// What `hold` lines have down now, kept here as `front_tap` is.
+    pub down: Down,
     /// Whether the line that runs has posted input beside the person's.
     pub posted: bool,
     /// How much of it, for the answer of one that ends part way.
@@ -142,6 +145,7 @@ impl Pause {
             mode,
             front_tap: false,
             pointer_speed: 0,
+            down: Down::default(),
             posted: false,
             sent: Sent::default(),
         };

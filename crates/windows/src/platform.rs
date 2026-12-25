@@ -240,6 +240,7 @@ impl Platform for WindowsPlatform {
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
         let chooses = |x, y| self.reader.wheel_chooses(x, y);
         let post = || crate::input::post(event, self.typing_pause, &chooses);
+        let post = || crate::ending::posting(event, post);
         // A wheel of no notches posts nothing.
         let nothing = matches!(event, InputEvent::Wheel { amount: 0, .. });
         crate::own_desktop::posts(self.own.is_some(), || match &self.person {

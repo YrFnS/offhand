@@ -23,6 +23,8 @@ use crate::modes::Mode;
 use crate::perception::Element;
 use crate::platform::{ElementAction, Platform, Posted, WindowHandle};
 
+/// Why nothing is held here.
+pub(super) const HOLDS: &str = "`hold` keeps down a key or a button of the real keyboard and mouse";
 const CLOSES: &str = "`close` takes windows off the person's desktop";
 
 pub(super) fn perform(
@@ -147,6 +149,7 @@ pub(super) fn perform(
             }),
         },
         Step::Move { .. } => Err(needs_drive("`move` moves the pointer")),
+        Step::Hold(_) | Step::Release(_) => Err(needs_drive(HOLDS)),
         Step::Drag { from, to } => match desktop {
             Desktop::Person => Err(needs_drive("`drag` moves the pointer")),
             Desktop::Own => {
@@ -217,6 +220,7 @@ pub(super) fn beyond(
             _ => None,
         },
         Command::Move { .. } => Some("`move` moves the pointer"),
+        Command::Hold { .. } | Command::Release { .. } => Some(HOLDS),
         Command::Drag { .. } => Some("`drag` moves the pointer"),
         Command::Type { .. } => Some("`type` uses the keyboard"),
         Command::Key { .. } => Some("`key` uses the keyboard"),

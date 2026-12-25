@@ -176,6 +176,10 @@ Options for act:
                                      the lines of this run, in drive and auto, and then what
                                      was there is put back. Reading what no line of the run
                                      put there asks the person
+                                     `hold shift`, `hold w` and `hold mouse #3` keep a key or
+                                     a button down for the `click`, `move`, `drag`, `scroll`,
+                                     `key` and `wait 500` lines after it, until `release` or
+                                     the end of the run, in drive and auto only
   --stdin                            Read command lines from standard input
   --window, --app, --title           Choose the window as for observe. Every mode but dry-run
                                      needs one of them; a dry run reads no window

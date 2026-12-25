@@ -30,7 +30,7 @@
 
 use super::own_input;
 use super::point::Frame;
-use crate::actions::{Command, Key, NamedKey, Target};
+use crate::actions::{Command, Hold, Key, NamedKey, Target};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -106,12 +106,21 @@ fn sends(command: &Command) -> Option<(Sends, Vec<Target>)> {
             let first = plain.map_or(Sends::Keys, |first| Sends::key(first.combo.key));
             Some((first, Vec::new()))
         }
-        Command::Click { target, .. } | Command::Move { target } => {
-            Some((Sends::Pointer, vec![*target]))
-        }
+        Command::Hold {
+            what: Hold::Key(combo),
+        } => Some((Sends::key(combo.key), Vec::new())),
+        Command::Click { target, .. }
+        | Command::Move { target, .. }
+        | Command::Hold {
+            what: Hold::Mouse { target, .. },
+        } => Some((Sends::Pointer, vec![*target])),
         Command::Drag { from, to } => Some((Sends::Drag, vec![*from, *to])),
         Command::Scroll { target, .. } => Some((Sends::Pointer, target.iter().copied().collect())),
-        Command::Set { .. }
+        Command::Hold {
+            what: Hold::Keys(_),
+        }
+        | Command::Release { .. }
+        | Command::Set { .. }
         | Command::Focus { .. }
         | Command::State { .. }
         | Command::Window { .. }

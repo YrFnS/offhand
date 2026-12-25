@@ -290,3 +290,25 @@ fn one_agent_at_a_time_has_it() {
     // The end of the batch lets go of it.
     other.has_the_clipboard().unwrap();
 }
+
+#[test]
+fn a_copy_and_a_paste_by_keys_that_are_held_count_as_those() {
+    for lines in [
+        "hold ctrl\nkey c\nrelease\nclipboard get",
+        "hold ctrl\nhold c\nrelease\nclipboard get",
+    ] {
+        let mut fake = machine();
+        fake.clipboard_of().app_copies("from the app");
+        let ran = run(Mode::Drive, &mut fake, lines);
+        assert_eq!(read(&ran), [(4, "from the app")], "{ran:?}");
+        assert!(fake.asked().is_empty());
+        assert_eq!(fake.clipboard_of().now(), Some("theirs"));
+    }
+    let mut fake = machine();
+    fake.set_window(window(), tree_focused_on("Password"));
+    for line in ["key v", "hold v"] {
+        let ran = run(Mode::Drive, &mut fake, &format!("hold ctrl\n{line}"));
+        assert_eq!((ran.done, stop_code(&ran)), (1, Some(ErrorCode::Refused)));
+        assert!(fake.clipboard_of().pasted().is_empty());
+    }
+}
