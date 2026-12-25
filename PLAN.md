@@ -126,6 +126,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | The commands of the grammar table | G F | works | works | compiles |
 | Several lines in one call: the first that fails drops the rest | A G | works | works | compiles |
 | Older Windows controls tell their app what was chosen, as after a click | A | works | none | none |
+| `set` puts a number into a slider that takes nothing else, as those of WPF, inside its range | – | compiles | none | none |
 | A line names its element: `click "Save"` | A | works | compiles | compiles |
 | An element is checked again right before the action, and refused if it changed or is disabled | G F | works | works | compiles |
 | Typing in any keyboard layout, at a set pace | G F D | works | works | none |

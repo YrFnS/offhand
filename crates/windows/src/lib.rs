@@ -84,6 +84,9 @@ mod post_tests;
 mod program;
 #[cfg(test)]
 mod program_tests;
+mod range;
+#[cfg(test)]
+mod range_tests;
 mod tree;
 mod until_modal;
 #[cfg(test)]
