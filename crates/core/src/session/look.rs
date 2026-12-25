@@ -142,9 +142,10 @@ impl Session {
 
     /// `wait "text"`. The value of a password field is in no reading, so no
     /// text is looked for there. A text is not gone while there are rows whose
-    /// columns were not read, nor when it was last seen in a list or a text
-    /// that is read in part and may still be in the rest (see `last_seen`). A
-    /// dry run waits for nothing, as with a time.
+    /// columns were not read or a web page is not there to read, nor when it
+    /// was last seen in a list or a text that is read in part and may still be
+    /// in the rest (see `last_seen`). A dry run waits for nothing, as with a
+    /// time.
     pub(super) fn wait_for(
         &mut self,
         platform: &mut dyn Platform,
@@ -163,6 +164,7 @@ impl Session {
             |element: &Element| holds(&element.name) || element.value.as_deref().is_some_and(holds);
         let mut there = false;
         let mut in_rest = false;
+        let mut in_page = false;
         let known = [&self.later, &self.snapshot].into_iter().flatten();
         let mut last = known.flat_map(|known| LastSeen::of(known, shown)).next();
         let ended = self.look_until(platform, most, |now| {
@@ -171,13 +173,18 @@ impl Session {
             last = seen.or(last.take());
             in_rest = !there && last.as_ref().is_some_and(|last| last.may_be_unread(now));
             let unread = |element: &Element| element.state.columns_unread;
-            let may_be = there || gone && (in_rest || now.elements().iter().any(unread));
+            let no_page = |element: &Element| element.state.page_unread;
+            in_page = !there && now.elements().iter().any(no_page);
+            let may_be = there || gone && (in_rest || in_page || now.elements().iter().any(unread));
             (may_be != gone).then_some(())
         })?;
         ended.ok_or_else(|| {
             let what = match (gone, there) {
                 (false, _) => "was not seen",
                 (true, true) => "was still there",
+                (true, false) if in_page => {
+                    "can still be in the web page, which was not there to read,"
+                }
                 (true, false) if in_rest => "was last seen where not all is read,",
                 (true, false) => "can still be in rows whose columns were not read,",
             };
