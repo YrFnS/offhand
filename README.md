@@ -324,10 +324,11 @@ Each agent runs an offhand of its own, `offhand mcp`, `offhand run` or
   so. If the file is not even TOML they look in the default folder and name it.
 
 `offhand-panel` is a window with the same list, a Stop beside each agent and
-one for all of them. Build it with `cargo build --release` in the folder
-[`app`](app), which on Linux needs fontconfig's development files
-(`libfontconfig1-dev` on Ubuntu), and keep it beside `offhand`; it is in no
-release yet.
+one for all of them. A release after v0.1.0 has it in its archive, with the
+notices of the libraries it is made with (`offhand-panel-notices.txt`): keep it
+beside `offhand`. On Linux it needs fontconfig, which a desktop has. To build it
+yourself, run `cargo build --release` in the folder [`app`](app), which on Linux
+needs fontconfig's development files (`libfontconfig1-dev` on Ubuntu).
 
 The words of that window are English, and its columns run from left to right in
 every language: it has no translation yet, and no mirrored layout for a language
