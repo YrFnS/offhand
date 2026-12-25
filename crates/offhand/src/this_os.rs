@@ -9,7 +9,9 @@ use offhand_core::actions::Key;
 use offhand_core::config::Config;
 use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::Error;
-use offhand_core::platform::{Platform, keep};
+use offhand_core::platform::Platform;
+#[cfg(any(windows, target_os = "linux"))]
+use offhand_core::platform::keep;
 
 use crate::args::Pick;
 use crate::doctor::{DisplayServer, OsFacts};
