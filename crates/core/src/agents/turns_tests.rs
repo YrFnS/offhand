@@ -48,15 +48,17 @@ fn all_agents_together_press_no_more_than_most_times() {
 fn a_press_counts_from_when_it_was_made() {
     let folder = Folder::new("turns-made");
     let (one, other) = (folder.agent("a"), folder.agent("b"));
-    let within = Duration::from_millis(200);
+    // Long enough that a computer with much to do between two lines of this
+    // test is still told apart from a press that counts from the question.
+    let within = Duration::from_secs(2);
     let asked = noted(&one.turn(1, within).unwrap());
     // The checks between the turn and the press take their time.
-    sleep(Duration::from_millis(120));
+    sleep(Duration::from_millis(1200));
     one.turned(asked);
     let Turn::Later(left) = other.turn(1, within).unwrap() else {
         panic!("it was pressed just now");
     };
-    assert!(left > Duration::from_millis(100), "{left:?}");
+    assert!(left > Duration::from_millis(800), "{left:?}");
     sleep(left);
     noted(&other.turn(1, within).unwrap());
 }
