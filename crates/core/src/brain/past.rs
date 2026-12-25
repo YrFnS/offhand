@@ -111,6 +111,7 @@ fn named(line: &Command) -> [Option<u32>; 2] {
         | Command::Key { .. }
         | Command::Window { .. }
         | Command::Open { .. }
+        | Command::Close { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => [None, None],

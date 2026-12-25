@@ -4,7 +4,11 @@
 use super::window::WindowHandle;
 use crate::perception::Bounds;
 
-/// The part of the screen a capture shows.
+/// The part of the screen a capture shows (`Platform::capture`).
+///
+/// A capture fails with `unsupported` when the OS will not give the pixels:
+/// the window is minimised, or its app keeps its content out of captures. A
+/// display number that names no display is `stale_ref`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureTarget {
     /// One window as itself, without what covers it on screen.

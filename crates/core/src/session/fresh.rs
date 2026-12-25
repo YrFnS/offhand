@@ -3,7 +3,10 @@
 //! A snapshot may be seconds old. What a line acts on is read again here,
 //! so the checks judge these answers and not the snapshot's.
 
+use super::background;
+use super::point::Frame;
 use crate::error::{Error, ErrorCode};
+use crate::modes::Mode;
 use crate::perception::{Element, Snapshot};
 use crate::platform::{ElementHandle, Platform, RawElement, WindowHandle};
 
@@ -103,4 +106,25 @@ pub(super) fn focused(
     Ok(platform
         .focused(window)?
         .map(|now| Element::read(0, 0, now)))
+}
+
+/// The element that holds keyboard focus, which the `verb` line acts on.
+/// Focus outside the session's window stops the line before the gate, a
+/// risk shortcut too, and asks nobody: drive mode would send the keys to
+/// another window, so it refuses the line, and so does a dry run. Background
+/// mode posts no keys, so there the answer is the one it gives with focus
+/// inside. On the agent's own desktop `own_input::keys_to` answers instead.
+pub(super) fn focused_in(
+    platform: &mut dyn Platform,
+    frame: Frame,
+    verb: &str,
+) -> Result<Element, Error> {
+    let window = frame.window.ok_or_else(super::own_desktop::no_window)?;
+    focused(platform, window)?.ok_or_else(|| match frame.mode {
+        Mode::Background => background::keyboard(frame.desktop, verb),
+        Mode::DryRun | Mode::Auto | Mode::Drive => Error::new(
+            ErrorCode::Refused,
+            "keyboard focus is outside the session's window, so the keys would go to another one",
+        ),
+    })
 }

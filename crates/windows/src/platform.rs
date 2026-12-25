@@ -383,6 +383,11 @@ impl Platform for WindowsPlatform {
         crate::window_control::arrange(hwnd(window), to, self.own.is_some(), self.timeout)
     }
 
+    fn close(&mut self, window: WindowHandle) -> Result<(), Error> {
+        self.admit(hwnd(window))?;
+        crate::window_control::close(hwnd(window))
+    }
+
     /// A restore here is `SW_SHOWNOACTIVATE`, which activates nothing.
     fn restore_takes_front(&mut self) -> bool {
         false

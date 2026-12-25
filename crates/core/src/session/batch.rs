@@ -86,6 +86,7 @@ pub struct Session {
     /// and when it had: the first of the reads that show it at rest.
     pub(super) glanced: Option<(Snapshot, Duration)>,
     pub(super) opening: super::brought::Opening,
+    pub(super) opens: super::close::Opens,
     /// Whether a line acted since the window was read at rest (see `names`).
     pub(super) stirred: bool,
     pub(super) pieces: super::piece::Pieces,
@@ -142,6 +143,7 @@ impl Session {
             strayed: false,
             glanced: None,
             opening: super::brought::Opening::default(),
+            opens: super::close::Opens::default(),
             stirred: false,
             pieces: super::piece::Pieces::default(),
             asking: Asking::from_settings(&Safety::default()),
@@ -216,6 +218,7 @@ impl Session {
         self.number = self.stop_key.side.next(self.number);
         self.opening.unseen = false;
         self.windows.unread = false;
+        self.knows_own(platform);
         let snapshot: &Snapshot = self.snapshot.insert(read);
         Ok((self.number, snapshot))
     }

@@ -22,11 +22,10 @@ use crate::person::{Person, counts};
 use crate::tree::Kept;
 use crate::typing::Typing;
 use crate::watch::Watch;
-use crate::x11::{Desktop, lost};
+use crate::x11::Desktop;
 use crate::{
-    act, app_list, capture, display_list, open, tree, window_control, window_list, xwayland,
+    act, app_list, capture, closes, display_list, open, tree, window_control, window_list, xwayland,
 };
-use x11rb::protocol::xproto::ConnectionExt as _;
 
 mod bounded;
 #[cfg(test)]
@@ -248,12 +247,8 @@ impl Platform for LinuxPlatform {
         })
     }
 
-    /// Where the pointer is now, in root (screen) coordinates, read from
-    /// the server at this moment; nothing is kept.
     fn pointer(&mut self) -> Result<(i32, i32), Error> {
-        let asked = self.desktop.conn().query_pointer(self.desktop.root);
-        let at = asked.map_err(lost)?.reply().map_err(lost)?;
-        Ok((i32::from(at.root_x), i32::from(at.root_y)))
+        self.pointer_at()
     }
 
     /// Reads the desktop's own files and starts a program of their naming
@@ -350,6 +345,11 @@ impl Platform for LinuxPlatform {
         self.admit(window)?;
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
         window_control::arrange(&self.desktop, id, to, self.request)
+    }
+
+    fn close(&mut self, window: WindowHandle) -> Result<(), Error> {
+        self.admit(window)?;
+        closes::ask(&self.desktop, window)
     }
 
     /// The window the X server has on top at the point (`point_shows`).

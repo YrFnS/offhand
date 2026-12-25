@@ -19,6 +19,10 @@ use std::time::Instant;
 /// The watch keeps the moment of the latest such input and nothing
 /// else: never which key, where the pointer was or what was typed. It
 /// holds back or changes nothing of what the person does.
+///
+/// A platform that cannot tell its own input from the person's returns None
+/// from `Start` too, and core then pauses for nobody. One that can, and whose
+/// watch does not start or no longer runs, fails with `io`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PersonWatch {
     /// Begin a watch, in place of one that runs. `moves` says whether a

@@ -33,6 +33,9 @@ pub(super) struct Placing {
     stuck: bool,
     /// What `Platform::restore_takes_front` answers.
     back_in_front: bool,
+    /// Every window that was asked to close, and those that then stay.
+    closed: Vec<WindowHandle>,
+    stays: Vec<WindowHandle>,
     /// Who made a window, where a test says so.
     made: Vec<(WindowHandle, MadeBy)>,
 }
@@ -53,6 +56,28 @@ impl FakePlatform {
         let mut made = self.placing.made.iter();
         made.find(|(of, _)| *of == window)
             .map_or(MadeBy::Unknown, |(_, made)| *made)
+    }
+
+    /// Every window that was asked to close, oldest first.
+    pub fn closed(&self) -> &[WindowHandle] {
+        &self.placing.closed
+    }
+
+    /// Scripts `window` to stay when it is asked to close, as an app does
+    /// that first asks whether to save.
+    pub fn stays(&mut self, window: WindowHandle) {
+        self.placing.stays.push(window);
+    }
+
+    /// What `Platform::close` does: a window that is asked is gone, unless
+    /// it `stays`.
+    pub(super) fn close_window(&mut self, window: WindowHandle) -> Result<(), Error> {
+        self.tree(window)?;
+        self.placing.closed.push(window);
+        if !self.placing.stays.contains(&window) {
+            self.scripted.retain(|(listed, _)| listed.handle != window);
+        }
+        Ok(())
     }
 
     /// Every change `window` was asked for, oldest first, each with its
