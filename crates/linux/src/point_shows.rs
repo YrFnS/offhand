@@ -30,6 +30,7 @@ use offhand_core::perception::Bounds;
 use x11rb::protocol::xproto::{ConnectionExt as _, MapState, Window as Id};
 
 use crate::listed::same_maker;
+use crate::overlay;
 use crate::platform::gone;
 use crate::stacking::overlap;
 use crate::window_list;
@@ -93,7 +94,9 @@ fn stack(desktop: &Desktop) -> Result<Vec<Slot>, Error> {
         };
         stack.push(Slot {
             id,
-            mapped: kind.map_state != MapState::UNMAPPED,
+            // A click goes through an overlay of offhand's to what is below.
+            mapped: kind.map_state != MapState::UNMAPPED
+                && !(kind.override_redirect && overlay::is_one(desktop, id)?),
             popup: kind.override_redirect,
             place: place_of(
                 (size.x, size.y),

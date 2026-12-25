@@ -79,6 +79,11 @@ impl Desk {
     }
 }
 
+/// How a title says that Ctrl was held.
+const fn held(state: u16) -> &'static str {
+    if state & 4 != 0 { "ctrl+" } else { "" }
+}
+
 struct App {
     own: Desktop,
     window: Id,
@@ -112,8 +117,7 @@ impl App {
     }
 
     fn called(own: &Desktop, id: Id, title: &str) {
-        let name = AtomEnum::WM_NAME;
-        let kind = AtomEnum::STRING;
+        let (name, kind) = (own.atoms._NET_WM_NAME, own.atoms.UTF8_STRING);
         let bytes = title.as_bytes();
         done(
             own.conn()
@@ -123,15 +127,17 @@ impl App {
 
     /// The character the key `code` gives with nothing or Shift held, by the
     /// layout as it is now, since a key may have been lent one.
-    fn typed(&self, code: u8, state: u16) -> char {
+    fn typed(&self, code: u8, state: u16) -> Option<char> {
         let asked = self.own.conn().get_keyboard_mapping(code, 1);
         let gives = asked.expect("a request").reply().expect("a layout");
         let shift = usize::from(state & 1 != 0);
         let keysym = gives.keysyms.get(shift).copied().unwrap_or_default();
         match keysym {
-            0xff0d => '\n',
-            0xff09 => '\t',
-            code => char::from_u32(code & 0x00ff_ffff).unwrap_or('?'),
+            0xff0d => Some('\n'),
+            0xff09 => Some('\t'),
+            // A key that is held for another, as Shift is.
+            0xffe1..=0xffee => None,
+            code => char::from_u32(code & 0x00ff_ffff),
         }
     }
 
@@ -148,7 +154,9 @@ impl App {
             };
             match event {
                 Event::KeyPress(key) => {
-                    let typed = self.typed(key.detail, key.state.into());
+                    let Some(typed) = self.typed(key.detail, key.state.into()) else {
+                        continue;
+                    };
                     if typed == 'd' && said.is_empty() {
                         let id = Self::window(&self.own, DIALOG, (100, 60));
                         let of = AtomEnum::WM_TRANSIENT_FOR;
@@ -158,16 +166,12 @@ impl App {
                         done(conn.change_property32(replace, id, of, kind, &[self.window]));
                         done(conn.map_window(id));
                     }
-                    let held = if u16::from(key.state) & 4 != 0 {
-                        "ctrl+"
-                    } else {
-                        ""
-                    };
-                    said.push_str(&format!("{held}{typed}"));
+                    said.push_str(&format!("{}{typed}", held(key.state.into())));
                 }
                 Event::ButtonPress(press) => {
                     let (x, y) = (press.event_x, press.event_y);
-                    said.push_str(&format!("[{} {x},{y}]", press.detail));
+                    let held = held(press.state.into());
+                    said.push_str(&format!("[{held}{} {x},{y}]", press.detail));
                 }
                 Event::ButtonRelease(up) => {
                     said.push_str(&format!("[up {},{}]", up.event_x, up.event_y));

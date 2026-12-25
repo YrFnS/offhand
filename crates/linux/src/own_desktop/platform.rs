@@ -28,6 +28,18 @@ impl LinuxPlatform {
         Ok(platform)
     }
 
+    /// What `Platform::show_to_person` does.
+    pub(crate) fn show_own(&mut self, watch: &config::Watch) -> Result<(), Error> {
+        let limit = self.request;
+        let Some(own) = &mut self.own else {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "this session works on the person's desktop, which they see already",
+            ));
+        };
+        own.show(watch, limit)
+    }
+
     /// Fails where the X server of the person's desktop is one on which their
     /// keyboard and mouse cannot be watched (`xwayland`): the one this works
     /// on, or the one beside the agent's own.

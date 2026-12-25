@@ -36,7 +36,7 @@ impl LinuxPlatform {
     }
 
     /// A connection to the accessibility bus for one call of the platform.
-    pub(super) fn bus(&self) -> Result<Bus, Error> {
+    pub(crate) fn bus(&self) -> Result<Bus, Error> {
         let named = match &self.own {
             Some(own) => own.buses(&self.desktop),
             None => Named::read(Some(&self.desktop)),
@@ -47,7 +47,7 @@ impl LinuxPlatform {
     }
     /// A connection to the accessibility bus, and the frame of its app that
     /// is `window`, which is admitted first.
-    pub(super) fn frame_of(&self, window: WindowHandle) -> Result<(Bus, Node), Error> {
+    pub(crate) fn frame_of(&self, window: WindowHandle) -> Result<(Bus, Node), Error> {
         let _within = self.looks();
         self.admit(window)?;
         let handle = window.0;

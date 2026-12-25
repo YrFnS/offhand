@@ -25,7 +25,7 @@ impl LinuxPlatform {
 
     /// Whether `window` is the top-level window the X server has on top at
     /// the point: `point_shows` says what counts as being on top.
-    pub(super) fn shows(&self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+    pub(crate) fn shows(&self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
         let _within = self.looks();
         self.admit(window)?;
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
@@ -34,7 +34,7 @@ impl LinuxPlatform {
 
     /// What `Platform::popup_at` answers. A list that `owned` names is a
     /// window of its own, and what it covers is not to be clicked.
-    pub(super) fn popup(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+    pub(crate) fn popup(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
         let _within = self.looks();
         self.admit(window)?;
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
@@ -51,7 +51,7 @@ impl LinuxPlatform {
     /// point is outside what the app draws in (the window manager's title
     /// bar and frame), or the app names nothing deeper than its frame, or
     /// what it names is not at the point, there is none (`point_element`).
-    pub(super) fn element_under(
+    pub(crate) fn element_under(
         &mut self,
         window: WindowHandle,
         x: i32,

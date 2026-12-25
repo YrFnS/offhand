@@ -4,7 +4,9 @@
 //! nothing may show there.
 
 use offhand_core::perception::Role;
-use offhand_core::platform::{ElementAction, OpenTarget, Platform, RawElement};
+use offhand_core::platform::{
+    ElementAction, OpenTarget, Platform, Posted, RawElement, WindowHandle,
+};
 
 use super::live_app::{Desk, soon};
 use crate::LinuxPlatform;
@@ -51,6 +53,21 @@ fn an_app_is_read_and_written_there_and_nothing_shows_on_the_persons_desktop() {
     assert!(soon(|| {
         let now = platform.element(found.handle).ok();
         now.is_some_and(|now| now.value.as_deref() == Some(text))
+    }));
+    // Typed and clicked as a hand does it, by the server of that desktop.
+    let window = WindowHandle(platform.kept(found.handle).expect("its window").0);
+    assert_eq!(platform.page(window, found.handle), Ok(None), "of no page");
+    let typed = Posted::Text {
+        to: found.handle,
+        text: "0123456789".repeat(4),
+    };
+    platform.post(window, &typed).expect("it is typed");
+    assert!(soon(|| {
+        let now = platform.element(found.handle).ok();
+        // GTK selects what a field holds when it gets the keyboard, and not
+        // where it had it already.
+        let value = now.and_then(|now| now.value);
+        value.is_some_and(|value| value.starts_with(&"0123456789".repeat(4)))
     }));
     let started = platform.started(Some("demo")).expect("what was started");
     // The display of the test has no window manager, or lists its windows.
