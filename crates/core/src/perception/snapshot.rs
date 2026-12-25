@@ -84,7 +84,7 @@ impl Snapshot {
             self.elements.push(element);
             // What is no field by its role may hold a message as well.
             let field = within.is_some_and(|role| role != Role::Other);
-            let listed = |child: &RawElement| !field || child.role != Role::Text;
+            let listed = |child: &RawElement| !field || !child.role.is_read();
             // Reversed, so the first child is popped first.
             let children = children.into_iter().rev().filter(listed);
             pending.extend(children.map(|child| (child, depth + 1, within)));

@@ -60,7 +60,10 @@ fn a_field_called_a_password_is_one_though_its_app_does_not_say_so() {
         4,
         Role::Group,
         "",
-        vec![node(5, Role::Text, "hunter2", vec![])],
+        vec![
+            node(5, Role::Text, "hunter2", vec![]),
+            node(6, Role::Heading, "hunter2", vec![]),
+        ],
     );
     let field = node(2, Role::TextField, "Password", vec![words, bold]);
     let listed = format!("{:?}", Snapshot::from_tree(field).elements());
@@ -83,6 +86,7 @@ fn nothing_inside_a_card_field_shows_its_number() {
             node(4, Role::Group, NUMBER, vec![held(Role::Group)]),
             node(5, Role::Text, "٤١١١-١١١١", vec![]),
             node(6, Role::ListItem, "•••• 1111", vec![]),
+            node(7, Role::Heading, NUMBER, vec![]),
         ];
         let snapshot = Snapshot::from_tree(node(2, outer, "Card number", inside));
         for element in snapshot.elements() {

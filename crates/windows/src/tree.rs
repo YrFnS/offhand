@@ -13,9 +13,9 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_Full, AutomationElementMode_None, CUIAutomation8, IUIAutomation2,
     IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement, TreeScope_Subtree,
-    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId,
-    UIA_FrameworkIdPropertyId, UIA_InvokePatternId, UIA_NamePropertyId,
-    UIA_NativeWindowHandlePropertyId, UIA_PATTERN_ID, UIA_ScrollPatternId,
+    UIA_AriaRolePropertyId, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId,
+    UIA_ExpandCollapsePatternId, UIA_FrameworkIdPropertyId, UIA_InvokePatternId,
+    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PATTERN_ID, UIA_ScrollPatternId,
     UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ValuePatternId,
 };
 use windows::core::Result;
@@ -358,6 +358,8 @@ fn alone(
     held: Option<Held>,
 ) -> Result<RawElement> {
     let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
+    let name = cache::text(node, UIA_NamePropertyId)?.unwrap_or_default();
+    let aria = cache::text(node, UIA_AriaRolePropertyId)?;
     let mut state = mapping::state(properties);
     state.text_unread = held
         .as_ref()
@@ -373,8 +375,8 @@ fn alone(
     Ok(RawElement {
         handle,
         identity: None,
-        role: mapping::role(control_type),
-        name: cache::text(node, UIA_NamePropertyId)?.unwrap_or_default(),
+        role: mapping::role_in_page(control_type, (aria.as_deref(), &name)),
+        name,
         value,
         state,
         bounds: mapping::bounds(cache::rectangle(node)?),

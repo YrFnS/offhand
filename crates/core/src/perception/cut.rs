@@ -39,12 +39,12 @@ impl Most {
     }
 
     /// The name of `element` as printed. An element with the role `text`
-    /// and no capability holds nothing but its name, which is there to be
-    /// read: a paragraph, a heading, a label. It gets
+    /// or `heading` and no capability holds nothing but its name, which is there to be
+    /// read: a paragraph, a title, a label. It gets
     /// `limits.snapshot_plain_text_chars`; every other name is a label of
     /// something else and keeps `limits.snapshot_text_chars`.
     pub fn name(self, element: &Element) -> String {
-        let read = element.role == Role::Text && !element.capabilities.any();
+        let read = element.role.is_read() && !element.capabilities.any();
         shorten(&element.name, if read { self.plain } else { self.label })
     }
 

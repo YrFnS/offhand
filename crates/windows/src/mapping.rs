@@ -165,6 +165,23 @@ pub(crate) fn role(control_type: UIA_CONTROLTYPE_ID) -> Role {
         .map_or(Role::Other, |(_, role)| *role)
 }
 
+/// The role of the element `name` that a web page calls `aria`, or that is
+/// in no page. A browser has no control type for a heading and makes it a text or
+/// a group. What it makes anything else keeps the role of that: a page's word
+/// takes no field from the rules for one, and no number (`Role::Heading`).
+pub(crate) fn role_in_page(
+    control_type: UIA_CONTROLTYPE_ID,
+    (aria, name): (Option<&str>, &str),
+) -> Role {
+    let role = role(control_type);
+    let words = name.contains(char::is_alphabetic);
+    if aria == Some("heading") && words && matches!(role, Role::Text | Role::Group) {
+        Role::Heading
+    } else {
+        role
+    }
+}
+
 pub(crate) fn state(properties: &Properties) -> State {
     State {
         enabled: properties.enabled,

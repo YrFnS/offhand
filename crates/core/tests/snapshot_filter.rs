@@ -26,7 +26,7 @@ fn kept(snapshot: &Snapshot, filter: &Filter) -> Vec<u32> {
 #[test]
 fn each_filter_keeps_its_own_elements() {
     let snapshot = sample();
-    assert_eq!(kept(&snapshot, &Filter::default()).len(), 25);
+    assert_eq!(kept(&snapshot, &Filter::default()).len(), 26);
 
     let interactive = Filter {
         interactive: true,
@@ -57,6 +57,11 @@ fn each_filter_keeps_its_own_elements() {
         ..Filter::default()
     };
     assert_eq!(kept(&snapshot, &role), [18, 19]);
+    let headings = Filter {
+        role: Some(Role::Heading),
+        ..Filter::default()
+    };
+    assert_eq!(kept(&snapshot, &headings), [28]);
 }
 
 #[test]
@@ -102,14 +107,14 @@ fn a_kept_element_keeps_its_id_and_depth() {
 #[test]
 fn an_unknown_subtree_id_is_invalid_args() {
     let snapshot = sample();
-    for id in [0, 28, u32::MAX] {
+    for id in [0, 29, u32::MAX] {
         let filter = Filter {
             subtree: Some(id),
             ..Filter::default()
         };
         let error = snapshot
             .view(&filter, &Limits::default())
-            .expect_err("the sample has elements 1 to 27");
+            .expect_err("the sample has elements 1 to 28");
         assert_eq!(error.code, ErrorCode::InvalidArgs);
         assert_eq!(error.message, format!("the snapshot has no element #{id}"));
     }
@@ -146,25 +151,25 @@ fn the_cap_cuts_only_when_there_are_more_elements() {
     let all = Filter::default();
 
     let exact = snapshot
-        .view(&all, &limits(25))
+        .view(&all, &limits(26))
         .expect("no subtree is named");
     assert_eq!(exact.cut_after(), None);
-    assert_eq!(exact.to_text().lines().count(), 25);
+    assert_eq!(exact.to_text().lines().count(), 26);
     assert_eq!(exact.to_json()["cut_after"], Value::Null);
 
     let short = snapshot
-        .view(&all, &limits(24))
+        .view(&all, &limits(25))
         .expect("no subtree is named");
     // The window and #18 are on screen.
     assert_eq!(short.cut_after(), Some(18));
     assert_eq!(
         short.to_text().lines().last(),
         Some(
-            "2 of 25 elements shown, the rest are outside the visible part: \
+            "2 of 26 elements shown, the rest are outside the visible part: \
              scroll, or ask by text, role or within"
         )
     );
-    assert_eq!(short.to_json()["total"], 25);
+    assert_eq!(short.to_json()["total"], 26);
 }
 
 #[test]

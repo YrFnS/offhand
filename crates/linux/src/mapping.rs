@@ -28,6 +28,8 @@ pub(crate) const WEB_PAGE: u32 = 95;
 const LEVEL_BAR: u32 = 103;
 const SWITCH: u32 = 130;
 
+const HEADING: u32 = 83;
+
 /// The AT-SPI roles core has a role for.
 const ROLES: [(u32, Role); 53] = [
     (43, Role::Button),
@@ -73,8 +75,8 @@ const ROLES: [(u32, Role); 53] = [
     (29, Role::Text),  // label
     (116, Role::Text), // static
     (73, Role::Text),  // paragraph
-    (83, Role::Text),  // heading
-    (81, Role::Text),  // caption
+    (HEADING, Role::Text),
+    (81, Role::Text), // caption
     (27, Role::Image),
     (26, Role::Image),    // icon
     (82, Role::Document), // document frame
@@ -320,6 +322,16 @@ pub(crate) fn rectangle((x, y, width, height): (i32, i32, i32, i32)) -> Option<B
         width,
         height,
     })
+}
+
+/// The role a snapshot lists for the element `name`: that of `role`, but for
+/// a heading, whose words are read as those of any text.
+pub(crate) fn listed(number: u32, name: &str) -> Role {
+    if number == HEADING && name.contains(char::is_alphabetic) {
+        Role::Heading
+    } else {
+        role(number)
+    }
 }
 
 /// The role for an AT-SPI role. One core has no role for, or one newer

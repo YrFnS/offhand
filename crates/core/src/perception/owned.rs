@@ -54,6 +54,7 @@ impl Kind {
             | Role::TreeItem
             | Role::Slider
             | Role::Group
+            | Role::Heading
             | Role::Text
             | Role::Image
             | Role::Document

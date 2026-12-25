@@ -118,7 +118,7 @@ fn with_around(bus: &mut Bus, one: RawElement, mut node: Node) -> Result<Vec<Raw
         let (Some(kind), Some(name)) = (read(&said[0]), atspi::held::<String>(&said[1])) else {
             return Ok(Vec::new());
         };
-        role = mapping::role(kind);
+        role = mapping::listed(kind, &name);
         if !name.is_empty() && !ends(role) {
             let mut around = RawElement::new(ElementHandle(0), role, name);
             around.identity = Some(RawElement::identity_of(&node));

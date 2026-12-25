@@ -132,6 +132,7 @@ pub(crate) fn takes_card_details(role: Role, name: &str, can: Capabilities) -> b
         | Role::Window
         | Role::Dialog
         | Role::Group
+        | Role::Heading
         | Role::Text
         | Role::Image
         | Role::Document => false,

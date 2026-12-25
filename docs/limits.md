@@ -38,6 +38,7 @@ of these is an open fault: those are in the
 - A window line drops the picture that points are counted from, even when the
   line is refused.
 - How often and how far a picture is made smaller is fixed.
+- A heading with no letter in it, as a year, is listed as `text`.
 - `offhand screenshot --out` replaces a file of that name without asking.
 
 ## Windows

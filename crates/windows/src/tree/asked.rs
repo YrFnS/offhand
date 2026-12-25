@@ -1,13 +1,13 @@
 //! What a read asks of every element, and what the answers say of one.
 
 use windows::Win32::UI::Accessibility::{
-    ExpandCollapseState, IUIAutomationElement, ToggleState, UIA_BoundingRectanglePropertyId,
-    UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_FrameworkIdPropertyId, UIA_GridColumnCountPropertyId, UIA_GridRowCountPropertyId,
-    UIA_HasKeyboardFocusPropertyId, UIA_IsEnabledPropertyId,
-    UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsInvokePatternAvailablePropertyId,
-    UIA_IsItemContainerPatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
-    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
+    ExpandCollapseState, IUIAutomationElement, ToggleState, UIA_AriaRolePropertyId,
+    UIA_BoundingRectanglePropertyId, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId,
+    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_FrameworkIdPropertyId,
+    UIA_GridColumnCountPropertyId, UIA_GridRowCountPropertyId, UIA_HasKeyboardFocusPropertyId,
+    UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
+    UIA_IsInvokePatternAvailablePropertyId, UIA_IsItemContainerPatternAvailablePropertyId,
+    UIA_IsKeyboardFocusablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
     UIA_IsRangeValuePatternAvailablePropertyId, UIA_IsScrollPatternAvailablePropertyId,
     UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTextPatternAvailablePropertyId,
     UIA_IsTogglePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId,
@@ -28,12 +28,14 @@ use crate::range;
 /// is absent on purpose: see `TreeReader::read`. `page` reads the framework
 /// id, `left_out` the window an element is, `look` whether it is off screen,
 /// `columns` that and how many columns it has, and `unloaded` that, how many
-/// rows it has and how much of its height it shows.
-pub(super) const TREE_PROPERTIES: [UIA_PROPERTY_ID; 31] = [
+/// rows it has and how much of its height it shows. The ARIA role is empty
+/// for what is in no web page.
+pub(super) const TREE_PROPERTIES: [UIA_PROPERTY_ID; 32] = [
     UIA_RuntimeIdPropertyId,
     UIA_NativeWindowHandlePropertyId,
     UIA_ControlTypePropertyId,
     UIA_FrameworkIdPropertyId,
+    UIA_AriaRolePropertyId,
     UIA_NamePropertyId,
     UIA_BoundingRectanglePropertyId,
     UIA_IsOffscreenPropertyId,
