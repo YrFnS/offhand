@@ -26,6 +26,12 @@ impl<'a> Held<'a> {
         self.platform
     }
 
+    /// Whether a mouse button is down.
+    pub fn presses(&self) -> bool {
+        let button = |owed: &InputEvent| matches!(owed, InputEvent::ButtonUp(_));
+        self.owed.iter().any(button)
+    }
+
     pub fn post(&mut self, event: &InputEvent) -> Result<(), Error> {
         // Owed before the press is posted: a press that fails or panics
         // half-made is released too. A spare release is harmless, a stuck

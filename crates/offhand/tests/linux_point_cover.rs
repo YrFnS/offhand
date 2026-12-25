@@ -69,6 +69,14 @@ fn a_window_over_the_button_makes_the_click_refused_whoever_made_it() {
             "{what}: {}",
             reply.text
         );
+        // By its number it is held to the same.
+        let line = format!("click #{}", seen.id("button", "Press"));
+        let reply = server.act(seen.number, &line);
+        assert!(
+            reply.failed && reply.text.contains("refused"),
+            "{what}: {}",
+            reply.text
+        );
         app.stays(&format!("{what}: nothing pressed"), |s| {
             s["press"] == 0 && s["delete"] == 0
         });

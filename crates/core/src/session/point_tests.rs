@@ -321,15 +321,3 @@ fn the_persons_own_input_pauses_a_line_that_names_points() {
     assert!(session.paused());
     assert_eq!(fake.received(), [to(-390, 10), LEFT_DOWN, LEFT_UP]);
 }
-
-#[test]
-fn a_line_that_names_only_elements_is_not_asked_what_shows_there() {
-    // Another window covers the whole of this one. The rule is for the
-    // points a line names: the middle of an element is held to the
-    // window's rectangle by `front`, as it was.
-    let mut fake = fake();
-    fake.set_covers(&[window().bounds]);
-    let result = run(Mode::Drive, &mut fake, "click #2\nmove #4");
-    assert_eq!(result.stopped, None);
-    assert_eq!(fake.received().len(), 4);
-}

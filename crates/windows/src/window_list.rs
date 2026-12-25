@@ -174,16 +174,21 @@ pub(crate) fn in_front(hwnd: HWND) -> bool {
     !front.is_invalid() && front == top(hwnd)
 }
 
-/// True when `hwnd` is the top-level window at the screen point (`x`,
-/// `y`): the window Windows finds there, which is the one on top that is
-/// neither hidden nor disabled, is `hwnd` or a window inside it. The
-/// point is in the pixels this thread's DPI awareness makes Windows use.
-pub(crate) fn shows_at(hwnd: HWND, x: i32, y: i32) -> bool {
+/// The top-level window at the screen point (`x`, `y`), or a null handle:
+/// the window Windows finds there, which is the one on top that is neither
+/// hidden nor disabled, or the one that window is inside. The point is in
+/// the pixels this thread's DPI awareness makes Windows use.
+pub(crate) fn top_at(x: i32, y: i32) -> HWND {
     // SAFETY: the call takes the point by value, and returns null where
     // no window is.
     let at = unsafe { WindowFromPoint(POINT { x, y }) };
     // SAFETY: a handle that names no window makes the call return null.
-    let top = unsafe { GetAncestor(at, GA_ROOT) };
+    unsafe { GetAncestor(at, GA_ROOT) }
+}
+
+/// True when `hwnd` is the top-level window at the screen point (`top_at`).
+pub(crate) fn shows_at(hwnd: HWND, x: i32, y: i32) -> bool {
+    let top = top_at(x, y);
     !top.is_invalid() && top == hwnd
 }
 

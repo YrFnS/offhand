@@ -79,22 +79,26 @@ fn a_way_no_window_covers_is_travelled_where_the_desktop_can_say() {
 #[test]
 fn only_a_desktop_that_cannot_say_leaves_a_step_to_the_rectangle() {
     // Before the batch asks which window shows at the first step of the
-    // way to #3, it asks the platform fifteen things: eight for `move #2`,
+    // way to #3, it asks the platform seventeen things: nine for `move #2`,
     // then for `move #3` the stop key, the element, the stop key again,
-    // the windows and the pointer for the way, and the stop key and the
-    // windows before the step. The sixteenth answer is this one.
-    let answered = |answer: Error| {
+    // the windows and the pointer for the way, and before the step the stop
+    // key, the windows and which one shows at #3. The eighteenth answer is
+    // this one.
+    let answered = |before: usize, answer: Error| {
         let mut fake = covered_at(5000, 5000);
         let (mut session, number) = observed(Mode::Drive, &mut fake, &speed(1000));
-        fake.fail_after(15, answer);
+        fake.fail_after(before, answer);
         let lines = batch("move #2\nmove #3");
         let result = session.run(&mut fake, number, &lines).unwrap();
         let stopped = result.stopped.map(|stop| (stop.line, stop.error));
         (stopped, posted(&fake).len())
     };
-    let failed = Error::new(ErrorCode::Io, "the desktop did not answer");
-    assert_eq!(answered(failed.clone()), (Some((2, failed)), 1));
-    // The jump and the ten steps of the way.
-    let cannot_say = Error::new(ErrorCode::Unsupported, "this desktop cannot say");
-    assert_eq!(answered(cannot_say), (None, 11));
+    // The same holds of the answer before, for #3 itself.
+    for before in [16, 17] {
+        let failed = Error::new(ErrorCode::Io, "the desktop did not answer");
+        assert_eq!(answered(before, failed.clone()), (Some((2, failed)), 1));
+        // The jump and the ten steps of the way.
+        let cannot_say = Error::new(ErrorCode::Unsupported, "this desktop cannot say");
+        assert_eq!(answered(before, cannot_say), (None, 11));
+    }
 }

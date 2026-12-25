@@ -40,6 +40,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::menu::thread_of;
 use super::{WindowsPlatform, hwnd, number, unlisted};
+use crate::combo_list;
 use crate::listed::Seen;
 use crate::post::{is_menu, is_wpf};
 use crate::window_list;
@@ -171,6 +172,22 @@ impl WindowsPlatform {
         // SAFETY: the call takes no argument.
         let front = unsafe { GetForegroundWindow() };
         Ok(WindowHandle(number(has_keyboard(window, front, above))))
+    }
+
+    /// What `Platform::popup_at` answers: whether the list of a combo box in
+    /// `window` is what shows at the point. No window owns such a list, and
+    /// its items are in the tree of `window`. One that `owned` names is a
+    /// window of its own. An app is asked only where a list shows.
+    pub(super) fn list_at(&self, window: HWND, x: i32, y: i32) -> Result<bool, Error> {
+        self.admit(window)?;
+        let list = window_list::top_at(x, y);
+        let combo = combo_list::of(list, self.timeout);
+        let Some(combo) = combo.map_err(|error| self.read_error(&error))? else {
+            return Ok(false);
+        };
+        // SAFETY: a handle that names no window makes the call return null.
+        let holds_it = unsafe { GetAncestor(combo, GA_ROOT) } == window;
+        Ok(holds_it && !owns(window, list))
     }
 
     /// True when the listed window that `window` is, or that owns it, owns

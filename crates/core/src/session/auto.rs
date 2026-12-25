@@ -265,7 +265,7 @@ impl Session {
         if matches!(command, Command::Focus { .. }) {
             return Err(paused);
         }
-        match front::check(platform, self.window.ok_or_else(no_window)?, &[]) {
+        match front::check(platform, self.window.ok_or_else(no_window)?, (&[], 0)) {
             Ok(_) => Err(paused),
             Err(behind) if behind.code == ErrorCode::Refused => Ok(()),
             Err(error) => Err(error),
@@ -316,7 +316,7 @@ impl Session {
                 aims.push(middle(&spot)?);
             }
         }
-        front::check(platform, self.window.ok_or_else(no_window)?, &aims).map(drop)
+        front::check(platform, self.window.ok_or_else(no_window)?, (&aims, 0)).map(drop)
     }
 
     /// Whether `error` is owed to the pause, for a caller that says how one

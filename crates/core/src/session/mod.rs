@@ -122,6 +122,8 @@ mod focus_tests;
 #[cfg(test)]
 mod fresh_tests;
 #[cfg(test)]
+mod front_cover_tests;
+#[cfg(test)]
 mod front_tests;
 #[cfg(test)]
 mod held_tests;

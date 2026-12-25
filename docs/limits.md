@@ -71,6 +71,9 @@ of these is an open fault: those are in the
 
 - Only a display of the same computer is used. A `DISPLAY` that names a host is
   refused, `localhost` included, so a display forwarded over SSH does not work.
+- A menu or a list whose app names no window that it belongs to counts as another
+  window, so drive mode refuses a click on what lies under it, its own items
+  included. GTK and LibreOffice name it.
 - Two windows of one app with the same title at the same place cannot be told
   apart, and are refused.
 - A window that another one covers gives a picture only under a compositing

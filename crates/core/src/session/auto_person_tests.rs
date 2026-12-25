@@ -99,7 +99,7 @@ fn whatever_is_no_yes_is_a_no_until_the_session_ends() {
             Some(answer) => fake.answer(answer),
             // The look at the stop key goes through, and the reads of whether
             // the line could run: the question does not.
-            None => fake.fail_after(1 + 3, Error::new(ErrorCode::Unsupported, "no display")),
+            None => fake.fail_after(1 + 4, Error::new(ErrorCode::Unsupported, "no display")),
         }
         // A yes that nobody asks for.
         fake.answer(Answer::Yes);
