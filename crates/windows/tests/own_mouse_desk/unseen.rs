@@ -35,6 +35,8 @@ impl Unseen {
 }
 
 impl Platform for Unseen {
+    offhand_core::lacks!(apps, displays, person_input);
+
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.platform.windows()
     }

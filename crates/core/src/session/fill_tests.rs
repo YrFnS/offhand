@@ -141,6 +141,7 @@ impl Screen {
 }
 
 impl Platform for Screen {
+    crate::lacks!(capture, apps, displays, open, person_input);
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
         self.fake.windows()
     }
@@ -154,8 +155,7 @@ impl Platform for Screen {
     }
 
     fn focused(&mut self, _: WindowHandle) -> Result<Option<RawElement>, Error> {
-        let has = self.keyboard.map(|has| self.fake.element(has));
-        has.transpose()
+        (self.keyboard.map(|has| self.fake.element(has))).transpose()
     }
 
     fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
