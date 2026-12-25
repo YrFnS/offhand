@@ -8,7 +8,7 @@
 //! costs no more than that.
 
 use std::cell::{Cell, RefCell};
-use std::io::{BufReader, Error, ErrorKind, Read, Result, Write};
+use std::io::{BufRead as _, BufReader, Error, ErrorKind, Read, Result, Write};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{SocketAddr, UnixStream};
@@ -249,6 +249,22 @@ impl Wire {
             }
         }
         Ok(())
+    }
+
+    /// Waits `idle` for the first byte of what comes unasked. False when
+    /// none came. What follows it then has the limit of a wait.
+    pub(crate) fn waits(&mut self, idle: Duration) -> Result<bool> {
+        self.until = Instant::now() + self.limit;
+        if !self.stream.buffer().is_empty() {
+            return Ok(true);
+        }
+        self.stream.get_ref().set_read_timeout(Some(idle))?;
+        match self.stream.fill_buf() {
+            Ok([]) => Err(ErrorKind::UnexpectedEof.into()),
+            Ok(_) => Ok(true),
+            Err(error) if WAITED.contains(&error.kind()) => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     /// Reads until `into` is full, or the wait is over. A bus that closed

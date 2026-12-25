@@ -35,10 +35,14 @@ use offhand_core::error::{Error, ErrorCode};
 
 use crate::a11y_bus::Named;
 use crate::display_name;
+use crate::local::Door;
 use crate::open::Variable;
 use crate::x11::Desktop;
 use crate::xdg::Places;
 use manager::Manager;
+use notices::Notices;
+use notices_window::Buttons;
+pub(crate) use notices_window::WINDOW as NOTICES;
 use opened::Opened;
 use room::Room;
 use server::{Programs, STARTS, Server};
@@ -60,6 +64,10 @@ mod managed;
 mod managed_tests;
 mod manager;
 pub(crate) mod marked;
+mod notices;
+#[cfg(test)]
+mod notices_tests;
+mod notices_window;
 mod opened;
 mod place;
 #[cfg(test)]
@@ -115,6 +123,11 @@ pub(crate) struct OwnDesktop {
     // The order of the fields is the order they end in.
     /// The watch window, once one shows this desktop.
     view: Option<View>,
+    /// What its apps notify of, and what the buttons of the last reading do.
+    notices: Notices,
+    notice_buttons: Buttons,
+    /// The newest that the caller was told of.
+    notices_told: Option<u32>,
     _keeper: Keeper,
     /// The number of its display.
     number: u16,
@@ -240,8 +253,12 @@ impl OwnDesktop {
             .recv_timeout(longest)
             .map_err(|_| io("the agent's own desktop was not ready in time"))??;
         let desktop = joined(number, &room, limit)?;
+        let door = Door::File(room.folder().join("bus"));
         let own = Self {
             view: None,
+            notices: Notices::serve(&door, limit)?,
+            notice_buttons: Buttons::new(),
+            notices_told: None,
             _keeper: keeper,
             number,
             places: places.clone(),

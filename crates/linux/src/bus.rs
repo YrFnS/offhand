@@ -27,7 +27,7 @@ use offhand_core::error::{Error, ErrorCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use zbus::connection::handshake::{AuthMechanism, Command};
-use zbus::message::{Message, PrimaryHeader, Type};
+use zbus::message::{Builder, Message, PrimaryHeader, Type};
 use zbus::wire::DynamicType;
 
 use crate::local::{Door, Wire};
@@ -252,6 +252,65 @@ impl Bus {
             answers.extend(got.into_iter().flatten());
         }
         Ok(answers)
+    }
+
+    /// Takes the name `name`, for calls to it to come to this connection.
+    pub(crate) fn takes_name(&mut self, name: &str) -> Result<(), Error> {
+        // 4: no wait in a queue behind another that has it. 1: it is ours.
+        let answer = self.daemon("RequestName", &(name, 4_u32))?;
+        match read::<u32>(&answer) {
+            Some(1) => Ok(()),
+            _ => Err(lost(format!("it did not give out the name {name}"))),
+        }
+    }
+
+    /// The next message that comes unasked, or None after `idle`.
+    pub(crate) fn comes(&mut self, idle: Duration) -> Result<Option<Message>, Error> {
+        if !self.wire.waits(idle).map_err(lost)? {
+            return Ok(None);
+        }
+        self.next().map(Some)
+    }
+
+    /// Answers `call` with `body`.
+    pub(crate) fn returns<B: Serialize + DynamicType>(
+        &mut self,
+        call: &Message,
+        body: &B,
+    ) -> Result<(), Error> {
+        let header = call.header();
+        self.says(Message::method_return(&header), body)
+    }
+
+    /// Says to `call` that there is no such method, or not with those values.
+    pub(crate) fn refuses(&mut self, call: &Message) -> Result<(), Error> {
+        let name = "org.freedesktop.DBus.Error.UnknownMethod";
+        let header = call.header();
+        let answer = Message::error(&header, name);
+        self.says(answer, &"offhand does not take this call")
+    }
+
+    /// Sends a signal to whoever listens.
+    pub(crate) fn signals<B: Serialize + DynamicType>(
+        &mut self,
+        path: &str,
+        interface: &str,
+        member: &str,
+        body: &B,
+    ) -> Result<(), Error> {
+        let signal = Message::signal(path, interface, member);
+        self.says(signal, body)
+    }
+
+    fn says<B: Serialize + DynamicType>(
+        &mut self,
+        what: Builder<'_>,
+        body: &B,
+    ) -> Result<(), Error> {
+        let serial = self.serial;
+        self.serial = serial.checked_add(1).unwrap_or(NonZeroU32::MIN);
+        let message = what.serial(serial).build(body).map_err(lost)?;
+        self.wire.send(message.data().bytes()).map_err(lost)
     }
 
     /// The next message the bus sends.
