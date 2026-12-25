@@ -69,6 +69,10 @@ fn took(mode: Mode, text: &mut String, took: &Took) {
             shown(reason),
             match check {
                 Check::Same => "the window read the same on a fresh look",
+                Check::Ticking => {
+                    "the window read the same on a fresh look, but for the texts that keep \
+                     changing, which the model had been told of (run.changing_texts)"
+                }
                 Check::Changed => {
                     "the window read otherwise on a fresh look, so the task goes on"
                 }
@@ -223,8 +227,9 @@ impl Outcome {
 
     /// `mode`, `desktop` and `task`; `steps`, each with `said`, the kind
     /// of reply as `took`, and what belongs to that kind (a `done` has
-    /// `agreed`, and `look`: `same`, `changed`, or `unread` when a look
-    /// could not read the window); and `end`, with
+    /// `agreed`, and `look`: `same`, `ticking` when only texts that keep
+    /// changing did, `changed`, or `unread` when a look could not read the
+    /// window); and `end`, with
     /// a `state` that is stable and a `message` for a person.
     pub fn to_json(&self) -> Value {
         let steps: Vec<Value> = self.steps.iter().map(step_json).collect();
@@ -282,10 +287,11 @@ fn step_json(step: &Step) -> Value {
         Took::Done { reason, check } => {
             let look = match check {
                 Check::Same => "same",
+                Check::Ticking => "ticking",
                 Check::Changed => "changed",
                 Check::Unread => "unread",
             };
-            let agreed = *check == Check::Same;
+            let agreed = matches!(check, Check::Same | Check::Ticking);
             json!({ "took": "done", "reason": reason, "agreed": agreed, "look": look })
         }
         Took::Fail(reason) => json!({ "took": "fail", "reason": reason }),

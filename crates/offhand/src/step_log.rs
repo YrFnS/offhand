@@ -149,6 +149,7 @@ pub fn step(run: &str, number: usize, step: &Step) -> Value {
         Took::Done { check: found, .. } => {
             check = match found {
                 Check::Same => "same",
+                Check::Ticking => "ticking",
                 Check::Changed => "changed",
                 Check::Unread => "unread",
             }

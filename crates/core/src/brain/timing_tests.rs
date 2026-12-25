@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use super::fixtures::{Told, fake, run_in, run_with, tree, unbound, window};
 use super::model::{Model, ModelError, Turn};
-use super::task::{End, Took};
+use super::step::{End, Took};
 use super::timing::Timing;
 use crate::config::{Limits, Run};
 use crate::modes::Mode;

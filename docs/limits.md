@@ -18,7 +18,9 @@ of these is an open fault: those are in the
 - A question shows the number of characters bound for a password or card field,
   and never the text.
 - When `offhand run` ends as done, the model said so and the window read the
-  same twice. It is no proof that the window shows the task done.
+  same twice, or that only the texts the model had been told of kept changing, as
+  a clock does (`run.changing_texts`). It is no proof that the window shows the
+  task done.
 - Agents see each other only when they share one `agents.folder` and all have an
   offhand that keeps the list. `offhand act` holds its window for its one run.
 - The browser chooses the window that shows an address. When `open` brings a page
