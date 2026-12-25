@@ -132,6 +132,7 @@ pub(super) fn keys_to(
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
+        | Command::Clipboard { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Named(_)
@@ -265,6 +266,7 @@ pub(super) fn performs(
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
+        | Command::Clipboard { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => return Ok(()),
@@ -369,6 +371,7 @@ pub(super) fn posted(desktop: Desktop, command: &Command, element: Option<&Eleme
             | Command::Window { .. }
             | Command::Open { .. }
             | Command::Close { .. }
+            | Command::Clipboard { .. }
             | Command::Wait { .. }
             | Command::WaitFor { .. }
             | Command::Confirm { .. },

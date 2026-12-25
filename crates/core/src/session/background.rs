@@ -15,7 +15,7 @@ use super::own_post::{self, Posting};
 use super::point::{Frame, Place};
 use super::stop_key::StopKey;
 use super::{close, state, window};
-use crate::actions::{Button, Command, Modifiers, Target, WindowChange};
+use crate::actions::{Button, Clip, Command, Modifiers, Target, WindowChange};
 use crate::config::Limits;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
@@ -61,7 +61,8 @@ pub(super) fn perform(
         // `choose::offered` stopped the line before this.
         Step::SetByHand { .. } => Err(needs_drive("only a click or the keyboard sets it")),
         Step::Wait(time) => stop_key.wait(platform, *time, sleep),
-        Step::Approved | Step::Already => Ok(()),
+        // `line` runs a `clipboard` line itself.
+        Step::Approved | Step::Already | Step::Clipboard(_) => Ok(()),
         Step::Window(change) => window::background(platform, (window, desktop), *change),
         Step::Scroll {
             on: Some(on @ Place::Point(..)),
@@ -232,10 +233,14 @@ pub(super) fn beyond(
         } => Some("a `window` line changes what the person sees on their desktop"),
         Command::Open { .. } => Some("what `open` opens comes to the front and takes the keyboard"),
         Command::Close { .. } => Some(CLOSES),
+        Command::Clipboard {
+            does: Clip::Set(_) | Clip::Clear,
+        } => Some(super::clipboard::CHANGES),
         // `names` has given a line that names its element the number of it.
         // No mode turns the wheel at nothing, so drive mode is no way out.
         Command::Named(_)
         | Command::Scroll { target: None, .. }
+        | Command::Clipboard { does: Clip::Get }
         | Command::Focus { .. }
         | Command::State { .. }
         | Command::Wait { .. }

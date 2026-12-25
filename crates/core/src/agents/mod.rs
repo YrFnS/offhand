@@ -18,7 +18,8 @@
 //! of the display before that of the window where each display has its own.
 //!
 //! `stop-key.json` says when an agent last pressed the stop key, while others
-//! were there (see `turns`).
+//! were there (see `turns`), and `clipboard.lock` is locked by the one that has
+//! the person's clipboard lent (see `clipboard`).
 //!
 //! A server on both desktops is one agent with a session on each: one
 //! number, one stop, and windows of their own for each of the two (see
@@ -36,6 +37,7 @@
 //! whoever prints one escapes it.
 
 mod claim;
+mod clipboard;
 mod entry;
 mod files;
 mod list;

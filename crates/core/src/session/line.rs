@@ -44,6 +44,11 @@ impl Session {
         };
         let command = &*command;
         let closing = self.closing(platform, command)?;
+        let chars = self.limits.snapshot_text_chars;
+        let judged = match &closing {
+            Some(closing) => Some(closing.decision(chars)),
+            None => self.whose(platform, command)?,
+        };
         // From here on the line is one of this mode, which auto mode has
         // chosen for it.
         let mode = self.mode_of(platform, command)?;
@@ -69,7 +74,11 @@ impl Session {
             self.live(),
             command,
             &self.rules,
-            (self.actions.scroll_amount, &self.limits, closing.as_ref()),
+            (
+                self.actions.scroll_amount,
+                &self.limits,
+                (closing.as_ref(), judged),
+            ),
             match mode {
                 Mode::DryRun => None,
                 Mode::Background | Mode::Auto | Mode::Drive => Some(self.asking.clone()),
@@ -99,6 +108,7 @@ impl Session {
         } else {
             None
         };
+        self.before_copy(platform, mode, command)?;
         (self.person.posted, self.person.sent) = (false, Sent::default());
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let (limits, person, window) = (&self.limits, &mut self.person, self.window);
@@ -117,15 +127,26 @@ impl Session {
             };
             background::perform(platform, &step, limits, on, stop_key, sleep, posting)
         };
-        if acts && self.real_input().is_some() {
+        drop(go);
+        // Once the mode has looked whether the person took over.
+        let performed = if let Step::Clipboard(does) = &step {
+            performed.and_then(|()| self.clipboard(platform, (number, does, mode)))
+        } else {
+            performed
+        };
+        let told = acts || matches!(step, Step::Clipboard(_));
+        if told && self.real_input().is_some() {
             let way = match &performed {
                 Ok(()) => Some(auto::way(mode, command)),
                 Err(_) => self.person.posted.then_some(Way::Begun),
             };
             did.ways.extend(way.map(|way| (number, way)));
         }
+        // Also when it was cut short: the copy went out.
+        if performed.is_ok() || self.person.posted {
+            self.after_keys(platform, command);
+        }
         performed?;
-        drop(go);
         self.has_opened(opened);
         self.typing = own_input::target_after(self.desktop, command, self.typing);
         Ok(already)

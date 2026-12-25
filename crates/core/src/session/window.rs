@@ -144,6 +144,7 @@ impl Session {
             | Step::Already
             | Step::Open(_)
             | Step::Close(_)
+            | Step::Clipboard(_)
             | Step::Wait(_)
             | Step::Approved => false,
         };

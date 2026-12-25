@@ -29,6 +29,7 @@ pub const fn needs_no_window(command: &Command) -> bool {
     match command {
         Command::Open { .. }
         | Command::Close { .. }
+        | Command::Clipboard { .. }
         | Command::Wait { .. }
         | Command::Confirm { .. } => true,
         Command::Click { .. }
@@ -92,6 +93,18 @@ impl Session {
         batch: &[Command],
         choose: &mut ChooseWindow<'_>,
     ) -> Result<BatchResult, Error> {
+        self.lending(platform, batch, |session, platform| {
+            session.run_parts(platform, snapshot, batch, choose)
+        })
+    }
+
+    fn run_parts(
+        &mut self,
+        platform: &mut dyn Platform,
+        snapshot: u64,
+        batch: &[Command],
+        choose: &mut ChooseWindow<'_>,
+    ) -> Result<BatchResult, Error> {
         self.was_read()?;
         let first = batch.iter().take_while(|line| !is_open(line));
         if self.bound() && self.opening.unseen && first.into_iter().any(looks) {
@@ -132,10 +145,12 @@ impl Session {
             ways: Vec::new(),
             paused: None,
             notes: Box::default(),
+            clips: Box::default(),
         };
         let (mut number, mut brought) = (snapshot, false);
         loop {
             let rest = &batch[all.done..];
+            self.lent.before = all.done;
             let open = next(rest);
             let free = rest.iter().take_while(|line| needs_no_window(line)).count();
             let lines = match open {

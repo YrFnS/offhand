@@ -49,6 +49,14 @@ of these is an open fault: those are in the
   is one listed under another name than the one it was opened by, or one with a
   window that came after that read, which may be the person's. On Linux a window
   that takes no message to close (`WM_DELETE_WINDOW`) stays.
+- `clipboard set` and `clipboard clear` hold for their own batch, whose end
+  gives back what the person had there. An app that takes a paste later than
+  `drive.clipboard_millis` after the key pastes that instead. They need auto or
+  drive mode, and the person's own desktop. One agent at a time has it: another
+  is `refused` until that batch ends.
+- `clipboard get` reads text only. A program that puts a password there with no
+  mark that it is one is told from nothing else, so only the question to the
+  person stands before it.
 - A move or resize is refused, and never cut to fit, when less than 64 by 64
   points of the window would show or when it is larger than all displays
   together. Such a window has to be resized first.
@@ -129,6 +137,9 @@ of these is an open fault: those are in the
   and does not look through them. That a list does so is told from its own word
   for its rows or its height. A tree view, and a list a web page builds that
   way, does not say it.
+
+- What was copied in a way that only its app can give, as an attachment dragged
+  out of a mail program, cannot be put back. So no `clipboard` line changes it.
 
 ### The agent's own desktop
 
@@ -221,6 +232,11 @@ of these is an open fault: those are in the
 - A program built on Chromium, a browser or an app, lists its page only when it
   was started with `--force-renderer-accessibility`. `open` does not add that; a
   snapshot without the page says so.
+- X11 keeps nothing that was copied, only the app does. offhand holds what the
+  person had there after a `clipboard` line, and hands it to the desktop's
+  clipboard manager when it ends. With no manager running, such a line changes
+  nothing unless the clipboard is empty. An offhand that is killed hands on
+  nothing.
 - A description is read only as the name of a control that has none, and of its
   relations to others only the one to its label is.
 - Accessibility calls cannot write a field of a page in Chromium, so `set` types

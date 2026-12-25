@@ -171,6 +171,11 @@ Options for act:
                                      that run `open`. The person is asked first, unless a line
                                      of the same run opened the app, another looked in it and
                                      it has no newer window, or it is on the agent's own desktop
+                                     `clipboard get` prints the text on the clipboard,
+                                     `clipboard set \"text\"` and `clipboard clear` change it for
+                                     the lines of this run, in drive and auto, and then what
+                                     was there is put back. Reading what no line of the run
+                                     put there asks the person
   --stdin                            Read command lines from standard input
   --window, --app, --title           Choose the window as for observe. Every mode but dry-run
                                      needs one of them; a dry run reads no window

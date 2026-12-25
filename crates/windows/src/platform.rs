@@ -8,11 +8,12 @@ use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{
-    Answer, CaptureTarget, Captured, ElementAction, ElementHandle, InputEvent, MadeBy, Menu,
-    PersonInput, PersonWatch, Placed, Platform, Posted, RawElement, ReadPresses, Window,
+    Answer, CaptureTarget, Captured, Clipboard, ElementAction, ElementHandle, InputEvent, MadeBy,
+    Menu, PersonInput, PersonWatch, Placed, Platform, Posted, RawElement, ReadPresses, Window,
     WindowHandle,
 };
 
+use crate::clipboard::WindowsClipboard;
 use crate::com::ComApartment;
 use crate::listed::{Listed, Seen};
 use crate::own_desktop::OwnDesktop;
@@ -21,6 +22,7 @@ use crate::tree::TreeReader;
 use crate::watch::Watch;
 use crate::window_list;
 
+mod asks;
 mod checks;
 mod choose;
 #[cfg(test)]
@@ -74,6 +76,8 @@ pub struct WindowsPlatform {
     /// The desktop of its own this platform works on, when it was made
     /// for one (`own_desktop`); none works on the person's.
     pub(crate) own: Option<OwnDesktop>,
+    /// The person's clipboard, which every desktop shares.
+    clipboard: WindowsClipboard,
     // Last, because fields drop in this order and COM must outlive `reader`.
     _apartment: ComApartment,
 }
@@ -124,6 +128,7 @@ impl WindowsPlatform {
             drives: false,
             typing_pause: Duration::from_millis(Drive::default().type_pause_millis.into()),
             own: None,
+            clipboard: WindowsClipboard::new(timeout),
             _apartment: apartment,
         })
     }
@@ -245,15 +250,7 @@ impl Platform for WindowsPlatform {
     }
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
-        let answer = match &self.own {
-            Some(_) => crate::own_desktop::ask(question, wait),
-            None => crate::dialog::ask(question, wait),
-        };
-        // What the person did to answer is not theirs taking over.
-        if let Some(person) = &mut self.person {
-            person.forget();
-        }
-        answer
+        self.asks(question, wait)
     }
 
     fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
@@ -376,6 +373,10 @@ impl Platform for WindowsPlatform {
 
     fn page(&mut self, window: WindowHandle, of: ElementHandle) -> Result<Option<String>, Error> {
         crate::post::page_of(&self.reader, hwnd(window), of)
+    }
+
+    fn clipboard(&mut self) -> Result<&mut dyn Clipboard, Error> {
+        Ok(&mut self.clipboard)
     }
 
     fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {

@@ -153,7 +153,12 @@ pub(super) fn go(screen: &mut Moves, lines: &str) -> Option<ErrorCode> {
 
 #[test]
 fn a_key_after_a_press_that_moves_the_keyboard_to_a_password_field_asks() {
-    for line in ["key tab a", "key enter a", "key tab shift+a"] {
+    for line in [
+        "key tab a",
+        "key enter a",
+        "key tab shift+a",
+        "key tab ctrl+v",
+    ] {
         let mut screen = Moves::to(tree_focused_on("Password"));
         let result = run(Mode::Drive, &mut screen, line);
         let stop = result.stopped.expect(line);
