@@ -70,8 +70,9 @@ pub struct Drive {
     /// keep the file out of its reach.
     pub allow: Allow,
     /// How long a `type` line waits after each character it types, in
-    /// milliseconds, so that a slow app reads each one. 0 types without a
-    /// wait.
+    /// milliseconds, so that a slow app reads each one. 0 types without that
+    /// wait. On Windows the next key waits for the app to have taken this one,
+    /// too.
     pub type_pause_millis: u32,
     /// How long a key that a `type` line lent to a character stays lent
     /// after its last press, in milliseconds, before it is given back.

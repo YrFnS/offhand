@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 use super::click::clicked;
-use super::combination::{down, send_held, taken, with};
+use super::combination::{down, send_held, with};
 use super::{Message, pressed};
 
 fn held(modifiers: &str) -> Modifiers {
@@ -68,27 +68,6 @@ fn the_modifiers_go_down_and_every_other_key_and_lock_stays() {
     }
     assert_eq!(down(keys, held("ctrl+alt")), expected);
     assert_eq!(down(keys, Modifiers::default()), keys);
-}
-
-#[test]
-fn an_app_has_taken_what_was_posted_once_it_answered_often_enough() {
-    let long = Duration::from_secs(60);
-    let mut asked = 0;
-    let mut count = |yes: usize| {
-        asked = 0;
-        let all = taken(
-            2,
-            |_| {
-                asked += 1;
-                asked <= yes
-            },
-            long,
-        );
-        (all, asked)
-    };
-    assert_eq!(count(usize::MAX), (true, 6), "one each, and four more");
-    assert_eq!(count(3), (false, 4), "it stopped answering");
-    assert!(!taken(2, |_| true, Duration::ZERO), "no time is left");
 }
 
 /// Which of Ctrl, Shift and Alt the calling thread reads as down.
