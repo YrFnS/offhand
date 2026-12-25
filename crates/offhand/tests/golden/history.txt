@@ -1,0 +1,2 @@
+2026-12-25 09:00 UTC  done  1 step in 1 s  background  "open Ana's\nmessage"
+2026-12-25 10:01 UTC  max_steps  30 steps in 61 s  background  "write to Sam" then "write to Ana"

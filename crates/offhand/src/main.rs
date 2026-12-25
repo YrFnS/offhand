@@ -25,6 +25,10 @@ mod this_os;
 mod window_form;
 mod windows;
 
+mod history;
+#[cfg(test)]
+mod history_tests;
+
 #[cfg(test)]
 mod act_own_tests;
 #[cfg(test)]
@@ -114,6 +118,7 @@ fn main() -> ExitCode {
                     | "bench"
                     | "displays"
                     | "doctor"
+                    | "history"
                     | "models"
                     | "observe"
                     | "replay"
@@ -179,6 +184,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        Cli::History(args) => report("history", args.json, history::run(&args)),
         Cli::Mcp(args) | Cli::McpOn(_, args) | Cli::McpNoWatch(_, args) => {
             serve(&args, desktop.map(Desktops::from), no_watch)
         }
