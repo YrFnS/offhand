@@ -60,6 +60,7 @@ fn steps() -> Vec<Step> {
                     ways: Vec::new(),
                     paused: None,
                     notes: Box::default(),
+                    clips: Default::default(),
                 }),
             },
             timing: timed(Some(800), Some(150_000)),

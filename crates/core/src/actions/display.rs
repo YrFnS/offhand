@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::command::{Button, Command, Direction, Target, WindowChange};
+use super::command::{Button, Clip, Command, Direction, Target, WindowChange};
 use super::name::{Name, Names};
 use crate::text::{escape, is_unprintable};
 
@@ -112,6 +112,11 @@ pub(super) fn line(
         Command::Window { change } => write!(f, "window {change}"),
         Command::Open { what } => write!(f, "open {}", quote(what)),
         Command::Close { app } => write!(f, "close {}", quote(app)),
+        Command::Clipboard { does } => match does {
+            Clip::Get => f.write_str("clipboard get"),
+            Clip::Set(text) => write!(f, "clipboard set {}", quote(text)),
+            Clip::Clear => f.write_str("clipboard clear"),
+        },
         Command::Wait { millis } => write!(f, "wait {millis}"),
         Command::WaitFor { text, gone, millis } => {
             write!(f, "wait {}", quote(text))?;

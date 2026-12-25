@@ -7,9 +7,9 @@ use offhand_core::actions::{Key, WindowChange};
 use offhand_core::config::Drive;
 use offhand_core::error::Error;
 use offhand_core::platform::{
-    Answer, App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent,
-    MadeBy, OpenTarget, PersonInput, PersonWatch, Placed, Platform, RawElement, ReadPresses,
-    Window, WindowHandle,
+    Answer, App, CaptureTarget, Captured, Clipboard, Display, ElementAction, ElementHandle,
+    InputEvent, MadeBy, OpenTarget, PersonInput, PersonWatch, Placed, Platform, RawElement,
+    ReadPresses, Window, WindowHandle,
 };
 
 use crate::dialog;
@@ -73,8 +73,8 @@ pub struct LinuxPlatform {
     watch: Option<Watch>,   // see `presses`
     person: Option<Person>, // see `person_input`
     typing_pause: Duration, // see `set_typing_pause`
-    /// The spare keys lent to typed characters and not yet given back.
-    lends: Lends,
+    clipboard: crate::clipboard::LinuxClipboard,
+    lends: Lends, // spare keys lent to typed characters, not yet given back
 }
 
 impl Drop for LinuxPlatform {
@@ -104,6 +104,7 @@ impl LinuxPlatform {
             watch: None,
             person: None,
             typing_pause: millis(drive.type_pause_millis),
+            clipboard: crate::clipboard::LinuxClipboard::new(request),
             lends: Lends::settling(millis(drive.type_settle_millis)),
         })
     }
@@ -188,17 +189,13 @@ impl Platform for LinuxPlatform {
         tree::read_one(&mut bus, kept, element)
     }
 
-    /// One accessibility action on an element of a window's latest
-    /// snapshot, as `act` decides it from what the app says of the element
-    /// now. It posts no input and leaves the pointer and the clipboard
-    /// alone; `Focus` is `unsupported` unless the element's window is the
-    /// active one, which it would become, and `refused` when the element does
-    /// not have the keyboard after it. `Focus` on a GTK text field selects
-    /// its text, which takes the X PRIMARY selection (the one a middle click
-    /// pastes) and never the CLIPBOARD. A press that opens a menu or a list is
-    /// `unsupported`, as GTK 3 opens those with a grab of both devices. An app
-    /// that does not answer ends the call with `io` at the limit, and the
-    /// action may or may not have happened.
+    /// One accessibility action, as `act` decides it from what the app says of
+    /// the element now. It posts no input. `Focus` is `unsupported` unless the
+    /// element's window is the active one, which it would become, and `refused`
+    /// when the element does not have the keyboard after it; a GTK text field
+    /// then selects its text, for X's PRIMARY and never the CLIPBOARD. A press that opens a menu or a list is `unsupported`, as GTK 3
+    /// opens those with a grab of both devices. An app that does not answer ends
+    /// the call with `io` at the limit, and the action may have happened.
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
         let (window, kept) = self
             .handles
@@ -350,6 +347,10 @@ impl Platform for LinuxPlatform {
     fn close(&mut self, window: WindowHandle) -> Result<(), Error> {
         self.admit(window)?;
         closes::ask(&self.desktop, window)
+    }
+
+    fn clipboard(&mut self) -> Result<&mut dyn Clipboard, Error> {
+        Ok(&mut self.clipboard)
     }
 
     /// The window the X server has on top at the point (`point_shows`).

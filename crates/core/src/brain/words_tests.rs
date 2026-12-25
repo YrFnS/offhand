@@ -35,6 +35,7 @@ fn a_batch_is_told_with_every_line_counted_and_its_stop_on_one_line() {
         ways: Vec::new(),
         paused: None,
         notes: Box::default(),
+        clips: Default::default(),
     };
     let mut noted = result.clone();
     let told = answered(&Ok(result), Mode::Background);
@@ -122,6 +123,7 @@ fn only_a_line_that_waited_for_a_yes_ends_the_run_and_every_other_code_goes_on()
             ways: Vec::new(),
             paused: None,
             notes: Box::default(),
+            clips: Default::default(),
         });
         let failed = Err(Error::new(code, "asked"));
         let ends = code == ErrorCode::NeedsConfirm;
@@ -138,6 +140,7 @@ fn only_a_line_that_waited_for_a_yes_ends_the_run_and_every_other_code_goes_on()
         ways: Vec::new(),
         paused: None,
         notes: Box::default(),
+        clips: Default::default(),
     });
     assert_eq!(unanswered(&ran), None);
 }

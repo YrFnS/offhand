@@ -18,6 +18,7 @@ impl Session {
 /// a batch of too many lines gets.
 pub(super) fn check(command: &Command, limits: &Limits) -> Result<(), Error> {
     let over = match command {
+        Command::Clipboard { does } => super::clipboard::too_long(does, limits),
         Command::Named(named) => return check(named.line(), limits),
         Command::Wait { millis }
         | Command::WaitFor {

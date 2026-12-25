@@ -43,25 +43,38 @@ pub fn add_ways(data: &mut Value, result: &BatchResult) {
 }
 
 /// `the session is now paused:` and why, after a batch that paused it where
-/// no line's error says so, and then each of the platform's notes, one to a
-/// line. None after a batch with neither.
+/// no line's error says so, then each of the platform's notes, then what a
+/// `clipboard` line read and what became of the clipboard, one to a line. None
+/// when there is nothing to say.
 pub fn asides(result: &BatchResult) -> Option<String> {
     let paused = result.pause_untold();
     let paused = paused.map(|why| format!("the session is now paused: {why}"));
     let notes = result.notes.iter().map(|note| printable(note));
-    let said: Vec<String> = paused.into_iter().chain(notes).collect();
+    let clips = result.clips.lines();
+    let clips = clips.iter().map(|line| printable(line));
+    let said: Vec<String> = paused.into_iter().chain(notes).chain(clips).collect();
     (!said.is_empty()).then(|| said.join("\n"))
 }
 
 /// Puts `"paused": true` in `data` after a batch that paused the session,
-/// also where a line's error says it, and `"notes"` after one with notes.
-/// After any other there is no such key.
+/// also where a line's error says it, and `"notes"` after one with notes. In
+/// `clipboard` is each text that was read, with its `line`, and in
+/// `clipboard_lost` why the person's own could not be put back. No such key
+/// where there is nothing to say.
 pub fn add_asides(data: &mut Value, result: &BatchResult) {
     if result.paused.is_some() {
         data["paused"] = true.into();
     }
     if !result.notes.is_empty() {
         data["notes"] = (*result.notes).into();
+    }
+    if !result.clips.read.is_empty() {
+        let read = result.clips.read.iter();
+        let read = read.map(|(line, text)| json!({ "line": line, "text": text }));
+        data["clipboard"] = read.collect();
+    }
+    if let Some(why) = &result.clips.lost {
+        data["clipboard_lost"] = why.as_str().into();
     }
 }
 

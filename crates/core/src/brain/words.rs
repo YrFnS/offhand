@@ -35,6 +35,10 @@ Reply with command lines, one per line, and nothing after them. These are the co
   open \"https://...\"  show a web address, `http` or `https`, in a browser
   close \"name\"        close an app by the name its windows are listed under; the person is
                       asked, unless your own `open` line started it
+  clipboard get       read the text on the clipboard: in the reply whose `key ctrl+c` copied it
+                      unasked, otherwise the person is asked. `clipboard set \"text\"` puts a
+                      text there for a `key ctrl+v` in the same reply; after it the person's
+                      own comes back
   wait 500            wait, in milliseconds; seldom needed, since you are shown the window
                       once it has stopped changing
   wait \"text\"         go on once the window shows the text; `wait \"text\" gone`, once it does not
@@ -171,6 +175,9 @@ pub(super) fn answered(result: &Result<BatchResult, Error>, mode: Mode) -> Strin
     for note in &result.notes {
         text.push_str("; ");
         text.push_str(note);
+    }
+    for line in result.clips.lines() {
+        text.push_str(&format!("; {line}"));
     }
     text
 }

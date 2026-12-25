@@ -72,6 +72,7 @@ impl FakePlatform {
     /// What `Platform::close` does: a window that is asked is gone, unless
     /// it `stays`.
     pub(super) fn close_window(&mut self, window: WindowHandle) -> Result<(), Error> {
+        self.injected_failure()?;
         self.tree(window)?;
         self.placing.closed.push(window);
         if !self.placing.stays.contains(&window) {

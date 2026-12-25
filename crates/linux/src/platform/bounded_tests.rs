@@ -29,6 +29,7 @@ fn platform(desktop: Desktop) -> LinuxPlatform {
         person: None,
         typing_pause: Duration::ZERO,
         lends: Lends::settling(Duration::ZERO),
+        clipboard: crate::clipboard::LinuxClipboard::new(LIMIT),
     }
 }
 

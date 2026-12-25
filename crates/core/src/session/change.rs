@@ -57,8 +57,12 @@ pub(super) fn acts(command: &Command) -> bool {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. } => true,
-        // A pause and a question to the person do nothing to the window.
-        Command::Wait { .. } | Command::WaitFor { .. } | Command::Confirm { .. } => false,
+        // Neither the clipboard, a pause nor a question to the person does
+        // anything to the window.
+        Command::Clipboard { .. }
+        | Command::Wait { .. }
+        | Command::WaitFor { .. }
+        | Command::Confirm { .. } => false,
     }
 }
 

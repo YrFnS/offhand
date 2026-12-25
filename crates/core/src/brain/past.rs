@@ -112,6 +112,7 @@ fn named(line: &Command) -> [Option<u32>; 2] {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
+        | Command::Clipboard { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => [None, None],

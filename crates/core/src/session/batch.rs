@@ -87,6 +87,7 @@ pub struct Session {
     pub(super) glanced: Option<(Snapshot, Duration)>,
     pub(super) opening: super::brought::Opening,
     pub(super) opens: super::close::Opens,
+    pub(super) lent: super::clipboard::Lent,
     /// Whether a line acted since the window was read at rest (see `names`).
     pub(super) stirred: bool,
     pub(super) pieces: super::piece::Pieces,
@@ -144,6 +145,7 @@ impl Session {
             glanced: None,
             opening: super::brought::Opening::default(),
             opens: super::close::Opens::default(),
+            lent: super::clipboard::Lent::of(&Drive::default()),
             stirred: false,
             pieces: super::piece::Pieces::default(),
             asking: Asking::from_settings(&Safety::default()),
@@ -186,6 +188,7 @@ impl Session {
     pub fn with_person(mut self, drive: &Drive) -> Self {
         self.person.drive_as(drive);
         self.real = drive.allow.into();
+        self.lent = super::clipboard::Lent::of(drive);
         self
     }
 
@@ -276,7 +279,10 @@ impl Session {
             ));
         }
         point::need_a_picture(self.picture.as_ref(), self.reshaped, batch)?;
-        let ran = (self.begins(platform, batch)).and_then(|()| self.lines(platform, batch));
+        let ran = self.lending(platform, batch, |session, platform| {
+            let begun = session.begins(platform, batch);
+            begun.and_then(|()| session.lines(platform, batch))
+        });
         self.rests();
         ran
     }
@@ -343,6 +349,7 @@ impl Session {
             paused: (!paused && self.paused() && !self.stopped())
                 .then(|| self.person.why().to_owned()),
             notes,
+            clips: Box::default(),
         })
     }
 

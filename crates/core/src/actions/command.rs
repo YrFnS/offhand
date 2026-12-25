@@ -102,6 +102,17 @@ pub enum WindowChange {
     Restore,
 }
 
+/// What a `clipboard` line does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Clip {
+    /// Answers with the text that is there.
+    Get,
+    /// Puts this text there until the batch ends.
+    Set(String),
+    /// Leaves nothing there until the batch ends.
+    Clear,
+}
+
 /// One parsed command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -154,6 +165,11 @@ pub enum Command {
     /// `close "App"`: every window of that app (see `session::close`).
     Close {
         app: String,
+    },
+    /// `clipboard get`, `clipboard set "text"` or `clipboard clear` (see
+    /// `session::clipboard`).
+    Clipboard {
+        does: Clip,
     },
     Wait {
         millis: u32,

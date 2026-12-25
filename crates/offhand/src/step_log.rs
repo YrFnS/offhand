@@ -78,6 +78,7 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::Window { .. } => "window",
         Command::Open { .. } => "open",
         Command::Close { .. } => "close",
+        Command::Clipboard { .. } => "clipboard",
         Command::Wait { .. } | Command::WaitFor { .. } => "wait",
         Command::Confirm { .. } => "confirm",
     }
