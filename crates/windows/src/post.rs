@@ -33,8 +33,9 @@
 //!   are. For an element of a page, where a run showed that a key posted
 //!   to that parent reaches the element once it has the keyboard inside
 //!   it, the element is asked to take it before every call and the keys
-//!   go to the session's window (see `drawn`); anywhere else, a browser's
-//!   own controls among them, it is `unsupported` and not a guess. Core
+//!   go to the session's window (see `drawn`). For a text field of WPF it
+//!   is asked before every character and key (see `wpf`). Anywhere else, a
+//!   browser's own controls among them, it is `unsupported` and not a guess. Core
 //!   posts for an element of a page only at an address `open` goes to
 //!   unasked, which `page_of` reads for it.
 //!
@@ -62,13 +63,12 @@ use std::time::{Duration, Instant};
 
 use offhand_core::actions::Modifiers;
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::{DragPart, ElementHandle, Posted};
+use offhand_core::platform::{DragPart, Posted};
 use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, ERROR_NOT_ENOUGH_QUOTA, HWND, LPARAM, WPARAM,
 };
-use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GetAncestor, IsWindowVisible, PostMessageW, WM_LBUTTONUP, WM_MBUTTONUP, WM_RBUTTONUP,
+    GA_ROOT, GetAncestor, PostMessageW, WM_LBUTTONUP, WM_MBUTTONUP, WM_RBUTTONUP,
 };
 
 use crate::tree::TreeReader;
@@ -84,24 +84,27 @@ mod drag;
 pub(crate) use drag::Pressed;
 #[cfg(test)]
 mod drag_tests;
+mod to_page;
+pub(crate) use to_page::post_to;
 mod drawn;
 pub(crate) use drawn::page_of;
 #[cfg(test)]
 mod drawn_tests;
+mod field;
 mod keys;
 pub(crate) use keys::{pressed, typed};
 mod plain;
 #[cfg(test)]
 mod plain_tests;
+mod wpf;
+#[cfg(test)]
+mod wpf_tests;
 
 /// How long a post waits for room in a full message queue.
 // Fixed: Windows holds 10,000 messages in a queue, so an app that makes no
 // room in this time has stopped reading them, and a longer wait would only
 // say so later. No run has filled a queue.
 const QUEUE_WAIT: Duration = Duration::from_secs(2);
-
-/// How long an app is given to take a text or a key before the next line runs.
-const TAKES: Duration = Duration::from_secs(5);
 
 /// One message: its number, `wParam` and `lParam`.
 pub(crate) type Message = (u32, usize, isize);
@@ -163,7 +166,7 @@ fn post_held(
     }
     // Laid out first: nothing is asked of an app for a call that would
     // post nothing.
-    let (to, messages, hold) = match what {
+    let (to, messages) = match what {
         Posted::Click {
             x,
             y,
@@ -171,7 +174,7 @@ fn post_held(
             double,
         } => {
             let (to, messages) = click::click(window, (*x, *y), *button, *double)?;
-            (to, messages, None)
+            (to, messages)
         }
         Posted::Wheel {
             x,
@@ -181,33 +184,21 @@ fn post_held(
         } => {
             let (to, messages) = click::wheel(window, (*x, *y), *direction, *amount)?;
             click::turns(reader.wheel_chooses(*x, *y))?;
-            (to, messages, None)
+            (to, messages)
         }
         Posted::Drag { x, y, part } => return drag::post(window, (*x, *y), *part, dragging),
         Posted::Text { to, text } => {
-            let messages = typed(text)?;
-            let (to, hold) = own_window(reader, window, *to)?;
-            (to, messages, hold)
+            return field::post(reader, window, *to, (&typed(text)?, held));
         }
         Posted::Key { to, key } => {
-            let messages = pressed(*key)?.to_vec();
-            let (to, hold) = own_window(reader, window, *to)?;
-            (to, messages, hold)
+            return field::post(reader, window, *to, (&pressed(*key)?, held));
         }
         Posted::Held { modifiers, what } => {
             let held = held.with(*modifiers);
             return post_held(reader, window, Ok(()), (what, held), dragging);
         }
     };
-    let auto_set_focus_off = reader.auto_set_focus_off();
-    queued(window, to, (&messages, held), || {
-        hold.map_or(Ok(()), |element| drawn::hold(element, auto_set_focus_off))
-    })?;
-    if what.element().is_some() {
-        // An accessibility action after this line would go past what waits.
-        _ = crate::keys_taken::posted(to, messages.len(), TAKES);
-    }
-    Ok(())
+    queued(window, to, (&messages, held), || Ok(()))
 }
 
 /// Queues `messages` for the window `to`, behind `guarded`: every post but
@@ -292,10 +283,10 @@ pub(crate) fn receiver(own: HWND, root: HWND, window: HWND) -> Result<HWND, Erro
         return Err(error(
             ErrorCode::Unsupported,
             "the element has no window of its own to post keys to: a parent window draws it, as \
-             in a WPF or a WinUI app or the bar of a browser, and nothing shows that a key posted \
-             to that window reaches the element. Nothing was posted. What works instead: `set #N \
-             \"text\"` fills a field that lists `set`, and `open \"https://...\"` goes to a web \
-             address",
+             in a WinUI app, the bar of a browser and whatever is no text field of a WPF app, and \
+             nothing shows that a key posted to that window reaches the element. Nothing was \
+             posted. What works instead: `set #N \"text\"` fills a field that lists `set`, and \
+             `open \"https://...\"` goes to a web address",
         ));
     }
     if !held(root, window) {
@@ -318,46 +309,6 @@ fn uia(failed: windows::core::Error, what: &str) -> Error {
             format!("UI Automation could not {what}: {failed}"),
         ),
     }
-}
-
-/// The element `to` of `window`'s latest snapshot, and the window it is.
-fn named(
-    reader: &TreeReader,
-    window: HWND,
-    to: ElementHandle,
-) -> Result<(&IUIAutomationElement, HWND), Error> {
-    let element = of_window(reader.live(to), window)?;
-    // SAFETY: `element` is a live COM object, which is all the call needs.
-    let own = unsafe { element.CurrentNativeWindowHandle() }
-        .map_err(|failed| uia(failed, "say which window the element is"))?;
-    Ok((element, own))
-}
-
-/// The window that takes the keys of the element `to` of `window`'s latest
-/// snapshot: the window that is the element, or `window` itself for an
-/// element of a page that it shows (`drawn`), with that element, which is
-/// then to take the keyboard of its page before anything is posted.
-fn own_window(
-    reader: &TreeReader,
-    window: HWND,
-    to: ElementHandle,
-) -> Result<(HWND, Option<&IUIAutomationElement>), Error> {
-    let (element, own) = named(reader, window, to)?;
-    if own.is_invalid()
-        && let Some(page) = drawn::page(element)?
-    {
-        // Judged before anything is asked of the element. The keys go to
-        // the session's window, as in every run.
-        // SAFETY: a handle that names no window makes the call return null.
-        let root = unsafe { GetAncestor(page.host, GA_ROOT) };
-        // SAFETY: the call takes the handle by value, whatever it names.
-        let on_desktop = unsafe { IsWindowVisible(root) }.as_bool();
-        drawn::drawn_there(held(root, window), on_desktop, || page.listed(window))?;
-        return Ok((window, Some(element)));
-    }
-    // SAFETY: a handle that names no window makes the call return null.
-    let root = unsafe { GetAncestor(own, GA_ROOT) };
-    Ok((receiver(own, root, window)?, None))
 }
 
 /// Posts each of `messages` through `post`, in order. A full queue is
