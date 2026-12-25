@@ -340,6 +340,14 @@ impl Platform for LinuxPlatform {
         Ok(&mut self.clipboard)
     }
 
+    fn file_dialog(
+        &mut self,
+        window: WindowHandle,
+        named: Option<&str>,
+    ) -> Result<Option<WindowHandle>, Error> {
+        self.chooser(window, named)
+    }
+
     /// The window the X server has on top at the point (`point_shows`).
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
         self.shows(window, x, y)

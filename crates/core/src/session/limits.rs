@@ -79,6 +79,7 @@ pub(super) fn check(command: &Command, limits: &Limits) -> Result<(), Error> {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
+        | Command::Upload { .. }
         | Command::Confirm { .. } => None,
     };
     over.map_or(Ok(()), |message| {

@@ -14,7 +14,7 @@ use super::own_mouse;
 use super::own_post::{self, Posting};
 use super::point::{Frame, Place};
 use super::stop_key::StopKey;
-use super::{close, state, window};
+use super::{close, state, upload, window};
 use crate::actions::{Button, Clip, Command, Modifiers, Target, WindowChange};
 use crate::config::Limits;
 use crate::desktop::Desktop;
@@ -148,6 +148,13 @@ pub(super) fn perform(
                 stop_key.wait(platform, time, &mut *sleep)
             }),
         },
+        // The platform names the file in the dialog, with nothing taken from
+        // the person, or says that it cannot.
+        Step::Upload(uploading) => {
+            upload::perform(platform, uploading, limits, &mut |platform, time| {
+                stop_key.wait(platform, time, &mut *sleep)
+            })
+        }
         Step::Move { .. } => Err(needs_drive("`move` moves the pointer")),
         Step::Hold(_) | Step::Release(_) => Err(needs_drive(HOLDS)),
         Step::Drag { from, to } => match desktop {
@@ -249,6 +256,7 @@ pub(super) fn beyond(
         | Command::State { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
+        | Command::Upload { .. }
         | Command::Confirm { .. } => None,
     })
 }

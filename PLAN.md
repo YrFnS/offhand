@@ -83,6 +83,7 @@ its top left. A session that sent no such picture refuses a point.
 | `focus` | `focus #4` | built |
 | `open` | `open "Notepad"`, `open "https://example.com"` | built |
 | `close` | `close "Notepad"` | built |
+| `upload` | `upload "C:\Users\Sam\report.pdf"` | built |
 | `clipboard` | `clipboard set "Sam"`, `clipboard get`, `clipboard clear` | built |
 | `wait` | `wait 500`, `wait "Ready"`, `wait "Loading" gone 5000` | built |
 | `confirm` | `confirm "Send the email to Sam?"` | built |
@@ -142,6 +143,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `set` checks that the keyboard is in the field, where only the keyboard can write it | G | none | compiles | none |
 | `open` for apps, folders and web addresses | G F | works | works | none |
 | `close` for an app: unasked for one the session opened itself, never by force | A G | compiles | compiles | none |
+| `upload` hands a file to a web page or an app, in the file dialog it opened: the common one of Windows, and that of GTK 3 on the agent's own desktop of Linux; the person is asked about every file | B U | compiles | works | none |
 | `toggle`, `check`, `uncheck`, `expand`, `collapse` and `select` | A | works | works | none |
 | The clipboard, read, written and cleared for one batch, then given back to the person | A | compiles | compiles | none |
 | A key or a mouse button held down over other lines, and let go however the batch ends | A F | compiles | compiles | none |

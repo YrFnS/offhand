@@ -48,6 +48,9 @@ use view::View;
 mod accessible_tests;
 mod arranging;
 mod asked;
+mod chooser;
+#[cfg(test)]
+mod chooser_tests;
 #[cfg(test)]
 mod live_app;
 #[cfg(test)]

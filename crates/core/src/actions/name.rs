@@ -75,6 +75,7 @@ impl Command {
             | Self::Wait { .. }
             | Self::WaitFor { .. }
             | Self::Close { .. }
+            | Self::Upload { .. }
             | Self::Clipboard { .. }
             | Self::Confirm { .. } => [None, None],
         }

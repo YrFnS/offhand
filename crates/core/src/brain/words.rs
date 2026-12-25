@@ -38,6 +38,8 @@ Reply with command lines, one per line, and nothing after them. These are the co
   open \"https://...\"  show a web address, `http` or `https`, in a browser
   close \"name\"        close an app by the name its windows are listed under; the person is
                       asked, unless your own `open` line started it
+  upload \"path\"       name a file, by its whole path, in the open dialog that asks for one,
+                      after a click on what opens it; the person is asked each time
   clipboard get       read the text on the clipboard: in the reply whose `key ctrl+c` copied it
                       unasked, otherwise the person is asked. `clipboard set \"text\"` puts a
                       text there for a `key ctrl+v` in the same reply; after it the person's
