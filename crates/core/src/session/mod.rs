@@ -86,6 +86,8 @@ mod ask_hidden_tests;
 #[cfg(test)]
 mod ask_tests;
 #[cfg(test)]
+mod askable_tests;
+#[cfg(test)]
 mod auto_fill_tests;
 #[cfg(test)]
 mod auto_pause_tests;

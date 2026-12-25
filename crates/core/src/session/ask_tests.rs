@@ -76,8 +76,14 @@ fn keys_for_a_password_field_are_counted_and_not_shown() {
 
 #[test]
 fn text_for_a_password_field_is_nowhere_in_what_the_platform_is_asked() {
-    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
-        for line in [r#"type "hunter2""#, r#"set #8 "hunter2""#] {
+    let (typed, set) = (r#"type "hunter2""#, r#"set #8 "hunter2""#);
+    for (mode, lines) in [
+        // It asks nobody about a line it never runs.
+        (Mode::Background, vec![set]),
+        (Mode::Auto, vec![typed, set]),
+        (Mode::Drive, vec![typed, set]),
+    ] {
+        for line in lines {
             let mut fake = fake_with(tree_focused_on("Password"));
             let mut session = session_with(mode, Limits::default());
             let (number, _) = session.observe(&mut fake).unwrap();

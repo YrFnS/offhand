@@ -28,10 +28,17 @@ fn unknown(point: &str) -> String {
 
 /// Asserts that `line`, run alone on `fake` in every mode, stops with
 /// `code` and `message`, with nothing posted. Nobody answers a question.
+/// Background mode presses at no point and drags nothing here, so a line
+/// that waits for the person elsewhere is `needs_drive` there, unasked.
 fn stops(fake: impl Fn() -> FakePlatform, line: &str, code: ErrorCode, message: &str) {
     for mode in MODES {
         let mut fake = fake();
         let result = run_pictured(mode, &mut fake, line);
+        if (mode, code) == (Mode::Background, ErrorCode::NeedsConfirm) {
+            assert_eq!(stop_code(&result), Some(ErrorCode::NeedsDrive), "{line}");
+            assert!(fake.asked().is_empty() && fake.received().is_empty());
+            continue;
+        }
         let stopped = result.stopped.map(|stop| stop.error);
         // A dry run gives the gate's reason as it is.
         let message = if code == ErrorCode::NeedsConfirm && mode != Mode::DryRun {
@@ -153,11 +160,11 @@ fn a_press_where_nothing_is_named_waits_for_the_person() {
         let mut desk = Desk::new();
         desk.blind = true;
         let result = run_pictured(mode, &mut desk, "click 540,210");
-        assert_eq!(
-            stop_code(&result),
-            Some(ErrorCode::NeedsConfirm),
-            "{mode:?}"
-        );
+        let code = match mode {
+            Mode::Background => ErrorCode::NeedsDrive,
+            Mode::DryRun | Mode::Auto | Mode::Drive => ErrorCode::NeedsConfirm,
+        };
+        assert_eq!(stop_code(&result), Some(code), "{mode:?}");
         assert!(desk.fake.received().is_empty(), "{mode:?}");
     }
     // One that names no element of the window there: the window's own

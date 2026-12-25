@@ -262,6 +262,7 @@ pub(super) fn admit<'a>(
             let Some(asking) = asking else {
                 return Err(Error::new(ErrorCode::NeedsConfirm, reason));
             };
+            background::askable(frame, command, &seen.named)?;
             own_mouse::would_land(platform, frame, command, &seen.named, rules)?;
             ask::approval(platform, asking, command, (element, end), &reason)?;
             let now = see(platform, frame, snapshot, command, rules)?;
