@@ -22,7 +22,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MSG, MessageBoxW, PM_REMOVE, PeekMessageW, PostQuitMessage, SetTimer, USER_TIMER_MAXIMUM,
     WM_QUIT,
 };
-use windows::core::{HSTRING, w};
+use windows::core::HSTRING;
+
+/// The title of the box, by which `window_list::asks` knows it.
+pub(crate) const TITLE: &str = "offhand";
 
 thread_local! {
     /// True once the deadline of this thread's message box has passed.
@@ -72,7 +75,7 @@ pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
     let style = MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONWARNING | MB_TOPMOST;
     // SAFETY: both strings end in a zero and outlive the call, which
     // returns when the box has closed.
-    let pressed = unsafe { MessageBoxW(None, &text, w!("offhand"), style) };
+    let pressed = unsafe { MessageBoxW(None, &text, &HSTRING::from(TITLE), style) };
     let shown = if pressed == MESSAGEBOX_RESULT(0) {
         Err(failed("show the question"))
     } else {

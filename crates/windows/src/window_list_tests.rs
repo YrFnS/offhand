@@ -74,3 +74,36 @@ fn a_long_title_is_read_to_its_end() {
     }
     assert_eq!(title(HWND::default()), "");
 }
+
+#[test]
+fn a_question_is_known_by_what_it_is_and_not_by_the_program_that_shows_it() {
+    for (class, name, asks) in [
+        (w!("#32770"), "offhand", true),
+        (w!("#32770"), "offhand settings", false),
+        (w!("STATIC"), "offhand", false),
+    ] {
+        let text = HSTRING::from(name);
+        // SAFETY: both strings end in a zero and outlive the call, and every
+        // other argument is a value or none.
+        let made = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                class,
+                &text,
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        let made = made.expect("a window that is never shown");
+        assert_eq!(crate::window_list::asks(made), asks, "{name}");
+        // SAFETY: this thread made the window just above.
+        unsafe { DestroyWindow(made) }.expect("it is there");
+    }
+}

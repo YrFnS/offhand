@@ -36,7 +36,7 @@ impl WindowsPlatform {
     /// and a caller that could read it or act on it could answer it.
     pub(super) fn listed_still(&self, window: HWND) -> Result<(), Error> {
         let maker = window_list::maker(window);
-        if maker.ours() {
+        if maker.ours() || window_list::asks(window) {
             return Err(Error::new(
                 ErrorCode::Refused,
                 "the window is offhand's own, and offhand neither reads its own windows nor acts \
