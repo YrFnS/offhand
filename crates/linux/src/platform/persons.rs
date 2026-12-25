@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use offhand_core::config::Apps;
 use offhand_core::error::Error;
 use offhand_core::platform::{Drawing, PersonInput, PersonWatch};
 
@@ -15,6 +16,15 @@ impl LinuxPlatform {
     /// `drive.type_pause_millis`. A new platform has its default.
     pub const fn set_typing_pause(&mut self, pause: Duration) {
         self.typing_pause = pause;
+    }
+
+    /// Sets which apps `open` does not start, and whose notifications are not
+    /// shown to the agent. A new platform starts and shows any.
+    pub fn set_apps(&mut self, apps: &Apps) {
+        self.apps.clone_from(apps);
+        if let Some(own) = &mut self.own {
+            own.keeps_out(apps);
+        }
     }
 
     /// Sets how long a key lent to a typed character stays lent after its last

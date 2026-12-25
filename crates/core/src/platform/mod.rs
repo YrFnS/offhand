@@ -17,6 +17,9 @@ pub mod fake;
 mod fake_person;
 mod input;
 mod interface;
+mod kept;
+#[cfg(test)]
+mod kept_tests;
 mod lacks;
 mod listing;
 mod made_by;
@@ -50,6 +53,7 @@ pub use clipboard::{Clipboard, Held};
 pub use drawing::{At, Colour, Drawing, Form, Label, frame};
 pub use input::{InputEvent, InputKey, Modifier};
 pub use interface::Platform;
+pub use kept::keep;
 pub use listing::{App, Display};
 pub use made_by::MadeBy;
 pub use menu::Menu;

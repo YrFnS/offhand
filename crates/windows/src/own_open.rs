@@ -71,6 +71,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Shell::IShellItem2;
 use windows::core::{GUID, Interface};
 
+use crate::apps_kept;
 use crate::mapping::same_program;
 use crate::open::{self, Installed, on_shell_thread};
 use crate::own_desktop::OwnDesktop;
@@ -162,9 +163,9 @@ pub(crate) fn open(
         return crate::own_desktop::browser::open(own, address, names, timeout);
     }
     let asked = app_name(target)?;
-    let (name, packaged) = (asked.to_owned(), own.packaged.clone());
+    let (name, packaged, kept) = (asked.to_owned(), own.packaged.clone(), own.apps.clone());
     let found = on_shell_thread(timeout, move || {
-        let apps = open::apps().map_err(|error| open::failed("list its apps", &error))?;
+        let apps = apps_kept::installed(&kept, &name)?;
         let (called, entry) = chosen(&apps, &name, names)?;
         opens(&called, entry, &packaged)
     })?;

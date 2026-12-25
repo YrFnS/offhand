@@ -26,7 +26,7 @@ impl Scratch {
             config: vec![at("config-home"), at("config-dir")],
             data: vec![at("data-home"), at("data-dir")],
             desktops: vec!["GNOME".to_owned()],
-            path: Vec::new(),
+            ..Places::default()
         };
         Self { root, places }
     }

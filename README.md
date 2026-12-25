@@ -214,6 +214,24 @@ your display shows you what happens there, as on Windows, and clicks go through
 it. `screen_width` and
 `screen_height` under `[own_desktop]` in the config file set its size.
 
+## Keep an app from the agent
+
+`[apps]` in the config file names the apps an agent is not shown, as
+`offhand apps` lists them:
+
+```toml
+[apps]
+hidden = ["KeePassXC", "signal-desktop"]
+```
+
+Their windows are in no list, reading, picture or answer, and neither is what
+they notify of on the agent's own desktop. No line closes them, `open` starts
+none of them, and no address or folder is opened that would go to one. A window whose
+app the system will not name is left out with them, and no picture of a whole
+display is taken, since it could show one. `only = "firefox"` turns it round:
+the agent then has that one app and no other. An agent that can edit the config
+file can change this too.
+
 ## Several windows in one task
 
 An agent that works through `offhand mcp` can take a task from one app to

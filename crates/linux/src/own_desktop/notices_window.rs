@@ -58,11 +58,20 @@ pub(super) fn tree(notices: &[Notice], next: &mut u64) -> (RawElement, Buttons) 
 }
 
 impl LinuxPlatform {
+    /// What the agent sees of what is shown, the newest first. The `[apps]`
+    /// settings keep an app out here as well as its windows, and with the one
+    /// app of `apps.only` this window is out as a whole.
+    fn notices_seen(&self) -> Vec<Notice> {
+        let own = self.own.as_ref().filter(|_| self.apps.shows(TITLE));
+        let mut shown = own.map_or_else(Vec::new, |own| own.notices.shown());
+        shown.retain(|notice| notice.seen(&self.apps));
+        shown
+    }
+
     /// The window, while an app of the agent's own desktop shows a
     /// notification.
     pub(crate) fn notices_listed(&self) -> Option<Window> {
-        let own = self.own.as_ref()?;
-        (!own.notices.shown().is_empty()).then(|| Window {
+        (!self.notices_seen().is_empty()).then(|| Window {
             handle: WINDOW,
             app: TITLE.to_lowercase(),
             title: TITLE.to_owned(),
@@ -79,10 +88,10 @@ impl LinuxPlatform {
     /// What `Platform::notes` answers: once for what came since it was asked
     /// last, that there is something to read.
     pub(crate) fn notices_told(&mut self) -> Vec<String> {
+        let newest = self.notices_seen().first().map(|notice| notice.id);
         let Some(own) = self.own.as_mut() else {
             return Vec::new();
         };
-        let newest = own.notices.shown().first().map(|notice| notice.id);
         // The number only grows, and none is less than any.
         if newest <= own.notices_told {
             return Vec::new();
@@ -98,9 +107,10 @@ impl LinuxPlatform {
     /// The elements of the window. `keeps` says whether their handles are
     /// good from here on, and those of the last reading no more.
     pub(crate) fn read_notices(&mut self, keeps: bool) -> Result<RawElement, Error> {
-        let shown = self.own.as_ref().map(|own| own.notices.shown());
-        let shown = shown.filter(|shown| !shown.is_empty());
-        let shown = shown.ok_or_else(|| gone(WINDOW.0))?;
+        let shown = self.notices_seen();
+        if shown.is_empty() {
+            return Err(gone(WINDOW.0));
+        }
         let (tree, buttons) = tree(&shown, &mut self.next_element);
         if let Some(own) = self.own.as_mut().filter(|_| keeps) {
             own.notice_buttons = buttons;
@@ -114,7 +124,7 @@ impl LinuxPlatform {
         let own = self.own.as_ref()?;
         let (_, id, order) = own.notice_buttons.iter().find(|one| one.0 == element.0)?;
         let mut next = 0;
-        let (now, buttons) = tree(&own.notices.shown(), &mut next);
+        let (now, buttons) = tree(&self.notices_seen(), &mut next);
         let at = buttons
             .iter()
             .find(|one| (&one.1, &one.2) == (id, order))?
@@ -138,7 +148,9 @@ impl LinuxPlatform {
             let why = "a button of a notification can only be pressed";
             return Some(Err(Error::new(ErrorCode::Unsupported, why)));
         }
-        Some(if own.notices.order(*id, order.clone()) {
+        // Another app may have put its own in that one's place.
+        let seen = self.notices_seen().iter().any(|one| one.id == *id);
+        Some(if seen && own.notices.order(*id, order.clone()) {
             Ok(())
         } else {
             let why = "no app shows this notification any more; observe again";

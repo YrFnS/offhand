@@ -34,6 +34,7 @@ impl Scratch {
             config: vec![root.join("config")],
             desktops: Vec::new(),
             path: vec![root.join("bin")],
+            apps: Default::default(),
         };
         Self { root, places }
     }

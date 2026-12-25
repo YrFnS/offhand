@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use offhand_core::config::Apps;
 use offhand_core::error::ErrorCode;
 use offhand_core::perception::Role;
 use offhand_core::platform::{ElementAction, ElementHandle, Platform, RawElement};
@@ -147,4 +148,40 @@ fn an_app_replaces_and_takes_back_what_it_shows_and_one_can_stay() {
     let tree = desk.platform.snapshot(NOTICES).expect("it is read");
     assert_eq!(tree.children.len(), 50, "the oldest are let go");
     assert_eq!(tree.children[0].name, "Mail: Number 59");
+}
+
+/// An app that the `[apps]` settings keep out goes by the name it gives itself
+/// and by that of its program, here this test's.
+#[test]
+#[ignore = "starts virtual X servers of its own"]
+fn an_app_that_is_kept_out_shows_the_agent_no_notification() {
+    let _turn = turn();
+    let mut desk = Desk::new("own-notices-kept");
+    let mut app = App::new(&desk);
+    app.shows(0, "New mail", &["reply", "Reply"], false);
+    let tree = desk.platform.snapshot(NOTICES).expect("it is read");
+    let reply = button(&tree, "Reply");
+    let program = std::env::current_exe().expect("this program");
+    let program = program.file_name().expect("its name").to_string_lossy();
+    let kept = |hidden: &[&str], only: &str| Apps {
+        hidden: hidden.iter().map(|name| (*name).to_owned()).collect(),
+        only: only.to_owned(),
+    };
+    for apps in [
+        kept(&["mail"], ""),
+        kept(&[&program], ""),
+        kept(&[], "maps"),
+    ] {
+        desk.platform.set_apps(&apps);
+        assert_eq!(desk.titles(), Vec::<String>::new(), "{apps:?}");
+        assert_eq!(desk.platform.notes(), Vec::<String>::new(), "{apps:?}");
+        assert!(desk.platform.snapshot(NOTICES).is_err(), "{apps:?}");
+        assert!(desk.platform.element(reply).is_err(), "{apps:?}");
+        let pressed = desk.platform.act(reply, &ElementAction::Press);
+        assert_eq!(pressed.expect_err("kept out").code, ErrorCode::StaleRef);
+    }
+    // What is shown of the others says nothing of it.
+    desk.platform.set_apps(&kept(&["bank"], ""));
+    assert_eq!(desk.titles(), ["Notifications"]);
+    assert_eq!(desk.platform.notes().len(), 1);
 }

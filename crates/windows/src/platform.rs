@@ -4,7 +4,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, WindowChange};
-use offhand_core::config::Drive;
+use offhand_core::config::{Apps, Drive};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{
@@ -70,8 +70,7 @@ pub struct WindowsPlatform {
     given: owned::Given,
     /// The watch on the one key `presses` was last asked about.
     pub(crate) watch: Option<Watch>,
-    /// The watch for the person's own mouse and keyboard, while core has
-    /// one running (see `person`).
+    /// The one for the person's own input, while core has it run (`person`).
     person: Option<InputWatch>,
     /// Whether the action that runs is one of drive mode's.
     drives: bool,
@@ -80,10 +79,10 @@ pub struct WindowsPlatform {
     /// The desktop of its own this platform works on, when it was made
     /// for one (`own_desktop`); none works on the person's.
     pub(crate) own: Option<OwnDesktop>,
-    /// What `draw` drew over the person's desktop.
-    drawn: Option<Drawn>,
+    drawn: Option<Drawn>, // what `draw` drew over the person's desktop
     /// The person's clipboard, which every desktop shares.
     clipboard: WindowsClipboard,
+    pub(crate) apps: Apps, // those `open` does not start (`apps_kept`)
     // Last, because fields drop in this order and COM must outlive `reader`.
     _apartment: ComApartment,
 }
@@ -136,6 +135,7 @@ impl WindowsPlatform {
             own: None,
             drawn: None,
             clipboard: WindowsClipboard::new(timeout),
+            apps: Apps::default(),
             _apartment: apartment,
         })
     }
@@ -307,7 +307,7 @@ impl Platform for WindowsPlatform {
         self.before_acting();
         match &self.own {
             Some(own) => crate::own_open::open(own, target, names, self.timeout),
-            None => crate::open::open(target, names, self.timeout),
+            None => crate::open::open(target, names, &self.apps, self.timeout),
         }
     }
 

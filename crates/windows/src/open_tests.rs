@@ -38,14 +38,23 @@ impl Drop for Scratch {
 }
 
 fn folder(path: &str) -> Result<Launch, ErrorCode> {
-    resolve(&OpenTarget::Folder(path.to_owned()), 10).map_err(|error| error.code)
+    resolve(
+        &OpenTarget::Folder(path.to_owned()),
+        10,
+        &Default::default(),
+    )
+    .map_err(|error| error.code)
 }
 
 #[test]
 fn an_address_is_given_to_the_shell_as_it_is() {
     let address = "https://example.com/a?b=c";
     assert_eq!(
-        resolve(&OpenTarget::Address(address.to_owned()), 10),
+        resolve(
+            &OpenTarget::Address(address.to_owned()),
+            10,
+            &Default::default()
+        ),
         Ok(Launch::Address(address.to_owned()))
     );
 }
@@ -60,7 +69,11 @@ fn an_address_keeps_its_letter_case_and_the_slash_at_its_end() {
         "ms-settings:Display",
     ] {
         assert_eq!(
-            resolve(&OpenTarget::Address(address.to_owned()), 10),
+            resolve(
+                &OpenTarget::Address(address.to_owned()),
+                10,
+                &Default::default()
+            ),
             Ok(Launch::Address(address.to_owned())),
             "{address}"
         );
@@ -75,7 +88,12 @@ fn a_shell_address_is_given_to_nothing() {
         "Shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
         " shell :startup",
     ] {
-        let refused = resolve(&OpenTarget::Address(address.to_owned()), 10).unwrap_err();
+        let refused = resolve(
+            &OpenTarget::Address(address.to_owned()),
+            10,
+            &Default::default(),
+        )
+        .unwrap_err();
         assert_eq!(refused.code, ErrorCode::Unsupported, "{address}");
     }
 }
@@ -91,7 +109,12 @@ fn a_file_address_made_by_hand_is_given_to_nothing() {
         "File:///C:/Windows",
         " file :C:/Windows",
     ] {
-        let refused = resolve(&OpenTarget::Address(address.to_owned()), 10).unwrap_err();
+        let refused = resolve(
+            &OpenTarget::Address(address.to_owned()),
+            10,
+            &Default::default(),
+        )
+        .unwrap_err();
         assert_eq!(refused.code, ErrorCode::Unsupported, "{address}");
     }
 }
@@ -109,7 +132,12 @@ fn an_address_made_by_hand_that_core_reads_as_none_is_given_to_nothing() {
         r"C:\Windows",
         "Notepad",
     ] {
-        let refused = resolve(&OpenTarget::Address(address.to_owned()), 10).unwrap_err();
+        let refused = resolve(
+            &OpenTarget::Address(address.to_owned()),
+            10,
+            &Default::default(),
+        )
+        .unwrap_err();
         assert_eq!(refused.code, ErrorCode::InvalidCommand, "{address}");
     }
 }

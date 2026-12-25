@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, WindowChange};
-use offhand_core::config::Drive;
+use offhand_core::config::{Apps, Drive};
 use offhand_core::error::Error;
 use offhand_core::platform::{
     Answer, App, CaptureTarget, Captured, Clipboard, Display, Drawing, ElementAction,
@@ -76,6 +76,7 @@ pub struct LinuxPlatform {
     person: Option<Person>,            // see `person_input`
     pub(crate) typing_pause: Duration, // see `set_typing_pause`
     clipboard: crate::clipboard::LinuxClipboard,
+    pub(crate) apps: Apps,   // see `set_apps`
     pub(crate) lends: Lends, // spare keys lent to typed characters, not yet given back
     drawn: Option<Drawn>,    // what `draw` drew
     /// The desktop of the agent's own this works on; None on the person's.
@@ -114,6 +115,7 @@ impl LinuxPlatform {
             watch: None,
             person: None,
             typing_pause: millis(drive.type_pause_millis),
+            apps: Apps::default(),
             clipboard: crate::clipboard::LinuxClipboard::new(request),
             lends: Lends::settling(millis(drive.type_settle_millis)),
             drawn: None,
@@ -249,7 +251,7 @@ impl Platform for LinuxPlatform {
         if self.own.is_some() {
             return self.open_own(target, names);
         }
-        open::open(target, names, self.request)
+        open::open(target, names, &self.apps, self.request)
     }
 
     fn started(&self, name: Option<&str>) -> Option<Started> {

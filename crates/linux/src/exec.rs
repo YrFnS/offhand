@@ -202,6 +202,17 @@ pub(crate) fn taken(words: &[Word]) -> Option<Takes> {
     })
 }
 
+/// The arguments of `words` that no field code is part of.
+pub(crate) fn plain(words: &[Word]) -> impl Iterator<Item = &str> {
+    words.iter().filter_map(|word| match word {
+        Word::Parts(parts) => match &parts[..] {
+            [Part::Text(text)] => Some(text.as_str()),
+            _ => None,
+        },
+        Word::Many(_) | Word::Icon => None,
+    })
+}
+
 /// The program and its arguments: `words` with their field codes filled
 /// from `fill`. Each argument stays one argument, whatever it holds. A
 /// `%f` or `%u` with nothing given drops its argument, and `%F` and `%U`
