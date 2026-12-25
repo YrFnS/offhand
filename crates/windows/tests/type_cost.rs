@@ -190,7 +190,13 @@ fn typed(text: &str, extra: usize, listing: bool) -> Duration {
     let (_shown, window) = show(&mut platform, extra);
     let rules = RiskRules::new(&[], &[], &[]).expect("no rules are valid rules");
     let session = Session::unbound(Mode::Drive, rules, Limits::default(), Actions::default());
-    let mut session = session.with_person(&Drive::default());
+    // Windows does not give the front to a program in the background, as this
+    // is after other tests, without a key.
+    let drive = Drive {
+        front_tap: true,
+        ..Drive::default()
+    };
+    let mut session = session.with_person(&drive);
     session.bind(window).expect("the session had none");
     runs(&mut session, &mut platform, "window front");
     runs(&mut session, &mut platform, "focus \"Field\"");
