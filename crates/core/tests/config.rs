@@ -29,6 +29,7 @@ fn an_empty_file_is_the_defaults() {
     assert!(config.drive.pause_on_move);
     assert_eq!(config.drive.pause_grace_millis, 300);
     assert_eq!(config.drive.pause_quiet_millis, 1000);
+    assert_eq!(config.drive.seen_millis, 250);
     assert!(!config.drive.front_tap);
     assert_eq!(config.drive.pointer_speed, 0);
     assert_eq!(config.safety.confirm_millis, 30_000);
@@ -57,7 +58,7 @@ fn the_defaults_are_the_golden_file() {
             .and_then(|value| value.as_table().map(toml::Table::len))
     };
     assert_eq!(named("actions"), Some(1));
-    assert_eq!(named("drive"), Some(8));
+    assert_eq!(named("drive"), Some(9));
     assert_eq!(named("limits"), Some(21));
     assert_eq!(named("safety"), Some(10));
     assert_eq!(named("web"), Some(2));
@@ -118,7 +119,6 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
         ("limits", "stdin_bytes"),
         ("limits", "session_lines"),
         ("limits", "session_windows"),
-        ("limits", "request_millis"),
         ("safety", "confirm_millis"),
         ("safety", "confirm_chars"),
         ("safety", "stop_presses"),
@@ -133,7 +133,7 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
         assert_eq!(error.message, format!("{section}.{key} must be at least 1"));
         // With no pause between the looks for a change, which the least
         // `wait_millis` would not hold, and none between the reads for a
-        // web page, which the least `request_millis` would not hold.
+        // web page.
         // And with the least value that loads: 1, but for a setting whose
         // floor is higher.
         let one = match key {
@@ -142,9 +142,7 @@ fn an_executor_setting_of_zero_is_refused_by_name() {
             "stop_pace_millis" => 20,
             _ => 1,
         };
-        let least = format!(
-            "limits.change_pause_millis = 0\nweb.page_pause_millis = 0\n{section}.{key} = {one}"
-        );
+        let least = format!("limits.change_pause_millis = 0\n{section}.{key} = {one}");
         assert!(Config::from_toml(&least).is_ok(), "{key}");
     }
 }
@@ -350,14 +348,14 @@ fn the_reads_for_a_web_page_are_bounded() {
     assert_eq!(web(6, 50, 250), Ok(()), "the default reads");
     assert_eq!(web(6, 50, 249), too_long(250, 249));
     // One read pauses never.
-    assert_eq!(web(1, u32::MAX, 1), Ok(()));
+    assert_eq!(web(1, u32::MAX, 50), Ok(()));
     assert_eq!(web(2, u32::MAX, u32::MAX), Ok(()));
     assert_eq!(
         web(3, u32::MAX, u32::MAX),
         too_long(2 * u64::from(u32::MAX), u32::MAX)
     );
     // Without a pause each read is still a request that may take that long.
-    assert_eq!(web(20, 0, 1), Ok(()));
+    assert_eq!(web(20, 0, 50), Ok(()));
     let too_many = refused("web.page_reads must be at most 20");
     assert_eq!(web(21, 0, 3000), too_many);
     assert_eq!(web(u32::MAX, u32::MAX, u32::MAX), too_many);

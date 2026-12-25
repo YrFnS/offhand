@@ -22,6 +22,7 @@ mod floor_question_tests;
 mod floor_tests;
 mod harness;
 mod own_desktop;
+mod request;
 mod run;
 mod screenshot;
 mod timing;
@@ -121,7 +122,7 @@ pub struct Limits {
     /// time once more for the columns of the rows of its lists, and says
     /// which rows it did not come to. On the agent's own desktop an app that
     /// answers has 15 times as long for a request about a whole window. At
-    /// least 1.
+    /// least 50 (see `request`).
     pub request_millis: u32,
     /// The most times a batch that acted looks at its window again for a
     /// change, before it reports that it saw none. 0 looks not at all. At
@@ -215,7 +216,7 @@ pub struct Safety {
     /// The most characters that question shows of each text that came from
     /// the caller or the screen: the command, an element's name, the
     /// reason. At least the length of the gate's longest reason: 221, and 2
-    /// more for each character a risk word of the file has beyond 11.
+    /// more for each character a risk word of the file has beyond 11. At most 600.
     pub confirm_chars: usize,
     /// The key the person at the machine presses to stop a session for
     /// good: one key as a `key` line names it, with no modifier. A letter,
@@ -315,7 +316,6 @@ impl Config {
             ("limits.scroll_steps", limits.scroll_steps == 0),
             ("limits.session_lines", limits.session_lines == 0),
             ("limits.session_windows", limits.session_windows == 0),
-            ("limits.request_millis", limits.request_millis == 0),
             ("safety.confirm_millis", safety.confirm_millis == 0),
             ("safety.confirm_chars", safety.confirm_chars == 0),
             ("safety.stop_presses", safety.stop_presses == 0),
@@ -359,6 +359,7 @@ impl Config {
                 ),
             ));
         }
+        request::check(limits.request_millis)?;
         config.web.check(limits.request_millis)?;
         config.agents.check()?;
         config.browser.check()?;
