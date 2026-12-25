@@ -381,6 +381,7 @@ fn alone(
         }
         None => None,
     };
+    let control_type = crate::dates::control_type(control_type, properties.setting);
     Ok(RawElement {
         handle,
         identity: None,
