@@ -26,10 +26,10 @@
 
 use super::admit::{admit, enabled};
 use super::ask;
-use super::background::{needs_drive, plain_click};
+use super::background::{beyond, needs_drive};
 use super::batch::Session;
 use super::change;
-use super::drive::{middle, no_place};
+use super::drive::middle;
 use super::fresh;
 use super::front;
 use super::names::named_elements;
@@ -37,12 +37,11 @@ use super::own_desktop::no_window;
 use super::point::Frame;
 use super::result::Way;
 use super::window;
-use crate::actions::{Command, Target, WindowChange};
+use crate::actions::Command;
 use crate::config::Allow;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::perception::Element;
 use crate::platform::Platform;
 
 /// Whether an auto session may use the person's own mouse and keyboard.
@@ -107,73 +106,6 @@ impl RealInput {
     }
 }
 
-/// Why background mode answers `command` on the person's desktop with
-/// `needs_drive`, or None when it does not. `read` reads the element of a
-/// number as it is now. It says what `background::perform`, `choose::offered`
-/// and `window::background` say, in their words: a test holds it to them.
-fn beyond_background(
-    command: &Command,
-    read: &mut dyn FnMut(u32) -> Result<Element, Error>,
-) -> Result<Option<&'static str>, Error> {
-    Ok(match command {
-        Command::Click {
-            target: Target::Point { .. },
-            ..
-        }
-        | Command::Scroll {
-            target: Some(Target::Point { .. }),
-            ..
-        } => Some("only the pointer reaches a point"),
-        Command::Click {
-            target: Target::Element(id),
-            button,
-            double,
-            modifiers,
-        } => {
-            if !plain_click(*button, *double, *modifiers) {
-                Some("only a plain left click is a press")
-            } else if !read(*id)?.capabilities.press {
-                Some("the element has no press action")
-            } else {
-                None
-            }
-        }
-        Command::Scroll {
-            target: Some(Target::Element(id)),
-            ..
-        } => (!read(*id)?.capabilities.scroll).then_some("the element has no scroll action"),
-        Command::Scroll { target: None, .. } => Some("a scroll with no element"),
-        Command::Set { element, .. } => match read(*element)? {
-            field if field.capabilities.typed => Some("only the keyboard sets it"),
-            list if list.lists_when_open() => Some("only a click opens the list"),
-            _ => None,
-        },
-        Command::Move { .. } => Some("`move` moves the pointer"),
-        Command::Drag { .. } => Some("`drag` moves the pointer"),
-        Command::Type { .. } => Some("`type` uses the keyboard"),
-        Command::Key { .. } => Some("`key` uses the keyboard"),
-        Command::Window {
-            change: WindowChange::Front,
-        } => Some("`window front` takes the window in front and the keyboard"),
-        Command::Window {
-            change:
-                WindowChange::Move { .. }
-                | WindowChange::Resize { .. }
-                | WindowChange::Minimize
-                | WindowChange::Maximize
-                | WindowChange::Restore,
-        } => Some("a `window` line changes what the person sees on their desktop"),
-        Command::Open { .. } => Some("what `open` opens comes to the front and takes the keyboard"),
-        // `names` has given a line that names its element the number of it.
-        Command::Named(_)
-        | Command::Focus { .. }
-        | Command::State { .. }
-        | Command::Wait { .. }
-        | Command::WaitFor { .. }
-        | Command::Confirm { .. } => None,
-    })
-}
-
 /// How `command` acted in an auto session that ran it in `mode`.
 pub(super) const fn way(mode: Mode, command: &Command) -> Way {
     match (mode, command) {
@@ -225,7 +157,7 @@ impl Session {
         }
         let snapshot = self.live();
         let mut read = |id| fresh::named(platform, snapshot, id).map(|spot| spot.element);
-        let Some(why) = beyond_background(command, &mut read)? else {
+        let Some(why) = beyond(command, &mut read)? else {
             if change::acts(command) {
                 self.keeps_off(platform, command)?;
             }
@@ -302,9 +234,6 @@ impl Session {
         }
         if matches!(command, Command::Open { .. }) {
             return Ok(());
-        }
-        if matches!(command, Command::Scroll { target: None, .. }) {
-            return Err(no_place());
         }
         let mut aims = Vec::new();
         for id in named_elements(command) {

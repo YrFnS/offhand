@@ -7,16 +7,20 @@
 use std::time::Duration;
 
 use super::admit::Step;
+use super::drive::no_place;
+use super::fresh::Spot;
 use super::own_drag;
 use super::own_mouse;
-use super::own_post::{self, HOLDS_A_KEY, Posting};
-use super::point::Place;
+use super::own_post::{self, Posting};
+use super::point::{Frame, Place};
 use super::stop_key::StopKey;
 use super::{state, window};
-use crate::actions::{Button, Modifiers};
+use crate::actions::{Button, Command, Modifiers, Target, WindowChange};
 use crate::config::Limits;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
+use crate::modes::Mode;
+use crate::perception::Element;
 use crate::platform::{ElementAction, Platform, Posted, WindowHandle};
 
 pub(super) fn perform(
@@ -85,11 +89,10 @@ pub(super) fn perform(
                 {
                     platform.act(on.handle, &ElementAction::Press)
                 }
-                (Desktop::Own, _) if !modifiers.is_empty() => Err(needs_drive(HOLDS_A_KEY)),
                 // There the click the element offers no action for is
                 // posted to its window, and so is one on a point.
                 (Desktop::Own, on) => {
-                    let click = (*button, *double);
+                    let click = (*button, *double, *modifiers);
                     own_mouse::click(platform, window, on, click, posting.rules, stop_key, sleep)
                 }
                 (Desktop::Person, Place::Point(..)) => {
@@ -123,7 +126,7 @@ pub(super) fn perform(
             };
             platform.act(on.handle, &action)
         }
-        Step::Scroll { on: None, .. } => Err(needs_drive("a scroll with no element")),
+        Step::Scroll { on: None, .. } => Err(no_place()),
         Step::Open(target) => match desktop {
             Desktop::Person => Err(needs_drive(
                 "what `open` opens comes to the front and takes the keyboard",
@@ -160,6 +163,98 @@ pub(super) fn perform(
         Step::Type { on: None, .. } => Err(keyboard(desktop, "`type`")),
         Step::Key { on: None, .. } => Err(keyboard(desktop, "`key`")),
     }
+}
+
+/// Why background mode answers `command` on the person's desktop with
+/// `needs_drive`, or None when it does not. `read` reads the element of a
+/// number as it is now. It says what `perform`, `choose::offered` and
+/// `window::background` say, in their words: a test holds it to them. Auto
+/// mode chooses the way of a line by it, and `askable` who is asked.
+pub(super) fn beyond(
+    command: &Command,
+    read: &mut dyn FnMut(u32) -> Result<Element, Error>,
+) -> Result<Option<&'static str>, Error> {
+    Ok(match command {
+        Command::Click {
+            target: Target::Point { .. },
+            ..
+        }
+        | Command::Scroll {
+            target: Some(Target::Point { .. }),
+            ..
+        } => Some("only the pointer reaches a point"),
+        Command::Click {
+            target: Target::Element(id),
+            button,
+            double,
+            modifiers,
+        } => {
+            if !plain_click(*button, *double, *modifiers) {
+                Some("only a plain left click is a press")
+            } else if !read(*id)?.capabilities.press {
+                Some("the element has no press action")
+            } else {
+                None
+            }
+        }
+        Command::Scroll {
+            target: Some(Target::Element(id)),
+            ..
+        } => (!read(*id)?.capabilities.scroll).then_some("the element has no scroll action"),
+        Command::Set { element, .. } => match read(*element)? {
+            field if field.capabilities.typed => Some("only the keyboard sets it"),
+            list if list.lists_when_open() => Some("only a click opens the list"),
+            _ => None,
+        },
+        Command::Move { .. } => Some("`move` moves the pointer"),
+        Command::Drag { .. } => Some("`drag` moves the pointer"),
+        Command::Type { .. } => Some("`type` uses the keyboard"),
+        Command::Key { .. } => Some("`key` uses the keyboard"),
+        Command::Window {
+            change: WindowChange::Front,
+        } => Some("`window front` takes the window in front and the keyboard"),
+        Command::Window {
+            change:
+                WindowChange::Move { .. }
+                | WindowChange::Resize { .. }
+                | WindowChange::Minimize
+                | WindowChange::Maximize
+                | WindowChange::Restore,
+        } => Some("a `window` line changes what the person sees on their desktop"),
+        Command::Open { .. } => Some("what `open` opens comes to the front and takes the keyboard"),
+        // `names` has given a line that names its element the number of it.
+        // No mode turns the wheel at nothing, so drive mode is no way out.
+        Command::Named(_)
+        | Command::Scroll { target: None, .. }
+        | Command::Focus { .. }
+        | Command::State { .. }
+        | Command::Wait { .. }
+        | Command::WaitFor { .. }
+        | Command::Confirm { .. } => None,
+    })
+}
+
+/// `needs_drive` for a line the safety gate stopped that `beyond` says
+/// background mode does not run on the person's desktop, whatever they
+/// answer: nobody is asked about it. `named` is each element the line
+/// names, as it was read for its checks.
+///
+/// On the agent's own desktop background mode does more, and what it never
+/// does there was answered before the gate (`own_input::performs`).
+pub(super) fn askable(frame: Frame, command: &Command, named: &[Spot]) -> Result<(), Error> {
+    match (frame.mode, frame.desktop) {
+        (Mode::Background, Desktop::Person) => {}
+        (Mode::Background, Desktop::Own) | (Mode::DryRun | Mode::Auto | Mode::Drive, _) => {
+            return Ok(());
+        }
+    }
+    let mut read = |id| {
+        let spot = named.iter().find(|spot| spot.element.id == id);
+        let spot = spot.expect("`admit` read every element the line names");
+        Ok(spot.element.clone())
+    };
+    let why = beyond(command, &mut read)?;
+    why.map_or(Ok(()), |why| Err(needs_drive(frame.desktop, why)))
 }
 
 /// True for a single left click with no modifier: the one a press is.

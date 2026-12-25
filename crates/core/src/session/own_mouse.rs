@@ -13,7 +13,7 @@ use super::own_input::posted;
 use super::own_post::{after, shown};
 use super::point::{Frame, Place};
 use super::stop_key::StopKey;
-use crate::actions::{Button, Command};
+use crate::actions::{Button, Command, Modifiers};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::{Platform, Posted, RawElement, WindowHandle};
@@ -158,24 +158,28 @@ fn post(platform: &mut dyn Platform, window: WindowHandle, what: &Posted) -> Res
     platform.post(window, what)
 }
 
-/// Posts a click with `button` at the screen point of `on` (`aim`), or two
+/// Posts a click with `button` at the screen point of `on` (`aim`), with
+/// `modifiers` held, or two
 /// for a `double` one, where the first can change what the second lands on:
 /// the app is given `ANSWERS` to do so, and what is there is judged again.
 pub(super) fn click(
     platform: &mut dyn Platform,
     window: Option<WindowHandle>,
     on: &Place,
-    (button, double): (Button, bool),
+    (button, double, modifiers): (Button, bool, Modifiers),
     rules: &RiskRules,
     stop_key: &mut StopKey,
     sleep: &mut dyn FnMut(Duration),
 ) -> Result<(), Error> {
     let ((x, y), window) = aim(platform, window, on)?;
-    let click = |double| Posted::Click {
-        x,
-        y,
-        button,
-        double,
+    let click = |double| {
+        let plain = Posted::Click {
+            x,
+            y,
+            button,
+            double,
+        };
+        plain.held(modifiers)
     };
     // An app can take its time to say what is there, and the watch window
     // can close or a menu open meanwhile, so that is asked first. What is

@@ -21,6 +21,23 @@ fn stops(lines: &str, code: ErrorCode) {
     stops_everywhere(&tree(), lines, code);
 }
 
+/// The same for a risky line that only real input does: it waits for the
+/// person, and in background mode, which never runs it, for nobody.
+fn stops_for_real_input(tree: &RawElement, lines: &str) {
+    for mode in MODES {
+        let mut fake = fake_with(tree.clone());
+        let result = run(mode, &mut fake, lines);
+        let (code, asked) = match mode {
+            Mode::DryRun => (ErrorCode::NeedsConfirm, 0),
+            Mode::Background => (ErrorCode::NeedsDrive, 0),
+            Mode::Auto | Mode::Drive => (ErrorCode::NeedsConfirm, 1),
+        };
+        assert_eq!(stop_code(&result), Some(code), "{mode:?}: {lines}");
+        assert_eq!(fake.asked().len(), asked, "{mode:?}: {lines}");
+        assert!(fake.received().is_empty(), "{mode:?}: {lines}");
+    }
+}
+
 /// The gate sits on the one path to the platform: a click on a button
 /// named with a risk word reaches no platform call.
 fn a_risky_click_reaches_no_platform_call(mode: Mode) {
@@ -71,11 +88,11 @@ fn an_element_the_snapshot_lacks_is_an_invalid_command() {
 #[test]
 fn key_and_type_are_judged_on_the_focused_element() {
     let on_send = tree_focused_on("Send");
-    stops_everywhere(&on_send, "key enter", ErrorCode::NeedsConfirm);
-    stops_everywhere(&on_send, r#"type "a b""#, ErrorCode::NeedsConfirm);
+    stops_for_real_input(&on_send, "key enter");
+    stops_for_real_input(&on_send, r#"type "a b""#);
 
     let in_password = tree_focused_on("Password");
-    stops_everywhere(&in_password, r#"type "hunter2""#, ErrorCode::NeedsConfirm);
+    stops_for_real_input(&in_password, r#"type "hunter2""#);
 
     let on_save = tree_focused_on("Save draft");
     let result = run(Mode::Drive, &mut fake_with(on_save), "key enter");
@@ -84,7 +101,7 @@ fn key_and_type_are_judged_on_the_focused_element() {
 
 #[test]
 fn a_risk_shortcut_and_a_password_field_need_approval() {
-    stops("key alt+f4", ErrorCode::NeedsConfirm);
+    stops_for_real_input(&tree(), "key alt+f4");
     stops(r#"set #8 "hunter2""#, ErrorCode::NeedsConfirm);
 }
 
@@ -92,7 +109,7 @@ fn a_risk_shortcut_and_a_password_field_need_approval() {
 fn a_key_that_makes_a_character_into_a_password_field_needs_approval() {
     let in_password = tree_focused_on("Password");
     for line in ["key a", "key shift+a", "key 1*3"] {
-        stops_everywhere(&in_password, line, ErrorCode::NeedsConfirm);
+        stops_for_real_input(&in_password, line);
     }
     // A named key and a chord with Ctrl are judged as before.
     for line in ["key enter", "key tab", "key backspace", "key ctrl+a"] {
@@ -135,13 +152,13 @@ fn the_checks_run_in_their_order() {
     let disabled_send = tree_with("Send", |send| send.state.enabled = false);
     stops_everywhere(&disabled_send, "click #3", ErrorCode::NeedsConfirm);
     // The gate comes before what `open` makes of the text.
-    stops(r#"open "notes.txt""#, ErrorCode::NeedsConfirm);
+    stops_for_real_input(&tree(), r#"open "notes.txt""#);
 }
 
 #[test]
 fn a_drag_is_judged_where_it_ends_too() {
     // #3 is "Send": what is dragged from #2 is let go on it.
-    stops("drag #2 #3", ErrorCode::NeedsConfirm);
+    stops_for_real_input(&tree(), "drag #2 #3");
     let mut fake = fake();
     fake.answer(Answer::Yes);
     let result = run(Mode::Drive, &mut fake, "drag #2 #3");

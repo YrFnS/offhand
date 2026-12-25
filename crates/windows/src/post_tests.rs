@@ -3,7 +3,7 @@
 
 use std::ffi::c_void;
 
-use offhand_core::actions::{Key, NamedKey};
+use offhand_core::actions::{Key, Modifiers, NamedKey};
 use offhand_core::error::ErrorCode;
 use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, ERROR_NOT_ENOUGH_QUOTA, HWND, POINT, RECT,
@@ -246,7 +246,8 @@ fn the_one_place_that_posts_looks_at_the_modifiers_first() {
         Ok(())
     };
     // A message that does nothing, should it ever be queued.
-    let refused = queued(nowhere, nowhere, &[(0, 0, 0)], hold).expect_err("no window is there");
+    let refused = queued(nowhere, nowhere, (&[(0, 0, 0)], Modifiers::default()), hold)
+        .expect_err("no window is there");
     assert_eq!(refused.code, ErrorCode::Refused, "{refused}");
     assert!(refused.message.contains("share the input"), "{refused}");
     assert!(!asked, "the element was asked after the look refused");

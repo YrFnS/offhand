@@ -131,6 +131,7 @@ pub fn run_on<'p>(
             .collect();
         return Ok(Outcome::Planned(Plan { on, steps }));
     };
+    crate::act_point::no_point(&batch)?;
     let platform = screen(&config, desktop)?;
     let limits = config.limits.clone();
     let mut session = Session::unbound(mode, rules, limits, config.actions.clone())

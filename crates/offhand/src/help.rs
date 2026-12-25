@@ -1,4 +1,66 @@
-//! What `offhand help` prints.
+//! What `offhand help` prints, and the part of it that is about one command.
+
+/// The paragraphs under the options, by how each starts, and the commands
+/// it is about.
+const PARAGRAPHS: [(&str, &[&str]); 4] = [
+    ("agents prints", &["agents", "stop"]),
+    ("apps prints", &["apps", "displays"]),
+    (
+        "windows, apps,",
+        &[
+            "windows",
+            "apps",
+            "displays",
+            "observe",
+            "screenshot",
+            "bench",
+            "mcp",
+            "run",
+            "act",
+        ],
+    ),
+    ("doctor changes", &["doctor"]),
+];
+
+/// What `offhand <command> --help` prints: the usage of `command`, its
+/// options and what `HELP` says of it further down. All of `HELP` for a
+/// word that is no command with a usage.
+pub fn of(command: &str) -> String {
+    let mut parts = HELP.trim_end().split("\n\n").skip(1);
+    let usage = parts.next().unwrap_or_default();
+    let named = format!("  offhand {command} ");
+    let mut own = false;
+    let usage: Vec<&str> = usage
+        .lines()
+        .filter(|line| {
+            // A line that goes on with the one above stands further right.
+            if line.starts_with("  offhand ") {
+                own = line.starts_with(&named);
+            }
+            own
+        })
+        .collect();
+    if matches!(command, "help" | "version") || usage.is_empty() {
+        return HELP.to_owned();
+    }
+    let options = format!("Options for {command}:");
+    let mut shown = format!("Usage:\n{}\n", usage.join("\n"));
+    for part in parts {
+        let about = if part.starts_with("Options for every command:") {
+            // Their usage says which options they take.
+            !matches!(command, "replay" | "skill")
+        } else {
+            part.starts_with(&options)
+                || PARAGRAPHS
+                    .iter()
+                    .any(|(start, of)| part.starts_with(start) && of.contains(&command))
+        };
+        if about {
+            shown = format!("{shown}\n{part}\n");
+        }
+    }
+    shown + "\n`offhand help` prints the help of every command.\n"
+}
 
 pub const HELP: &str = "\
 offhand: let an AI agent use your computer while you keep using it
@@ -28,7 +90,7 @@ Usage:
                                     say what to do about each thing that is wrong
   offhand skill                     Print the skill file that teaches an agent to use
                                     offhand, as Markdown. It takes no option
-  offhand help                      Show this text
+  offhand help                      Show this text. --help after a command shows its part
   offhand version                   Show the version
 
 Options for every command:
@@ -106,7 +168,8 @@ Options for act:
                                      picture, so background, auto and drive refuse a point here
                                      The command ends with 1 when a line stopped the batch
   --text <text>                      Print the elements whose name or value contains this text
-                                     once the lines ran, or that none does
+                                     once the lines ran, or that none does. To see the whole
+                                     window as the lines left it, run observe again
                                      A line may name its element in place of #id, as in
                                      `click \"Save\"` or `click button \"Save\"`: the name is
                                      looked up when the line runs, and one that fits none or
@@ -200,11 +263,10 @@ is the name --app takes; `pid`, the id of its process; and `windows`, how many w
 has. Two processes of one program are two lines. displays prints one line for each
 display: the number --display takes; the place of its top left corner and its size, in
 screen points; `scale`, how large things are drawn on it; and `primary` for the main one.
-Both read the screen, on Windows only in this build.
 
-In this build, windows, observe, screenshot, bench, mcp, run and act in every mode but
-dry-run read the screen, on Windows only. A dry run of act reads no screen anywhere: it
-shows what would happen and does nothing.
+windows, apps, displays, observe, screenshot, bench, mcp, run and act in every mode but
+dry-run read the screen, on Windows and, through an X server, on Linux; on macOS none does
+yet. A dry run of act reads no screen anywhere: it shows what would happen and does nothing.
 
 doctor changes nothing on the computer and reads no window. It prints one line
 per check, each ok, problem or unknown, with what to do under each one that is

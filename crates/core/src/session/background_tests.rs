@@ -56,7 +56,6 @@ fn what_needs_the_pointer_or_the_keyboard_needs_drive() {
         "click #2 middle",
         "click #2 double",
         "click #2 ctrl",
-        "scroll down 2",
         // Plain text has no press action, and a button has no scroll action.
         "click #7",
         "scroll #2 down",
