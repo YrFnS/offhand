@@ -55,10 +55,16 @@
         "message": "not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0",
         "name": "window list",
         "status": "unknown"
+      },
+      {
+        "fix": "Run `offhand doctor` again. If it says this again, log out and in again, which restarts the X server.",
+        "message": "not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0",
+        "name": "screenshots",
+        "status": "unknown"
       }
     ],
     "problems": 0,
-    "unknown": 5
+    "unknown": 6
   },
   "ok": true,
   "version": 1

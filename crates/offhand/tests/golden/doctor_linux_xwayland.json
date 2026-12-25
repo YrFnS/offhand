@@ -55,10 +55,16 @@
         "message": "the window manager publishes a window list, so `offhand windows` and window lines work",
         "name": "window list",
         "status": "ok"
+      },
+      {
+        "fix": "Look at a picture before you go by it, or log in to a pure X11 session.",
+        "message": "this X server is XWayland, where offhand's pictures were never tried: the Wayland desktop draws the screen, so a picture of a display may not show it",
+        "name": "screenshots",
+        "status": "unknown"
       }
     ],
     "problems": 1,
-    "unknown": 3
+    "unknown": 4
   },
   "ok": true,
   "version": 1

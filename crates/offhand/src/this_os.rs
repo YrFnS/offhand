@@ -218,6 +218,7 @@ pub fn display_server(request: Duration, stop_key: Result<Key, Error>) -> Option
                     xinput: found.xinput,
                     stop_key: found.stop_key,
                     windows: found.windows,
+                    pictures: found.pictures,
                 })
         });
         let no_bridge = std::env::var_os("NO_AT_BRIDGE").map(|v| v.to_string_lossy().into_owned());
