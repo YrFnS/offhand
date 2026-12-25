@@ -276,7 +276,8 @@ pub(super) fn perform(
         stop_key.check(held.platform())?;
         // And so does their own mouse or keyboard.
         person.check(held.platform())?;
-        let bounds = front::check(held.platform(), window, &aims)?;
+        let done = front::done(step, &timed.event, held.presses(), &aims);
+        let bounds = front::check(held.platform(), window, (&aims, done))?;
         let sends = keys.then(|| match &timed.event {
             InputEvent::KeyDown(InputKey::Key(key)) | InputEvent::KeyUp(InputKey::Key(key)) => {
                 Sends::key(*key)
