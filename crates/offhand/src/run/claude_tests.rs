@@ -16,6 +16,7 @@ fn claude_is_given_the_rules_as_an_argument_and_nothing_else_of_the_turn() {
         earlier: "",
         answer: "ANSWER-WORDS",
         screen: "#1 field \"Name\"=\"SCREEN-WORDS\"\n",
+        picture: None,
     };
     let command = claude(Path::new("/bin/claude"), "haiku", turn.instructions);
     let args = |command: &Command| -> Vec<String> {

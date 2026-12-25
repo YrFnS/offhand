@@ -327,6 +327,7 @@ fn a_session_with_no_window_takes_the_one_its_open_line_brings() {
         run: &Run::default(),
         limits: &Limits::default(),
         app: None,
+        pictures: None,
     };
     let mut steps: Vec<Step> = Vec::new();
     // As the command does: the one window that desktop has.

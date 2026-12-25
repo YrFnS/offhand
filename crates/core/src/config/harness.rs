@@ -121,6 +121,13 @@ pub struct Harness {
     /// most `EFFORT_CHARS_MOST` characters. A CLI harness is asked for none
     /// of them.
     pub efforts: Vec<String>,
+    /// Whether an endpoint is sent a picture of the window beside its text,
+    /// when the window holds fewer than `screenshot.few_elements` elements to
+    /// act on or read: for a model that takes pictures. None is sent of a
+    /// window with a field for a password or a payment card, or of which
+    /// offhand knows that it did not read all. A model that refuses one is
+    /// sent no more in that run. Off: text alone. A CLI harness is sent none.
+    pub pictures: bool,
     /// The most tokens a reply of `anthropic` may hold, its thinking
     /// included, which that API asks for with each request. A reply that is
     /// cut there ends the run. At least 1, at most `REPLY_TOKENS_MOST`.
@@ -147,6 +154,7 @@ impl Default for Harness {
             key_env: String::new(),
             key_file: PathBuf::new(),
             efforts: ["minimal", "low"].map(str::to_owned).into(),
+            pictures: false,
             reply_tokens: 16_000,
             reply_millis: 120_000,
             standby: true,

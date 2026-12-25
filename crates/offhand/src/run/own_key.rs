@@ -4,8 +4,8 @@
 //! and local model servers answer, or Anthropic's messages. It is asked for the model `harness.model`
 //! names, with offhand's rules and the person's notes as the system
 //! message and the turn as the user message, the whole answer at once: no
-//! tools, no pictures, and of the model's settings only how little it is to
-//! think (see `effort`). The reply is a model's reply like any other: the loop
+//! tools, a picture only with `harness.pictures`, and of the model's settings
+//! only how little it is to think (see `effort`). The reply is a model's reply like any other: the loop
 //! reads it, and every line of it goes through the session and the gate.
 //!
 //! `offhand models` asks the same endpoint for its list of models and for one
@@ -78,6 +78,9 @@ pub struct OwnKey {
     model: String,
     /// How little the model is asked to think.
     efforts: Efforts,
+    /// Whether the model is shown pictures: the person said so, and it has
+    /// not refused one.
+    pictures: bool,
     /// The key, none when none is named, or why there is none to
     /// send. Never printed: this type has no `Debug`.
     key: Result<Option<String>, String>,
@@ -120,6 +123,7 @@ impl OwnKey {
             base,
             model: model.to_owned(),
             efforts: Efforts::new(&settings.efforts),
+            pictures: settings.pictures,
             key: key::key(settings, variable),
             wait,
         })
@@ -129,14 +133,38 @@ impl OwnKey {
 impl Model for OwnKey {
     /// One request, or some more on the first turn, for as long as the
     /// model refuses to think as little as it is asked to (see `effort`):
-    /// `harness.reply_millis` is for all of them together.
+    /// `harness.reply_millis` is for all of them together. A picture the
+    /// model refuses costs one more, without it, and is the last it is sent.
     fn reply(
         &mut self,
         turn: &Turn<'_>,
         stopped: &mut dyn FnMut() -> bool,
     ) -> Result<String, ModelError> {
-        let heard = self.ask(Some(turn.instructions), &turn.message(), false, stopped)?;
+        let (late, rules) = (Instant::now() + self.wait, Some(turn.instructions));
+        let word = |efforts: &Efforts| efforts.word().map(str::to_owned);
+        let tried = word(&self.efforts);
+        if let Some(picture) = turn.picture.filter(|_| self.pictures) {
+            let picture = Some(picture.base64.as_str());
+            let heard = self.once(rules, &turn.message(), picture, false, late, stopped)?;
+            // What a service answers a request it cannot take. Which part of
+            // it that was is known once the turn is taken without the picture.
+            if !matches!(heard.status, 400 | 404 | 413 | 415 | 422) {
+                _ = self.efforts.ask_again(heard.status);
+                return self.api.reply(heard.status, &heard.body, self.keyed());
+            }
+        }
+        let bare = Turn {
+            picture: None,
+            ..*turn
+        };
+        let heard = self.ask(rules, &bare.message(), false, late, stopped)?;
+        let taken = matches!(heard.status, 200..=299) && tried == word(&self.efforts);
+        self.pictures &= turn.picture.is_none() || !taken;
         self.api.reply(heard.status, &heard.body, self.keyed())
+    }
+
+    fn takes_pictures(&self) -> bool {
+        self.pictures
     }
 }
 
@@ -161,7 +189,8 @@ impl OwnKey {
     /// before the rest: an endpoint may send its reply whole.
     pub fn first_word(&mut self) -> Result<(Duration, bool), ModelError> {
         let said = "Reply with the one word: ready";
-        let heard = self.ask(None, said, true, &mut || false)?;
+        let late = Instant::now() + self.wait;
+        let heard = self.ask(None, said, true, late, &mut || false)?;
         if let (200..=299, Some(first)) = (heard.status, heard.first) {
             return Ok((first, true));
         }
@@ -181,22 +210,36 @@ impl OwnKey {
         rules: Option<&str>,
         said: &str,
         stream: bool,
+        late: Instant,
         stopped: &mut dyn FnMut() -> bool,
     ) -> Result<Heard, ModelError> {
-        let late = Instant::now() + self.wait;
         loop {
-            let body = self.api.body(Asked {
-                model: &self.model,
-                rules,
-                said,
-                stream,
-                effort: self.efforts.word(),
-            });
-            let heard = self.send(self.api.route(), Some(body.to_string()), late, stopped)?;
+            let heard = self.once(rules, said, None, stream, late, stopped)?;
             if !self.efforts.ask_again(heard.status) {
                 return Ok(heard);
             }
         }
+    }
+
+    /// Asks it once, with the thinking it was last asked for.
+    fn once(
+        &self,
+        rules: Option<&str>,
+        said: &str,
+        picture: Option<&str>,
+        stream: bool,
+        late: Instant,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<Heard, ModelError> {
+        let body = self.api.body(Asked {
+            model: &self.model,
+            rules,
+            said,
+            picture,
+            stream,
+            effort: self.efforts.word(),
+        });
+        self.send(self.api.route(), Some(body.to_string()), late, stopped)
     }
 
     /// Sends `body` to `route` under `harness.base_url`, or asks for what is

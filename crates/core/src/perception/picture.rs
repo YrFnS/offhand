@@ -7,6 +7,7 @@ use super::screenshot::Screenshot;
 use super::snapshot::Snapshot;
 use crate::error::{Error, ErrorCode};
 use crate::platform::Captured;
+use crate::safety::secret_field;
 
 /// How many times a picture too long to send is made smaller before it is
 /// given up. Each time keeps three quarters of each side, so after all of
@@ -37,6 +38,19 @@ impl Snapshot {
                     || element.value.as_deref().is_some_and(said)
             })
             .count()
+    }
+
+    /// Whether a picture of the window could show what this snapshot leaves
+    /// out: it has a field for a password or for a payment card, whose text
+    /// is dropped here (see `Element::read`), or some of the window is known
+    /// not to have been read, so that such a field may be there. A window it
+    /// owns counts as well.
+    pub fn keeps_back(&self) -> bool {
+        self.elements().iter().any(|element| {
+            let state = element.state;
+            let not_all = state.page_unread || state.page_withheld || state.elements_unread;
+            not_all || secret_field(element).is_some()
+        })
     }
 
     /// True when the snapshot holds fewer than `few_elements` elements a

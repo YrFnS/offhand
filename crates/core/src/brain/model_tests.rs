@@ -8,6 +8,7 @@ fn a_turn_as_one_text_holds_the_task_the_answer_and_the_window_last() {
         earlier: "",
         answer: "",
         screen: "#1 window \"Options\"\n#2 checkbox \"Wrap\" toggle\n",
+        picture: None,
     };
     // The first turn has no last reply, and the rules are not in the text.
     assert_eq!(

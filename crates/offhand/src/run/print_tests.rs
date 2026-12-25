@@ -95,6 +95,7 @@ fn every_finding_of_the_look_after_a_done_has_its_word_and_only_two_agree() {
                 reason: "saved".to_owned(),
                 check,
             },
+            pictured: false,
             timing: Timing::default(),
         };
         // The timing log knows the same word, and reads it back.
@@ -115,4 +116,21 @@ fn every_finding_of_the_look_after_a_done_has_its_word_and_only_two_agree() {
         assert_eq!(data["steps"][0]["agreed"], agreed);
         assert_eq!(!ran.to_text().contains("task goes on"), agreed);
     }
+}
+
+#[test]
+fn a_step_that_showed_the_model_a_picture_says_so() {
+    let step = |pictured| Step {
+        said: "wait 5".to_owned(),
+        took: Took::Nothing("no reason".to_owned()),
+        pictured,
+        timing: Timing::default(),
+    };
+    let text = |pictured| super::print::step_text(Mode::Background, 2, &step(pictured));
+    assert!(text(false).starts_with("step 2: the model said \"wait 5\"\n"));
+    let shown = "step 2: the model was shown a picture of the window and said \"wait 5\"\n";
+    assert!(text(true).starts_with(shown));
+    let json = |pictured| super::print::step_json(&step(pictured));
+    assert_eq!(json(false).get("pictured"), None);
+    assert_eq!(json(true)["pictured"], true);
 }

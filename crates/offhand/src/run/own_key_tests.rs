@@ -31,6 +31,7 @@ pub(super) const TURN: Turn<'static> = Turn {
     earlier: "",
     answer: "",
     screen: "#1 button \"THE-SCREEN\"",
+    picture: None,
 };
 
 /// What an error ends with when the endpoint wrote more than is shown.

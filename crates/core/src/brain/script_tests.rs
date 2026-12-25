@@ -11,6 +11,7 @@ fn replies(script: &str) -> (Vec<String>, ModelError) {
         earlier: "",
         answer: "",
         screen: "",
+        picture: None,
     };
     let mut model = Scripted::from_text(script);
     let mut given = Vec::new();
