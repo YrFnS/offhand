@@ -48,6 +48,8 @@ pub(crate) const MISSED: Duration = Duration::from_secs(2);
 pub(crate) enum Kind {
     /// The view of an agent's own desktop.
     View = 1,
+    /// A part of what `drawn` draws for the person.
+    Drawing = 2,
 }
 
 /// Makes one at `place`, in the colour `background`, not mapped yet. It goes

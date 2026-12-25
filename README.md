@@ -158,6 +158,18 @@ in: those still ask you each time. An agent that can edit the config file can
 change it, and the default mode too; if that worries you, start offhand with
 `--mode background`, which never uses them whatever the file says.
 
+To see what an agent does on your desktop, turn on the marks in the config file:
+
+```toml
+[marks]
+next_action = true  # a frame around the element, before a line acts on it
+state = true        # a bar that says what the session does and which key stops it
+```
+
+`before_millis` says how long the frame stands before the line runs, and
+`corner` where the bar is. Clicks go through both, and no picture that offhand
+takes shows them. Both are off by default.
+
 One message to or from `offhand mcp` holds at most 1 MiB, which no setting
 changes. A longer one from the client is refused. A picture is made smaller
 until its reply fits, and the text of a window that is longer still is cut,

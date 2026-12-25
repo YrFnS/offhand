@@ -7,12 +7,13 @@ use offhand_core::actions::{Key, WindowChange};
 use offhand_core::config::Drive;
 use offhand_core::error::Error;
 use offhand_core::platform::{
-    Answer, App, CaptureTarget, Captured, Clipboard, Display, ElementAction, ElementHandle,
-    InputEvent, MadeBy, Menu, OpenTarget, PersonInput, PersonWatch, Placed, Platform, Posted,
-    RawElement, ReadPresses, Started, Window, WindowHandle,
+    Answer, App, CaptureTarget, Captured, Clipboard, Display, Drawing, ElementAction,
+    ElementHandle, InputEvent, MadeBy, Menu, OpenTarget, PersonInput, PersonWatch, Placed,
+    Platform, Posted, RawElement, ReadPresses, Started, Window, WindowHandle,
 };
 
 use crate::dialog;
+use crate::drawn::Drawn;
 use crate::handles::Handles;
 use crate::input::announced;
 use crate::keyboard;
@@ -76,6 +77,7 @@ pub struct LinuxPlatform {
     pub(crate) typing_pause: Duration, // see `set_typing_pause`
     clipboard: crate::clipboard::LinuxClipboard,
     pub(crate) lends: Lends, // spare keys lent to typed characters, not yet given back
+    drawn: Option<Drawn>,    // what `draw` drew
     /// The desktop of the agent's own this works on; None on the person's.
     pub(crate) own: Option<OwnDesktop>,
 }
@@ -114,20 +116,9 @@ impl LinuxPlatform {
             typing_pause: millis(drive.type_pause_millis),
             clipboard: crate::clipboard::LinuxClipboard::new(request),
             lends: Lends::settling(millis(drive.type_settle_millis)),
+            drawn: None,
             own: None,
         }
-    }
-
-    /// Sets the wait after each character a `Text` types, the setting
-    /// `drive.type_pause_millis`. A new platform has its default.
-    pub const fn set_typing_pause(&mut self, pause: Duration) {
-        self.typing_pause = pause;
-    }
-
-    /// Sets how long a key lent to a typed character stays lent after its last
-    /// press: `drive.type_settle_millis`. A new platform has its default.
-    pub fn set_typing_settle(&mut self, settle: Duration) {
-        self.lends.settle(settle);
     }
 }
 
@@ -386,6 +377,10 @@ impl Platform for LinuxPlatform {
 
     fn shown_to_person(&mut self) -> bool {
         self.own.as_ref().is_some_and(OwnDesktop::shown)
+    }
+
+    fn draw(&mut self, drawing: &Drawing) -> Result<(), Error> {
+        self.draws(drawing)
     }
 
     fn show_to_person(&mut self, watch: &offhand_core::config::Watch) -> Result<(), Error> {
