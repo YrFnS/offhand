@@ -65,6 +65,10 @@
             "description": "Add a picture of the window, however many elements it has.",
             "type": "boolean"
           },
+          "session": {
+            "description": "A name for this session, as `orders`, for a later server to go on with: its first observe with that name comes back to the windows. `status` lists the names there are.",
+            "type": "string"
+          },
           "surfaces": {
             "description": "Only what is in an open menu, dialog or popover; the line `open in it:` names those that are.",
             "type": "boolean"

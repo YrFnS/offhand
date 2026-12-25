@@ -305,7 +305,7 @@ mode, and the app and title of its windows, but no task, no text it types and
 no command. The entry goes when the agent ends, or after a crash when the list
 is next read.
 
-Two things stay after a run:
+Three things can stay after a run:
 
 - **The profile of the agent's own browser** (Windows): the sign-ins,
   cookies, history and cache of the browser the agent opens on its own
@@ -314,6 +314,13 @@ Two things stay after a run:
   With `keep_profile = false` there it is emptied after each session. To
   delete it, delete the folder while no agent is at work; offhand makes it
   again when it needs one.
+- **A session with a name**, only when the agent gave its session one so that a
+  later server can go on with it. It holds the name, the app of each window, the
+  numbers the system knows the windows and their processes by, and how many
+  lines the session ran: no title, no text and no command. It is
+  `session-<name>.json` in the folder of the list of agents, and goes with its
+  windows: once they are closed, when names are listed next. A stop by you ends
+  it at once. To delete it, delete the file and the `.lock` beside it.
 - **The timing log of `offhand run`**, which is off unless you write
   `log = true` under `[timing]`. It holds how long each step took and which
   commands ran, and no text of the screen, the model or the task. It is
