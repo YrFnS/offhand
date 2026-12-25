@@ -46,6 +46,9 @@ of these is an open fault: those are in the
   `focus`, `type` and `key` need drive mode.
 - Windows sometimes leaves an app that has just started behind another window.
   Drive lines are refused until it is in front.
+- Nothing takes back what Windows was asked to open. An `open` that failed
+  because Windows gave no answer in time can still bring its window later, so
+  look for that window before you try again.
 - Protected video comes out black in a picture, with no warning.
 - A page script that blocks for more than 200 ms can give an old answer, and an
   app slower than the double-click time sees two single clicks.

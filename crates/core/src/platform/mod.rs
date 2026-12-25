@@ -5,6 +5,9 @@
 
 mod action;
 mod answer;
+mod aside;
+#[cfg(test)]
+mod aside_tests;
 mod capture;
 pub mod fake;
 mod fake_person;
@@ -26,6 +29,7 @@ mod window;
 
 pub use action::ElementAction;
 pub use answer::Answer;
+pub use aside::{Aside, Missed};
 pub use capture::{CaptureTarget, Captured};
 pub use input::{InputEvent, InputKey, Modifier};
 pub use interface::Platform;
