@@ -6,7 +6,7 @@
 //! from the harness's own documentation on 2026-12-18; `HARNESSES` names
 //! the page.
 
-use std::path::{self, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::{env, iter};
 
 #[cfg(test)]
@@ -19,28 +19,55 @@ use serde_json::{Value, json};
 use crate::args::McpArgs;
 
 /// The name the harness knows the server by.
-const NAME: &str = "offhand";
+pub const NAME: &str = "offhand";
 
-struct Harness {
-    name: &'static str,
+pub struct Harness {
+    pub name: &'static str,
     /// The files the entry may go in, as the harness documents them.
     files: &'static str,
-    /// The entry that runs the executable with these arguments.
-    entry: fn(&str, &[String]) -> String,
+    /// The one of these files that is the person's own, for every project.
+    pub own: Own,
+    /// The names, from the outermost in, of the objects in that file which the
+    /// entry goes in. None for a file of TOML, whose end takes it.
+    pub within: Option<&'static [&'static str]>,
+    /// The whole file with the entry that runs the executable with these
+    /// arguments.
+    pub entry: fn(&str, &[String]) -> String,
+}
+
+/// Where a harness keeps the settings a person has for every project.
+pub struct Own {
+    /// The variable that names the folder, where the harness has one.
+    pub variable: Option<&'static str>,
+    /// The folder, from the person's home, when no variable names it.
+    pub folder: &'static str,
+    pub file: &'static str,
 }
 
 /// Every harness, in the order printed. A new one is one entry here.
-const HARNESSES: [Harness; 4] = [
+pub const HARNESSES: [Harness; 4] = [
     // https://code.claude.com/docs/en/mcp
     Harness {
         name: "Claude Code",
         files: ".mcp.json in a project, or ~/.claude.json for every project",
+        own: Own {
+            variable: Some("CLAUDE_CONFIG_DIR"),
+            folder: "",
+            file: ".claude.json",
+        },
+        within: Some(&["mcpServers"]),
         entry: mcp_servers,
     },
     // https://learn.chatgpt.com/docs/extend/mcp?surface=cli
     Harness {
         name: "Codex",
         files: "~/.codex/config.toml, or .codex/config.toml in a trusted project",
+        own: Own {
+            variable: Some("CODEX_HOME"),
+            folder: ".codex",
+            file: "config.toml",
+        },
+        within: None,
         entry: codex,
     },
     // https://docs.grok.com/build/agents-window/mcp, where
@@ -48,12 +75,24 @@ const HARNESSES: [Harness; 4] = [
     Harness {
         name: "Cursor",
         files: ".cursor/mcp.json in a project, or ~/.cursor/mcp.json for every project",
+        own: Own {
+            variable: None,
+            folder: ".cursor",
+            file: "mcp.json",
+        },
+        within: Some(&["mcpServers"]),
         entry: mcp_servers,
     },
     // https://opencode.ai/docs/mcp-servers/ and https://opencode.ai/config.json
     Harness {
         name: "OpenCode",
         files: "opencode.json in a project, or ~/.config/opencode/opencode.json for every project",
+        own: Own {
+            variable: Some("XDG_CONFIG_HOME"),
+            folder: ".config",
+            file: "opencode/opencode.json",
+        },
+        within: Some(&["mcp", "servers"]),
         entry: opencode,
     },
 ];
@@ -62,8 +101,17 @@ const HARNESSES: [Harness; 4] = [
 /// the desktop, `--no-watch`, the config file and `--read-only` as this
 /// call named them. The config file need not exist.
 pub fn run(args: &McpArgs, desktop: Option<Desktops>, no_watch: bool) -> Result<(), Error> {
+    let (exe, config) = started(args.config.as_deref())?;
+    let run = (args.mode, desktop);
+    let shown = render_all(&exe, args.read_only, run, no_watch, config.as_deref());
+    crate::envelope::print(shown)
+}
+
+/// The executable that is running and the config file as an entry names
+/// them, by their whole paths.
+pub fn started(config: Option<&Path>) -> Result<(String, Option<String>), Error> {
     let exe = env::current_exe().map_err(|error| io(format!("finding offhand: {error}")))?;
-    let config = match &args.config {
+    let config = match config {
         Some(path) => {
             let path =
                 path::absolute(path).map_err(|error| io(format!("{}: {error}", path.display())))?;
@@ -71,10 +119,7 @@ pub fn run(args: &McpArgs, desktop: Option<Desktops>, no_watch: bool) -> Result<
         }
         None => None,
     };
-    let run = (args.mode, desktop);
-    let exe = unicode(exe)?;
-    let shown = render_all(&exe, args.read_only, run, no_watch, config.as_deref());
-    crate::envelope::print(shown)
+    Ok((unicode(exe)?, config))
 }
 
 /// `render_on` for a call that named no desktop: what this module's tests
@@ -108,6 +153,24 @@ pub fn render_all(
     no_watch: bool,
     config: Option<&str>,
 ) -> String {
+    let args = arguments(read_only, (mode, desktop), no_watch, config);
+    let parts: Vec<String> = HARNESSES
+        .iter()
+        .map(|harness| {
+            let entry = (harness.entry)(exe, &args);
+            format!("{}: {}\n\n{entry}\n", harness.name, harness.files)
+        })
+        .collect();
+    parts.join("\n")
+}
+
+/// The arguments that start the server, as `render_all` was told them.
+pub fn arguments(
+    read_only: bool,
+    (mode, desktop): (Option<Mode>, Option<Desktops>),
+    no_watch: bool,
+    config: Option<&str>,
+) -> Vec<String> {
     let mut args = vec!["mcp".to_owned()];
     if read_only {
         args.push("--read-only".to_owned());
@@ -124,14 +187,7 @@ pub fn render_all(
     if let Some(config) = config {
         args.extend(["--config".to_owned(), config.to_owned()]);
     }
-    let parts: Vec<String> = HARNESSES
-        .iter()
-        .map(|harness| {
-            let entry = (harness.entry)(exe, &args);
-            format!("{}: {}\n\n{entry}\n", harness.name, harness.files)
-        })
-        .collect();
-    parts.join("\n")
+    args
 }
 
 /// Claude Code and Cursor: the command and its arguments apart.
