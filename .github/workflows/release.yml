@@ -2,13 +2,14 @@ name: Release
 
 # A tag `v<version>` builds one archive per target and attaches them, with
 # `SHA256SUMS`, to a draft release that a person publishes. A pull request
-# that changes this file, and a run started by hand, build the same archives
-# and the same `SHA256SUMS` as workflow artifacts and make no release.
+# that changes this file or the script it uses, and a run started by hand, build
+# the same archives and the same `SHA256SUMS` as workflow artifacts and make no
+# release.
 on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: [.github/workflows/release.yml]
+    paths: [.github/workflows/release.yml, scripts/notices.sh]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +20,8 @@ jobs:
   build:
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    # The app window brings some 300 crates of its own.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -59,16 +61,34 @@ jobs:
       # image has them, so no package is installed here. The ones ci.yml
       # installs are for its display tests, after its build.
       - run: cargo build --release --locked -p offhand --target "$TARGET"
-      # One archive, one folder in it: the binary, LICENSE, NOTICE and
-      # README.md.
+      # The app window, a workspace of its own. On Linux Slint finds fonts
+      # through fontconfig and links to it.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libfontconfig1-dev
+      - run: cargo build --release --locked --manifest-path app/Cargo.toml --target "$TARGET"
+      # The licence texts of the libraries in the window, which some of them
+      # ask to go with it.
       - run: |
+          bash scripts/notices.sh app/Cargo.toml "$TARGET" > offhand-panel-notices.txt
+          if ! grep --quiet '^  slint v' offhand-panel-notices.txt; then
+            echo "error: the notices of the app window do not name slint" >&2
+            exit 1
+          fi
+          sed -n '/^These come without/,/^---/p' offhand-panel-notices.txt
+      # One archive, one folder in it: the binary, the app window beside it,
+      # where it looks for the binary, LICENSE, NOTICE, README.md and the
+      # notices of the window's libraries.
+      - run: |
+          texts=(../LICENSE ../NOTICE ../README.md ../offhand-panel-notices.txt)
           mkdir -p "dist/$NAME"
           cd dist
           if [[ "$RUNNER_OS" == Windows ]]; then
-            cp ../LICENSE ../NOTICE ../README.md "../target/$TARGET/release/offhand.exe" "$NAME/"
+            cp "${texts[@]}" "../target/$TARGET/release/offhand.exe" "../app/target/$TARGET/release/offhand-panel.exe" "$NAME/"
             pwsh -NoProfile -Command "Compress-Archive -Path '$NAME' -DestinationPath '$NAME.zip'"
           else
-            cp ../LICENSE ../NOTICE ../README.md "../target/$TARGET/release/offhand" "$NAME/"
+            cp "${texts[@]}" "../target/$TARGET/release/offhand" "../app/target/$TARGET/release/offhand-panel" "$NAME/"
             tar --owner=0 --group=0 -czf "$NAME.tar.gz" "$NAME"
           fi
           rm -r "$NAME"
@@ -76,14 +96,18 @@ jobs:
       # binary says the version the archive is named for, and doctor runs.
       # doctor ends with 1 when a check is a problem, as on a runner with no
       # desktop; any other end (a panic, a library that is missing) fails.
+      # The app window needs a desktop, so it is started with an argument it
+      # does not know: it says how it is used and ends with 2.
       - run: |
           mkdir smoke
           if [[ "$RUNNER_OS" == Windows ]]; then
             pwsh -NoProfile -Command "Expand-Archive -Path 'dist/$NAME.zip' -DestinationPath smoke"
-            if grep --text --quiet --ignore-case 'vcruntime140' "smoke/$NAME/offhand.exe"; then
-              echo "error: offhand.exe names the Visual C++ runtime DLL, so it is not linked in" >&2
-              exit 1
-            fi
+            for program in offhand.exe offhand-panel.exe; do
+              if grep --text --quiet --ignore-case 'vcruntime140' "smoke/$NAME/$program"; then
+                echo "error: $program names the Visual C++ runtime DLL, so it is not linked in" >&2
+                exit 1
+              fi
+            done
           else
             tar -xzf "dist/$NAME.tar.gz" -C smoke
           fi
@@ -97,6 +121,12 @@ jobs:
           "smoke/$NAME/offhand" doctor || ended=$?
           if [[ "$ended" -gt 1 ]]; then
             echo "error: doctor ended with $ended" >&2
+            exit 1
+          fi
+          ended=0
+          "smoke/$NAME/offhand-panel" --not-an-option || ended=$?
+          if [[ "$ended" -ne 2 ]]; then
+            echo "error: offhand-panel ended with $ended, not with 2" >&2
             exit 1
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
