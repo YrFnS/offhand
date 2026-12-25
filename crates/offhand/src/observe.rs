@@ -66,10 +66,14 @@ pub fn run(
     let mark = snapshot.mark(window.handle, platform.made_by(window.handle));
     let mut text = format!("snapshot {mark}\n{text}");
     data["mark"] = mark.into();
-    let picture = args
-        .screenshot
-        .as_deref()
-        .map(|out| screenshot::save(CaptureTarget::Window(window.handle), out, config, platform));
+    let numbered = args
+        .numbers
+        .then(|| snapshot.numbered(&args.filter, limits));
+    let numbered = numbered.transpose()?;
+    let picture = args.screenshot.as_deref().map(|out| {
+        let to = (out, numbered.as_deref());
+        screenshot::save(CaptureTarget::Window(window.handle), to, config, platform)
+    });
     let no_picture = matches!(picture, Some(Err(_)));
     match picture {
         None => {}

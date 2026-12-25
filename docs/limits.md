@@ -75,6 +75,9 @@ of these is an open fault: those are in the
   line is refused.
 - How often and how far a picture is made smaller is fixed.
 - A heading with no letter in it, as a year, is listed as `text`.
+- `numbers` marks the elements that take a command and have a place on the
+  screen. A canvas has none, so there a point is still guessed. An open menu or
+  dialog has a window of its own, which the picture does not show.
 - `offhand screenshot --out` replaces a file of that name without asking.
 - No agent can tell another agent's press of the stop key from the person's. So
   while several run, they press it by turns: `key esc*2` then takes longer than

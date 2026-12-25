@@ -2,6 +2,7 @@
 //! little: when one is due, and a PNG of it short enough to send.
 
 use super::element::Bounds;
+use super::numbers::Numbered;
 use super::screenshot::Screenshot;
 use super::snapshot::Snapshot;
 use crate::error::{Error, ErrorCode};
@@ -52,6 +53,8 @@ pub struct Picture {
     pub shot: Screenshot,
     /// The screenshot's PNG file, in base64.
     pub base64: String,
+    /// How many of the elements asked for have their number on it.
+    pub numbers: usize,
 }
 
 impl Picture {
@@ -60,17 +63,26 @@ impl Picture {
     /// bytes. One that is longer is made smaller, `SHRINKS` times at most.
     /// When the last is still too long, or a capture's pixels do not fit
     /// its size, it is `io`.
-    pub fn fitting(captured: &Captured, side_pixels: u32, room: usize) -> Result<Self, Error> {
+    ///
+    /// Each of `numbered` that has a place in it has its number drawn there.
+    pub fn fitting(
+        captured: &Captured,
+        side_pixels: u32,
+        room: usize,
+        numbered: &[Numbered],
+    ) -> Result<Self, Error> {
         let mut side = side_pixels;
         let mut shrinks = 0;
         loop {
             let shot = Screenshot::new(captured.clone(), side)?;
+            let (shot, numbers) = shot.with_numbers(numbered);
             let png = shot.to_png();
             let length = text_bytes(png.len());
             if length <= room {
                 return Ok(Self {
                     shot,
                     base64: base64(&png),
+                    numbers,
                 });
             }
             let longer = shot.width.max(shot.height);

@@ -88,7 +88,7 @@ fn the_longest_line_fits_the_room_it_is_given() {
     };
     let shot = Screenshot::new(captured, 1568).unwrap();
     for json in [false, true] {
-        let line = about(&shot, json);
+        let line = about(&shot, Some(usize::MAX), json);
         // As it stands in the reply, without the quotation marks around it.
         let written = Value::from(line.as_str()).to_string().len() - 2;
         // Six numbers of one digit here can have ten, and a picture that was

@@ -11,16 +11,17 @@ use serde_json::{Value, json};
 use super::holder::Holder;
 use super::protocol::MESSAGE_BYTES;
 use super::tools::coded;
-use crate::screenshot::print;
+use crate::screenshot::{numbers, print};
 
 /// Room for the text of the line about a picture, and for nothing else:
 /// it is set aside before the picture is taken, and what the line says
 /// comes from the picture. A line has ten whole numbers of 32 bits, at most
 /// 11 characters each, and two scales, each one such number divided by
-/// another and at most 28 characters. With its words that is less than 340
-/// as text. As JSON it is less than 512, the escapes of its quotation marks
-/// counted. A test measures both.
-pub const LINE_BYTES: usize = 512;
+/// another and at most 28 characters, and what it says of the numbers drawn on
+/// the picture. With its words that is less than 440 as text. As JSON it is
+/// less than 544, the escapes of its quotation marks counted. A test measures
+/// both.
+pub const LINE_BYTES: usize = 544;
 
 /// What `act` takes as a point, which is none of the numbers of the screen
 /// that the line gives: a pixel of the picture, up to `last`.
@@ -29,16 +30,25 @@ fn point((right, down): (u32, u32)) -> String {
 }
 
 /// The line about `shot`, as text or as JSON: what `offhand screenshot`
-/// prints of a picture, and what `act` takes.
-pub fn about(shot: &Screenshot, json: bool) -> String {
+/// prints of a picture, how many elements have their number `drawn` on it when
+/// that was asked for, and what `act` takes.
+pub fn about(shot: &Screenshot, drawn: Option<usize>, json: bool) -> String {
     let (text, mut data) = print(shot);
     let last = |side: u32| side.saturating_sub(1);
     let point = point((last(shot.width), last(shot.height)));
     if json {
+        if let Some(drawn) = drawn {
+            data["numbers"] = drawn.into();
+        }
         data["point"] = point.into();
         return data.to_string();
     }
-    format!("{}; {point}", text.trim_end().replace('\n', "; "))
+    let drawn = drawn.map(|drawn| format!("; {}", numbers(drawn)));
+    let (text, drawn) = (
+        text.trim_end().replace('\n', "; "),
+        drawn.unwrap_or_default(),
+    );
+    format!("{text}{drawn}; {point}")
 }
 
 /// Adds to `reply`, which is complete, the content that follows the
@@ -87,7 +97,13 @@ pub fn add(reply: &mut Value, holder: &mut Holder, platform: Result<&mut dyn Pla
         holder.picture(platform, room)
     };
     let more = match picture {
-        Ok(picture) => vec![line(about(&picture.shot, json)), image(picture.base64)],
+        Ok(picture) => {
+            let drawn = holder.draws_numbers().then_some(picture.numbers);
+            vec![
+                line(about(&picture.shot, drawn, json)),
+                image(picture.base64),
+            ]
+        }
         Err(error) if json => {
             let (code, message) = (error.code.as_str(), error.message);
             let said = json!({ "no_picture": { "code": code, "message": message } });
