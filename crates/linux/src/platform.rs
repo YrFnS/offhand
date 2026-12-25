@@ -9,7 +9,7 @@ use offhand_core::error::Error;
 use offhand_core::platform::{
     Answer, App, CaptureTarget, Captured, Clipboard, Display, ElementAction, ElementHandle,
     InputEvent, MadeBy, OpenTarget, PersonInput, PersonWatch, Placed, Platform, RawElement,
-    ReadPresses, Window, WindowHandle,
+    ReadPresses, Started, Window, WindowHandle,
 };
 
 use crate::dialog;
@@ -18,13 +18,14 @@ use crate::input::announced;
 use crate::keyboard;
 use crate::lend::Lends;
 use crate::listed::Owner;
+use crate::own_desktop::OwnDesktop;
 use crate::person::{Person, counts};
 use crate::tree::Kept;
 use crate::typing::Typing;
 use crate::watch::Watch;
 use crate::x11::Desktop;
 use crate::{
-    act, app_list, capture, closes, display_list, open, tree, window_control, window_list, xwayland,
+    act, app_list, capture, closes, display_list, open, tree, window_control, window_list,
 };
 
 mod bounded;
@@ -39,6 +40,7 @@ mod focus_tests;
 mod owned;
 #[cfg(test)]
 mod owned_tests;
+mod persons;
 mod point;
 #[cfg(test)]
 mod test_support;
@@ -63,9 +65,9 @@ const ELEMENTS_MOST: usize = 50_000;
 /// handle that listing did not give out, or whose window is gone, names
 /// nothing, whatever window has the id now.
 pub struct LinuxPlatform {
-    desktop: Desktop,
+    pub(crate) desktop: Desktop,
     listed: HashMap<u64, Owner>,
-    request: Duration, // the longest one wait for a bus may take
+    pub(crate) request: Duration, // the longest one wait for a bus may take
     /// The handle the next element read gets. No handle is given twice.
     next_element: u64,
     /// What stands behind the handles of each window's latest snapshot.
@@ -75,6 +77,8 @@ pub struct LinuxPlatform {
     typing_pause: Duration, // see `set_typing_pause`
     clipboard: crate::clipboard::LinuxClipboard,
     lends: Lends, // spare keys lent to typed characters, not yet given back
+    /// The desktop of the agent's own this works on; None on the person's.
+    pub(crate) own: Option<OwnDesktop>,
 }
 
 impl Drop for LinuxPlatform {
@@ -93,10 +97,15 @@ impl LinuxPlatform {
     /// bus silent for longer is an `io` error. `bounded` says how long what
     /// takes many waits may last.
     pub fn new(request: Duration) -> Result<Self, Error> {
+        Ok(Self::of(Desktop::open(request)?, request))
+    }
+
+    /// A platform that works on `desktop`.
+    pub(crate) fn of(desktop: Desktop, request: Duration) -> Self {
         let drive = Drive::default();
         let millis = |millis: u32| Duration::from_millis(millis.into());
-        Ok(Self {
-            desktop: Desktop::open(request)?,
+        Self {
+            desktop,
             listed: HashMap::new(),
             request,
             next_element: 1,
@@ -106,7 +115,8 @@ impl LinuxPlatform {
             typing_pause: millis(drive.type_pause_millis),
             clipboard: crate::clipboard::LinuxClipboard::new(request),
             lends: Lends::settling(millis(drive.type_settle_millis)),
-        })
+            own: None,
+        }
     }
 
     /// Sets the wait after each character a `Text` types, the setting
@@ -215,6 +225,7 @@ impl Platform for LinuxPlatform {
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
+        self.takes_input()?;
         // What an offhand that was killed left lent or held is given back
         // before anything is posted: here where no batch began.
         self.lends.recover(&self.desktop, false)?;
@@ -251,7 +262,14 @@ impl Platform for LinuxPlatform {
     /// Reads the desktop's own files and starts a program of their naming
     /// (`open`); it needs no X server.
     fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
+        if self.own.is_some() {
+            return self.open_own(target, names);
+        }
         open::open(target, names, self.request)
+    }
+
+    fn started(&self, name: Option<&str>) -> Option<Started> {
+        self.started_own(name)
     }
 
     /// A window of our own that only a person's mouse answers (`dialog`).
@@ -267,7 +285,7 @@ impl Platform for LinuxPlatform {
         {
             return watch.take();
         }
-        xwayland::refuse(&self.desktop)?;
+        self.persons_server()?;
         // Dropping the watch on another key ends its thread.
         self.watch = None;
         self.watch = Some(Watch::start(key, self.request)?);
@@ -282,29 +300,7 @@ impl Platform for LinuxPlatform {
     /// lost the server answers `io` at each `Look` until `End` or a new
     /// `Start`, which is `unsupported` on XWayland or without XInput 2.1.
     fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
-        match watch {
-            PersonWatch::Start { moves } => {
-                // A batch begins: nothing stays lent or held from before
-                // it, by this offhand or by one that was killed.
-                self.lends.recover(&self.desktop, true)?;
-                self.lends.give_back(&self.desktop, true)?;
-                // The old watch ends first: two would each hold a thread.
-                self.person = None;
-                xwayland::refuse(&self.desktop)?;
-                let started = Person::start(moves, self.request)?;
-                let seen = started.seen()?;
-                self.person = Some(started);
-                Ok(Some(seen))
-            }
-            PersonWatch::Look => self.person.as_ref().map(Person::seen).transpose(),
-            PersonWatch::End => {
-                self.person = None;
-                // The batch is over: its lent keys are given back, once
-                // their settle time has passed.
-                self.lends.give_back(&self.desktop, true)?;
-                Ok(None)
-            }
-        }
+        self.watch_person(watch)
     }
 
     /// A window as the server holds it or refused, and a display as the screen
@@ -341,6 +337,9 @@ impl Platform for LinuxPlatform {
         let _within = self.desktop.within(self.request * 2);
         self.admit(window)?;
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
+        if self.own.is_some() {
+            return self.arrange_own(id, to);
+        }
         window_control::arrange(&self.desktop, id, to, self.request)
     }
 
@@ -375,6 +374,6 @@ impl Platform for LinuxPlatform {
     /// A window manager decides what a window it brings back gets, and
     /// openbox gives it the front and the keyboard (`window_control`).
     fn restore_takes_front(&mut self) -> bool {
-        true
+        self.own.is_none()
     }
 }

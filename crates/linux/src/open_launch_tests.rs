@@ -59,7 +59,7 @@ fn a_launched_program_has_no_input_or_output_and_a_group_of_its_own() {
     // just written can fail to start while another test starts a program.
     let exec = format!("Name=Reporter\nExec=/bin/sh {script} {report}");
     scratch.entry("reporter.desktop", &exec);
-    launch(&scratch.app("Reporter").unwrap()).unwrap();
+    launch(&scratch.app("Reporter").unwrap(), &[]).unwrap();
     let report = Path::new(&report);
     assert!(appears(&report.join("pid")), "the script did not end");
     drop(held);

@@ -2,7 +2,7 @@ use crate::doctor::listing::{Acting, Unread};
 use crate::doctor::{ConfigFact, DisplayServer, Report};
 use crate::test_desktop::{golden, is_clean, printed};
 
-fn found(x11: Option<(&str, Result<(), &str>)>, wayland: bool) -> DisplayServer {
+pub(super) fn found(x11: Option<(&str, Result<(), &str>)>, wayland: bool) -> DisplayServer {
     let owned = |(named, answers): (&str, Result<(), &str>)| {
         (named.to_owned(), answers.map_err(str::to_owned))
     };
@@ -12,6 +12,7 @@ fn found(x11: Option<(&str, Result<(), &str>)>, wayland: bool) -> DisplayServer 
         reading: None,
         no_bridge: None,
         acting: None,
+        own_desktop: Ok(()),
     }
 }
 
@@ -178,7 +179,7 @@ fn the_json_is_frozen() {
 }
 
 #[test]
-fn every_case_has_the_same_ten_checks_and_a_fix_for_each_that_is_not_ok() {
+fn every_case_has_the_same_eleven_checks_and_a_fix_for_each_that_is_not_ok() {
     for (name, display) in cases() {
         let data = report(&display).to_json();
         let checks = data["checks"].as_array().unwrap();
@@ -199,6 +200,7 @@ fn every_case_has_the_same_ten_checks_and_a_fix_for_each_that_is_not_ok() {
                 "stop key",
                 "window list",
                 "screenshots",
+                "the agent's own desktop",
             ],
             "{name}"
         );
@@ -376,7 +378,7 @@ fn a_display_name_cannot_forge_a_line() {
         false,
     );
     // Ten checks, the line under each of the eight that are not ok, the sum.
-    assert!(is_clean(&report(&display).to_text(), 19));
+    assert!(is_clean(&report(&display).to_text(), 20));
 }
 
 #[test]
@@ -384,6 +386,6 @@ fn the_words_of_a_bus_cannot_forge_a_line() {
     let forged = "gone\nok       screen reading: fine\u{1b}[2J";
     for found_of_the_bus in [no_session_bus(forged), silent(forged)] {
         // Ten checks, the line under the two that are not ok, the sum.
-        assert!(is_clean(&report(&reading(found_of_the_bus)).to_text(), 13));
+        assert!(is_clean(&report(&reading(found_of_the_bus)).to_text(), 14));
     }
 }

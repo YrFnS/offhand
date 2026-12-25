@@ -138,7 +138,10 @@ impl LinuxPlatform {
         // An element is of its window: once that is gone, so is the element.
         self.handles
             .retain(|window| self.listed.contains_key(&window));
-        let front = made.iter().position(|(window, _)| window.focused);
+        // Nothing is in front on the agent's own desktop.
+        let front = made
+            .iter()
+            .position(|(window, _)| window.focused && self.own.is_none());
         let front = front.map(|at| owners[at].unwrap_or(at));
         let own = made.into_iter().enumerate();
         let own = own.filter(|(at, _)| owners[*at].is_none());

@@ -42,24 +42,19 @@ pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, 
     }
     #[cfg(target_os = "linux")]
     {
+        use offhand_linux::LinuxPlatform;
         // Of the settings a platform has, the longest wait for one answer,
         // the wait after each typed character and the time a lent key
         // stays lent reach the Linux one.
         let millis = |millis: u32| Duration::from_millis(u64::from(millis));
         let request = millis(config.limits.request_millis);
-        match desktop {
-            Desktop::Person => {
-                let mut platform = offhand_linux::LinuxPlatform::new(request)?;
-                platform.set_typing_pause(millis(config.drive.type_pause_millis));
-                platform.set_typing_settle(millis(config.drive.type_settle_millis));
-                Ok(Box::new(platform))
-            }
-            Desktop::Own => Err(Error::new(
-                offhand_core::error::ErrorCode::Unsupported,
-                "offhand makes a desktop of its own on Windows only so far; choose --desktop \
-                 person",
-            )),
-        }
+        let mut platform = match desktop {
+            Desktop::Person => LinuxPlatform::new(request)?,
+            Desktop::Own => LinuxPlatform::on_own_desktop(request, &config.own_desktop)?,
+        };
+        platform.set_typing_pause(millis(config.drive.type_pause_millis));
+        platform.set_typing_settle(millis(config.drive.type_settle_millis));
+        Ok(Box::new(platform))
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -90,7 +85,7 @@ fn made(config: &Config, desktop: Desktop) -> Result<offhand_windows::WindowsPla
 /// agent's own desktop to the person: none on the person's, which they see
 /// already, and none when the `watch.show` setting or the run's own
 /// `--no-watch` turns it off.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn asks(config: &Config, desktop: Desktop, no_watch: bool) -> Option<bool> {
     match desktop {
         Desktop::Person => None,
@@ -102,7 +97,7 @@ pub(crate) fn asks(config: &Config, desktop: Desktop, no_watch: bool) -> Option<
 /// nothing of a run that has none to ask for, and that it is turned off of
 /// one that asks for none, for neither of which `show` is called. For one
 /// that asks, `show` makes it, and why it could not is said in its place.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn shown(asks: Option<bool>, show: impl FnOnce() -> Result<(), Error>) -> Option<Shown> {
     asks.map(|asks| {
         if !asks {
@@ -128,7 +123,14 @@ pub fn watched(
         let shown = shown(asks, || platform.show_own_desktop(&config.watch));
         Ok((Box::new(platform), shown))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let mut platform = platform(config, desktop)?;
+        let asks = asks(config, desktop, no_watch);
+        let shown = shown(asks, || platform.show_to_person(&config.watch));
+        Ok((platform, shown))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         // No other platform makes a desktop of its own yet.
         let _ = no_watch;
@@ -145,14 +147,14 @@ pub fn watched_from_first_open(
     desktop: Desktop,
     no_watch: bool,
 ) -> Result<(Box<dyn Platform>, Option<Shown>), Error> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
-        let platform = made(config, desktop)?;
+        let platform = platform(config, desktop)?;
         let shown = asks(config, desktop, no_watch)
             .map(|asks| if asks { Shown::AtFirstOpen } else { Shown::Off });
-        Ok((Box::new(platform), shown))
+        Ok((platform, shown))
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     watched(config, desktop, no_watch)
 }
 
@@ -229,6 +231,7 @@ pub fn display_server(request: Duration, stop_key: Result<Key, Error>) -> Option
             wayland,
             reading,
             acting,
+            own_desktop: offhand_linux::own_desktop().map_err(|error| error.message),
         })
     }
     #[cfg(not(target_os = "linux"))]
