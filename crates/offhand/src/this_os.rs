@@ -17,6 +17,8 @@ use crate::args::Pick;
 use crate::doctor::{DisplayServer, OsFacts};
 use crate::observe::fits;
 
+pub mod keys;
+
 /// The call that makes the Windows platform of a run on `desktop`, given
 /// the longest one request to an app may take. A function, so that a test
 /// can hold each desktop to its own call without making a desktop.

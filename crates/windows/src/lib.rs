@@ -26,6 +26,7 @@ mod app_list_tests;
 mod apps_kept;
 #[cfg(test)]
 mod apps_kept_tests;
+mod ask_hidden;
 mod cache;
 mod capture;
 #[cfg(test)]
@@ -38,6 +39,9 @@ mod clipboard;
 mod clipboard_tests;
 mod com;
 mod combo_list;
+mod credentials;
+#[cfg(test)]
+mod credentials_tests;
 mod dates;
 mod dialog;
 mod display_list;
@@ -125,6 +129,8 @@ mod window_list;
 #[cfg(test)]
 mod window_list_tests;
 
+pub use ask_hidden::ask_hidden;
+pub use credentials::KeyStore;
 pub use elevation::elevated;
 pub use entropy::random;
 pub use platform::WindowsPlatform;

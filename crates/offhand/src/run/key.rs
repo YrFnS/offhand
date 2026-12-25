@@ -1,7 +1,8 @@
 //! Where the key of an endpoint is read from: the environment variable
 //! `harness.key_env` names, or a file of the person's that
 //! `harness.key_file` names, which holds a key for each service of
-//! `config::VENDORS`. Every reason for there being no key is in words that
+//! `config::VENDORS`, or with `harness.key_store` the key store of the system,
+//! which holds one for each host (see `keys`). Every reason for there being no key is in words that
 //! hold nothing of a value.
 //!
 //! The file is one `service = key` a line; a line that starts with `#` and
@@ -17,15 +18,46 @@ use std::io::Read as _;
 use std::path::Path;
 
 use offhand_core::config::Harness;
+use offhand_core::error::Error;
 
 /// The most bytes the file may hold: far more than a key for each service.
 const FILE_BYTES_MOST: u64 = 64 * 1024;
+
+/// Gives the key that the key store of the system has for a host, if any.
+pub type Stored<'a> = &'a dyn Fn(&str) -> Result<Option<String>, Error>;
+
+/// The key store of a test that is to read none.
+#[cfg(test)]
+pub fn no_store(place: &str) -> Result<Option<String>, Error> {
+    panic!("the key store was asked for the key of {place}")
+}
 
 /// The key `settings` name, none when they name none, or why there is none.
 pub(super) fn key(
     settings: &Harness,
     variable: &dyn Fn(&str) -> Option<OsString>,
+    stored: Stored<'_>,
 ) -> Result<Option<String>, String> {
+    if let (true, Some(place)) = (settings.key_store, settings.place()) {
+        let key = stored(&place).map_err(|error| {
+            format!(
+                "the key for {place} (harness.key_store) was not read: {error}. Nothing was sent"
+            )
+        })?;
+        let key = key.ok_or_else(|| {
+            format!(
+                "the key store has no key for {place} (harness.key_store); `offhand key set` puts \
+                 one there. Nothing was sent"
+            )
+        })?;
+        let key = sendable(&key).ok_or_else(|| {
+            format!(
+                "what the key store has for {place} (harness.key_store) is no key: it holds a \
+                 character that is not visible ASCII. Nothing was sent"
+            )
+        });
+        return key.map(Some);
+    }
     let name = &settings.key_env;
     if !name.is_empty() {
         let Some(value) = variable(name) else {
@@ -56,7 +88,7 @@ pub(super) fn key(
 
 /// `value` without the blank at either end, when it is what a header can
 /// carry, so that no error of the client's speaks of it.
-fn sendable(value: &str) -> Option<String> {
+pub fn sendable(value: &str) -> Option<String> {
     let value = value.trim();
     let visible = !value.is_empty() && value.bytes().all(|c| c.is_ascii_graphic());
     visible.then(|| value.to_owned())

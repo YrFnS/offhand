@@ -34,6 +34,9 @@ ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no
 # `shape`, by which a click goes through what offhand lays over the desktop.
 # `xinput` is the one that reports the person's own input, as raw events.
 x11rb = { version = "0.14.0", features = ["composite", "randr", "xinput", "xtest"] }
+# A key is typed at the terminal with nothing shown: the switch for that, as
+# safe calls. x11rb has the crate in the tree already.
+rustix = { version = "1.1.6", features = ["termios"] }
 # The D-Bus protocol in Rust, for AT-SPI. `core` alone is its messages and
 # the lines of its handshake: no connection, no runtime and no way to open
 # a socket, which offhand does itself.

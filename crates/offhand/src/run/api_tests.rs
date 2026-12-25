@@ -7,6 +7,7 @@ use offhand_core::config::{self, HarnessName};
 use serde_json::{Value, json};
 
 use super::api::Api;
+use super::key::no_store;
 use super::models::ask_with;
 use super::own_key::OwnKey;
 use super::own_key_server::{Answer, Server, body, header, header_names};
@@ -34,7 +35,7 @@ fn text(text: &str) -> Value {
 }
 
 fn ask(settings: &config::Harness) -> Result<String, ModelError> {
-    let mut model = OwnKey::new(settings, &with_key).expect("an endpoint");
+    let mut model = OwnKey::new(settings, &with_key, &no_store).expect("an endpoint");
     model.reply(&TURN, &mut || false)
 }
 
@@ -142,7 +143,7 @@ fn the_least_thinking_is_asked_for_where_that_api_has_it() {
         efforts: vec!["minimal".to_owned(), "low".to_owned()],
         ..anthropic(&server.base())
     };
-    let mut model = OwnKey::new(&settings, &with_key).expect("an endpoint");
+    let mut model = OwnKey::new(&settings, &with_key, &no_store).expect("an endpoint");
     for _ in 0..2 {
         assert!(model.reply(&TURN, &mut || false).is_ok());
     }
@@ -165,7 +166,7 @@ fn its_models_are_listed_and_its_first_word_is_timed() {
         Answer::with("200 OK", &[], list.to_string().as_bytes()),
         Answer::with("200 OK", &[], stream.as_bytes()),
     ]);
-    let found = ask_with(&anthropic(&server.base()), &with_key).expect("an endpoint");
+    let found = ask_with(&anthropic(&server.base()), &with_key, &no_store).expect("an endpoint");
     let data = found.to_json();
     assert!(found.good(), "{data}");
     assert_eq!(

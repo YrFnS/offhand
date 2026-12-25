@@ -8,6 +8,7 @@ use offhand_core::perception::{Bounds, Picture, Screenshot};
 use offhand_core::platform::Captured;
 use serde_json::{Value, json};
 
+use super::key::no_store;
 use super::own_key::OwnKey;
 use super::own_key_server::{Answer, Server, body};
 use super::own_key_tests::{TURN, settings, with_key};
@@ -39,7 +40,7 @@ fn model(server: &Server, name: HarnessName, efforts: &[&str]) -> OwnKey {
         efforts: efforts.iter().map(|&word| word.to_owned()).collect(),
         ..settings(&server.base())
     };
-    OwnKey::new(&settings, &with_key).expect("the settings name an endpoint")
+    OwnKey::new(&settings, &with_key, &no_store).expect("the settings name an endpoint")
 }
 
 fn ask(model: &mut OwnKey) -> Result<String, ModelError> {

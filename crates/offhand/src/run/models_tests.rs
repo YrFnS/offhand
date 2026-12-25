@@ -6,6 +6,7 @@ use std::time::Duration;
 use offhand_core::config::{self, HarnessName};
 use serde_json::{Value, json};
 
+use super::key::no_store;
 use super::models::{Found, ask_with};
 use super::own_key_server::{Answer, Server, body, header};
 use super::own_key_tests::{KEY, settings, with_key};
@@ -36,7 +37,7 @@ fn pieces() -> Answer {
 
 fn found(answers: Vec<Answer>) -> (Found, Server) {
     let server = Server::new(answers);
-    let found = ask_with(&settings(&server.base()), &with_key).expect("an endpoint");
+    let found = ask_with(&settings(&server.base()), &with_key, &no_store).expect("an endpoint");
     (found, server)
 }
 
@@ -149,7 +150,7 @@ fn a_name_from_the_endpoint_is_escaped_and_never_the_key() {
 #[test]
 fn a_key_that_is_missing_is_said_and_nothing_is_sent() {
     let server = Server::new(Vec::new());
-    let found = ask_with(&settings(&server.base()), &|_| None).expect("an endpoint");
+    let found = ask_with(&settings(&server.base()), &|_| None, &no_store).expect("an endpoint");
     assert!(!found.good());
     let said = "the environment has no variable `OFFHAND_TEST_OWN_KEY`";
     assert_eq!(found.to_text().matches(said).count(), 2);
@@ -163,7 +164,7 @@ fn a_harness_has_no_list_to_ask_for() {
         ..config::Harness::default()
     };
     let none = |name: &str| -> Option<_> { panic!("{name} was read") };
-    let Err(error) = ask_with(&settings, &none) else {
+    let Err(error) = ask_with(&settings, &none, &no_store) else {
         panic!("claude is no endpoint");
     };
     assert!(error.message.starts_with("harness.name is `claude`"));

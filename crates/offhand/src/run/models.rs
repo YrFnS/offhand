@@ -15,9 +15,11 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::text::{quote, shorten, visible};
 use serde_json::{Value, json};
 
+use super::key::Stored;
 use super::own_key::OwnKey;
 use crate::args::ListArgs;
 use crate::config_file;
+use crate::this_os::keys;
 
 /// The most characters the text shows of the name of a model, or of why
 /// there is no answer. `--json` holds the whole.
@@ -37,15 +39,18 @@ pub struct Found {
 /// Asks the endpoint of the config file, with its key from the environment.
 pub fn ask(args: &ListArgs) -> Result<Found, Error> {
     let config = config_file::load(args.config.as_deref())?;
-    ask_with(&config.harness, &|name| env::var_os(name))
+    let stored = |place: &str| keys::stored(&config, place);
+    ask_with(&config.harness, &|name| env::var_os(name), &stored)
 }
 
-/// `ask`, with the settings `harness` and the variables `variable` gives.
+/// `ask`, with the settings `harness`, the variables `variable` gives and the
+/// keys `stored` does.
 pub(super) fn ask_with(
     harness: &Harness,
     variable: &dyn Fn(&str) -> Option<OsString>,
+    stored: Stored<'_>,
 ) -> Result<Found, Error> {
-    let mut endpoint = OwnKey::new(harness, variable).ok_or_else(|| {
+    let mut endpoint = OwnKey::new(harness, variable, stored).ok_or_else(|| {
         Error::new(
             ErrorCode::Unsupported,
             format!(
