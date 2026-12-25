@@ -268,6 +268,16 @@ fn the_error_codes_named_are_cores_and_every_one_is_listed() {
     assert_eq!(codes_listed(wrong), BTreeSet::from(["io"]));
 }
 
+/// An `open` that failed may open its app late, and a second one then opens
+/// it twice: the advice on `io` is to try again.
+#[test]
+fn the_advice_on_io_has_an_open_looked_for_before_it_is_tried_again() {
+    let (_, codes) = SKILL.split_once("\n- `io`: ").expect("the item `io`");
+    let item = codes.split("\n- `").next().unwrap_or(codes);
+    let (_, open) = item.split_once("`open`").expect("the item names `open`");
+    assert!(open.contains("look for its window"), "{item}");
+}
+
 #[test]
 fn every_run_and_option_shown_is_one_the_argument_parser_takes() {
     assert_eq!(bad_runs(SKILL), Vec::<String>::new());

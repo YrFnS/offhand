@@ -2,13 +2,11 @@
 //! input, moves a window or brings one to the front.
 
 use std::ffi::c_void;
-use std::sync::mpsc;
-use std::thread;
 use std::time::Duration;
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
-use offhand_core::platform::Captured;
+use offhand_core::platform::{Aside, Captured, Missed};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDCW,
@@ -23,6 +21,10 @@ use windows::core::{BOOL, PCWSTR, w};
 
 use crate::mapping;
 
+/// Where windows are drawn. A hung app may never end the drawing, and its
+/// thread is then left behind with the picture it was drawn into.
+static DRAWING: Aside = Aside::new();
+
 /// The window `hwnd` as itself, whatever covers it on screen: Windows draws
 /// the window into a picture in memory. The picture is the size of the
 /// window's rectangle, in the same pixels, so a pixel of it is a screen
@@ -33,7 +35,8 @@ use crate::mapping;
 /// A minimised window, and one whose app keeps its content out of
 /// captures, is `unsupported`. The app that owns the window takes part in
 /// the drawing, so it runs on a thread of its own and is given `timeout`:
-/// a hung app fails the capture with `io` instead of hanging it.
+/// a hung app fails the capture with `io` instead of hanging it. While too
+/// many such threads are left behind, no window is drawn (see `Aside`).
 pub(crate) fn window(hwnd: HWND, timeout: Duration) -> Result<Captured, Error> {
     // SAFETY: a handle that names no window makes the call return false.
     if unsafe { IsIconic(hwnd) }.as_bool() {
@@ -61,34 +64,27 @@ pub(crate) fn window(hwnd: HWND, timeout: Duration) -> Result<Captured, Error> {
 
     // A window handle is a number that any thread may use.
     let number = hwnd.0 as usize;
-    let drawn = within(timeout, move || drawn(HWND(number as *mut c_void), bounds));
-    drawn.unwrap_or_else(|| {
-        Err(Error::new(
-            ErrorCode::Io,
-            format!(
-                "the window's app did not draw the window within {} ms; it may be busy or hung",
-                timeout.as_millis()
-            ),
-        ))
-    })
+    let drawn = DRAWING.run(timeout, move || drawn(HWND(number as *mut c_void), bounds));
+    drawn.unwrap_or_else(|missed| Err(not_drawn(missed, timeout)))
 }
 
-/// What `work` returns, when it returns within `timeout`. It runs on a
-/// thread of its own, so that work which waits on another program cannot
-/// hang the caller.
-// shortcut: the thread of work that never returns stays until offhand
-// ends; a server that captures hung windows over and over would gather
-// them.
-pub(crate) fn within<T: Send + 'static>(
-    timeout: Duration,
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Option<T> {
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        // The receiver is gone once the wait below has timed out.
-        _ = sender.send(work());
-    });
-    receiver.recv_timeout(timeout).ok()
+/// The `io` error for a window whose drawing gave no answer.
+pub(crate) fn not_drawn(missed: Missed, timeout: Duration) -> Error {
+    let why = match missed {
+        Missed::Late => format!(
+            "the window's app did not draw the window within {} ms; it may be busy or hung",
+            timeout.as_millis()
+        ),
+        Missed::Panicked => {
+            "a fault in offhand ended the drawing of the window; it is no fault of the app"
+                .to_owned()
+        }
+        Missed::Full(left) => format!(
+            "{left} windows that offhand asked for a picture before are still not drawn, so it \
+             asked for no other; close the app that hangs, or start offhand again"
+        ),
+    };
+    Error::new(ErrorCode::Io, why)
 }
 
 /// The window `hwnd`, drawn into a picture the size of `bounds`.
