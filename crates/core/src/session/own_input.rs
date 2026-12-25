@@ -72,11 +72,8 @@
 //!    input run unseen. An accessibility action is not posted input.
 //! 8. Speed. A text goes to the platform `CHUNK` characters to a call,
 //!    and a call ends after a tab or a line break (`own_post`),
-//!    with a look at the stop key between two calls, and no pause: the
-//!    platform reads the target again for each call, which a busy app
-//!    answers late, and no run showed that more is needed. A line that
-//!    fails part way says how many characters were posted. The Windows
-//!    crate's `post` says what a run showed.
+//!    with a look at the stop key between two calls, and no pause. A line that
+//!    fails part way says how many characters were posted.
 //! 9. Not behind an open menu, which would take the keys and the click in
 //!    the place of the element the gate judged (`menu`): asked before the
 //!    gate and again before every post, as the watch window is.
@@ -132,6 +129,7 @@ pub(super) fn keys_to(
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
+        | Command::Upload { .. }
         | Command::Clipboard { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
@@ -267,6 +265,7 @@ pub(super) fn performs(
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
+        | Command::Upload { .. }
         | Command::Clipboard { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
@@ -374,6 +373,7 @@ pub(super) fn posted(desktop: Desktop, command: &Command, element: Option<&Eleme
             | Command::Window { .. }
             | Command::Open { .. }
             | Command::Close { .. }
+            | Command::Upload { .. }
             | Command::Clipboard { .. }
             | Command::Wait { .. }
             | Command::WaitFor { .. }

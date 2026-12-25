@@ -4,7 +4,7 @@
 use std::ffi::c_void;
 
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::WindowHandle;
+use offhand_core::platform::{CaptureTarget, Captured, WindowHandle};
 use windows::Win32::Foundation::HWND;
 
 use super::WindowsPlatform;
@@ -12,6 +12,21 @@ use crate::listed::{Seen, Verdict};
 use crate::window_list;
 
 impl WindowsPlatform {
+    /// What `Platform::capture` answers.
+    pub(super) fn pictured_now(&self, target: CaptureTarget) -> Result<Captured, Error> {
+        match target {
+            // offhand's own window is refused here too, like every read.
+            CaptureTarget::Window(window) => {
+                self.admit(hwnd(window))?;
+                crate::capture::window(hwnd(window), self.timeout)
+            }
+            CaptureTarget::Display(number) => match &self.own {
+                Some(_) => Err(crate::own_desktop::no_display()),
+                None => crate::capture::display(number),
+            },
+        }
+    }
+
     /// Fails unless `window` is still the window that was listed under
     /// its handle, and is not offhand's own. One opening of the window's
     /// process answers both.

@@ -90,7 +90,7 @@ impl LinuxPlatform {
     /// The elements of `window`, whose handles are kept.
     // shortcut: each read connects to the bus anew, two or three local
     // handshakes; keep the connection once a timing shows them.
-    pub(super) fn read_window(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
+    pub(crate) fn read_window(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
         let (mut bus, frame) = self.frame_of(window)?;
         let first = self.next_element;
         let (tree, kept) = tree::read_tree(&mut bus, frame, ELEMENTS_MOST, &mut self.next_element)?;
@@ -176,7 +176,7 @@ impl LinuxPlatform {
 
     /// What `Platform::owned` answers: the drop-down lists and the dialogs
     /// of the listed window `window`, front first. Their handles are good from here on.
-    pub(super) fn owned_by(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+    pub(crate) fn owned_by(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
         let _within = self.looks();
         self.admit(window)?;
         let made = window_list::made(&self.desktop)?;

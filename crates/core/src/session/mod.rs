@@ -75,6 +75,9 @@ mod state;
 mod step;
 mod stop_key;
 mod travel;
+mod upload;
+#[cfg(test)]
+mod upload_tests;
 mod window;
 
 pub use auto::RealInput;

@@ -102,6 +102,7 @@ impl Sent {
             | Step::Window(_)
             | Step::Open(_)
             | Step::Close(_)
+            | Step::Upload(_)
             | Step::Clipboard(_)
             | Step::Wait(_)
             | Step::Approved => "",
