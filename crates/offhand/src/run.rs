@@ -67,6 +67,7 @@ mod effort;
 mod harness;
 mod kept;
 mod key;
+pub use self::key::sendable;
 pub mod models;
 mod own_key;
 mod parts;

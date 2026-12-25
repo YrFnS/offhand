@@ -305,6 +305,7 @@ name = "offhand-linux"
 version = "0.1.0"
 dependencies = [
  "offhand-core",
+ "rustix",
  "serde",
  "x11rb",
  "zbus",

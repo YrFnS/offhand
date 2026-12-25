@@ -53,6 +53,7 @@ model = ""
 base_url = ""
 key_env = ""
 key_file = ""
+key_store = false
 efforts = ["minimal", "low"]
 pictures = false
 reply_tokens = 16000

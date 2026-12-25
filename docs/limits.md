@@ -59,6 +59,9 @@ of these is an open fault: those are in the
   hidden app that a launcher of another name starts. Its window is then not shown
   to the agent. A notification that a hidden app sends through another program,
   as `notify-send`, under another name than its own is shown.
+- A key in the system's key store is safe from other people and from a config file
+  that names another host, and not from a program that runs as you: Windows and
+  the Secret Service give it to any of them.
 - `offhand mcp --http` is plain HTTP inside this computer. Its client sends the
   token to whatever listens on the port, so while offhand does not run, a program
   of another person on the same computer could take the port and be sent it.

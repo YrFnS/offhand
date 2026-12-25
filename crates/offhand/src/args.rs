@@ -2,6 +2,7 @@
 
 mod bench;
 mod history;
+mod key;
 mod mcp;
 #[cfg(test)]
 mod mcp_tests;
@@ -24,6 +25,7 @@ use offhand_core::platform::WindowHandle;
 
 pub use self::bench::BenchArgs;
 pub use self::history::HistoryArgs;
+pub use self::key::{KeyArgs, KeyTask};
 pub use self::mcp::McpArgs;
 pub use self::replay::ReplayArgs;
 pub use self::run::RunArgs;
@@ -46,6 +48,7 @@ pub enum Cli {
     Displays(ListArgs),
     Doctor(DoctorArgs),
     History(HistoryArgs),
+    Key(KeyArgs),
     Mcp(McpArgs),
     /// `mcp` with `--desktop`: the desktop the server's session works on.
     McpOn(Desktop, McpArgs),
@@ -81,6 +84,7 @@ impl Cli {
             | Self::Displays(_)
             | Self::Doctor(_)
             | Self::History(_)
+            | Self::Key(_)
             | Self::Mcp(_)
             | Self::Observe(_)
             | Self::Replay(_)
@@ -182,6 +186,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
         "displays" => list(args, Cli::Displays),
         "doctor" => doctor(args),
         "history" => history::parse(args),
+        "key" => key::parse(args),
         "mcp" => mcp::parse(args),
         "models" => list(args, Cli::Models),
         "observe" => observe(args),

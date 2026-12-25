@@ -14,6 +14,7 @@ mod displays;
 mod doctor;
 mod envelope;
 mod help;
+mod keys;
 mod mcp;
 mod observe;
 mod replay;
@@ -63,6 +64,8 @@ mod displays_tests;
 mod doctor_tests;
 #[cfg(test)]
 mod help_tests;
+#[cfg(test)]
+mod keys_tests;
 #[cfg(test)]
 mod observe_tests;
 #[cfg(test)]
@@ -121,6 +124,7 @@ fn main() -> ExitCode {
                     | "displays"
                     | "doctor"
                     | "history"
+                    | "key"
                     | "models"
                     | "observe"
                     | "replay"
@@ -187,6 +191,7 @@ fn main() -> ExitCode {
             }
         }
         Cli::History(args) => report("history", args.json, history::run(&args)),
+        Cli::Key(args) => report("key", args.json, keys::run(&args)),
         Cli::Mcp(args) | Cli::McpOn(_, args) | Cli::McpNoWatch(_, args) => {
             serve(&args, desktop.map(Desktops::from), no_watch)
         }

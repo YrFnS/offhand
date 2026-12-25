@@ -84,6 +84,9 @@ Usage:
   offhand history [options]         List the tasks of run that ended, oldest first, while
                                     run.history in the config is on. `history --delete`
                                     deletes the list
+  offhand key [options] TASK [HOST] Keep the key of a model service in the system's key
+                                    store: `key set openai` asks for it and shows none of
+                                    it, `key remove openai` removes it
   offhand replay [options] FILE     Print how long each step of each run in FILE took, a
                                     log run writes while timing.log is on. It reads FILE
                                     alone and acts on nothing; --json is its one option
@@ -249,20 +252,31 @@ Options for models:
                                      first word took to come. It ends with 1 when either question
                                      got no answer
 
+Options for key:
+  --json, --config <path>            As for every command: there is no other, and none takes
+                                     the key itself. HOST is a service offhand knows
+                                     (anthropic, gemini, groq, mistral, openai, openrouter)
+                                     or a host, as in `key set api.example.com`; without it,
+                                     that of the endpoint the config names. run and models
+                                     take the key from there with harness.key_store = true,
+                                     and send it to that host alone. The store is Credential
+                                     Manager on Windows and the Secret Service on Linux
+
 Options for run:
   --script <file>                    Take the model's replies from this file, one for each
                                      turn, with a line `---` between two: command lines, or
                                      the one line `done \"...\"` or `fail \"...\"`. Without
                                      it the model is what the [harness] table of the config
-                                     names (name, model, base_url, key_env, key_file, efforts,
-                                     reply_tokens, reply_millis, standby, session): a CLI harness, a
-                                     program on this computer; with the name `anthropic`
+                                     names (name, model, base_url, key_env, key_file, key_store,
+                                     efforts, reply_tokens, reply_millis, standby, session): a
+                                     CLI harness, a program on this computer; with the name `anthropic`
                                      Anthropic's own API; with `openai-compatible` the HTTP
                                      endpoint at base_url; or with `vendor` a known service,
                                      which model names with its model, as in `openai:<model>`.
                                      The key is in the variable key_env names, one that begins
                                      with OFFHAND_, or for `vendor` in key_file, a file only you
-                                     can open with lines `openai = <key>`. The task and the
+                                     can open with lines `openai = <key>`, or in the system's
+                                     key store with key_store (see key). The task and the
                                      window's text go to it. With none of them, run says no model
                                      is set up
   --mode, --desktop                  As for act. A dry run, the default, reads the window and
