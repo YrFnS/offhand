@@ -75,6 +75,8 @@ pub(super) enum Step<'a> {
     Open(OpenTarget),
     /// `close`: the windows it takes away (see `close`).
     Close(&'a Closing),
+    /// `upload`: the file and the dialog that gets it (see `upload`).
+    Upload(&'a super::upload::Uploading),
     /// A `clipboard` line (see `clipboard`).
     Clipboard(&'a Clip),
     Wait(Duration),

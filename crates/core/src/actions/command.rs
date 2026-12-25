@@ -174,6 +174,11 @@ pub enum Command {
     Open {
         what: String,
     },
+    /// `upload "/whole/path"`: that file, in the dialog that asks for one
+    /// (see `session::upload`).
+    Upload {
+        path: String,
+    },
     /// `close "App"`: every window of that app (see `session::close`).
     Close {
         app: String,

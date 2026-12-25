@@ -119,6 +119,7 @@ impl Said {
             | Command::Window { .. }
             | Command::Open { .. }
             | Command::Close { .. }
+            | Command::Upload { .. }
             | Command::Clipboard { .. }
             | Command::WaitFor { .. }
             | Command::Named(_)

@@ -9,6 +9,7 @@ use super::names::named_elements;
 use super::point::{Frame, Place, Points};
 use super::state;
 pub(super) use super::step::{Holds, Step};
+use super::upload::Uploading;
 use super::{background, own_input, own_mouse};
 use crate::actions::{Command, Hold, Target};
 use crate::config::Limits;
@@ -19,7 +20,7 @@ use crate::safety::{self, Decision, RiskRules};
 
 /// What a `close` line found, and what the gate says of a line that only the
 /// session can judge. Neither is there where nobody looked.
-pub(super) type Known<'a> = (Option<&'a Closing>, Option<Decision>);
+pub(super) type Known<'a> = (Option<&'a Closing>, Option<&'a Uploading>, Option<Decision>);
 
 const AFTER_A_MOVER: &str = "a character after a tab, a line break or a key that can move the \
      keyboard goes to the element that has it by then, which a dry run cannot see";
@@ -99,6 +100,7 @@ impl Seen {
             | Command::Window { .. }
             | Command::Open { .. }
             | Command::Close { .. }
+            | Command::Upload { .. }
             | Command::Clipboard { .. }
             | Command::Wait { .. }
             | Command::WaitFor { .. }
@@ -148,7 +150,7 @@ pub(super) fn admit<'a>(
     snapshot: Option<&Snapshot>,
     command: &'a Command,
     rules: &RiskRules,
-    (scroll_amount, limits, (closing, judged)): (u32, &Limits, Known<'a>),
+    (scroll_amount, limits, (closing, uploading, judged)): (u32, &Limits, Known<'a>),
     asking: Option<Asking>,
 ) -> Result<Step<'a>, Error> {
     // 1. Every element the line acts on is read again, and judged below as
@@ -308,6 +310,7 @@ pub(super) fn admit<'a>(
         }
         Command::Clipboard { does } => Step::Clipboard(does),
         Command::Close { .. } => Step::Close(closing.ok_or_else(unread)?),
+        Command::Upload { .. } => Step::Upload(uploading.ok_or_else(unread)?),
         // `names` has made the one a line with a number and ended the
         // other, so neither comes here.
         Command::Named(_) | Command::WaitFor { .. } => return Err(unread()),

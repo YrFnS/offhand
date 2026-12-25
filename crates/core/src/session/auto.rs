@@ -114,6 +114,7 @@ pub(super) const fn way(mode: Mode, command: &Command) -> Way {
             Mode::Auto | Mode::Drive,
             Command::Open { .. }
             | Command::Close { .. }
+            | Command::Upload { .. }
             | Command::Clipboard { .. }
             | Command::Window { .. },
         ) => Way::Screen,
@@ -227,7 +228,7 @@ impl Session {
             mode: Mode::Drive,
             ..self.frame()
         };
-        let amounts = (self.actions.scroll_amount, &self.limits, (None, None));
+        let amounts = (self.actions.scroll_amount, &self.limits, (None, None, None));
         match admit(
             platform,
             frame,

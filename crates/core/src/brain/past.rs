@@ -118,6 +118,7 @@ fn named(line: &Command) -> [Option<u32>; 2] {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
+        | Command::Upload { .. }
         | Command::Clipboard { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
