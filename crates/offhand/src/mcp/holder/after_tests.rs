@@ -350,3 +350,34 @@ fn a_text_no_element_holds_and_a_line_that_stopped_are_answered_as_without_it() 
     let holds = "snapshot 1 still holds: the window reads as before";
     assert_eq!(stopped, holds);
 }
+
+/// A browser whose page did not come holds none of it, and says so once,
+/// also where the window itself is left out of the answer.
+#[test]
+fn a_text_no_element_holds_comes_with_the_page_that_was_not_there() {
+    let hint = "no web page is listed, only the frame of the browser: ";
+    for (chars, listed) in [(4000, true), (0, false)] {
+        let config = limits(|limits| limits.act_window_chars = chars);
+        let (mut holder, mut platform, _) = opened(&config);
+        let number = observe(&mut holder, &mut platform, "mail").unwrap();
+        let mut tree = platform.snapshot(MAIL).unwrap();
+        tree.state.page_unread = true;
+        let windows = platform.windows().unwrap();
+        let mail = windows.into_iter().find(|window| window.handle == MAIL);
+        platform.set_window(mail.unwrap(), tree);
+
+        let result = holder.act(&mut platform, number, "click #7").unwrap();
+        let none = (holder.after(&mut platform, &result, Some("nowhere"))).unwrap();
+        assert!(none.contains("\nno element holds the text\n"), "{none}");
+        assert_eq!(none.matches(hint).count(), 1, "{none}");
+        assert_eq!(none.contains("\n #8 text "), listed, "{none}");
+        let number = number + 1;
+        let result = holder.act(&mut platform, number, "click #7").unwrap();
+        let none = (holder.after(&mut platform, &result, Some("nowhere"))).unwrap();
+        let same = format!(
+            "snapshot {number} still holds: no element holds the text, and the window reads as \
+             before\n{hint}"
+        );
+        assert!(none.starts_with(&same), "{none}");
+    }
+}

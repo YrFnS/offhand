@@ -40,8 +40,9 @@ impl View<'_> {
         text
     }
 
-    /// The line that says what the cap left out and the one that says that
-    /// columns were not read, each only when there is something to say.
+    /// The line that says what the cap left out, the one that says that no
+    /// web page was there yet and the one that says that columns were not
+    /// read, each only when there is something to say.
     pub(super) fn left_out(&self) -> String {
         let unread = match self.columns_unread() {
             0 => String::new(),
@@ -51,7 +52,19 @@ impl View<'_> {
                  or read one by within and from 0\n"
             ),
         };
-        self.cut_off() + &unread
+        self.cut_off() + self.no_page() + &unread
+    }
+
+    /// Of a browser whose page never comes, one line too many is less harm
+    /// than a page that is taken for an empty one.
+    fn no_page(&self) -> &'static str {
+        if self.page_unread() {
+            "no web page is listed, only the frame of the browser: the page was not there yet when \
+             the snapshot had used up its reads; observe again after `act` with `wait 1000`, or \
+             raise the settings web.page_reads and web.page_pause_millis\n"
+        } else {
+            ""
+        }
     }
 
     fn cut_off(&self) -> String {
@@ -135,6 +148,8 @@ fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 18]
         enabled,
         focused,
         password,
+        // No word of its own: a line of the snapshot says it (`left_out`).
+        page_unread: _,
         checked,
         expanded,
         selected,

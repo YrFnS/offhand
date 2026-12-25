@@ -222,7 +222,7 @@ impl TreeReader {
         // SAFETY: `automation` is a live COM object; a handle that names no
         // window makes the call fail, not misbehave.
         let window = unsafe { self.automation.ElementFromHandle(hwnd) }?;
-        let tree = self.for_long(hwnd, || self.tree(&window, page))?;
+        let (tree, page_unread) = self.for_long(hwnd, || self.tree(&window, page))?;
         let ask = self.to_ask(hwnd, &tree, skip)?;
         let mut holdings = self.holdings((hwnd, &window), &tree, &ask)?;
         let shown = look::of_tree(&tree, &holdings, skip)?;
@@ -231,7 +231,8 @@ impl TreeReader {
         let first = *next_handle;
         let mut live = Vec::new();
         let held = (&mut holdings, &mut rows);
-        let root = element(&tree, held, (first, skip), &mut live, false)?;
+        let mut root = element(&tree, held, (first, skip), &mut live, false)?;
+        root.state.page_unread = page_unread;
         *next_handle += live.len() as u64;
         self.handles.keep(hwnd, first, live);
         Ok(root)
@@ -239,10 +240,15 @@ impl TreeReader {
 
     /// The whole tree of `window`, in one request. With `page`, and while
     /// that tree is a browser's and holds none, it waits and asks again, up to
-    /// `page_reads.reads` requests in all, and returns the last answer: a
-    /// window that stays without a page is still read. A tree no browser
-    /// engine made a part of costs one request and no wait.
-    fn tree(&self, window: &IUIAutomationElement, page: bool) -> Result<IUIAutomationElement> {
+    /// `page_reads.reads` requests in all, and returns the last answer and
+    /// whether it still holds none: a window that stays without a page is
+    /// still read. A tree no browser engine made a part of costs one request
+    /// and no wait.
+    fn tree(
+        &self,
+        window: &IUIAutomationElement,
+        page: bool,
+    ) -> Result<(IUIAutomationElement, bool)> {
         let mut reads = 1;
         // Nothing in this loop looks at the stop key, so the config bounds
         // its reads, and their pauses together to what one request may
@@ -256,8 +262,9 @@ impl TreeReader {
         loop {
             // SAFETY: both are live COM objects, which is all the call needs.
             let tree = unsafe { window.BuildUpdatedCache(&self.tree_request) }?;
-            if !page || reads >= self.page_reads.reads || !page::seen(&tree)?.missing() {
-                return Ok(tree);
+            let missing = page && page::seen(&tree)?.missing();
+            if !missing || reads >= self.page_reads.reads {
+                return Ok((tree, missing));
             }
             reads += 1;
             std::thread::sleep(self.page_reads.pause);

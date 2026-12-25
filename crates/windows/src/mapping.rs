@@ -156,6 +156,8 @@ pub(crate) fn state(properties: &Properties) -> State {
         enabled: properties.enabled,
         focused: properties.has_keyboard_focus,
         password: properties.password,
+        // `tree` says so of a window whose web page did not come.
+        page_unread: false,
         checked: properties.toggle.and_then(checked),
         expanded: properties.expand_collapse.and_then(expanded),
         selected: properties.selected,

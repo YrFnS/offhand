@@ -55,6 +55,7 @@ const PLAIN: State = State {
     enabled: true,
     focused: false,
     password: false,
+    page_unread: false,
     checked: None,
     expanded: None,
     selected: None,

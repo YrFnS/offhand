@@ -14,6 +14,8 @@ impl View<'_> {
     /// When the cap kept what is on screen first, `outside_view` says how
     /// many of those it dropped are off screen; otherwise there is no such
     /// key.
+    /// `page_unread` is true when a browser's web page was not there yet, so
+    /// that only its frame is listed; otherwise there is no such key.
     /// `columns_unread` says of how many rows of the snapshot, printed or
     /// not, the columns were not read; with none there is no such key.
     /// In a search, `rows_unread` and `text_unread` hold the ids of the lists
@@ -34,6 +36,9 @@ impl View<'_> {
         });
         if let Some(outside) = self.outside {
             form["outside_view"] = outside.into();
+        }
+        if self.page_unread() {
+            form["page_unread"] = true.into();
         }
         if self.columns_unread() > 0 {
             form["columns_unread"] = self.columns_unread().into();
@@ -68,6 +73,7 @@ fn element_json(element: &Element, most: Most) -> Value {
         enabled,
         focused,
         password,
+        page_unread,
         checked,
         expanded,
         selected,
@@ -124,6 +130,9 @@ fn element_json(element: &Element, most: Most) -> Value {
         },
     });
     // Only where there is something to say: every element pays for a key.
+    if *page_unread {
+        form["state"]["page_unread"] = true.into();
+    }
     if let Some(percent) = scrolled {
         form["state"]["scrolled"] = (*percent).into();
     }
