@@ -32,7 +32,7 @@ const SWITCH: u32 = 130;
 const HEADING: u32 = 83;
 
 /// The AT-SPI roles core has a role for.
-const ROLES: [(u32, Role); 53] = [
+const ROLES: [(u32, Role); 55] = [
     (43, Role::Button),
     (TOGGLE_BUTTON, Role::Button),
     (129, Role::Button), // a button that opens a menu
@@ -48,6 +48,8 @@ const ROLES: [(u32, Role); 53] = [
     (98, Role::List), // list box
     (32, Role::ListItem),
     (90, Role::ListItem), // table row
+    (55, Role::Table),
+    (66, Role::Table), // tree table
     (33, Role::Menu),
     (34, Role::Menu), // menu bar
     (41, Role::Menu), // popup menu

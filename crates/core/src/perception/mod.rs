@@ -12,6 +12,9 @@ mod role;
 mod screenshot;
 mod since;
 mod snapshot;
+mod table_form;
+#[cfg(test)]
+mod table_form_tests;
 mod text_form;
 mod unsearched;
 mod view;
