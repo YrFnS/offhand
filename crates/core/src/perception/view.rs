@@ -7,6 +7,7 @@ use super::element::{Bounds, Element, State};
 use super::owned::Layer;
 use super::role::Role;
 use super::snapshot::Snapshot;
+use super::unsearched::Unsearched;
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::text::fold;
@@ -46,6 +47,9 @@ pub struct View<'a> {
     pub(super) most: Most,
     /// The windows the snapshot's window owned (see `owned`).
     pub(super) layers: &'a [Layer],
+    /// What the filter did not look through. Nothing without a `text`, a
+    /// `role` or a `subtree`: such a view is no search.
+    pub(super) unsearched: Unsearched<'a>,
 }
 
 impl Snapshot {
@@ -78,6 +82,11 @@ impl Snapshot {
         let total = elements.len();
         let asked = filter.subtree.is_some() || filter.text.is_some() || filter.role.is_some();
         let (elements, outside) = self.capped(elements, limits.snapshot_elements, asked);
+        let unsearched = match (asked, &filter.text) {
+            (false, _) => Unsearched::default(),
+            (true, None) => Unsearched::of(scope).rows_alone(),
+            (true, Some(_)) => Unsearched::of(scope),
+        };
         Ok(View {
             elements,
             all: self.elements(),
@@ -85,6 +94,7 @@ impl Snapshot {
             outside,
             most: Most::of(limits),
             layers: &self.layers,
+            unsearched,
         })
     }
 

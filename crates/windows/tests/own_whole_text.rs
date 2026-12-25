@@ -114,6 +114,7 @@ fn a_long_text_is_read_whole_and_a_password_never() {
     let document = elements.iter().find(|e| e.role == Role::Document);
     let document = document.expect("the window has a document");
     assert_eq!(document.value, None);
+    assert!(document.state.text_unread);
     let text = whole(&mut platform, &snapshot, document);
     assert_eq!(text.trim_end(), expected);
 
@@ -122,17 +123,20 @@ fn a_long_text_is_read_whole_and_a_password_never() {
         .find(|e| e.role == Role::TextField && !e.state.password)
         .expect("the window has a field");
     assert_eq!(whole(&mut platform, &snapshot, field), expected);
+    assert!(!field.state.text_unread, "its value is whole");
 
     let twice = format!("{expected}\r\n{expected}");
     assert!(twice.encode_utf16().count() > 4095);
     for name in ["Older TextBox", "Older RichTextBox"] {
         let older = elements.iter().find(|e| e.name == name);
         let older = older.expect("the window has the older text boxes");
+        assert!(older.state.text_unread, "{name}");
         assert_eq!(whole(&mut platform, &snapshot, older), twice, "{name}");
     }
 
     let drawn = elements.iter().find(|e| e.name == "Drawn");
     let drawn = drawn.expect("the window has the control that says its value");
+    assert!(!drawn.state.text_unread, "a longer value is whole");
     let said = "0123456789".repeat(1000) + "the last";
     assert_eq!(whole(&mut platform, &snapshot, drawn), said);
 

@@ -18,6 +18,9 @@ impl View<'_> {
     /// that only its frame is listed; otherwise there is no such key.
     /// `columns_unread` says of how many rows of the snapshot, printed or
     /// not, the columns were not read; with none there is no such key.
+    /// In a search, `rows_unread` and `text_unread` hold the ids of the lists
+    /// and of the texts it did not look through whole (see `unsearched`);
+    /// with none there is no such key.
     /// A snapshot that holds what windows its window owns has `owned` too
     /// (see `owned`); any other has no such key.
     pub fn to_json(&self) -> Value {
@@ -39,6 +42,11 @@ impl View<'_> {
         }
         if self.columns_unread() > 0 {
             form["columns_unread"] = self.columns_unread().into();
+        }
+        for (key, ids) in self.unsearched.json() {
+            if let Some(ids) = ids {
+                form[key] = ids;
+            }
         }
         if let Some(owned) = self.owned_json() {
             form["owned"] = owned;
@@ -71,6 +79,8 @@ fn element_json(element: &Element, most: Most) -> Value {
         selected,
         scrolled,
         columns_unread,
+        rows_unread,
+        text_unread,
     } = state;
     let Capabilities {
         press,
@@ -128,6 +138,12 @@ fn element_json(element: &Element, most: Most) -> Value {
     }
     if *columns_unread {
         form["state"]["columns_unread"] = true.into();
+    }
+    if *rows_unread {
+        form["state"]["rows_unread"] = true.into();
+    }
+    if *text_unread {
+        form["state"]["text_unread"] = true.into();
     }
     form
 }
