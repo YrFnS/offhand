@@ -132,7 +132,10 @@ impl LinuxPlatform {
     /// What `Platform::started` answers there, and None on the person's.
     pub(crate) fn started_own(&self, name: Option<&str>) -> Option<Started> {
         let own = self.own.as_ref()?;
-        own.opened.started(name, &own.room.mark)
+        let started = own.opened.started(name, &own.room.mark)?;
+        // The window of the notifications is not one that the app opened.
+        let alone = started.alone && self.notices_listed().is_none();
+        Some(Started { alone, ..started })
     }
 }
 

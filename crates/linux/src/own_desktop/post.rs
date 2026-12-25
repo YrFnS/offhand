@@ -34,6 +34,7 @@ use offhand_core::platform::{
 };
 use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask};
 
+use super::NOTICES;
 use crate::keyboard;
 use crate::lend::Lends;
 use crate::platform::{ELEMENTS_MOST, LinuxPlatform, gone, leads};
@@ -207,7 +208,7 @@ impl LinuxPlatform {
     /// On the agent's own desktop, brings `window` forward for a reading, where neither it nor a dialog
     /// of it is in front: what was read is what the next click goes to.
     pub(crate) fn comes_forward(&mut self, window: WindowHandle) -> Result<(), Error> {
-        if self.own.is_none() {
+        if self.own.is_none() || window == NOTICES {
             return Ok(());
         }
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
