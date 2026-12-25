@@ -113,6 +113,9 @@ impl Setting {
 /// The `FrameworkId` of what a Chromium-family browser draws.
 pub(crate) const CHROMIUM: &str = "Chrome";
 
+/// The `FrameworkId` of what Firefox draws, its own frame and a page alike.
+pub(crate) const GECKO: &str = "Gecko";
+
 /// What setting the value of an element does. `read_only` is what its Value
 /// pattern says, None without one, and `text` whether it offers the Text
 /// pattern.
@@ -126,14 +129,20 @@ pub(crate) const CHROMIUM: &str = "Chrome";
 /// Nor did it for a closed list, a `select` of the page, whose options can
 /// be chosen, but the parts of a date and a time take keys. A field for a
 /// date is an edit field to UI Automation, and one for a time a group.
+///
+/// Firefox says of a link too that its value can be written, and answers with
+/// success. A `select` of its page takes no value, and its options can be chosen.
 pub(crate) fn setting(
     control_type: UIA_CONTROLTYPE_ID,
     framework: &str,
     read_only: Option<bool>,
     text: bool,
 ) -> Setting {
-    if read_only != Some(false) {
+    let link_of_firefox = framework == GECKO && control_type == UIA_HyperlinkControlTypeId;
+    if read_only != Some(false) || link_of_firefox {
         Setting::Nothing
+    } else if framework == GECKO && control_type == UIA_ComboBoxControlTypeId && !text {
+        Setting::Option
     } else if framework != CHROMIUM && control_type == UIA_ComboBoxControlTypeId {
         Setting::OptionOrText
     } else if framework != CHROMIUM || text {

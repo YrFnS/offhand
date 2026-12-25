@@ -9,6 +9,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, IsWindowVisible};
 
+use super::to_page::unfolded;
 use super::{Message, drawn, held, is_wpf, of_window, queued, receiver, uia, wpf};
 use crate::keys_taken;
 use crate::tree::TreeReader;
@@ -50,7 +51,9 @@ pub(super) fn post(
             }
             send(own, messages, &|| Ok(()))
         }
-        Way::Page(element) => send(window, messages, &|| drawn::hold(element, focus_off)),
+        Way::Page(element) => send(window, messages, &|| {
+            unfolded(window).and_then(|()| drawn::hold(element, focus_off))
+        }),
         Way::Wpf(element) => wpf::each(messages, |part| {
             send(window, part, &|| wpf::hold(element, window, focus_off))
         }),
