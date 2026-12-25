@@ -15,6 +15,9 @@ mod built_in;
 #[cfg(test)]
 mod built_in_tests;
 mod drive;
+mod faults;
+#[cfg(test)]
+mod faults_tests;
 mod floor;
 #[cfg(test)]
 mod floor_question_tests;
@@ -280,8 +283,7 @@ impl Config {
     /// Reads and checks a config file, so a bad value fails here with the
     /// file's name instead of later.
     pub fn from_toml(text: &str) -> Result<Self, Error> {
-        let config: Self = toml::from_str(text)
-            .map_err(|error| Error::new(ErrorCode::InvalidConfig, error.to_string().trim_end()))?;
+        let config: Self = toml::from_str(text).map_err(|error| faults::refused(&error, text))?;
         match config.default_mode {
             // What `auto` may do beyond background mode, `drive.allow` says.
             Mode::DryRun | Mode::Background | Mode::Auto => {}

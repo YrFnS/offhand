@@ -58,3 +58,43 @@ fn an_empty_or_relative_variable_does_not_load_the_rules_of_the_current_folder()
         }
     }
 }
+
+#[test]
+fn stop_reads_on_past_an_error_in_the_file_and_says_so_on_one_line() {
+    let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("broken-config");
+    fs::create_dir_all(&home).expect("a folder");
+    let file = home.join("bad.toml");
+    let stop = |text: &str| {
+        fs::write(&file, text).expect("the file is written");
+        let output = Command::new(env!("CARGO_BIN_EXE_offhand"))
+            .args(["stop", "--all", "--config"])
+            .arg(&file)
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .output()
+            .expect("the offhand binary runs");
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+        (
+            output.status.code(),
+            text(&output.stdout),
+            text(&output.stderr),
+        )
+    };
+    // The folder is known, so it is known that nobody is at work.
+    let (code, printed, said) = stop("defualt_mode = 1\n");
+    assert_eq!((code, printed.as_str()), (Some(0), "no agent is at work\n"));
+    assert!(
+        said.starts_with("offhand: warning: the config file has an error, and only agents.folder"),
+        "{said}"
+    );
+    let (code, printed, said) = stop("x = = 1\n");
+    assert_eq!((code, printed.as_str()), (Some(1), ""));
+    let error = "bad.toml: line 1, column 5, at `x = = 1`: extra `=`, expected nothing)\n";
+    assert!(said.ends_with(error), "{said}");
+    let folder = home.join(".offhand").join("agents");
+    assert!(said.contains(&folder.display().to_string()), "{said}");
+    assert!(
+        !said.contains("\\u{a}") && said.lines().count() == 1,
+        "{said}"
+    );
+}
