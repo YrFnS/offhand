@@ -61,6 +61,12 @@
         "message": "not checked, because the X server could not be asked: no X server took a connection at DISPLAY=:0",
         "name": "screenshots",
         "status": "unknown"
+      },
+      {
+        "fix": null,
+        "message": "what a desktop of the agent's own needs is installed (`--desktop own`)",
+        "name": "the agent's own desktop",
+        "status": "ok"
       }
     ],
     "problems": 0,

@@ -101,6 +101,7 @@ fn json_carries_the_same_checks_in_the_envelope() {
         "stop key",
         "window list",
         "screenshots",
+        "the agent's own desktop",
     ];
     assert_eq!(names, expected);
     assert_eq!(checks[0]["status"], "problem");

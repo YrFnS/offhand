@@ -9,4 +9,5 @@ ok       stop key: `esc`, the key that stops offhand, is on your keyboard and th
 problem  window list: `offhand windows` and window lines are unsupported here: no window manager runs on this X server
          Run a window manager that follows the EWMH standard (GNOME, KDE, Xfce, openbox, i3 and most others do), then run `offhand doctor` again.
 ok       screenshots: pictures of windows and displays work; no compositing manager runs, so a window has a picture only while no other window is in front of it
+ok       the agent's own desktop: what a desktop of the agent's own needs is installed (`--desktop own`)
 1 problem found

@@ -325,7 +325,7 @@ fn a_launch_runs_the_program_with_its_arguments_and_no_shell() {
         "touch.desktop",
         &format!("Name=Toucher\nExec=/usr/bin/touch \"{quoted}\""),
     );
-    launch(&scratch.app("Toucher").unwrap()).unwrap();
+    launch(&scratch.app("Toucher").unwrap(), &[]).unwrap();
     assert!(appears(Path::new(&marker)), "{marker}");
 }
 
@@ -358,7 +358,7 @@ fn a_launched_handler_gets_the_folder_and_the_address() {
 #[test]
 fn a_program_that_is_not_there_is_an_io_error() {
     let missing = launched("/nowhere/offhand-no-such-program", &[]);
-    assert_eq!(launch(&missing).unwrap_err().code, ErrorCode::Io);
+    assert_eq!(launch(&missing, &[]).unwrap_err().code, ErrorCode::Io);
 }
 
 #[test]

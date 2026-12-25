@@ -61,6 +61,12 @@
         "message": "pictures of windows and displays work, and a compositing manager runs, so a window that another one covers has a picture too",
         "name": "screenshots",
         "status": "ok"
+      },
+      {
+        "fix": null,
+        "message": "what a desktop of the agent's own needs is installed (`--desktop own`)",
+        "name": "the agent's own desktop",
+        "status": "ok"
       }
     ],
     "problems": 1,

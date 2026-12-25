@@ -11,9 +11,10 @@ fn pictures_that_cannot_be_taken_are_a_problem_and_no_compositing_manager_is_non
             ..capable()
         };
         let data = report(&acting(found)).to_json();
-        let last = data["checks"].as_array().unwrap().last().unwrap().clone();
-        assert_eq!(last["name"], "screenshots");
-        (last["status"].clone(), last.to_string())
+        let mut checks = data["checks"].as_array().unwrap().iter();
+        let line = checks.find(|check| check["name"] == "screenshots");
+        let line = line.unwrap();
+        (line["status"].clone(), line.to_string())
     };
     let (status, line) = says(Err("this one is kept in 4 bits".to_owned()));
     assert!(
