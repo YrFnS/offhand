@@ -1,7 +1,8 @@
 use offhand_core::config::{Config, Limits};
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::perception::Role;
 use offhand_core::platform::fake::FakePlatform;
-use offhand_core::platform::{CaptureTarget, WindowHandle};
+use offhand_core::platform::{CaptureTarget, ElementHandle, RawElement, WindowHandle};
 use serde_json::{Value, json};
 
 use crate::args::{Cli, parse};
@@ -238,6 +239,37 @@ fn screenshot_writes_the_picture_and_prints_where_its_pixels_are() {
         platform.captured(),
         [CaptureTarget::Window(WindowHandle(103))]
     );
+}
+
+#[test]
+fn an_open_menu_is_named_and_can_be_read_alone() {
+    let mut platform = desktop();
+    let mut menu = RawElement::new(ElementHandle(90), Role::Menu, "Move to");
+    let archive = RawElement::new(ElementHandle(91), Role::MenuItem, "Archive");
+    menu.children = vec![archive];
+    platform.set_owned(WindowHandle(103), window(104, "mail", ""), menu);
+    let config = Config::default();
+    let seen = seen_on(&mut platform, &config, &["--role", "button"]).unwrap();
+    // Named also where the list leaves it out.
+    let open = "open in it: menu \"Move to\" #1-#2";
+    assert_eq!(seen.text.lines().nth(2), Some(open));
+    let alone = seen_on(&mut platform, &config, &["--surfaces"]).unwrap();
+    let lines: Vec<&str> = alone.text.lines().skip(2).collect();
+    let menu = [
+        "menu in front of the window:",
+        "#1 menu \"Move to\"",
+        " #2 menuitem \"Archive\"",
+    ];
+    assert_eq!(lines, [&[open][..], &menu].concat());
+    let first = json!({ "kind": "menu", "name": "Move to", "first": 1, "last": 2 });
+    assert_eq!(alone.data["surfaces"], json!([first]));
+
+    let (text, data) = observe(&["--surfaces"]).unwrap();
+    let none = "open in it: no menu, dialog or popover";
+    assert_eq!(text.lines().skip(2).collect::<Vec<_>>(), [none]);
+    assert_eq!(data["surfaces"], json!([]));
+    // With neither, nothing is said, as before.
+    assert_eq!(observe(&[]).unwrap().1.get("surfaces"), None);
 }
 
 #[test]

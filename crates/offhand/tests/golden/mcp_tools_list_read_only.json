@@ -57,6 +57,10 @@
             "description": "Add a picture of the window, however many elements it has.",
             "type": "boolean"
           },
+          "surfaces": {
+            "description": "Only what is in an open menu, dialog or popover; the line `open in it:` names those that are.",
+            "type": "boolean"
+          },
           "text": {
             "description": "Only elements whose name or value contains this, any case.",
             "type": "string"
