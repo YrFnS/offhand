@@ -83,7 +83,6 @@
 //!    the place of the element the gate judged (`menu`): asked before the
 //!    gate and again before every post, as the watch window is.
 
-use super::admit;
 use super::background::{needs_drive, plain_click};
 use super::fresh;
 use super::own_desktop::no_window;
@@ -131,13 +130,14 @@ pub(super) fn keys_to(
         | Command::State { .. }
         | Command::Window { .. }
         | Command::Open { .. }
+        | Command::Close { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Named(_)
         | Command::Confirm { .. } => return Ok(None),
     };
     match frame.desktop {
-        Desktop::Person => Ok(Some((admit::focused(platform, frame, verb)?, None))),
+        Desktop::Person => Ok(Some((fresh::focused_in(platform, frame, verb)?, None))),
         Desktop::Own => {
             let window = frame.window.ok_or_else(no_window)?;
             let id = frame.typing.ok_or_else(|| {
@@ -262,6 +262,7 @@ pub(super) fn performs(
         | Command::State { .. }
         | Command::Window { .. }
         | Command::Open { .. }
+        | Command::Close { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => return Ok(()),
@@ -365,6 +366,7 @@ pub(super) fn posted(desktop: Desktop, command: &Command, element: Option<&Eleme
             | Command::State { .. }
             | Command::Window { .. }
             | Command::Open { .. }
+            | Command::Close { .. }
             | Command::Wait { .. }
             | Command::WaitFor { .. }
             | Command::Confirm { .. },

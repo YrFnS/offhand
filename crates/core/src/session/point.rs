@@ -113,6 +113,7 @@ fn named(command: &Command) -> Vec<(u32, u32)> {
         | Command::Key { .. }
         | Command::Window { .. }
         | Command::Open { .. }
+        | Command::Close { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => Vec::new(),

@@ -66,6 +66,9 @@ pub fn parse_line(line: &str) -> Result<Command, Error> {
         "open" => Command::Open {
             what: args.quoted("an app name or address")?,
         },
+        "close" => Command::Close {
+            app: args.filled("the name of the app to close")?,
+        },
         "wait" => wait(&mut args)?,
         "confirm" => Command::Confirm {
             question: args.quoted("a question")?,

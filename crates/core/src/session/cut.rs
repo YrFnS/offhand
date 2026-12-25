@@ -98,6 +98,7 @@ impl Sent {
             | Step::Already
             | Step::Window(_)
             | Step::Open(_)
+            | Step::Close(_)
             | Step::Wait(_)
             | Step::Approved => "",
         };

@@ -72,6 +72,9 @@ mod capture_own_tests;
 mod capture_race_tests;
 #[cfg(test)]
 mod capture_tests;
+mod closes;
+#[cfg(test)]
+mod closes_tests;
 mod combo;
 #[cfg(test)]
 mod combo_tests;

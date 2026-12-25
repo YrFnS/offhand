@@ -40,6 +40,12 @@ of these is an open fault: those are in the
   typing is not stopped by it.
 - `open` reads an address strictly. Text that looks like a path, and `file:` and
   `shell:` addresses, are refused before anybody is asked.
+- `close` tells an app the session opened by its process: a new one of the name
+  `open` was given, and the only new one when the session next read a window. An
+  app that opened its window in a process that ran already is asked about, and so
+  is one listed under another name than the one it was opened by, or one with a
+  window that came after that read, which may be the person's. On Linux a window
+  that takes no message to close (`WM_DELETE_WINDOW`) stays.
 - A move or resize is refused, and never cut to fit, when less than 64 by 64
   points of the window would show or when it is larger than all displays
   together. Such a window has to be resized first.

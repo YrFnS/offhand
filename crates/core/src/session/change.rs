@@ -55,7 +55,8 @@ pub(super) fn acts(command: &Command) -> bool {
         | Command::Focus { .. }
         | Command::State { .. }
         | Command::Window { .. }
-        | Command::Open { .. } => true,
+        | Command::Open { .. }
+        | Command::Close { .. } => true,
         // A pause and a question to the person do nothing to the window.
         Command::Wait { .. } | Command::WaitFor { .. } | Command::Confirm { .. } => false,
     }

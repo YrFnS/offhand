@@ -77,6 +77,7 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::State { verb, .. } => verb.word(),
         Command::Window { .. } => "window",
         Command::Open { .. } => "open",
+        Command::Close { .. } => "close",
         Command::Wait { .. } | Command::WaitFor { .. } => "wait",
         Command::Confirm { .. } => "confirm",
     }

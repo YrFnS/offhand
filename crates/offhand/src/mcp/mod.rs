@@ -8,6 +8,7 @@
 mod both;
 mod fit;
 mod holder;
+mod lines;
 mod modern;
 mod picture;
 mod print_config;

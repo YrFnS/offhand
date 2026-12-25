@@ -33,6 +33,8 @@ Reply with command lines, one per line, and nothing after them. These are the co
   toggle #7           also check, uncheck, expand, collapse, select
   open \"name\"         start an app by its whole name, as its Start menu or launcher has it
   open \"https://...\"  show a web address, `http` or `https`, in a browser
+  close \"name\"        close an app by the name its windows are listed under; the person is
+                      asked, unless your own `open` line started it
   wait 500            wait, in milliseconds; seldom needed, since you are shown the window
                       once it has stopped changing
   wait \"text\"         go on once the window shows the text; `wait \"text\" gone`, once it does not

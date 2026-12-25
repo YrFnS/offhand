@@ -30,15 +30,9 @@ mod point;
 mod post;
 mod sleep;
 
+pub use machine::Received;
 pub use placing::FrontRule;
 use point::{find, without_children};
-
-/// One act the fake was asked to perform.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Received {
-    Action(ElementHandle, ElementAction),
-    Input(InputEvent),
-}
 
 /// A platform that answers from a script and records what it is told to
 /// do. It checks nothing: any handle is accepted by `act`, and no act
@@ -382,6 +376,11 @@ impl Platform for FakePlatform {
     fn window(&mut self, window: WindowHandle, to: Option<WindowChange>) -> Result<Placed, Error> {
         self.injected_failure()?;
         self.place(window, to)
+    }
+
+    fn close(&mut self, window: WindowHandle) -> Result<(), Error> {
+        self.injected_failure()?;
+        self.close_window(window)
     }
 
     fn restore_takes_front(&mut self) -> bool {

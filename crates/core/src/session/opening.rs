@@ -27,7 +27,10 @@ use crate::platform::{Platform, Window};
 /// Whether a session with no window runs `command`.
 pub const fn needs_no_window(command: &Command) -> bool {
     match command {
-        Command::Open { .. } | Command::Wait { .. } | Command::Confirm { .. } => true,
+        Command::Open { .. }
+        | Command::Close { .. }
+        | Command::Wait { .. }
+        | Command::Confirm { .. } => true,
         Command::Click { .. }
         | Command::Move { .. }
         | Command::Drag { .. }
