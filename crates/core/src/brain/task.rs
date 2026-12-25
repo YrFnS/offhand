@@ -64,12 +64,13 @@ use super::look::look;
 use super::model::{Model, Turn};
 use super::noted::Noted;
 use super::past::{self, Past};
+use super::pictured::picture;
 use super::reply::{self, Reply};
 use super::step::{Check, End, Step, Took};
 use super::timing::{Ended, Timing};
 use super::words;
 use crate::actions::Command;
-use crate::config::{Limits, Run};
+use crate::config::{Limits, Run, ScreenshotSettings};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::Platform;
@@ -88,6 +89,9 @@ pub struct Task<'a> {
     /// the platform lists it. None for a session with no window yet: it
     /// learns the app of the window `run` is given.
     pub app: Option<&'a str>,
+    /// How the pictures of a window with little to read are taken, for a
+    /// model that takes them. None: no picture is (see `pictured`).
+    pub pictures: Option<&'a ScreenshotSettings>,
 }
 
 /// The reply before the look that is being taken.
@@ -97,6 +101,7 @@ enum Last {
     Claim {
         said: String,
         reason: String,
+        pictured: bool,
         timing: Timing,
     },
     /// Lines: whether one of them ran, whether the model had sent the same
@@ -151,7 +156,7 @@ pub fn run(
     let may_change = task.run.changing_texts;
     loop {
         let looked = session.now();
-        let screen = look(
+        let mut screen = look(
             session,
             platform,
             window,
@@ -175,6 +180,7 @@ pub fn run(
             Some(Last::Claim {
                 said,
                 reason,
+                pictured,
                 timing,
             }) => {
                 let check = changing.check(shown.as_ref(), &screen, may_change);
@@ -182,7 +188,12 @@ pub fn run(
                     reason: reason.clone(),
                     check,
                 };
-                told(Step { said, took, timing });
+                told(Step {
+                    said,
+                    took,
+                    pictured,
+                    timing,
+                });
                 answer = match check {
                     Check::Same | Check::Ticking => return ended(End::Done(reason)),
                     Check::Changed => words::changed_since(&reason, changing.told(may_change)),
@@ -216,6 +227,14 @@ pub fn run(
             return ended(End::Steps);
         }
         steps += 1;
+        let mut again = |session: &mut Session, platform: &mut dyn Platform| {
+            let (number, app) = (&mut number, &mut app);
+            look(session, platform, window, task.limits, number, app, true)
+        };
+        let (of, begun) = (task.pictures, session.now());
+        let picture = picture(session, platform, model, of, &mut screen, &mut again);
+        let pictured = picture.is_some();
+        let observe = observe + session.now().saturating_sub(begun);
         let instructions = words::instructions(session.desktop(), task.run, app.as_deref());
         let earlier = past.shown() + &noted.shown();
         let turn = Turn {
@@ -224,6 +243,7 @@ pub fn run(
             earlier: &earlier,
             answer: &answer,
             screen: screen.shown(),
+            picture: picture.as_ref(),
         };
         let asking = session.now();
         let said = again::reply(model, &turn, task.run, session, platform);
@@ -247,7 +267,12 @@ pub fn run(
             Err(why) => {
                 answer = words::asked_again(&why);
                 let took = Took::Nothing(why);
-                told(Step { said, took, timing });
+                told(Step {
+                    said,
+                    took,
+                    pictured,
+                    timing,
+                });
                 unusable += 1;
                 if unusable > task.run.ask_again {
                     return inside(End::NoCommand);
@@ -255,7 +280,12 @@ pub fn run(
             }
             Ok(Reply::Fail(reason)) => {
                 let took = Took::Fail(reason.clone());
-                told(Step { said, took, timing });
+                told(Step {
+                    said,
+                    took,
+                    pictured,
+                    timing,
+                });
                 return inside(End::Failed(reason));
             }
             Ok(Reply::Done(reason)) => {
@@ -263,6 +293,7 @@ pub fn run(
                 last = Some(Last::Claim {
                     said,
                     reason,
+                    pictured,
                     timing,
                 });
             }
@@ -296,7 +327,12 @@ pub fn run(
                     lines,
                     answer: result,
                 };
-                told(Step { said, took, timing });
+                told(Step {
+                    said,
+                    took,
+                    pictured,
+                    timing,
+                });
                 if let Some(asked) = asked {
                     return inside(End::NeedsConfirm(asked));
                 }

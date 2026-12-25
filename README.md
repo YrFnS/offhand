@@ -301,7 +301,10 @@ endpoint at `base_url`, or to Anthropic's own API for `"anthropic"` with no
 `base_url` and that of the service `model` names for `"vendor"` (and
 `offhand models` asks it for its list of models and for one word, and sends
 nothing of the screen), over `https`, or `http` when the host is this
-computer itself. They go to that host alone: offhand follows no redirect and
+computer itself. With `pictures = true` under `[harness]` a picture of the
+window goes with them when the window has little to read, but not of a window
+in which offhand found a field for a password or a payment card, or which it
+knows it did not read whole. They go to that host alone: offhand follows no redirect and
 takes no proxy from the environment. Your key is read from the environment
 variable `key_env` names, or for `"vendor"` from your own `key_file`, and
 goes in the one header of that request that is for a key (`Authorization`,

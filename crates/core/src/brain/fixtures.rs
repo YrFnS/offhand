@@ -9,7 +9,7 @@ use super::task::{Task, run};
 use crate::config::{Actions, Limits, Run};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::perception::{Bounds, Capabilities, Role};
+use crate::perception::{Bounds, Capabilities, Picture, Role};
 use crate::platform::fake::FakePlatform;
 use crate::platform::{ElementHandle, Platform, RawElement, Window, WindowHandle};
 use crate::safety::RiskRules;
@@ -97,6 +97,9 @@ pub(super) struct Told {
     pub instructions: Vec<String>,
     /// The `earlier` of every turn, oldest first.
     pub earlier: Vec<String>,
+    /// Whether it takes pictures, and the size of the one every turn brought.
+    pub sees: bool,
+    pub pictures: Vec<Option<(u32, u32)>>,
     think: Option<Box<dyn FnMut()>>,
 }
 
@@ -111,6 +114,8 @@ impl Told {
             shown: Vec::new(),
             instructions: Vec::new(),
             earlier: Vec::new(),
+            sees: false,
+            pictures: Vec::new(),
             think: None,
         }
     }
@@ -139,11 +144,17 @@ impl Model for Told {
             .push((turn.answer.to_owned(), turn.screen.to_owned()));
         self.instructions.push(turn.instructions.to_owned());
         self.earlier.push(turn.earlier.to_owned());
+        let size = |picture: &Picture| (picture.shot.width, picture.shot.height);
+        self.pictures.push(turn.picture.map(size));
         if let Some(think) = &mut self.think {
             think();
         }
         let none = || ModelError::Final("the test gave the model no more replies".to_owned());
         self.replies.pop().ok_or_else(none)
+    }
+
+    fn takes_pictures(&self) -> bool {
+        self.sees
     }
 }
 
@@ -197,6 +208,7 @@ pub(super) fn run_in(
         run: bounds,
         limits,
         app: None,
+        pictures: None,
     };
     let mut steps = Vec::new();
     let mut given = |_: &dyn Platform, _: Vec<Window>| -> Result<_, Error> { Ok(window()) };

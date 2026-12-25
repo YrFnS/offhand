@@ -107,6 +107,7 @@ fn each_turn_lists_the_lines_sent_so_far_with_the_element_each_named() {
         earlier: SAVE,
         answer: "1 of your 1 lines ran",
         screen: "#1 window \"Options\"\n",
+        picture: None,
     };
     assert_eq!(
         turn.message(),

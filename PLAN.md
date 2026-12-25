@@ -212,6 +212,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | A model endpoint that speaks the OpenAI API | G F D | compiles | compiles | compiles |
 | Anthropic's API with the person's own key | G F | compiles | compiles | compiles |
 | A model named `vendor:model`, with its key in a private file (no file on Windows) | F D | compiles | compiles | compiles |
+| A picture goes to an endpoint's model with a window that has little to read, off by default | G | compiles | compiles | compiles |
 | An endpoint's model is asked to think as little as it accepts | G D | compiles | compiles | compiles |
 | `offhand models`: the models of an endpoint, and the time to its first word | G F | compiles | compiles | compiles |
 | A reply with no valid command is asked again | G | works | compiles | compiles |

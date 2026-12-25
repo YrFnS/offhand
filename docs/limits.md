@@ -24,6 +24,10 @@ of these is an open fault: those are in the
   rule. In drive mode a person's input between two batches pauses nothing.
 - A question shows the number of characters bound for a password or card field,
   and never the text.
+- `harness.pictures` sends no picture of a window in which offhand found a field
+  for a password or a payment card. An app that gives other programs no elements
+  has such fields and offhand cannot know it, so a picture can show what is in
+  one. The setting is off unless the person turns it on.
 - When `offhand run` ends as done, the model said so and the window read the
   same twice, or that only the texts the model had been told of kept changing, as
   a clock does (`run.changing_texts`). It is no proof that the window shows the
