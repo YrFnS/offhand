@@ -51,6 +51,7 @@ mod elevation_tests;
 mod ending;
 #[cfg(test)]
 mod ending_tests;
+mod entropy;
 mod frame;
 #[cfg(test)]
 mod frame_tests;
@@ -125,4 +126,5 @@ mod window_list;
 mod window_list_tests;
 
 pub use elevation::elevated;
+pub use entropy::random;
 pub use platform::WindowsPlatform;

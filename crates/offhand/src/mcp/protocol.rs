@@ -150,7 +150,7 @@ fn read_line(input: &mut dyn BufRead) -> io::Result<Option<Result<Vec<u8>, TooLo
 /// The request in one message, or the reply to one that is no request.
 /// None for a notification, for a response and for a blank line: none of
 /// them is answered.
-fn read(line: &[u8]) -> Option<Result<Request, Value>> {
+pub fn read(line: &[u8]) -> Option<Result<Request, Value>> {
     if line.iter().all(u8::is_ascii_whitespace) {
         return None;
     }

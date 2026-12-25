@@ -2,12 +2,14 @@
 //! `unpause`, served to an agent's harness over standard input and output. One
 //! process holds one session: one mode, and one window at a time (see
 //! `holder::several`). With `--desktop both` it holds two, one for each
-//! desktop (see `both`). With `--read-only` it serves `observe` and `status`
+//! desktop (see `both`). With `--http` it is served to a client on this
+//! computer over HTTP (see `http`). With `--read-only` it serves `observe` and `status`
 //! alone.
 
 mod both;
 mod fit;
 mod holder;
+mod http;
 mod lines;
 mod modern;
 mod picture;
@@ -73,8 +75,8 @@ use offhand_core::platform::Platform;
 use crate::args::McpArgs;
 use crate::{agents, config_file, this_os};
 
-/// Serves until standard input closes. Standard output carries protocol
-/// messages and nothing else. With `--print-config` it serves nothing and
+/// Serves until standard input closes, or with `--http` until its client ends
+/// the session. Standard output carries protocol messages and nothing else. With `--print-config` it serves nothing and
 /// prints the harness entries instead. `desktop` is what `--desktop` named,
 /// if it named anything, and `no_watch` is `--no-watch`: a session on the
 /// agent's own desktop is shown to the person from its first `open` for as
@@ -88,12 +90,17 @@ pub fn run(args: &McpArgs, desktop: Option<Desktops>, no_watch: bool) -> Result<
         |config: &Config, desktop| this_os::watched_from_first_open(config, desktop, no_watch);
     let mode = args.mode.unwrap_or(config.default_mode);
     let desktop = named(desktop, &mut config);
-    let (input, output) = (&mut io::stdin().lock(), &mut io::stdout());
-    if on_both(args, mode, desktop, &config) {
-        return both::serve(mode, &config, (input, output), make);
+    let serve = |input: &mut dyn BufRead, output: &mut (dyn Write + Send)| {
+        if on_both(args, mode, desktop, &config) {
+            return both::serve(mode, &config, (input, output), make);
+        }
+        let io = (input, output as _);
+        serve_session(args, desktop, &config, io, make, this_os::person_has)
+    };
+    match args.http {
+        Some(port) => http::serve(port, &config, serve),
+        None => serve(&mut io::stdin().lock(), &mut io::stdout()),
     }
-    let io = (input as _, output as _);
-    serve_session(args, desktop, &config, io, make, this_os::person_has)
 }
 
 /// The one desktop that `--desktop` named, if it named one. `both` is put

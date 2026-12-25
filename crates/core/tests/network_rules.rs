@@ -9,10 +9,9 @@ use std::path::{Path, PathBuf};
 /// Files that may name a network API of std's, as paths from the workspace
 /// root with `/` between folders, each with its reason beside it. None of
 /// these opens a connection to another computer.
-const ALLOWED: [&str; 7] = [
+const ALLOWED: [&str; 9] = [
     // Listens as a stand-in X server on a Unix socket in a temporary folder,
-    // so that `offhand doctor`'s probes can be asked a server that has no
-    // XTEST, announces XWayland or breaks, with no display.
+    // for `offhand doctor`'s probes of a server that lacks something.
     "crates/linux/src/acting_tests.rs",
     // Listens as a D-Bus bus on a Unix socket in a temporary folder, and on
     // TCP for the connection no bus address may make offhand open.
@@ -24,15 +23,17 @@ const ALLOWED: [&str; 7] = [
     // Listens, on TCP for the connection offhand must never open, and as
     // an X server's Unix socket in a temporary folder.
     "crates/linux/src/local_tests.rs",
-    // A test's stand-in for a model endpoint: listens on TCP on this
-    // computer's own address for the requests of `CLIENT_FILE`, so that no
-    // test asks a real endpoint. It opens no connection.
+    // `offhand mcp --http`: listens on 127.0.0.1 for a client with its token,
+    // and opens nothing. The test is that client.
+    "crates/offhand/src/mcp/http/door.rs",
+    "crates/offhand/src/mcp/http/serve_tests.rs",
+    // A test's stand-in for a model endpoint: listens on this computer's own
+    // address for the requests of `CLIENT_FILE`, and opens no connection.
     "crates/offhand/src/run/own_key_server.rs",
     // Listens on TCP for the connection the binary must never open.
     "crates/offhand/tests/linux_local.rs",
-    // Windows, a test run by hand: listens on TCP on this computer's own
-    // address and serves two pages to the browser the test starts. Keys go
-    // to a page only at a web address, which a page from a file has not.
+    // Windows, a test run by hand: listens on this computer's own address
+    // and serves two pages to the browser the test starts.
     "crates/windows/tests/own_page_site/mod.rs",
 ];
 

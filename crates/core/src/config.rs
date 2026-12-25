@@ -27,6 +27,7 @@ mod floor_question_tests;
 mod floor_tests;
 mod harness;
 mod marks;
+mod mcp;
 mod own_desktop;
 mod request;
 mod run;
@@ -47,6 +48,7 @@ pub use browser::{
 pub use drive::{Allow, Drive};
 pub use harness::{Harness, HarnessName};
 pub use marks::Marks;
+pub use mcp::Mcp;
 pub use own_desktop::OwnDesktop;
 pub use run::Run;
 pub use screenshot::ScreenshotSettings;
@@ -74,6 +76,7 @@ pub struct Config {
     pub harness: Harness,
     pub limits: Limits,
     pub marks: Marks,
+    pub mcp: Mcp,
     pub own_desktop: OwnDesktop,
     pub run: Run,
     pub safety: Safety,
@@ -372,6 +375,7 @@ impl Config {
         config.drive.check()?;
         config.harness.check()?;
         config.marks.check()?;
+        config.mcp.check()?;
         config.own_desktop.check()?;
         config.run.check()?;
         config.timing.check()?;

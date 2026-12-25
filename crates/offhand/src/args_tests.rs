@@ -267,6 +267,7 @@ fn mcp_reads_its_mode_and_config_and_nothing_else() {
             config: Some(PathBuf::from("c.toml")),
             print_config: false,
             read_only: false,
+            http: None,
         })
     );
     let parsed = cli(&["mcp", "--print-config", "--mode", "drive"]).unwrap();
@@ -277,6 +278,7 @@ fn mcp_reads_its_mode_and_config_and_nothing_else() {
             config: None,
             print_config: true,
             read_only: false,
+            http: None,
         })
     );
     assert_eq!(cli(&["mcp", "-h"]).unwrap(), Cli::Help);
