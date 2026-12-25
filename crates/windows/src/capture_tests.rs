@@ -1,9 +1,10 @@
-use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use offhand_core::error::ErrorCode;
 use offhand_core::perception::Bounds;
+use offhand_core::platform::Missed;
 
-use crate::capture::{in_order, rgb, within};
+use crate::capture::{in_order, not_drawn, rgb};
 
 fn display(x: i32, y: i32) -> Bounds {
     Bounds {
@@ -40,12 +41,15 @@ fn pixels_lose_their_fourth_byte_and_swap_blue_with_red() {
 }
 
 #[test]
-fn work_that_takes_too_long_is_not_waited_for() {
-    assert_eq!(within(Duration::from_secs(30), || 7), Some(7));
-
-    // As a window whose app is hung, which never draws it.
-    let started = Instant::now();
-    let hung = within(Duration::from_millis(20), || sleep(Duration::from_secs(3)));
-    assert_eq!(hung, None);
-    assert!(started.elapsed() < Duration::from_secs(2));
+fn a_window_that_was_not_drawn_fails_and_says_why() {
+    let said = [
+        (Missed::Late, "within 20 ms"),
+        (Missed::Panicked, "a fault in offhand"),
+        (Missed::Full(8), "8 windows"),
+    ];
+    for (missed, words) in said {
+        let error = not_drawn(missed, Duration::from_millis(20));
+        assert_eq!(error.code, ErrorCode::Io, "{missed:?}");
+        assert!(error.message.contains(words), "{}", error.message);
+    }
 }

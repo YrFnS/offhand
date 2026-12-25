@@ -8,11 +8,11 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
-use offhand_core::error::ErrorCode;
-use offhand_core::platform::OpenTarget;
+use offhand_core::error::{Error, ErrorCode};
+use offhand_core::platform::{Missed, OpenTarget};
 use windows::Win32::System::Com::{APTTYPE_MAINSTA, APTTYPE_STA, CoGetApartmentType};
 
-use crate::open::{Launch, ShellCom, on_shell_thread, resolve};
+use crate::open::{Launch, ShellCom, on_shell_thread, resolve, unanswered};
 
 /// A folder of this test's own, with one file in it, removed at the end.
 struct Scratch(PathBuf);
@@ -130,6 +130,24 @@ fn work_that_does_not_return_in_time_fails_and_says_it_may_still_open() {
     );
 
     assert_eq!(on_shell_thread(Duration::from_secs(5), || Ok(7)), Ok(7));
+}
+
+#[test]
+fn a_panic_in_the_work_is_told_as_a_fault_and_not_as_a_wait() {
+    let panics = || -> Result<(), Error> { panic!("a fault of the test's own") };
+    let error = on_shell_thread(Duration::from_secs(30), panics).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Io);
+    let message = error.message;
+    assert!(message.starts_with("a fault in offhand"), "{message}");
+}
+
+#[test]
+fn a_call_that_was_not_made_says_that_nothing_was_opened() {
+    let error = unanswered(Missed::Full(8), Duration::from_secs(3));
+    assert_eq!(error.code, ErrorCode::Io);
+    let message = error.message;
+    assert!(message.contains("8 calls"), "{message}");
+    assert!(message.contains("nothing was opened"), "{message}");
 }
 
 /// True when this thread has an apartment of its own, which is what
