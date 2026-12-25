@@ -83,7 +83,7 @@ impl Snapshot {
             let within = within.or((card || element.state.password).then_some(element.role));
             self.elements.push(element);
             // What is no field by its role may hold a message as well.
-            let field = within.is_some_and(|role| role != Role::Other);
+            let field = within.is_some_and(|role| !matches!(role, Role::Other | Role::Table));
             let listed = |child: &RawElement| !field || !child.role.is_read();
             // Reversed, so the first child is popped first.
             let children = children.into_iter().rev().filter(listed);

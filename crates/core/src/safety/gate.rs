@@ -96,7 +96,10 @@ fn called(name: &Name) -> Element {
         state: State::default(),
         bounds: None,
         capabilities: Capabilities {
-            option_or_text: matches!(role, Role::ComboBox | Role::List | Role::Other),
+            option_or_text: matches!(
+                role,
+                Role::ComboBox | Role::List | Role::Table | Role::Other
+            ),
             ..Capabilities::default()
         },
     }
