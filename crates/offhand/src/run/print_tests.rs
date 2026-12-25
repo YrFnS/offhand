@@ -95,6 +95,7 @@ fn every_finding_of_the_look_after_a_done_has_its_word_and_only_two_agree() {
                 reason: "saved".to_owned(),
                 check,
             },
+            plain: false,
             pictured: false,
             timing: Timing::default(),
         };
@@ -123,6 +124,7 @@ fn a_step_that_showed_the_model_a_picture_says_so() {
     let step = |pictured| Step {
         said: "wait 5".to_owned(),
         took: Took::Nothing("no reason".to_owned()),
+        plain: false,
         pictured,
         timing: Timing::default(),
     };

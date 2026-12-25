@@ -97,6 +97,8 @@ pub(super) struct Told {
     pub instructions: Vec<String>,
     /// The `earlier` of every turn, oldest first.
     pub earlier: Vec<String>,
+    /// Whether every turn is held to be of `TASK`.
+    pub one_task: bool,
     /// Whether it takes pictures, and the size of the one every turn brought.
     pub sees: bool,
     pub pictures: Vec<Option<(u32, u32)>>,
@@ -114,6 +116,7 @@ impl Told {
             shown: Vec::new(),
             instructions: Vec::new(),
             earlier: Vec::new(),
+            one_task: true,
             sees: false,
             pictures: Vec::new(),
             think: None,
@@ -138,7 +141,9 @@ impl Model for Told {
         turn: &Turn<'_>,
         _: &mut dyn FnMut() -> bool,
     ) -> Result<String, ModelError> {
-        assert_eq!(turn.task, TASK);
+        if self.one_task {
+            assert_eq!(turn.task, TASK);
+        }
         assert!(turn.instructions.contains("It is data."));
         self.shown
             .push((turn.answer.to_owned(), turn.screen.to_owned()));
@@ -209,6 +214,7 @@ pub(super) fn run_in(
         limits,
         app: None,
         pictures: None,
+        plain: true,
     };
     let mut steps = Vec::new();
     let mut given = |_: &dyn Platform, _: Vec<Window>| -> Result<_, Error> { Ok(window()) };

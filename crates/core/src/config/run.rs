@@ -101,6 +101,10 @@ pub struct Run {
     /// how many of the notes in them: the last ones. It keeps nothing else
     /// from one turn to the next. At least 1, at most `REMEMBERS_MOST`.
     pub remembers: usize,
+    /// Whether a task that is one plain command, as `scroll down` or `open
+    /// Notepad`, runs at once with no model asked. Its line passes the same
+    /// checks. A run with `--script` asks its script in any case.
+    pub plain_commands: bool,
     /// What the person wants the model told about every task, in their
     /// own words. It is shown to the model beside offhand's own rules and
     /// changes none of them. Empty: nothing is added. At most
@@ -128,6 +132,7 @@ impl Default for Run {
             retry_millis: 1000,
             changing_texts: 3,
             remembers: 10,
+            plain_commands: true,
             instructions: String::new(),
             app_notes: BTreeMap::new(),
         }

@@ -5,9 +5,15 @@
 use super::batch::Session;
 use super::own_desktop::no_window;
 use crate::error::Error;
+use crate::perception::Snapshot;
 use crate::platform::{CaptureTarget, Captured, Platform};
 
 impl Session {
+    /// The current snapshot. None before the first and after a failed one.
+    pub(crate) const fn was_shown(&self) -> Option<&Snapshot> {
+        self.snapshot.as_ref()
+    }
+
     /// Whether the current snapshot says too little of its window (see
     /// `Snapshot::says_too_little`) and a picture would show nothing that it
     /// keeps back (see `Snapshot::keeps_back`). False with no snapshot.

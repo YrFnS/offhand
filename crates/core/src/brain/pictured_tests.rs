@@ -60,6 +60,7 @@ fn look(fake: &mut FakePlatform, model: &mut Told, few_elements: Option<usize>) 
         limits: &limits,
         app: None,
         pictures: pictures.as_ref(),
+        plain: true,
     };
     let mut steps = Vec::new();
     let mut given = |_: &dyn Platform, _: Vec<Window>| -> Result<_, Error> { Ok(window()) };

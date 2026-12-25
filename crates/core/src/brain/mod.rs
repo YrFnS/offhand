@@ -8,11 +8,13 @@
 //! failed for a moment). `look` reads the window for it through the session,
 //! `pictured` adds a picture of one that has little to read,
 //! `changing` tells a clock in it from a change that matters,
+//! `plain` answers in the place of the model a task that is one plain step,
 //! `reply` reads that text, `past` lists the lines of the model's earlier
 //! replies for each turn and `noted` what it wrote down in them for
 //! itself, `words` holds what the model
 //! is told (offhand's rules, then the person's notes from the config
-//! file), `timing` how long each part of a step took, and `script` is the model that reads its replies from a text,
+//! file), `timing` how long each part of a step took, and `ends`
+//! what ends a run whatever the model wants, and `script` is the model that reads its replies from a text,
 //! for demos and tests.
 //!
 //! What the model writes and what the screen shows are untrusted text. Of
@@ -23,11 +25,13 @@
 
 mod again;
 mod changing;
+mod ends;
 mod look;
 mod model;
 mod noted;
 mod past;
 mod pictured;
+mod plain;
 mod reply;
 mod script;
 mod step;
@@ -36,6 +40,7 @@ mod timing;
 mod words;
 
 pub use model::{Model, ModelError, STOP_LOOK, Turn};
+pub use plain::is_plain;
 pub use script::Scripted;
 pub use step::{Check, End, Step, Took};
 pub use task::{Task, run};
@@ -67,6 +72,8 @@ mod notes_tests;
 mod past_tests;
 #[cfg(test)]
 mod pictured_tests;
+#[cfg(test)]
+mod plain_tests;
 #[cfg(test)]
 mod repeat_tests;
 #[cfg(test)]
