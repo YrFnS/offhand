@@ -86,6 +86,7 @@ use x11rb::protocol::xproto::{
 };
 
 use crate::display_list;
+use crate::overlay::Aside;
 use crate::pixels::{self, Layout};
 use crate::platform::gone;
 use crate::stacking::{self, Holder, Placed, overlap};
@@ -139,6 +140,13 @@ impl Drop for Still<'_> {
 // last drew. Seen on Xvfb with windows of the tests' own, not from a live
 // app.
 pub(crate) fn window(desktop: &Desktop, id: Id) -> Result<Captured, Error> {
+    // Under a compositing manager the picture is the window's own, and holds
+    // nothing that lies over it.
+    let over = match stacking::look(desktop, id)? {
+        Some(window) if !stacking::composited(desktop)? => Some(window.outer),
+        Some(_) | None => None,
+    };
+    let _aside = over.map(|over| Aside::of(desktop, over)).transpose()?;
     let (shown, visual, image) = sent(desktop, id)?;
     picture(desktop, shown, visual, &image)
 }
@@ -191,8 +199,16 @@ pub(crate) fn display(desktop: &Desktop, number: u32) -> Result<Captured, Error>
     };
     let root = stacking::look(desktop, desktop.root)?.ok_or_else(outside)?;
     let shown = overlap(display.bounds, root.inner).ok_or_else(outside)?;
+    let _aside = Aside::of(desktop, shown)?;
     let image = ask(desktop, desktop.root, root.inner, shown)?;
     picture(desktop, shown, root.visual, &image)
+}
+
+/// The whole screen as it is, with what lies over it.
+pub(crate) fn screen(desktop: &Desktop) -> Result<Captured, Error> {
+    let root = stacking::look(desktop, desktop.root)?.ok_or_else(|| gone(desktop.root.into()))?;
+    let image = ask(desktop, desktop.root, root.inner, root.inner)?;
+    picture(desktop, root.inner, root.visual, &image)
 }
 
 /// Whether the pixels of this screen can be read as colours, and whether a

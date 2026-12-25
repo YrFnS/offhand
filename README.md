@@ -186,7 +186,9 @@ hangs or cannot be made, the other still works.
 On Linux that desktop is an X server without a screen. offhand starts the
 `Xvfb` it finds installed, with a session bus (`dbus-daemon`) and an
 accessibility bus of its own, and ends all of it with the session. It installs
-nothing: `offhand doctor` says what is missing. `screen_width` and
+nothing: `offhand doctor` says what is missing. The small window in a corner of
+your display shows you what happens there, as on Windows, and clicks go through
+it. `screen_width` and
 `screen_height` under `[own_desktop]` in the config file set its size.
 
 ## Several windows in one task

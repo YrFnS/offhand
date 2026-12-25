@@ -30,6 +30,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use offhand_core::config::Watch;
 use offhand_core::error::{Error, ErrorCode};
 
 use crate::a11y_bus::Named;
@@ -41,10 +42,12 @@ use manager::Manager;
 use opened::Opened;
 use room::Room;
 use server::{Programs, STARTS, Server};
+use view::View;
 
 #[cfg(test)]
 mod accessible_tests;
 mod arranging;
+mod asked;
 #[cfg(test)]
 mod live_app;
 #[cfg(test)]
@@ -55,12 +58,21 @@ mod managed_tests;
 mod manager;
 pub(crate) mod marked;
 mod opened;
+mod place;
+#[cfg(test)]
+mod place_tests;
 mod platform;
+mod post;
+#[cfg(test)]
+mod post_tests;
 mod room;
 #[cfg(test)]
 mod room_tests;
 mod server;
 mod start;
+mod view;
+#[cfg(test)]
+mod view_tests;
 
 /// What names the person's desktop, or would have a program look there, and
 /// so is taken from the environment of every program started here.
@@ -98,7 +110,11 @@ pub fn installed() -> Result<(), Error> {
 /// and its folder.
 pub(crate) struct OwnDesktop {
     // The order of the fields is the order they end in.
+    /// The watch window, once one shows this desktop.
+    view: Option<View>,
     _keeper: Keeper,
+    /// The number of its display.
+    number: u16,
     /// The programs and the apps installed, as the environment names them.
     places: Places,
     /// The variables the programs of this desktop are started with, but for
@@ -222,7 +238,9 @@ impl OwnDesktop {
             .map_err(|_| io("the agent's own desktop was not ready in time"))??;
         let desktop = joined(number, &room, limit)?;
         let own = Self {
+            view: None,
             _keeper: keeper,
+            number,
             places: places.clone(),
             variables: variables(number, &room),
             opened: Opened::default(),
@@ -241,6 +259,20 @@ impl OwnDesktop {
         let given = given.chain([(marked::NAME, mark)]);
         let given = given.map(|(name, value)| (name, Some(value)));
         taken.into_iter().chain(given).collect()
+    }
+
+    /// Shows this desktop to the person as `watch` says, from now on.
+    pub(crate) fn show(&mut self, watch: &Watch, limit: Duration) -> Result<(), Error> {
+        // One at a time: the earlier one ends before the next is made.
+        self.view = None;
+        let own = joined(self.number, &self.room, limit)?;
+        self.view = Some(View::start(own, watch, limit)?);
+        Ok(())
+    }
+
+    /// Whether the person is shown this desktop now.
+    pub(crate) fn shown(&self) -> bool {
+        self.view.as_ref().is_some_and(View::shown)
     }
 
     /// Where the accessibility bus of this desktop is asked for.

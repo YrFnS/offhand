@@ -16,12 +16,15 @@
 use std::collections::HashMap;
 
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::platform::{MadeBy, Platform, RawElement, Window, WindowHandle};
+use offhand_core::platform::{ElementHandle, MadeBy, RawElement, Window, WindowHandle};
 use x11rb::protocol::xproto::Window as Id;
 
-use super::{LinuxPlatform, gone};
+use super::errors::unknown;
+use super::{ELEMENTS_MOST, LinuxPlatform, gone};
 use crate::listed::{Seen, Verdict, judge, same_maker};
 use crate::point_shows;
+use crate::tree;
+use crate::tree::Kept;
 use crate::window_list::{self, Maker};
 use crate::x11::Desktop;
 
@@ -79,9 +82,20 @@ impl LinuxPlatform {
     /// nowhere, and which leaves those of the last one as they were.
     pub(super) fn glance_at(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
         let handles = std::mem::take(&mut self.handles);
-        let read = self.snapshot(window);
+        let read = self.read_window(window);
         self.handles = handles;
         read
+    }
+
+    /// The elements of `window`, whose handles are kept.
+    // shortcut: each read connects to the bus anew, two or three local
+    // handshakes; keep the connection once a timing shows them.
+    pub(super) fn read_window(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
+        let (mut bus, frame) = self.frame_of(window)?;
+        let first = self.next_element;
+        let (tree, kept) = tree::read_tree(&mut bus, frame, ELEMENTS_MOST, &mut self.next_element)?;
+        self.handles.keep(window.0, first, kept);
+        Ok(tree)
     }
 
     /// What `Platform::made_by` answers. A server that is not asked, or does
@@ -93,9 +107,16 @@ impl LinuxPlatform {
         window_list::seen(&self.desktop, id).map_or(MadeBy::Unknown, MadeBy::from)
     }
 
+    /// The window an element is in, and what stands behind its handle.
+    /// `stale_ref` for a handle that names nothing now.
+    pub(crate) fn kept(&self, element: ElementHandle) -> Result<(u64, &Kept), Error> {
+        let kept = self.handles.find(element.0);
+        kept.ok_or_else(|| unknown(element))
+    }
+
     /// Fails unless `window` is still the window the latest listing gave
     /// its handle out for.
-    pub(super) fn admit(&self, window: WindowHandle) -> Result<(), Error> {
+    pub(crate) fn admit(&self, window: WindowHandle) -> Result<(), Error> {
         let handle = window.0;
         // An X id is 32 bits wide: a larger number is no window's.
         let now = match u32::try_from(handle) {
