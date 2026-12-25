@@ -77,6 +77,7 @@ pub fn agents(explicit: Option<&Path>) -> Result<(Agents, Option<Broken>), Error
 fn settle(config: &mut Config) {
     config.browser.settle(data_folder().as_deref());
     config.agents.settle(shared_folder().as_deref());
+    config.mcp.settle(shared_folder().as_deref());
 }
 
 /// `.offhand` in the home folder, for what every offhand process of the

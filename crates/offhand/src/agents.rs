@@ -23,7 +23,7 @@ pub const KEPT_OUT: &str = "(kept out by [apps])";
 
 /// Makes the folder of the list, for nobody but the person. On Windows
 /// what is made in the home folder is theirs alone already.
-fn make(folder: &Path) -> Result<(), Error> {
+pub fn make(folder: &Path) -> Result<(), Error> {
     let mut builder = DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

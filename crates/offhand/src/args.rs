@@ -3,6 +3,8 @@
 mod bench;
 mod history;
 mod mcp;
+#[cfg(test)]
+mod mcp_tests;
 mod replay;
 mod run;
 #[cfg(test)]

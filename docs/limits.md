@@ -59,6 +59,13 @@ of these is an open fault: those are in the
   hidden app that a launcher of another name starts. Its window is then not shown
   to the agent. A notification that a hidden app sends through another program,
   as `notify-send`, under another name than its own is shown.
+- `offhand mcp --http` is plain HTTP inside this computer. Its client sends the
+  token to whatever listens on the port, so while offhand does not run, a program
+  of another person on the same computer could take the port and be sent it.
+  Delete the token file if that may have happened. A program that runs as you can
+  read the file.
+- A server of `offhand mcp --http` whose client went away without ending the
+  session has to be started again: a second client gets no session.
 - A scroll can run and change nothing, because some controls ignore the wheel.
   The caller has to look.
 - After a batch, offhand reads until two readings match, within

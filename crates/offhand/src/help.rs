@@ -311,6 +311,12 @@ Options for mcp:
   --read-only                        Serve observe and status only, the tools that change
                                      nothing; the session is a dry run. Refused with
                                      --mode background, --mode auto and --mode drive
+  --http <port>                      Serve over HTTP at http://127.0.0.1:<port>/mcp in place
+                                     of standard input and output: to this computer alone,
+                                     and only to a client that sends the token in the file
+                                     mcp.token_file names. offhand makes the token and says
+                                     where it is. It is one session: when the client ends
+                                     it, so does the server. 0 takes any free port
   --print-config                     Print the entry that starts this server, for Claude
                                      Code, Codex, Cursor and OpenCode, ready to paste into
                                      the harness's config file, and start no server. A
