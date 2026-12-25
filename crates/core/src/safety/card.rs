@@ -117,7 +117,7 @@ pub(crate) fn called_password(role: Role, name: &str, can: Capabilities) -> bool
 /// True for a control that takes the details of a payment card.
 pub(crate) fn takes_card_details(role: Role, name: &str, can: Capabilities) -> bool {
     let takes_text = match role {
-        Role::TextField | Role::ComboBox | Role::Other => true,
+        Role::TextField | Role::ComboBox | Role::Table | Role::Other => true,
         Role::Button
         | Role::Link
         | Role::CheckBox

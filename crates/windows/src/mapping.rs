@@ -9,13 +9,14 @@ use windows::Win32::UI::Accessibility::{
     ExpandCollapseState, ExpandCollapseState_Collapsed, ExpandCollapseState_Expanded,
     ExpandCollapseState_LeafNode, ToggleState, ToggleState_Off, ToggleState_On,
     UIA_ButtonControlTypeId, UIA_CONTROLTYPE_ID, UIA_CheckBoxControlTypeId,
-    UIA_ComboBoxControlTypeId, UIA_DataItemControlTypeId, UIA_DocumentControlTypeId,
-    UIA_EditControlTypeId, UIA_GroupControlTypeId, UIA_HyperlinkControlTypeId,
-    UIA_ImageControlTypeId, UIA_ListControlTypeId, UIA_ListItemControlTypeId,
-    UIA_MenuBarControlTypeId, UIA_MenuControlTypeId, UIA_MenuItemControlTypeId,
-    UIA_PaneControlTypeId, UIA_RadioButtonControlTypeId, UIA_SliderControlTypeId,
-    UIA_SplitButtonControlTypeId, UIA_TabItemControlTypeId, UIA_TextControlTypeId,
-    UIA_TreeItemControlTypeId, UIA_WindowControlTypeId,
+    UIA_ComboBoxControlTypeId, UIA_DataGridControlTypeId, UIA_DataItemControlTypeId,
+    UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_GroupControlTypeId,
+    UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId, UIA_ListControlTypeId,
+    UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId, UIA_MenuControlTypeId,
+    UIA_MenuItemControlTypeId, UIA_PaneControlTypeId, UIA_RadioButtonControlTypeId,
+    UIA_SliderControlTypeId, UIA_SplitButtonControlTypeId, UIA_TabItemControlTypeId,
+    UIA_TableControlTypeId, UIA_TextControlTypeId, UIA_TreeItemControlTypeId,
+    UIA_WindowControlTypeId,
 };
 
 /// The properties of one element that decide its state and capabilities.
@@ -131,7 +132,7 @@ pub(crate) fn setting(
 }
 
 /// The control types core has a role for.
-const ROLES: [(UIA_CONTROLTYPE_ID, Role); 22] = [
+const ROLES: [(UIA_CONTROLTYPE_ID, Role); 24] = [
     (UIA_ButtonControlTypeId, Role::Button),
     (UIA_SplitButtonControlTypeId, Role::Button),
     (UIA_HyperlinkControlTypeId, Role::Link),
@@ -142,6 +143,8 @@ const ROLES: [(UIA_CONTROLTYPE_ID, Role); 22] = [
     (UIA_ListControlTypeId, Role::List),
     (UIA_ListItemControlTypeId, Role::ListItem),
     (UIA_DataItemControlTypeId, Role::ListItem),
+    (UIA_TableControlTypeId, Role::Table),
+    (UIA_DataGridControlTypeId, Role::Table),
     (UIA_MenuControlTypeId, Role::Menu),
     (UIA_MenuBarControlTypeId, Role::Menu),
     (UIA_MenuItemControlTypeId, Role::MenuItem),

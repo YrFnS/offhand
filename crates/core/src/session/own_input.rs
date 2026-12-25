@@ -194,6 +194,7 @@ fn takes(target: &Element, what: &str) -> Result<(), Error> {
             | Role::RadioButton
             | Role::List
             | Role::ListItem
+            | Role::Table
             | Role::Menu
             | Role::MenuItem
             | Role::Tab

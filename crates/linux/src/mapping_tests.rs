@@ -83,6 +83,8 @@ fn every_role_has_a_core_role_and_an_unknown_one_is_other() {
         (31, Role::List),
         (98, Role::List),
         (32, Role::ListItem),
+        (55, Role::Table),
+        (66, Role::Table),
         (33, Role::Menu),
         (35, Role::MenuItem),
         (37, Role::Tab),
@@ -95,12 +97,11 @@ fn every_role_has_a_core_role_and_an_unknown_one_is_other() {
         (29, Role::Text),
         (27, Role::Image),
         (82, Role::Document),
-        // No core role: a spin button, a scroll bar, a table cell, a tree
-        // table, `invalid`, `unknown`, and a number AT-SPI has not given out.
+        // No core role: a spin button, a scroll bar, a table cell,
+        // `invalid`, `unknown`, and a number AT-SPI has not given out.
         (52, Role::Other),
         (48, Role::Other),
         (56, Role::Other),
-        (66, Role::Other),
         (0, Role::Other),
         (67, Role::Other),
         (131, Role::Other),

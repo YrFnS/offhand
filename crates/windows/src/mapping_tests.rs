@@ -4,15 +4,15 @@ use windows::Win32::UI::Accessibility::{
     ExpandCollapseState_Collapsed, ExpandCollapseState_Expanded, ExpandCollapseState_LeafNode,
     ExpandCollapseState_PartiallyExpanded, ToggleState_Indeterminate, ToggleState_Off,
     ToggleState_On, UIA_ButtonControlTypeId, UIA_CONTROLTYPE_ID, UIA_CheckBoxControlTypeId,
-    UIA_ComboBoxControlTypeId, UIA_CustomControlTypeId, UIA_DataItemControlTypeId,
-    UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_GroupControlTypeId,
-    UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId, UIA_ListControlTypeId,
-    UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId, UIA_MenuControlTypeId,
-    UIA_MenuItemControlTypeId, UIA_PaneControlTypeId, UIA_RadioButtonControlTypeId,
-    UIA_ScrollBarControlTypeId, UIA_SliderControlTypeId, UIA_SpinnerControlTypeId,
-    UIA_SplitButtonControlTypeId, UIA_TabControlTypeId, UIA_TabItemControlTypeId,
-    UIA_TextControlTypeId, UIA_TreeControlTypeId, UIA_TreeItemControlTypeId,
-    UIA_WindowControlTypeId,
+    UIA_ComboBoxControlTypeId, UIA_CustomControlTypeId, UIA_DataGridControlTypeId,
+    UIA_DataItemControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+    UIA_GroupControlTypeId, UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId,
+    UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId,
+    UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_PaneControlTypeId,
+    UIA_RadioButtonControlTypeId, UIA_ScrollBarControlTypeId, UIA_SliderControlTypeId,
+    UIA_SpinnerControlTypeId, UIA_SplitButtonControlTypeId, UIA_TabControlTypeId,
+    UIA_TabItemControlTypeId, UIA_TableControlTypeId, UIA_TextControlTypeId, UIA_TreeControlTypeId,
+    UIA_TreeItemControlTypeId, UIA_WindowControlTypeId,
 };
 
 use crate::mapping::{
@@ -33,6 +33,8 @@ fn each_control_type_core_knows_gets_its_role() {
         (UIA_ListControlTypeId, Role::List),
         (UIA_ListItemControlTypeId, Role::ListItem),
         (UIA_DataItemControlTypeId, Role::ListItem),
+        (UIA_TableControlTypeId, Role::Table),
+        (UIA_DataGridControlTypeId, Role::Table),
         (UIA_MenuControlTypeId, Role::Menu),
         (UIA_MenuBarControlTypeId, Role::Menu),
         (UIA_MenuItemControlTypeId, Role::MenuItem),
@@ -69,8 +71,7 @@ fn a_control_type_with_no_match_is_other() {
         UIA_ScrollBarControlTypeId,
         UIA_TabControlTypeId,
         UIA_TreeControlTypeId,
-        // Not a control type at all.
-        UIA_CONTROLTYPE_ID(0),
+        UIA_CONTROLTYPE_ID(0), // not a control type at all
         UIA_CONTROLTYPE_ID(59_999),
     ] {
         assert_eq!(role(control_type), Role::Other, "{control_type:?}");
