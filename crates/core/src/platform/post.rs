@@ -1,5 +1,7 @@
-//! Window messages: what background mode posts on the agent's own desktop
-//! in place of the pointer and the keyboard, which that desktop lacks.
+//! What background mode posts on the agent's own desktop: window messages in
+//! place of the pointer and the keyboard, which that desktop lacks on
+//! Windows. On Linux it is an X server of its own, which has both, and they
+//! are used for the one window a post names.
 
 use super::tree::ElementHandle;
 use crate::actions::{Button, Direction, Key, Modifiers};

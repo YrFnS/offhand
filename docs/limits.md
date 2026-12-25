@@ -286,6 +286,18 @@ of these is an open fault: those are in the
   that allows a single copy could open its window in front of the person. A
   script that starts an app under another name is not told apart, so an app that
   ends at once with no window is reported as that.
+- Typing, keys and the mouse there are real input to that desktop's own X server,
+  and go only to the window a line names: it is brought to the front there first.
+  The refusals are those of Windows, so `move`, access keys and what uses the
+  clipboard are refused although that desktop has a pointer and a clipboard of its
+  own.
+- The watch window takes the picture of the whole screen of that desktop every
+  `refresh_millis`, so it lags by as much. X has no way to keep a window out of a
+  picture of the screen, so while offhand takes one that the watch window would be
+  in, it is gone for about a tenth of a second. The person's own screenshots show
+  it.
+- When a drag is cut short in a window that fills the screen, the button comes up
+  where it went down, since there is no place beside the window.
 - The apps there run as the person, with their files and settings. An app that
   clears its environment and shows no window can outlive the session. When
   offhand is killed, the X server and the session bus end with it, and with them

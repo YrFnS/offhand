@@ -8,8 +8,8 @@ use offhand_core::config::Drive;
 use offhand_core::error::Error;
 use offhand_core::platform::{
     Answer, App, CaptureTarget, Captured, Clipboard, Display, ElementAction, ElementHandle,
-    InputEvent, MadeBy, OpenTarget, PersonInput, PersonWatch, Placed, Platform, RawElement,
-    ReadPresses, Started, Window, WindowHandle,
+    InputEvent, MadeBy, Menu, OpenTarget, PersonInput, PersonWatch, Placed, Platform, Posted,
+    RawElement, ReadPresses, Started, Window, WindowHandle,
 };
 
 use crate::dialog;
@@ -46,7 +46,6 @@ mod point;
 mod test_support;
 
 pub(crate) use errors::gone;
-use errors::unknown;
 pub(crate) use owned::leads;
 
 /// The most elements one read of a window takes. Core asks for the whole
@@ -54,7 +53,7 @@ pub(crate) use owned::leads;
 /// app that never stops listing children.
 // shortcut: a window with more elements than this is read up to here, and
 // its snapshot says so; make it a setting when a real window is that large.
-const ELEMENTS_MOST: usize = 50_000;
+pub(crate) const ELEMENTS_MOST: usize = 50_000;
 
 /// One X11 desktop, asked through one connection to its server.
 ///
@@ -72,11 +71,11 @@ pub struct LinuxPlatform {
     next_element: u64,
     /// What stands behind the handles of each window's latest snapshot.
     handles: Handles,
-    watch: Option<Watch>,   // see `presses`
-    person: Option<Person>, // see `person_input`
-    typing_pause: Duration, // see `set_typing_pause`
+    watch: Option<Watch>,              // see `presses`
+    person: Option<Person>,            // see `person_input`
+    pub(crate) typing_pause: Duration, // see `set_typing_pause`
     clipboard: crate::clipboard::LinuxClipboard,
-    lends: Lends, // spare keys lent to typed characters, not yet given back
+    pub(crate) lends: Lends, // spare keys lent to typed characters, not yet given back
     /// The desktop of the agent's own this works on; None on the person's.
     pub(crate) own: Option<OwnDesktop>,
 }
@@ -164,14 +163,9 @@ impl Platform for LinuxPlatform {
     /// The window's elements, read from its app over the accessibility
     /// bus (AT-SPI). Which of the app's frames the window is, and when
     /// that is refused, is the rule of `frame`.
-    // shortcut: each read connects to the bus anew, two or three local
-    // handshakes; keep the connection once a timing shows them.
     fn snapshot(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
-        let (mut bus, frame) = self.frame_of(window)?;
-        let first = self.next_element;
-        let (tree, kept) = tree::read_tree(&mut bus, frame, ELEMENTS_MOST, &mut self.next_element)?;
-        self.handles.keep(window.0, first, kept);
-        Ok(tree)
+        self.comes_forward(window)?;
+        self.read_window(window)
     }
 
     fn glance(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
@@ -190,10 +184,7 @@ impl Platform for LinuxPlatform {
 
     /// What the snapshot took for a password field is still one.
     fn element(&mut self, element: ElementHandle) -> Result<RawElement, Error> {
-        let (window, kept) = self
-            .handles
-            .find(element.0)
-            .ok_or_else(|| unknown(element))?;
+        let (window, kept) = self.kept(element)?;
         self.admit(WindowHandle(window))?;
         let mut bus = self.bus()?;
         tree::read_one(&mut bus, kept, element)
@@ -207,10 +198,7 @@ impl Platform for LinuxPlatform {
     /// opens those with a grab of both devices. An app that does not answer ends
     /// the call with `io` at the limit, and the action may have happened.
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
-        let (window, kept) = self
-            .handles
-            .find(element.0)
-            .ok_or_else(|| unknown(element))?;
+        let (window, kept) = self.kept(element)?;
         if *action == ElementAction::Focus {
             let (mut bus, frame) = self.frame_of(WindowHandle(window))?;
             // Chromium's frame says so only while something else listens on
@@ -369,6 +357,26 @@ impl Platform for LinuxPlatform {
 
     fn said_at(&mut self, on: WindowHandle, x: i32, y: i32) -> Result<Vec<RawElement>, Error> {
         self.element_under(on, x, y, true)
+    }
+
+    fn post(&mut self, window: WindowHandle, what: &Posted) -> Result<(), Error> {
+        self.post_own(window, what)
+    }
+
+    fn menu(&mut self, _: WindowHandle) -> Result<Menu, Error> {
+        self.menu_own()
+    }
+
+    fn page(&mut self, _: WindowHandle, of: ElementHandle) -> Result<Option<String>, Error> {
+        self.page_of(of)
+    }
+
+    fn shown_to_person(&mut self) -> bool {
+        self.own.as_ref().is_some_and(OwnDesktop::shown)
+    }
+
+    fn show_to_person(&mut self, watch: &offhand_core::config::Watch) -> Result<(), Error> {
+        self.show_own(watch)
     }
 
     /// A window manager decides what a window it brings back gets, and
