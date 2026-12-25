@@ -1,7 +1,7 @@
 //! One look at the session's window, as the loop takes it before each
 //! reply of the model.
 
-use super::task::Check;
+use super::step::Check;
 use super::words;
 use crate::config::Limits;
 use crate::perception::Filter;

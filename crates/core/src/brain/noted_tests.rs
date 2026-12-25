@@ -8,7 +8,7 @@ use super::fixtures::{Told, fake, handle, run_in, run_with, tree, unbound, windo
 use super::model::{Model, ModelError, Turn};
 use super::noted::{NOTE_CHARS, NOTES_MOST, head};
 use super::reply::NOTE_ALONE;
-use super::task::{End, Took};
+use super::step::{End, Took};
 use crate::config::{Limits, Run};
 use crate::modes::Mode;
 use crate::platform::ElementAction;

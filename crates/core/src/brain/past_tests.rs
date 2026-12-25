@@ -7,7 +7,7 @@ use super::fixtures::{Told, fake, handle, run_in, run_with, tree, unbound, windo
 use super::look::Look;
 use super::model::{Model, ModelError, Turn};
 use super::past::lines;
-use super::task::End;
+use super::step::End;
 use crate::actions::{Command, Target, parse_line};
 use crate::config::{Limits, Run};
 use crate::modes::Mode;

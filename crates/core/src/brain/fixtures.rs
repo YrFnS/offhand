@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use super::model::{Model, ModelError, Turn};
-use super::task::{End, Step, Task, Took, run};
+use super::step::{End, Step, Took};
+use super::task::{Task, run};
 use crate::config::{Actions, Limits, Run};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
