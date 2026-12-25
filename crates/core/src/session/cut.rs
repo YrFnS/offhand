@@ -99,6 +99,7 @@ impl Sent {
             | Step::Window(_)
             | Step::Open(_)
             | Step::Close(_)
+            | Step::Clipboard(_)
             | Step::Wait(_)
             | Step::Approved => "",
         };

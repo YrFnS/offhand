@@ -36,6 +36,7 @@ mod batch;
 mod brought;
 mod change;
 mod choose;
+mod clipboard;
 mod clock;
 mod close;
 mod cut;
@@ -80,7 +81,7 @@ pub use brought::ChooseWindow;
 pub use change::Screen;
 pub use opening::{by_name, looks, needs_no_window};
 pub use point::names_one as names_a_point;
-pub use result::{BatchResult, Stop, Way};
+pub use result::{BatchResult, Clips, Stop, Way};
 pub use settle::Settled;
 pub use several::Before;
 pub use side::Side;
@@ -112,6 +113,8 @@ mod brought_tests;
 mod change_tests;
 #[cfg(test)]
 mod choose_tests;
+#[cfg(test)]
+mod clipboard_tests;
 #[cfg(test)]
 mod clock_tests;
 #[cfg(test)]

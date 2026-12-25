@@ -273,3 +273,11 @@ fn a_file_that_tunes_the_safety_rules_loads() {
         (250, 45)
     );
 }
+
+#[test]
+fn an_app_has_no_longer_than_five_seconds_for_the_clipboard() {
+    let drive = |millis: u32| Config::from_toml(&format!("[drive]\nclipboard_millis = {millis}"));
+    assert!(drive(5000).is_ok());
+    let error = drive(5001).expect_err("too long");
+    assert_eq!(error.message, "drive.clipboard_millis must be at most 5000");
+}

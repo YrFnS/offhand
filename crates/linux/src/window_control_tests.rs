@@ -20,6 +20,7 @@ use x11rb::wrapper::ConnectionExt as _;
 
 use crate::LinuxPlatform;
 use crate::capture_tests::{done, listed, stay_connected};
+use crate::clipboard_tests::is_lent_and_given_back;
 use crate::closes_tests::asked_only_as_it_takes;
 use crate::platform_tests::{PATIENCE, platform, required, turn};
 use crate::x11::Desktop;
@@ -189,6 +190,7 @@ fn with_no_window_manager_a_window_is_moved_and_resized_and_nothing_else() {
     println!("RAN: `window restore` of a window that is neither asks nothing and reads it back");
 
     asked_only_as_it_takes(&mut platform, &own, id);
+    is_lent_and_given_back();
 
     platform.hand_to_another(handle);
     let stale = platform.close(handle).expect_err("another app has the id");

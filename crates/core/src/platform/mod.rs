@@ -9,6 +9,7 @@ mod aside;
 #[cfg(test)]
 mod aside_tests;
 mod capture;
+mod clipboard;
 pub mod fake;
 mod fake_person;
 mod input;
@@ -42,6 +43,7 @@ pub use action::ElementAction;
 pub use answer::Answer;
 pub use aside::{Aside, Missed};
 pub use capture::{CaptureTarget, Captured};
+pub use clipboard::{Clipboard, Held};
 pub use input::{InputEvent, InputKey, Modifier};
 pub use interface::Platform;
 pub use listing::{App, Display};

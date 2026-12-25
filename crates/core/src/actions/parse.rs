@@ -4,7 +4,7 @@ use std::iter::Peekable;
 use std::vec::IntoIter;
 
 use super::command::{
-    Button, Command, Direction, StateVerb, Target, WINDOW_SIDE_LEAST, WindowChange,
+    Button, Clip, Command, Direction, StateVerb, Target, WINDOW_SIDE_LEAST, WindowChange,
 };
 use super::key::{KeyPress, Modifiers};
 use super::lex::{Token, lex};
@@ -68,6 +68,9 @@ pub fn parse_line(line: &str) -> Result<Command, Error> {
         },
         "close" => Command::Close {
             app: args.filled("the name of the app to close")?,
+        },
+        "clipboard" => Command::Clipboard {
+            does: clipboard(&mut args)?,
         },
         "wait" => wait(&mut args)?,
         "confirm" => Command::Confirm {
@@ -222,6 +225,17 @@ fn window(args: &mut Args) -> Result<WindowChange, Error> {
             )));
         }
     })
+}
+
+fn clipboard(args: &mut Args) -> Result<Clip, Error> {
+    match args.word("get, set or clear")?.as_str() {
+        "get" => Ok(Clip::Get),
+        "set" => Ok(Clip::Set(args.quoted("the text to put there")?)),
+        "clear" => Ok(Clip::Clear),
+        other => Err(invalid(format!(
+            "unknown clipboard command `{other}`; use get, set or clear"
+        ))),
+    }
 }
 
 fn direction(word: &str) -> Option<Direction> {
