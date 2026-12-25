@@ -1,0 +1,41 @@
+name: Try
+on:
+  push:
+    branches: ["try/**"]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install --no-self-update
+      - run: |
+          sudo apt-get update
+          sudo apt-get install --yes xvfb xauth openbox gtk-3-examples python3-gi gir1.2-gtk-3.0 libxtst6 at-spi2-core dbus x11-utils
+      - env:
+          OFFHAND_REQUIRE_DISPLAY: "1"
+        shell: bash
+        run: |
+          set +e
+          display_tests() {
+            xvfb-run -a dbus-run-session -- cargo test --locked "${@:2}" -- --ignored --nocapture | tee "$RUNNER_TEMP/display-tests.log"; echo "EXPECT $1 ${*:2}"; grep "^test result: ok\. $1 passed; 0 failed" "$RUNNER_TEMP/display-tests.log"
+          }
+          display_tests 99 -p offhand-linux --lib
+          GSETTINGS_BACKEND=memory display_tests 1 -p offhand --test linux_doctor
+          display_tests 4 -p offhand --test linux_act
+          display_tests 1 -p offhand --test linux_auto
+          display_tests 1 -p offhand --test linux_confirm
+          display_tests 1 -p offhand --test linux_lists
+          display_tests 6 -p offhand --test linux_mcp
+          display_tests 4 -p offhand --test linux_mcp_gate
+          display_tests 4 -p offhand --test linux_rows
+          display_tests 3 -p offhand --test linux_rows_cli
+          display_tests 2 -p offhand --test linux_point
+          display_tests 1 -p offhand --test linux_point_cover
+          display_tests 2 -p offhand --test linux_rows_json
+          display_tests 1 -p offhand --test linux_local
+          display_tests 1 -p offhand --test linux_observe
+          display_tests 1 -p offhand --test linux_pointer
+          display_tests 1 -p offhand --test linux_screenshot
