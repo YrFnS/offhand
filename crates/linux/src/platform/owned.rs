@@ -22,6 +22,7 @@ use x11rb::protocol::xproto::Window as Id;
 use super::errors::unknown;
 use super::{ELEMENTS_MOST, LinuxPlatform, gone};
 use crate::listed::{Seen, Verdict, judge, same_maker};
+use crate::own_desktop::NOTICES;
 use crate::point_shows;
 use crate::tree;
 use crate::tree::Kept;
@@ -81,6 +82,9 @@ impl LinuxPlatform {
     /// What `Platform::glance` answers: a snapshot whose handles are kept
     /// nowhere, and which leaves those of the last one as they were.
     pub(super) fn glance_at(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
+        if window == NOTICES {
+            return self.read_notices(false);
+        }
         let handles = std::mem::take(&mut self.handles);
         let read = self.read_window(window);
         self.handles = handles;
@@ -91,6 +95,9 @@ impl LinuxPlatform {
     // shortcut: each read connects to the bus anew, two or three local
     // handshakes; keep the connection once a timing shows them.
     pub(crate) fn read_window(&mut self, window: WindowHandle) -> Result<RawElement, Error> {
+        if window == NOTICES {
+            return self.read_notices(true);
+        }
         let (mut bus, frame) = self.frame_of(window)?;
         let first = self.next_element;
         let (tree, kept) = tree::read_tree(&mut bus, frame, ELEMENTS_MOST, &mut self.next_element)?;
@@ -102,7 +109,8 @@ impl LinuxPlatform {
     /// not answer, says nothing.
     pub(super) fn maker_of(&self, window: WindowHandle) -> MadeBy {
         let Ok(id) = u32::try_from(window.0) else {
-            return MadeBy::Gone;
+            let shown = window == NOTICES && self.notices_listed().is_some();
+            return if shown { MadeBy::Unknown } else { MadeBy::Gone };
         };
         window_list::seen(&self.desktop, id).map_or(MadeBy::Unknown, MadeBy::from)
     }
@@ -118,6 +126,13 @@ impl LinuxPlatform {
     /// its handle out for.
     pub(crate) fn admit(&self, window: WindowHandle) -> Result<(), Error> {
         let handle = window.0;
+        if window == NOTICES && self.notices_listed().is_some() {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "the notifications have no place and no picture; their buttons can be pressed, \
+                 and nothing else",
+            ));
+        }
         // An X id is 32 bits wide: a larger number is no window's.
         let now = match u32::try_from(handle) {
             Ok(id) => window_list::seen(&self.desktop, id)?,
@@ -166,17 +181,19 @@ impl LinuxPlatform {
         let front = front.map(|at| owners[at].unwrap_or(at));
         let own = made.into_iter().enumerate();
         let own = own.filter(|(at, _)| owners[*at].is_none());
-        Ok(own
-            .map(|(at, (window, _))| Window {
-                focused: front == Some(at),
-                ..window
-            })
-            .collect())
+        let own = own.map(|(at, (window, _))| Window {
+            focused: front == Some(at),
+            ..window
+        });
+        Ok(own.chain(self.notices_listed()).collect())
     }
 
     /// What `Platform::owned` answers: the drop-down lists and the dialogs
     /// of the listed window `window`, front first. Their handles are good from here on.
     pub(crate) fn owned_by(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
+        if window == NOTICES {
+            return Ok(Vec::new());
+        }
         let _within = self.looks();
         self.admit(window)?;
         let made = window_list::made(&self.desktop)?;
@@ -218,6 +235,9 @@ impl LinuxPlatform {
 
     /// What `Platform::keyboard_in` answers.
     pub(super) fn has_keyboard(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
+        if window == NOTICES {
+            return Ok(window);
+        }
         let id = u32::try_from(window.0).map_err(|_| gone(window.0))?;
         if let Some(open) = self.drop_downs(id)?.iter().find(|open| open.active) {
             return Ok(open.list);

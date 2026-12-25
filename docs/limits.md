@@ -285,6 +285,13 @@ of these is an open fault: those are in the
   more, so it can be seen to jump by a few points.
 - Reading a window or running `offhand doctor` starts the accessibility bus when
   it is not running.
+- Notifications can be read, pressed and dismissed on the agent's own desktop
+  only, where offhand is the service that apps show them to. On the person's
+  desktop their own service has them: D-Bus has no call that lists what it
+  shows, and an app takes the press of an action from that service alone. What
+  is kept has no picture, and after 50 the oldest is let go. On Windows only a
+  program that was installed as a package may read notifications
+  (`UserNotificationListener`), which offhand is not.
 - The agent's own desktop needs `Xvfb` and `dbus-daemon`, which offhand looks for
   in the folders of `PATH` and never installs. The question to the person and
   the stop key stay on the person's display, so without one, or on XWayland, no
