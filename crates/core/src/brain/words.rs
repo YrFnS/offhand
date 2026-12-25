@@ -187,6 +187,31 @@ pub(super) fn answered(result: &Result<BatchResult, Error>, mode: Mode) -> Strin
     text
 }
 
+/// What a model is told of its `done` that was taken, when the person has
+/// another task by then.
+pub(super) fn was_done(reason: &str) -> String {
+    format!("you said that task is done ({})", printable(reason))
+}
+
+/// The same of its `fail`.
+pub(super) fn was_failed(reason: &str) -> String {
+    format!("you said that task cannot be done ({})", printable(reason))
+}
+
+/// What a model is told of its last reply, `answer`, which was of another task
+/// than the one it is shown now. Nothing was, before its first reply.
+pub(super) fn new_task(answer: &str) -> String {
+    let before = if answer.is_empty() {
+        String::new()
+    } else {
+        format!("{answer}. ")
+    };
+    format!(
+        "{before}Then the person gave you the task above in place of the one before it. That one \
+         is over: go on from the window as it is, with the new task alone"
+    )
+}
+
 /// Why a task is done that was one plain command, whose `line` ran in `mode`.
 pub(super) fn ran_plain(line: &str, mode: Mode) -> String {
     let ran = match mode {

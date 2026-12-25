@@ -109,6 +109,7 @@ fn every_finding_of_the_look_after_a_done_has_its_word_and_only_two_agree() {
             aside: None,
             task: "save".to_owned(),
             steps: vec![step],
+            new_tasks: Vec::new(),
             end: End::Done("saved".to_owned()),
             bounds: Run::default(),
         };

@@ -3,6 +3,7 @@
 //! the whole text is, and the line that says how the run ended comes once,
 //! after the last step.
 
+use super::typed::Typed;
 use std::cell::RefCell;
 use std::io::{self, Write};
 use std::rc::Rc;
@@ -213,7 +214,9 @@ fn watched(
         log: Rc::clone(&log),
         unflushed: Vec::new(),
     };
-    let (result, done) = run_watched(&args, Some(&mut out), |_, _| Ok((Box::new(platform), None)));
+    let (result, done) = run_watched(&args, Some(&mut out), &Typed::nothing(), |_, _| {
+        Ok((Box::new(platform), None))
+    });
     assert!(!done, "{name} is not done");
     let (rest, _) = result.expect("the run starts");
     let printed = log

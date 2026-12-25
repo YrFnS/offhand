@@ -52,6 +52,7 @@ fn ended(end: End) -> Outcome {
         aside: None,
         task: "save the draft".to_owned(),
         steps: Vec::new(),
+        new_tasks: Vec::new(),
         end,
         bounds: Run::default(),
     }

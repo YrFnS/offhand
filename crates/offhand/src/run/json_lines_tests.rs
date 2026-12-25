@@ -1,6 +1,7 @@
 //! `offhand run --json-lines`: each step is one line of JSON, printed when
 //! what became of it is known, and the lines are a contract.
 
+use super::typed::Typed;
 use std::cell::RefCell;
 use std::io::{self, Write};
 use std::rc::Rc;
@@ -59,7 +60,7 @@ fn run(name: &str, script: &str, shown: Option<Shown>) -> (Vec<String>, String, 
     let make = |_: &Config, _: Desktop| -> Result<(Box<dyn Platform>, Option<Shown>), Error> {
         Ok((Box::new(desktop()), shown))
     };
-    let (result, done) = run_watched(&args, Some(&mut out), make);
+    let (result, done) = run_watched(&args, Some(&mut out), &Typed::nothing(), make);
     let (_, data) = result.expect("the run starts");
     let printed = out.0.borrow().1.clone();
     (printed, format!("{}\n", output::success("run", data)), done)
@@ -87,7 +88,9 @@ fn a_step_holds_what_the_one_result_of_json_holds_of_it() {
     let make = |_: &Config, _: Desktop| -> Result<(Box<dyn Platform>, Option<Shown>), Error> {
         Ok((Box::new(desktop()), None))
     };
-    let (_, whole) = run_watched(&args, None, make).0.expect("the run starts");
+    let (_, whole) = run_watched(&args, None, &Typed::nothing(), make)
+        .0
+        .expect("the run starts");
     for (index, step) in whole["steps"].as_array().unwrap().iter().enumerate() {
         let line: Value = serde_json::from_str(&printed[index + 1]).expect("a line of JSON");
         let mut data = line["data"].clone();
