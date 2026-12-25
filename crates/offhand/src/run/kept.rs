@@ -88,17 +88,24 @@ impl Kept {
         _ = self.write.send(text);
     }
 
-    /// Whether it still runs, and none of the lines it printed since it was
-    /// last asked for one is such that `closes` says it closed a turn.
-    pub fn waits(&self, closes: impl Fn(&[u8]) -> bool) -> bool {
+    /// The lines it printed since it was last asked for one. None when it has
+    /// ended.
+    pub fn unasked(&self) -> Option<Vec<Vec<u8>>> {
+        let mut lines = Vec::new();
         loop {
             match self.lines.try_recv() {
-                Ok(line) if closes(&line) => return false,
-                Ok(_) => {}
-                Err(TryRecvError::Empty) => return true,
-                Err(TryRecvError::Disconnected) => return false,
+                Ok(line) => lines.push(line),
+                Err(TryRecvError::Empty) => return Some(lines),
+                Err(TryRecvError::Disconnected) => return None,
             }
         }
+    }
+
+    /// Whether it still runs, and none of those lines is such that `closes`
+    /// says it closed a turn.
+    pub fn waits(&self, closes: impl Fn(&[u8]) -> bool) -> bool {
+        let lines = self.unasked();
+        lines.is_some_and(|lines| !lines.iter().any(|line| closes(line)))
     }
 
     /// The next line it prints. The errors are those of `Started::ask`, and
