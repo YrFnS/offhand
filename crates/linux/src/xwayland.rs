@@ -3,7 +3,7 @@
 //! Under XWayland an X client is believed to see the keys and the pointer
 //! only while a window of an X11 app has them: while a native Wayland
 //! window has the keyboard, neither the stop key nor the person's own
-//! input would be seen. That is not verified (`PLAN.md`, Open questions),
+//! input would be seen. That is not verified (issue 278),
 //! and safety outranks reach, so the watches on the stop key and on the
 //! person's input refuse here until it is. Reading windows, apps,
 //! displays and pictures is not affected.

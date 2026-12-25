@@ -243,8 +243,7 @@ pub(crate) const TABLE: &[(&str, Read, bool)] = &[
     ("ab:C:", Invalid, true),
     ("ab:C:?x", Invalid, true),
     ("ab:C:#x", Invalid, true),
-    // Valid addresses the reading refuses all the same, which no yes
-    // opens: PLAN.md lists them under its open questions.
+    // Valid addresses the reading refuses all the same: no yes opens them.
     ("ssh://user@host", Invalid, true),
     ("sftp://sam@host/", Invalid, true),
     ("git+ssh://git@github.com/x/y", Invalid, true),

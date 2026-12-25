@@ -1,4 +1,4 @@
-//! More rows of `PLAN.md` that read `compiles` for Linux, run through the
+//! More features whose code is OS-independent, run through the
 //! built binary on a private X server with the stand-in app, as `linux_rows`
 //! says: raw coordinates and the mapping of pixels to points (through
 //! `offhand mcp`, the one entry point that sends a picture) and `--stdin`.

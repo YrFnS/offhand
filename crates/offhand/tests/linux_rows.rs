@@ -1,10 +1,9 @@
-//! Rows of `PLAN.md` that read `compiles` for Linux although the code under
-//! them is OS-independent, run through the built binary as `offhand act` on a
-//! private X server with a window manager, the accessibility registry and the
-//! GTK 3 stand-in app (`fixtures/standin.py rows`). Ignored by default; run
-//! as `linux_mcp` says. This part: the default dry run, the safety gate in
-//! both modes, the risk rules, the password field, `open`, and the look at
-//! the screen after a batch.
+//! Features whose code is OS-independent, run through the built binary as
+//! `offhand act` on a private X server with a window manager, the
+//! accessibility registry and the GTK 3 stand-in app (`fixtures/standin.py
+//! rows`). Ignored by default; run as `linux_mcp` says. This part: the
+//! default dry run, the safety gate in both modes, the risk rules, the
+//! password field, `open`, and the look at the screen after a batch.
 //!
 //! No line reads the person's answer: Linux cannot ask yet, so every line the
 //! gate asks about ends `needs_confirm`. A test asserts that code and the

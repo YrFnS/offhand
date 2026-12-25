@@ -206,7 +206,7 @@ fn the_longest_notes_add_their_bound_to_a_turn_and_no_more() {
         assert_eq!(added, 2 + head().chars().count() + NOTES_MOST * line);
     }
     // With the longest number a reply can have, `run.max_steps` being 1000
-    // at the most, that is the most `PLAN.md` says the notes add.
+    // at the most, that is the most the notes add.
     let line = "  in reply 1000: ".len() + NOTE_CHARS + 2;
     assert_eq!(2 + head().chars().count() + NOTES_MOST * line, 2479);
     // The words above the notes give the model the same two numbers.

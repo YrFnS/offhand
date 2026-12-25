@@ -30,8 +30,7 @@
 //! opened by its name is started as that one is, on a profile folder of
 //! offhand's own (see `own_desktop::browser`).
 //!
-//! Known limits. Nothing here works around them; `PLAN.md` holds each as an
-//! open question.
+//! Known limits. Nothing here works around them.
 //! - A host or a launcher. The refusals look at the entry's own program
 //!   file. A program that asks the shell, COM or package activation to show
 //!   something (Control Panel's `control.exe`, an installer through

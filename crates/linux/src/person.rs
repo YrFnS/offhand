@@ -32,7 +32,7 @@
 //!   the failed post stops the line first.
 //! - A turn of a smooth-scrolling wheel of a physical device is seen here
 //!   by its press of a button only if the server sends one beside the
-//!   scroll axes; that was not run (see `PLAN.md`).
+//!   scroll axes; that was not run.
 //! - A move to the point the pointer is at still makes one event, so it
 //!   is announced and matched like any other.
 //!
