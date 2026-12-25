@@ -220,6 +220,8 @@ mod travel_cover_tests;
 #[cfg(test)]
 mod travel_tests;
 #[cfg(test)]
+mod unread_tests;
+#[cfg(test)]
 mod window_front_tests;
 #[cfg(test)]
 mod window_maximize_tests;

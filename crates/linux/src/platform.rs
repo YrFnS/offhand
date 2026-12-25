@@ -8,7 +8,8 @@ use offhand_core::config::Drive;
 use offhand_core::error::Error;
 use offhand_core::platform::{
     Answer, App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent,
-    OpenTarget, PersonInput, PersonWatch, Placed, Platform, RawElement, Window, WindowHandle,
+    OpenTarget, PersonInput, PersonWatch, Placed, Platform, RawElement, ReadPresses, Window,
+    WindowHandle,
 };
 
 use crate::a11y_bus::{self, Named};
@@ -301,6 +302,10 @@ impl Platform for LinuxPlatform {
         self.watch = None;
         self.watch = Some(Watch::start(key, self.request)?);
         Ok(Vec::new())
+    }
+
+    fn read_presses_by(&mut self, reader: &ReadPresses) {
+        self.watch.iter().for_each(|watch| watch.read_by(reader));
     }
 
     /// The watch on the person's own mouse and keyboard (`person`). One

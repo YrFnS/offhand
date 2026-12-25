@@ -22,6 +22,9 @@ mod open_tests;
 mod person;
 mod post;
 mod tree;
+mod unread;
+#[cfg(test)]
+mod unread_tests;
 mod window;
 
 pub use action::ElementAction;
@@ -35,6 +38,7 @@ pub use open::{OpenTarget, Started, pick, pick_told};
 pub use person::{PersonInput, PersonWatch};
 pub use post::{DragPart, Posted};
 pub use tree::{ElementHandle, RawElement};
+pub use unread::{KEPT, ReadPresses, Unread};
 pub use window::{Placed, Window, WindowHandle, WindowState};
 
 use crate::error::{Error, ErrorCode};
