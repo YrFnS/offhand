@@ -85,6 +85,9 @@ mod tree;
 mod until_modal;
 #[cfg(test)]
 mod until_modal_tests;
+mod virtual_desktop;
+#[cfg(test)]
+mod virtual_desktop_tests;
 mod watch;
 #[cfg(test)]
 mod watch_tests;

@@ -242,7 +242,8 @@ pub(crate) fn shown(hwnd: HWND) -> bool {
     visible && hwnd != desktop && !cloaked(hwnd)
 }
 
-fn cloaked(hwnd: HWND) -> bool {
+/// True for a window the compositor hides though it counts as visible.
+pub(crate) fn cloaked(hwnd: HWND) -> bool {
     let mut cloaked = 0_u32;
     // SAFETY: this attribute is one 32-bit value, and the pointer and size
     // passed are those of `cloaked`.

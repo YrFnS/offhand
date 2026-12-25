@@ -27,7 +27,8 @@
 //!   setting `drive.front_tap` on, core then presses one key through
 //!   `input`, which the app in front takes, and asks again; off, as it is
 //!   by default, core asks once. No thread's input is attached to
-//!   another's, and the pointer is not moved.
+//!   another's, and the pointer is not moved. A window of another virtual
+//!   desktop is `refused` before anything is asked (`virtual_desktop`).
 //!
 //! A window is changed whatever its frame offers the person: one with no
 //! maximize button is maximized, one with no sizing border resized, when
@@ -152,6 +153,9 @@ pub(crate) fn arrange(
     let Some(request) = request(to, &was) else {
         return Ok(was);
     };
+    if request == Request::Front {
+        crate::virtual_desktop::here(hwnd)?;
+    }
     if !ask(hwnd, request)? {
         return Ok(read(hwnd));
     }
