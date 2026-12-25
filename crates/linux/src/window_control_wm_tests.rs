@@ -331,11 +331,10 @@ fn a_window_comes_back_from_maximized_to_the_place_it_was_moved_to() {
 
 #[test]
 #[ignore = "starts a window manager on the X display and resizes a window of its own"]
-fn a_window_that_holds_its_size_is_read_for_the_request_time_and_no_longer() {
+fn a_window_that_holds_its_size_is_answered_once_it_has_stopped_changing() {
     let _turn = turn();
     stay_connected();
-    let request = Duration::from_millis(500);
-    let mut brief = LinuxPlatform::new(request).expect("an X server answers at DISPLAY");
+    let mut platform = platform();
     let own = Desktop::open(PATIENCE).expect("a connection of the test's own");
     // The least and the most size are one (the flags PMinSize and
     // PMaxSize): the window manager gives the window no other.
@@ -345,29 +344,23 @@ fn a_window_that_holds_its_size_is_read_for_the_request_time_and_no_longer() {
     (hints[5], hints[6], hints[7], hints[8]) = (300, 200, 300, 200);
     hint(&own, held, hints);
     done(own.conn().map_window(held));
-    let _window_manager = window_manager(&mut brief);
+    let _window_manager = window_manager(&mut platform);
     let window = WindowHandle(held.into());
-    listed(&mut brief, |listed| listed.handle == window);
+    listed(&mut platform, |listed| listed.handle == window);
 
     let started = Instant::now();
-    let answered = brief.window(window, Some(RESIZE));
+    let answered = platform.window(window, Some(RESIZE));
     let took = started.elapsed();
     let answered = answered.expect("the window is read back");
     // Not as asked, which core answers `refused` for, with what it is.
     assert!(!answered.shows(RESIZE), "{answered:?}");
     assert_eq!((answered.bounds.width, answered.bounds.height), (300, 200));
-    assert!(
-        took >= request,
-        "answered after {took:?}, before the wait was over"
-    );
-    // A second over for the reads on a loaded machine: a wait of four
-    // times the request time is not within it.
-    let over = Duration::from_secs(1);
-    assert!(took < request + over, "answered after {took:?}");
+    // Far below the request time, with room for a loaded machine.
+    assert!(took < PATIENCE / 4, "answered after {took:?}");
     println!(
-        "RAN: a window that takes one size was asked for another and read for {} ms of a \
-         request time of {} ms, then answered as it is",
+        "RAN: a window that takes one size was asked for another and answered as it is after \
+         {} ms of a request time of {} ms",
         took.as_millis(),
-        request.as_millis()
+        PATIENCE.as_millis()
     );
 }

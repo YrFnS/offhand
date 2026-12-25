@@ -217,6 +217,8 @@ mod web_window;
 mod web_window_tests;
 mod window_control;
 #[cfg(test)]
+mod window_control_still_tests;
+#[cfg(test)]
 mod window_control_tests;
 #[cfg(test)]
 mod window_control_wm_tests;

@@ -34,6 +34,9 @@ mod unread;
 #[cfg(test)]
 mod unread_tests;
 mod window;
+pub mod window_still;
+#[cfg(test)]
+mod window_still_tests;
 
 pub use action::ElementAction;
 pub use answer::Answer;

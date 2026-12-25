@@ -6,11 +6,11 @@
 //! never forced past it. A message goes to the root window, where the
 //! window manager listens; the server takes it at once and no app is waited
 //! on. The window is then read every `LOOK` until it shows what was asked
-//! and `STEADY` reads in a row have given it the same, or the wait is over,
-//! and what is read then is the answer: never what was asked. A window
-//! manager moves a window it brings back in steps and gives it the front
-//! on its own time, so one read that shows the change may be of a window
-//! still on its way.
+//! and `STEADY` reads in a row have given it the same, or it has stopped
+//! changing without that (`Still`), or the wait is over, and what is read
+//! then is the answer: never what was asked. A window manager moves a
+//! window it brings back in steps and gives it the front on its own time,
+//! so one read that shows the change may be of a window still on its way.
 //!
 //! Which window manager there is, and what it does, is read each time from
 //! the root window: `_NET_SUPPORTING_WM_CHECK` names a window of its own
@@ -86,6 +86,7 @@ use std::time::{Duration, Instant};
 use offhand_core::actions::WindowChange;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Placed;
+use offhand_core::platform::window_still::Still;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask,
@@ -155,10 +156,8 @@ fn managed(desktop: &Desktop, atoms: &Atoms) -> Result<Manager, Error> {
 }
 
 /// What `Platform::window` answers for `id`, which the platform has
-/// admitted. `wait` is the longest the window is read for after a request.
-// shortcut: a window whose app or window manager takes none of a change,
-// or a part of it, is read for the whole of `wait` before the answer says
-// so; end the wait when the window has stopped changing once that costs.
+/// admitted. `wait` is the longest the window is read for after a request;
+/// one that takes none of a change, or a part of it, is answered sooner.
 pub(crate) fn arrange(
     desktop: &Desktop,
     id: Id,
@@ -196,14 +195,17 @@ pub(crate) fn arrange(
         return Ok(was);
     };
     ask(desktop, &atoms, id, request)?;
-    let deadline = Instant::now() + wait;
+    let asked = Instant::now();
+    let mut still = Still::new(was, asked);
     // The read before this one, and how many in a row gave the same.
     let (mut last, mut same) = (None, 0);
     loop {
         let now = now(&atoms)?;
         same = steady(last.as_ref(), &now, same);
         last = Some(now);
-        if settled(to, &was, &now, same) || Instant::now() >= deadline {
+        let at = Instant::now();
+        let over = at.duration_since(asked) >= wait || still.stopped(now, at);
+        if settled(to, &was, &now, same) || over {
             return Ok(now);
         }
         sleep(LOOK);
