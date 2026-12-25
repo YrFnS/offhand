@@ -11,9 +11,10 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, ES_PASSWORD, WINDOW_EX_STYLE, WINDOW_STYLE, WS_POPUP,
+    CreateWindowExW, DestroyWindow, ES_PASSWORD, WINDOW_STYLE, WS_CHILD, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
 };
-use windows::core::w;
+use windows::core::{PCWSTR, w};
 
 use super::TreeReader;
 use super::held::{Held, VALUE_UNITS, asked, content, cut, of_window};
@@ -47,7 +48,7 @@ fn described(description: &str) -> Held {
     }
 }
 
-/// A window that is a text field with "made-up" in it, and never shown.
+/// A window that is a text field with "made-up" in it, which no person sees.
 pub(super) struct Field(pub HWND);
 
 /// Held by a test for as long as it has a reader: Windows refuses to start
@@ -59,27 +60,37 @@ pub(super) fn one_reader() -> MutexGuard<'static, ()> {
 
 impl Field {
     pub fn new(style: i32) -> Self {
-        let style = WINDOW_STYLE(style as u32) | WS_POPUP;
-        // SAFETY: the strings are literals that end in a zero, and every
-        // other argument is a value or none.
-        let made = unsafe {
-            CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                w!("EDIT"),
-                w!("made-up"),
-                style,
-                0,
-                0,
-                90,
-                30,
-                None,
-                None,
-                None,
-                None,
-            )
-        };
-        Self(made.expect("Windows makes the field"))
+        Self(made(
+            w!("made-up"),
+            WINDOW_STYLE(style as u32) | WS_POPUP,
+            None,
+        ))
     }
+}
+
+/// A text field with `text` in it, in the window `parent` when it is a part.
+/// It takes no focus, and one that is no part is far outside every display.
+fn made(text: PCWSTR, style: WINDOW_STYLE, parent: Option<HWND>) -> HWND {
+    let place = if parent.is_some() { 0 } else { -30_000 };
+    // SAFETY: the strings are literals that end in a zero, and every other
+    // argument is a value or none.
+    let made = unsafe {
+        CreateWindowExW(
+            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            w!("EDIT"),
+            text,
+            style,
+            place,
+            place,
+            90,
+            30,
+            parent,
+            None,
+            None,
+            None,
+        )
+    };
+    made.expect("Windows makes the field")
 }
 
 impl Drop for Field {
@@ -109,6 +120,38 @@ fn a_window_that_is_a_password_field_is_not_asked_what_it_holds() {
     let plain: Vec<_> = held(0).into_values().map(|held| held.value).collect();
     assert_eq!(plain, [Some("made-up".to_owned())]);
     assert!(held(ES_PASSWORD).is_empty());
+}
+
+#[test]
+fn what_is_inside_a_password_field_is_not_asked_what_it_holds() {
+    let _one = one_reader();
+    let _apartment = ComApartment::new().expect("COM starts");
+    let reader = TreeReader::new(Duration::from_secs(3)).expect("UI Automation starts");
+    // A window with a text field beside a password field, which has another
+    // text field in it that is not marked as a password.
+    // UI Automation lists only the parts that show.
+    let window = Field(made(w!("made-up"), WS_POPUP | WS_VISIBLE, None));
+    let part = |text, style: i32, parent| {
+        let style = WINDOW_STYLE(style as u32) | WS_CHILD | WS_VISIBLE;
+        made(text, style, Some(parent))
+    };
+    let _beside = part(w!("beside"), 0, window.0);
+    let secret = part(w!("secret"), ES_PASSWORD, window.0);
+    let _inside = part(w!("inside"), 0, secret);
+    // SAFETY: the reader's objects are live, and the window is there.
+    let (element, tree) = unsafe {
+        let element = reader.automation.ElementFromHandle(window.0);
+        let element = element.expect("the window is an element");
+        let tree = element.BuildUpdatedCache(&reader.tree_request);
+        (element, tree.expect("the window is read"))
+    };
+    let ask = reader.to_ask(window.0, &tree, &[]);
+    let ask = ask.expect("the tree says what to ask");
+    let holdings = reader.holdings((window.0, &element), &tree, &ask);
+    let holdings = holdings.expect("the fields answer");
+    let mut held: Vec<_> = holdings.into_values().filter_map(|one| one.value).collect();
+    held.sort();
+    assert_eq!(held, ["beside", "made-up"]);
 }
 
 #[test]
