@@ -36,8 +36,8 @@ impl Asking {
 /// marks that nothing in it can end: a window that draws text from right to
 /// left orders it by them (`dialog_order` in the Linux crate). Text on its way into a password field, or a field for the
 /// details of a payment card, is not shown, only how long it is: the screen
-/// may be in view of others, and the person approves that it is typed, not
-/// what it says. `end` is the element a drag ends on, which the person
+/// may be in view of others, and the person approves that it is typed or
+/// set, not what it says. `end` is the element a drag ends on, which the person
 /// approves with the one it starts on.
 pub(super) fn question(
     command: &Command,

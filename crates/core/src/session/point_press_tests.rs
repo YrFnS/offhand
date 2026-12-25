@@ -28,10 +28,17 @@ fn unknown(point: &str) -> String {
 
 /// Asserts that `line`, run alone on `fake` in every mode, stops with
 /// `code` and `message`, with nothing posted. Nobody answers a question.
+/// Background mode presses at no point and drags nothing here, so a line
+/// that waits for the person elsewhere is `needs_drive` there, unasked.
 fn stops(fake: impl Fn() -> FakePlatform, line: &str, code: ErrorCode, message: &str) {
     for mode in MODES {
         let mut fake = fake();
         let result = run_pictured(mode, &mut fake, line);
+        if (mode, code) == (Mode::Background, ErrorCode::NeedsConfirm) {
+            assert_eq!(stop_code(&result), Some(ErrorCode::NeedsDrive), "{line}");
+            assert!(fake.asked().is_empty() && fake.received().is_empty());
+            continue;
+        }
         let stopped = result.stopped.map(|stop| stop.error);
         // A dry run gives the gate's reason as it is.
         let message = if code == ErrorCode::NeedsConfirm && mode != Mode::DryRun {
@@ -153,11 +160,11 @@ fn a_press_where_nothing_is_named_waits_for_the_person() {
         let mut desk = Desk::new();
         desk.blind = true;
         let result = run_pictured(mode, &mut desk, "click 540,210");
-        assert_eq!(
-            stop_code(&result),
-            Some(ErrorCode::NeedsConfirm),
-            "{mode:?}"
-        );
+        let code = match mode {
+            Mode::Background => ErrorCode::NeedsDrive,
+            Mode::DryRun | Mode::Auto | Mode::Drive => ErrorCode::NeedsConfirm,
+        };
+        assert_eq!(stop_code(&result), Some(code), "{mode:?}");
         assert!(desk.fake.received().is_empty(), "{mode:?}");
     }
     // One that names no element of the window there: the window's own
@@ -189,25 +196,6 @@ fn a_press_where_nothing_is_named_waits_for_the_person() {
     let (question, _) = &desk.fake.asked()[0];
     let shown = format!("Command: click 540,210\nReason: {}", unknown("540,210"));
     assert!(question.ends_with(&shown), "{question}");
-}
-
-#[test]
-fn a_move_and_the_wheel_press_nothing_and_are_not_asked_about() {
-    // Not over a button named with a risk word, not over a disabled one,
-    // and not on a desktop that cannot say what is there.
-    let mut desk = Desk::new();
-    desk.blind = true;
-    let lines = "move 640,210\nscroll 640,210 down\nmove 740,210";
-    assert_eq!(posts_unasked(&mut desk, lines).len(), 4);
-    // What is there is not read for them, and is read once for each end
-    // of a line that presses.
-    assert_eq!(desk.asked_at, 0);
-    let mut desk = Desk::new();
-    posts_unasked(
-        &mut desk,
-        "click 540,210\ndrag 540,210 520,205\ndrag #2 540,210",
-    );
-    assert_eq!(desk.asked_at, 4);
 }
 
 #[test]

@@ -95,7 +95,7 @@ struct Seen {
     typing: Option<ElementHandle>,
     /// Each element the line names, in the order it names them.
     named: Vec<Spot>,
-    /// Each point the line names, and what a press there lands on.
+    /// Each point the line names, and what is there.
     points: Points,
 }
 
@@ -262,6 +262,7 @@ pub(super) fn admit<'a>(
             let Some(asking) = asking else {
                 return Err(Error::new(ErrorCode::NeedsConfirm, reason));
             };
+            background::askable(frame, command, &seen.named)?;
             own_mouse::would_land(platform, frame, command, &seen.named, rules)?;
             ask::approval(platform, asking, command, (element, end), &reason)?;
             let now = see(platform, frame, snapshot, command, rules)?;

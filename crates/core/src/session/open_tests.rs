@@ -104,17 +104,20 @@ fn a_dry_run_passes_the_line_and_looks_for_nothing_on_the_machine() {
 }
 
 #[test]
-fn a_folder_and_another_scheme_wait_for_the_person_in_every_mode() {
+fn a_folder_and_another_scheme_wait_for_the_person_in_every_mode_that_opens() {
     for line in [r#"open "C:\\Users\\Sam""#, r#"open "mailto:a@b.c""#] {
         for mode in MODES {
             // Nobody answers.
             let mut fake = machine();
             let result = run(mode, &mut fake, line);
-            assert_eq!(
-                stop_code(&result),
-                Some(ErrorCode::NeedsConfirm),
-                "{mode:?}: {line}"
-            );
+            let (code, asked) = match mode {
+                Mode::DryRun => (ErrorCode::NeedsConfirm, 0),
+                // It opens nothing on the person's desktop, so it asks nobody.
+                Mode::Background => (ErrorCode::NeedsDrive, 0),
+                Mode::Auto | Mode::Drive => (ErrorCode::NeedsConfirm, 1),
+            };
+            assert_eq!(stop_code(&result), Some(code), "{mode:?}: {line}");
+            assert_eq!(fake.asked().len(), asked, "{mode:?}: {line}");
             assert!(fake.opened().is_empty(), "{mode:?}: {line}");
         }
     }
