@@ -23,6 +23,9 @@ mod act_tests;
 mod app_list;
 #[cfg(test)]
 mod app_list_tests;
+mod apps_kept;
+#[cfg(test)]
+mod apps_kept_tests;
 mod cache;
 mod capture;
 #[cfg(test)]

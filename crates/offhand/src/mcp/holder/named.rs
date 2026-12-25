@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use super::Holder;
 use super::stopped::Stopped;
+use crate::agents::KEPT_OUT;
 use crate::args::Pick;
 
 fn refused(why: &str) -> Error {
@@ -167,7 +168,13 @@ impl Holder {
         let own = self.named.as_ref();
         let own = own.map(|named| format!("session {}\n", named.as_str()));
         let one = |session: &Listed| {
-            let app = offhand_core::text::printable(&session.app);
+            // Another session's settings may let it have an app that these
+            // keep out.
+            let app = if self.apps.shows(&session.app) {
+                offhand_core::text::printable(&session.app)
+            } else {
+                KEPT_OUT.trim_matches(['(', ')']).to_owned()
+            };
             let in_use = if session.in_use {
                 ", in use by another offhand"
             } else {

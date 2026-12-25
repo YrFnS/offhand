@@ -121,6 +121,8 @@ pub(crate) struct OwnDesktop {
     browser: Option<offhand_core::config::Browser>,
     /// The setting `own_desktop.packaged_apps`, once the platform was given it.
     pub(crate) packaged: Vec<String>,
+    /// The apps `open` does not start (see `apps_kept`).
+    pub(crate) apps: offhand_core::config::Apps,
     /// The profile folder of this desktop's browser, once one was started.
     /// Dropped after the job was ended, which is when it may be emptied.
     profile: OnceCell<profile::Profile>,
@@ -180,6 +182,7 @@ impl OwnDesktop {
             view: None,
             browser: None,
             packaged: Vec::new(),
+            apps: Default::default(),
             profile: OnceCell::new(),
             browser_program: OnceCell::new(),
             opened: opened::Opened::default(),

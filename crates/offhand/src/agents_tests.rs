@@ -49,7 +49,7 @@ impl Scratch {
         scratch
     }
 
-    fn file(&self) -> PathBuf {
+    pub fn file(&self) -> PathBuf {
         self.0.join("config.toml")
     }
 
@@ -69,7 +69,7 @@ impl Scratch {
         Config::from_toml(&fs::read_to_string(self.file()).unwrap()).unwrap()
     }
 
-    fn agent(&self, client: &str, mode: Mode, desktop: Desktop) -> Seat {
+    pub fn agent(&self, client: &str, mode: Mode, desktop: Desktop) -> Seat {
         let seat = seat(&self.config(), client, mode, desktop).unwrap();
         seat.listed().unwrap();
         seat
