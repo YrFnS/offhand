@@ -169,6 +169,9 @@ mod open_launch_tests;
 #[cfg(test)]
 mod open_tests;
 mod over;
+mod overlay;
+#[cfg(test)]
+mod overlay_tests;
 mod own_desktop;
 mod pane;
 mod person;

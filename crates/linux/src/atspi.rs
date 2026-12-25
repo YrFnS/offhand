@@ -117,6 +117,13 @@ pub(crate) fn parent(bus: &mut Bus, node: &Node) -> Result<Message, Error> {
     bus.method(&node.app, &node.path, PROPERTIES, "Get", &property)
 }
 
+/// The call that asks `page`, a web page, for its address.
+pub(crate) fn page_address(bus: &mut Bus, page: &Node) -> Result<Message, Error> {
+    let document = "org.a11y.atspi.Document";
+    let (app, path) = (&page.app, &page.path);
+    bus.method(app, path, document, "GetAttributeValue", &"DocURL")
+}
+
 /// The one object an answer names, whether it is the body of a call
 /// (`at_point`, `selected_child`) or a property (`parent`). None for a refusal and for the
 /// object an app gives in place of none.
