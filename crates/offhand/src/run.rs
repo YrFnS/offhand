@@ -56,6 +56,7 @@ use self::told::Told;
 pub use self::typed::Typed;
 use self::window::{named, own_window};
 
+mod acp;
 mod answer;
 mod api;
 mod asked;
@@ -81,6 +82,8 @@ mod json_lines;
 #[cfg(test)]
 mod json_lines_tests;
 
+#[cfg(test)]
+mod acp_tests;
 #[cfg(test)]
 mod api_tests;
 #[cfg(test)]
