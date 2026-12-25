@@ -59,9 +59,10 @@ is checked in review.
 - **Layers.** Three kinds of crate: `core` (grammar, safety gate, session,
   protocol; no OS code, no `unsafe`), one platform crate per OS that
   implements core's `Platform` trait, and the `offhand` binary (CLI and MCP)
-  that wires one platform to core. Dependencies point inward: core depends on
-  neither a platform crate nor the binary. Module names follow the areas in
-  `PLAN.md`.
+  that wires one platform to core. Around that one stands the C library
+  (`crates/c`), which only hands C's pointers to a session of its server
+  (`inside`). Dependencies point inward: core depends on neither a platform
+  crate nor the binary. Module names follow the areas in `PLAN.md`.
 - **One file, one job, 400 lines.** The cap covers every `.rs` file. Tests
   live in a sibling `<name>_tests.rs`.
 - **One feature, one module, one registration line.** Deleting the module and
@@ -81,8 +82,8 @@ is checked in review.
   that releases them on every exit path, panics included. Shipped code returns
   errors with a stable code; an `expect` states why the case cannot happen,
   and bare `unwrap` stays in tests.
-- **`unsafe` lives in platform crates,** each block under a `SAFETY:` comment
-  naming the invariant it relies on.
+- **`unsafe` lives in platform crates and the C library,** each block under a
+  `SAFETY:` comment naming the invariant it relies on.
 - **Remove whole.** A removed feature takes its code, tests, `PLAN.md` row and
   docs in the same commit.
 
