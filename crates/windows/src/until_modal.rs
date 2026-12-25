@@ -23,7 +23,7 @@ use windows::Win32::Foundation::{E_FAIL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::StationsAndDesktops::{GetThreadDesktop, HDESK, SetThreadDesktop};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
+    IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern, IUIAutomationRangeValuePattern,
     IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
     UIA_E_TIMEOUT,
 };
@@ -50,6 +50,7 @@ impl Pattern for IUIAutomationTogglePattern {}
 impl Pattern for IUIAutomationSelectionItemPattern {}
 impl Pattern for IUIAutomationExpandCollapsePattern {}
 impl Pattern for IUIAutomationValuePattern {}
+impl Pattern for IUIAutomationRangeValuePattern {}
 
 /// A pattern on its way to the thread that calls it.
 struct Sent<T: Pattern>(T);

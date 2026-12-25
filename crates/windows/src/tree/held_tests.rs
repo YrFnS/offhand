@@ -7,7 +7,8 @@ use std::time::Duration;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     UIA_ButtonControlTypeId, UIA_DataItemControlTypeId, UIA_EditControlTypeId,
-    UIA_ListItemControlTypeId, UIA_TitleBarControlTypeId, UIA_TreeItemControlTypeId,
+    UIA_ListItemControlTypeId, UIA_SliderControlTypeId, UIA_TitleBarControlTypeId,
+    UIA_TreeItemControlTypeId,
 };
 
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -254,4 +255,19 @@ fn only_an_element_that_may_hold_something_costs_a_request() {
     assert!(asked(UIA_ButtonControlTypeId, &valued(true)));
     assert!(!asked(UIA_ButtonControlTypeId, &plain()));
     assert!(!asked(UIA_TreeItemControlTypeId, &plain()));
+}
+
+#[test]
+fn a_slider_holds_the_number_its_range_says() {
+    let slider = Properties {
+        range: true,
+        ..plain()
+    };
+    let held = Held {
+        value: Some("2.5".to_owned()),
+        described: None,
+    };
+    assert!(asked(UIA_SliderControlTypeId, &slider));
+    let shown = content(UIA_SliderControlTypeId, "WPF", &slider, held);
+    assert_eq!(shown.as_deref(), Some("2.5"));
 }
