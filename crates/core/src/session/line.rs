@@ -102,6 +102,7 @@ impl Session {
             let (on, again) = ((self.window, self.desktop), &mut go);
             let posting = super::own_post::Posting {
                 rules,
+                speed: person.pointer_speed(),
                 again,
                 snapshot,
             };

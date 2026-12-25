@@ -34,8 +34,9 @@ use crate::platform::menu::{thread_of, told};
 
 /// How long an app is given to act on the move back before the button comes
 /// up.
-// shortcut: a constant, and an app that takes longer drops where the drag
-// had got to; make it a setting when one is met.
+// Fixed: it is waited only when a drag was cut short, by the person's stop
+// for one, which is not to take longer. An app that takes longer drops where
+// the drag had got to.
 const CATCHES_UP: Duration = Duration::from_millis(500);
 
 /// The window a drag's button went down in and the thread that made it,

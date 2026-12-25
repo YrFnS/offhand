@@ -85,6 +85,7 @@ ask_again = 2
 retries = 2
 retry_millis = 1000
 changing_texts = 3
+remembers = 10
 instructions = ""
 
 [run.app_notes]

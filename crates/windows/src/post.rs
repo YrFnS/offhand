@@ -90,8 +90,9 @@ mod plain;
 mod plain_tests;
 
 /// How long a post waits for room in a full message queue.
-// shortcut: a constant, since no run filled a queue; make it a setting
-// when an app is met that reads its messages slower than this allows.
+// Fixed: Windows holds 10,000 messages in a queue, so an app that makes no
+// room in this time has stopped reading them, and a longer wait would only
+// say so later. No run has filled a queue.
 const QUEUE_WAIT: Duration = Duration::from_secs(2);
 
 /// One message: its number, `wParam` and `lParam`.

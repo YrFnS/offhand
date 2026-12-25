@@ -14,7 +14,8 @@ use crate::xdg::Places;
 /// The most bytes a `.desktop` file may have and be read. Real ones are a
 /// few kilobytes; one longer than this is not read as an entry at all,
 /// because cut short it would say what its file does not.
-// shortcut: a constant, not a setting, until a real entry comes near it.
+// Fixed: it only keeps a file that is no entry out of memory, and a real one is
+// far from it.
 pub(crate) const ENTRY_BYTES: u64 = 256 * 1024;
 
 /// How many folders deep below an `applications` folder files are looked

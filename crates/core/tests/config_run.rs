@@ -17,6 +17,7 @@ fn the_defaults_bound_a_task_and_the_golden_file_names_each() {
         retries: 2,
         retry_millis: 1000,
         changing_texts: 3,
+        remembers: 10,
         instructions: String::new(),
         app_notes: BTreeMap::new(),
     };
@@ -24,7 +25,7 @@ fn the_defaults_bound_a_task_and_the_golden_file_names_each() {
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("run").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(10));
+    assert_eq!(named.map(toml::Table::len), Some(11));
 }
 
 #[test]
@@ -48,6 +49,7 @@ fn each_number_is_held_to_its_bounds_by_name() {
         ("retries", 0, 10),
         ("retry_millis", 1, 60_000),
         ("changing_texts", 0, 20),
+        ("remembers", 1, 100),
     ] {
         for inside in [least, most] {
             let text = format!("[run]\n{key} = {inside}");

@@ -13,8 +13,8 @@ use crate::safety::RiskRules;
 
 /// How long an app is given to act on the first press. With the looks it stays
 /// under the 400 ms GTK and Qt give a double click, and the 500 of Windows.
-// shortcut: a constant, and an app that acts later puts what it likes there;
-// read the system's own double click time when a longer wait is needed.
+// Fixed: the system's own double click time bounds it. An app that acts later
+// puts what it likes there.
 const ANSWERS: Duration = Duration::from_millis(200);
 /// All the time there is, of which a slow look leaves less to wait: a
 /// platform asks Chromium until it can trust the answer, on Windows for 280 ms.

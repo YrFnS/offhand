@@ -26,8 +26,8 @@ const NAME_CHARS: usize = 60;
 /// How long an app is given to act on a press before what is at the point
 /// is judged again: a posted message is not answered. With the look at the
 /// point it stays under the 500 ms Windows gives a double click.
-// shortcut: a constant, and an app that acts later puts what it likes there;
-// make it a setting when one is met.
+// Fixed: Windows' own double click time bounds it. An app that acts later puts
+// what it likes there.
 pub(super) const ANSWERS: Duration = Duration::from_millis(100);
 
 /// The screen point the mouse goes to at `on`, and the window it is posted

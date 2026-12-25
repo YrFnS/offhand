@@ -32,9 +32,9 @@ use crate::cache;
 const CHROMIUM: &str = "Chrome";
 
 /// How long the answer for a point must stay the same (the module's note).
-// shortcut: a constant, and a page that holds its script for longer than
-// this at a time can still be read as it was before; ask the page itself
-// when an app is met that does.
+// Fixed: it follows from how Chromium answers, not from what a person wants,
+// and a shorter one was wrong. A page that holds its script for longer than
+// this at a time can still be read as it was before.
 const SETTLED: Duration = Duration::from_millis(200);
 
 /// How long to wait before a point is asked about again.
