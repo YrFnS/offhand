@@ -155,7 +155,8 @@ impl Api {
         let starts = || answer::starts(body, keyed);
         let reply = match self {
             Self::Chat => {
-                let message = read.as_ref().and_then(|r| r.pointer("/choices/0/message"));
+                let choice = read.as_ref().and_then(|r| r.pointer("/choices/0"));
+                let message = choice.and_then(|choice| choice.get("message"));
                 let message = message.ok_or_else(|| {
                     ModelError::Final(format!(
                         "the endpoint answered {status} with what is no chat completion (is \
@@ -163,6 +164,9 @@ impl Api {
                         starts()
                     ))
                 })?;
+                // Some local servers leave out why a whole reply ended.
+                let stop = choice.and_then(|choice| choice["finish_reason"].as_str());
+                whole_chat(stop.or(Some("stop")))?;
                 message["content"].as_str().unwrap_or_default().to_owned()
             }
             Self::Messages { reply_tokens } => {
@@ -189,6 +193,24 @@ impl Api {
             )));
         }
         Ok(reply.to_owned())
+    }
+}
+
+/// `whole` for a chat completion, by its `finish_reason`.
+pub(super) fn whole_chat(stop: Option<&str>) -> Result<(), ModelError> {
+    match stop {
+        Some("stop") => Ok(()),
+        Some("length") => Err(ModelError::Final(
+            "the reply was cut off at the most its endpoint lets it hold".to_owned(),
+        )),
+        Some("content_filter") => Err(ModelError::Final(
+            "the model's service cut the reply off".to_owned(),
+        )),
+        Some(_) | None => Err(ModelError::Transient(
+            "the endpoint did not say that its reply was whole (its `finish_reason` is \
+             not `stop`)"
+                .to_owned(),
+        )),
     }
 }
 

@@ -184,3 +184,27 @@ fn with_no_address_it_is_the_services_own_and_over_https() {
     assert_eq!(api.base(""), "https://api.anthropic.com/v1");
     assert_eq!(api.base("http://127.0.0.1:9/v1/"), "http://127.0.0.1:9/v1");
 }
+
+/// Half of a line can be a line of its own: `click #1` of `click #12`.
+#[test]
+fn a_reply_that_was_cut_off_is_not_taken_when_it_comes_in_one_piece() {
+    let reply = |stop: serde_json::Value| {
+        let body = serde_json::json!({
+            "choices": [{ "message": { "content": "click #1" }, "finish_reason": stop }],
+        });
+        Api::Chat.reply(200, body.to_string().as_bytes(), false)
+    };
+    for stop in ["length", "content_filter"] {
+        assert!(
+            matches!(reply(stop.into()), Err(ModelError::Final(_))),
+            "{stop}"
+        );
+    }
+    assert!(matches!(
+        reply("tool_calls".into()),
+        Err(ModelError::Transient(_))
+    ));
+    for whole in ["stop".into(), serde_json::Value::Null] {
+        assert_eq!(reply(whole).as_deref(), Ok("click #1"));
+    }
+}
