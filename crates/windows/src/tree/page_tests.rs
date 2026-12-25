@@ -5,12 +5,14 @@
 use std::time::Duration;
 
 use offhand_core::config::Web;
+use offhand_core::perception::Role;
+use offhand_core::platform::{ElementHandle, RawElement};
 use windows::Win32::UI::Accessibility::{
     UIA_ButtonControlTypeId, UIA_CONTROLTYPE_ID, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
     UIA_PaneControlTypeId, UIA_WindowControlTypeId,
 };
 
-use super::page::{Page, PageReads};
+use super::page::{Page, PageReads, behind, without};
 
 /// The control types of the first read, 48 elements: the browser's own
 /// frame. The first two are the window and a pane of framework `Win32`,
@@ -106,6 +108,32 @@ fn firefox_is_told_by_its_framework_id_too() {
     assert!(missing(&frame));
     let page = [frame[0], (UIA_DocumentControlTypeId, "Gecko"), frame[1]];
     assert!(!missing(&page));
+}
+
+/// As Firefox 162 listed its pages with a second tab in front. With none on
+/// screen, all stay.
+#[test]
+fn a_page_of_a_tab_behind_is_left_out_while_one_shows() {
+    let pages = [(Some(1), true), (Some(2), true), (Some(3), false)];
+    assert_eq!(behind(&pages), [1, 2]);
+    assert!(behind(&pages[..2]).is_empty());
+    assert!(behind(&[]).is_empty());
+
+    let page = |id: u64| RawElement {
+        identity: Some(id),
+        children: vec![RawElement::new(
+            ElementHandle(id + 10),
+            Role::Button,
+            "in it",
+        )],
+        ..RawElement::new(ElementHandle(id), Role::Document, "page")
+    };
+    let mut root = RawElement::new(ElementHandle(0), Role::Window, "browser");
+    let mut frame = RawElement::new(ElementHandle(9), Role::Group, "");
+    frame.children = vec![page(1), page(2), page(3)];
+    root.children = vec![frame];
+    without(&mut root, &[1, 2]);
+    assert_eq!(root.children[0].children, [page(3)]);
 }
 
 #[test]
