@@ -1,5 +1,6 @@
 //! `set` on the two controls of a web page whose value Chromium says it
-//! sets when it does not (`mapping::setting`).
+//! sets when it does not (`mapping::setting`). Firefox refuses the value of
+//! the first, and is the same otherwise.
 //!
 //! A closed list, a `select`: the option of that name is chosen. It lists
 //! its options only while it is open. So it is opened, the option is looked
@@ -16,17 +17,21 @@ use offhand_core::platform::ElementAction;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     ExpandCollapseState_Expanded, IUIAutomationElement, UIA_E_ELEMENTNOTAVAILABLE,
+    UIA_FrameworkIdPropertyId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::core::HRESULT;
 
 use super::WindowsPlatform;
 use crate::act::{self, Failed};
+use crate::cache;
 use crate::classic::{self, Classic, forms};
-use crate::mapping::Setting;
+use crate::mapping::{GECKO, Setting};
 use crate::own_desktop::OwnDesktop;
 use crate::range::{self, number};
 use crate::tree;
+
+mod date;
 
 /// How long a list may take to show its options once it is open, how long a
 /// page to close one itself once an option is chosen, how long a list that
@@ -47,6 +52,12 @@ const LATE_LOOK: Duration = Duration::from_millis(100);
 /// What setting the value of `element` does, as it was just read.
 pub(super) fn setting(element: &IUIAutomationElement) -> Setting {
     tree::properties(element).map_or(Setting::Nothing, |read| read.setting)
+}
+
+/// Whether Firefox draws `element`, as it was just read.
+fn of_firefox(element: &IUIAutomationElement) -> windows::core::Result<bool> {
+    let framework = cache::text(element, UIA_FrameworkIdPropertyId)?;
+    Ok(framework.as_deref() == Some(GECKO))
 }
 
 /// Whether the list of a combo box may be opened: on the agent's own
@@ -172,9 +183,44 @@ impl WindowsPlatform {
         };
         let wait = if chosen.is_ok() { CLOSES } else { LOOK };
         close(closed, wait, || {
-            _ = self.perform(list, window, &ElementAction::Collapse);
+            // One that stays open is seen by the next read.
+            _ = self.shut(window, list);
         });
         chosen
+    }
+
+    /// Closes the open `list` and chooses nothing. Firefox answers a collapse
+    /// with success and leaves the list open. The choice of the option that
+    /// is chosen already closes it, and the page hears of no change.
+    fn shut(&self, window: HWND, list: &IUIAutomationElement) -> Result<(), Failed> {
+        if of_firefox(list)? {
+            let chosen = |option: &IUIAutomationElement| {
+                tree::properties(option).is_ok_and(|read| read.selected == Some(true))
+            };
+            let options = self.options_of(window, list)?.into_iter();
+            if let Some(option) = options.map(|(_, option)| option).find(chosen) {
+                let option = self.reader.refresh(&option)?;
+                return self.perform(&option, window, &ElementAction::Select);
+            }
+        }
+        self.perform(list, window, &ElementAction::Collapse)
+    }
+
+    /// The options that the open `list` shows. Firefox puts them into a window
+    /// of their own, which `window` owns, and lists none below the list: the
+    /// frontmost with any is the one that was just opened.
+    fn options_of(
+        &self,
+        window: HWND,
+        list: &IUIAutomationElement,
+    ) -> windows::core::Result<Vec<(String, IUIAutomationElement)>> {
+        let below = self.reader.options(window, list)?;
+        if !below.is_empty() || !of_firefox(list)? {
+            return Ok(below);
+        }
+        let popups = self.popups(window).unwrap_or_default().into_iter();
+        let mut held = popups.filter_map(|popup| self.reader.options_in(popup).ok());
+        Ok(held.find(|options| !options.is_empty()).unwrap_or_default())
     }
 
     /// Selects the option of the open `list` called `name`.
@@ -185,7 +231,7 @@ impl WindowsPlatform {
         name: &str,
     ) -> Result<(), Failed> {
         let look = || {
-            let options = self.reader.options(window, list)?;
+            let options = self.options_of(window, list)?;
             let option = options.iter().find(|(option, _)| option == name);
             let option = option.map(|(_, option)| self.reader.refresh(option));
             windows::core::Result::Ok((!options.is_empty(), option.transpose()?))

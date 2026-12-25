@@ -1,18 +1,14 @@
-//! What a WPF window on a desktop of offhand's own takes of typed text: a
-//! measurement, which decides whether `type` may reach the controls that WPF
-//! draws. Ignored by default; run by hand with
+//! Text and keys that offhand posts for the fields of a WPF window, on a
+//! desktop of its own (`post::wpf`): that each character is in the field it
+//! was for and nowhere else, and what is refused. Ignored by default; run by
+//! hand with
 //! `cargo test -p offhand-windows --test own_wpf_typing -- --ignored --nocapture`.
 //!
-//! offhand refuses text for such a control, and the test holds that it says
-//! so. Then it does by itself what `post::drawn` does for a web page, which no
-//! run has shown for WPF: it asks the field to take the keyboard inside its
-//! window, reads whether it has it, and posts a character and a key to that
-//! window. Lines that start `MEASURED` say what the field held then, and what
-//! became of a table's cell that was `set`. Read them, since no outcome fails
-//! the test: with the field asked holding `ab` and the other nothing, in every
-//! run, `WPF` can go on the list `SHOWN` there.
-//!
-//! Nothing of it comes to the person's desktop.
+//! PowerShell makes the windows, in a job that ends with the test: Windows
+//! PowerShell with the WPF of the .NET Framework, and PowerShell 7, where it
+//! is installed, with that of .NET. Nothing of it comes to the person's
+//! desktop, and a thread there holds that their window in front and their
+//! keyboard stayed theirs.
 
 #![cfg(windows)]
 
@@ -20,140 +16,362 @@
 mod own_browser_edge;
 #[allow(dead_code)]
 mod own_desk;
+mod own_input_person;
 mod own_wpf;
 
+use std::path::Path;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use offhand_core::error::ErrorCode;
+use offhand_core::actions::{Key, Modifiers, NamedKey};
+use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Role;
-use offhand_core::platform::{ElementAction, Platform, Posted, RawElement, WindowHandle};
+use offhand_core::platform::{
+    ElementAction, ElementHandle, Menu, Platform, Posted, RawElement, WindowHandle,
+};
 use offhand_windows::WindowsPlatform;
 use own_browser_edge::Job;
-use own_desk::{all, in_front, same_front};
+use own_desk::{all, wait_for};
+use own_input_person::watch;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation, IUIAutomationElement, IUIAutomationLegacyIAccessiblePattern,
-    SELFLAG_TAKEFOCUS, TreeScope_Descendants, UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId,
-};
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CHAR, WM_KEYDOWN, WM_KEYUP};
-use windows::core::{BSTR, Result};
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CHAR, WM_CLOSE, WM_KEYDOWN};
 
-/// Two fields, and a table with one cell that can be written.
-const SCRIPT: &str = "foreach ($name in 'First', 'Second') { \
-        $field = New-Object Windows.Controls.TextBox; \
-        [Windows.Automation.AutomationProperties]::SetName($field, $name); \
-        [void]$panel.Children.Add($field) }; \
+const FIELDS: [&str; 3] = ["First", "Second", "Third"];
+
+/// What the window notes in the line that starts "told:": what its buttons
+/// were pressed for, and how long its password is.
+const HARD: &str = "$window.Height = 800; \
+    $told = New-Object Windows.Controls.TextBlock -Property @{ Text='told:' }; \
+    [void]$panel.Children.Add($told); \
+    function note($what) { $told.Text += ' ' + $what }; \
+    function put($kind, $name) { \
+        $made = New-Object ('Windows.Controls.' + $kind); \
+        [Windows.Automation.AutomationProperties]::SetName($made, $name); \
+        [void]$panel.Children.Add($made); $made }; \
+    $first = put 'TextBox' 'First'; \
+    $secret = put 'PasswordBox' 'Secret'; \
+    $secret.Add_PasswordChanged({ note ('secret' + $secret.Password.Length) }); \
+    $hands = put 'TextBox' 'Hands'; $hands.Add_GotKeyboardFocus({ [void]$first.Focus() }); \
+    $soon = put 'TextBox' 'Soon'; $later = [Action]{ [void]$first.Focus() }; \
+    $soon.Add_GotKeyboardFocus({ [void]$window.Dispatcher.BeginInvoke($later) }); \
+    $off = put 'TextBox' 'Off'; $off.IsEnabled = $false; \
+    $locked = put 'TextBox' 'Locked'; $locked.IsReadOnly = $true; \
+    $lines = put 'TextBox' 'Lines'; $lines.AcceptsReturn = $true; \
+    $rich = put 'RichTextBox' 'Rich'; $rich.Add_TextChanged({ note 'rich' }); \
+    $hops = put 'TextBox' 'Hops'; \
+    $hops.Add_TextChanged({ if ($hops.Text.Length -eq 2) { [void]$go.Focus() } }); \
+    $locks = put 'TextBox' 'Locks'; \
+    $locks.Add_TextChanged({ if ($locks.Text.Length -eq 2) { $locks.IsReadOnly = $true } }); \
+    $written = put 'ComboBox' 'Written'; $written.IsEditable = $true; \
+    [void]$written.Items.Add('Pears'); \
+    $pick = put 'ComboBox' 'Pick'; [void]$pick.Items.Add('Plums'); \
+    $go = put 'Button' 'Go'; $go.Content = '_Go'; $go.IsDefault = $true; \
+    $go.Add_Click({ note 'go' }); \
+    $stop = put 'Button' 'Stop'; $stop.Content = '_Stop'; $stop.IsCancel = $true; \
+    $stop.Add_Click({ note 'stop' }); $window.Add_Closing({ $_.Cancel = $true }); \
+    $menu = New-Object Windows.Controls.ContextMenu -Property @{ PlacementTarget=$first }; \
+    $quit = New-Object Windows.Controls.MenuItem -Property @{ Header='_Quit' }; \
+    $quit.Add_Click({ note 'quit' }); [void]$menu.Items.Add($quit); \
+    $opens = put 'Button' 'Opens'; $opens.Add_Click({ $menu.IsOpen = $true }); \
     $rows = New-Object Data.DataTable; [void]$rows.Columns.Add('Fruit'); \
     [void]$rows.Rows.Add('Apples'); \
-    $table = New-Object Windows.Controls.DataGrid -Property @{ Height=100; \
-        ItemsSource=$rows.DefaultView }; \
-    [void]$panel.Children.Add($table)";
+    $table = put 'DataGrid' 'Table'; $table.Height = 80; $table.ItemsSource = $rows.DefaultView; \
+    function another($title, $name) { \
+        $made = New-Object Windows.Window -Property @{ Title=$title; Width=300; Height=200 }; \
+        $box = New-Object Windows.Controls.TextBox; $made.Content = $box; \
+        [Windows.Automation.AutomationProperties]::SetName($box, $name); \
+        $made.Add_ContentRendered({ [void]$this.Activate(); [void]$this.Content.Focus() }); \
+        $made }; \
+    $side = put 'Button' 'Side'; $side.Add_Click({ (another 'beside' 'Beside').Show() }); \
+    $asks = put 'Button' 'Asks'; $asks.Add_Click({ $modal = another 'modal' 'Asked'; \
+        $modal.Owner = $window; [void]$modal.ShowDialog() })";
 
-/// Asks the field called `name` of `window` for the keyboard of its window, and
-/// says whether it read as having it within half a second.
-fn asked(automation: &IUIAutomation, window: HWND, name: &str) -> Result<bool> {
-    let field = || -> Result<IUIAutomationElement> {
-        // SAFETY: `automation` and what it returns are live COM objects, and
-        // the handle and the variant go by value and by reference to a local.
-        unsafe {
-            let root = automation.ElementFromHandle(window)?;
-            let name = VARIANT::from(BSTR::from(name));
-            let is = automation.CreatePropertyCondition(UIA_NamePropertyId, &name)?;
-            root.FindFirst(TreeScope_Descendants, &is)
-        }
-    };
-    let field = field()?;
-    // SAFETY: `field` and the pattern are live COM objects.
-    unsafe {
-        let legacy: IUIAutomationLegacyIAccessiblePattern =
-            field.GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId)?;
-        legacy.Select(SELFLAG_TAKEFOCUS as i32)?;
-        for _ in 0..50 {
-            if field.CurrentHasKeyboardFocus()?.as_bool() {
-                return Ok(true);
-            }
-            sleep(Duration::from_millis(10));
-        }
-    }
-    Ok(false)
+struct Tried {
+    platform: WindowsPlatform,
+    window: WindowHandle,
 }
 
-/// Posts the character `a` and a press of the key B to `window`.
-fn typed(window: HWND) -> Result<()> {
-    for (message, w, l) in [
-        (WM_CHAR, 0x61, 1),
-        (WM_KEYDOWN, 0x42, 0x0030_0001),
-        (WM_KEYUP, 0x42, 0xC030_0001_u32 as i32 as isize),
-    ] {
-        // SAFETY: the call takes its arguments by value.
-        unsafe { PostMessageW(Some(window), message, WPARAM(w), LPARAM(l)) }?;
+impl Tried {
+    fn new(job: &Job, shell: &Path, script: &str) -> Self {
+        let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
+            .expect("Windows makes a desktop and UI Automation starts");
+        let window = own_wpf::show_in(&mut platform, job, shell, script);
+        Self { platform, window }
     }
+
+    fn read(&mut self, window: WindowHandle) -> RawElement {
+        wait_for(|| self.platform.snapshot(window).ok()).expect("the window is read")
+    }
+
+    /// The first element that `is`, in a new read of `window`.
+    fn found(&mut self, window: WindowHandle, is: impl Fn(&RawElement) -> bool) -> RawElement {
+        let read = self.read(window);
+        let found = all(&read).into_iter().find(|element| is(element));
+        found.expect("the window lists it").clone()
+    }
+
+    fn named(&mut self, window: WindowHandle, name: &str) -> RawElement {
+        self.found(window, |element| {
+            element.name == name && element.role != Role::Text
+        })
+    }
+
+    fn value(&mut self, window: WindowHandle, name: &str) -> String {
+        self.named(window, name).value.unwrap_or_default()
+    }
+
+    fn told(&mut self) -> String {
+        let window = self.window;
+        self.found(window, |element| element.name.starts_with("told:"))
+            .name
+    }
+
+    fn text(&mut self, window: WindowHandle, name: &str, text: &str) -> Result<(), Error> {
+        let to = self.named(window, name).handle;
+        let text = text.to_owned();
+        self.platform.post(window, &Posted::Text { to, text })
+    }
+
+    fn key(&mut self, name: &str, key: Key, held: Modifiers) -> Result<(), Error> {
+        let window = self.window;
+        let to = self.named(window, name).handle;
+        self.platform
+            .post(window, &Posted::Key { to, key }.held(held))
+    }
+
+    /// Holds that no text and no key gets to the element called `name`.
+    fn refuses(&mut self, name: &str, code: ErrorCode) {
+        let (window, none) = (self.window, Modifiers::default());
+        for posted in [
+            self.text(window, name, "gs"),
+            self.key(name, Key::Char('g'), none),
+        ] {
+            let refused = posted.expect_err(name);
+            assert_eq!(refused.code, code, "{name}: {refused}");
+            println!("RAN: {name}: {refused}");
+        }
+    }
+
+    fn does(&mut self, name: &str, action: &ElementAction) {
+        let window = self.window;
+        let on = self.named(window, name).handle;
+        self.platform.act(on, action).expect(name);
+    }
+
+    fn fields(&mut self) -> [ElementHandle; 3] {
+        let read = self.read(self.window);
+        let named = |name| all(&read).into_iter().find(|element| element.name == name);
+        FIELDS.map(|name| named(name).expect(name).handle)
+    }
+}
+
+/// Posts one message for `key` to `window` with none of offhand's checks, and
+/// gives the app the time to do what it does with it.
+fn unchecked(window: WindowHandle, message: u32, key: char) {
+    let (window, key) = (HWND(window.0 as usize as *mut _), WPARAM(key as usize));
+    // SAFETY: the call takes its arguments by value.
+    let posted = unsafe { PostMessageW(Some(window), message, key, LPARAM(1)) };
+    posted.expect("the window takes the message");
     sleep(Duration::from_millis(500));
-    Ok(())
 }
 
-fn values(platform: &mut WindowsPlatform, window: WindowHandle) -> Vec<(String, Option<String>)> {
-    let read = platform.snapshot(window).expect("the window is read");
-    let fields = all(&read).into_iter();
-    let fields = fields.filter(|e| ["First", "Second"].contains(&e.name.as_str()));
-    fields.map(|e| (e.name.clone(), e.value.clone())).collect()
-}
-
-fn cell(read: &RawElement) -> Option<RawElement> {
-    let holds = |e: &&RawElement| e.capabilities.set_value && e.value.as_deref() == Some("Apples");
-    all(read).into_iter().find(holds).cloned()
+fn each_character_is_in_the_field_asked(shell: &Path) {
+    let person = watch();
+    let job = Job::new();
+    let mut tried = Tried::new(&job, shell, own_wpf::FIELDS);
+    let window = tried.window;
+    for run in 0..3 {
+        let fields = tried.fields();
+        let mut should = FIELDS.map(|_| String::new());
+        let started = Instant::now();
+        for (index, character) in ('a'..='z').cycle().take(300).enumerate() {
+            let at = (index * 7 + index / 5) % 3;
+            should[at].push(character);
+            let (to, text) = (fields[at], character.to_string());
+            let posted = tried.platform.post(window, &Posted::Text { to, text });
+            posted.unwrap_or_else(|refused| panic!("{index}: {refused}"));
+        }
+        let took = started.elapsed();
+        assert_eq!(FIELDS.map(|name| tried.value(window, name)), should);
+        println!("RAN: 300 characters in turn in {took:.1?}, run {run}, each in its field");
+        for name in FIELDS {
+            tried.does(name, &ElementAction::SetValue(String::new()));
+        }
+    }
+    let text = "héß→日本 😀 x: ".repeat(15);
+    let started = Instant::now();
+    tried.text(window, "Second", &text).expect("it is posted");
+    let took = started.elapsed();
+    assert_eq!(tried.value(window, "Second"), text);
+    let count = text.chars().count();
+    println!("RAN: {count} characters in {took:.1?}, whole");
+    drop(job);
+    drop(tried);
+    println!(
+        "RAN: theirs were theirs in {} looks",
+        person.same_throughout()
+    );
 }
 
 #[test]
-#[ignore = "makes a desktop of its own and starts Windows PowerShell on it; read what it prints"]
-fn what_a_wpf_window_takes_of_typed_text_and_of_a_cell_that_is_set() {
-    let front = in_front();
-    let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
-        .expect("Windows makes a desktop and UI Automation starts");
-    let job = Job::new();
-    let window = own_wpf::show(&mut platform, &job, SCRIPT);
-    let read = platform.snapshot(window).expect("the window is read");
-    let field = all(&read)
-        .into_iter()
-        .find(|e| e.role == Role::TextField && e.name == "First")
-        .expect("the window has the field")
-        .handle;
-    let text = "x".to_owned();
-    let refused = platform.post(window, &Posted::Text { to: field, text });
-    let refused = refused.expect_err("nothing shows that it arrives");
-    assert_eq!(refused.code, ErrorCode::Unsupported);
-    assert!(refused.message.contains("WPF"), "{refused}");
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn each_character_is_in_the_field_it_was_for() {
+    each_character_is_in_the_field_asked(&own_wpf::powershell());
+}
 
-    // SAFETY: the class id is a valid GUID, and the platform has started COM
-    // on this thread.
-    let automation: IUIAutomation =
-        unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }
-            .expect("UI Automation starts");
-    let hwnd = HWND(window.0 as usize as *mut _);
-    for name in ["First", "Second", "First"] {
-        let has = asked(&automation, hwnd, name);
-        let posted = typed(hwnd);
-        let now = values(&mut platform, window);
-        println!("MEASURED: asked {name}, which had the keyboard: {has:?}; {posted:?}; {now:?}");
+#[test]
+#[ignore = "makes a desktop of its own and starts PowerShell 7 on it, where it is installed"]
+fn each_character_is_in_the_field_it_was_for_in_the_wpf_of_dotnet() {
+    match own_wpf::powershell_7() {
+        Some(shell) => each_character_is_in_the_field_asked(&shell),
+        None => println!("SKIPPED: PowerShell 7 is not installed"),
     }
+}
 
-    let read = platform.snapshot(window).expect("the window is read");
-    match cell(&read) {
-        None => println!("MEASURED: no cell of the table lists `set`"),
-        Some(cell) => {
-            let pears = ElementAction::SetValue("Pears".to_owned());
-            let set = platform.act(cell.handle, &pears);
-            sleep(Duration::from_millis(500));
-            let now = platform.element(cell.handle).map(|cell| cell.value);
-            println!(
-                "MEASURED: {:?} {:?}: set {set:?}, and it holds {now:?}",
-                cell.role, cell.name
-            );
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn no_character_goes_astray_and_no_key_presses_a_button() {
+    let (none, person, job) = (Modifiers::default(), watch(), Job::new());
+    let mut tried = Tried::new(&job, &own_wpf::powershell(), HARD);
+    let window = tried.window;
+
+    // A field that hands the keyboard on, that is off or only read, and what
+    // is no field. One in a cell and one in a combo box come below.
+    for name in ["Hands", "Soon", "Off", "Locked"] {
+        tried.refuses(name, ErrorCode::Refused);
+    }
+    for name in ["Rich", "Table", "Written", "Pick", "Go"] {
+        tried.refuses(name, ErrorCode::Unsupported);
+    }
+    for key in [NamedKey::Enter, NamedKey::Escape] {
+        for name in ["First", "Lines"] {
+            let refused = tried.key(name, Key::Named(key), none);
+            assert_eq!(refused.expect_err(name).code, ErrorCode::Refused);
         }
     }
+    for text in ["a\nb", "a\tb"] {
+        let refused = tried.text(window, "Lines", text);
+        assert_eq!(refused.expect_err(text).code, ErrorCode::Refused);
+    }
+    assert_eq!(tried.told(), "told:");
+    for name in ["First", "Lines", "Locked", "Hands", "Soon"] {
+        assert_eq!(tried.value(window, name), "", "{name}");
+    }
+
+    // The keyboard is moved to a button, and the field is locked, after "ab".
+    tried
+        .text(window, "Hops", "abgsgs")
+        .expect("it is asked again");
+    assert_eq!(tried.value(window, "Hops"), "abgsgs");
+    let locks = tried.text(window, "Locks", "abgsgs");
+    let locks = locks.expect_err("it can only be read by then");
+    assert!(locks.message.contains("the first 2 characters"), "{locks}");
+    assert_eq!(tried.value(window, "Locks"), "ab");
+    assert_eq!(tried.told(), "told:");
+
+    // Keys, one of them with Ctrl, and a password, which core asks about.
+    tried.text(window, "First", "abc").expect("it is posted");
+    for key in [NamedKey::Backspace, NamedKey::Home, NamedKey::Delete] {
+        tried
+            .key("First", Key::Named(key), none)
+            .expect("it is posted");
+    }
+    assert_eq!(tried.value(window, "First"), "b");
+    let ctrl = Modifiers::parse("ctrl").expect("it is a modifier");
+    tried
+        .key("First", Key::Char('a'), ctrl)
+        .expect("it is posted");
+    tried
+        .key("First", Key::Char('x'), none)
+        .expect("it is posted");
+    assert_eq!(tried.value(window, "First"), "x");
+    tried.text(window, "Secret", "ab").expect("it is posted");
+    assert_eq!(tried.told(), "told: secret1 secret2");
+
+    // The field of a combo box, and that of a cell that is being written.
+    let inner = |element: &RawElement| element.role == Role::TextField && element.name.is_empty();
+    let to = tried.found(window, inner).handle;
+    let text = "Pe".to_owned();
+    let refused = tried.platform.post(window, &Posted::Text { to, text });
+    let refused = refused.expect_err("it would choose an option");
+    assert_eq!(refused.code, ErrorCode::Unsupported);
+    let holds = |element: &RawElement| element.capabilities.press && element.name == "Apples";
+    let cell = tried.found(window, holds).handle;
+    tried
+        .platform
+        .act(cell, &ElementAction::Press)
+        .expect("a press writes it");
+    let apples = |element: &RawElement| {
+        element.role == Role::TextField && element.value.as_deref() == Some("Apples")
+    };
+    let to = tried.found(window, apples).handle;
+    let text = "s".to_owned();
+    let posted = tried.platform.post(window, &Posted::Text { to, text });
+    let now = tried.platform.element(to).map(|cell| cell.value);
+    println!("RAN: a cell that is being written: {posted:?}, and it holds {now:?}");
+
+    // With a list, a menu and another window of the app open, and a dialog.
+    tried.does("Pick", &ElementAction::Expand);
+    assert_eq!(tried.named(window, "Pick").state.expanded, Some(true));
+    tried.text(window, "First", "q").expect("it is posted");
+    // Core posts nothing while a menu is open. Were it to, the field takes it.
+    tried.does("Opens", &ElementAction::Press);
+    let open = wait_for(|| (tried.platform.menu(window).ok()? == Menu::Keys).then_some(()));
+    assert!(open.is_some(), "the menu opens");
+    tried.text(window, "First", "q").expect("it is posted");
+    assert_eq!(tried.value(window, "First"), "xqq");
+    tried.does("Side", &ElementAction::Press);
+    let beside = wait_for(|| {
+        let windows = tried.platform.windows().ok()?.into_iter();
+        let mut beside = windows.filter(|window| window.title == "beside");
+        beside.next().map(|window| window.handle)
+    });
+    let beside = beside.expect("the other window shows");
+    tried.text(beside, "Beside", "one").expect("it is posted");
+    tried.text(window, "First", " two").expect("it is posted");
+    tried
+        .text(beside, "Beside", " three")
+        .expect("it is posted");
+    assert_eq!(tried.value(window, "First"), "xqq two");
+    assert_eq!(tried.value(beside, "Beside"), "one three");
+    tried.does("Asks", &ElementAction::Press);
+    let modal = wait_for(|| tried.platform.owned(window).ok()?.first().copied());
+    let modal = modal.expect("the dialog opens");
+    let refused = tried.text(window, "First", "gs");
+    let refused = refused.expect_err("the dialog would take it");
+    assert!(refused.message.contains("dialog"), "{refused}");
+    assert_eq!(tried.value(modal, "Asked"), "");
+    tried.text(modal, "Asked", "in it").expect("it is posted");
+    assert_eq!(tried.value(modal, "Asked"), "in it");
+
+    assert_eq!(tried.value(window, "First"), "xqq two");
+    assert_eq!(tried.told(), "told: secret1 secret2");
+
+    // What is refused above, posted all the same: into the dialog, and on the
+    // buttons.
+    unchecked(window, WM_CHAR, 'm');
+    assert_eq!(tried.value(modal, "Asked"), "in itm");
+    let modal = HWND(modal.0 as usize as *mut _);
+    // SAFETY: the call takes its arguments by value.
+    let closed = unsafe { PostMessageW(Some(modal), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+    closed.expect("the dialog takes the message");
+    let gone = wait_for(|| tried.platform.owned(window).ok()?.is_empty().then_some(()));
+    assert!(gone.is_some(), "the dialog stayed");
+    // It is asked first, and has the keyboard when it is refused.
+    tried.refuses("Locked", ErrorCode::Refused);
+    unchecked(window, WM_CHAR, 'g');
+    assert_eq!(tried.told(), "told: secret1 secret2 go");
+    for (key, pressed) in [('\r', "go go"), ('\u{1b}', "go go stop")] {
+        tried
+            .key("First", Key::Named(NamedKey::Home), none)
+            .expect("it is posted");
+        unchecked(window, WM_KEYDOWN, key);
+        assert_eq!(tried.told(), format!("told: secret1 secret2 {pressed}"));
+    }
     drop(job);
-    same_front(front);
+    drop(tried);
+    println!(
+        "RAN: theirs were theirs in {} looks",
+        person.same_throughout()
+    );
 }
