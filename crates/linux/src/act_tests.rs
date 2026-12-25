@@ -198,6 +198,7 @@ fn element(fake: &Fake, path: &str, action: &ElementAction, active: bool) -> Res
         password: path == "/secret",
         parent_selects: path == "/row" || path == "/picked",
         pane: None,
+        reads_text: false,
     };
     perform(&mut bus, &kept, action, active)
 }

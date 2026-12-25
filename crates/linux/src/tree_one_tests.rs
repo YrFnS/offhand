@@ -27,6 +27,7 @@ fn kept(path: &str, password: bool) -> Kept {
         password,
         parent_selects: false,
         pane: None,
+        reads_text: false,
     }
 }
 

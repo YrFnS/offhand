@@ -132,6 +132,8 @@ fn a_window_whose_page_did_not_come_did_not_change_when_it_is_read_alone() {
     let missing = || {
         let mut tree = tree();
         tree.state.page_unread = true;
+        tree.state.page_withheld = true;
+        tree.state.elements_unread = true;
         tree
     };
     let mut fake = fake();

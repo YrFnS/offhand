@@ -9,6 +9,7 @@ use crate::atspi::{self, Fact, Node};
 use crate::bus::{Answer, read};
 use crate::mapping::{self, Facts};
 use crate::pane::{Pane, Place, ROOT_PANE, moved, shown};
+use crate::said::plain;
 
 /// What the first trip of a level asks of each element, in this order.
 pub(crate) const WHAT: [Fact; 5] = [
@@ -29,6 +30,10 @@ pub(crate) struct Read {
     pub(crate) children: Vec<usize>,
     /// Its app no longer knows it: it went away while the tree was read.
     pub(crate) gone: bool,
+    /// Not all of its children are among what was read: there was no room.
+    pub(crate) cut: bool,
+    /// Its text is asked for after the rest (`said::texts`).
+    pub(crate) reads_text: bool,
     /// It is a cell of a table of which only the part in view is read.
     pub(crate) in_part: bool,
     /// Where the element that holds it is in the list of what was read.
@@ -54,6 +59,8 @@ impl Read {
             value: None,
             children: Vec::new(),
             gone: false,
+            cut: false,
+            reads_text: false,
             in_part: false,
             holder: 0,
             around: None,
@@ -110,7 +117,7 @@ impl Read {
             return;
         };
         self.facts.role = role;
-        self.name = atspi::held(name).unwrap_or_default();
+        self.name = plain(atspi::held(name).unwrap_or_default());
         self.facts.states = atspi::states(states);
         let interfaces: Vec<String> = read(interfaces).unwrap_or_default();
         self.facts.offer(&interfaces);

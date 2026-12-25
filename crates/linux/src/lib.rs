@@ -183,6 +183,9 @@ mod popup;
 mod process;
 #[cfg(test)]
 mod process_tests;
+mod said;
+#[cfg(test)]
+mod said_tests;
 mod select;
 #[cfg(test)]
 mod settle_live_tests;
@@ -209,6 +212,9 @@ mod watch;
 mod watch_tests;
 #[cfg(test)]
 mod web_tests;
+mod web_window;
+#[cfg(test)]
+mod web_window_tests;
 mod window_control;
 #[cfg(test)]
 mod window_control_tests;

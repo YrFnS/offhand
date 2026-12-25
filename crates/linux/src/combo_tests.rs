@@ -104,6 +104,7 @@ fn set(fake: &Fake, path: &str, name: &str) -> Result<(), Error> {
         password: false,
         parent_selects: false,
         pane: None,
+        reads_text: false,
     };
     let action = ElementAction::SetValue(name.to_owned());
     perform(&mut bus, &kept, &action, true)

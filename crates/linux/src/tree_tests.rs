@@ -290,6 +290,8 @@ fn the_read_stops_at_the_count_and_a_tree_that_loops_ends() {
     let asked = |path: &str| fake.calls().iter().any(|call| call.contains(path));
     // What is past the count is not asked.
     assert!(asked("/greyed") && !asked("/entry"));
+    let whole = tree(&fake, 10).expect("the tree is read");
+    assert!(all.state.elements_unread && !whole.state.elements_unread);
 
     let looped = vec![
         Thing {
@@ -308,6 +310,8 @@ fn the_read_stops_at_the_count_and_a_tree_that_loops_ends() {
     // The frame, and `/a` once; the element its app does not know is left
     // out, as one that went away while the tree was read.
     assert_eq!(flat(&all).len(), 2);
+    // Full, and what is left has been read already.
+    assert!(!tree(&fake, 3).expect("a tree").state.elements_unread);
 }
 
 #[test]
@@ -333,7 +337,8 @@ fn a_table_is_asked_for_its_children_only_when_they_fit() {
 
     // One more cell than fits, and the app is not asked to list any.
     let fake = app("large", table(&["/cell", "/cell"]));
-    assert_eq!(flat(&tree(&fake, 2).expect("a tree")).len(), 1);
+    let large = tree(&fake, 2).expect("a tree");
+    assert!(flat(&large).len() == 1 && large.state.elements_unread);
     assert!(!fake.calls().contains(&listed));
     let counted = format!("{APP} /frame Get ChildCount");
     assert!(fake.calls().contains(&counted));
