@@ -147,6 +147,17 @@ impl Side {
         counted.is_ok()
     }
 
+    /// How many lines were counted.
+    pub fn lines(&self) -> usize {
+        self.shared.lines.load(SeqCst)
+    }
+
+    /// Goes on from `lines`, which an earlier process counted of the session
+    /// that this one goes on with.
+    pub fn goes_on_from(&self, lines: usize) {
+        self.shared.lines.fetch_max(lines, SeqCst);
+    }
+
     /// Whether `most` lines were counted.
     pub fn used_up(&self, most: usize) -> bool {
         self.shared.lines.load(SeqCst) >= most

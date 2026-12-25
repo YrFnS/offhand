@@ -6,7 +6,7 @@
 //! mode its real input, which core's session holds and `unpause` lifts.
 
 use offhand_core::actions::parse_batch;
-use offhand_core::agents::Seat;
+use offhand_core::agents::{Name, Seat, Session as Listed};
 use offhand_core::config::{Actions, Config, Drive, Limits, Safety, ScreenshotSettings};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
@@ -24,6 +24,9 @@ mod after;
 #[cfg(test)]
 mod after_tests;
 mod beside;
+mod named;
+#[cfg(test)]
+mod named_tests;
 mod own;
 #[cfg(test)]
 mod own_named_tests;
@@ -77,6 +80,8 @@ pub struct Holder {
     /// It as one agent of the list on this computer. None for one that
     /// cannot act.
     seat: Option<Seat>,
+    /// The name the session goes by (see `named`).
+    named: Option<Name>,
     /// Whether the reply now being written is owed a picture.
     owed: bool,
     /// The elements whose numbers go on that picture. None when nobody asked
@@ -106,6 +111,7 @@ impl Holder {
             bound: None,
             side: Side::default(),
             seat: None,
+            named: None,
             owed: false,
             numbered: None,
             read_only: false,
@@ -267,6 +273,7 @@ impl Holder {
         {
             unpause::advise(&mut result, &bound.session);
         }
+        self.leaves(platform);
         result
     }
 
@@ -297,7 +304,8 @@ impl Holder {
 
     /// Four lines: the mode and the desktop, the current window, the latest
     /// snapshot number, and whether the session is stopped or paused, and
-    /// before the last its number in the list of agents, once it acts. Each
+    /// before the last its number in the list of agents, once it acts, after
+    /// its name and those of other sessions, where there are any. Each
     /// other window of the session has a line after the current one's. A
     /// session that is not on the desktop asked for says so in a line
     /// after the first (see `Desktop::set_aside`), and one in auto mode
@@ -305,7 +313,7 @@ impl Holder {
     /// looks at no key: of the person's stop it knows what the last
     /// `observe`, `act` or `status_after_look` saw.
     pub fn status(&self) -> String {
-        self.report(None)
+        self.report(None, &[])
     }
 
     /// `status`, after the bound session has looked at its stop key, so a
@@ -323,22 +331,25 @@ impl Holder {
         // The caller's own stop is said as what it is, and is no key that
         // cannot be watched.
         let key = |why: &&Error| ![HALTED, OVERTAKEN].contains(&&*why.message);
-        self.report(unwatched.as_ref().filter(key))
+        self.leaves(platform);
+        let names = self.others_named(platform);
+        self.report(unwatched.as_ref().filter(key), &names)
     }
 
-    fn report(&self, unwatched: Option<&Error>) -> String {
+    fn report(&self, unwatched: Option<&Error>, names: &[Listed]) -> String {
         let window = self.windows();
         let snapshot = self.bound.as_ref().map_or_else(
             || "none".to_owned(),
             |bound| bound.session.number().to_string(),
         );
         format!(
-            "mode {}{}{}\n{}{}window {window}\nsnapshot {snapshot}\n{}{}",
+            "mode {}{}{}\n{}{}window {window}\nsnapshot {snapshot}\n{}{}{}",
             self.mode.as_str(),
             self.own.said(self.bound.is_some()),
             read_only::note(self.read_only),
             self.own.aside(),
             self.real_input(),
+            self.names_said(names),
             self.place(),
             self.state(unwatched)
         )

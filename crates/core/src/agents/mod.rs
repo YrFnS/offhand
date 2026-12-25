@@ -16,6 +16,8 @@
 //! and for the window with the handle 103, which an agent works,
 //! `window-103.lock` and `window-103.json` (see `claim`), with the number
 //! of the display before that of the window where each display has its own.
+//! A session whose caller gave it a name has two files more, which stay after
+//! it ended (see `named`).
 //!
 //! `stop-key.json` says when an agent last pressed the stop key, while others
 //! were there (see `turns`), and `clipboard.lock` is locked by the one that has
@@ -42,12 +44,14 @@ mod entry;
 mod files;
 mod list;
 mod lock;
+mod named;
 mod seat;
 mod turns;
 
 pub use entry::{Entry, Named, State};
 pub use files::Files;
 pub use list::{Agent, list, stop, stop_one};
+pub use named::{Left, Name, Session};
 pub use seat::Seat;
 pub use turns::Turn;
 
@@ -61,6 +65,8 @@ mod closed_tests;
 pub(crate) mod fixtures;
 #[cfg(test)]
 mod list_tests;
+#[cfg(test)]
+mod named_tests;
 #[cfg(test)]
 mod race_tests;
 #[cfg(test)]

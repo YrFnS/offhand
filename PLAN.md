@@ -161,6 +161,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | A desktop of the agent's own, which the person can watch | – | works | – | – |
 | One server for both desktops | – | works | – | – |
 | The menus and dialogs of the session's window are read with it | A F G | works | works | none |
+| A session with a name, which a later server goes on with | A | compiles | compiles | none |
 | Several windows in one session | A | works | compiles | none |
 
 ### Safety and control
