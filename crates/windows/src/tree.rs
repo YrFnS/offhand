@@ -240,6 +240,7 @@ impl TreeReader {
             element(&tree, held, (first, skip), &mut live, false)?
         };
         root.state.page_unread = page_unread;
+        page::leave_out_behind(&tree, &mut root)?;
         *next_handle += live.len() as u64;
         self.handles.keep(hwnd, first, live);
         Ok(self.with_dates(root))
