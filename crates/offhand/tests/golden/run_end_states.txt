@@ -1,6 +1,7 @@
 done
 failed
 max_steps
+max_time
 no_progress
 no_command
 needs_confirm

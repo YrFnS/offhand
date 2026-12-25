@@ -277,6 +277,7 @@ fn run_keyed<'p, M: Model>(
     let mut session = Session::unbound(mode, rules, limits, config.actions.clone())
         .with_confirmation(&config.safety)
         .with_person(&config.drive)
+        .with_questions(config.run.max_questions)
         .with_seat(seat(&config, "run", mode, desktop))
         .on_desktop(desktop)?;
     let app = match desktop {

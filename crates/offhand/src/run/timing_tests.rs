@@ -165,6 +165,7 @@ fn the_log_ends_each_run_with_the_state_its_json_ends_with() {
         End::Done(none()),
         End::Failed(none()),
         End::Steps,
+        End::Time,
         End::NoProgress,
         End::NoCommand,
         End::NeedsConfirm(none()),

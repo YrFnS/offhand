@@ -193,6 +193,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | A reply with no valid command is asked again | G | works | compiles | compiles |
 | `done` is checked against a fresh reading | G | works | works | compiles |
 | Limits on steps and on turns without progress | G | works | compiles | compiles |
+| Limits on the time of a run and on the questions it puts to the person | – | compiles | compiles | compiles |
 | The person's own instructions and notes for each app | G F | compiles | compiles | none |
 | Claude Code or Codex as the model | G F P | works | works | none |
 | A script of replies in place of a model, for demos and tests | F | works | compiles | compiles |

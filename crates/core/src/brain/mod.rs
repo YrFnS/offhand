@@ -38,6 +38,8 @@ pub use task::{Task, run};
 pub use timing::{Ended, Timing};
 
 #[cfg(test)]
+mod bounds_tests;
+#[cfg(test)]
 mod changing_tests;
 #[cfg(test)]
 mod fixtures;

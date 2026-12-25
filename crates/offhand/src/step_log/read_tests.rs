@@ -53,6 +53,7 @@ fn every_command_end_and_code_is_one_of_the_words_the_reader_takes() {
         End::Done(String::new()),
         End::Failed(String::new()),
         End::Steps,
+        End::Time,
         End::NoProgress,
         End::NoCommand,
         End::NeedsConfirm(String::new()),
