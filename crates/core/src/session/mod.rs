@@ -234,6 +234,8 @@ mod state_tests;
 #[cfg(test)]
 mod stop_key_tests;
 #[cfg(test)]
+mod stop_turns_tests;
+#[cfg(test)]
 mod travel_cover_tests;
 #[cfg(test)]
 mod travel_tests;
