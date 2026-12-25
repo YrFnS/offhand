@@ -109,7 +109,8 @@ pub struct Drive {
     /// Otherwise at least `POINTER_SPEED_LEAST` and at most
     /// `POINTER_SPEED_MOST`. The pointer travels only inside the
     /// session's window: from a place outside it, or one the platform
-    /// cannot read, it jumps.
+    /// cannot read, it jumps. A drag on the agent's own desktop goes at this
+    /// speed too, and with 0 at 1500 points per second: it never jumps.
     pub pointer_speed: u32,
 }
 

@@ -18,7 +18,8 @@ use crate::act_text::{add_ways, ways_line};
 /// The most characters of a reply, of the task, or of any other text from
 /// the model or the screen, that one line of the text shows. `--json`
 /// holds the whole text.
-// shortcut: a constant; make it a setting when someone needs longer lines.
+// Fixed: it keeps one step to one line of a terminal or two, and nothing is
+// lost by it, since `--json` holds the rest.
 const SAID_CHARS: usize = 200;
 
 /// Text from the model or the screen, as a line of the text shows it: cut

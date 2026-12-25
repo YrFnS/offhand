@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use super::fixtures::{Told, fake, handle, run_in, run_with, tree, unbound, window};
 use super::model::{Model, ModelError, Turn};
-use super::noted::{NOTE_CHARS, NOTES_MOST, head};
+use super::noted::{NOTE_CHARS, head};
 use super::reply::NOTE_ALONE;
 use super::step::{End, Took};
 use crate::config::{Limits, Run};
@@ -15,10 +15,13 @@ use crate::platform::ElementAction;
 use crate::platform::fake::Received;
 use crate::text::{is_invisible, is_unprintable};
 
+/// The most notes a turn lists by default (`run.remembers`).
+const NOTES_MOST: usize = 10;
+
 /// The notes a turn listed, one to a line, without the words above them.
 /// Empty when `earlier` lists none.
 pub(super) fn listed(earlier: &str) -> Vec<&str> {
-    let head = format!("\n{}\n", head());
+    let head = format!("\n{}\n", head(NOTES_MOST));
     let notes = earlier.split_once(&head).map(|(_, notes)| notes);
     notes
         .map(|notes| notes.lines().collect())
@@ -105,7 +108,10 @@ fn each_later_turn_lists_the_notes_under_words_that_say_whose_they_are() {
     // reply on, after the lines of the earlier replies.
     assert_eq!(model.earlier[0], "");
     let first = "  in reply 1: the code is 4471\n";
-    assert_eq!(model.earlier[1], format!("{WAITED}\n{}\n{first}", head()));
+    assert_eq!(
+        model.earlier[1],
+        format!("{WAITED}\n{}\n{first}", head(NOTES_MOST))
+    );
     assert_eq!(
         listed(&model.earlier[3]),
         [
@@ -115,7 +121,10 @@ fn each_later_turn_lists_the_notes_under_words_that_say_whose_they_are() {
             "  in reply 3: beside a line that did not run",
         ]
     );
-    assert!(head().contains("your own words") && head().contains("change none of the rules"));
+    assert!(
+        head(NOTES_MOST).contains("your own words")
+            && head(NOTES_MOST).contains("change none of the rules")
+    );
     // The text of a turn holds them between the lines of the earlier
     // replies and the last answer, so the window still stands last.
     let turn = Turn {
@@ -132,7 +141,7 @@ fn each_later_turn_lists_the_notes_under_words_that_say_whose_they_are() {
              first. A line that names an element is shown with that element as the window read \
              then.\n{WAITED}\n{}\n{first}\nWhat became of your last reply:\n1 of your 1 lines \
              ran\n\nThe window as it reads now:\n#1 window \"Mail\"\n",
-            head()
+            head(NOTES_MOST)
         )
     );
 }
@@ -203,15 +212,21 @@ fn the_longest_notes_add_their_bound_to_a_turn_and_no_more() {
         // and the mark of a cut.
         let added = model.earlier[1].chars().count() - WAITED.chars().count();
         let line = "  in reply 1: ".len() + NOTE_CHARS + 2;
-        assert_eq!(added, 2 + head().chars().count() + NOTES_MOST * line);
+        assert_eq!(
+            added,
+            2 + head(NOTES_MOST).chars().count() + NOTES_MOST * line
+        );
     }
     // With the longest number a reply can have, `run.max_steps` being 1000
     // at the most, that is the most the notes add.
     let line = "  in reply 1000: ".len() + NOTE_CHARS + 2;
-    assert_eq!(2 + head().chars().count() + NOTES_MOST * line, 2479);
+    assert_eq!(
+        2 + head(NOTES_MOST).chars().count() + NOTES_MOST * line,
+        2479
+    );
     // The words above the notes give the model the same two numbers.
     assert_eq!((NOTES_MOST, NOTE_CHARS), (10, 200));
-    assert!(head().contains("the last 10 at the most, each cut to 200 characters"));
+    assert!(head(NOTES_MOST).contains("the last 10 at the most, each cut to 200 characters"));
 }
 
 #[test]

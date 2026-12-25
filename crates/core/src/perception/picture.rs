@@ -10,8 +10,8 @@ use crate::platform::Captured;
 /// How many times a picture too long to send is made smaller before it is
 /// given up. Each time keeps three quarters of each side, so after all of
 /// them a tenth of each side is left.
-// shortcut: two fixed numbers; make them `[screenshot]` settings when
-// someone wants a picture given up sooner or shrunk in finer steps.
+// Fixed: how large a picture may be is `screenshot.side_pixels`. This one is
+// tried only for a picture that no message has room for.
 const SHRINKS: u32 = 8;
 
 impl Snapshot {

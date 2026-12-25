@@ -142,6 +142,30 @@ fn a_turn_lists_the_last_ten_replies_and_no_more() {
 }
 
 #[test]
+fn a_turn_lists_as_many_replies_and_notes_as_the_config_says() {
+    let mut fake = fake();
+    let limits = Limits::default();
+    let mut session = unbound(Mode::Background, limits.clone(), &fake);
+    let bounds = Run {
+        remembers: 2,
+        ..Run::default()
+    };
+    let said: Vec<String> = (1..=4)
+        .map(|at| format!("note \"n{at}\"\nwait {at}"))
+        .collect();
+    let mut replies: Vec<&str> = said.iter().map(String::as_str).collect();
+    replies.push("done \"waited\"");
+    let mut model = Told::new(&replies);
+    run_in(&mut session, &mut fake, &mut model, &bounds, &limits);
+    let last = &model.earlier[4];
+    for (words, count) in [("\nreply ", 1), ("reply 3, ", 1), ("reply 4, ", 1)] {
+        assert_eq!(last.matches(words).count(), count, "{words}: {last}");
+    }
+    assert_eq!(last.matches("  in reply ").count(), 2, "{last}");
+    assert!(last.contains("the last 2 at the most"), "{last}");
+}
+
+#[test]
 fn a_dry_run_lists_its_lines_as_passed_and_not_done() {
     let mut fake = fake();
     let mut model = Told::new(&["click #2", "done \"judged\""]);

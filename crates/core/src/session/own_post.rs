@@ -15,7 +15,9 @@ use crate::platform::{ElementHandle, Platform, Posted, WindowHandle};
 use crate::safety::{self, RiskRules};
 
 /// How many characters of a `type` line go to the platform in one call.
-// shortcut: a constant; make it a setting when an app needs another size.
+// Fixed: the person's stop is looked for before each of these, so it is also
+// how much is typed after they pressed the key, and the agent can edit the
+// config file.
 const CHUNK: usize = 100;
 
 /// Why a click with a modifier is not posted.
@@ -26,6 +28,8 @@ pub(super) const HOLDS_A_KEY: &str = "a click posted to a window cannot hold a m
 /// of its own (`rejudge::again`).
 pub(super) struct Posting<'a> {
     pub rules: &'a RiskRules,
+    /// `drive.pointer_speed`, for a drag.
+    pub speed: u32,
     pub again: &'a mut super::rejudge::Again<'a>,
     /// The session's snapshot, which says what window an element is in.
     pub snapshot: Option<&'a Snapshot>,

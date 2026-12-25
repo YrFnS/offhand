@@ -6,6 +6,7 @@ use super::own_input_tests::{observed, posted, run, untouched};
 use super::own_mouse_tests::holding;
 use super::point_fixtures::{Change, Desk};
 use super::stop_key_tests::{moments, quiet};
+use crate::config::Drive;
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -65,6 +66,26 @@ fn a_drag_is_posted_in_steps_from_the_first_place_to_the_second() {
         assert!(parts(&fake).len() > 4, "{line} jumped");
         assert!(fake.received().is_empty() && fake.asked().is_empty());
     }
+}
+
+#[test]
+fn a_drag_goes_at_the_speed_the_config_gives_the_pointer() {
+    let steps = |pointer_speed| {
+        let mut fake = fake();
+        let (session, number) = observed(Mode::Background, Desktop::Own, &mut fake);
+        let mut session = session.with_person(&Drive {
+            pointer_speed,
+            ..Drive::default()
+        });
+        let ran = session.run(&mut fake, number, &batch("drag 100,10 100,590"));
+        assert_eq!(ran.unwrap().stopped, None);
+        ended(&fake, DragPart::Release);
+        parts(&fake).len()
+    };
+    // 0 is a jump for a line of drive mode, and the usual speed for a drag.
+    assert_eq!(steps(0), steps(1500));
+    assert!(steps(700) > steps(0), "slower, so in more steps");
+    assert!(steps(20_000) < steps(0));
 }
 
 #[test]
