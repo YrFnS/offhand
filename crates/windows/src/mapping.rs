@@ -162,6 +162,10 @@ pub(crate) fn state(properties: &Properties) -> State {
         scrolled: properties.scrolled,
         // `tree` says so of a row whose columns it did not come to.
         columns_unread: false,
+        // `tree` says so of a list, once it has its rows (`unloaded`), and
+        // of a text, once it has what the element holds (`held`).
+        rows_unread: false,
+        text_unread: false,
     }
 }
 

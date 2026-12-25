@@ -21,9 +21,9 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
     UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_DataItemControlTypeId,
-    UIA_IsPasswordPropertyId, UIA_IsValuePatternAvailablePropertyId,
-    UIA_LegacyIAccessibleDescriptionPropertyId, UIA_ListItemControlTypeId, UIA_PROPERTY_ID,
-    UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId,
+    UIA_DocumentControlTypeId, UIA_IsPasswordPropertyId, UIA_IsTextPatternAvailablePropertyId,
+    UIA_IsValuePatternAvailablePropertyId, UIA_LegacyIAccessibleDescriptionPropertyId,
+    UIA_ListItemControlTypeId, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId,
 };
 use windows::core::Result;
 
@@ -36,6 +36,12 @@ pub(super) const PROPERTIES: [UIA_PROPERTY_ID; 3] = [
     UIA_ValueValuePropertyId,
     UIA_LegacyIAccessibleDescriptionPropertyId,
 ];
+
+/// The most UTF-16 units of a text that UI Automation gives as the value of
+/// a text box it reads through MSAA (Windows 11, a text box and a rich text
+/// box of Windows Forms with 176,427). A control that says its value by
+/// itself can have more: one of Windows Forms gave 10,008.
+pub(crate) const VALUE_UNITS: usize = 4095;
 
 /// The control types of a row: an item of a list, and an item of a grid.
 pub(super) const ROWS: [UIA_CONTROLTYPE_ID; 2] =
@@ -114,6 +120,30 @@ fn gather(node: &IUIAutomationElement, holdings: &mut Holdings) -> Result<()> {
         gather(&child, holdings)?;
     }
     Ok(())
+}
+
+/// Whether the value an element `held` is the start of a longer one, for all
+/// that can be told from it: one that has `VALUE_UNITS` by chance is taken
+/// for it too. `platform::whole` reads the rest.
+pub(super) fn cut(properties: &Properties, held: &Held) -> bool {
+    let full = |value: &String| value.encode_utf16().count() == VALUE_UNITS;
+    mapping::value_may_be_read(properties) && held.value.as_ref().is_some_and(full)
+}
+
+/// Whether `node` is a document whose text is in its Text pattern and nowhere
+/// in the tree, as that of WPF's rich text box is: it has no value, and as a
+/// `leaf` nothing below it. From its cache. A web page is a document too, and
+/// what it says is below it.
+pub(super) fn says_nothing(
+    node: &IUIAutomationElement,
+    properties: &Properties,
+    leaf: bool,
+) -> Result<bool> {
+    Ok(leaf
+        && !properties.password
+        && properties.value_read_only.is_none()
+        && cache::number(node, UIA_ControlTypePropertyId)? == UIA_DocumentControlTypeId.0
+        && cache::flag(node, UIA_IsTextPatternAvailablePropertyId)?)
 }
 
 /// What a snapshot lists as the element's value. An element with the Value

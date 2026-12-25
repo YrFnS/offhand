@@ -252,6 +252,9 @@ impl Facts {
             // AT-SPI says nothing of it.
             scrolled: None,
             columns_unread: false,
+            // `tree` says in words which part of a big table it holds.
+            rows_unread: false,
+            text_unread: false,
         }
     }
 

@@ -15,12 +15,7 @@ use super::WindowsPlatform;
 use super::errors::unknown;
 use crate::cache;
 use crate::classic::Control;
-
-/// The most UTF-16 units of a text that UI Automation gives as the value of
-/// a text box it reads through MSAA (Windows 11, a text box and a rich text
-/// box of Windows Forms with 176,427). A control that says its value by
-/// itself can have more: one of Windows Forms gave 10,008.
-const VALUE_UNITS: usize = 4095;
+use crate::tree::VALUE_UNITS;
 
 impl WindowsPlatform {
     /// What `Platform::text` does. The text of an element is that of all it

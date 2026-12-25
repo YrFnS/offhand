@@ -16,7 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 use super::TreeReader;
-use super::held::{Held, asked, content, of_window};
+use super::held::{Held, VALUE_UNITS, asked, content, cut, of_window};
 use crate::com::ComApartment;
 use crate::mapping::Properties;
 
@@ -130,6 +130,25 @@ fn a_row_of_a_report_list_holds_its_other_columns() {
         described("Size: 4 KB, Type: Text"),
     );
     assert_eq!(grid_row.as_deref(), Some("Size: 4 KB, Type: Text"));
+}
+
+#[test]
+fn a_value_as_long_as_one_can_be_is_taken_for_the_start_of_a_text() {
+    let held = |units| Held {
+        value: Some("\u{e9}".repeat(units)),
+        described: None,
+    };
+    assert!(cut(&valued(false), &held(VALUE_UNITS)));
+    // What says its value by itself can have a longer one, which is whole.
+    for units in [0, 80, VALUE_UNITS - 1, VALUE_UNITS + 1, 10_008] {
+        assert!(!cut(&valued(false), &held(units)), "{units}");
+    }
+    let password = Properties {
+        password: true,
+        ..valued(false)
+    };
+    assert!(!cut(&password, &held(VALUE_UNITS)));
+    assert!(!cut(&plain(), &described("Size: 4 KB")));
 }
 
 #[test]

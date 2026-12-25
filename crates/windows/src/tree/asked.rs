@@ -3,15 +3,16 @@
 use windows::Win32::UI::Accessibility::{
     ExpandCollapseState, IUIAutomationElement, ToggleState, UIA_BoundingRectanglePropertyId,
     UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_FrameworkIdPropertyId, UIA_GridColumnCountPropertyId, UIA_HasKeyboardFocusPropertyId,
-    UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
-    UIA_IsInvokePatternAvailablePropertyId, UIA_IsItemContainerPatternAvailablePropertyId,
-    UIA_IsKeyboardFocusablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
-    UIA_IsScrollPatternAvailablePropertyId, UIA_IsSelectionItemPatternAvailablePropertyId,
-    UIA_IsTextPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
-    UIA_IsValuePatternAvailablePropertyId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
-    UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId, UIA_ScrollHorizontallyScrollablePropertyId,
-    UIA_ScrollVerticalScrollPercentPropertyId, UIA_ScrollVerticallyScrollablePropertyId,
+    UIA_FrameworkIdPropertyId, UIA_GridColumnCountPropertyId, UIA_GridRowCountPropertyId,
+    UIA_HasKeyboardFocusPropertyId, UIA_IsEnabledPropertyId,
+    UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsInvokePatternAvailablePropertyId,
+    UIA_IsItemContainerPatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
+    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_IsScrollPatternAvailablePropertyId,
+    UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTextPatternAvailablePropertyId,
+    UIA_IsTogglePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId,
+    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId,
+    UIA_ScrollHorizontallyScrollablePropertyId, UIA_ScrollVerticalScrollPercentPropertyId,
+    UIA_ScrollVerticalViewSizePropertyId, UIA_ScrollVerticallyScrollablePropertyId,
     UIA_SelectionItemIsSelectedPropertyId, UIA_ToggleToggleStatePropertyId,
     UIA_ValueIsReadOnlyPropertyId,
 };
@@ -23,8 +24,9 @@ use crate::mapping::{self, Properties};
 /// What the tree request fetches for every element. What an element holds
 /// is absent on purpose: see `TreeReader::read`. `page` reads the framework
 /// id, `left_out` the window an element is, `look` whether it is off screen,
-/// and `columns` that and how many columns it has.
-pub(super) const TREE_PROPERTIES: [UIA_PROPERTY_ID; 27] = [
+/// `columns` that and how many columns it has, and `unloaded` that, how many
+/// rows it has and how much of its height it shows.
+pub(super) const TREE_PROPERTIES: [UIA_PROPERTY_ID; 29] = [
     UIA_RuntimeIdPropertyId,
     UIA_NativeWindowHandlePropertyId,
     UIA_ControlTypePropertyId,
@@ -50,8 +52,10 @@ pub(super) const TREE_PROPERTIES: [UIA_PROPERTY_ID; 27] = [
     UIA_ScrollHorizontallyScrollablePropertyId,
     UIA_ScrollVerticallyScrollablePropertyId,
     UIA_ScrollVerticalScrollPercentPropertyId,
+    UIA_ScrollVerticalViewSizePropertyId,
     UIA_IsItemContainerPatternAvailablePropertyId,
     UIA_GridColumnCountPropertyId,
+    UIA_GridRowCountPropertyId,
 ];
 
 /// What decides the state and the capabilities of `node`, from its cache,

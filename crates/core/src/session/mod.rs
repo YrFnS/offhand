@@ -43,6 +43,7 @@ mod fill;
 mod fresh;
 mod front;
 mod held;
+mod last_seen;
 mod limits;
 mod line;
 mod look;
@@ -125,6 +126,8 @@ mod fresh_tests;
 mod front_tests;
 #[cfg(test)]
 mod held_tests;
+#[cfg(test)]
+mod last_seen_tests;
 #[cfg(test)]
 mod limits_tests;
 #[cfg(test)]

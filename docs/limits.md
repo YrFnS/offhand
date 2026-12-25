@@ -51,6 +51,11 @@ of these is an open fault: those are in the
   app slower than the double-click time sees two single clicks.
 - A slider or list that a web page builds from other elements is offered `set`,
   because nothing tells it apart. The line then fails and says where to look.
+- A list or table can make the elements of its rows only as they come on screen,
+  as those of WPF do. The others are in no snapshot, so a search names the list
+  and does not look through them. That a list does so is told from its own word
+  for its rows or its height. A tree view, and a list a web page builds that
+  way, does not say it.
 
 ### The agent's own desktop
 

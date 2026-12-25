@@ -21,7 +21,8 @@ use super::view::View;
 use crate::text::quote;
 
 impl View<'_> {
-    /// One line per element, then what `left_out` says.
+    /// One line per element, then what `left_out` says and what a search did
+    /// not look through (see `unsearched`).
     pub fn to_text(&self) -> String {
         let (mut text, mut part) = (String::new(), None);
         for (indent, element) in self.indented() {
@@ -32,6 +33,10 @@ impl View<'_> {
             line(&mut text, indent, element, self.most);
         }
         text.push_str(&self.left_out());
+        for note in self.unsearched.notes() {
+            text.push_str(&note);
+            text.push('\n');
+        }
         text
     }
 
@@ -125,7 +130,7 @@ pub(super) fn line(text: &mut String, indent: usize, element: &Element, most: Mo
 /// Every state and command word, each with whether the element prints it.
 /// Both structs are taken apart by field, so a new field stops the build
 /// here.
-fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 16] {
+fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 18] {
     let State {
         enabled,
         focused,
@@ -136,6 +141,8 @@ fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 16]
         // No word of its own: it follows `scroll` (`line`).
         scrolled: _,
         columns_unread,
+        rows_unread,
+        text_unread,
     } = state;
     let Capabilities {
         press,
@@ -160,6 +167,8 @@ fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 16]
         (expanded == Some(false), "collapsed"),
         (selected == Some(true), "selected"),
         (columns_unread, "columns-unread"),
+        (rows_unread, "rows-unread"),
+        (text_unread, "text-unread"),
         // A disabled element accepts no command.
         (enabled && press, "click"),
         (enabled && set_value, "set"),
