@@ -65,8 +65,9 @@ fn the_persons_input_pauses_a_drive_session_until_unpause() {
     let out = calls_on(Ok(&mut platform), Mode::Drive, &quick(), &script);
     let stopped = format!("ran 0 lines\nline 1 stopped the batch: {PAUSED}\ndropped 1 line");
     assert_eq!(out[1], failed(&stopped));
-    let paused = "\nsnapshot 1\npaused by the person's own mouse or keyboard, or by input \
-                  another program posted; unpause lifts it when the person says so";
+    let paused = "\nsnapshot 1\npaused by the person's own mouse or keyboard, by input \
+                  another program posted, or because neither can be watched; unpause lifts it \
+                  when the person says so";
     assert!(!out[2].1 && out[2].0.ends_with(paused), "{out:?}");
     assert!(!out[3].1 && out[3].0.starts_with("snapshot 2\n"), "{out:?}");
     assert_eq!(out[4], failed(PAUSED));
@@ -119,4 +120,38 @@ fn unpause_lifts_a_pause_and_nothing_else() {
     let none = Error::new(ErrorCode::Unsupported, "no screen here");
     let out = calls_on(Err(&none), Mode::Drive, &Config::default(), &[unpause()]);
     assert_eq!(out[0], failed("unsupported: no screen here"));
+}
+
+#[test]
+fn a_batch_whose_last_look_paused_the_session_says_so() {
+    let mut platform = desktop();
+    // The line's two looks and the one before each of its two events see
+    // nothing: the person's input comes with the last event.
+    platform.person().acts_after(2 + 2, Duration::ZERO);
+    let script = [observe_mail(), act(1, "key tab")];
+    let out = calls_on(Ok(&mut platform), Mode::Drive, &quick(), &script);
+    let said = PAUSED.replacen("refused: ", "the session is now paused: ", 1);
+    assert!(!out[1].1, "the line ran: {out:?}");
+    assert!(out[1].0.starts_with("ran 1 line\n"), "{out:?}");
+    assert_eq!(out[1].0.matches(&said).count(), 1, "{out:?}");
+}
+
+#[test]
+fn a_line_that_failed_for_another_reason_is_not_told_as_paused() {
+    let mut platform = desktop();
+    // The watch misses the first event, so the line fails and the session
+    // pauses.
+    platform.person().misses_after(0);
+    let script = [observe_mail(), act(1, "key tab"), act(1, "key tab")];
+    let out = calls_on(Ok(&mut platform), Mode::Drive, &quick(), &script);
+    let failed = "line 1 stopped the batch: io: the watch did not see the input\ndropped";
+    assert!(out[1].1 && out[1].0.contains(failed), "{out:?}");
+    let mut lines = out[1].0.lines();
+    let why = lines.find_map(|line| line.strip_prefix("the session is now paused: "));
+    let why = why.expect("a line says so");
+    assert!(
+        why.ends_with("; the tool unpause lifts the pause"),
+        "{out:?}"
+    );
+    assert_eq!(out[2].0, format!("refused: {why}"));
 }

@@ -57,6 +57,7 @@ mod own_input;
 mod own_mouse;
 mod own_post;
 mod pause;
+mod paused;
 mod piece;
 mod point;
 mod rejudge;
@@ -188,6 +189,8 @@ mod owned_tests;
 mod pause_grace_tests;
 #[cfg(test)]
 mod pause_tests;
+#[cfg(test)]
+mod paused_tests;
 #[cfg(test)]
 mod piece_tests;
 #[cfg(test)]

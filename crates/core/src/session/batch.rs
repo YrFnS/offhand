@@ -314,6 +314,9 @@ impl Session {
             began: did.began,
             screen,
             ways: did.ways,
+            // A stop outranks it.
+            paused: (!paused && self.paused() && !self.stopped())
+                .then(|| self.person.why().to_owned()),
         })
     }
 

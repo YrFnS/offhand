@@ -35,14 +35,24 @@ pub fn lift(
 }
 
 /// Names this tool in the error of a batch of `session` that a pause ended
-/// or refused, and in no other. Core's message says what happened and not
+/// or refused, and where a result says that the batch paused it. Core's message says what happened and not
 /// how a caller goes on.
 pub fn advise(result: &mut Result<BatchResult, Error>, session: &Session) {
+    const TOOL: &str = "; the tool unpause lifts the pause";
     let error = match result {
-        Ok(result) => result.stopped.as_mut().map(|stop| &mut stop.error),
+        Ok(result) => {
+            // Where the result says it on its own, the line's error is of
+            // something else.
+            let on_its_own = result.pause_untold().is_some();
+            if let Some(why) = &mut result.paused {
+                why.push_str(TOOL);
+            }
+            let stop = result.stopped.as_mut().filter(|_| !on_its_own);
+            stop.map(|stop| &mut stop.error)
+        }
         Err(error) => Some(error),
     };
     if let Some(error) = error.filter(|error| session.held_by_pause(error)) {
-        error.message.push_str("; the tool unpause lifts the pause");
+        error.message.push_str(TOOL);
     }
 }

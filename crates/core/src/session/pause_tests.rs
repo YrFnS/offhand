@@ -59,6 +59,9 @@ pub(super) fn is_paused_midway(result: &BatchResult, line: usize, before: &str) 
     let stop = result.stopped.as_ref().expect("the batch stopped");
     assert_eq!((stop.line, stop.error.code), (line, ErrorCode::Refused));
     assert_eq!(stop.error.message, format!("{before}{PAUSED}"));
+    // The line says so, and nothing has to say it again.
+    assert_eq!(result.paused.as_deref(), Some(PAUSED));
+    assert_eq!(result.pause_untold(), None);
 }
 
 fn posted(fake: &FakePlatform) -> Vec<InputEvent> {
@@ -131,8 +134,10 @@ fn input_between_two_lines_pauses_before_the_second_posts() {
 }
 
 /// The session was paused with no line left to refuse: every line that ran
-/// is reported as run, and the next batch is refused.
-fn is_paused_after(mut fake: FakePlatform, mut session: Session) {
+/// is reported as run, the result says that it is paused now, and the next
+/// batch is refused.
+fn is_paused_after(result: &BatchResult, mut fake: FakePlatform, mut session: Session) {
+    assert_eq!(result.pause_untold(), Some(PAUSED));
     assert!(session.paused());
     assert_eq!(fake.person().asked(), WATCHED);
     let received = fake.received().len();
@@ -148,7 +153,7 @@ fn input_during_the_last_event_of_a_batch_pauses_the_session() {
     let (result, fake, session) = taken_after(2 + 3, "click #2");
     assert_eq!((result.done, &result.stopped), (1, &None), "the line ran");
     assert_eq!(fake.received().len(), 3);
-    is_paused_after(fake, session);
+    is_paused_after(&result, fake, session);
 }
 
 #[test]
@@ -158,7 +163,7 @@ fn input_while_a_drive_line_acts_without_posting_pauses_the_session() {
     let (result, fake, session) = taken_after(2, "focus #4");
     assert_eq!((result.done, &result.stopped), (1, &None), "the line ran");
     assert!(matches!(fake.received(), [Received::Action(..)]));
-    is_paused_after(fake, session);
+    is_paused_after(&result, fake, session);
 }
 
 #[test]
@@ -170,7 +175,7 @@ fn input_by_the_time_a_batch_ends_on_an_error_pauses_the_session() {
     let stop = result.stopped.as_ref().expect("the batch stopped");
     assert_eq!(stop.line, 2);
     assert_eq!(stop.error.message, "#7 has no place on screen");
-    is_paused_after(fake, session);
+    is_paused_after(&result, fake, session);
 }
 
 #[test]

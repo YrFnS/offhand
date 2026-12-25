@@ -52,6 +52,7 @@
 //! raw input reports an injected event or its mark. Another program that
 //! posts input with the same mark passes for offhand.
 
+use std::cell::Cell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::sleep;
@@ -244,6 +245,8 @@ pub(crate) struct InputWatch {
     _thread: Thread,
     /// Since when it has looked, in `micros`.
     since: u64,
+    /// Whether the hooks missed an event offhand posted.
+    blind: Cell<bool>,
 }
 
 impl InputWatch {
@@ -279,11 +282,12 @@ impl InputWatch {
         Ok(Self {
             _thread: thread,
             since: micros(),
+            blind: Cell::new(false),
         })
     }
 
-    /// Since when the watch has looked, and the moment of the latest event
-    /// since then that was not offhand's.
+    /// Since when the watch has looked, the moment of the latest event since
+    /// then that was not offhand's, and whether `posting` found it blind.
     pub(crate) fn seen(&self) -> PersonInput {
         let epoch = *EPOCH.get_or_init(Instant::now);
         let at = |micros| epoch + Duration::from_micros(micros);
@@ -293,6 +297,7 @@ impl InputWatch {
         PersonInput {
             since: at(self.since),
             latest: latest.filter(|latest| *latest >= self.since).map(at),
+            blind: self.blind.get(),
         }
     }
 
@@ -307,13 +312,15 @@ impl InputWatch {
 
     /// Posts input through `post` and checks that the hooks saw an event of
     /// offhand's own go by. `io` when they did not: Windows has removed the
-    /// hooks, and the watch would see nobody, or it dropped the input.
+    /// hooks, and the watch would see nobody, or it dropped the input. `seen`
+    /// says so from then on, which pauses the session.
     pub(crate) fn posting(&self, post: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {
         let before = OWN.load(Ordering::Relaxed);
         post()?;
         let deadline = Instant::now() + SEEN_WITHIN;
         while OWN.load(Ordering::Relaxed) == before {
             if Instant::now() > deadline {
+                self.blind.set(true);
                 return Err(Error::new(
                     ErrorCode::Io,
                     "the watch for the person's own input did not see the input offhand just \
