@@ -143,6 +143,13 @@ pub struct Harness {
     /// always started so: its program cannot wait for a turn. An endpoint
     /// has no program.
     pub standby: bool,
+    /// Whether one program of `claude` answers every turn of a run, in one
+    /// session, so that it is started once, whatever `standby` says. Its model
+    /// then still has its earlier turns before it, which the person pays for
+    /// with each turn, as far as the service does not keep them ready. Off: a
+    /// program for each turn, which knows of the ones before what offhand
+    /// tells it. The others are asked as without it.
+    pub session: bool,
 }
 
 impl Default for Harness {
@@ -158,6 +165,7 @@ impl Default for Harness {
             reply_tokens: 16_000,
             reply_millis: 120_000,
             standby: true,
+            session: false,
         }
     }
 }

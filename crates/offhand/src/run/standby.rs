@@ -100,7 +100,7 @@ pub(super) fn line(said: &str) -> String {
 
 /// What `line` holds when it is the line a program started by `claude`
 /// closes its turn with: JSON of the type `result`.
-fn closing(line: &[u8]) -> Option<Value> {
+pub(super) fn closing(line: &[u8]) -> Option<Value> {
     let line = serde_json::from_slice::<Value>(line).ok();
     line.filter(|line| line["type"] == "result")
 }
