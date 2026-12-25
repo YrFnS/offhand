@@ -19,7 +19,9 @@ pub struct App {
 /// One display of the desktop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Display {
-    /// The number `CaptureTarget::Display` takes for it.
+    /// The number `CaptureTarget::Display` takes for it: its place in the
+    /// list as it is now. Once a display is added, removed or moved, a number
+    /// kept from before can be another display's.
     pub number: u32,
     /// Its place on the desktop. This is in screen points whatever the
     /// scale is: nothing is to be multiplied or divided by it.
