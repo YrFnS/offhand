@@ -14,7 +14,7 @@ use offhand_core::platform::{Placed, Platform, WindowHandle, WindowState};
 use x11rb::connection::Connection;
 use x11rb::cookie::VoidCookie;
 use x11rb::protocol::xproto::{
-    AtomEnum, ConnectionExt as _, CreateWindowAux, PropMode, Window as Id, WindowClass,
+    Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, PropMode, Window as Id, WindowClass,
 };
 use x11rb::wrapper::ConnectionExt as _;
 
@@ -55,16 +55,22 @@ pub(crate) fn shown(own: &Desktop) -> Id {
     window
 }
 
-/// The list of windows a window manager would publish, written by the
+/// The lists of windows a window manager would publish, written by the
 /// test on a display that has none, and taken back when the test ends.
-struct StandIn<'a>(&'a Desktop);
+pub(crate) struct StandIn<'a>(&'a Desktop);
 
 impl<'a> StandIn<'a> {
-    fn list(own: &'a Desktop, windows: &[Id]) -> Self {
-        let (list, kind) = (own.atoms._NET_CLIENT_LIST, AtomEnum::WINDOW);
+    pub(crate) fn list(own: &'a Desktop, windows: &[Id]) -> Self {
+        let stand_in = Self(own);
+        stand_in.publish(own.atoms._NET_CLIENT_LIST, windows);
+        stand_in
+    }
+
+    /// Writes `windows` as the list `list` of the root window.
+    pub(crate) fn publish(&self, list: Atom, windows: &[Id]) {
+        let (own, kind) = (self.0, AtomEnum::WINDOW);
         let conn = own.conn();
         done(conn.change_property32(PropMode::REPLACE, own.root, list, kind, windows));
-        Self(own)
     }
 }
 
@@ -74,14 +80,17 @@ impl Drop for StandIn<'_> {
         // Waited for: the connection goes right after, and a server drops
         // what a client that left had sent and not seen answered. The list
         // would stay, and the next test take the display for a managed one.
-        let deleted = conn.delete_property(self.0.root, self.0.atoms._NET_CLIENT_LIST);
-        _ = deleted.map(VoidCookie::check);
+        let atoms = self.0.atoms;
+        for list in [atoms._NET_CLIENT_LIST, atoms._NET_CLIENT_LIST_STACKING] {
+            let deleted = conn.delete_property(self.0.root, list);
+            _ = deleted.map(VoidCookie::check);
+        }
     }
 }
 
 /// A display with no window manager, which lists no windows. None, with a
 /// line that says so, where one runs and the display need not be as CI's.
-fn unmanaged() -> Option<LinuxPlatform> {
+pub(crate) fn unmanaged() -> Option<LinuxPlatform> {
     let mut platform = platform();
     if platform.windows().is_ok() {
         assert!(
