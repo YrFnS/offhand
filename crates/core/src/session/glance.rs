@@ -28,6 +28,8 @@ pub(super) struct Looks<'a> {
     /// on screen moved. It compares with what it last saw, so from then on it
     /// says nothing of `listed`.
     pub strayed: bool,
+    /// The latest look, where that was a read of the whole window.
+    pub seen: Option<Snapshot>,
 }
 
 impl<'a> Looks<'a> {
@@ -42,12 +44,14 @@ impl<'a> Looks<'a> {
             listed,
             most: limits.snapshot_elements,
             strayed,
+            seen: None,
         }
     }
 
     /// Whether the window shows something else than `listed`. `last` is the
     /// last look, after which nobody looks for what this one leaves out.
     pub fn look(&mut self, platform: &mut dyn Platform, last: bool) -> Result<bool, Error> {
+        self.seen = None;
         if self.strayed {
             return Ok(true);
         }
@@ -82,8 +86,9 @@ impl<'a> Looks<'a> {
                 None => {}
             }
         }
-        let now = Snapshot::glance(platform, window)?;
-        Ok(now.map(|now| !prints_as(self.listed, &now, self.most)))
+        self.seen = Snapshot::glance(platform, window)?;
+        let changed = |now| !prints_as(self.listed, now, self.most);
+        Ok(self.seen.as_ref().map(changed))
     }
 }
 

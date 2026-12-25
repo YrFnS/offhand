@@ -188,7 +188,7 @@ impl Session {
     pub(super) fn forget(&mut self) {
         (self.window, self.snapshot, self.picture) = (None, None, None);
         (self.later, self.typing) = (None, None);
-        (self.reshaped, self.unmoved) = (false, false);
+        (self.reshaped, self.unmoved, self.glanced) = (false, false, None);
         self.pieces = super::piece::Pieces::default();
     }
 
