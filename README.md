@@ -64,7 +64,9 @@ on a real desktop only `offhand doctor` and offhand's own question window have.
 Chromium lists a page only when it is started with
 `--force-renderer-accessibility`. macOS has no
 platform yet: there offhand shows a dry run and reads no window.
-[`PLAN.md`](PLAN.md) says what ran and what did not.
+[`PLAN.md`](PLAN.md) says what works on each system,
+[`docs/limits.md`](docs/limits.md) what offhand cannot do by design, and the
+[issues](https://github.com/YrFnS/offhand/issues) what is open.
 
 ## Install
 

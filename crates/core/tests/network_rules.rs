@@ -38,7 +38,7 @@ const ALLOWED: [&str; 7] = [
 
 /// The one file that opens a connection to another computer: `offhand run`
 /// asks the HTTP endpoint the person named in the config file, and sends
-/// it the window's text (`PLAN.md`, Brain: own key). It alone may name
+/// it the window's text (`PLAN.md`, Decisions: HTTP client). It alone may name
 /// `CLIENT`, and it is held to every other name below, std's included: it
 /// opens no socket of its own.
 const CLIENT_FILE: &str = "crates/offhand/src/run/own_key.rs";

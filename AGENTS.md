@@ -1,19 +1,27 @@
 # AGENTS.md
 
-Rules for every agent and contributor in this repository. [`PLAN.md`](PLAN.md)
-holds what to build and in what order.
+Rules for every agent and contributor in this repository. Open work is in the
+[issues](https://github.com/YrFnS/offhand/issues); [`PLAN.md`](PLAN.md) holds the
+order of work, the decisions and what works on each system.
 
 offhand is a desktop-control tool that an AI agent drives on Windows, Linux
 and macOS: its CLI and MCP server are one self-contained Rust binary, and the
-app window that `PLAN.md` puts in v2 is a second program. It ships no model
+app window (`app/`) is a second program. It ships no model
 and no hosted service. The brain is the user's own harness or API key.
 
 ## Scope
 
-- Build what `PLAN.md` lists: in the order its "Order of work" section gives
-  while it has one, and otherwise in tier order. A new idea becomes a
-  `PLAN.md` entry first and code second.
-- Every feature in `PLAN.md` names the reference project it came from.
+- New work starts as an issue: a fault, a feature, a choice for the owner or a
+  test nobody has run. It says what is wrong or missing and when it is done.
+  Code comes second, and its pull request names the issue it closes.
+- Take issues in the order that "Order of work" in `PLAN.md` gives while it has
+  a step open, and otherwise by milestone: Now, Next, Later.
+- A gap in a safety rule never becomes a public issue. It goes to a private
+  security advisory ([`SECURITY.md`](SECURITY.md)).
+- A feature's issue, and its row in `PLAN.md` once it is built, names the
+  reference project it came from.
+- A limit that is no fault, because of the design, the system or an app, goes in
+  [`docs/limits.md`](docs/limits.md).
 
 ## Self-contained
 
@@ -32,11 +40,10 @@ and no hosted service. The brain is the user's own harness or API key.
 - A platform claim needs a run on that platform. `PLAN.md` records each
   feature per OS as `works` (someone ran it there), `compiles` (CI built it,
   nobody ran it) or `none`.
-- A `PLAN.md` row says what the feature is and its state per OS, with at most
-  one sentence of what ran. The account of a run (commands, counts, timings,
-  what was not run) goes in the pull request that makes the claim. The status
-  paragraph at the top of `PLAN.md` is brought up to date at a release, not by
-  each pull request.
+- `PLAN.md` holds built features only. A row says in one line what the feature is
+  and its state per OS. The account of a run (commands, counts, timings, what was
+  not run) goes in the pull request that makes the claim, and what is left to do
+  or to try becomes an issue.
 - A claim that compares offhand with another tool, on speed, cost or right
   answers, needs a run of `benchmarks/` that is committed there with what
   offhand lost.
