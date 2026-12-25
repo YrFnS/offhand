@@ -252,13 +252,13 @@ fn a_run_asks_codex_when_the_config_names_it_and_starts_none_ahead() {
     // `harness.standby` is on, and no program of Codex waits for a turn;
     // one of Claude Code does.
     let asked = Harness::new(&settings, None);
-    assert!(format!("{asked:?}").contains("standby: None"), "{asked:?}");
+    assert!(format!("{asked:?}").contains("way: Each("), "{asked:?}");
     let claude = config::Harness {
         name: HarnessName::Claude,
         ..settings
     };
     let ahead = Harness::new(&claude, None);
-    assert!(format!("{ahead:?}").contains("standby: Some"), "{ahead:?}");
+    assert!(format!("{ahead:?}").contains("way: Ahead("), "{ahead:?}");
     // The harness has its word in the timing log.
     assert!(step_log::MODELS.contains(&HarnessName::Codex.word()));
 
