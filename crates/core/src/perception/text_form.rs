@@ -37,7 +37,7 @@ impl View<'_> {
 
     /// The line that says what the cap left out, the one that says that the
     /// window was not read to its end, the one that says that no web page was
-    /// there yet and the one that says that columns were not
+    /// there and the one that says that columns were not
     /// read, each only when there is something to say.
     pub(super) fn left_out(&self) -> String {
         let unread = match self.columns_unread() {
@@ -67,6 +67,11 @@ impl View<'_> {
             "no web page is listed, only the frame of the browser: the page was not there yet when \
              the snapshot had used up its reads; observe again after `act` with `wait 1000`, or \
              raise the settings web.page_reads and web.page_pause_millis\n"
+        } else if self.page_withheld() {
+            "no web page is listed, only the frame of the browser: one built on Chromium shows its \
+             page to other programs only when it was started with \
+             --force-renderer-accessibility; have it closed and started again with that, or, when \
+             it was, observe again once the page is there\n"
         } else {
             ""
         }
@@ -155,6 +160,7 @@ fn marks(state: State, capabilities: Capabilities) -> [(bool, &'static str); 16]
         password,
         // No word of its own: a line of the snapshot says it (`left_out`).
         page_unread: _,
+        page_withheld: _,
         elements_unread: _,
         checked,
         expanded,

@@ -209,6 +209,12 @@ impl<'a> View<'a> {
         self.all.iter().any(|element| element.state.page_unread)
     }
 
+    /// Whether a window of the snapshot is a browser's that keeps its web page
+    /// to itself.
+    pub(super) fn page_withheld(&self) -> bool {
+        self.all.iter().any(|element| element.state.page_withheld)
+    }
+
     /// Whether a window of the snapshot was not read to its end: no filter
     /// could find what is past that.
     pub(super) fn elements_unread(&self) -> bool {

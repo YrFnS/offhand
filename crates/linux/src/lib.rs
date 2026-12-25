@@ -212,6 +212,9 @@ mod watch;
 mod watch_tests;
 #[cfg(test)]
 mod web_tests;
+mod web_window;
+#[cfg(test)]
+mod web_window_tests;
 mod window_control;
 #[cfg(test)]
 mod window_control_tests;

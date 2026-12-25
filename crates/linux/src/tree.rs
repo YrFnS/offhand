@@ -57,6 +57,7 @@ use crate::one::{Read, WHAT, raw};
 use crate::pane::Pane;
 use crate::said;
 use crate::table;
+use crate::web_window;
 
 /// What a later read of one element needs of the snapshot that gave its
 /// handle out.
@@ -144,6 +145,7 @@ pub(crate) fn read_tree(
         )
     });
     let mut tree = tree?;
+    tree.state.page_withheld = web_window::withheld(bus, &all)?;
     tree.state.elements_unread = all.iter().any(|one| one.cut);
     Ok((tree, kept))
 }

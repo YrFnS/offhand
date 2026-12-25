@@ -11,16 +11,8 @@ const NOTE: &str = "no web page is listed, only the frame of the browser: the pa
                     yet when the snapshot had used up its reads; observe again after `act` \
                     with `wait 1000`, or raise the settings web.page_reads and web.page_pause_millis\n";
 
-/// A browser's window as the platform reads it, with its page or without.
-fn browser(page_unread: bool) -> Snapshot {
-    let named = |id, role, name: &str| RawElement::new(ElementHandle(id), role, name);
-    let mut root = named(1, Role::Window, "Shop");
-    root.children = vec![named(2, Role::Button, "Reload")];
-    if !page_unread {
-        root.children.push(named(3, Role::Document, "Shop"));
-    }
-    root.state.page_unread = page_unread;
-    let window = Window {
+fn shop() -> Window {
+    Window {
         handle: WindowHandle(7),
         app: "browser".to_owned(),
         title: "Shop".to_owned(),
@@ -31,9 +23,20 @@ fn browser(page_unread: bool) -> Snapshot {
             height: 600,
         },
         focused: true,
-    };
+    }
+}
+
+/// A browser's window as the platform reads it, with its page or without.
+fn browser(page_unread: bool) -> Snapshot {
+    let named = |id, role, name: &str| RawElement::new(ElementHandle(id), role, name);
+    let mut root = named(1, Role::Window, "Shop");
+    root.children = vec![named(2, Role::Button, "Reload")];
+    if !page_unread {
+        root.children.push(named(3, Role::Document, "Shop"));
+    }
+    root.state.page_unread = page_unread;
     let mut fake = FakePlatform::new();
-    fake.set_window(window, root);
+    fake.set_window(shop(), root);
     Snapshot::read(&mut fake, WindowHandle(7)).expect("the window is scripted")
 }
 
@@ -83,4 +86,23 @@ fn a_window_with_its_page_says_nothing_of_it() {
     let json = all.to_json();
     assert_eq!(json.get("page_unread"), None::<&Value>);
     assert_eq!(json["elements"][0]["state"].get("page_unread"), None);
+}
+
+/// Another wait brings nothing there, so it says what does.
+#[test]
+fn a_browser_that_keeps_its_page_to_itself_says_how_to_start_it() {
+    let mut fake = FakePlatform::new();
+    let mut root = RawElement::new(ElementHandle(1), Role::Window, "Shop");
+    root.state.page_withheld = true;
+    fake.set_window(shop(), root);
+    let snapshot = Snapshot::read(&mut fake, WindowHandle(7)).expect("the window is scripted");
+    let all = view(&snapshot, &Filter::default());
+    let text = all.to_text();
+    let frame = "#1 window \"Shop\"\nno web page is listed, only the frame of the browser: ";
+    assert!(text.starts_with(frame), "{text}");
+    assert!(text.contains("--force-renderer-accessibility"), "{text}");
+    let json = all.to_json();
+    assert_eq!(json["page_withheld"], true);
+    assert_eq!(json["elements"][0]["state"]["page_withheld"], true);
+    assert_eq!(json.get("page_unread"), None);
 }

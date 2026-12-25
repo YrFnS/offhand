@@ -24,6 +24,7 @@ const SEPARATOR: u32 = 50;
 const ENTRY: u32 = 79;
 const TABLE_CELL: u32 = 56;
 pub(crate) const TOGGLE_BUTTON: u32 = 62;
+pub(crate) const FRAME: u32 = 23;
 pub(crate) const WEB_PAGE: u32 = 95;
 const LEVEL_BAR: u32 = 103;
 const SWITCH: u32 = 130;
@@ -55,7 +56,7 @@ const ROLES: [(u32, Role); 53] = [
     (37, Role::Tab),      // page tab
     (91, Role::TreeItem),
     (51, Role::Slider),
-    (23, Role::Window), // frame
+    (FRAME, Role::Window),
     (69, Role::Window),
     (16, Role::Dialog),
     (2, Role::Dialog),  // alert
@@ -247,7 +248,8 @@ impl Facts {
             password: self.password(),
             // Nothing here tells a page that is still to come from none.
             page_unread: false,
-            // One element does not know: `tree` says it of the root.
+            // One element does not know these: `tree` says them of the root.
+            page_withheld: false,
             elements_unread: false,
             // Mixed is neither.
             checked: (self.checkable() && !self.has(INDETERMINATE)).then(|| self.on()),

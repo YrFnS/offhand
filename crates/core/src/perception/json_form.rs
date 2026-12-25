@@ -16,6 +16,8 @@ impl View<'_> {
     /// key.
     /// `page_unread` is true when a browser's web page was not there yet, so
     /// that only its frame is listed; otherwise there is no such key.
+    /// `page_withheld` is true when a browser keeps its page to itself
+    /// (`State::page_withheld`); otherwise there is no such key.
     /// `elements_unread` is true when a window has more elements than one
     /// read of it takes; otherwise there is no such key.
     /// `columns_unread` says of how many rows of the snapshot, printed or
@@ -38,6 +40,9 @@ impl View<'_> {
         }
         if self.page_unread() {
             form["page_unread"] = true.into();
+        }
+        if self.page_withheld() {
+            form["page_withheld"] = true.into();
         }
         if self.elements_unread() {
             form["elements_unread"] = true.into();
@@ -71,6 +76,7 @@ fn element_json(element: &Element, most: Most) -> Value {
         focused,
         password,
         page_unread,
+        page_withheld,
         elements_unread,
         checked,
         expanded,
@@ -128,6 +134,9 @@ fn element_json(element: &Element, most: Most) -> Value {
     // Only where there is something to say: every element pays for a key.
     if *page_unread {
         form["state"]["page_unread"] = true.into();
+    }
+    if *page_withheld {
+        form["state"]["page_withheld"] = true.into();
     }
     if *elements_unread {
         form["state"]["elements_unread"] = true.into();

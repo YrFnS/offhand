@@ -121,7 +121,8 @@ pub(crate) fn find(bus: &mut Bus, process: u32, window: &Shown) -> Result<Node, 
         return Err(refused(format!(
             "the app of this window (process {process}) shows no elements on the accessibility \
              bus, so the window cannot be read; `offhand doctor` says whether accessibility is \
-             switched on"
+             switched on, and a program built on Chromium, as many browsers and apps are, has to \
+             be started with --force-renderer-accessibility besides"
         )));
     }
 

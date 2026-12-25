@@ -158,6 +158,8 @@ pub(crate) fn state(properties: &Properties) -> State {
         password: properties.password,
         // `tree` says so of a window whose web page did not come.
         page_unread: false,
+        // A browser gives its page to whoever asks for it.
+        page_withheld: false,
         // One request reads the tree, with no count that ends it.
         elements_unread: false,
         checked: properties.toggle.and_then(checked),
