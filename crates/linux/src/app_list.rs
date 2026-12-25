@@ -1,6 +1,14 @@
 //! The running apps that have a window in the listing.
 
-use offhand_core::platform::App;
+use offhand_core::platform::{App, Window};
+
+use crate::window_list::Maker;
+
+/// The apps behind the windows that `made` lists.
+pub(crate) fn of(made: &[(Window, Maker)]) -> Vec<App> {
+    let made = made.iter();
+    count(made.map(|(window, maker)| (maker.pid, maker.started, window.app.as_str())))
+}
 
 /// One app for each process behind a window of `windows`, which holds, for
 /// each window, the process id it carries, when that process started, and
