@@ -248,8 +248,8 @@ pub(crate) fn receiver(own: HWND, root: HWND, window: HWND) -> Result<HWND, Erro
         return Err(error(
             ErrorCode::Unsupported,
             "the element has no window of its own to post keys to: a parent window draws it, as \
-             in a WPF app or the bar of a browser, and nothing shows that a key posted to that \
-             window reaches the element. Nothing was posted. What works instead: `set #N \
+             in a WPF or a WinUI app or the bar of a browser, and nothing shows that a key posted \
+             to that window reaches the element. Nothing was posted. What works instead: `set #N \
              \"text\"` fills a field that lists `set`, and `open \"https://...\"` goes to a web \
              address",
         ));
