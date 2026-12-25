@@ -264,6 +264,11 @@ Options for run:
                                      is set up
   --mode, --desktop                  As for act. A dry run, the default, reads the window and
                                      judges every line of every reply, and does nothing
+                                     A task that is one plain command runs at once with no model:
+                                     scroll up, down, left or right; open or launch an app;
+                                     press a key; click an element by its name; minimize,
+                                     maximize or restore the window. It passes the checks of
+                                     every line. run.plain_commands turns this off
   --window, --app, --title           The window the task is about: every mode but dry-run needs
                                      one on the person's desktop. On the agent's own, an
                                      `open` line of the model's brings it. The [run] table of

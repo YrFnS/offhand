@@ -187,6 +187,15 @@ pub(super) fn answered(result: &Result<BatchResult, Error>, mode: Mode) -> Strin
     text
 }
 
+/// Why a task is done that was one plain command, whose `line` ran in `mode`.
+pub(super) fn ran_plain(line: &str, mode: Mode) -> String {
+    let ran = match mode {
+        Mode::DryRun => "passed every check in a dry run, and nothing was done",
+        Mode::Guide | Mode::Background | Mode::Auto | Mode::Drive => "ran",
+    };
+    format!("the task is a plain command: `{line}` {ran}; no model was asked")
+}
+
 /// What follows `answered` when a line of the reply ran and the window is
 /// shown as it was before the reply: that it is, and with `again`, that the
 /// model sent the same lines before of the window as it is. Nothing in a
