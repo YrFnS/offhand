@@ -229,6 +229,9 @@ pub(super) struct ToAsk {
     rows: Vec<(bool, Row)>,
     /// The other elements that may hold something (`held::asked`).
     others: Vec<IUIAutomationElement>,
+    /// Whether anything is inside a password field. The OS marks the field
+    /// alone, so one request for all would ask what its parts hold too.
+    pub(super) in_password: bool,
 }
 
 /// A row to ask for its columns.
@@ -255,8 +258,8 @@ impl TreeReader {
 
     /// What the elements of `window` hold: one request for all of them. It
     /// passes every column of every row, so where such rows are most of what
-    /// is to `ask`, each other element is asked alone, and `columns` asks
-    /// the rows.
+    /// is to `ask`, or anything is in a password field, each other element is
+    /// asked alone, and `columns` asks the rows.
     pub(super) fn holdings(
         &self,
         (hwnd, window): (HWND, &IUIAutomationElement),
@@ -272,7 +275,7 @@ impl TreeReader {
             Err(gone) if gone.code() == HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32) => Ok(None),
             held => held,
         };
-        if ask.rows.len() > ask.others.len() {
+        if ask.in_password || ask.rows.len() > ask.others.len() {
             return held::fill(Holdings::new(), others, || true, read);
         }
         let all = || held::of_window(window, tree, &self.holdings_request);
@@ -322,6 +325,7 @@ fn gather(
     (skip, list, grid, hides): (&[HWND], &Rc<List>, bool, bool),
     ask: &mut ToAsk,
 ) -> Result<()> {
+    ask.in_password |= hides;
     let below = cache::children(node)?;
     let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
     let mut properties = properties(node)?;
