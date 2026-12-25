@@ -37,6 +37,10 @@ const CLOSED: Duration = Duration::from_millis(500);
 const SLIDES: Duration = Duration::from_millis(500);
 const TAKES: Duration = Duration::from_millis(500);
 const LOOK: Duration = Duration::from_millis(20);
+/// How long a list that shows options may take to add the one named, and the
+/// wait between two looks then: each reads them all.
+const LATE: Duration = Duration::from_secs(1);
+const LATE_LOOK: Duration = Duration::from_millis(100);
 
 /// What setting the value of `element` does, as it was just read.
 pub(super) fn setting(element: &IUIAutomationElement) -> Setting {
@@ -70,6 +74,28 @@ pub(super) fn within(wait: Duration, is: impl Fn() -> bool) -> bool {
         sleep(LOOK);
     }
     true
+}
+
+/// Whether an open list shows options, and the one wanted, by `look`, which
+/// is repeated until it has that one. A list has `opens` to show any, or to
+/// be drawn again, and then `late` more: a page can add some to those it
+/// showed first.
+pub(super) fn looked_for<T, E>(
+    look: impl Fn() -> Result<(bool, Option<T>), E>,
+    opens: Duration,
+    late: Duration,
+) -> Result<(bool, Option<T>), E> {
+    let until = Instant::now() + opens;
+    let mut shown: Option<Instant> = None;
+    loop {
+        let looked = look();
+        let now = Instant::now();
+        match looked {
+            Ok((true, None)) if now < *shown.get_or_insert(now) + late => sleep(LATE_LOOK),
+            Ok((false, None)) | Err(_) if now < until => sleep(LOOK),
+            looked => return looked,
+        }
+    }
 }
 
 impl WindowsPlatform {
@@ -162,14 +188,7 @@ impl WindowsPlatform {
             let option = option.map(|(_, option)| self.reader.refresh(option));
             windows::core::Result::Ok((!options.is_empty(), option.transpose()?))
         };
-        let until = Instant::now() + OPENS;
-        let (listed, option) = loop {
-            match look() {
-                // It is not open yet, or is being drawn again.
-                Ok((false, _)) | Err(_) if Instant::now() < until => sleep(LOOK),
-                looked => break looked?,
-            }
-        };
+        let (listed, option) = looked_for(look, OPENS, LATE)?;
         let Some(option) = option else {
             return Err(act::unsupported(if listed {
                 "the list has no option of exactly this name, and nothing was chosen; `expand` \
