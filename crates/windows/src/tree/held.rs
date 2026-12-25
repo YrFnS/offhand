@@ -14,6 +14,13 @@
 //! from the name of an app, and no other element's description is asked
 //! for: elsewhere it is help text (a title bar's Close button is described
 //! as "Closes the window"), not content.
+//!
+//! A cell of a table in an app on a .NET Framework before 4.8 is such an
+//! element too, with no Value pattern and no description. Windows Forms tells
+//! MSAA what the cell shows, `(null)` for an empty one, and of a row the text
+//! of all its cells, and UI Automation hands that on as the value of its
+//! LegacyIAccessible pattern (learn.microsoft.com, "LegacyIAccessible Control
+//! Pattern"). So a row with no description holds that.
 
 use std::collections::HashMap;
 
@@ -24,8 +31,8 @@ use windows::Win32::UI::Accessibility::{
     UIA_DocumentControlTypeId, UIA_IsPasswordPropertyId,
     UIA_IsRangeValuePatternAvailablePropertyId, UIA_IsTextPatternAvailablePropertyId,
     UIA_IsValuePatternAvailablePropertyId, UIA_LegacyIAccessibleDescriptionPropertyId,
-    UIA_ListItemControlTypeId, UIA_PROPERTY_ID, UIA_RangeValueValuePropertyId,
-    UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId,
+    UIA_LegacyIAccessibleValuePropertyId, UIA_ListItemControlTypeId, UIA_PROPERTY_ID,
+    UIA_RangeValueValuePropertyId, UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId,
 };
 use windows::core::Result;
 
@@ -34,10 +41,11 @@ use crate::mapping::{self, Properties};
 use crate::range;
 
 /// What the query fetches of each element it matches.
-pub(super) const PROPERTIES: [UIA_PROPERTY_ID; 6] = [
+pub(super) const PROPERTIES: [UIA_PROPERTY_ID; 7] = [
     UIA_RuntimeIdPropertyId,
     UIA_ValueValuePropertyId,
     UIA_LegacyIAccessibleDescriptionPropertyId,
+    UIA_LegacyIAccessibleValuePropertyId,
     UIA_IsValuePatternAvailablePropertyId,
     UIA_IsRangeValuePatternAvailablePropertyId,
     UIA_RangeValueValuePropertyId,
@@ -59,7 +67,7 @@ pub(super) struct Held {
     /// What the Value pattern answered, of an element that has the pattern,
     /// or the number of a slider without it (`range`).
     pub value: Option<String>,
-    /// The element's description, or the columns of a row (`columns`).
+    /// What a row says of itself (`said`), or its columns (`columns`).
     pub described: Option<String>,
 }
 
@@ -101,8 +109,18 @@ pub(super) fn read(element: &IUIAutomationElement) -> Result<Held> {
         } else {
             cache::text(element, UIA_ValueValuePropertyId)?
         },
-        described: cache::text(element, UIA_LegacyIAccessibleDescriptionPropertyId)?,
+        described: said(
+            cache::text(element, UIA_LegacyIAccessibleDescriptionPropertyId)?,
+            cache::text(element, UIA_LegacyIAccessibleValuePropertyId)?,
+        ),
     })
+}
+
+/// What a row says that it holds: its description, or without one the value
+/// that it has for MSAA (the module's note).
+pub(super) fn said(described: Option<String>, value: Option<String>) -> Option<String> {
+    let says = |text: &String| !text.is_empty();
+    described.filter(says).or_else(|| value.filter(says))
 }
 
 /// What the elements of `window` hold, in one request whose tree filter is
