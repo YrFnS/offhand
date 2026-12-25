@@ -199,25 +199,6 @@ fn a_press_where_nothing_is_named_waits_for_the_person() {
 }
 
 #[test]
-fn a_move_and_the_wheel_press_nothing_and_are_not_asked_about() {
-    // Not over a button named with a risk word, not over a disabled one,
-    // and not on a desktop that cannot say what is there.
-    let mut desk = Desk::new();
-    desk.blind = true;
-    let lines = "move 640,210\nscroll 640,210 down\nmove 740,210";
-    assert_eq!(posts_unasked(&mut desk, lines).len(), 4);
-    // What is there is not read for them, and is read once for each end
-    // of a line that presses.
-    assert_eq!(desk.asked_at, 0);
-    let mut desk = Desk::new();
-    posts_unasked(
-        &mut desk,
-        "click 540,210\ndrag 540,210 520,205\ndrag #2 540,210",
-    );
-    assert_eq!(desk.asked_at, 4);
-}
-
-#[test]
 fn a_press_on_a_disabled_element_at_a_point_is_refused() {
     let disabled = "the element at the point 740,210 is disabled";
     stops(fake, "click 740,210", ErrorCode::Refused, disabled);

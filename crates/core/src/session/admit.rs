@@ -95,7 +95,7 @@ struct Seen {
     typing: Option<ElementHandle>,
     /// Each element the line names, in the order it names them.
     named: Vec<Spot>,
-    /// Each point the line names, and what a press there lands on.
+    /// Each point the line names, and what is there.
     points: Points,
 }
 

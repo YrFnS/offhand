@@ -184,6 +184,8 @@ mod piece_tests;
 #[cfg(test)]
 mod point_fixtures;
 #[cfg(test)]
+mod point_over_tests;
+#[cfg(test)]
 mod point_press_tests;
 #[cfg(test)]
 mod point_tests;
