@@ -23,6 +23,9 @@ mod person;
 mod post;
 mod tree;
 mod window;
+pub mod window_still;
+#[cfg(test)]
+mod window_still_tests;
 
 pub use action::ElementAction;
 pub use answer::Answer;
