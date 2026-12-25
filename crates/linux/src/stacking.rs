@@ -20,7 +20,9 @@
 //! front of a window are the later children of its parent, and of each
 //! parent above, up to the one whose pixmap is read or to the root. One of
 //! them that is mapped, is drawn and reaches into the window's rectangle
-//! covers it. A window cut to a shape counts by its whole rectangle, so one
+//! covers it, but for the window's own menus, lists and tips
+//! (`point_shows::is_popup_of`): they are a part of what the window shows,
+//! and are in its picture where they lie over it. A window cut to a shape counts by its whole rectangle, so one
 //! that only seems to lie over the window refuses the picture too.
 //!
 //! A compositing manager draws the screen itself, and may draw it into the
@@ -44,6 +46,7 @@ use x11rb::protocol::xproto::{
 };
 
 use crate::platform::gone;
+use crate::point_shows::is_popup_of;
 use crate::x11::{Desktop, lost, there};
 
 /// The newest version of the Composite extension offhand knows; the one
@@ -194,8 +197,8 @@ fn covered(id: Id) -> Error {
 
 /// What holds the pixels of the window `id`, which is `window` and is
 /// viewable: the pixmap the server keeps it or a window around it in, or
-/// the screen, when no window is in front of it and no compositing manager
-/// runs. `unsupported` when neither holds them.
+/// the screen, when no window but its own menus is in front of it and no
+/// compositing manager runs. `unsupported` when neither holds them.
 pub(crate) fn holder(desktop: &Desktop, id: Id, window: Placed) -> Result<Holder, Error> {
     let conn = desktop.conn();
     let gone = || gone(id.into());
@@ -243,7 +246,7 @@ pub(crate) fn holder(desktop: &Desktop, id: Id, window: Placed) -> Result<Holder
             let covers =
                 |other: Placed| other.hides && overlap(other.outer, window.inner).is_some();
             // One that went away meanwhile covers nothing.
-            if look(desktop, other)?.is_some_and(covers) {
+            if look(desktop, other)?.is_some_and(covers) && !is_popup_of(desktop, other, id)? {
                 return Err(covered(id));
             }
         }

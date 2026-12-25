@@ -59,7 +59,11 @@ mod capture;
 #[cfg(test)]
 mod capture_composite_tests;
 #[cfg(test)]
+mod capture_depth_tests;
+#[cfg(test)]
 mod capture_edge_tests;
+#[cfg(test)]
+mod capture_menu_tests;
 #[cfg(test)]
 mod capture_own_tests;
 #[cfg(test)]

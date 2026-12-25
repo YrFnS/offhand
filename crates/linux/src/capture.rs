@@ -16,7 +16,8 @@
 //!   content where it showed, black where another window was in front,
 //!   which the protocol leaves undefined, and `BadMatch` for a window that
 //!   was partly off the screen. So the screen is read where the window is,
-//!   and only when no window is in front of it there (`stacking`); with one
+//!   and only when no window is in front of it there (`stacking`), but for
+//!   its own menus and tips, which are then in the picture; with another
 //!   in front the answer is `unsupported`. Of a window partly off the
 //!   screen, the part on it is the picture, and its rectangle says so.
 //! - A compositing manager runs (a program owns the selection

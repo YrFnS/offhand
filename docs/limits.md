@@ -74,7 +74,9 @@ of these is an open fault: those are in the
 - Two windows of one app with the same title at the same place cannot be told
   apart, and are refused.
 - A window that another one covers gives a picture only under a compositing
-  manager. A minimised window, or one on another workspace, gives none.
+  manager. Its own menu or tip is no such cover, and is in the picture where it
+  lies over the window; under a compositing manager it is not. A minimised
+  window, or one on another workspace, gives none.
 - GTK 3 keeps no cache of its elements, so a large window is read level by
   level: 12,036 elements took 1.36 s.
 - Accessibility calls cannot write a field of a page in Chromium, so `set` types
