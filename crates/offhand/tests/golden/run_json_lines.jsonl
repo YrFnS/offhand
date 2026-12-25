@@ -1,0 +1,5 @@
+{"command":"run","data":{"desktop":"person","event":"start","mode":"dry-run","task":"open Ana's\nmessage"},"ok":true,"version":1}
+{"command":"run","data":{"done":1,"dropped":0,"event":"step","lines":["click #7"],"said":"I open the message.\nclick #7","screen":{"error":null,"looks":0,"state":"not_looked"},"step":1,"stopped":null,"took":"lines"},"ok":true,"version":1}
+{"command":"run","data":{"event":"step","said":"nope","step":2,"took":"nothing","why":"it holds no command line"},"ok":true,"version":1}
+{"command":"run","data":{"agreed":true,"event":"step","look":"same","reason":"the message is open","said":"done \"the message is open\"","step":3,"took":"done"},"ok":true,"version":1}
+{"command":"run","data":{"event":"end","message":"done in 3 steps: the message is open","state":"done","steps":3},"ok":true,"version":1}

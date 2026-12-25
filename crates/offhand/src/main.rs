@@ -89,6 +89,9 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
+    // Only `run` prints a line of JSON for each step.
+    let in_lines = args.first().is_some_and(|command| command == "run")
+        && args.iter().any(|arg| arg == "--json-lines");
     // An argument error uses the envelope only for a command that prints
     // JSON, and only when it was asked to.
     let json_command = args
@@ -116,7 +119,9 @@ fn main() -> ExitCode {
     let cli = match args::parse(args.into_iter()) {
         Ok(cli) => cli,
         Err(error) => {
-            if let Some(command) = json_command {
+            if in_lines {
+                _ = envelope::print(format_args!("{}\n", output::failure("run", &error)));
+            } else if let Some(command) = json_command {
                 _ = envelope::print(format_args!("{:#}\n", output::failure(&command, &error)));
             } else {
                 eprintln!(

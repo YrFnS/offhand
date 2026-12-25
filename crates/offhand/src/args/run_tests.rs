@@ -40,6 +40,7 @@ fn run_reads_the_task_and_its_options_in_any_order() {
         pick: Pick::App("Character Map".to_owned()),
         config: Some(PathBuf::from("c.toml")),
         json: true,
+        json_lines: false,
     };
     assert_eq!(parsed, Ok(expected));
     // With the task alone, nothing else is chosen: a dry run, and no model.
@@ -73,6 +74,10 @@ fn run_needs_one_task_and_knows_its_options() {
         ),
         (&["x", "--stdin"], "unknown option `--stdin`"),
         (&["x", "--script"], "--script needs a value"),
+        (
+            &["x", "--json", "--json-lines"],
+            "give --json, one result at the end, or --json-lines, one line for each step",
+        ),
         (
             &["x", "--mode", "turbo"],
             "unknown mode `turbo`; use dry-run, background, auto or drive",

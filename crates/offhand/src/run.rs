@@ -23,7 +23,8 @@
 //! The text prints as the run goes: its first line before the first step,
 //! each step as soon as what became of it is known, and the line that
 //! says how the task ended once it has. `--json` prints the whole run as
-//! one result at its end.
+//! one result at its end, and `--json-lines` a line of JSON where the text
+//! prints a step (see `json_lines`).
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
@@ -42,6 +43,7 @@ use serde_json::Value;
 
 use crate::agents::seat;
 use crate::args::RunArgs;
+use crate::envelope::{report, report_line};
 use crate::observe::{COMMAND_LINE, choose};
 use crate::{act_own, config_file, step_log, this_os};
 
@@ -58,6 +60,10 @@ mod print;
 mod standby;
 mod timing_file;
 mod window;
+
+mod json_lines;
+#[cfg(test)]
+mod json_lines_tests;
 
 #[cfg(test)]
 mod auto_tests;
@@ -128,7 +134,11 @@ pub fn command(args: &RunArgs) -> ExitCode {
     let (result, done) = run_watched(args, out, |config, desktop| {
         this_os::watched(config, desktop, false)
     });
-    let printed = crate::report("run", args.json, result);
+    let printed = if args.json_lines {
+        report_line("run", result)
+    } else {
+        report("run", args.json, result)
+    };
     // The task was worked on, so its JSON says `ok`; how it ended decides
     // how the command ends.
     if done { printed } else { ExitCode::FAILURE }
@@ -138,7 +148,9 @@ pub fn command(args: &RunArgs) -> ExitCode {
 /// the person is shown the agent's own desktop: the result as it is still
 /// to be printed, and whether the task was done. With `out`, the text up
 /// to the last step went there as the run went, and the result's text is
-/// what follows it; with none, it is the whole text. When the person was
+/// what follows it; with none, it is the whole text. With `--json-lines`
+/// the lines go to `out` in place of the text, and the result's JSON is
+/// what the last line holds. When the person was
 /// to be shown that desktop and was not, the result says so, as `offhand
 /// act` does (see `act_own::unseen`).
 pub fn run_watched(
@@ -164,7 +176,12 @@ pub fn run_watched(
         } else {
             outcome.to_text()
         };
-        (text, outcome.to_json())
+        let data = if args.json_lines {
+            json_lines::end(&outcome)
+        } else {
+            outcome.to_json()
+        };
+        (text, data)
     };
     let result = result.map(|outcome| act_own::unseen(shown.as_ref(), printed(outcome)));
     (result, done)
@@ -296,7 +313,14 @@ fn run_keyed<'p, M: Model>(
         app: app.as_deref(),
     };
     if let Some(out) = out.as_deref_mut() {
-        show(out, &print::head(mode, desktop, aside, &args.task));
+        show(
+            out,
+            &if args.json_lines {
+                json_lines::start(mode, desktop, &args.task)
+            } else {
+                print::head(mode, desktop, aside, &args.task)
+            },
+        );
     }
     let mut steps = Vec::new();
     if let Some(log) = &mut log {
@@ -313,7 +337,13 @@ fn run_keyed<'p, M: Model>(
         },
         &mut |step| {
             if let Some(out) = out.as_deref_mut() {
-                show(out, &print::step_text(mode, steps.len() + 1, &step));
+                let number = steps.len() + 1;
+                let text = if args.json_lines {
+                    json_lines::step(number, &step)
+                } else {
+                    print::step_text(mode, number, &step)
+                };
+                show(out, &text);
             }
             if let Some(log) = &mut log {
                 log.step(steps.len() + 1, &step);
