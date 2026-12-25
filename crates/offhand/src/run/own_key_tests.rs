@@ -25,7 +25,7 @@ pub(super) const KEY_ENV: &str = "OFFHAND_TEST_OWN_KEY";
 /// address it holds (see `a_proxy_of_the_environment_is_not_asked`).
 const ASKS: &str = "OFFHAND_TEST_OWN_KEY_ASKS";
 
-const TURN: Turn<'static> = Turn {
+pub(super) const TURN: Turn<'static> = Turn {
     instructions: "RULES-OF-THE-LOOP\nand the person's notes",
     task: "THE-TASK \"quoted\"",
     earlier: "",
@@ -37,20 +37,22 @@ const TURN: Turn<'static> = Turn {
 const NOT_SHOWN: &str = ". The rest is not shown while a key is sent (harness.key_env), since an \
                          answer may say the key back";
 
-/// The settings that name the stand-in at `base`, with the key's variable.
-fn settings(base: &str) -> config::Harness {
+/// The settings that name the stand-in at `base`, with the key's variable,
+/// and ask for no effort: `effort_tests` has that.
+pub(super) fn settings(base: &str) -> config::Harness {
     config::Harness {
         name: HarnessName::OpenaiCompatible,
         model: "some-model".to_owned(),
         base_url: base.to_owned(),
         key_env: KEY_ENV.to_owned(),
+        efforts: Vec::new(),
         reply_millis: 30_000,
         ..config::Harness::default()
     }
 }
 
 /// The environment of a person who set the key.
-fn with_key(name: &str) -> Option<OsString> {
+pub(super) fn with_key(name: &str) -> Option<OsString> {
     assert_eq!(name, KEY_ENV, "no other variable is read");
     Some(KEY.into())
 }
@@ -117,7 +119,7 @@ fn one_request_holds_the_rules_the_turn_and_the_model_and_the_key_in_one_header(
     assert_eq!(header(request, "authorization"), Some(key));
     assert_eq!(request.matches(KEY).count(), 1);
     // The body is the model's name, the two messages and nothing more: no
-    // tool, no picture, no setting of the model's.
+    // tool, no picture, no setting of the model's when none is asked for.
     let sent: Value = serde_json::from_str(body(request)).expect("a JSON body");
     let wanted = json!({
         "model": "some-model",
