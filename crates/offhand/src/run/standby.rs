@@ -82,7 +82,8 @@ impl Standby {
         let printed = asked.ask(&line(said), whole, wait, stopped);
         let reply = printed.and_then(|printed| reply_of(&printed));
         if reply.is_err() {
-            // The run ends here, and with the person's stop it ends now.
+            // The run ends here, now with the person's stop, or the model is
+            // asked again after a pause (`run.retries`), with a new program.
             self.ahead = None;
         }
         reply

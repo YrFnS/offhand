@@ -50,13 +50,15 @@
 //!   lifts neither. A model that waits for its reply is lent a look at the stop
 //!   key (see `Model::reply`), and a reply that comes after a stop is not
 //!   read.
-//! - A model that gives no reply.
+//! - A model that gives no reply. One whose service failed for a moment is
+//!   asked again first (see `again`).
 //!
 //! Every other answer of a batch (`refused`, `needs_drive`, `stale_ref`
 //! and the rest) is told to the model, and the task goes on.
 
 use std::time::Duration;
 
+use super::again;
 use super::changing::Changing;
 use super::look::look;
 use super::model::{Model, Turn};
@@ -221,10 +223,7 @@ pub fn run(
             screen: screen.shown(),
         };
         let asking = session.now();
-        let said = model.reply(&turn, &mut || {
-            _ = session.may_act(platform);
-            session.stopped() || session.out_of_time()
-        });
+        let said = again::reply(model, &turn, task.run, session, platform);
         let replied = session.now().saturating_sub(asking);
         let timing = Timing::replied(observe, replied, model.transport());
         // Stopped while the model was asked: what it answered is not read.
