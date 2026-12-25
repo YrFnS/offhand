@@ -66,6 +66,9 @@ mod browser_tests;
 pub(crate) mod job;
 #[cfg(test)]
 mod job_tests;
+mod meanwhile;
+#[cfg(test)]
+mod meanwhile_tests;
 mod opened;
 #[cfg(test)]
 mod opened_tests;
@@ -125,7 +128,9 @@ pub(crate) struct OwnDesktop {
     /// What `open` started here, and by which names.
     pub(crate) opened: opened::Opened,
     /// What the caller is to be told of this desktop (see `Platform::notes`).
-    pub(crate) notes: RefCell<Vec<String>>,
+    notes: RefCell<Vec<String>>,
+    /// The windows there were before a line acted (see `meanwhile`).
+    before: RefCell<Option<meanwhile::Before>>,
     /// The window a drag's button is down in, or none (`post::drag`).
     pub(crate) dragging: Cell<Pressed>,
 }
@@ -178,6 +183,7 @@ impl OwnDesktop {
             browser_program: OnceCell::new(),
             opened: opened::Opened::default(),
             notes: RefCell::default(),
+            before: RefCell::default(),
             dragging: Cell::default(),
         };
         // SAFETY: the handle is the open one made above. Windows refuses
