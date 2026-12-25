@@ -91,8 +91,10 @@ A release on the [releases page](https://github.com/YrFnS/offhand/releases)
 holds one archive for Windows
 (`offhand-<version>-x86_64-pc-windows-msvc.zip`), one for Linux
 (`offhand-<version>-x86_64-unknown-linux-gnu.tar.gz`) and a `SHA256SUMS`
-file; macOS has none. Download the archive for your system and `SHA256SUMS`
-into one folder, and check the archive there before you unpack it.
+file; macOS has none. A release after v0.1.0 also has the two for a computer
+with an ARM64 processor, whose names say `aarch64` in place of `x86_64`.
+Download the archive for your system and `SHA256SUMS` into one folder, and check
+the archive there before you unpack it.
 
 PowerShell prints the line of `SHA256SUMS` that names the archive, and
 nothing when the archive is not the one that was released:
