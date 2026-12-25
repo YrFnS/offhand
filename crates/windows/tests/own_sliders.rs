@@ -63,7 +63,7 @@ fn a_wpf_slider_takes_a_number_inside_its_range() {
         ("Loud", "11", "0 to 10"),
         ("Loud", "-1", "0 to 10"),
         ("Loud", "loud", "a number"),
-        ("Fixed", "5", "only be read"),
+        ("Fixed", "5", "disabled"),
     ] {
         let refused = set(&mut platform, window, name, to).expect_err("it is refused");
         assert!(refused.message.contains(why), "{name} {to}: {refused}");
