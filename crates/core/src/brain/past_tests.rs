@@ -241,6 +241,7 @@ fn a_line_is_listed_on_one_line_and_cut_and_so_is_its_element() {
     let twelve = ", which was: #12 button \"Twelve\" click";
     assert_eq!(dragged, format!("  ran: drag #12 #12{twelve}{twelve}\n"));
     let at_a_point = Command::Move {
+        drops: false,
         target: Target::Point { x: 3, y: 4 },
     };
     assert_eq!(line(&at_a_point), "  ran: move 3,4\n");

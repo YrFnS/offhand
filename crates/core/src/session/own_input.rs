@@ -6,38 +6,36 @@
 //! person's desktop only. So these lines go to one window as messages
 //! (`Platform::post`), and the rules are:
 //!
-//! 1. Where typed text goes. Nothing holds keyboard focus there, so `type`
-//!    and `key` go to the typing target: the element the last `focus #N`
-//!    line named. On that desktop `focus` asks nothing of the platform and
-//!    only notes the element, which must say it can take focus. The target
-//!    is an element of one snapshot, as every ref is: the next `observe`
-//!    forgets it, and so does `settle` in a window that changed. A batch
-//!    that types after either names it again. With no target the line is
-//!    `refused` and says so. A platform posts keys to the window that is
-//!    the element itself. An element drawn by its parent has none: where a platform can show that a key posted to the
-//!    session's window reaches the element, as for a web page, it asks
-//!    the element to take the keyboard of its page before every post, and
-//!    answers `refused` with nothing posted when the element does not
-//!    then read as the one that has it; anywhere else it answers
-//!    `unsupported`. A page gets keys only when its address is one `open`
-//!    goes to unasked (`own_post::page`): a browser shows its settings,
-//!    its developer tools and a file as documents too. `type`, and a `key`
-//!    that makes a character (one with no `ctrl`), go only to
-//!    a text field or a combo box that can be written: by its role and by
-//!    the `set` it offers, both. Any other target is `refused` before
-//!    anybody is asked (see `takes`). A key with a name goes to any
-//!    target.
-//! 2. What the gate judges. The typing target stands where the focused
-//!    element stands on the person's desktop: it is read again when the
-//!    line runs, and the same gate judges it, so a password field waits
-//!    for a yes, as does Enter, a space or a line break on a control named
-//!    with a risk word, and a risk shortcut. A click is judged on the
-//!    element it names or the one at its point, as in drive mode. `admit`
-//!    does all of it before a `Step` exists, so nothing is posted first.
-//!    What a `type` line holds after a tab or a line break is judged
-//!    again before it is posted, as in drive mode (`rejudge`): the target
-//!    is read once more, and it is the element the platform then asks to
-//!    take the keyboard.
+//! 1. Where typed text goes. Nothing holds keyboard focus there, so `type` and
+//!    `key` go to the typing target: the element the last `focus #N` line
+//!    named. On that desktop `focus` asks nothing of the platform and only
+//!    notes the element, which must say it can take focus. The target is an
+//!    element of one snapshot, as every ref is: the next `observe` forgets it,
+//!    and so does `settle` in a window that changed. A batch that types after
+//!    either names it again. With no target the line is `refused` and says so.
+//!    A platform posts keys to the window that is the element itself. An
+//!    element drawn by its parent has none: where a platform can show that a
+//!    key posted to the session's window reaches the element, as for a web
+//!    page, it asks the element to take the keyboard of its page before every
+//!    post, and answers `refused` with nothing posted when the element does not
+//!    then read as the one that has it; anywhere else it answers `unsupported`.
+//!    A page gets keys only when its address is one `open` goes to unasked
+//!    (`own_post::page`): a browser shows its settings, its developer tools and
+//!    a file as documents too. `type`, and a `key` that makes a character (one
+//!    with no `ctrl`), go only to a text field or a combo box that can be
+//!    written: by its role and by the `set` it offers, both. Any other target
+//!    is `refused` before anybody is asked (see `takes`). A key with a name
+//!    goes to any target.
+//! 2. What the gate judges. The typing target stands where the focused element
+//!    stands on the person's desktop: it is read again when the line runs, and
+//!    the same gate judges it, so a password field waits for a yes, as does
+//!    Enter, a space or a line break on a control named with a risk word, and a
+//!    risk shortcut. A click is judged on the element it names or the one at
+//!    its point, as in drive mode. `admit` does all of it before a `Step`
+//!    exists, so nothing is posted first. What a `type` line holds after a tab
+//!    or a line break is judged again before it is posted, as in drive mode
+//!    (`rejudge`): the target is read once more, and it is the element the
+//!    platform then asks to take the keyboard.
 //! 3. The mouse. A plain `click #N` presses through the accessibility
 //!    action when the element has one. When it has none, and for `right`,
 //!    `middle` and `double`, the click is posted at the element's middle;
@@ -83,12 +81,12 @@
 //!    the place of the element the gate judged (`menu`): asked before the
 //!    gate and again before every post, as the watch window is.
 
-use super::background::{needs_drive, plain_click};
+use super::background::{HOLDS, needs_drive, plain_click};
 use super::fresh;
 use super::own_desktop::no_window;
 use super::own_post;
 use super::point::Frame;
-use crate::actions::{Command, Key, KeyPress, NamedKey, Target};
+use crate::actions::{Command, Hold, Key, KeyPress, NamedKey, Target};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::perception::{Element, Role, Snapshot};
@@ -121,8 +119,11 @@ pub(super) fn keys_to(
     let (presses, verb): (&[KeyPress], _) = match command {
         Command::Type { .. } => (&[], "`type`"),
         Command::Key { presses } => (presses, "`key`"),
+        Command::Hold { what: Hold::Key(_) } => (&[], "`hold`"),
         Command::Click { .. }
         | Command::Move { .. }
+        | Command::Hold { .. }
+        | Command::Release { .. }
         | Command::Drag { .. }
         | Command::Scroll { .. }
         | Command::Set { .. }
@@ -247,6 +248,7 @@ pub(super) fn performs(
     let why = match command {
         Command::Named(named) => return performs(desktop, snapshot, named.line()),
         Command::Move { .. } => NO_TOOLTIP,
+        Command::Hold { .. } | Command::Release { .. } => HOLDS,
         Command::Drag { from, to } if window(from) != window(to) => {
             "a drag from one window to another"
         }
@@ -363,6 +365,8 @@ pub(super) fn posted(desktop: Desktop, command: &Command, element: Option<&Eleme
         (
             Desktop::Own,
             Command::Move { .. }
+            | Command::Hold { .. }
+            | Command::Release { .. }
             | Command::Scroll { .. }
             | Command::Set { .. }
             | Command::Focus { .. }

@@ -8,6 +8,7 @@ use super::ask::Asking;
 use super::auto::RealInput;
 use super::change::{self, Screen};
 use super::clock::Clock;
+use super::hold::{self, Holding};
 use super::line::Did;
 use super::names::numbers;
 use super::pause::{Pause, Watching};
@@ -267,6 +268,7 @@ impl Session {
             self.may_act(platform)?;
             self.person.refuses()?;
         }
+        let batch = &*hold::plan(batch)?;
         let first = snapshot == 0 && self.window.is_none();
         if snapshot != self.number && !first {
             return Err(self.not_current(snapshot));
@@ -300,11 +302,12 @@ impl Session {
         // The person's own input is watched from here to the last line, and
         // in auto mode as `mode_of` says, line by line.
         let auto = self.real_input().is_some();
-        let mut watch = match self.mode {
+        let mut watching = match self.mode {
             Mode::DryRun | Mode::Background => self.person.watch(platform, false)?,
             Mode::Auto => Watching::later(platform),
             Mode::Drive => self.person.watch(platform, true)?,
         };
+        let mut watch = Holding::new(watching.platform(), self.person.down.clone());
         for (index, command) in batch.iter().enumerate() {
             let platform = watch.platform();
             let mut ran = self.may_act(platform).and_then(|()| self.in_time());
@@ -319,6 +322,8 @@ impl Session {
                 Ok(true) => already = true,
                 Ok(false) => acted |= change::acts(command),
                 Err(error) => {
+                    watch.let_go();
+                    let platform = watch.platform();
                     let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
                     let error = if paused {
                         error
@@ -331,8 +336,9 @@ impl Session {
                 }
             }
         }
-        self.person.last_look(watch.platform());
         drop(watch);
+        self.person.last_look(watching.platform());
+        drop(watching);
         let done = stopped.as_ref().map_or(batch.len(), |stop| stop.line - 1);
         let screen = self.screen_after(platform, acted, already && !did.began);
         self.unmoved =

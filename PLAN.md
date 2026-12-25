@@ -88,7 +88,7 @@ its top left. A session that sent no such picture refuses a point.
 | `confirm` | `confirm "Send the email to Sam?"` | built |
 | `toggle`, `check`, `uncheck`, `expand`, `collapse`, `select` | `expand #8` | built |
 | `window` | `window front`, `window move 100,80`, `window resize 900x600`, `window minimize`, `window maximize`, `window restore` | built |
-| `hold`, `release` | `hold shift`, `release mouse` | [#228](https://github.com/YrFnS/offhand/issues/228) |
+| `hold`, `release` | `hold shift`, `hold mouse #3`, `release mouse` | built |
 | `look`, `say`, `done` | `look screenshot`, `done "Saved"` | `done` in `offhand run` only; `look` is [#191](https://github.com/YrFnS/offhand/issues/191), `say` is [#235](https://github.com/YrFnS/offhand/issues/235) |
 | `circle`, `arrow`, `box`, `highlight`, `note`, `draw`, `clear` | `circle #42 "Dark mode" red` | [#260](https://github.com/YrFnS/offhand/issues/260) |
 
@@ -141,6 +141,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `close` for an app: unasked for one the session opened itself, never by force | A G | compiles | compiles | none |
 | `toggle`, `check`, `uncheck`, `expand`, `collapse` and `select` | A | works | works | none |
 | The clipboard, read, written and cleared for one batch, then given back to the person | A | compiles | compiles | none |
+| A key or a mouse button held down over other lines, and let go however the batch ends | A F | compiles | compiles | none |
 | `window` lines: front, move, resize, minimize, maximize, restore | A | works | compiles | none |
 | `open` also takes the file name of a listed app's program | A G | works | none | none |
 | A pointer that travels at a set speed instead of jumping | G D | compiles | works | compiles |

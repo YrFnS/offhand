@@ -240,7 +240,7 @@ impl Platform for LinuxPlatform {
         let (desktop, lends, pause) = (&self.desktop, &mut self.lends, self.typing_pause);
         announced(self.person.as_ref(), posts, || match &typed {
             Some(typed) => typed.post(desktop, lends, self.watch.as_ref(), pause),
-            None => lends.post(desktop, event),
+            None => crate::ending::posting(event, || lends.post(desktop, event)),
         })
     }
 

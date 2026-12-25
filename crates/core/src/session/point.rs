@@ -21,7 +21,7 @@
 
 use super::Session;
 use super::fresh::Spot;
-use crate::actions::{Command, Target};
+use crate::actions::{Command, Hold, Target};
 use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -102,7 +102,11 @@ fn named(command: &Command) -> Vec<(u32, u32)> {
     let targets = match command {
         // A drag can go from an element with a name to a point.
         Command::Named(by_name) => return named(by_name.line()),
-        Command::Click { target, .. } | Command::Move { target } => vec![*target],
+        Command::Click { target, .. }
+        | Command::Move { target, .. }
+        | Command::Hold {
+            what: Hold::Mouse { target, .. },
+        } => vec![*target],
         Command::Drag { from, to } => vec![*from, *to],
         Command::Scroll { target, .. } => target.iter().copied().collect(),
         // These name an element, the focused one, or no place at all.
@@ -111,6 +115,8 @@ fn named(command: &Command) -> Vec<(u32, u32)> {
         | Command::State { .. }
         | Command::Type { .. }
         | Command::Key { .. }
+        | Command::Hold { .. }
+        | Command::Release { .. }
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }

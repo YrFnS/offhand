@@ -111,6 +111,9 @@ mod display_list_tests;
 mod display_name;
 #[cfg(test)]
 mod display_name_tests;
+mod ending;
+#[cfg(test)]
+mod ending_tests;
 mod exec;
 #[cfg(test)]
 mod exec_tests;

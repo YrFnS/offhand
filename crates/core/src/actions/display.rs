@@ -3,6 +3,7 @@
 use std::fmt;
 
 use super::command::{Button, Clip, Command, Direction, Target, WindowChange};
+use super::hold::Hold;
 use super::name::{Name, Names};
 use crate::text::{escape, is_unprintable};
 
@@ -67,17 +68,13 @@ pub(super) fn line(
             if *double {
                 f.write_str(" double")?;
             }
-            match button {
-                Button::Left => {}
-                Button::Right => f.write_str(" right")?,
-                Button::Middle => f.write_str(" middle")?,
-            }
+            f.write_str(pressed(*button))?;
             if !modifiers.is_empty() {
                 write!(f, " {modifiers}")?;
             }
             Ok(())
         }
-        Command::Move { target } => write!(f, "move {}", called(*target, name)),
+        Command::Move { target, .. } => write!(f, "move {}", called(*target, name)),
         Command::Drag { from, to } => {
             write!(f, "drag {} {}", called(*from, name), called(*to, end))
         }
@@ -107,6 +104,16 @@ pub(super) fn line(
             }
             Ok(())
         }
+        Command::Hold { what } => match what {
+            Hold::Keys(modifiers) => write!(f, "hold {modifiers}"),
+            // The rest of the combination is what other lines hold.
+            Hold::Key(combo) => write!(f, "hold {}", combo.key),
+            Hold::Mouse { target, button } => {
+                let on = called(*target, name);
+                write!(f, "hold mouse {on}{}", pressed(*button))
+            }
+        },
+        Command::Release { what } => write!(f, "{what}"),
         Command::Focus { element: id } => write!(f, "focus {}", element(*id)),
         Command::State { verb, element: id } => write!(f, "{} {}", verb.word(), element(*id)),
         Command::Window { change } => write!(f, "window {change}"),
@@ -127,6 +134,15 @@ pub(super) fn line(
         }
         Command::Named(named) => write!(f, "{named}"),
         Command::Confirm { question } => write!(f, "confirm {}", quote(question)),
+    }
+}
+
+/// The button as a line ends with it, which says nothing of the left one.
+const fn pressed(button: Button) -> &'static str {
+    match button {
+        Button::Left => "",
+        Button::Right => " right",
+        Button::Middle => " middle",
     }
 }
 

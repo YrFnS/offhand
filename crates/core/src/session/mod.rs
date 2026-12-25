@@ -47,6 +47,7 @@ mod fresh;
 mod front;
 mod glance;
 mod held;
+mod hold;
 mod last_seen;
 mod limits;
 mod line;
@@ -71,6 +72,7 @@ mod several;
 mod shared;
 mod side;
 mod state;
+mod step;
 mod stop_key;
 mod travel;
 mod window;
@@ -79,6 +81,7 @@ pub use auto::RealInput;
 pub use batch::Session;
 pub use brought::ChooseWindow;
 pub use change::Screen;
+pub use hold::plan as held_lines;
 pub use opening::{by_name, looks, needs_no_window};
 pub use point::names_one as names_a_point;
 pub use result::{BatchResult, Clips, Stop, Way};
@@ -145,6 +148,8 @@ mod front_tests;
 mod glance_tests;
 #[cfg(test)]
 mod held_tests;
+#[cfg(test)]
+mod hold_tests;
 #[cfg(test)]
 mod last_seen_tests;
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! The commands a caller can write, as data.
 
+use super::hold::{Hold, Release};
 use super::key::{KeyPress, Modifiers};
 use super::name::NamedLine;
 
@@ -124,6 +125,9 @@ pub enum Command {
     },
     Move {
         target: Target,
+        /// Whether a `hold` line has a mouse button down by then, so that
+        /// this ends a drag. A session fills it in, and no line says it.
+        drops: bool,
     },
     Drag {
         from: Target,
@@ -145,6 +149,14 @@ pub enum Command {
     },
     Key {
         presses: Vec<KeyPress>,
+    },
+    /// `hold shift`, `hold w` or `hold mouse #3` (see `session::hold`).
+    Hold {
+        what: Hold,
+    },
+    /// `release`, `release shift` or `release mouse`.
+    Release {
+        what: Release,
     },
     Focus {
         element: u32,

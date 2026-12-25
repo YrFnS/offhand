@@ -17,7 +17,7 @@ use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
 use offhand_core::platform::Platform;
 use offhand_core::safety::{Decision, check};
-use offhand_core::session::{BatchResult, Screen, Session};
+use offhand_core::session::{BatchResult, Screen, Session, held_lines};
 use offhand_core::text::printable;
 use serde_json::{Value, json};
 
@@ -121,12 +121,11 @@ pub fn run_on<'p>(
         ));
     }
     let Some((pick, mark)) = target else {
-        let steps = batch
-            .into_iter()
+        let steps = held_lines(&batch)?
+            .iter()
             .map(|command| {
                 // No snapshot exists in a dry run, so the gate judges the command alone.
-                let decision = check(&command, None, None, &rules);
-                (command, decision)
+                (command.clone(), check(command, None, None, &rules))
             })
             .collect();
         return Ok(Outcome::Planned(Plan { on, steps }));

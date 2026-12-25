@@ -43,6 +43,9 @@ mod dpi;
 mod elevation;
 #[cfg(test)]
 mod elevation_tests;
+mod ending;
+#[cfg(test)]
+mod ending_tests;
 mod frame;
 #[cfg(test)]
 mod frame_tests;

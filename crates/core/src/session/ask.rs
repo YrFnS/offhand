@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::actions::Command;
+use crate::actions::{Command, Hold, Key, KeyCombo};
 use crate::config::Safety;
 use crate::error::{Error, ErrorCode};
 use crate::perception::Element;
@@ -101,6 +101,8 @@ fn why(command: &Command, reason: &str) -> String {
         }
         Command::Click { .. }
         | Command::Move { .. }
+        | Command::Hold { .. }
+        | Command::Release { .. }
         | Command::Drag { .. }
         | Command::Scroll { .. }
         | Command::Type { .. }
@@ -133,10 +135,17 @@ fn shown(command: &Command, element: Option<&Element>) -> String {
             let chars = presses.iter().filter(|press| types_character(press));
             ("key".to_owned(), chars.map(|p| usize::from(p.repeat)).sum())
         }
+        Command::Hold {
+            what: Hold::Key(KeyCombo {
+                key: Key::Char(_), ..
+            }),
+        } if secret => ("hold".to_owned(), 1),
         Command::Type { .. }
         | Command::Set { .. }
         | Command::Click { .. }
         | Command::Move { .. }
+        | Command::Hold { .. }
+        | Command::Release { .. }
         | Command::Drag { .. }
         | Command::Scroll { .. }
         | Command::Key { .. }
