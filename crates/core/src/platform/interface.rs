@@ -355,8 +355,8 @@ pub trait Platform {
     /// Core compares, and reports no change it did not read back.
     ///
     /// A change is asked without waiting on the app, which may hang. The
-    /// window is then read until it shows the change, for as long as one
-    /// request to an app may take, and no longer.
+    /// window is then read until it shows the change or has stopped changing
+    /// (`Still`), and for no longer than one request to an app may take.
     ///
     /// `Move` and `Resize` are asked only of a window that is neither
     /// minimized nor maximized, and `Front` only of one that is not
