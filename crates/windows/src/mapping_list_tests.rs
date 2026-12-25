@@ -44,3 +44,11 @@ fn a_list_is_at_its_top_or_its_end_only_when_it_is() {
     };
     assert_eq!(state(&scrolled).scrolled, Some(40));
 }
+
+#[test]
+fn only_a_field_with_parts_takes_a_date() {
+    assert_eq!(Setting::PageDate.or_no_parts(|| true), Setting::PageDate);
+    assert_eq!(Setting::PageDate.or_no_parts(|| false), Setting::Nothing);
+    let asked = || panic!("nothing else is asked for its parts");
+    assert_eq!(Setting::Text.or_no_parts(asked), Setting::Text);
+}

@@ -306,8 +306,9 @@ pub(crate) fn perform(
             // `WindowsPlatform::set_number` has asked for its range.
             (Setting::Range, _) => range::set(element, window, text)?,
             (_, Some(true)) => return Err(unsupported("the element's value is read-only")),
-            // Chosen by `WindowsPlatform::choose`, a row by `reach`.
-            (Setting::Nothing | Setting::Date | Setting::Option | Setting::Row, _) => {
+            // Nothing, or what the platform sets another way: an option, a
+            // row, a date.
+            _ => {
                 return Err(unsupported("the element holds no value that can be set"));
             }
         },
