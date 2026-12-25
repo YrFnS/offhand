@@ -63,11 +63,18 @@ of these is an open fault: those are in the
   uses accessibility actions, posted messages and pictures of single windows.
 - The clipboard is shared with the person's desktop.
 - Typed text and keys go to a control that is a window itself, as those of Windows
-  Forms and of the system's own dialogs are, and to an element of a web page in a
-  Chromium browser. WPF, WinUI and other frameworks draw their controls in one
-  window, and in a WPF app typed keys did not arrive. `type` and `key` are
-  refused there: `set` fills a field, and `scroll` or `set` does what a drag
-  would.
+  Forms and of the system's own dialogs are, to an element of a web page in a
+  Chromium browser, and to a text field of a WPF app. WinUI and other frameworks
+  draw their controls in one window too, and `type` and `key` are refused there:
+  `set` fills a field, and `scroll` or `set` does what a drag would.
+- Of a WPF app only a text field that can be written gets text and keys, not a
+  rich text box, a table, a list or a button, nor the field of a combo box, where
+  text chooses an option. Enter, a line break and Escape are refused, since they
+  press the window's default or cancel button, which nothing names: `click` that
+  button. The window itself gets none of them and no Space, so `key escape` closes
+  no menu there, which it did not do in a run either. A tab in a text is refused,
+  and `key tab` works. Each character is posted on its own and takes some 15 ms;
+  `set` writes a long text at once.
 - An app that allows only one copy of itself, and is open on the person's
   desktop, cannot be used there.
 - Posted input is only queued. An app may ignore it and offhand cannot tell, so
