@@ -27,10 +27,11 @@ pub const CHECKS: [&str; 4] = ["same", "ticking", "changed", "unread"];
 pub const SCREENS: [&str; 5] = ["not_looked", "already", "changed", "unchanged", "unknown"];
 
 /// How a run ends, as its `--json` says it.
-pub const STATES: [&str; 9] = [
+pub const STATES: [&str; 10] = [
     "done",
     "failed",
     "max_steps",
+    "max_time",
     "no_progress",
     "no_command",
     "needs_confirm",

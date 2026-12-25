@@ -10,6 +10,8 @@ fn the_defaults_bound_a_task_and_the_golden_file_names_each() {
     let config = Config::from_toml("").expect("an empty config is valid");
     let run = Run {
         max_steps: 30,
+        max_millis: 1_800_000,
+        max_questions: 20,
         no_progress_turns: 3,
         ask_again: 2,
         changing_texts: 3,
@@ -20,7 +22,7 @@ fn the_defaults_bound_a_task_and_the_golden_file_names_each() {
     let golden = include_str!("golden/defaults.toml");
     let golden: toml::Table = golden.parse().expect("the golden defaults are TOML");
     let named = golden.get("run").and_then(toml::Value::as_table);
-    assert_eq!(named.map(toml::Table::len), Some(6));
+    assert_eq!(named.map(toml::Table::len), Some(8));
 }
 
 #[test]
@@ -37,6 +39,8 @@ fn a_file_changes_one_and_leaves_the_others() {
 fn each_number_is_held_to_its_bounds_by_name() {
     for (key, least, most) in [
         ("max_steps", 1_usize, 1000_usize),
+        ("max_millis", 1, 86_400_000),
+        ("max_questions", 0, 500),
         ("no_progress_turns", 1, 100),
         ("ask_again", 0, 10),
         ("changing_texts", 0, 20),

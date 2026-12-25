@@ -60,6 +60,8 @@ pub enum End {
     Failed(String),
     /// It took the replies `run.max_steps` allows.
     Steps,
+    /// It took the time `run.max_millis` allows.
+    Time,
     /// `run.no_progress_turns` turns in a row made no progress.
     NoProgress,
     /// More replies in a row than `run.ask_again` allows ran nothing.

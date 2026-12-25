@@ -26,6 +26,10 @@
 //!   can be read, only `fail` or a limit ends the task.
 //! - `fail`, at once.
 //! - `run.max_steps` replies, whatever became of each.
+//! - `run.max_millis`, the time of the whole task. It is looked at before
+//!   each reply and each line, and a model that is awaited then is given up
+//!   (see `Model::reply`). A line that runs then runs to its end, and a
+//!   `done` that came in time is still held against a fresh look.
 //! - `run.no_progress_turns` turns in a row without progress. A turn made
 //!   progress when the window reads otherwise after it than before it, or
 //!   when a line of its reply ran and the model had not sent the same
@@ -37,7 +41,8 @@
 //! - More than `run.ask_again` replies in a row that the format does not
 //!   take. Such a reply runs nothing and the model is told why.
 //! - A line that waits for the person's yes and did not get it
-//!   (`needs_confirm`). The model is not asked again, so it cannot put the
+//!   (`needs_confirm`), theirs or because the run has put the
+//!   `run.max_questions` questions it may. The model is not asked again, so it cannot put the
 //!   same question to the person a second time. In a dry run nobody is
 //!   asked, and the run ends where a real one would ask.
 //! - The person's stop, and in drive and auto mode a pause by their own
@@ -49,6 +54,8 @@
 //!
 //! Every other answer of a batch (`refused`, `needs_drive`, `stale_ref`
 //! and the rest) is told to the model, and the task goes on.
+
+use std::time::Duration;
 
 use super::changing::Changing;
 use super::look::look;
@@ -134,6 +141,7 @@ pub fn run(
     // The lines of each reply since the window last read otherwise.
     let mut tried: Vec<Vec<Command>> = Vec::new();
     let (mut past, mut noted) = (Past::default(), Noted::default());
+    session.ends_in(Duration::from_millis(task.run.max_millis));
     let mut changing = Changing::default();
     let may_change = task.run.changing_texts;
     loop {
@@ -196,6 +204,9 @@ pub fn run(
         if idle >= task.run.no_progress_turns {
             return ended(End::NoProgress);
         }
+        if session.out_of_time() {
+            return ended(End::Time);
+        }
         if steps == task.run.max_steps {
             return ended(End::Steps);
         }
@@ -212,7 +223,7 @@ pub fn run(
         let asking = session.now();
         let said = model.reply(&turn, &mut || {
             _ = session.may_act(platform);
-            session.stopped()
+            session.stopped() || session.out_of_time()
         });
         let replied = session.now().saturating_sub(asking);
         let timing = Timing::replied(observe, replied, model.transport());
@@ -222,6 +233,7 @@ pub fn run(
         }
         let said = match said {
             Ok(said) => said,
+            Err(_) if session.out_of_time() => return ended(End::Time),
             Err(error) => return ended(End::Model(error)),
         };
         // How a task ends inside this step, which used its look.

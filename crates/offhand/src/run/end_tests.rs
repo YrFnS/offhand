@@ -16,6 +16,7 @@ fn every_end() -> Vec<End> {
         End::Done("saved".to_owned()),
         End::Failed("no Save button".to_owned()),
         End::Steps,
+        End::Time,
         End::NoProgress,
         End::NoCommand,
         End::NeedsConfirm("\"Send\" matches the risk word `send`".to_owned()),
@@ -33,13 +34,14 @@ const fn place(end: &End) -> usize {
         End::Done(_) => 0,
         End::Failed(_) => 1,
         End::Steps => 2,
-        End::NoProgress => 3,
-        End::NoCommand => 4,
-        End::NeedsConfirm(_) => 5,
-        End::Stopped => 6,
-        End::Paused => 7,
-        End::Model(ModelError::Final(_)) => 8,
-        End::Model(ModelError::Transient(_)) => 9,
+        End::Time => 3,
+        End::NoProgress => 4,
+        End::NoCommand => 5,
+        End::NeedsConfirm(_) => 6,
+        End::Stopped => 7,
+        End::Paused => 8,
+        End::Model(ModelError::Final(_)) => 9,
+        End::Model(ModelError::Transient(_)) => 10,
     }
 }
 
@@ -58,7 +60,7 @@ fn ended(end: End) -> Outcome {
 #[test]
 fn the_list_holds_every_end() {
     let places: Vec<usize> = every_end().iter().map(place).collect();
-    assert_eq!(places, (0..10).collect::<Vec<_>>());
+    assert_eq!(places, (0..11).collect::<Vec<_>>());
 }
 
 #[test]

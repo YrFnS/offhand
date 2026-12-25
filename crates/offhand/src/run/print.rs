@@ -121,6 +121,7 @@ impl Outcome {
             End::Done(_) => true,
             End::Failed(_)
             | End::Steps
+            | End::Time
             | End::NoProgress
             | End::NoCommand
             | End::NeedsConfirm(_)
@@ -174,6 +175,14 @@ impl Outcome {
                     "stopped: the task took the {} replies run.max_steps allows and was not \
                      done by then",
                     bounds.max_steps
+                ),
+            ),
+            End::Time => (
+                "max_time",
+                format!(
+                    "stopped: the task took the {} ms run.max_millis allows and was not done by \
+                     then",
+                    bounds.max_millis
                 ),
             ),
             End::NoProgress => (
