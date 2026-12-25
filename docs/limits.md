@@ -73,6 +73,10 @@ of these is an open fault: those are in the
   refused, `localhost` included, so a display forwarded over SSH does not work.
 - Two windows of one app with the same title at the same place cannot be told
   apart, and are refused.
+- A character that no key of the layout gives is typed on a spare key, which
+  gives it for `drive.type_settle_millis` (200 ms) after the press. An app that
+  gets to the press later than that reads nothing or another character, and
+  offhand cannot tell: the caller reads the field back.
 - A window that another one covers gives a picture only under a compositing
   manager. Its own menu or tip is no such cover, and is in the picture where it
   lies over the window; under a compositing manager it is not. A minimised
