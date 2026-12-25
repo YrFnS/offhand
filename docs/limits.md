@@ -57,6 +57,12 @@ of these is an open fault: those are in the
 - Windows refuses real input and a picture of the whole display there. offhand
   uses accessibility actions, posted messages and pictures of single windows.
 - The clipboard is shared with the person's desktop.
+- Typed text and keys go to a control that is a window itself, as those of Windows
+  Forms and of the system's own dialogs are, and to an element of a web page in a
+  Chromium browser. WPF, WinUI and other frameworks draw their controls in one
+  window, and in a WPF app typed keys did not arrive. `type` and `key` are
+  refused there: `set` fills a field, and `scroll` or `set` does what a drag
+  would.
 - An app that allows only one copy of itself, and is open on the person's
   desktop, cannot be used there.
 - Posted input is only queued. An app may ignore it and offhand cannot tell, so
