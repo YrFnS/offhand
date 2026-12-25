@@ -112,7 +112,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | A limit on the size of a snapshot, as a setting | F G | works | works | compiles |
 | Only the elements that match a text or a role | – | works | works | compiles |
 | Headings of a web page have a role of their own, to find or list them by | – | compiles | compiles | none |
-| Web pages through the same list | – | works | none | none |
+| Web pages through the same list: Edge, Chrome and Firefox | – | works | none | none |
 | Password values are never read, and payment card details are never listed | G F | works | works | none |
 | A picture of a display or a window as PNG | D G A | works | works | compiles |
 | A picture by itself when a window has few usable elements | G | works | works | compiles |

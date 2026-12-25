@@ -96,6 +96,18 @@ of these is an open fault: those are in the
   person types one. One of .NET Framework is listed without its date. On the
   agent's own desktop, typed digits reach a picker that had no key yet only after
   `key "right"`, which selects the first part of its date.
+- Chrome puts what a line did in a minimized window into its list of the page
+  only when the next line acts there, or once the window is back. `set` and a
+  press do their work, and a snapshot can still show the page as it was. Run
+  `window restore` before you judge what came of them.
+- Firefox answers `collapse` on an open list of a page with success and leaves it
+  open. `select` on the option that is chosen already closes it.
+- Firefox offers `set` on a slider of a page and refuses the value. Nothing is
+  changed, and the line says so.
+- A window that a browser draws and that holds no page, as the one in which
+  Firefox asks for a profile, is read `web.page_reads` times over, since nothing
+  tells it from one whose page is still to come. That took 0.3 s in place of
+  0.02 s, and the answer says that no page was read.
 - A slider or list that a web page builds from other elements is offered `set`,
   because nothing tells it apart. The line then fails and says where to look.
 - A slider of an older Windows control or of Windows Forms that only takes a
@@ -120,9 +132,13 @@ of these is an open fault: those are in the
 - The clipboard is shared with the person's desktop.
 - Typed text and keys go to a control that is a window itself, as those of Windows
   Forms and of the system's own dialogs are, to an element of a web page in a
-  Chromium browser, and to a text field of a WPF app. WinUI and other frameworks
-  draw their controls in one window too, and `type` and `key` are refused there:
-  `set` fills a field, and `scroll` or `set` does what a drag would.
+  Chromium browser, and to a text field of a WPF app. WinUI, Firefox and other
+  frameworks draw their controls in one window too, and `type` and `key` are
+  refused there: `set` fills a field, and `scroll` or `set` does what a drag
+  would.
+- While its window is minimized, a web page or a WPF app takes no text and no
+  key there, so those lines are refused until `window restore`. A window of
+  Windows Forms takes them as it is.
 - Of a WPF app only a text field that can be written gets text and keys, not a
   rich text box, a table, a list or a button, nor the field of a combo box, where
   text chooses an option. Enter, a line break and Escape are refused, since they

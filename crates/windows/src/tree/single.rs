@@ -88,6 +88,14 @@ impl TreeReader {
         Ok(options)
     }
 
+    /// `options`, of all that the window `popup` holds.
+    pub(crate) fn options_in(&self, popup: HWND) -> Result<Vec<(String, IUIAutomationElement)>> {
+        // SAFETY: `automation` is a live COM object; a handle that names no
+        // window makes the call fail, not misbehave.
+        let all = unsafe { self.automation.ElementFromHandle(popup) }?;
+        self.options(popup, &all)
+    }
+
     /// The fields in `element` of `window` as they are right now, itself
     /// among them: what may take a text, and what is for a password. One
     /// request to the app, and no value is asked for.
