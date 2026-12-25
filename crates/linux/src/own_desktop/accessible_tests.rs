@@ -13,7 +13,8 @@ use crate::LinuxPlatform;
 use crate::platform_tests::{turn, wait_for};
 use crate::tree_tests::flat;
 
-/// The field that shows its text, in a window of the demo or a dialog of one.
+/// The field that shows its text and takes one, in a window of the demo or a
+/// dialog of one.
 fn field(platform: &mut LinuxPlatform) -> Option<RawElement> {
     for window in platform.windows().ok()? {
         let mut all = vec![window.handle];
@@ -24,7 +25,9 @@ fn field(platform: &mut LinuxPlatform) -> Option<RawElement> {
             };
             let elements = flat(&tree);
             let mut fields = elements.iter().filter(|one| one.role == Role::TextField);
-            let shows = |one: &&&RawElement| !one.state.password && one.value.is_some();
+            let shows = |one: &&&RawElement| {
+                !one.state.password && one.value.is_some() && one.capabilities.set_value
+            };
             if let Some(found) = fields.find(shows) {
                 return Some((*found).clone());
             }
