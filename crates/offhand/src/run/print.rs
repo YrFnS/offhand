@@ -42,6 +42,14 @@ pub fn head(mode: Mode, desktop: Desktop, aside: Option<&str>, task: &str) -> St
     text
 }
 
+/// What follows the head while the person can type.
+pub const MAY_TYPE: &str = "to change the task, type a new one and press Enter\n";
+
+/// The line that says the person gave a new task.
+pub fn new_task(task: &str) -> String {
+    format!("new task: {}\n", quote(task, SAID_CHARS))
+}
+
 /// Step `number` of a run in `mode`, counted from 1: what the model said,
 /// on one line, then what became of it.
 pub fn step_text(mode: Mode, number: usize, step: &Step) -> String {
@@ -149,8 +157,14 @@ impl Outcome {
     /// then `end_text`.
     pub fn to_text(&self) -> String {
         let mut text = head(self.mode, self.desktop, self.aside, &self.task);
+        let given = |by: usize| {
+            let then = self.new_tasks.iter().filter(move |(after, _)| *after == by);
+            then.map(|(_, task)| new_task(task)).collect::<String>()
+        };
+        text.push_str(&given(0));
         for (index, step) in self.steps.iter().enumerate() {
             text.push_str(&step_text(self.mode, index + 1, step));
+            text.push_str(&given(index + 1));
         }
         text.push_str(&self.end_text());
         text
@@ -250,19 +264,26 @@ impl Outcome {
     /// of reply as `took`, and what belongs to that kind (a `done` has
     /// `agreed`, and `look`: `same`, `ticking` when only texts that keep
     /// changing did, `changed`, or `unread` when a look could not read the
-    /// window); and `end`, with
+    /// window); `new_tasks` when the person typed some, each with its `task`
+    /// and the number of the step it came `after_step`; and `end`, with
     /// a `state` that is stable and a `message` for a person.
     pub fn to_json(&self) -> Value {
         let steps: Vec<Value> = self.steps.iter().map(step_json).collect();
         // The JSON keeps the whole text, on one line.
         let (state, message) = self.ended(printable);
-        json!({
+        let mut data = json!({
             "mode": self.mode.as_str(),
             "desktop": self.desktop.as_str(),
             "task": self.task,
             "steps": steps,
             "end": { "state": state, "message": message },
-        })
+        });
+        if !self.new_tasks.is_empty() {
+            let one =
+                |(after, task): &(usize, String)| json!({ "after_step": after, "task": task });
+            data["new_tasks"] = self.new_tasks.iter().map(one).collect();
+        }
+        data
     }
 }
 

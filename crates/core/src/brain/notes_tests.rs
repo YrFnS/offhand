@@ -199,6 +199,7 @@ fn a_window_there_before_the_run_brings_its_apps_note_from_the_first_turn() {
         app: Some("Notepad"),
         pictures: None,
         plain: true,
+        typed: &|| None,
     };
     let mut model = Told::new(&["fail \"not here\""]);
     let mut never = |_: &dyn Platform, _: Vec<Window>| -> Result<Window, Error> {
@@ -233,6 +234,7 @@ fn on_the_agents_own_desktop_the_note_comes_once_the_window_does() {
         app: None,
         pictures: None,
         plain: true,
+        typed: &|| None,
     };
     let mut model = Told::new(&["open \"Mail\"\nwait 100", "done \"open\""]);
     let mut only = |_: &dyn Platform, windows: Vec<Window>| match windows.as_slice() {

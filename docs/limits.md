@@ -22,6 +22,10 @@ of these is an open fault: those are in the
   is drawn only where the element's window shows, and not for a point.
 - Input is watched while a batch acts and not between batches, by the privacy
   rule. In drive mode a person's input between two batches pauses nothing.
+- A new task that is typed while `offhand run` goes on takes real keys. In drive
+  mode, and in auto mode while a line uses the real mouse or keyboard, typing is
+  the person's own input, which pauses the session, and the run ends there. Type
+  it while the model is asked.
 - A question shows the number of characters bound for a password or card field,
   and never the text.
 - `harness.pictures` sends no picture of a window in which offhand found a field

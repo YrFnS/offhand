@@ -25,6 +25,7 @@ fn work(task: &str, mode: Mode, fake: &mut FakePlatform, model: &mut Told) -> Ra
         app: None,
         pictures: None,
         plain: true,
+        typed: &|| None,
     };
     let mut steps = Vec::new();
     let mut given = |_: &dyn Platform, _: Vec<Window>| -> Result<_, Error> { Ok(window()) };
