@@ -72,6 +72,9 @@ mod capture_own_tests;
 mod capture_race_tests;
 #[cfg(test)]
 mod capture_tests;
+mod clipboard;
+#[cfg(test)]
+mod clipboard_tests;
 mod closes;
 #[cfg(test)]
 mod closes_tests;

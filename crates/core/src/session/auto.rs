@@ -112,7 +112,10 @@ pub(super) const fn way(mode: Mode, command: &Command) -> Way {
         (Mode::DryRun | Mode::Background, _) => Way::Behind,
         (
             Mode::Auto | Mode::Drive,
-            Command::Open { .. } | Command::Close { .. } | Command::Window { .. },
+            Command::Open { .. }
+            | Command::Close { .. }
+            | Command::Clipboard { .. }
+            | Command::Window { .. },
         ) => Way::Screen,
         (
             Mode::Auto | Mode::Drive,
@@ -217,7 +220,7 @@ impl Session {
             mode: Mode::Drive,
             ..self.frame()
         };
-        let amounts = (self.actions.scroll_amount, &self.limits, None);
+        let amounts = (self.actions.scroll_amount, &self.limits, (None, None));
         match admit(
             platform,
             frame,
@@ -235,7 +238,7 @@ impl Session {
             let on = (self.window.ok_or_else(no_window)?, Desktop::Person);
             return window::askable(platform, on, *change).map(drop);
         }
-        if matches!(command, Command::Open { .. } | Command::Close { .. }) {
+        if super::opening::needs_no_window(command) {
             return Ok(());
         }
         let mut aims = Vec::new();

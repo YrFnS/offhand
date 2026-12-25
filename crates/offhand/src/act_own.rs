@@ -161,6 +161,7 @@ pub fn run(
     let ran = session.run_opening(platform, number, rest, &mut choose)?;
     Ok(BatchResult {
         done: opening.len() + ran.done,
+        clips: Box::new(opened.clips.then(opening.len(), *ran.clips)),
         stopped: ran.stopped.map(|stop| Stop {
             line: opening.len() + stop.line,
             error: stop.error,

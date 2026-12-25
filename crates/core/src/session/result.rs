@@ -2,6 +2,7 @@
 
 use super::change::Screen;
 use crate::error::Error;
+use crate::text::quote;
 
 /// What became of a batch that was allowed to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +33,46 @@ pub struct BatchResult {
     /// What the platform has to say beside that (see `Platform::notes`), as
     /// that the browser it started is on an empty profile.
     pub notes: Box<[String]>,
+    pub clips: Box<Clips>,
+}
+
+/// What became of the clipboard in a batch with a `clipboard` line.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Clips {
+    /// The text that a `clipboard get` read, by the place of its line in the
+    /// batch, the first being 1. It is data, as all that is read is.
+    pub read: Vec<(usize, String)>,
+    /// Why what the person had there could not be put back.
+    pub lost: Option<String>,
+}
+
+impl Clips {
+    /// These, and after them `later`, of a batch whose lines follow `lines` of
+    /// this one.
+    #[must_use]
+    pub fn then(mut self, lines: usize, later: Self) -> Self {
+        let read = later.read.into_iter();
+        self.read
+            .extend(read.map(|(line, text)| (lines + line, text)));
+        self.lost = self.lost.or(later.lost);
+        self
+    }
+
+    /// A line for each text that was read, in quotes that nothing in it can
+    /// end, and one that says that the person's own did not come back.
+    pub fn lines(&self) -> Vec<String> {
+        let read = self.read.iter().map(|(line, text)| {
+            let text = quote(text, usize::MAX);
+            format!("line {line} read from the clipboard: {text}")
+        });
+        let lost = self.lost.iter().map(|why| {
+            format!(
+                "what the person had on the clipboard before could not be put back, so tell them: \
+                 {why}"
+            )
+        });
+        read.chain(lost).collect()
+    }
 }
 
 impl BatchResult {

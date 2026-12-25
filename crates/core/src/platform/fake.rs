@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use super::action::ElementAction;
 use super::answer::Answer;
 use super::capture::{CaptureTarget, Captured};
+use super::clipboard::Clipboard;
 pub use super::fake_person::FakePerson;
 use super::input::{InputEvent, InputKey};
 use super::interface::Platform;
@@ -23,6 +24,7 @@ use crate::actions::{Key, WindowChange};
 use crate::error::{Error, ErrorCode};
 use crate::perception::Bounds;
 
+pub mod clipboard;
 mod machine;
 mod owned;
 mod placing;
@@ -43,8 +45,8 @@ use point::{find, without_children};
 /// focused holds the focus. A screen scripted with `set_window_after` changes
 /// while a session sleeps through `sleeper`.
 ///
-/// Nobody sits at this machine unless a test scripts them: an answer to a
-/// question (else `Answer::TimedOut`), a press, input (`person`).
+/// Nobody sits at this machine unless a test scripts them: an answer, else
+/// `Answer::TimedOut`, a press, input (`person`).
 #[derive(Debug, Default)]
 pub struct FakePlatform {
     scripted: Vec<(Window, RawElement)>,
@@ -157,8 +159,8 @@ impl FakePlatform {
         &self.watched
     }
 
-    /// Where every `Platform` method starts: the screens whose time has
-    /// come are put up, and the call fails when a test scripted that.
+    /// Where every `Platform` method starts: screens that are due come up,
+    /// and the call fails when a test scripted that.
     fn injected_failure(&mut self) -> Result<(), Error> {
         let slept = self.slept.get();
         let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.later)
@@ -188,8 +190,7 @@ impl FakePlatform {
 
 impl Platform for FakePlatform {
     fn windows(&mut self) -> Result<Vec<Window>, Error> {
-        self.injected_failure()?;
-        Ok(self.listed_windows())
+        self.injected_failure().map(|()| self.listed_windows())
     }
 
     fn owned(&mut self, window: WindowHandle) -> Result<Vec<WindowHandle>, Error> {
@@ -259,12 +260,12 @@ impl Platform for FakePlatform {
         {
             self.echoed.push(Instant::now() + lag);
         }
+        self.copies_or_pastes(event);
         self.received.push(Received::Input(event.clone()));
         Ok(())
     }
 
     fn pointer(&mut self) -> Result<(i32, i32), Error> {
-        self.injected_failure()?;
         self.pointer_at()
     }
 
@@ -313,13 +314,11 @@ impl Platform for FakePlatform {
     }
 
     fn apps(&mut self) -> Result<Vec<App>, Error> {
-        self.injected_failure()?;
-        Ok(self.apps.clone())
+        self.injected_failure().map(|()| self.apps.clone())
     }
 
     fn displays(&mut self) -> Result<Vec<Display>, Error> {
-        self.injected_failure()?;
-        Ok(self.displays.clone())
+        self.injected_failure().map(|()| self.displays.clone())
     }
 
     fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
@@ -342,7 +341,6 @@ impl Platform for FakePlatform {
     }
 
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
-        self.injected_failure()?;
         self.shows(window, x, y)
     }
 
@@ -379,8 +377,11 @@ impl Platform for FakePlatform {
     }
 
     fn close(&mut self, window: WindowHandle) -> Result<(), Error> {
-        self.injected_failure()?;
         self.close_window(window)
+    }
+
+    fn clipboard(&mut self) -> Result<&mut dyn Clipboard, Error> {
+        self.has_clipboard()
     }
 
     fn restore_takes_front(&mut self) -> bool {

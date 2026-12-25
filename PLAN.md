@@ -83,6 +83,7 @@ its top left. A session that sent no such picture refuses a point.
 | `focus` | `focus #4` | built |
 | `open` | `open "Notepad"`, `open "https://example.com"` | built |
 | `close` | `close "Notepad"` | built |
+| `clipboard` | `clipboard set "Sam"`, `clipboard get`, `clipboard clear` | built |
 | `wait` | `wait 500`, `wait "Ready"`, `wait "Loading" gone 5000` | built |
 | `confirm` | `confirm "Send the email to Sam?"` | built |
 | `toggle`, `check`, `uncheck`, `expand`, `collapse`, `select` | `expand #8` | built |
@@ -139,6 +140,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `open` for apps, folders and web addresses | G F | works | works | none |
 | `close` for an app: unasked for one the session opened itself, never by force | A G | compiles | compiles | none |
 | `toggle`, `check`, `uncheck`, `expand`, `collapse` and `select` | A | works | works | none |
+| The clipboard, read, written and cleared for one batch, then given back to the person | A | compiles | compiles | none |
 | `window` lines: front, move, resize, minimize, maximize, restore | A | works | compiles | none |
 | `open` also takes the file name of a listed app's program | A G | works | none | none |
 | A pointer that travels at a set speed instead of jumping | G D | compiles | works | compiles |
@@ -165,6 +167,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | Every line passes the safety gate, in every mode and from every entry point | G F D | works | works | compiles |
 | Risk words and shortcuts, in English and Arabic | G F | works | works | compiles |
 | Typing into password and card fields, and unusual addresses, need a person's yes | G | works | works | compiles |
+| What the person copied is read only after their yes, and never when its app marked it as a secret | – | compiles | compiles | none |
 | A question on the machine that an MCP caller cannot answer; no answer means no | D F G | compiles | works | none |
 | Points only inside the session's window | D F | works | works | compiles |
 | Esc twice stops the session and lets go of held keys and buttons | F D G | works | works | none |

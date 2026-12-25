@@ -97,7 +97,8 @@ impl FakePlatform {
     }
 
     /// What `Platform::shows_at` answers.
-    pub(super) fn shows(&self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+    pub(super) fn shows(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {
+        self.injected_failure()?;
         if self.covers.is_none() {
             return Err(Error::new(
                 ErrorCode::Unsupported,
@@ -110,7 +111,8 @@ impl FakePlatform {
     /// What `Platform::pointer` answers: where the last pointer move this
     /// desktop took left the pointer. Before any, it cannot say, as a
     /// platform that reads no pointer cannot.
-    pub(super) fn pointer_at(&self) -> Result<(i32, i32), Error> {
+    pub(super) fn pointer_at(&mut self) -> Result<(i32, i32), Error> {
+        self.injected_failure()?;
         let moved = self
             .received
             .iter()

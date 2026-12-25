@@ -103,7 +103,7 @@ pub(super) fn perform(
             return state::check(platform, on, *checked, limits, &mut wait);
         }
         Step::Wait(time) => return person.wait(platform, stop_key, *time, sleep),
-        Step::Approved | Step::Already => return Ok(()),
+        Step::Approved | Step::Already | Step::Clipboard(_) => return Ok(()),
         // The platform changes the window, which need not be in front; the
         // one key `window front` may post is the module's own affair.
         Step::Window(change) => {

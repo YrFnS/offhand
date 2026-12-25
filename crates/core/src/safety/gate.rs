@@ -2,7 +2,7 @@
 
 use super::card::secret_field;
 use super::rules::RiskRules;
-use crate::actions::{Command, Key, KeyPress, Name, NamedKey, Target};
+use crate::actions::{Clip, Command, Key, KeyPress, Name, NamedKey, Target};
 use crate::perception::{Capabilities, Element, Role, State};
 use crate::text::{printable, quote_shown};
 
@@ -63,6 +63,12 @@ pub fn check(
                 printable(what)
             )
         }),
+        // A session that put it there itself says so (`session::clipboard`).
+        Command::Clipboard { does: Clip::Get } => Some(READS_CLIPBOARD.to_owned()),
+        // What it changes is put back, and a paste of it is a key.
+        Command::Clipboard {
+            does: Clip::Set(_) | Clip::Clear,
+        } => None,
         // A session that knows whose app it is judges that (`Closing`).
         Command::Close { app } => Some(closes(app)),
         // A `window` line sends, deletes, pays and closes nothing, changes
@@ -75,6 +81,31 @@ pub fn check(
         | Command::WaitFor { .. } => None,
     };
     reason.map_or(Decision::Allow, Decision::Confirm)
+}
+
+const READS_CLIPBOARD: &str = "reads the text on the clipboard, which the agent did not put there: \
+                               it is what you last copied, and may be a secret";
+
+/// Whether `press` is a shortcut that puts what is selected on the clipboard.
+pub fn copies(press: &KeyPress) -> bool {
+    let held = press.combo.modifiers;
+    let shortcut = (held.ctrl || held.meta) && !held.alt;
+    match press.combo.key {
+        Key::Char('c' | 'x') => shortcut,
+        Key::Named(NamedKey::Insert) => shortcut && !held.shift,
+        Key::Named(NamedKey::Delete) => held.shift && !held.ctrl && !held.alt && !held.meta,
+        Key::Char(_) | Key::Named(_) => false,
+    }
+}
+
+/// Whether `press` is a shortcut that types what is on the clipboard.
+pub fn pastes(press: &KeyPress) -> bool {
+    let held = press.combo.modifiers;
+    match press.combo.key {
+        Key::Char('v') => (held.ctrl || held.meta) && !held.alt,
+        Key::Named(NamedKey::Insert) => held.shift && !held.ctrl && !held.alt,
+        Key::Char(_) | Key::Named(_) => false,
+    }
 }
 
 /// Why a `close` line is asked about, unless the session opened `app` itself.
@@ -248,13 +279,14 @@ pub fn activates(press: &KeyPress) -> bool {
     )
 }
 
-/// True when `presses[index]` makes a character or activates the focused
-/// control, and the press before it can have moved the keyboard: any press
-/// that is not a character key, and Space, which can press a button.
+/// True when `presses[index]` makes a character, pastes or activates the
+/// focused control, and the press before it can have moved the keyboard: any
+/// press that is not a character key, and Space, which can press a button.
 pub fn follows_a_mover(presses: &[KeyPress], index: usize) -> bool {
     let before = &presses[index.saturating_sub(1)];
     let mover = !types_character(before) || before.combo.key == Key::Named(NamedKey::Space);
-    index > 0 && (types_character(&presses[index]) || activates(&presses[index])) && mover
+    let press = &presses[index];
+    index > 0 && (types_character(press) || pastes(press) || activates(press)) && mover
 }
 
 /// True when a line has a character that comes after a press that can move
@@ -283,7 +315,7 @@ fn risky_keys(
             return Some(format!("`{}` is a risk shortcut", press.combo));
         }
         if let Some(reason) = focused
-            .filter(|_| types_character(press))
+            .filter(|_| types_character(press) || pastes(press))
             .and_then(types_into)
         {
             return Some(reason);

@@ -30,6 +30,9 @@ mod capture_tests;
 mod classic;
 #[cfg(test)]
 mod classic_tests;
+mod clipboard;
+#[cfg(test)]
+mod clipboard_tests;
 mod com;
 mod combo_list;
 mod dialog;

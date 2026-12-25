@@ -75,6 +75,7 @@ pub(super) fn named_elements(command: &Command) -> Vec<u32> {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
+        | Command::Clipboard { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => Vec::new(),
@@ -311,6 +312,7 @@ fn takes(line: &Command, element: &Element, ends: bool) -> Option<Fit> {
         | Command::Window { .. }
         | Command::Open { .. }
         | Command::Close { .. }
+        | Command::Clipboard { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => None,

@@ -12,6 +12,10 @@ use crate::error::{Error, ErrorCode};
 /// grace is not paused at all.
 const PAUSE_GRACE_MILLIS_MOST: u32 = 1000;
 
+/// The longest `clipboard_millis` may be: a batch that pastes ends that much
+/// later.
+const CLIPBOARD_MILLIS_MOST: u32 = 5000;
+
 /// The longest `pause_quiet_millis` may be. A longer quiet time would make
 /// resuming hang; ten seconds is also what one `wait` line may pause by
 /// default.
@@ -119,6 +123,12 @@ pub struct Drive {
     /// by the person brings it forward. The key is the one input drive
     /// mode posts while its window is not in front.
     pub front_tap: bool,
+    /// How long an app has to put a copy on the clipboard and to take a paste
+    /// from it, in milliseconds. A batch with a `clipboard` line that pasted
+    /// ends no sooner after its last paste, since what the person had there is
+    /// then put back, and an app that is slower than this pastes that. At most
+    /// `CLIPBOARD_MILLIS_MOST`.
+    pub clipboard_millis: u32,
     /// How fast the pointer travels to where a line moves it, in screen
     /// points per second, along an eased way that starts and ends slowly,
     /// with each step of it a pointer move of its own. 0 jumps, as a move
@@ -143,6 +153,7 @@ impl Default for Drive {
             pause_quiet_millis: 1000,
             seen_millis: 250,
             front_tap: false,
+            clipboard_millis: 500,
             pointer_speed: 0,
         }
     }
@@ -154,6 +165,11 @@ impl Drive {
         let (grace, quiet) = (self.pause_grace_millis, self.pause_quiet_millis);
         let settle = self.type_settle_millis;
         for (key, millis, most) in [
+            (
+                "clipboard_millis",
+                self.clipboard_millis,
+                CLIPBOARD_MILLIS_MOST,
+            ),
             ("type_settle_millis", settle, TYPE_SETTLE_MILLIS_MOST),
             ("pause_grace_millis", grace, PAUSE_GRACE_MILLIS_MOST),
             ("pause_quiet_millis", quiet, PAUSE_QUIET_MILLIS_MOST),

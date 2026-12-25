@@ -6,6 +6,7 @@ use super::action::ElementAction;
 use super::answer::Answer;
 use super::cannot;
 use super::capture::{CaptureTarget, Captured};
+use super::clipboard::Clipboard;
 use super::input::InputEvent;
 use super::listing::{App, Display};
 use super::made_by::MadeBy;
@@ -201,8 +202,7 @@ pub trait Platform {
     /// clipboard as they were. `CaptureTarget` says how it fails.
     fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error>;
 
-    /// Every running app that has a window `windows` lists, one entry for
-    /// each process, in the order `windows` first lists a window of each.
+    /// Every process that has a window `windows` lists, in their order there.
     /// It only looks, and gives out no window handle: the handles of an
     /// earlier listing name what they named before.
     fn apps(&mut self) -> Result<Vec<App>, Error>;
@@ -288,12 +288,10 @@ pub trait Platform {
         Ok(self.element_at(on, x, y)?.into_iter().collect())
     }
 
-    /// Whether the person is shown the agent's own desktop right now. A
-    /// platform made for that desktop, which shows it in a window on theirs,
-    /// answers true only while that window is there to be seen: it is not
-    /// hidden or minimised, lies on a display, and what serves it still runs.
-    /// False on the person's desktop. It only looks, and does not say that
-    /// nothing covers that window or that the person looks at it.
+    /// Whether the person is shown the agent's own desktop right now: true
+    /// only while the window that shows it on theirs is there to be seen, not
+    /// hidden or minimised, on a display, and served. It only looks, and does
+    /// not say that nothing covers that window or that they look at it.
     fn shown_to_person(&mut self) -> bool {
         false
     }
@@ -376,13 +374,17 @@ pub trait Platform {
         cannot("move, resize, minimize, maximize or restore a window, or bring it to the front")
     }
 
-    /// Asks the listed `window` to close, as the button in its corner does,
-    /// and returns once it was asked: the app may put a question first, or
-    /// stay. Never by ending a process, and `refused` where the
-    /// system shows that the person could not press that button.
+    /// Asks the listed `window` to close, as the button in its corner does:
+    /// the app may put a question first, or stay. Never by ending a process,
+    /// and `refused` where the person could not press that button.
     fn close(&mut self, window: WindowHandle) -> Result<(), Error> {
         let _ = window;
         cannot("close a window")
+    }
+
+    /// The clipboard of the person's desktop, see `Clipboard`.
+    fn clipboard(&mut self) -> Result<&mut dyn Clipboard, Error> {
+        cannot("read or change the clipboard")
     }
 
     /// Whether this desktop may give a minimized window the front and the
