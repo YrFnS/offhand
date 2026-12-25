@@ -16,6 +16,9 @@ use serde_json::{Value, json};
 use crate::args::DoctorArgs;
 use crate::{config_file, this_os};
 
+mod home;
+#[cfg(test)]
+mod home_tests;
 pub mod listing;
 #[cfg(test)]
 mod listing_tests;
@@ -270,6 +273,17 @@ impl Report {
         text
     }
 
+    /// The same report with the person's home folder written as `~`, so that
+    /// it can be shared without their account name in it.
+    fn without_home(mut self, home: Option<&str>) -> Self {
+        if let Some(home) = home {
+            for check in &mut self.0 {
+                check.says = home::tilde(&check.says, home, cfg!(windows));
+            }
+        }
+        self
+    }
+
     pub fn to_json(&self) -> Value {
         let checks: Vec<Value> = self
             .0
@@ -291,50 +305,30 @@ impl Report {
     }
 }
 
-/// `text` with the person's home folder written as `~`, so a report can be
-/// shared without their account name in it.
-// shortcut: matches the folder only as the environment spells it (case and
-// slashes); compare path by path once a report shows a path spelled otherwise.
-pub fn tilde(text: &str, home: Option<&str>) -> String {
-    // A home of `/` would turn every slash into `~`.
-    let Some(home) = home.filter(|home| home.len() > 1) else {
-        return text.to_owned();
-    };
-    let (mut shown, mut rest) = (String::new(), text);
-    while let Some(at) = rest.find(home) {
-        let after = &rest[at + home.len()..];
-        // `/home/al` is not the start of `/home/alice`.
-        let whole = after.is_empty() || after.starts_with(['/', '\\']);
-        shown.push_str(&rest[..at]);
-        shown.push_str(if whole { "~" } else { home });
-        rest = after;
-    }
-    shown + rest
-}
-
 /// Looks at this computer and reports. Nothing here changes it.
 pub fn run(args: &DoctorArgs) -> Report {
     let home = env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok();
-    let shown = |text: &str| tilde(text, home.as_deref());
     let explicit = args.config.as_deref();
     let (config, fact) = match config_file::load(explicit) {
         Ok(config) => {
             let fact = config_file::used(explicit).map_or(ConfigFact::Defaults, |path| {
-                ConfigFact::Loaded(shown(&path.display().to_string()))
+                ConfigFact::Loaded(path.display().to_string())
             });
             (config, fact)
         }
-        Err(error) => (Config::default(), ConfigFact::Bad(shown(&error.message))),
+        Err(error) => (Config::default(), ConfigFact::Bad(error.message)),
     };
     let request = Duration::from_millis(u64::from(config.limits.request_millis));
     // On Linux the report is of the display server, the accessibility bus
     // and what acting needs of the X server.
     if let Some(display) = this_os::display_server(request, config.safety.watched_key()) {
-        return Report::of_linux(&fact, &display, &config.safety.stop_key);
+        let report = Report::of_linux(&fact, &display, &config.safety.stop_key);
+        return report.without_home(home.as_deref());
     }
-    Report::of(&Facts {
+    let report = Report::of(&Facts {
         config: fact,
         os: this_os::facts(request, config.safety.watched_key()),
         stop_key: config.safety.stop_key,
-    })
+    });
+    report.without_home(home.as_deref())
 }
