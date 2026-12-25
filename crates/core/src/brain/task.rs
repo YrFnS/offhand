@@ -67,10 +67,12 @@
 use std::time::Duration;
 
 use super::again;
+use super::arriving::{Arriving, noting};
 use super::changing::Changing;
 use super::ends::{halted, unanswered};
+pub(super) use super::given::Task;
 use super::look::look;
-use super::model::{Model, Turn};
+use super::model::{Model, ModelError, Turn};
 use super::noted::Noted;
 use super::past::{self, Past};
 use super::pictured::picture;
@@ -80,33 +82,9 @@ use super::step::{Check, End, Step, Took};
 use super::timing::{Ended, Timing};
 use super::words;
 use crate::actions::Command;
-use crate::config::{Limits, Run, ScreenshotSettings};
 use crate::modes::Mode;
 use crate::platform::Platform;
 use crate::session::{ChooseWindow, Session};
-
-/// A task and the settings that bound it.
-#[derive(Clone, Copy)]
-pub struct Task<'a> {
-    /// The task, in the person's words.
-    pub words: &'a str,
-    pub run: &'a Run,
-    /// The session's own limits: how much of a window a look prints, and
-    /// how many lines one reply may hold.
-    pub limits: &'a Limits,
-    /// The app of the window the session had before the task started, as
-    /// the platform lists it. None for a session with no window yet: it
-    /// learns the app of the window `run` is given.
-    pub app: Option<&'a str>,
-    /// How the pictures of a window with little to read are taken, for a
-    /// model that takes them. None: no picture is (see `pictured`).
-    pub pictures: Option<&'a ScreenshotSettings>,
-    /// Whether a task that is one plain command runs with no model.
-    pub plain: bool,
-    /// What the person typed since it was last asked: a task that takes the
-    /// place of the one that is worked on, from the next step on.
-    pub typed: &'a dyn Fn() -> Option<String>,
-}
 
 /// The reply before the look that is being taken.
 enum Last {
@@ -266,15 +244,28 @@ pub fn run(
             picture: picture.as_ref(),
         };
         let asking = session.now();
+        let most = task.limits.batch_lines;
+        let mut arriving = Arriving::new(number, most, window, &mut app);
         let said = match plain.clone() {
             Some(line) => Ok(line),
-            None => again::reply(model, &turn, task.run, session, platform),
+            None => {
+                let pieces = task.run.lines_as_they_arrive && session.takes_pieces();
+                let arriving = pieces.then_some(&mut arriving);
+                again::reply(model, &turn, task.run, session, platform, arriving)
+            }
         };
         let plain = plain.is_some();
         let replied = session.now().saturating_sub(asking);
+        // The lines that ran while the reply was written, and what they took.
+        let (said, mut ran) = match arriving.ends(said, session, platform) {
+            Ok(ran) => (Ok(ran.said.clone()), Some(ran)),
+            Err(said) => (said, None),
+        };
+        let took = ran.as_ref().map_or(Duration::ZERO, |ran| ran.took);
+        let replied = replied.saturating_sub(took);
         let timing = Timing::replied(observe, replied, model.transport());
         // Stopped while the model was asked: what it answered is not read.
-        if session.stopped() {
+        if session.stopped() && ran.is_none() {
             return ended(End::Stopped);
         }
         let said = match said {
@@ -294,7 +285,14 @@ pub fn run(
             pictured,
             timing,
         };
-        match reply::parse(&said, task.limits.batch_lines) {
+        let parsed = match &mut ran {
+            Some(ran) => Ok(Reply::Lines(
+                std::mem::take(&mut ran.lines),
+                std::mem::take(&mut ran.notes),
+            )),
+            None => reply::parse(&said, most),
+        };
+        match parsed {
             Err(why) => {
                 answer = words::asked_again(&why);
                 let took = Took::Nothing(why);
@@ -330,14 +328,14 @@ pub fn run(
             Ok(Reply::Lines(lines, notes)) => {
                 unusable = 0;
                 noted.add(steps, &notes);
-                let sent = session.now();
-                let mut brought = |platform: &dyn Platform, windows| {
-                    let given = window(platform, windows)?;
-                    app = Some(given.app.clone());
-                    Ok(given)
+                let (result, ran_for, broke) = if let Some(ran) = ran {
+                    (Ok(ran.result), ran.took, ran.broke)
+                } else {
+                    let sent = session.now();
+                    let brought = &mut noting(window, &mut app);
+                    let result = session.run_opening(platform, number, &lines, brought);
+                    (result, session.now().saturating_sub(sent), None)
                 };
-                let result = session.run_opening(platform, number, &lines, &mut brought);
-                let ran_for = session.now().saturating_sub(sent);
                 let timing = timing.ran(ran_for, session.responded());
                 answer = words::answered(&result, session.mode());
                 let done = result.as_ref().map_or(0, |result| result.done);
@@ -362,6 +360,12 @@ pub fn run(
                 told(step(said, took, timing));
                 if let Some(asked) = asked {
                     return inside(End::NeedsConfirm(asked));
+                }
+                if let Some(broke @ ModelError::Final(_)) = broke
+                    && !session.out_of_time()
+                    && halted(session).is_none()
+                {
+                    return inside(End::Model(broke));
                 }
                 if plain && over && halted(session).is_none() {
                     next = (task.typed)();

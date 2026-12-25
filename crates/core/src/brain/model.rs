@@ -118,6 +118,25 @@ pub trait Model {
         stopped: &mut dyn FnMut() -> bool,
     ) -> Result<String, ModelError>;
 
+    /// `reply`, by a model that can hand over what its service has written of
+    /// it so far: `heard` is given each part of the text as it comes, in
+    /// order, and nothing that is no text of the reply. With `None` it is what
+    /// `stopped` is to `reply`, and a yes to either ends the reply. A part is
+    /// held against nothing here. So the reply that is returned in the end is
+    /// all of them together, and is one only when the service said that it is
+    /// whole.
+    ///
+    /// `heard` may take as long as the lines in that part take to run, which
+    /// is no part of the time the reply may take. A model that gets its reply
+    /// whole leaves this out.
+    fn reply_in_parts(
+        &mut self,
+        turn: &Turn<'_>,
+        heard: &mut dyn FnMut(Option<&str>) -> bool,
+    ) -> Result<String, ModelError> {
+        self.reply(turn, &mut || heard(None))
+    }
+
     /// Whether this model can be shown a picture, so that one is made for a
     /// turn that has little to read (see `Turn::picture`). It may say no once
     /// its service refused one. A model that takes text alone leaves this out.

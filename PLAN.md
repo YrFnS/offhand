@@ -27,9 +27,9 @@ last step is done.
 
 1. A real model drives offhand on Windows. Done.
 2. A browser on the agent's own desktop, on a profile of offhand's own. Done.
-3. Speed of a reply. The start-up cost is gone (`harness.standby`). Lines that run
-   while the reply still streams are not built
-   ([#190](https://github.com/YrFnS/offhand/issues/190)).
+3. Speed of a reply. The start-up cost is gone (`harness.standby`). Lines can run
+   while the reply still streams (`run.lines_as_they_arrive`), which no real
+   model was timed with yet ([#190](https://github.com/YrFnS/offhand/issues/190)).
 4. A first release. Done: v0.1.0.
 5. Daily use on the owner's own tasks, and a published comparison with the
    reference projects, losses included ([#175](https://github.com/YrFnS/offhand/issues/175)).
@@ -216,6 +216,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | An endpoint's model is asked to think as little as it accepts | G D | compiles | compiles | compiles |
 | `offhand models`: the models of an endpoint, and the time to its first word | G F | compiles | compiles | compiles |
 | A line typed during a run is its new task, from the next step on | G | compiles | compiles | none |
+| The lines of a reply run while the model still writes it, off by default | G F | compiles | compiles | compiles |
 | A task that is one plain command, as `scroll down` or `open Notepad`, needs no model | G F | compiles | compiles | compiles |
 | A reply with no valid command is asked again | G | works | compiles | compiles |
 | A model whose service fails for a moment is asked again | G | compiles | compiles | compiles |
