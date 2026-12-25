@@ -179,6 +179,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `offhand mcp` | D F A | works | works | compiles |
 | `offhand mcp --print-config` for Claude Code, Codex, Cursor and OpenCode | D F | works | works | compiles |
 | `offhand mcp --read-only` | A | works | compiles | compiles |
+| `offhand run --json-lines`: a line of JSON for each step | – | compiles | compiles | compiles |
 | `--json` with stable error codes | A | works | works | compiles |
 | `--stdin` for text that must not be in the arguments | A | works | works | compiles |
 | `offhand skill`: the guide for coding agents | A D | works | works | compiles |

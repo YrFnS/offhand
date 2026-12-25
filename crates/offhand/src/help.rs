@@ -223,6 +223,10 @@ Options for run:
                                      the config bounds a task; 0 is for a task that was done
                                      With timing.log on, each step's times are appended to
                                      timing.file: no text of the screen, model or lines
+  --json-lines                       Print one JSON object on each line as the run goes: the
+                                     `event` in its `data` is `start`, then `step` for each
+                                     step once it is over, then `end`. --json prints one
+                                     object at the end
 
 Options for mcp:
   --mode <name>                      How the server's one session acts, for its whole life,
