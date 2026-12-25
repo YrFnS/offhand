@@ -86,6 +86,7 @@ pub const fn state(end: &End) -> &'static str {
         End::Done(_) => "done",
         End::Failed(_) => "failed",
         End::Steps => "max_steps",
+        End::Time => "max_time",
         End::NoProgress => "no_progress",
         End::NoCommand => "no_command",
         End::NeedsConfirm(_) => "needs_confirm",

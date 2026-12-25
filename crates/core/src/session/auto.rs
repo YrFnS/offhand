@@ -234,7 +234,7 @@ impl Session {
         if self.real == RealInput::Ask {
             self.person.begins(platform)?;
             self.would_run(platform, command)?;
-            self.real = match ask::real_input(platform, self.asking) {
+            self.real = match ask::real_input(platform, &self.asking) {
                 Ok(()) => RealInput::Yes,
                 Err(why) => RealInput::No(why),
             };

@@ -16,6 +16,13 @@ const MAX_STEPS_MOST: usize = 1000;
 /// this are a run that is stuck, whatever the task.
 const NO_PROGRESS_TURNS_MOST: usize = 100;
 
+/// The most `max_millis` may be: a day.
+const MAX_MILLIS_MOST: u64 = 24 * 60 * 60 * 1000;
+
+/// The most `max_questions` may be. A person who is asked more often than
+/// this reads none of it.
+const MAX_QUESTIONS_MOST: usize = 500;
+
 /// The most `ask_again` may be. Each time is one more reply paid for from
 /// a model that has not kept to the format so far.
 const ASK_AGAIN_MOST: usize = 10;
@@ -48,6 +55,15 @@ pub struct Run {
     /// The most replies of the model one task takes, whatever became of
     /// each. At least 1, at most `MAX_STEPS_MOST`.
     pub max_steps: usize,
+    /// How long one task may take, in milliseconds, the time a question
+    /// waits for the person and a reply for the model included. The line that
+    /// runs when it is over runs to its end. At least 1, at most
+    /// `MAX_MILLIS_MOST`.
+    pub max_millis: u64,
+    /// The most questions one task puts to the person at the machine. The
+    /// first line that needs one more ends the task, and nobody is asked. 0
+    /// ends it at the first such line. At most `MAX_QUESTIONS_MOST`.
+    pub max_questions: usize,
     /// How many turns in a row may see the window read the same, and run
     /// no line or only lines sent before of that window, before the task is
     /// stopped. At least 1, at most `NO_PROGRESS_TURNS_MOST`.
@@ -81,6 +97,8 @@ impl Default for Run {
     fn default() -> Self {
         Self {
             max_steps: 30,
+            max_millis: 1_800_000,
+            max_questions: 20,
             no_progress_turns: 3,
             ask_again: 2,
             changing_texts: 3,
@@ -101,6 +119,7 @@ impl Run {
                 1,
                 NO_PROGRESS_TURNS_MOST,
             ),
+            ("max_questions", self.max_questions, 0, MAX_QUESTIONS_MOST),
             ("ask_again", self.ask_again, 0, ASK_AGAIN_MOST),
             (
                 "changing_texts",
@@ -115,6 +134,12 @@ impl Run {
                     format!("run.{key} must be at least {least} and at most {most}"),
                 ));
             }
+        }
+        if self.max_millis < 1 || self.max_millis > MAX_MILLIS_MOST {
+            return Err(Error::new(
+                ErrorCode::InvalidConfig,
+                format!("run.max_millis must be at least 1 and at most {MAX_MILLIS_MOST}"),
+            ));
         }
         let chars = sent_chars(&self.instructions);
         if chars > INSTRUCTIONS_CHARS_MOST {

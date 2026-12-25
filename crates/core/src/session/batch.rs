@@ -151,9 +151,20 @@ impl Session {
     /// and which key, pressed how often and how fast, stops the session.
     #[must_use]
     pub fn with_confirmation(mut self, safety: &Safety) -> Self {
+        let most = self.asking.most;
         self.asking = Asking::from_settings(safety);
+        self.asking.most = most;
         self.stop_key.set(safety);
         self.person.stop_as(safety);
+        self
+    }
+
+    /// Lets the session put at most `most` questions to the person at the
+    /// machine. A line that would need one more is stopped as one they said
+    /// no to, and nobody is asked. By default it is held to no number.
+    #[must_use]
+    pub const fn with_questions(mut self, most: usize) -> Self {
+        self.asking.most = most;
         self
     }
 
@@ -276,7 +287,7 @@ impl Session {
         };
         for (index, command) in batch.iter().enumerate() {
             let platform = watch.platform();
-            let mut ran = self.may_act(platform);
+            let mut ran = self.may_act(platform).and_then(|()| self.in_time());
             if !auto {
                 ran = ran.and_then(|()| self.person.check(platform));
             }
