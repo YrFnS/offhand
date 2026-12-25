@@ -232,6 +232,33 @@ impl TreeReader {
         Ok(self.held(element)?.and_then(|held| held.value))
     }
 
+    /// What the app says about `element` beside its name, which is what a
+    /// tooltip of it says in most frameworks: a WPF control gives the text of
+    /// its tooltip as its help text, and one of a web page its title as its
+    /// description. It is the element's text only where it holds none, so
+    /// None for one with a value and for a row, whose value is its columns.
+    pub(crate) fn explained(&self, element: &IUIAutomationElement) -> Result<Option<String>> {
+        use windows::Win32::UI::Accessibility::IUIAutomationElement6;
+        use windows::core::Interface;
+
+        let kind = cache::number(element, UIA_ControlTypePropertyId)?;
+        let holds = |value: Option<String>| value.is_some_and(|value| !value.is_empty());
+        if held::ROWS.iter().any(|row| row.0 == kind) || holds(self.value(element)?) {
+            return Ok(None);
+        }
+        // SAFETY: `element` is a live COM object, which is all each call
+        // needs. The cast fails where UI Automation has no such interface.
+        let (help, name) = unsafe { (element.CurrentHelpText()?, element.CurrentName()?) };
+        let full = || {
+            let newer: IUIAutomationElement6 = element.cast().ok()?;
+            // SAFETY: as above.
+            unsafe { newer.CurrentFullDescription() }.ok()
+        };
+        let said = Some(help).filter(|help| !help.is_empty()).or_else(full);
+        let said = said.filter(|said| !said.is_empty() && *said != name);
+        Ok(said.map(|said| String::from_utf16_lossy(&said)))
+    }
+
     /// What `node` holds, from a request the OS answers only when the
     /// element is not a password field at that moment, as in a snapshot.
     pub(super) fn held(&self, node: &IUIAutomationElement) -> Result<Option<Held>> {

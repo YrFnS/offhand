@@ -168,6 +168,26 @@ fn a_long_text_is_read_whole_and_a_password_never() {
     same_front(front);
 }
 
+/// `move` shows no tooltip there, so what one says is read as text.
+#[test]
+#[ignore = "makes a desktop of its own and starts Windows PowerShell on it"]
+fn the_text_of_a_buttons_tooltip_is_read_as_its_text() {
+    let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
+        .expect("Windows makes a desktop and UI Automation starts");
+    let job = Job::new();
+    let script = "[void]$panel.Children.Add((New-Object Windows.Controls.Button \
+         -Property @{ Content='Save'; ToolTip='Saves the file' })); \
+         [void]$panel.Children.Add((New-Object Windows.Controls.Button \
+         -Property @{ Content='Close' }))";
+    let window = own_wpf::show(&mut platform, &job, script);
+    let read = Snapshot::read(&mut platform, window).expect("the window is read");
+    for (name, text) in [("Save", "Saves the file"), ("Close", "Close")] {
+        let button = read.elements().iter().find(|e| e.name == name);
+        let button = button.expect("the window has the button");
+        assert_eq!(whole(&mut platform, &read, button), text);
+    }
+}
+
 fn snapshot_text(snapshot: &Snapshot) -> String {
     let all = snapshot.view(&Default::default(), &Default::default());
     all.expect("no subtree is named").to_text()

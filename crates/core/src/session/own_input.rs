@@ -95,6 +95,13 @@ use crate::perception::{Element, Role, Snapshot};
 use crate::platform::{ElementHandle, Platform};
 use crate::safety::RiskRules;
 
+/// What `move` is refused with. A posted move reached a control, and no
+/// tooltip came: Windows shows one where the pointer is, and the person's
+/// pointer is on their desktop.
+const NO_TOOLTIP: &str = "`move` moves the pointer, and that desktop has none, so no tooltip \
+     shows there. What one would say is read as the whole text of the element, where its app \
+     gives it out: `observe` with `within` its number and `from` 0";
+
 /// The element a `type` or `key` line acts on, which the safety gate
 /// judges: the one that holds keyboard focus, or on the agent's own desktop
 /// the typing target, read again and with the handle its keys are posted
@@ -231,7 +238,7 @@ pub(super) fn performs(
     };
     let why = match command {
         Command::Named(named) => return performs(desktop, snapshot, named.line()),
-        Command::Move { .. } => "`move` moves the pointer",
+        Command::Move { .. } => NO_TOOLTIP,
         Command::Drag { from, to } if window(from) != window(to) => {
             "a drag from one window to another"
         }
