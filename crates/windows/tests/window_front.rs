@@ -42,6 +42,7 @@ use offhand_core::actions::{Key, WindowChange, parse_batch};
 use offhand_core::config::{Actions, Drive, Limits};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::modes::Mode;
+use offhand_core::perception::Bounds;
 use offhand_core::platform::{
     Answer, App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent,
     InputKey, Modifier, OpenTarget, PersonInput, PersonWatch, Placed, Platform, Posted, RawElement,
@@ -134,6 +135,10 @@ impl Platform for Watched {
 
     fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
         self.platform.person_input(watch)
+    }
+
+    fn pictured(&mut self, window: WindowHandle, whole: Bounds) -> Bounds {
+        self.platform.pictured(window, whole)
     }
 
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {

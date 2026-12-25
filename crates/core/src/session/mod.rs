@@ -184,6 +184,8 @@ mod point_fixtures;
 #[cfg(test)]
 mod point_press_tests;
 #[cfg(test)]
+mod point_rim_tests;
+#[cfg(test)]
 mod point_tests;
 #[cfg(test)]
 mod press_again_tests;

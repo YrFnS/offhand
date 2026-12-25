@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use offhand_core::actions::{Key, WindowChange};
 use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
+use offhand_core::perception::Bounds;
 use offhand_core::platform::{
     Answer, CaptureTarget, Captured, ElementAction, ElementHandle, InputEvent, Menu, PersonInput,
     PersonWatch, Placed, Platform, Posted, RawElement, Window, WindowHandle,
@@ -306,6 +307,10 @@ impl Platform for WindowsPlatform {
 
     fn started(&self, name: Option<&str>) -> Option<offhand_core::platform::Started> {
         self.own.as_ref()?.opened.started(name)
+    }
+
+    fn pictured(&mut self, window: WindowHandle, whole: Bounds) -> Bounds {
+        crate::frame::visible(hwnd(window), whole)
     }
 
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {

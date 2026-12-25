@@ -17,6 +17,7 @@ use super::window::{Placed, Window, WindowHandle};
 use crate::actions::{Key, WindowChange};
 use crate::config::Watch;
 use crate::error::Error;
+use crate::perception::Bounds;
 
 /// One operating system, as core sees it: it reports facts and performs
 /// acts, and decides nothing. Core checks the safety gate and the mode
@@ -124,9 +125,8 @@ pub trait Platform {
     }
 
     /// Performs an accessibility action on one element. It leaves the
-    /// pointer, the focused window and the clipboard as they were; when the
-    /// OS cannot do the action without touching one of them, it fails with
-    /// `unsupported` and does nothing.
+    /// pointer, the focused window and the clipboard as they were; where it
+    /// cannot, it fails with `unsupported` and does nothing.
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error>;
 
     /// `act` for a line of drive mode, which may also open a closed list to
@@ -140,10 +140,9 @@ pub trait Platform {
     /// Posts one raw input event to the desktop.
     fn input(&mut self, event: &InputEvent) -> Result<(), Error>;
 
-    /// Where the pointer is right now, as the screen point
-    /// `InputEvent::PointerMove` would send it to. It only looks. Drive
-    /// mode starts an eased travel there (see `drive.pointer_speed`);
-    /// where it cannot say, the pointer jumps as it does with no easing.
+    /// Where the pointer is right now, as the screen point that
+    /// `InputEvent::PointerMove` sends it to. It only looks. Where it cannot
+    /// say, the pointer jumps and does not travel (`drive.pointer_speed`).
     fn pointer(&mut self) -> Result<(i32, i32), Error> {
         cannot("say where the pointer is")
     }
@@ -264,6 +263,12 @@ pub trait Platform {
         cannot("say which window shows at a point")
     }
 
+    /// The part of `whole`, where `windows` lists `window`, that a picture of
+    /// it shows now: all of it, unless `capture` leaves a rim out.
+    fn pictured(&mut self, _: WindowHandle, whole: Bounds) -> Bounds {
+        whole
+    }
+
     /// The element of `window` at the screen point (`x`, `y`) right now, with
     /// no children: what a click there lands on, as far as the OS says. None
     /// when none of `window` is there. The text of a text field stands for
@@ -287,15 +292,11 @@ pub trait Platform {
     }
 
     /// Whether the person is shown the agent's own desktop right now. A
-    /// platform made for that desktop that shows it to the person, in a
-    /// window on theirs, answers true only while that window is there to
-    /// be seen at this moment: it exists, is not hidden or minimised, lies
-    /// on a display, and what serves it still runs. That it once was shown
-    /// is no answer. False on the person's desktop, which they see without
-    /// it. It only looks.
-    ///
-    /// It does not say that nothing covers that window, or that the person
-    /// looks at it.
+    /// platform made for that desktop, which shows it in a window on theirs,
+    /// answers true only while that window is there to be seen: it is not
+    /// hidden or minimised, lies on a display, and what serves it still runs.
+    /// False on the person's desktop. It only looks, and does not say that
+    /// nothing covers that window or that the person looks at it.
     fn shown_to_person(&mut self) -> bool {
         false
     }
@@ -339,12 +340,10 @@ pub trait Platform {
     /// app shows it, when `post` would send the element's keys through
     /// `window` and not to a window that is the element: an element of a
     /// document a browser shows. Empty for such a page that gives no
-    /// address. None for every other element. It only reads.
-    ///
-    /// A browser shows more than web pages as documents: its settings, its
-    /// developer tools, a file. Keys posted to those can change the
-    /// browser or run script in the page beside them, so core posts none
-    /// for a page whose address `open` would not go to unasked.
+    /// address. None for every other element. It only reads. A browser shows
+    /// its settings, its developer tools and files as documents too, and keys
+    /// posted there can change it or run script, so core posts none for a page
+    /// whose address `open` would not go to unasked.
     fn page(
         &mut self,
         window: WindowHandle,

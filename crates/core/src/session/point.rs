@@ -3,15 +3,15 @@
 //!
 //! `640,400` counts pixels from the top left of that picture. The session
 //! keeps none of its pixels, only what `Shown` holds: the picture's size
-//! and the rectangle of the screen it showed, which is the window's, as a
-//! platform captures a window. `Session::pictured` is told that, and the
+//! and the rectangle of the screen it showed, which is the window's, or the
+//! part of it that the platform puts in a picture (`Platform::pictured`). `Session::pictured` is told that, and the
 //! next `observe` forgets it: a caller then has a newer look at the
 //! window. `settle` does not, since no caller asked for that read. A
 //! `window` line of the session's own that moves or resizes the window
 //! forgets it as well (see `window`).
 //!
 //! A pixel is a place in the window, not on the screen: it is mapped onto
-//! the window's rectangle as the platform lists it when the line runs, so
+//! the part of the window a picture would show when the line runs, so
 //! a window that moved takes its points with it, and no pixel maps to a
 //! point outside the window. A window that is no longer the size the
 //! picture showed makes the picture stale. Where the platform can say,
@@ -304,7 +304,7 @@ pub(super) fn check(
 }
 
 /// Reads `window` as it is right now and maps each of `pixels`, which
-/// `picture` has, onto its rectangle. `stale_ref` when the window is no
+/// `picture` has, onto the part of it that a picture shows. `stale_ref` when the window is no
 /// longer listed, or is not the size `picture` showed; `refused` when the
 /// platform says another window shows at a point. A platform that cannot
 /// say which window shows leaves the rectangle to decide alone.
@@ -325,6 +325,7 @@ fn locate(
                 "the session's window is gone; observe again",
             )
         })?;
+    let now = platform.pictured(window, now);
     let then = picture.bounds;
     if (now.width, now.height) != (then.width, then.height) {
         return Err(Error::new(
@@ -348,8 +349,8 @@ fn locate(
     };
     let mut at = Vec::new();
     for &(x, y) in pixels {
-        // A pixel the picture has is inside the window: the two are one
-        // size. Only a window at the far edge of what a screen point can
+        // A pixel the picture has is inside the window: the part it shows
+        // is as large now. Only a window at the far edge of what a screen point can
         // say has a pixel with no point.
         let (to_x, to_y) = moved.point(x, y).ok_or_else(|| {
             Error::new(

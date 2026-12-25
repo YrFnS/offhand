@@ -78,6 +78,9 @@ pub(super) struct Desk {
     pub meanwhile: Option<Change>,
     /// What the app does with each thing posted to it.
     pub answers: Option<Change>,
+    /// How many points a picture of a window leaves out along its left, its
+    /// right and its bottom edge.
+    pub rim: u32,
 }
 
 impl Desk {
@@ -90,6 +93,7 @@ impl Desk {
             asked_at: 0,
             meanwhile: None,
             answers: None,
+            rim: 0,
         }
     }
 }
@@ -140,6 +144,15 @@ impl Platform for Desk {
 
     fn menu(&mut self, window: WindowHandle) -> Result<Menu, Error> {
         self.fake.menu(window)
+    }
+
+    fn pictured(&mut self, _: WindowHandle, whole: Bounds) -> Bounds {
+        Bounds {
+            x: whole.x + self.rim as i32,
+            width: whole.width - 2 * self.rim,
+            height: whole.height - self.rim,
+            ..whole
+        }
     }
 
     fn shown_to_person(&mut self) -> bool {
