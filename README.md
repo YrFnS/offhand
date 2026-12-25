@@ -223,6 +223,12 @@ one for all of them. Build it with `cargo build --release` in the folder
 (`libfontconfig1-dev` on Ubuntu), and keep it beside `offhand`; it is in no
 release yet.
 
+The words of that window are English, and its columns run from left to right in
+every language: it has no translation yet, and no mirrored layout for a language
+that reads from right to left. A title in Arabic or Hebrew shows in its own
+order. Each row and each button has a label for screen readers, but nobody has
+used the window with one.
+
 [![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg)](https://slint.dev)
 
 In drive mode agents share the one mouse and keyboard, and nothing makes them
