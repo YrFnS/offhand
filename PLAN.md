@@ -116,7 +116,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | A limit on the size of a snapshot, as a setting | F G | works | works | compiles |
 | Only the elements that match a text or a role | – | works | works | compiles |
 | Headings of a web page have a role of their own, to find or list them by | – | compiles | compiles | none |
-| Web pages through the same list | – | works | none | none |
+| Web pages through the same list: Edge, Chrome and Firefox | – | works | none | none |
 | Password values are never read, and payment card details are never listed | G F | works | works | none |
 | A picture of a display or a window as PNG | D G A | works | works | compiles |
 | A picture by itself when a window has few usable elements | G | works | works | compiles |
@@ -133,6 +133,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | The commands of the grammar table | G F | works | works | compiles |
 | Several lines in one call: the first that fails drops the rest | A G | works | works | compiles |
 | Older Windows controls tell their app what was chosen, as after a click | A | works | none | none |
+| `set` gives a date picker of Windows Forms a date, a time or both, and its app hears of it | – | works | none | none |
 | `set` puts a number into a slider that takes nothing else, as those of WPF, inside its range | – | compiles | none | none |
 | A line names its element: `click "Save"` | A | works | compiles | compiles |
 | An element is checked again right before the action, and refused if it changed or is disabled | G F | works | works | compiles |
@@ -144,6 +145,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `toggle`, `check`, `uncheck`, `expand`, `collapse` and `select` | A | works | works | none |
 | The clipboard, read, written and cleared for one batch, then given back to the person | A | compiles | compiles | none |
 | A key or a mouse button held down over other lines, and let go however the batch ends | A F | compiles | compiles | none |
+| `set` puts a date or a time into a field of a web page, on the agent's own desktop | – | works | none | none |
 | `window` lines: front, move, resize, minimize, maximize, restore | A | works | compiles | none |
 | `open` also takes the file name of a listed app's program | A G | works | none | none |
 | A pointer that travels at a set speed instead of jumping | G D | compiles | works | compiles |
