@@ -165,6 +165,7 @@ pub fn run(
             line: opening.len() + stop.line,
             error: stop.error,
         }),
+        notes: [opened.notes, ran.notes].concat().into(),
         ..ran
     })
 }

@@ -29,6 +29,9 @@ pub struct BatchResult {
     /// with every line run or one stopped for another reason. A session that
     /// was paused before says it to the lines it refuses.
     pub paused: Option<String>,
+    /// What the platform has to say beside that (see `Platform::notes`), as
+    /// that the browser it started is on an empty profile.
+    pub notes: Box<[String]>,
 }
 
 impl BatchResult {

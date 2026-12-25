@@ -14,7 +14,7 @@ use super::interface::Platform;
 use super::listing::{App, Display};
 use super::made_by::MadeBy;
 use super::menu::Menu;
-use super::open::{OpenTarget, Started, pick};
+use super::open::{OpenTarget, Started};
 use super::person::{PersonInput, PersonWatch};
 use super::post::Posted;
 use super::tree::{ElementHandle, RawElement};
@@ -330,22 +330,13 @@ impl Platform for FakePlatform {
 
     fn open(&mut self, target: &OpenTarget, names: usize) -> Result<(), Error> {
         self.injected_failure()?;
-        let opened = match target {
-            // Every scheme has an app on this machine.
-            OpenTarget::Address(_) => target.clone(),
-            OpenTarget::Folder(path) if self.folders.contains(path) => target.clone(),
-            OpenTarget::Folder(path) => {
-                return Err(Error::new(
-                    ErrorCode::InvalidCommand,
-                    format!("no folder is at `{path}`"),
-                ));
-            }
-            OpenTarget::App(name) => {
-                OpenTarget::App(self.installed[pick(&self.installed, name, names)?].clone())
-            }
-        };
+        let opened = self.found(target, names)?;
         self.start(opened);
         Ok(())
+    }
+
+    fn notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.starts.notes)
     }
 
     fn started(&self, name: Option<&str>) -> Option<Started> {
