@@ -41,3 +41,28 @@ fn a_folder_with_no_name_and_a_typo_are_refused() {
         assert_eq!(error.code, ErrorCode::InvalidConfig, "{text}");
     }
 }
+
+/// `offhand stop` reads the folder from a file with an error elsewhere.
+#[test]
+fn a_file_with_an_error_still_names_the_folder() {
+    let folder = |text: &str| Config::agents_in(text).map(|agents| agents.folder);
+    let named = Some(PathBuf::from("mine"));
+    for text in [
+        "[agents]\nfolder = \"mine\"\n[limits]\nbatch_lines = 0",
+        "defualt_mode = \"drive\"\n[agents]\nfolder = \"mine\"",
+        "agents = { folder = \"mine\" }\nlimits = 3",
+    ] {
+        assert!(Config::from_toml(text).is_err(), "{text}");
+        assert_eq!(folder(text), named, "{text}");
+    }
+    assert_eq!(folder("nope = 1"), Some(PathBuf::from("agents")));
+    // Not read, or itself what is wrong: nothing is known of the folder.
+    for text in [
+        "[agents]\nfolder = \"mine\"\nx = = 1",
+        "[agents]\nfolder = \"\"",
+        "[agents]\nfolder = 3",
+        "[agents]\nfoldr = \"mine\"",
+    ] {
+        assert_eq!(folder(text), None, "{text}");
+    }
+}
