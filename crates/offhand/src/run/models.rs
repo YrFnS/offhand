@@ -50,7 +50,7 @@ pub(super) fn ask_with(
             ErrorCode::Unsupported,
             format!(
                 "harness.name is `{}`, and only an endpoint can be asked for its models: set it \
-                 to `openai-compatible`, with harness.base_url and harness.model",
+                 to `openai-compatible` or `anthropic`",
                 harness.name.word()
             ),
         )

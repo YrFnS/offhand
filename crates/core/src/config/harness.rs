@@ -3,7 +3,9 @@
 //!
 //! None is the default. The window's text goes to the harness or the
 //! endpoint the person names here and to no other, and with none named
-//! `offhand run` asks nobody. No endpoint and no model is a default. The
+//! `offhand run` asks nobody. No endpoint and no model is a default: the
+//! address of Anthropic's API is taken only when the person names that
+//! service. The
 //! key of an endpoint is never a value of this file, which agents read and
 //! errors print: the file names the environment variable that holds it.
 
@@ -27,6 +29,9 @@ const EFFORTS_MOST: usize = 5;
 
 /// The most characters one of them may hold.
 const EFFORT_CHARS_MOST: usize = 20;
+
+/// The most `reply_tokens` may be: more than any model writes at once.
+const REPLY_TOKENS_MOST: u32 = 1_000_000;
 
 /// What the name in `key_env` begins with. The agent that offhand serves
 /// can edit the config file, and the value of the variable goes to the
@@ -53,6 +58,9 @@ pub enum HarnessName {
     /// `base_url` names, which many model services and local model servers
     /// answer as OpenAI's API does.
     OpenaiCompatible,
+    /// No program: Anthropic's own API, asked with the person's own key, or
+    /// the endpoint `base_url` names when it answers as that API does.
+    Anthropic,
 }
 
 impl HarnessName {
@@ -63,6 +71,7 @@ impl HarnessName {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::OpenaiCompatible => "openai-compatible",
+            Self::Anthropic => "anthropic",
         }
     }
 }
@@ -71,19 +80,20 @@ impl HarnessName {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Harness {
-    /// What is asked: `none`, `claude`, `codex` or `openai-compatible`.
+    /// What is asked: `none`, `claude`, `codex`, `openai-compatible` or
+    /// `anthropic`.
     pub name: HarnessName,
     /// The model that is asked for, as the harness or the endpoint names
     /// it. Empty: the harness's own choice; an endpoint has none, so
-    /// `openai-compatible` needs a name. It holds no space, does not start
+    /// `openai-compatible` and `anthropic` need a name. It holds no space, does not start
     /// with `-`, and is at most `MODEL_CHARS_MOST` characters.
     pub model: String,
-    /// Where `openai-compatible` sends each turn: `/chat/completions` is
-    /// put after it, as in `https://api.example.com/v1`. `https`, or `http`
+    /// Where an endpoint is sent each turn: `/chat/completions` is put after
+    /// it, or `/messages` for `anthropic`, as in `https://api.example.com/v1`. `https`, or `http`
     /// to this computer itself (`127.0.0.1`, `[::1]`, `localhost`); a host,
     /// and maybe a port and a path; no user, password, query or fragment.
     /// At most `URL_CHARS_MOST` characters. Empty: none, and
-    /// `openai-compatible` needs one.
+    /// `openai-compatible` needs one; `anthropic` is then Anthropic's own.
     pub base_url: String,
     /// The name of the environment variable that holds the key of that
     /// endpoint, which goes to it and nowhere else. Empty: no key is sent,
@@ -98,6 +108,11 @@ pub struct Harness {
     /// most `EFFORT_CHARS_MOST` characters. A CLI harness is asked for none
     /// of them.
     pub efforts: Vec<String>,
+    /// The most tokens a reply of `anthropic` may hold, its thinking
+    /// included, which that API asks for with each request. A reply that is
+    /// cut there ends the run. At least 1, at most `REPLY_TOKENS_MOST`.
+    /// Nothing else is asked for it.
+    pub reply_tokens: u32,
     /// The longest one reply may take, in milliseconds, before the harness
     /// is ended, or the request given up, and the run with it. At least 1.
     pub reply_millis: u32,
@@ -118,6 +133,7 @@ impl Default for Harness {
             base_url: String::new(),
             key_env: String::new(),
             efforts: ["minimal", "low"].map(str::to_owned).into(),
+            reply_tokens: 16_000,
             reply_millis: 120_000,
             standby: true,
         }
@@ -130,6 +146,9 @@ impl Harness {
         let invalid = |why: &str| Err(Error::new(ErrorCode::InvalidConfig, why));
         if self.reply_millis == 0 {
             return invalid("harness.reply_millis must be at least 1");
+        }
+        if self.reply_tokens == 0 || self.reply_tokens > REPLY_TOKENS_MOST {
+            return invalid("harness.reply_tokens must be at least 1 and at most 1000000");
         }
         // The name is handed to the harness's program as one argument, and
         // the agent that offhand serves can edit the config file: a name
@@ -182,7 +201,17 @@ impl Harness {
                 "harness.model must name the model when harness.name is `openai-compatible`: \
                  offhand has no model of its own",
             ),
-            HarnessName::OpenaiCompatible => Ok(()),
+            HarnessName::Anthropic if self.model.is_empty() => invalid(
+                "harness.model must name the model when harness.name is `anthropic`: offhand has \
+                 no model of its own",
+            ),
+            HarnessName::Anthropic if self.base_url.is_empty() && self.key_env.is_empty() => {
+                invalid(
+                    "harness.key_env must name the variable that holds your key when \
+                     harness.name is `anthropic`: `OFFHAND_`, then letters, digits and `_`",
+                )
+            }
+            HarnessName::OpenaiCompatible | HarnessName::Anthropic => Ok(()),
         }
     }
 }

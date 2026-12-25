@@ -52,6 +52,7 @@ use self::own_key::OwnKey;
 use self::window::{named, own_window};
 
 mod answer;
+mod api;
 mod claude;
 mod codex;
 mod codex_events;
@@ -68,6 +69,8 @@ mod json_lines;
 #[cfg(test)]
 mod json_lines_tests;
 
+#[cfg(test)]
+mod api_tests;
 #[cfg(test)]
 mod auto_tests;
 #[cfg(test)]

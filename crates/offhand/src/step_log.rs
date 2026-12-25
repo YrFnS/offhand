@@ -8,7 +8,7 @@
 //!
 //! - `start`: the `format` (1), the `mode`, the `desktop`, and the `model`,
 //!   which is `script`, the name of the person's harness (`claude`,
-//!   `codex`), or `openai-compatible` for an endpoint they named: the word
+//!   `codex`), or `openai-compatible` or `anthropic` for an endpoint: the word
 //!   alone, nothing of its address.
 //! - `step`: its number from 1; what became of the reply as `took`
 //!   (`nothing`, `lines`, `done`, `fail`); the name of each command it
@@ -53,11 +53,12 @@ pub const MODEL: &str = "script";
 
 /// Every model a run can have: the script, or what the config file names
 /// by the name it gives it, the person's harness or an endpoint.
-pub const MODELS: [&str; 4] = [
+pub const MODELS: [&str; 5] = [
     MODEL,
     HarnessName::Claude.word(),
     HarnessName::Codex.word(),
     HarnessName::OpenaiCompatible.word(),
+    HarnessName::Anthropic.word(),
 ];
 
 /// The name of `command`, as its line starts with it: no target, no text.
