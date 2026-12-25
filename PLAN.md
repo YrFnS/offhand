@@ -120,6 +120,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | A picture by itself when a window has few usable elements | G | works | works | compiles |
 | Pixels of a picture mapped to points on the screen | G F | works | compiles | compiles |
 | Lists of the running apps, windows and displays | A | works | works | none |
+| After a batch, what is new, changed and gone since the snapshot before, by the identity the system gives an element | – | compiles | compiles | compiles |
 | After a batch, a wait until the window stops changing | G | works | works | compiles |
 
 ### Actions
