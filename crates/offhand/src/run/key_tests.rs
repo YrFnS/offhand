@@ -6,8 +6,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use offhand_core::config::{Harness, HarnessName};
+use offhand_core::error::{Error, ErrorCode};
 
-use super::key::key;
+use super::key::{key, no_store};
 
 const FILE: &str = "# my keys\n\nopenai = sk-made-up-1\n groq=sk-made-up-2 \nmistral =\n\
                     openrouter = sk made up\nnonsense\n";
@@ -39,7 +40,7 @@ impl Keys {
             ..Harness::default()
         };
         let none = |name: &str| -> Option<OsString> { panic!("{name} was read") };
-        key(&settings, &none)
+        key(&settings, &none, &no_store)
     }
 }
 
@@ -100,7 +101,7 @@ fn a_file_that_is_not_there_or_is_none_gives_no_key() {
         key_file: std::env::temp_dir(),
         ..Harness::default()
     };
-    let why = key(&settings, &|_| None).unwrap_err();
+    let why = key(&settings, &|_| None, &no_store).unwrap_err();
     assert!(why.contains("is no file"), "{why}");
 }
 
@@ -113,5 +114,68 @@ fn a_service_can_have_its_key_in_a_variable_too() {
         ..Harness::default()
     };
     let named = |name: &str| (name == "OFFHAND_K").then(|| OsString::from(" sk-made-up "));
-    assert_eq!(key(&settings, &named), Ok(Some("sk-made-up".to_owned())));
+    assert_eq!(
+        key(&settings, &named, &no_store),
+        Ok(Some("sk-made-up".to_owned()))
+    );
+}
+
+/// The host is the one the endpoint is at, whatever else the config file says.
+#[test]
+fn a_stored_key_goes_to_the_host_it_was_stored_for_alone() {
+    let none = |name: &str| -> Option<OsString> { panic!("{name} was read") };
+    let of = |name, base_url: &str, model: &str| {
+        let settings = Harness {
+            name,
+            base_url: base_url.to_owned(),
+            model: model.to_owned(),
+            key_store: true,
+            ..Harness::default()
+        };
+        key(&settings, &none, &|place| match place {
+            "api.openai.com" => Ok(Some("sk-made-up".to_owned())),
+            "api.groq.com" => Ok(Some("sk made up".to_owned())),
+            "api.mistral.ai" => Err(Error::new(ErrorCode::Io, "it is locked")),
+            _ => Ok(None),
+        })
+    };
+    let own = Ok(Some("sk-made-up".to_owned()));
+    assert_eq!(of(HarnessName::Vendor, "", "openai:m"), own);
+    let compatible = HarnessName::OpenaiCompatible;
+    assert_eq!(of(compatible, "https://API.openai.com/v1", "m"), own);
+    for (name, base_url, model, says) in [
+        (
+            compatible,
+            "https://evil.example/v1",
+            "m",
+            "no key for evil.example",
+        ),
+        (
+            compatible,
+            "https://api.openai.com.evil.example/v1",
+            "m",
+            "no key for",
+        ),
+        (
+            compatible,
+            "https://api.openai.com:444/v1",
+            "m",
+            "no key for",
+        ),
+        (
+            HarnessName::Anthropic,
+            "",
+            "m",
+            "no key for api.anthropic.com",
+        ),
+        (HarnessName::Vendor, "", "groq:m", "is no key"),
+        (HarnessName::Vendor, "", "mistral:m", "it is locked"),
+    ] {
+        let why = of(name, base_url, model).unwrap_err();
+        assert!(
+            why.contains(says) && why.ends_with("Nothing was sent"),
+            "{why}"
+        );
+        assert!(!why.contains("made up"), "{why}");
+    }
 }

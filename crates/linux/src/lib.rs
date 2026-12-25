@@ -48,6 +48,9 @@ mod action_names;
 mod app_list;
 #[cfg(test)]
 mod app_list_tests;
+mod ask_hidden;
+#[cfg(test)]
+mod ask_hidden_tests;
 mod atspi;
 mod bus;
 mod bus_address;
@@ -136,6 +139,9 @@ mod input_tests;
 mod installed;
 #[cfg(test)]
 mod installed_tests;
+mod key_store;
+#[cfg(test)]
+mod key_store_tests;
 mod keyboard;
 #[cfg(test)]
 mod keyboard_tests;
@@ -281,6 +287,8 @@ mod xwayland_tests;
 
 pub use a11y_bus::{Accessibility, accessibility};
 pub use acting::{Acting, acting};
+pub use ask_hidden::ask_hidden;
+pub use key_store::KeyStore;
 pub use own_desktop::installed as own_desktop;
 pub use platform::LinuxPlatform;
 pub use x11::{NoDisplay, display_server};

@@ -45,6 +45,13 @@ pub const VENDORS: [Vendor; 6] = [
     openai("openrouter", "https://openrouter.ai/api/v1"),
 ];
 
+/// The host in `url`, with its port where one is written.
+fn host(url: &str) -> Option<String> {
+    let (_, rest) = url.split_once("://")?;
+    let host = rest.split('/').next()?;
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
 impl Harness {
     /// The service and the model `harness.model` names as `vendor:model`,
     /// when `harness.name` is `vendor`. None when it names no service of the
@@ -67,6 +74,33 @@ impl Harness {
         )
     }
 
+    /// The host, and its port where one is written, that a key for `named`
+    /// goes to: a service of the list by its word, or a host as it is written
+    /// in an address. None for anything else.
+    pub fn place_of(named: &str) -> Option<String> {
+        if let Some(vendor) = VENDORS.iter().find(|vendor| vendor.word == named) {
+            return host(vendor.base_url);
+        }
+        let in_host = |c: char| c.is_ascii_alphanumeric() || ".-:[]".contains(c);
+        let one = named.chars().all(in_host) && named.chars().any(|c| ".:".contains(c));
+        (one || named == "localhost").then(|| named.to_ascii_lowercase())
+    }
+
+    /// The host, and its port, that the key of the endpoint goes to. None for
+    /// a harness that is no endpoint.
+    pub fn place(&self) -> Option<String> {
+        let (name, base_url, _) = self.endpoint();
+        match name {
+            HarnessName::Anthropic if base_url.is_empty() => host(ANTHROPIC_URL),
+            HarnessName::Anthropic | HarnessName::OpenaiCompatible => host(base_url),
+            HarnessName::None
+            | HarnessName::Claude
+            | HarnessName::Codex
+            | HarnessName::Opencode
+            | HarnessName::Vendor => None,
+        }
+    }
+
     /// What is wrong with a `harness.name` of `vendor`, in the words of the
     /// error. None when nothing is.
     pub(super) fn vendor_fault(&self) -> Option<String> {
@@ -85,10 +119,11 @@ impl Harness {
                     .to_owned(),
             );
         }
+        // That no two of them are given is checked for every harness.
         let one = self.key_env.is_empty() != self.key_file.as_os_str().is_empty();
-        (!one).then(|| {
+        (!one && !self.key_store).then(|| {
             "harness.key_env or harness.key_file must say where your key is when harness.name \
-             is `vendor`, and not both"
+             is `vendor`, and not both, or harness.key_store must be true"
                 .to_owned()
         })
     }
