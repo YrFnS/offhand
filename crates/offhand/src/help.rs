@@ -81,6 +81,9 @@ Usage:
                                     look, ask a model, run the lines it answers with
   offhand models [options]          Ask the endpoint the config names for its models, and its
                                     model for one word: is the name right, the key, the speed
+  offhand history [options]         List the tasks of run that ended, oldest first, while
+                                    run.history in the config is on. `history --delete`
+                                    deletes the list
   offhand replay [options] FILE     Print how long each step of each run in FILE took, a
                                     log run writes while timing.log is on. It reads FILE
                                     alone and acts on nothing; --json is its one option
