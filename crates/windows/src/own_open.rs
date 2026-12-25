@@ -39,8 +39,8 @@
 //!   review counted 31 of 103 classic entries on one Windows 11 machine
 //!   that start a host or a launcher. None was started, so nobody has seen
 //!   it happen.
-//! - A program that starts between the look at the running processes and
-//!   the start is not caught.
+//! - A program that the person starts between the look at the running
+//!   processes and the start is not caught. Two agents take turns (`turn`).
 //! - An app's name opens with no question, as in drive mode, and here
 //!   nobody sees the app: a command shell (`cmd.exe`, `powershell.exe`)
 //!   starts unseen. Nothing can be typed into it while `type` is refused on
@@ -74,6 +74,7 @@ use windows::core::{GUID, Interface};
 use crate::mapping::same_program;
 use crate::open::{self, Installed, on_shell_thread};
 use crate::own_desktop::OwnDesktop;
+use crate::turn::Turn;
 use crate::window_list::image_path;
 
 pub(crate) mod beside;
@@ -186,9 +187,12 @@ pub(crate) fn start(
         return Ok(());
     }
     wait_for_ended(&found.path, ENDED)?;
+    // Until the app is ready, which is when it is the one copy it allows.
+    let turn = Turn::to_start(&found.path);
     let shared = beside::another_agents(own, &found.path, timeout)?;
     let before = shared.then(|| beside::windows(own)).transpose()?;
     own.start(&found.path, &found.arguments, timeout)?;
+    drop(turn);
     own.opened.note(asked, &found.path);
     before.map_or(Ok(()), |before| {
         beside::came(own, &found.path, &before, timeout)
