@@ -14,6 +14,9 @@ pub struct State {
     /// in all the reads a snapshot has for it: what is listed below is the
     /// browser's own frame alone.
     pub page_unread: bool,
+    /// True for the root of a window that has more elements than one read
+    /// of it takes, so that some are in no snapshot.
+    pub elements_unread: bool,
     /// None for an element that cannot be checked, and for a box in a
     /// third, mixed state, which is neither: that one has
     /// `capabilities.toggle`.
@@ -42,6 +45,7 @@ impl Default for State {
             focused: false,
             password: false,
             page_unread: false,
+            elements_unread: false,
             checked: None,
             expanded: None,
             selected: None,

@@ -30,6 +30,8 @@ pub(crate) struct Read {
     pub(crate) children: Vec<usize>,
     /// Its app no longer knows it: it went away while the tree was read.
     pub(crate) gone: bool,
+    /// Not all of its children are among what was read: there was no room.
+    pub(crate) cut: bool,
     /// Its text is asked for after the rest (`said::texts`).
     pub(crate) reads_text: bool,
     /// It is a cell of a table of which only the part in view is read.
@@ -57,6 +59,7 @@ impl Read {
             value: None,
             children: Vec::new(),
             gone: false,
+            cut: false,
             reads_text: false,
             in_part: false,
             holder: 0,

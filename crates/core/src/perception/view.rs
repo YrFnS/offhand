@@ -209,6 +209,12 @@ impl<'a> View<'a> {
         self.all.iter().any(|element| element.state.page_unread)
     }
 
+    /// Whether a window of the snapshot was not read to its end: no filter
+    /// could find what is past that.
+    pub(super) fn elements_unread(&self) -> bool {
+        self.all.iter().any(|element| element.state.elements_unread)
+    }
+
     /// How many rows of the snapshot, printed or not, have columns that were
     /// not read: a filter by text could not find what is in them.
     pub(super) fn columns_unread(&self) -> usize {

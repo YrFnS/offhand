@@ -247,6 +247,8 @@ impl Facts {
             password: self.password(),
             // Nothing here tells a page that is still to come from none.
             page_unread: false,
+            // One element does not know: `tree` says it of the root.
+            elements_unread: false,
             // Mixed is neither.
             checked: (self.checkable() && !self.has(INDETERMINATE)).then(|| self.on()),
             expanded: (self.has(EXPANDABLE) || self.has(EXPANDED)).then(|| self.has(EXPANDED)),

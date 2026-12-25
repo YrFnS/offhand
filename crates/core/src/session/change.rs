@@ -177,8 +177,9 @@ fn differs(platform: &mut dyn Platform, snapshot: &Snapshot, most: usize) -> Res
             Err(error) => return Err(error),
         };
         let mut now = Element::read(listed.id, listed.depth, now);
-        // Read alone, a window says nothing of the page that is not in it.
+        // Read alone, a window says nothing of what is not in it.
         now.state.page_unread = listed.state.page_unread;
+        now.state.elements_unread = listed.state.elements_unread;
         if listed.state.columns_unread {
             // Read alone it has them, and nothing says that they changed.
             now.value.clone_from(&listed.value);

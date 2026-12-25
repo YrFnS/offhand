@@ -8,7 +8,8 @@
 //!
 //! The read stops at the number of elements the caller allows, and what
 //! was read by then is the tree: the levels nearest the window whole, the
-//! last one up to the count. An element met a second time is not read
+//! last one up to the count, and the root says that there is more
+//! (`State::elements_unread`). An element met a second time is not read
 //! again, so a tree that loops ends. One that says it manages its
 //! descendants, as a table does, is first asked how many children it has,
 //! and for the children only when they fit in what is left of the count:
@@ -142,7 +143,9 @@ pub(crate) fn read_tree(
             "the window's app no longer knows the window; list the windows again",
         )
     });
-    Ok((tree?, kept))
+    let mut tree = tree?;
+    tree.state.elements_unread = all.iter().any(|one| one.cut);
+    Ok((tree, kept))
 }
 
 /// Reads the value of `one`, which is already described, when it has one.
@@ -215,6 +218,8 @@ pub(crate) fn open(
                     in_part.push((place, count.is_some_and(fits)));
                 } else if count.is_some_and(fits) {
                     counted.push(place);
+                } else {
+                    all[place].cut = count > Some(0);
                 }
             }
             Fact::Text | Fact::Value => all[place].value = value_of(fact, answer),
@@ -262,6 +267,8 @@ pub(crate) fn open(
             for answer in answered(bus, &asked)? {
                 adopt(all, place, atspi::nodes(&answer), most, met);
             }
+        } else {
+            all[place].cut = true;
         }
     }
     Ok(())
@@ -283,7 +290,9 @@ fn adopt(
     }
     for child in children {
         let next = all.len();
-        if next < most && met.insert(child.clone()) {
+        if next >= most {
+            all[place].cut |= !met.contains(&child);
+        } else if met.insert(child.clone()) {
             all[place].children.push(next);
             let mut read = Read::new(child, inside_password);
             read.facts.parent_selects = parent_selects;
