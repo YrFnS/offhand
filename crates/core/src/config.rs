@@ -10,6 +10,7 @@ use crate::safety::RiskRules;
 
 mod actions;
 mod agents;
+mod bench;
 mod browser;
 mod built_in;
 #[cfg(test)]
@@ -34,6 +35,7 @@ mod web;
 
 pub use actions::Actions;
 pub use agents::Agents;
+pub use bench::Bench;
 pub use browser::{
     Browser, MARK, PROFILE_CHARS, PROFILE_FLAG, SHOWN, SIGNED_OUT, own_folder, profile_text,
 };
@@ -58,6 +60,7 @@ pub struct Config {
     pub default_desktop: Desktops,
     pub actions: Actions,
     pub agents: Agents,
+    pub bench: Bench,
     pub browser: Browser,
     pub drive: Drive,
     pub harness: Harness,
@@ -364,6 +367,7 @@ impl Config {
         request::check(limits.request_millis)?;
         config.web.check(limits.request_millis)?;
         config.agents.check()?;
+        config.bench.check()?;
         config.browser.check()?;
         config.drive.check()?;
         config.harness.check()?;

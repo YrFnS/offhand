@@ -205,6 +205,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | Settings for modes, keys, limits, questions, pictures and risk rules | G F D | works | works | compiles |
 | `offhand doctor` | F D A | works | works | compiles |
 | `offhand bench` | D F G | works | works | compiles |
+| `offhand bench --line`: the time of one action in background mode | D F G | compiles | compiles | compiles |
 | `benchmarks/`: the same tasks through offhand and other tools | – | works | none | none |
 | A timing log of each step, off by default, and `offhand replay` | F A | works | compiles | none |
 

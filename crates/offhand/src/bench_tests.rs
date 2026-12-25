@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use offhand_core::config::Limits;
+use offhand_core::config::{Config, Limits};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::{Bounds, Role};
 use offhand_core::platform::fake::FakePlatform;
@@ -9,7 +9,7 @@ use offhand_core::platform::{CaptureTarget, Captured, ElementHandle, RawElement,
 use serde_json::{Value, json};
 
 use crate::args::{BenchArgs, Cli, Pick, parse};
-use crate::bench::{DEFAULT_RUNS, run, spread};
+use crate::bench::{run, spread};
 use crate::test_desktop::{MAIL_TITLE, bare, desktop, golden, printed, window};
 
 /// What each step of three runs takes, in microseconds: the windows, the
@@ -55,7 +55,7 @@ fn picture(platform: &mut FakePlatform, window: u64) {
 }
 
 /// The scripted desktop, where the mail window has a picture.
-fn pictured() -> FakePlatform {
+pub fn pictured() -> FakePlatform {
     let mut platform = desktop();
     picture(&mut platform, 103);
     platform
@@ -76,12 +76,16 @@ fn bench_on(
     limits: &Limits,
     options: &[&str],
 ) -> Result<(String, Value), Error> {
+    let config = Config {
+        limits: limits.clone(),
+        ..Config::default()
+    };
     let mut now = Duration::ZERO;
     let mut steady = || {
         now += Duration::from_micros(500);
         now
     };
-    run(&args(options).unwrap(), limits, platform, &mut steady)
+    run(&args(options).unwrap(), &config, platform, &mut steady)
 }
 
 fn bench(options: &[&str]) -> Result<(String, Value), Error> {
@@ -90,8 +94,8 @@ fn bench(options: &[&str]) -> Result<(String, Value), Error> {
 
 fn three_runs() -> (String, Value) {
     let args = args(&["--runs", "3"]).unwrap();
-    let limits = Limits::default();
-    run(&args, &limits, &mut pictured(), &mut clock(&THREE_RUNS)).unwrap()
+    let config = Config::default();
+    run(&args, &config, &mut pictured(), &mut clock(&THREE_RUNS)).unwrap()
 }
 
 #[test]
@@ -125,7 +129,19 @@ fn a_run_asks_the_platform_four_times_and_acts_on_nothing() {
 fn with_no_choice_it_measures_the_window_that_has_the_keyboard() {
     let (_, data) = bench(&[]).unwrap();
     assert_eq!(data["window"]["handle"], 103);
-    assert_eq!(data["runs"], DEFAULT_RUNS);
+    assert_eq!(
+        data["runs"], 5,
+        "what `bench.runs` is unless a file sets it"
+    );
+    let mut config = Config::default();
+    config.bench.runs = 2;
+    let mut now = Duration::ZERO;
+    let mut steady = || {
+        now += Duration::from_micros(500);
+        now
+    };
+    let (_, data) = run(&args(&[]).unwrap(), &config, &mut pictured(), &mut steady).unwrap();
+    assert_eq!(data["runs"], 2);
 
     let mut none = pictured();
     none.set_window(window(103, "mail", MAIL_TITLE), bare(MAIL_TITLE));
@@ -213,8 +229,11 @@ fn a_failed_step_ends_the_bench_with_its_code() {
     let error = bench_on(&mut platform, &Limits::default(), &[]).unwrap_err();
     assert_eq!(error.code, ErrorCode::PermissionMissing);
 
-    let none = BenchArgs::default();
-    let error = run(&none, &Limits::default(), &mut pictured(), &mut clock(&[])).unwrap_err();
+    let none = BenchArgs {
+        runs: Some(0),
+        ..BenchArgs::default()
+    };
+    let error = run(&none, &Config::default(), &mut pictured(), &mut clock(&[])).unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidArgs);
     assert_eq!(error.message, "bench needs one run at least");
 }
@@ -239,20 +258,25 @@ fn reads_its_options() {
     let parsed = args(&["--title", "inbox", "--json", "--config", "c.toml"]).unwrap();
     let expected = BenchArgs {
         pick: Pick::Title("inbox".to_owned()),
-        runs: DEFAULT_RUNS,
+        runs: None,
+        line: None,
         config: Some(PathBuf::from("c.toml")),
         json: true,
     };
     assert_eq!(parsed, expected);
-    assert_eq!(args(&["--runs", "12"]).unwrap().runs, 12);
+    assert_eq!(args(&["--runs", "12"]).unwrap().runs, Some(12));
     assert_eq!(
         args(&["--window", "7"]).unwrap().pick,
         Pick::Handle(WindowHandle(7))
     );
     let help = parse(["bench", "--help"].map(str::to_owned).into_iter());
     assert_eq!(help.unwrap(), Cli::Help);
-    // The help text names the default it does not read from here.
-    assert!(crate::HELP.contains(&format!("(default: {DEFAULT_RUNS})")));
+    // The help text names the default it does not read from the settings.
+    let help = crate::HELP.split_whitespace().collect::<Vec<_>>().join(" ");
+    let default = Config::default().bench.runs;
+    assert!(help.contains(&format!(
+        "(default: bench.runs in the config, {default} unless set)"
+    )));
 
     let refusal = |options: &[&str]| {
         let error = args(options).unwrap_err();
@@ -268,7 +292,7 @@ fn reads_its_options() {
         refusal(&["--app", "mail", "--title", "inbox"]),
         "give at most one of --window, --app and --title"
     );
-    // It writes no file and acts on nothing, so it has no option for either.
+    // It writes no file, and what `--line` runs is in background mode.
     assert_eq!(refusal(&["--out", "b.json"]), "unknown option `--out`");
     assert_eq!(refusal(&["--mode", "drive"]), "unknown option `--mode`");
     assert_eq!(refusal(&["extra"]), "unexpected argument `extra`");
