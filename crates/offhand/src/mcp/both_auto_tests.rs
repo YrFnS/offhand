@@ -56,7 +56,7 @@ fn real_input_is_the_persons_side_alone() {
         let ways = "ran 2 lines\nbehind: line 1; with real input: line 2\n";
         assert!(!failed && text.starts_with(ways), "{text}");
         // Background mode, whatever the server's mode is.
-        for line in ["move #2", "key ctrl+a"] {
+        for line in ["move #2", "key ctrl+c"] {
             let (text, failed) = client.act(2, line);
             assert!(failed && text.contains(": needs_drive: "), "{line}: {text}");
             assert!(!text.contains("Real input would do it"), "{text}");

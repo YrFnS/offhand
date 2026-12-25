@@ -6,7 +6,7 @@ use super::Session;
 use super::fixtures::{MODES, WINDOW, batch, fake, fake_with, handle, show, stop_code, tree_with};
 use super::point_fixtures::{click, picture};
 use super::stop_key_tests::{is_stopped_at, moments, quiet};
-use crate::actions::{Key, NamedKey};
+use crate::actions::{Key, Modifiers, NamedKey};
 use crate::config::{Actions, Limits};
 use crate::desktop::Desktop;
 use crate::error::ErrorCode;
@@ -220,18 +220,12 @@ fn a_space_enter_and_the_space_key_on_a_risky_control_ask() {
 }
 
 #[test]
-fn a_risk_shortcut_asks_and_one_that_holds_a_modifier_is_refused_unasked() {
+fn a_risk_shortcut_asks_whether_it_holds_a_modifier_or_not() {
     let tree = super::fixtures::tree();
     asks(&tree, "focus #4\nkey f5", &[key(4, NamedKey::F(5))]);
-    // It cannot run there, so nobody is asked about it.
-    let mut fake = fake();
-    fake.answer(Answer::Yes);
-    assert_eq!(
-        run(&mut fake, "focus #4\nkey alt+f4"),
-        Some(ErrorCode::NeedsDrive)
-    );
-    assert!(fake.asked().is_empty());
-    assert!(untouched(&fake));
+    let alt = Modifiers::parse("alt").unwrap();
+    let closes = key(4, NamedKey::F(4)).held(alt);
+    asks(&tree, "focus #4\nkey alt+f4", &[closes]);
 }
 
 #[test]
@@ -327,19 +321,25 @@ fn what_stays_refused_there_needs_drive_and_posts_nothing() {
     for line in [
         "move #2",
         "move 10,10",
-        "click #2 shift",
-        "click 540,210 right ctrl",
+        "click #2 meta",
         "scroll down 2",
-        "key ctrl+t",
-        "key shift+a",
-        // Not the plain key before the one that holds a modifier either.
-        "key tab ctrl+t",
-        // Named with a risk word, "Send", or a risk shortcut: nobody is
-        // asked about a line that cannot run.
+        "key meta+e",
+        // An access key, which can press any control of the window.
+        "key alt+s",
+        "key ctrl+alt+e",
+        // The clipboard is the person's.
+        "key ctrl+c",
+        "key ctrl+shift+v",
+        "key ctrl+x",
+        "key ctrl+insert",
+        "key shift+insert",
+        "key shift+delete",
+        // Not the plain key before one of them either.
+        "key tab ctrl+c",
+        // Named with a risk word, "Send": nobody is asked about a line that
+        // cannot run.
         "move #3",
-        "click #3 ctrl",
-        "click #3 double shift",
-        "key alt+f4",
+        "click #3 double meta",
     ] {
         let mut fake = fake();
         fake.answer(Answer::Yes);

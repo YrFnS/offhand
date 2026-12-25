@@ -207,6 +207,7 @@ fn on_the_agents_own_desktop_they_are_asked_about_what_runs_there() {
         "click #3",
         "click #3 double",
         "click #3 right",
+        "click #3 ctrl",
         "drag #2 #3",
         "click 640,210",
         "open \"https://example.com/x\"",
@@ -222,7 +223,7 @@ fn on_the_agents_own_desktop_they_are_asked_about_what_runs_there() {
         assert!(untouched(&fake), "{line}");
     }
     // What no session does there asks nobody, as before.
-    for line in ["click #3 ctrl", "key alt+f4"] {
+    for line in ["click #3 meta", "key alt+f"] {
         let (result, fake) = run(&format!("focus #4\n{line}"), Answer::Yes);
         assert_eq!(stop_code(&result), Some(ErrorCode::NeedsDrive), "{line}");
         assert!(fake.asked().is_empty() && untouched(&fake), "{line}");

@@ -245,6 +245,14 @@ fn typed_and_keyed(desk: &mut Desk) {
     assert_eq!(desk.value(BAR), bar, "the bar took the field's key");
     println!("RAN: the address bar took no text and no key; clicked, it took none of the field's");
 
+    // Ctrl is held for its own key alone: the page notes what each came with.
+    let lines = "focus {Field}\nkey ctrl+a\ntype \"short\"";
+    desk.does(lines, "Ctrl+A and a text over it", |desk| {
+        desk.value(FIELD) == "short" && desk.line("keys:").contains(" ctrl+a@Field")
+    });
+    assert!(!desk.line("keys:").contains("ctrl+s"), "Ctrl is up again");
+    println!("RAN: Ctrl+A chose the text of a field, and what was typed next came with no Ctrl");
+
     desk.does("focus {Inner}\ntype \"in\"", "a field of a frame", |desk| {
         desk.value(INNER) == "in"
     });
@@ -269,7 +277,7 @@ fn refused_with_nothing_posted(desk: &mut Desk) {
     let said = desk.refuses(line, ErrorCode::Refused);
     assert!(said.contains("keyboard of its page"), "{said}");
     unchanged(desk, line);
-    for line in ["focus {Field}\nkey ctrl+a", "focus {Field}\nkey shift+a"] {
+    for line in ["focus {Field}\nkey ctrl+v", "focus {Field}\nkey alt+d"] {
         desk.refuses(line, ErrorCode::NeedsDrive);
         unchanged(desk, line);
     }
@@ -277,7 +285,7 @@ fn refused_with_nothing_posted(desk: &mut Desk) {
     desk.refuses("focus {Press me}\ntype \"s\"", ErrorCode::Refused);
     unchanged(desk, "type on a button");
     println!(
-        "RAN: a field that hands the keyboard on, a key with a modifier and a letter for a \
+        "RAN: a field that hands the keyboard on, a paste, an access key and a letter for a \
               button were refused, and the page was given no key"
     );
 }

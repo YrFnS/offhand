@@ -11,7 +11,7 @@ use super::drive::no_place;
 use super::fresh::Spot;
 use super::own_drag;
 use super::own_mouse;
-use super::own_post::{self, HOLDS_A_KEY, Posting};
+use super::own_post::{self, Posting};
 use super::point::{Frame, Place};
 use super::stop_key::StopKey;
 use super::{state, window};
@@ -89,11 +89,10 @@ pub(super) fn perform(
                 {
                     platform.act(on.handle, &ElementAction::Press)
                 }
-                (Desktop::Own, _) if !modifiers.is_empty() => Err(needs_drive(HOLDS_A_KEY)),
                 // There the click the element offers no action for is
                 // posted to its window, and so is one on a point.
                 (Desktop::Own, on) => {
-                    let click = (*button, *double);
+                    let click = (*button, *double, *modifiers);
                     own_mouse::click(platform, window, on, click, posting.rules, stop_key, sleep)
                 }
                 (Desktop::Person, Place::Point(..)) => {
