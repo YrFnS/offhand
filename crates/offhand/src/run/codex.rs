@@ -161,7 +161,7 @@ pub(super) fn quoted(text: &str) -> String {
     Value::from(text).to_string().replace('\u{7f}', "\\u007F")
 }
 
-/// A folder that offhand made for one program of Codex to start in, and
+/// A folder that offhand made for one program of a harness to start in, and
 /// that is removed with all it holds when this is let go. Codex reads the
 /// skills and settings of the folder it is started in, so the folder is
 /// one that no other program had the time to put any in.
@@ -181,10 +181,16 @@ impl Folder {
         made.map(|()| Self(at.to_owned())).map_err(|error| {
             ModelError::Final(format!(
                 "the harness was not started: offhand could not make `{}`, the empty folder it \
-                 starts Codex in: {error}",
+                 starts the harness in: {error}",
                 at.display()
             ))
         })
+    }
+}
+
+impl Folder {
+    pub(super) fn path(&self) -> &Path {
+        &self.0
     }
 }
 
@@ -196,10 +202,10 @@ impl Drop for Folder {
 
 /// Where the folder for the next program goes: a name in the temporary
 /// folder that no earlier program of this or another offhand was given.
-fn fresh() -> PathBuf {
+pub(super) fn fresh(harness: &str) -> PathBuf {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = now.map_or(0, |now| now.as_nanos());
-    env::temp_dir().join(format!("offhand-codex-{}-{now}", process::id()))
+    env::temp_dir().join(format!("offhand-{harness}-{}-{now}", process::id()))
 }
 
 /// Codex's one reply to `said` (see `reply_in`), from a program started in
@@ -213,7 +219,7 @@ pub(super) fn reply(
     stopped: &mut dyn FnMut() -> bool,
 ) -> Result<String, ModelError> {
     let start = |folder: &Path| command(program, model, rules, folder);
-    reply_in(&fresh(), start, said, wait, stopped)
+    reply_in(&fresh("codex"), start, said, wait, stopped)
 }
 
 /// The reply to `said` of the program `start` makes for the folder `at`,
