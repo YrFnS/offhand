@@ -291,6 +291,7 @@ fn observe(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
             "--app" => pick(&mut parsed.pick, Pick::App(value(&mut args, option)?))?,
             "--title" => pick(&mut parsed.pick, Pick::Title(value(&mut args, option)?))?,
             "--interactive" => parsed.filter.interactive = true,
+            "--surfaces" => parsed.filter.surfaces = true,
             "--within" => parsed.filter.subtree = Some(element(&value(&mut args, option)?)?),
             "--from" => parsed.filter.from = Some(place(&value(&mut args, option)?)?),
             "--text" => parsed.filter.text = Some(value(&mut args, option)?),

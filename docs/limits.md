@@ -75,6 +75,10 @@ of these is an open fault: those are in the
   line is refused.
 - How often and how far a picture is made smaller is fixed.
 - A heading with no letter in it, as a year, is listed as `text`.
+- The line `open in it:` names what the system says the window owns, and what the
+  window lists as a dialog, or as a menu with its items one below the other. A
+  popover that an app draws as a plain group is not told. Neither is an alert that
+  is a window of its own and owned by none: `offhand windows` lists that.
 - `numbers` marks the elements that take a command and have a place on the
   screen. A canvas has none, so there a point is still guessed. An open menu or
   dialog has a window of its own, which the picture does not show.
