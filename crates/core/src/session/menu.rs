@@ -116,6 +116,7 @@ fn sends(command: &Command) -> Option<(Sends, Vec<Target>)> {
         | Command::State { .. }
         | Command::Window { .. }
         | Command::Open { .. }
+        | Command::Close { .. }
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => None,

@@ -82,6 +82,7 @@ its top left. A session that sent no such picture refuses a point.
 | `key` | `key ctrl+shift+t`, `key tab*3` | built |
 | `focus` | `focus #4` | built |
 | `open` | `open "Notepad"`, `open "https://example.com"` | built |
+| `close` | `close "Notepad"` | built |
 | `wait` | `wait 500`, `wait "Ready"`, `wait "Loading" gone 5000` | built |
 | `confirm` | `confirm "Send the email to Sam?"` | built |
 | `toggle`, `check`, `uncheck`, `expand`, `collapse`, `select` | `expand #8` | built |
@@ -135,6 +136,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | A key line presses punctuation keys, by the keyboard layout of the window in front | – | compiles | none | none |
 | `set` checks that the keyboard is in the field, where only the keyboard can write it | G | none | compiles | none |
 | `open` for apps, folders and web addresses | G F | works | works | none |
+| `close` for an app: unasked for one the session opened itself, never by force | A G | compiles | compiles | none |
 | `toggle`, `check`, `uncheck`, `expand`, `collapse` and `select` | A | works | works | none |
 | `set` puts a date or a time into a field of a web page, on the agent's own desktop | – | works | none | none |
 | `window` lines: front, move, resize, minimize, maximize, restore | A | works | compiles | none |

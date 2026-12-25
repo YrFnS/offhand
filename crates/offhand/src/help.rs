@@ -166,6 +166,11 @@ Options for act:
                                      `window maximize` and `window restore` run in drive and
                                      auto, and in background on the agent's own desktop;
                                      `window front` runs in drive and auto only
+                                     `close \"App\"` asks every window of that app to close, by
+                                     the name `offhand windows` lists them under, in the modes
+                                     that run `open`. The person is asked first, unless a line
+                                     of the same run opened the app, another looked in it and
+                                     it has no newer window, or it is on the agent's own desktop
   --stdin                            Read command lines from standard input
   --window, --app, --title           Choose the window as for observe. Every mode but dry-run
                                      needs one of them; a dry run reads no window

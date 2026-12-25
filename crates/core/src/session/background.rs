@@ -14,7 +14,7 @@ use super::own_mouse;
 use super::own_post::{self, Posting};
 use super::point::{Frame, Place};
 use super::stop_key::StopKey;
-use super::{state, window};
+use super::{close, state, window};
 use crate::actions::{Button, Command, Modifiers, Target, WindowChange};
 use crate::config::Limits;
 use crate::desktop::Desktop;
@@ -22,6 +22,8 @@ use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::Element;
 use crate::platform::{ElementAction, Platform, Posted, WindowHandle};
+
+const CLOSES: &str = "`close` takes windows off the person's desktop";
 
 pub(super) fn perform(
     platform: &mut dyn Platform,
@@ -137,6 +139,12 @@ pub(super) fn perform(
             // says that it was started.
             Desktop::Own => platform.open(target, limits.open_names),
         },
+        Step::Close(closing) => match desktop {
+            Desktop::Person => Err(needs_drive(CLOSES)),
+            Desktop::Own => close::perform(platform, closing, limits, &mut |platform, time| {
+                stop_key.wait(platform, time, &mut *sleep)
+            }),
+        },
         Step::Move { .. } => Err(needs_drive("`move` moves the pointer")),
         Step::Drag { from, to } => match desktop {
             Desktop::Person => Err(needs_drive("`drag` moves the pointer")),
@@ -223,6 +231,7 @@ pub(super) fn beyond(
                 | WindowChange::Restore,
         } => Some("a `window` line changes what the person sees on their desktop"),
         Command::Open { .. } => Some("what `open` opens comes to the front and takes the keyboard"),
+        Command::Close { .. } => Some(CLOSES),
         // `names` has given a line that names its element the number of it.
         // No mode turns the wheel at nothing, so drive mode is no way out.
         Command::Named(_)

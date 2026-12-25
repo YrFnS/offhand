@@ -295,3 +295,24 @@ fn no_window_is_brought_to_the_front_there() {
     assert_eq!(desk.now(), was);
     desk.end();
 }
+
+#[test]
+#[ignore = "makes a desktop of its own and starts Character Map on it"]
+fn a_close_line_closes_an_app_of_that_desktop_unasked() {
+    let mut desk = desk();
+    let apps = desk.platform.apps().expect("the desktop's apps are listed");
+    let pid = apps.first().expect("Character Map runs there").pid;
+    let batch = parse_batch("close \"Character Map\"", 10).expect("the line parses");
+    let started = Instant::now();
+    let ran = desk.session.run(&mut desk.platform, 0, &batch);
+    let ran = ran.expect("the batch runs");
+    assert_eq!((ran.done, ran.stopped), (1, None));
+    println!("TIMING: closed within {:?}", started.elapsed());
+    let gone = desk.platform.window(desk.window.handle, None);
+    assert_eq!(gone.expect_err("it is gone").code, ErrorCode::StaleRef);
+    let ended = wait_for(|| (!runs(pid)).then_some(()));
+    assert!(ended.is_some(), "process {pid} runs on");
+    let looks = desk.watched.same_throughout();
+    same_front(desk.front);
+    println!("RAN: Character Map closed; the front window stayed the same in {looks} looks");
+}
