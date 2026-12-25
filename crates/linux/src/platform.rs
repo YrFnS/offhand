@@ -52,8 +52,8 @@ pub(crate) use owned::leads;
 /// The most elements one read of a window takes. Core asks for the whole
 /// tree and cuts what it prints itself, so this only ends the read of an
 /// app that never stops listing children.
-// shortcut: a window with more elements than this is read up to here and
-// nothing says so; make it a setting when a real window is that large.
+// shortcut: a window with more elements than this is read up to here, and
+// its snapshot says so; make it a setting when a real window is that large.
 const ELEMENTS_MOST: usize = 50_000;
 
 /// One X11 desktop, asked through one connection to its server.

@@ -25,6 +25,7 @@ use crate::bus::Bus;
 use crate::gone::{alone, vanished};
 use crate::mapping::{SCROLL_PANE, WEB_PAGE};
 use crate::one::{Read, raw};
+use crate::said;
 use crate::tree::{Kept, describe, open, read_facts};
 
 /// How many parents of an element are gone through.
@@ -54,6 +55,7 @@ pub(crate) fn read_focused(
         }
     };
     action_names::fill(bus, vec![(&one.node, &mut one.facts)], alone)?;
+    said::names(bus, vec![one], alone)?;
     Ok(Some(raw(one, handle, Vec::new())))
 }
 
