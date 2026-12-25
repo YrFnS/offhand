@@ -22,6 +22,9 @@ use crate::LinuxPlatform;
 use crate::capture_tests::{done, listed, stay_connected};
 use crate::clipboard_tests::is_lent_and_given_back;
 use crate::closes_tests::asked_only_as_it_takes;
+use crate::ending_tests::{
+    a_held_key_goes_up_when_offhand_is_told_to_end, holds_until_told_to_end,
+};
 use crate::platform_tests::{PATIENCE, platform, required, turn};
 use crate::x11::Desktop;
 
@@ -123,6 +126,7 @@ pub(crate) fn refused(answer: Result<Placed, Error>, to: WindowChange) -> Error 
 #[test]
 #[ignore = "shows a window of its own on an X display that has no window manager"]
 fn with_no_window_manager_a_window_is_moved_and_resized_and_nothing_else() {
+    holds_until_told_to_end();
     let _turn = turn();
     stay_connected();
     let Some(mut platform) = unmanaged() else {
@@ -190,6 +194,10 @@ fn with_no_window_manager_a_window_is_moved_and_resized_and_nothing_else() {
     println!("RAN: `window restore` of a window that is neither asks nothing and reads it back");
 
     asked_only_as_it_takes(&mut platform, &own, id);
+    a_held_key_goes_up_when_offhand_is_told_to_end(concat!(
+        "window_control_tests::",
+        "with_no_window_manager_a_window_is_moved_and_resized_and_nothing_else"
+    ));
     is_lent_and_given_back();
 
     platform.hand_to_another(handle);

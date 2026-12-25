@@ -2,7 +2,7 @@
 
 use super::card::secret_field;
 use super::rules::RiskRules;
-use crate::actions::{Clip, Command, Key, KeyPress, Name, NamedKey, Target};
+use crate::actions::{Clip, Command, Hold, Key, KeyCombo, KeyPress, Name, NamedKey, Target};
 use crate::perception::{Capabilities, Element, Role, State};
 use crate::text::{printable, quote_shown};
 
@@ -39,7 +39,19 @@ pub fn check(
             return check(named.line(), element, end, rules);
         }
         Command::Confirm { question } => Some(printable(question)),
-        Command::Click { target, .. } => press(*target, element, rules),
+        // A button that a `hold` line has down goes up where the pointer is,
+        // so each place it moves to is judged as a press there.
+        Command::Click { target, .. }
+        | Command::Move {
+            target,
+            drops: true,
+        }
+        | Command::Hold {
+            what: Hold::Mouse { target, .. },
+        } => press(*target, element, rules),
+        Command::Hold {
+            what: Hold::Key(combo),
+        } => risky_keys(&[held(*combo)], element, rules),
         Command::Drag { from, to } => drag((*from, element), (*to, end), rules),
         Command::Type { text } => element.and_then(|element| risky_typing(text, element, rules)),
         Command::Set { value, .. } => element.and_then(|element| {
@@ -74,6 +86,10 @@ pub fn check(
         // A `window` line sends, deletes, pays and closes nothing, changes
         // nothing the window holds, and another of them undoes it.
         Command::Move { .. }
+        | Command::Hold {
+            what: Hold::Keys(_),
+        }
+        | Command::Release { .. }
         | Command::Scroll { .. }
         | Command::Focus { .. }
         | Command::Window { .. }
@@ -134,6 +150,11 @@ fn called(name: &Name) -> Element {
             ..Capabilities::default()
         },
     }
+}
+
+/// The press that a `hold` line of a key is.
+const fn held(combo: KeyCombo) -> KeyPress {
+    KeyPress { combo, repeat: 1 }
 }
 
 /// Why a press of a mouse button on `target` is asked about, where

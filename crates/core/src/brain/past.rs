@@ -16,7 +16,7 @@
 use std::collections::VecDeque;
 
 use super::look::Look;
-use crate::actions::{Command, Target};
+use crate::actions::{Command, Hold, Target};
 use crate::modes::Mode;
 use crate::text::{shorten, visible};
 
@@ -98,7 +98,11 @@ fn named(line: &Command) -> [Option<u32>; 2] {
     }
     match *line {
         Command::Named(ref by_name) => named(by_name.line()),
-        Command::Click { target, .. } | Command::Move { target } => [element(target), None],
+        Command::Click { target, .. }
+        | Command::Move { target, .. }
+        | Command::Hold {
+            what: Hold::Mouse { target, .. },
+        } => [element(target), None],
         Command::Drag { from, to } => [element(from), element(to)],
         Command::Scroll { target, .. } => match target {
             Some(target) => [element(target), None],
@@ -107,7 +111,9 @@ fn named(line: &Command) -> [Option<u32>; 2] {
         Command::Set { element, .. }
         | Command::Focus { element }
         | Command::State { element, .. } => [Some(element), None],
-        Command::Type { .. }
+        Command::Hold { .. }
+        | Command::Release { .. }
+        | Command::Type { .. }
         | Command::Key { .. }
         | Command::Window { .. }
         | Command::Open { .. }

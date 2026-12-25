@@ -47,6 +47,8 @@ pub(super) fn acts(command: &Command) -> bool {
         Command::Named(named) => acts(named.line()),
         Command::Click { .. }
         | Command::Move { .. }
+        | Command::Hold { .. }
+        | Command::Release { .. }
         | Command::Drag { .. }
         | Command::Scroll { .. }
         | Command::Type { .. }

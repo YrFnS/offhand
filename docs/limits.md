@@ -54,6 +54,12 @@ of these is an open fault: those are in the
   `drive.clipboard_millis` after the key pastes that instead. They need auto or
   drive mode, and the person's own desktop. One agent at a time has it: another
   is `refused` until that batch ends.
+- `hold` lasts to the end of its batch at most. While something is held only
+  lines run that use the pointer or the keyboard, and `wait` with a time. What
+  is held is held for the person too: a key they press then is pressed with it.
+- An offhand that is killed with a key held (`kill -9`, the Task Manager) leaves
+  it down until somebody presses that key. Ctrl+C and a request to end let go of
+  it first.
 - `clipboard get` reads text only. A program that puts a password there with no
   mark that it is one is told from nothing else, so only the question to the
   person stands before it.

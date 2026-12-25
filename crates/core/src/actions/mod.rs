@@ -2,6 +2,7 @@
 
 mod command;
 mod display;
+mod hold;
 mod key;
 mod lex;
 mod name;
@@ -10,6 +11,7 @@ mod parse;
 pub use command::{
     Button, Clip, Command, Direction, StateVerb, Target, WINDOW_SIDE_LEAST, WindowChange,
 };
+pub use hold::{Hold, Release};
 pub use key::{Key, KeyCombo, KeyPress, Modifiers, NamedKey};
 pub use name::{Name, NamedLine};
 // For the reply of offhand's own loop, whose `done` line is no command.
