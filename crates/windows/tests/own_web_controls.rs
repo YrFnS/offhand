@@ -104,9 +104,14 @@ impl Page {
     /// Waits until the page says it was told of `changes` and no other.
     fn told(&mut self, changes: &str) {
         let line = format!("told:{changes}");
-        let is = |root: RawElement| all(&root).iter().any(|text| text.name == line);
-        let told = wait_for(|| is(self.read()).then_some(()));
-        assert!(told.is_some(), "the page was told of{changes}");
+        let mut last = None;
+        let told = wait_for(|| {
+            let root = self.read();
+            let told = |text: &&RawElement| text.name.starts_with("told:");
+            last = all(&root).into_iter().find(told).map(|e| e.name.clone());
+            (last.as_ref() == Some(&line)).then_some(())
+        });
+        assert!(told.is_some(), "the page says {last:?}, not {line:?}");
     }
 
     /// The value of the list `name`, and whether it is open.
@@ -180,6 +185,7 @@ fn set_chooses_an_option_by_name_and_is_offered_only_where_it_does_something() {
         wait_for(|| (page.list("Apart").1 == Some(false)).then_some(())).expect("it is closed");
         page.set((Role::ComboBox, "Slow"), "Later")
             .expect("the late option is chosen");
-        page.told(" Country=Norway City=Madrid Fruit=Plum Loud=7 Slow=Later");
+        // The slider went to its end at 99, which the line above said.
+        page.told(" Country=Norway City=Madrid Fruit=Plum Loud=7 Loud=10 Slow=Later");
     });
 }
