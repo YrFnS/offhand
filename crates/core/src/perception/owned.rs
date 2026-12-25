@@ -98,10 +98,34 @@ impl Snapshot {
     /// is gone by the time it is read, as a menu can be, is left out. One
     /// the platform refuses to read is a dialog with nothing in it.
     pub fn read(platform: &mut dyn Platform, window: WindowHandle) -> Result<Self, Error> {
+        let owned = platform.owned(window)?;
+        let read = Self::whole(owned, window, &mut |at| platform.snapshot(at).map(Some))?;
+        // A snapshot is never None.
+        read.ok_or_else(|| Error::new(ErrorCode::Io, "the window was not read"))
+    }
+
+    /// `read` by `Platform::glance`: every handle the platform gave out lives
+    /// on, and this names no element. None where the platform cannot.
+    pub fn glance(
+        platform: &mut dyn Platform,
+        window: WindowHandle,
+    ) -> Result<Option<Self>, Error> {
+        let owned = platform.owned(window)?;
+        Self::whole(owned, window, &mut |at| platform.glance(at))
+    }
+
+    /// `window` and the windows it `owns`, each as `read` reads it. None as
+    /// soon as that answers so.
+    fn whole(
+        owns: Vec<WindowHandle>,
+        window: WindowHandle,
+        read: &mut dyn FnMut(WindowHandle) -> Result<Option<RawElement>, Error>,
+    ) -> Result<Option<Self>, Error> {
         let mut owned = Vec::new();
-        for handle in platform.owned(window)? {
-            match platform.snapshot(handle) {
-                Ok(tree) => owned.push((handle, tree)),
+        for handle in owns {
+            match read(handle) {
+                Ok(Some(tree)) => owned.push((handle, tree)),
+                Ok(None) => return Ok(None),
                 Err(gone) if gone.code == ErrorCode::StaleRef => {}
                 Err(refused) if refused.code == ErrorCode::Refused => {
                     let mut unread = RawElement::new(ElementHandle(0), Role::Dialog, "");
@@ -111,7 +135,8 @@ impl Snapshot {
                 Err(error) => return Err(error),
             }
         }
-        Ok(Self::with_owned(window, owned, platform.snapshot(window)?))
+        let root = read(window)?;
+        Ok(root.map(|root| Self::with_owned(window, owned, root)))
     }
 
     /// Whether what this snapshot of `window` shows on screen reads

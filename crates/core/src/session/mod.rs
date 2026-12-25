@@ -42,6 +42,7 @@ mod drive;
 mod fill;
 mod fresh;
 mod front;
+mod glance;
 mod held;
 mod limits;
 mod line;
@@ -124,6 +125,8 @@ mod focus_tests;
 mod fresh_tests;
 #[cfg(test)]
 mod front_tests;
+#[cfg(test)]
+mod glance_tests;
 #[cfg(test)]
 mod held_tests;
 #[cfg(test)]

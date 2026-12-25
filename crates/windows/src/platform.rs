@@ -174,6 +174,10 @@ impl Platform for WindowsPlatform {
         self.read_tree(hwnd(window))
     }
 
+    fn glance(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        self.glance_at(hwnd(window)).map(Some)
+    }
+
     fn moved(&mut self, window: WindowHandle) -> Result<Option<bool>, Error> {
         self.shown_moved(hwnd(window))
     }

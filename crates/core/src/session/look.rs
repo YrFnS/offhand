@@ -55,7 +55,7 @@ impl Session {
         let now = Snapshot::read(platform, window)?;
         let before = before.as_ref().or(self.snapshot.as_ref());
         self.typing = typing.filter(|id| same_element(before, Some(&now), *id));
-        self.later = Some(now);
+        (self.later, self.strayed) = (Some(now), false);
         Ok(())
     }
 

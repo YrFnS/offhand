@@ -44,21 +44,18 @@ pub enum Received {
 /// do. It checks nothing: any handle is accepted by `act`, and no act
 /// changes the script, but a change of a window as a whole (see `placing`).
 ///
-/// The scripted trees are the screen. `focused` and `element` answer from
-/// them as they are when asked, so scripting a window again is a screen
-/// that changed, and the element a tree marks as focused holds the focus.
-/// A screen scripted with `set_window_after` changes while a session
-/// sleeps through `sleeper`.
+/// The scripted trees are the screen, as they are when asked: scripting a
+/// window again is a screen that changed, and the element a tree marks as
+/// focused holds the focus. A screen scripted with `set_window_after` changes
+/// while a session sleeps through `sleeper`.
 ///
-/// Nobody sits at this machine unless a test scripts them: a question
-/// with no answer scripted gets none, which is `Answer::TimedOut`, and a
-/// watched key is pressed only when a test scripts the press. The same
-/// holds for the mouse and the keyboard as a whole: see `person`.
+/// Nobody sits at this machine unless a test scripts them: an answer to a
+/// question (else `Answer::TimedOut`), a press, input (`person`).
 #[derive(Debug, Default)]
 pub struct FakePlatform {
     scripted: Vec<(Window, RawElement)>,
-    owned: Vec<(WindowHandle, WindowHandle)>, // see `owned`
-    hidden: Vec<WindowHandle>,                // see `hide`
+    owned: Vec<(WindowHandle, WindowHandle)>,
+    hidden: Vec<WindowHandle>, // see `hide`
     menus: owned::Menus,
     received: Vec<Received>,
     in_drive: Vec<ElementAction>,
@@ -79,17 +76,15 @@ pub struct FakePlatform {
     starts: machine::Starts,
     folders: Vec<String>,
     opened: Vec<OpenTarget>,
-    failure: Option<(usize, Error)>, // see `fail_after`
-    slept: Rc<Cell<Duration>>,       // see `sleeper`
-    reading: Duration,               // see `reads_in`
-    /// The screens still to come, each with the time slept that brings it.
-    later: Vec<(Duration, Window, RawElement)>,
-    closing: Vec<(Duration, WindowHandle)>, // see `close_window_after`
-    /// The rectangles other windows cover, on a desktop that can say which
-    /// window shows at a point. None on one that cannot.
-    covers: Option<Vec<Bounds>>,
-    shown: bool,               // see `set_shown`
-    shown_left: Option<usize>, // see `lose_shown_after`
+    failure: Option<(usize, Error)>,            // see `fail_after`
+    slept: Rc<Cell<Duration>>,                  // see `sleeper`
+    reading: Duration,                          // see `reads_in`
+    glances: bool,                              // see `glances`
+    later: Vec<(Duration, Window, RawElement)>, // see `set_window_after`
+    closing: Vec<(Duration, WindowHandle)>,     // see `close_window_after`
+    covers: Option<Vec<Bounds>>,                // see `set_covers`
+    shown: bool,                                // see `set_shown`
+    shown_left: Option<usize>,                  // see `lose_shown_after`
     shown_asked: usize,
 }
 
@@ -223,6 +218,10 @@ impl Platform for FakePlatform {
         self.injected_failure()?;
         self.slept.set(self.slept.get() + self.reading);
         self.tree(window).cloned()
+    }
+
+    fn glance(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        self.glance_at(window)
     }
 
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {

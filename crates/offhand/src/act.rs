@@ -140,7 +140,8 @@ pub fn run_on<'p>(
         .on_desktop(desktop)?;
     let ran = |session: &mut Session, platform: &mut dyn Platform, marked, result: BatchResult| {
         let text = args.text.as_deref().filter(|_| result.stopped.is_none());
-        let held = text.map(|text| held(session, platform, text, marked, &config.limits));
+        let window = (marked, result.began);
+        let held = text.map(|text| held(session, platform, text, window, &config.limits));
         Ok(Outcome::Ran(Ran { on, result, held }))
     };
     match desktop {

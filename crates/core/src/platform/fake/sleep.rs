@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use super::FakePlatform;
+use crate::error::Error;
 use crate::platform::{RawElement, Window, WindowHandle};
 
 impl FakePlatform {
@@ -33,6 +34,22 @@ impl FakePlatform {
     /// slept.
     pub fn reads_in(&mut self, time: Duration) {
         self.reading = time;
+    }
+
+    /// Makes this a platform that can read a window whole and keep the handles
+    /// it gave out, as Windows and Linux can.
+    pub const fn glances(&mut self) {
+        self.glances = true;
+    }
+
+    /// What `Platform::glance` answers. It takes as long as a snapshot.
+    pub(super) fn glance_at(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
+        if !self.glances {
+            return Ok(None);
+        }
+        self.injected_failure()?;
+        self.slept.set(self.slept.get() + self.reading);
+        self.tree(window).cloned().map(Some)
     }
 
     /// Scripts a screen that is still to come: what `set_window` does, done

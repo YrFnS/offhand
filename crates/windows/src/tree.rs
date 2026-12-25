@@ -29,6 +29,7 @@ mod asked;
 mod columns;
 #[cfg(test)]
 mod columns_tests;
+mod glance;
 mod held;
 #[cfg(test)]
 mod held_tests;

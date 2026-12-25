@@ -21,6 +21,7 @@ use offhand_core::session::{BatchResult, Screen, needs_no_window};
 
 use super::own::{SEVERAL, only};
 use super::{Bound, Holder};
+use crate::act_text::EARLY;
 use crate::mcp::tools::coded;
 use crate::window_form;
 
@@ -50,7 +51,7 @@ impl Holder {
         if !looks || !told || self.running().is_err() {
             return None;
         }
-        let read = self.read_after(platform, text);
+        let read = self.read_after(platform, text, result.began);
         if read.is_err() && self.bound.as_ref().is_some_and(|bound| bound.on_trial) {
             self.unbind();
         }
@@ -59,10 +60,13 @@ impl Holder {
     }
 
     /// None when an `open` line brought no window that is the one to read.
+    /// `acted`: a line did something, and a window in which little more than
+    /// the focus moved may have been read too early, which the answer says.
     fn read_after(
         &mut self,
         platform: &mut dyn Platform,
         text: Option<&str>,
+        acted: bool,
     ) -> Result<Option<String>, Error> {
         self.take_opened(platform)?;
         let chars = self.limits.act_window_chars;
@@ -80,6 +84,7 @@ impl Holder {
             Some(_) => bound.session.settle(platform)?,
             None => bound.session.settle_on_screen(platform)?,
         };
+        let early = acted && settled.early();
         let asked = Filter {
             text: text.map(str::to_owned),
             ..Filter::default()
@@ -137,6 +142,12 @@ impl Holder {
         let before = (settled.before.as_ref())
             .map(|before| before.view(&all, &self.limits))
             .transpose()?;
+        // One who looked for a text and has it needs no other.
+        let early = if early && chars > 0 && (missed || text.is_none()) {
+            format!("{EARLY}\n")
+        } else {
+            String::new()
+        };
         let shown = match asked {
             Some(asked) => asked,
             None if chars == 0 => String::new(),
@@ -149,7 +160,7 @@ impl Holder {
         };
         let aside = aside(&window).map(|said| said + "\n");
         let answer = format!(
-            "snapshot {}\nwindow {}\n{}{missed}{shown}",
+            "snapshot {}\nwindow {}\n{}{early}{missed}{shown}",
             settled.number,
             window_form::text(&window, self.limits.snapshot_text_chars),
             aside.unwrap_or_default(),

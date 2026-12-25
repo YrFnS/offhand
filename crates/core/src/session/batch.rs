@@ -79,6 +79,9 @@ pub struct Session {
     /// Whether the last batch looked for a change and saw none, and named
     /// no element that such a look leaves out.
     pub(super) unmoved: bool,
+    /// Whether a look at a long window saw it move since the snapshot was
+    /// read (see `glance`).
+    pub(super) strayed: bool,
     pub(super) opening: super::brought::Opening,
     /// Whether a line acted since the window was read at rest (see `names`).
     pub(super) stirred: bool,
@@ -133,6 +136,7 @@ impl Session {
             reshaped: false,
             typing: None,
             unmoved: false,
+            strayed: false,
             opening: super::brought::Opening::default(),
             stirred: false,
             pieces: super::piece::Pieces::default(),
@@ -192,6 +196,7 @@ impl Session {
         // The platform ends the old handles' life with this call.
         (self.snapshot, self.picture, self.typing) = (None, None, None);
         (self.later, self.reshaped, self.stirred) = (None, false, false);
+        self.strayed = false;
         let read = Snapshot::read(platform, self.window.ok_or_else(own_desktop::no_window)?)?;
         self.number = self.stop_key.side.next(self.number);
         self.opening.unseen = false;

@@ -32,6 +32,8 @@ of these is an open fault: those are in the
   The caller has to look.
 - After a batch, offhand reads until two readings match, within
   `limits.wait_millis`. A change that comes later is seen by the next reading.
+  When only the focus, a state or a place changed by then, `act` says that it may
+  be early.
 - A dialog that a web page draws inside itself is no window of the system, so
   typing is not stopped by it.
 - `open` reads an address strictly. Text that looks like a path, and `file:` and

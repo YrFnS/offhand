@@ -20,13 +20,13 @@ const fn millis(millis: u64) -> Duration {
 
 /// A platform that can look at what is on screen: every element of a tree
 /// with a place there. The text "3 unread" of the fixture window has none.
-struct Quick {
-    fake: FakePlatform,
+pub(super) struct Quick {
+    pub fake: FakePlatform,
     /// What each window showed when it was last read or looked at.
     shown: Vec<(WindowHandle, Vec<RawElement>)>,
     /// How often a window was read whole, and how often looked at.
-    reads: usize,
-    looks: usize,
+    pub reads: usize,
+    pub looks: usize,
     /// How many looks it answers before it can no longer tell.
     able: usize,
 }
@@ -105,7 +105,7 @@ fn unread(value: &str) -> RawElement {
 
 /// A session that prints `most` elements at the most and has observed
 /// `tree()`, as snapshot 1. The counts start after that read.
-fn observed(most: usize) -> (Quick, Session) {
+pub(super) fn observed(most: usize) -> (Quick, Session) {
     let mut quick = Quick {
         fake: fake(),
         shown: Vec::new(),
@@ -125,7 +125,7 @@ fn observed(most: usize) -> (Quick, Session) {
 }
 
 impl Quick {
-    fn show_at(&mut self, at: u64, tree: RawElement) {
+    pub(super) fn show_at(&mut self, at: u64, tree: RawElement) {
         self.fake.set_window_after(millis(at), window(), tree);
     }
 
@@ -243,7 +243,8 @@ fn after_a_batch_that_changed_nothing_one_look_says_that_the_snapshot_holds() {
     assert_eq!(run(&mut quick, &mut session), unchanged);
     let settled = session.settle_on_screen(&mut quick).unwrap();
     assert!(settled.same && settled.on_screen_only);
-    assert_eq!((settled.number, quick.reads, quick.looks), (1, 0, 1));
+    // The batch looked three times, and once more is enough.
+    assert_eq!((settled.number, quick.reads, quick.looks), (1, 0, 3 + 1));
     // The refs of the snapshot still name what they named.
     assert_eq!(run(&mut quick, &mut session), unchanged);
     // What came up after the batch's own looks is seen by this one.
@@ -251,7 +252,7 @@ fn after_a_batch_that_changed_nothing_one_look_says_that_the_snapshot_holds() {
     let settled = session.settle_on_screen(&mut quick).unwrap();
     let to = settled.snapshot.element(4).unwrap().value.as_deref();
     assert_eq!((to, settled.number), (Some("late"), 2));
-    assert_eq!((quick.reads, quick.looks), (1, 3));
+    assert_eq!((quick.reads, quick.looks), (1, 4 + 3 + 2));
 }
 
 #[test]

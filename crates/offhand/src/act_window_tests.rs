@@ -192,6 +192,7 @@ fn a_text_is_answered_under_the_mark_the_next_run_takes() {
     assert!(said.ends_with(&held), "{said}");
     let none = run(&mark, "nowhere", "click #7");
     assert!(none.ends_with("\nno element holds the text\n"), "{none}");
+    assert!(!none.contains("early"), "nothing changed, and it says so");
     // A batch that stopped says why, and no more.
     let stopped = run(&mark, "ana", "click #3");
     assert!(stopped.ends_with("dropped 0 lines\n"), "{stopped}");

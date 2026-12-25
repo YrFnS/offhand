@@ -146,10 +146,10 @@ pub struct Limits {
     pub act_window_chars: usize,
 }
 
-/// The most looks `limits.change_looks` may ask for. Each look sends an app
-/// a request or two for every element it reads, up to
-/// `limits.snapshot_elements` of them, and no other setting bounds that
-/// when the pause between two looks is 0.
+/// The most looks `limits.change_looks` may ask for. Each look reads the
+/// window, or sends an app a request or two for every element printed of it
+/// (see `session::glance`), and no other setting bounds that when the pause
+/// between two looks is 0.
 const CHANGE_LOOKS_MOST: u32 = 20;
 
 /// The most `limits.stdin_bytes` may be. The input is held in memory
