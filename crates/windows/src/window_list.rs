@@ -14,8 +14,8 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetForegroundWindow,
-    GetShellWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
+    EnumThreadWindows, EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor,
+    GetForegroundWindow, GetShellWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsWindow, IsWindowVisible, WINDOW_EX_STYLE, WS_EX_APPWINDOW,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
 };
@@ -195,19 +195,37 @@ pub(crate) fn in_switcher(style: WINDOW_EX_STYLE, owned: bool) -> bool {
         || !(owned || style.contains(WS_EX_TOOLWINDOW) || style.contains(WS_EX_NOACTIVATE))
 }
 
+/// Adds a window to the list that `found` points to.
+unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
+    // SAFETY: `found` is the pointer the call that lists windows was given,
+    // which calls back only on that thread and before it returns, so
+    // the vector is alive and nothing else touches it.
+    let found = unsafe { &mut *(found.0 as *mut Vec<HWND>) };
+    found.push(hwnd);
+    true.into()
+}
+
+/// The top-level windows on screen of the thread that made `hwnd`. None for
+/// a handle that names no window.
+pub(crate) fn beside(hwnd: HWND) -> Vec<HWND> {
+    let mut found: Vec<HWND> = Vec::new();
+    // SAFETY: the call takes the handle by value, and answers 0 for one
+    // that names no window.
+    let thread = unsafe { GetWindowThreadProcessId(hwnd, None) };
+    // 0 would be the calling thread.
+    if thread != 0 {
+        // SAFETY: `collect` turns the parameter back into the vector it
+        // points to, and the vector outlives the call.
+        _ = unsafe { EnumThreadWindows(thread, Some(collect), LPARAM(&raw mut found as isize)) };
+    }
+    found.retain(|at| shown(*at));
+    found
+}
+
 /// Every top-level window of `desktop`, or with none of the calling
 /// thread's desktop. Windows lists another desktop's windows to a process
 /// that holds a handle to that desktop, whatever desktop the thread is on.
 pub(crate) fn top_level(desktop: Option<HDESK>) -> Result<Vec<HWND>> {
-    unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
-        // SAFETY: `found` is the pointer `top_level` gave `EnumWindows`,
-        // which calls back only on that thread and before it returns, so
-        // the vector is alive and nothing else touches it.
-        let found = unsafe { &mut *(found.0 as *mut Vec<HWND>) };
-        found.push(hwnd);
-        true.into()
-    }
-
     let mut found: Vec<HWND> = Vec::new();
     let into = LPARAM(&raw mut found as isize);
     // A desktop that has no window yet makes the call fail and sets no

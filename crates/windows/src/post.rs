@@ -74,7 +74,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::tree::TreeReader;
 
 pub(crate) mod click;
-pub(crate) use click::{is_menu, is_wpf};
+pub(crate) use click::{clicked, is_menu, is_wpf, place_in};
 #[cfg(test)]
 mod click_tests;
 mod drag;

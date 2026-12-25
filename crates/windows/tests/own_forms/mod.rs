@@ -27,15 +27,25 @@ pub struct Form {
 
 /// Starts the window called `title` on `desktop`, as `what` says.
 pub fn show(job: &Job, desktop: &str, styles: bool, what: &str, title: &str) {
-    let system = std::env::var_os("SystemRoot").expect("Windows has a folder");
-    let shell = PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own_forms/lists.ps1");
     let styles = if styles { "on" } else { "off" };
+    let arguments = format!("{styles} {what} {title}");
+    run(job, desktop, &shell(), "lists.ps1", &arguments);
+}
+
+/// Windows PowerShell, whose Windows Forms are those of .NET Framework.
+pub fn shell() -> PathBuf {
+    let system = std::env::var_os("SystemRoot").expect("Windows has a folder");
+    PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe")
+}
+
+/// Runs the script `name` of this folder in `shell` on `desktop`.
+fn run(job: &Job, desktop: &str, shell: &Path, name: &str, arguments: &str) {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own_forms");
+    let script = folder.join(name);
     let script = script.display();
-    let arguments = format!(
-        "-NoProfile -Sta -ExecutionPolicy Bypass -File \"{script}\" {styles} {what} {title}"
-    );
-    start(job, desktop, &shell, &arguments).expect("the stand-in starts");
+    let arguments =
+        format!("-NoProfile -Sta -ExecutionPolicy Bypass -File \"{script}\" {arguments}");
+    start(job, desktop, shell, &arguments).expect("the stand-in starts");
 }
 
 /// The window called `title`, once it is there.
@@ -51,11 +61,20 @@ pub fn listed(platform: &mut WindowsPlatform, title: &str) -> WindowHandle {
 
 impl Form {
     pub fn start(styles: bool, what: &str) -> Self {
+        Self::shown(|job, desktop| show(job, desktop, styles, what, "stand-in"))
+    }
+
+    /// The window that the script `name` of this folder shows in `shell`.
+    pub fn of(shell: &Path, name: &str, arguments: &str) -> Self {
+        Self::shown(|job, desktop| run(job, desktop, shell, name, arguments))
+    }
+
+    fn shown(show: impl FnOnce(&Job, &str)) -> Self {
         let mut platform = WindowsPlatform::on_own_desktop(WAIT)
             .expect("Windows makes a desktop and UI Automation starts");
         let desktop = platform.own_desktop().expect("it has one").to_owned();
         let job = Job::new();
-        show(&job, &desktop, styles, what, "stand-in");
+        show(&job, &desktop);
         Self {
             window: listed(&mut platform, "stand-in"),
             platform,
