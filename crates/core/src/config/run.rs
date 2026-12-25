@@ -31,6 +31,12 @@ const ASK_AGAIN_MOST: usize = 10;
 /// keep changing is one at work, not one with a clock in it.
 const CHANGING_TEXTS_MOST: usize = 20;
 
+/// The most `retries` may be.
+const RETRIES_MOST: usize = 10;
+
+/// The most `retry_millis` may be. The pause doubles with each try.
+const RETRY_MILLIS_MOST: u64 = 60_000;
+
 /// The most characters `instructions` may hold, counted as the model is
 /// sent them (see `sent_chars`). The text goes to the model with every
 /// turn, which the person pays for, and the agent that offhand serves can
@@ -72,6 +78,15 @@ pub struct Run {
     /// holds no command line, or one the grammar does not take. 0 gives up
     /// at the first such reply. At most `ASK_AGAIN_MOST`.
     pub ask_again: usize,
+    /// How many times the model is asked again for one reply when its service
+    /// failed for a moment: it was busy, was not reached, took too long or
+    /// broke off. Nothing of such a reply was run. 0 ends the task at the
+    /// first such failure. At most `RETRIES_MOST`.
+    pub retries: usize,
+    /// How long the first pause before that is, in milliseconds. Each one
+    /// after it for the same reply is twice as long. At least 1, at most
+    /// `RETRY_MILLIS_MOST`.
+    pub retry_millis: u64,
     /// How many texts of the window may go on changing while the task ends
     /// as done, as a clock does: the model said `done`, was told which texts
     /// changed since, said it again, and nothing but the same ones changed.
@@ -101,6 +116,8 @@ impl Default for Run {
             max_questions: 20,
             no_progress_turns: 3,
             ask_again: 2,
+            retries: 2,
+            retry_millis: 1000,
             changing_texts: 3,
             instructions: String::new(),
             app_notes: BTreeMap::new(),
@@ -120,6 +137,7 @@ impl Run {
                 NO_PROGRESS_TURNS_MOST,
             ),
             ("max_questions", self.max_questions, 0, MAX_QUESTIONS_MOST),
+            ("retries", self.retries, 0, RETRIES_MOST),
             ("ask_again", self.ask_again, 0, ASK_AGAIN_MOST),
             (
                 "changing_texts",
@@ -135,11 +153,16 @@ impl Run {
                 ));
             }
         }
-        if self.max_millis < 1 || self.max_millis > MAX_MILLIS_MOST {
-            return Err(Error::new(
-                ErrorCode::InvalidConfig,
-                format!("run.max_millis must be at least 1 and at most {MAX_MILLIS_MOST}"),
-            ));
+        for (key, value, most) in [
+            ("max_millis", self.max_millis, MAX_MILLIS_MOST),
+            ("retry_millis", self.retry_millis, RETRY_MILLIS_MOST),
+        ] {
+            if value < 1 || value > most {
+                return Err(Error::new(
+                    ErrorCode::InvalidConfig,
+                    format!("run.{key} must be at least 1 and at most {most}"),
+                ));
+            }
         }
         let chars = sent_chars(&self.instructions);
         if chars > INSTRUCTIONS_CHARS_MOST {
