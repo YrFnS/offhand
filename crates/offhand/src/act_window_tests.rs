@@ -167,3 +167,23 @@ fn a_text_is_answered_under_the_mark_the_next_run_takes() {
     let stopped = run(&mark, "ana", "click #3");
     assert!(stopped.ends_with("dropped 0 lines\n"), "{stopped}");
 }
+
+/// A text that is not found in a browser whose page did not come may be in
+/// that page.
+#[test]
+fn a_text_that_no_element_holds_comes_with_the_page_that_was_not_there() {
+    let mut platform = machine();
+    let mut tree = platform.snapshot(WindowHandle(103)).expect("is there");
+    tree.state.page_unread = true;
+    let windows = platform.windows().expect("the desktop is scripted");
+    let mail = windows.into_iter().find(|window| window.handle.0 == 103);
+    platform.set_window(mail.expect("is listed"), tree);
+    let (mark, _) = observed(&mut platform, &[]);
+    let options = ["--mode", "background", "--app", "mail", "--text", "nowhere"];
+    let own = ["--snapshot", &mark, "click #7"];
+    let ran = act(&mut platform, &[&options[..], &own[..]].concat()).expect("the batch runs");
+    let said = ran.to_text();
+    let hint =
+        "\nno element holds the text\nno web page is listed, only the frame of the browser: ";
+    assert!(said.contains(hint), "{said}");
+}

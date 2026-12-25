@@ -107,6 +107,7 @@ fn measures_the_reads_until_a_page_appears() {
         let root = read(&mut platform, &edge);
         let millis = began.elapsed().as_secs_f64() * 1000.0;
         let of_page = page(&root).map(|page| all(page).len());
+        assert_eq!(root.state.page_unread, of_page.is_none(), "read {number}");
         println!(
             "read {number}: {millis:.1} ms, {} elements, of the page: {of_page:?}",
             all(&root).len()

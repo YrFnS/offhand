@@ -126,6 +126,22 @@ fn a_look_compares_each_element_with_what_the_snapshot_listed() {
     assert!(!differs(tree_with("Password", typed)));
 }
 
+/// The window read alone, without what is below it, says nothing of a page.
+#[test]
+fn a_window_whose_page_did_not_come_did_not_change_when_it_is_read_alone() {
+    let missing = || {
+        let mut tree = tree();
+        tree.state.page_unread = true;
+        tree
+    };
+    let mut fake = fake();
+    fake.set_window(window(), missing());
+    let (mut session, number) = observed(Mode::Background, &mut fake, Limits::default());
+    fake.set_window_after(millis(0), window(), tree());
+    let result = session.run(&mut fake, number, &batch("click #2")).unwrap();
+    assert_eq!(result.screen, UNCHANGED);
+}
+
 /// A snapshot has a time for the columns of all rows, and a row read alone
 /// has its own: that it has them now is no change.
 #[test]
