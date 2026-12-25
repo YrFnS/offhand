@@ -202,6 +202,8 @@ Each agent runs an offhand of its own, `offhand mcp`, `offhand run` or
 - An agent of which nothing but its number can be read is listed as
   `unknown`. If one cannot be stopped, `offhand stop` fails and says which,
   and the stop key still works.
+- Both commands also work with a config file that has an error in it, and say
+  so. If the file is not even TOML they look in the default folder and name it.
 
 `offhand-panel` is a window with the same list, a Stop beside each agent and
 one for all of them. Build it with `cargo build --release` in the folder

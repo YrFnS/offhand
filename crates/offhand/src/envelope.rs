@@ -63,3 +63,9 @@ pub fn report(command: &str, json: bool, result: Result<(String, Value), Error>)
     };
     ended(printed, code)
 }
+
+/// Says `warning` on standard error, beside what the command prints. One
+/// that cannot be written changes nothing of what was done.
+pub fn warn(warning: &str) {
+    _ = writeln!(io::stderr(), "offhand: warning: {}", printable(warning));
+}

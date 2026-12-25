@@ -257,7 +257,9 @@ that. Each run of act is an agent of its own, so there a stop ends that run and 
 one. The list is in the folder agents.folder names, and all who share it see each other; a
 session that cannot use it runs no line that acts. An agent of which only the number can be
 read is `unknown`, and in JSON all else of it is null. When one cannot be stopped, stop
-names it and ends with 1, and the others are stopped all the same.
+names it and ends with 1, and the others are stopped all the same. Of a config file with
+an error in it both read agents.folder and say so. Of one that is no TOML they cannot, and
+look in the default folder.
 
 apps prints one line for each running app that has a window: its name in quotes, which
 is the name --app takes; `pid`, the id of its process; and `windows`, how many windows it
