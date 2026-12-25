@@ -228,7 +228,7 @@ impl Pause {
 
     /// Whether the platform now watches: one that cannot tell its own input
     /// from the person's does not.
-    fn start(&mut self, platform: &mut dyn Platform) -> Result<bool, Error> {
+    pub fn start(&mut self, platform: &mut dyn Platform) -> Result<bool, Error> {
         let start = PersonWatch::Start { moves: self.moves };
         let seen = (platform.person_input(start)).map_err(|error| cannot_watch(&error))?;
         if let Some(seen) = seen {

@@ -35,7 +35,8 @@ fn a_call_goes_to_the_desktop_its_snapshot_came_from() {
         client.open_mail();
         client.read_persons();
         assert!(!client.act(2, "set #4 \"a\"").1);
-        assert!(!client.act(1, "set #4 \"b\"").1);
+        // The text it holds: the window reads as before, and gets no new number.
+        assert!(!client.act(1, "set #4 \"sam@example.com\"").1);
         // The window of the latest call is the one a call with no choice
         // is for.
         let seen = client.works("observe", json!({}));
@@ -52,7 +53,7 @@ fn a_call_goes_to_the_desktop_its_snapshot_came_from() {
         assert!(text.starts_with("invalid_args: `snapshot` is"), "{text}");
     });
     let set = |text: &str, element| format!("SetValue(\"{text}\") {element}");
-    assert_eq!(server.person.done(), [set("b", 4)]);
+    assert_eq!(server.person.done(), [set("sam@example.com", 4)]);
     let own = ["App(\"Mail\")".to_owned(), set("a", 23), set("c", 23)];
     assert_eq!(server.own.done(), own);
 }
@@ -203,7 +204,7 @@ fn both_have_one_count_of_lines_and_one_place_in_the_list() {
         let (line, _) = server.folder.show();
         assert!(line.ends_with(" window \"mail\" \"Mine\"\n"), "{line}");
         // One line was the `open`.
-        assert!(!client.act(1, "set #4 \"a\"").1);
+        assert!(!client.act(1, "set #4 \"sam@example.com\"").1);
         assert!(!client.act(2, "set #4 \"b\"").1);
         for number in [1, 2] {
             let (text, failed) = client.act(number, "set #4 \"c\"");

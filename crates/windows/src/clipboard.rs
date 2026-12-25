@@ -40,6 +40,10 @@ pub(crate) struct WindowsClipboard {
     /// The stamp of the text `put` put there, which it marked as nothing to
     /// be kept by other programs.
     own: Option<u64>,
+    /// The stamp of what was there when `give_back` last failed. While it
+    /// stays, `kept` is still what the person had, and a newer one says that
+    /// somebody copied since.
+    owed: Option<u64>,
 }
 
 impl WindowsClipboard {
@@ -48,6 +52,7 @@ impl WindowsClipboard {
             request,
             kept: None,
             own: None,
+            owed: None,
         }
     }
 
@@ -160,6 +165,10 @@ impl Clipboard for WindowsClipboard {
     }
 
     fn keep(&mut self) -> Result<(), Error> {
+        let owed = self.owed.take();
+        if self.kept.is_some() && owed == Some(stamp()) {
+            return Ok(());
+        }
         let marks = Marks::new();
         let kept = self.run(move |opened| forms::all(&opened, marks, KEPT_MOST))?;
         self.kept = Some(Arc::new(kept));
@@ -187,13 +196,14 @@ impl Clipboard for WindowsClipboard {
             self.own = None;
             self.answered(move |request, answer| replace(request, answer, (&forms, None)))
                 .map_err(|error| {
+                    self.owed = Some(stamp());
                     Error::new(
                         error.code,
                         format!("it was not put back: {}", error.message),
                     )
                 })?;
         }
-        self.kept = None;
+        (self.kept, self.owed) = (None, None);
         Ok(())
     }
 }
@@ -201,7 +211,8 @@ impl Clipboard for WindowsClipboard {
 impl Drop for WindowsClipboard {
     /// However the platform ends, a panic included.
     fn drop(&mut self) {
-        _ = self.give_back(false);
+        let newer = self.owed.is_some_and(|owed| owed != stamp());
+        _ = self.give_back(newer);
     }
 }
 

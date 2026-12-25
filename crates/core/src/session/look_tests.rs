@@ -316,3 +316,17 @@ fn a_batch_that_read_a_change_says_so_without_another_look() {
     let ran = session.run(&mut fake, 1, &batch(r#"wait "loaded""#));
     assert_eq!(ran.unwrap().screen, Screen::Changed { looks: 1 });
 }
+
+/// Neither a page its browser keeps to itself nor the rest of a window that
+/// is too much for one read was looked at, so nothing in it is gone.
+#[test]
+fn a_text_is_not_gone_while_a_part_of_the_window_is_not_read() {
+    for (cut, said) in [(false, "web page"), (true, "too much for one read")] {
+        let mut part = tree();
+        part.state.elements_unread = cut;
+        part.state.page_withheld = !cut;
+        let stop = error(&mut fake_with(part), r#"wait "loading" gone 200"#);
+        assert_eq!(stop.code, ErrorCode::StaleRef);
+        assert!(stop.message.contains(said), "{}", stop.message);
+    }
+}

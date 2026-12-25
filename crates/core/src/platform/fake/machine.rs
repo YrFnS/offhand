@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use super::FakePlatform;
 use crate::error::{Error, ErrorCode};
+use crate::perception::Role;
 use crate::platform::{
     App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent, OpenTarget,
     RawElement, Started, Window,
@@ -41,6 +42,30 @@ fn name_of(target: &OpenTarget) -> &str {
 }
 
 impl FakePlatform {
+    /// Makes every field go on holding what it held when a text is set, as
+    /// an editor drawn by a web page does. Without this, a field that says
+    /// what it holds then says that text.
+    pub const fn keep_text(&mut self) {
+        self.keeps_text = true;
+    }
+
+    /// Notes `action`, and puts the text it sets into the script.
+    pub(super) fn receives(&mut self, element: ElementHandle, action: &ElementAction) {
+        self.received
+            .push(Received::Action(element, action.clone()));
+        let ElementAction::SetValue(text) = action else {
+            return;
+        };
+        let trees = self.scripted.iter_mut().map(|(_, tree)| tree);
+        let mut nodes: Vec<_> = trees.filter(|_| !self.keeps_text).collect();
+        while let Some(node) = nodes.pop() {
+            if node.handle == element && node.role == Role::TextField && node.value.is_some() {
+                node.value = Some(text.clone());
+            }
+            nodes.extend(&mut node.children);
+        }
+    }
+
     /// Scripts the apps `apps` lists, in place of any scripted before. The
     /// fake does not count them from its windows: a test scripts both.
     pub fn set_apps(&mut self, apps: Vec<App>) {

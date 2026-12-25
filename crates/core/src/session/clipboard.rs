@@ -40,7 +40,7 @@ use crate::agents::Seat;
 use crate::config::{Drive, Limits};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
-use crate::platform::{Clipboard, Platform};
+use crate::platform::{Clipboard, PersonWatch, Platform};
 use crate::safety::{Decision, copies, pastes};
 use crate::text::shorten;
 
@@ -100,7 +100,23 @@ impl Session {
         };
         let ran = run(self, platform);
         let clips = self.returns(platform, was_paused);
-        ran.map(|ran| BatchResult { clips, ..ran })
+        ran.map(|mut ran| {
+            if !was_paused && self.paused() && !self.stopped() {
+                let why = || self.person.why().to_owned();
+                ran.paused.get_or_insert_with(why);
+            }
+            BatchResult { clips, ..ran }
+        })
+    }
+
+    /// The lines are over and their watch with them. While the clipboard is
+    /// lent another goes on until `returns`, which waits for a paste: what
+    /// the person copies meanwhile is theirs. Without one it is as if they
+    /// did nothing.
+    pub(super) fn watch_lent(&mut self, platform: &mut dyn Platform) {
+        if self.lent.kept && !self.paused() {
+            _ = self.person.start(platform);
+        }
     }
 
     fn returns(&mut self, platform: &mut dyn Platform, was_paused: bool) -> Box<Clips> {
@@ -116,7 +132,11 @@ impl Session {
                 (self.pause)(left);
             }
         }
-        // Only their input tells that what is there now is theirs.
+        // Only their input tells that what is there now is theirs, also what
+        // they did since the last line looked.
+        self.person.last_look(platform);
+        // Nothing more can be done about a watch that will not end.
+        _ = platform.person_input(PersonWatch::End);
         let theirs = self.paused() && !was_paused;
         let given = platform.clipboard().and_then(|clipboard| {
             let leave = theirs && Some(clipboard.held()?.stamp) != lent.own;

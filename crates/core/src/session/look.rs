@@ -144,7 +144,8 @@ impl Session {
 
     /// `wait "text"`. The value of a password field is in no reading, so no
     /// text is looked for there. A text is not gone while there are rows whose
-    /// columns were not read or a web page is not there to read, nor when it
+    /// columns were not read, a web page is not there to read or the window
+    /// has more in it than one read takes, nor when it
     /// was last seen in a list or a text that is read in part and may still be
     /// in the rest (see `last_seen`). A dry run waits for nothing, as with a
     /// time.
@@ -167,6 +168,7 @@ impl Session {
         let mut there = false;
         let mut in_rest = false;
         let mut in_page = false;
+        let mut in_cut = false;
         let known = [&self.later, &self.snapshot].into_iter().flatten();
         let mut last = known.flat_map(|known| LastSeen::of(known, shown)).next();
         let ended = self.look_until(platform, most, |now| {
@@ -175,9 +177,13 @@ impl Session {
             last = seen.or(last.take());
             in_rest = !there && last.as_ref().is_some_and(|last| last.may_be_unread(now));
             let unread = |element: &Element| element.state.columns_unread;
-            let no_page = |element: &Element| element.state.page_unread;
+            let no_page =
+                |element: &Element| element.state.page_unread || element.state.page_withheld;
             in_page = !there && now.elements().iter().any(no_page);
-            let may_be = there || gone && (in_rest || in_page || now.elements().iter().any(unread));
+            let cut = |element: &Element| element.state.elements_unread;
+            in_cut = !there && now.elements().iter().any(cut);
+            let not_all = in_rest || in_page || in_cut || now.elements().iter().any(unread);
+            let may_be = there || gone && not_all;
             (may_be != gone).then_some(())
         })?;
         ended.ok_or_else(|| {
@@ -188,6 +194,9 @@ impl Session {
                     "can still be in the web page, which was not there to read,"
                 }
                 (true, false) if in_rest => "was last seen where not all is read,",
+                (true, false) if in_cut => {
+                    "can still be in the part of the window that is too much for one read,"
+                }
                 (true, false) => "can still be in rows whose columns were not read,",
             };
             let text = quote(text, SAID_CHARS);

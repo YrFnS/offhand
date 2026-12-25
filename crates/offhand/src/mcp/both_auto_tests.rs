@@ -79,7 +79,7 @@ fn the_person_is_asked_once_and_for_their_own_desktop_only() {
             client.read_persons();
             client.act(2, "click #2");
             client.act(2, "move #2");
-            client.act(1, "set #4 \"a\"");
+            client.act(1, "set #4 \"sam@example.com\"");
             let asked = [server.person.done(), server.own.done()].concat();
             assert!(!asked.iter().any(|done| done.starts_with("asked ")));
             for _ in 0..2 {

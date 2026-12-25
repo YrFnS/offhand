@@ -38,8 +38,8 @@ pub use placing::FrontRule;
 use point::{find, without_children};
 
 /// A platform that answers from a script and records what it is told to
-/// do. It checks nothing: any handle is accepted by `act`, and no act
-/// changes the script, but a change of a window as a whole (see `placing`).
+/// do. It checks nothing: any handle is accepted by `act`, and no act changes
+/// the script, but for a window as a whole (`placing`) and a text (`keep_text`).
 ///
 /// The scripted trees are the screen, as they are when asked: scripting a
 /// window again is a screen that changed, and the element a tree marks as
@@ -56,6 +56,7 @@ pub struct FakePlatform {
     menus: owned::Menus,
     received: Vec<Received>,
     in_drive: Vec<ElementAction>,
+    keeps_text: bool,   // see `keep_text`
     posts: post::Posts, // see `posted`
     placing: placing::Placing,
     answers: VecDeque<Answer>,
@@ -252,8 +253,7 @@ impl Platform for FakePlatform {
 
     fn act(&mut self, element: ElementHandle, action: &ElementAction) -> Result<(), Error> {
         self.injected_failure()?;
-        self.received
-            .push(Received::Action(element, action.clone()));
+        self.receives(element, action);
         Ok(())
     }
 
@@ -347,7 +347,7 @@ impl Platform for FakePlatform {
     }
 
     fn person_input(&mut self, watch: PersonWatch) -> Result<Option<PersonInput>, Error> {
-        self.person.input(watch)
+        self.person_looked_for(watch)
     }
 
     fn shows_at(&mut self, window: WindowHandle, x: i32, y: i32) -> Result<bool, Error> {

@@ -118,10 +118,10 @@ fn choosing_a_window_fails_in_words_an_mcp_caller_can_use() {
 #[test]
 fn act_runs_the_lines_through_the_session() {
     let mut platform = desktop();
-    let lines = "set #4 \"ana@example.com\"\n\nclick #7";
+    let lines = "set #4 \"sam@example.com\"\n\nclick #7";
     let out = calls(&mut platform, BACKGROUND, &[observe_mail(), act(1, lines)]);
     assert_eq!(out[1], acted("ran 2 lines"));
-    let set = ElementAction::SetValue("ana@example.com".to_owned());
+    let set = ElementAction::SetValue("sam@example.com".to_owned());
     assert_eq!(
         platform.received(),
         [

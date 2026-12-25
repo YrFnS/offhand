@@ -312,3 +312,25 @@ fn a_copy_and_a_paste_by_keys_that_are_held_count_as_those() {
         assert!(fake.clipboard_of().pasted().is_empty());
     }
 }
+
+/// The batch waits for its paste to be taken, after its last line looked for
+/// their input. What they copy in that time stays.
+#[test]
+fn what_the_person_copies_after_the_last_line_stays() {
+    let mut fake = machine();
+    let drive = Drive {
+        pause_grace_millis: 0,
+        ..Drive::default()
+    };
+    let least = super::names_tests::millis(u64::from(drive.clipboard_millis));
+    fake.clipboard_of().person_copies("newer", least);
+    let mut session = timed(Mode::Drive, &fake).with_person(&drive);
+    let (number, _) = session.observe(&mut fake).unwrap();
+    let lines = batch("clipboard set \"a\"\nkey ctrl+v");
+    let ran = session.run(&mut fake, number, &lines).unwrap();
+    assert_eq!((ran.done, ran.stopped), (2, None));
+    assert_eq!(fake.clipboard_of().now(), Some("newer"));
+    let last = fake.clipboard_of().changed().last();
+    assert_eq!(last, Some(&Changed::GaveBack(true)));
+    assert!(session.paused() && ran.paused.is_some());
+}

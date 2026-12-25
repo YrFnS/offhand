@@ -347,6 +347,7 @@ impl Session {
         drop(watch);
         self.person.last_look(watching.platform());
         drop(watching);
+        self.watch_lent(platform);
         let done = stopped.as_ref().map_or(batch.len(), |stop| stop.line - 1);
         let screen = self.screen_after(platform, acted, already && !did.began);
         self.unmoved =
