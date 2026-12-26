@@ -27,7 +27,7 @@ use crate::desktop::Desktop;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Bounds, Element, Filter, Numbered, Role, Shown, Snapshot};
-use crate::platform::{Platform, WindowHandle};
+use crate::platform::{Platform, RawElement, WindowHandle};
 use crate::safety::{RiskRules, only_a_number};
 
 /// The session's window, what the picture it last sent of it showed, and
@@ -229,12 +229,13 @@ impl Points {
             command,
             Command::Scroll { .. } | Command::Move { drops: false, .. }
         );
+        let harmless = |there: &RawElement| rules.risky_word(&there.name).is_none();
         for at in &at {
             // An error is no answer: a press is asked about, and a line
             // that presses nothing runs.
             let point = (at.x, at.y);
             let listed = presses && covered::risky_at(snapshot, rules, point, None);
-            let mut read = covered::element_at(platform, window, point, None, (listed, rules));
+            let mut read = covered::element_at(platform, window, point, listed, harmless);
             let judged = read.as_ref().map(|raw| raw.name.as_str());
             risky.push(listed && covered::risky_at(snapshot, rules, point, judged));
             // It may be the text of a card's field, which the reason for a

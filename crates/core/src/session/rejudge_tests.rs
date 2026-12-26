@@ -78,11 +78,11 @@ impl Platform for Moves {
         }
         let mut all: Vec<_> = self.fake.element_at(window, x, y)?.into_iter().collect();
         let around = if self.next.is_some() {
-            &mut self.was_around
+            &self.was_around
         } else {
-            &mut self.around
+            &self.around
         };
-        all.append(around);
+        all.extend_from_slice(around);
         Ok(all)
     }
 

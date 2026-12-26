@@ -6,15 +6,15 @@
 use std::time::Duration;
 
 use super::covered;
-use super::drive;
 use super::fresh::{self, Spot};
+use super::front::middle;
 use super::menu::{self, Sends};
 use super::own_desktop::no_window;
 use super::own_input::posted;
 use super::own_post::{after, shown};
 use super::point::{Frame, Place};
 use super::stop_key::StopKey;
-use crate::actions::{Button, Command, Modifiers};
+use crate::actions::{Button, Command, Hold, Modifiers};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::platform::{Platform, Posted, RawElement, WindowHandle};
@@ -42,7 +42,7 @@ pub(super) fn aim(
     let (at, window) = match on {
         Place::Point(at, ..) => ((at.x, at.y), window),
         Place::Element(spot) => {
-            let aim = drive::middle(spot)?;
+            let aim = middle(spot)?;
             // An item of a menu, or a control of a dialog: read once more,
             // so the click goes where that very element is right now.
             if spot.window.is_some() {
@@ -70,12 +70,52 @@ pub(super) fn lands(
     at: (i32, i32),
     rules: &RiskRules,
 ) -> Result<(), Error> {
-    let (judged, listed) = match on {
-        Place::Element(spot) => (Some(spot.element.name.as_str()), spot.risky_there),
-        Place::Point(_, judged, risky) => (judged.as_deref(), *risky),
-    };
-    let there = covered::element_at(platform, window, at, judged, (listed, rules));
+    let there = look(platform, window, on, at, rules);
     lands_on(platform, window, on, (at, there.as_ref()), rules)
+}
+
+/// What the platform says is at `at`, the screen point of `on`, asked for
+/// more than once where that matters (`covered`).
+fn look(
+    platform: &mut dyn Platform,
+    window: WindowHandle,
+    on: &Place,
+    at: (i32, i32),
+    rules: &RiskRules,
+) -> Option<RawElement> {
+    let passes =
+        |there: &RawElement| rules.risky_word(&there.name).is_none() || is_judged(on, there);
+    covered::element_at(platform, window, at, listed(on), passes)
+}
+
+/// Whether the snapshot lists another control with a risk word at `on`.
+pub(super) const fn listed(on: &Place) -> bool {
+    match on {
+        Place::Element(spot) => spot.risky_there,
+        Place::Point(_, _, risky) => *risky,
+    }
+}
+
+/// Whether `there` is what the gate judged at `on`, or a part of it.
+pub(super) fn is_judged(on: &Place, there: &RawElement) -> bool {
+    match on {
+        Place::Element(spot) => {
+            let part = covered::is_part(there.role, there.capabilities);
+            there.name == spot.element.name || part && spot.texts.contains(&there.name)
+        }
+        Place::Point(_, judged, _) => judged.as_ref() == Some(&there.name),
+    }
+}
+
+/// Whether what is at `on` is asked about before a press. What is at a pixel
+/// was judged a moment ago (`point`), after more than one look unless it has
+/// a risk word itself, which the person said yes to.
+fn asks(on: &Place, rules: &RiskRules) -> bool {
+    let risky = |name: &String| rules.risky_word(name).is_some();
+    match on {
+        Place::Element(_) => true,
+        Place::Point(_, judged, listed) => *listed && judged.as_ref().is_none_or(risky),
+    }
 }
 
 /// `lands`, with `there` the element at the point.
@@ -115,7 +155,7 @@ pub(super) fn lands_on(
         // The person was told that nothing says what is there.
         None if judged.is_none() => return Ok(()),
         None => "nothing says what is".to_owned(),
-        Some(there) if Some(&there.name) == judged => return Ok(()),
+        Some(there) if is_judged(on, there) => return Ok(()),
         Some(there) => match rules.risky_word(&there.name) {
             None => return Ok(()),
             Some(word) => format!(
@@ -145,14 +185,51 @@ pub(super) fn would_land(
     rules: &RiskRules,
 ) -> Result<(), Error> {
     let first = named.first().map(|spot| &spot.element);
-    if frame.mode != Mode::Background || !posted(frame.desktop, command, first) {
+    let real = frame.mode == Mode::Drive && presses(command);
+    if !real && (frame.mode != Mode::Background || !posted(frame.desktop, command, first)) {
         return Ok(());
     }
     named.iter().try_for_each(|spot| {
         let on = Place::Element(spot.clone());
+        if real {
+            let window = frame.window.ok_or_else(no_window)?;
+            return covered::real_lands(platform, window, &on, rules);
+        }
         let (at, window) = aim(platform, frame.window, &on)?;
         lands(platform, window, &on, at, rules)
     })
+}
+
+/// Whether the real mouse button acts where `command` says.
+fn presses(command: &Command) -> bool {
+    match command {
+        Command::Named(named) => presses(named.line()),
+        Command::Click { .. }
+        | Command::Drag { .. }
+        | Command::Move { drops: true, .. }
+        | Command::Hold {
+            what: Hold::Mouse { .. },
+        } => true,
+        Command::Move { .. }
+        | Command::Scroll { .. }
+        | Command::Type { .. }
+        | Command::Set { .. }
+        | Command::Key { .. }
+        | Command::Hold { .. }
+        | Command::Release { .. }
+        | Command::Focus { .. }
+        | Command::State { .. }
+        | Command::Window { .. }
+        | Command::Open { .. }
+        | Command::Upload { .. }
+        | Command::Close { .. }
+        | Command::Clipboard { .. }
+        | Command::Wait { .. }
+        | Command::WaitFor { .. }
+        | Command::Shape(_)
+        | Command::Clear
+        | Command::Confirm { .. } => false,
+    }
 }
 
 /// Posts `what` once the person is shown the desktop and no menu is open.
@@ -187,15 +264,8 @@ pub(super) fn click(
         plain.held(modifiers)
     };
     // An app can take its time to say what is there, and the watch window
-    // can close or a menu open meanwhile, so that is asked first. What is
-    // at a pixel was judged a moment ago (`point`), after more than one look
-    // unless it has a risk word itself, which the person said yes to.
-    let risky = |name: &String| rules.risky_word(name).is_some();
-    let ask = match on {
-        Place::Element(_) => true,
-        Place::Point(_, judged, listed) => *listed && judged.as_ref().is_none_or(risky),
-    };
-    if ask {
+    // can close or a menu open meanwhile, so that is asked first.
+    if asks(on, rules) {
         lands(platform, window, on, (x, y), rules)?;
     }
     post(platform, window, &click(false))?;
@@ -206,7 +276,7 @@ pub(super) fn click(
         stop_key.wait(platform, ANSWERS, sleep)?;
         // Asked once: the answer is known from before the first press, and a
         // second one that comes later makes no double click.
-        let there = covered::element_at(platform, window, (x, y), None, (false, rules));
+        let there = covered::element_at(platform, window, (x, y), false, |_| true);
         lands_on(platform, window, on, ((x, y), there.as_ref()), rules)?;
         post(platform, window, &click(true))
     };

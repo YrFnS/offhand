@@ -4,9 +4,9 @@ use std::time::Duration;
 use std::{iter, mem};
 
 use super::admit::{Holds, Step};
+use super::covered;
 use super::double::Second;
-use super::fresh::Spot;
-use super::front::{self, Aim};
+use super::front::{self, middle};
 use super::held::Held;
 use super::hold;
 use super::menu::{self, Sends};
@@ -304,6 +304,17 @@ pub(super) fn perform(
         if !timed.wait.is_zero() {
             sleep(timed.wait);
         }
+        // What a press acts on is asked about last, with the pointer there. A
+        // move takes a button along that is down already.
+        let acts = if matches!(step, Step::Move { .. }) {
+            index == 0
+        } else {
+            downs == 1 && matches!(timed.event, InputEvent::ButtonDown(_))
+        };
+        if acts {
+            let holds = person.down.button();
+            covered::real_press(held.platform(), window, step, (holds, rules))?;
+        }
         stop_key.check(held.platform())?;
         // And so does their own mouse or keyboard.
         person.check(held.platform())?;
@@ -370,31 +381,4 @@ fn holding(modifiers: Modifiers, tap: [InputEvent; 2], times: usize) -> Vec<Inpu
     let up = keys.iter().rev().copied().map(InputEvent::KeyUp);
     let taps = iter::repeat_n(tap, times).flatten();
     down.chain(taps).chain(up).collect()
-}
-
-/// The middle of the element, where the pointer goes.
-pub(super) fn middle(spot: &Spot) -> Result<Aim, Error> {
-    let nowhere = || {
-        Error::new(
-            ErrorCode::Refused,
-            format!("#{} has no place on screen", spot.element.id),
-        )
-    };
-    // An empty rectangle has no middle inside the element.
-    let bounds = spot
-        .element
-        .bounds
-        .filter(|bounds| bounds.width > 0 && bounds.height > 0)
-        .ok_or_else(nowhere)?;
-    let half = |start: i32, size: u32| {
-        i32::try_from(i64::from(start) + i64::from(size / 2))
-            .ok()
-            .ok_or_else(nowhere)
-    };
-    Ok(Aim {
-        id: spot.element.id,
-        x: half(bounds.x, bounds.width)?,
-        y: half(bounds.y, bounds.height)?,
-        owned: spot.window,
-    })
 }

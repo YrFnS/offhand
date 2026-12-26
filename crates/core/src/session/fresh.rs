@@ -22,6 +22,8 @@ pub(super) struct Spot {
     /// Whether the snapshot lists another control with a risk word where a
     /// press on this one goes (`covered`).
     pub risky_there: bool,
+    /// What the texts in it say that have a risk word: they are part of it.
+    pub texts: Vec<String>,
 }
 
 /// Reads `#id` again. The snapshot says which element the id names; it
@@ -73,6 +75,7 @@ pub(super) fn read_as(
         handle,
         window: owned.map(|(window, _)| window),
         risky_there: false,
+        texts: Vec::new(),
     })
 }
 

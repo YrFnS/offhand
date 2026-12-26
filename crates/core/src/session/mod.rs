@@ -151,6 +151,8 @@ mod close_tests;
 #[cfg(test)]
 mod confirm_tests;
 #[cfg(test)]
+mod covered_real_tests;
+#[cfg(test)]
 mod covered_tests;
 #[cfg(test)]
 mod cut_tests;

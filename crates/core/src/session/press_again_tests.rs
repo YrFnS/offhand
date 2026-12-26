@@ -128,9 +128,8 @@ fn a_platform_that_says_what_is_there_only_before_or_after_is_not_trusted() {
 #[test]
 fn what_was_there_all_along_gets_both_presses() {
     // A row with a part that a risk word names, which was judged as the row.
-    let mut root = tree();
     let part = node(20, Role::Text, "Send", Some((130, 205, 20, 10)));
-    root.children.push(part);
+    let root = tree_with("Save draft", |save| save.children.push(part));
     let mut screen = Moves::to(root.clone());
     show(&mut screen.fake, root);
     screen.on_click = true;
