@@ -82,7 +82,8 @@ of these is an open fault: those are in the
   typed for an app that is busy for longer. An app that has many messages of its
   own waiting, and one run as administrator, can still be given a key too early.
 - A page script that blocks for more than 200 ms can give an old answer, and an
-  app slower than the double-click time sees two single clicks.
+  app slower than the double-click time sees two single clicks. Before a drag on
+  the agent's own desktop drops, the page has 500 ms.
 - After Escape closes a menu of the menu bar of a Windows Forms app, the bar goes
   on waiting for a key, and the next arrow opens a menu. A second Escape ends
   that.
