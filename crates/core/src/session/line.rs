@@ -128,7 +128,7 @@ impl Session {
             None
         };
         self.before_copy(platform, mode, command)?;
-        let field = super::took::Given::before(platform, &step)?;
+        let field = super::took::Given::before(platform, self.window, &step)?;
         (self.person.posted, self.person.sent) = (false, Sent::default());
         let (stop_key, sleep) = (&mut self.stop_key, &mut *self.pause);
         let (limits, person, window) = (&self.limits, &mut self.person, self.window);
