@@ -164,7 +164,8 @@ and Linux, plus `cargo deny check` (the dependency policy in `deny.toml` and
 rules below). Its Ubuntu job also runs the tests that need an X server, on a
 virtual one (Xvfb), and one job runs the Windows tests that need a desktop, with
 `scripts/windows-desktop-tests.sh`. That script names the ones left for a person
-to run before a release. `main` takes changes only through a pull request with
+to run before a release, and runs a file that fails once more: look at its
+warnings. `main` takes changes only through a pull request with
 CI green.
 
 ## Git

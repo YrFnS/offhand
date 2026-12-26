@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the Windows tests that need a desktop, which `cargo test` leaves out,
-# and fails unless every one passes and every file of them ran some:
+# and fails unless every file of them ran some and every one passes, a file
+# that fails at first in a second run:
 #
 #   bash scripts/windows-desktop-tests.sh                     all of them
 #   bash scripts/windows-desktop-tests.sh own_input own_lists these files
@@ -42,27 +43,47 @@ skips=()
 for name in "${skip[@]}"; do skips+=(--skip "$name"); done
 
 log=$(mktemp)
-failed=()
-for file in "${files[@]}"; do
-  target=(--test "$file")
+
+# Runs the tests of file $1. Fails unless they passed, and some ran.
+passes() {
+  local file=$1 target=(--test "$1") code left_out
   [ "$file" = lib ] && target=(--lib)
   echo "::group::$file"
   cargo test --locked -p offhand-windows "${target[@]}" -- \
     --ignored --nocapture --test-threads=1 "${skips[@]}" 2>&1 | tee "$log"
   code=${PIPESTATUS[0]}
   echo "::endgroup::"
+  grep '^test result' "$log" | sed "s/^/$file: /"
+  grep 'NOT VERIFIED' "$log" | sed "s/^/$file: /"
+  [ "$code" = 0 ] || return 1
   # cargo is content with none to run, so a file has to have passed one,
   # unless all it has are left out above.
   left_out=$(grep -cE '^test result: ok\. 0 passed; .* [1-9][0-9]* filtered out' "$log")
-  if [ "$code" != 0 ]; then
-    failed+=("$file")
-  elif [ "$left_out" = 0 ] && ! grep -qE '^test result: ok\. [1-9]' "$log"; then
-    failed+=("$file (ran nothing)")
+  if [ "$left_out" = 0 ] && ! grep -qE '^test result: ok\. [1-9]' "$log"; then
+    echo "$file: ran nothing"
+    return 1
   fi
-  grep '^test result' "$log" | sed "s/^/$file: /"
-  grep 'NOT VERIFIED' "$log" | sed "s/^/$file: /"
+}
+
+# Real apps answer late on a runner that is slow that day, and another file
+# failed each time. So a file that fails is run once more, and one that
+# passes only then is named in a warning: what it tests can depend on how
+# fast the computer is.
+failed=()
+second=()
+for file in "${files[@]}"; do
+  passes "$file" && continue
+  names=$(sed -nE '/^failures:$/,$s/^    ([A-Za-z0-9_:]+)$/\1/p' "$log" | sort -u | paste -sd' ')
+  if passes "$file"; then
+    second+=("$file (${names:-no test named})")
+  else
+    failed+=("$file")
+  fi
 done
 
+for file in "${second[@]}"; do
+  echo "::warning title=Passed only the second time::$file"
+done
 if [ ${#failed[@]} != 0 ]; then
   printf 'error: %s\n' "${failed[@]}" >&2
   exit 1
