@@ -85,3 +85,13 @@ fn a_text_that_is_read_in_part_proves_nothing() {
     );
     assert_eq!(super::fixtures::stop_code(&ran), None);
 }
+
+/// A browser tells what is in a minimized window only once it is back.
+#[test]
+fn a_field_in_a_minimized_window_is_not_doubted() {
+    let mut fake = fake_with(holding("old"));
+    fake.keep_text();
+    let small = crate::actions::WindowChange::Minimize;
+    crate::platform::Platform::window(&mut fake, WINDOW, Some(small)).unwrap();
+    assert_eq!(set(Mode::Background, &mut fake), None);
+}

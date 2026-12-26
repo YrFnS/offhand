@@ -6,7 +6,8 @@
 //! says what it holds is read before the action and after it, and one that
 //! still holds what it did fails the line. One that holds something else
 //! than the text is left alone: a page may write a date or a number its own
-//! way.
+//! way. So is one in a minimized window, whose page a browser tells anew only
+//! once the window is back.
 
 use std::time::Duration;
 
@@ -14,7 +15,9 @@ use super::admit::Step;
 use super::stop_key::StopKey;
 use crate::error::{Error, ErrorCode};
 use crate::perception::Role;
-use crate::platform::{ElementAction, ElementHandle, Platform, RawElement};
+use crate::platform::{
+    ElementAction, ElementHandle, Platform, RawElement, WindowHandle, WindowState,
+};
 
 /// How often a field that shows no change is looked at, and the pause
 /// between two looks. One that took the text costs a single look.
@@ -23,6 +26,7 @@ const PAUSE: Duration = Duration::from_millis(50);
 
 /// A field that is about to be given a text it does not hold yet.
 pub(super) struct Given {
+    window: Option<WindowHandle>,
     handle: ElementHandle,
     held: String,
 }
@@ -39,7 +43,11 @@ fn holds(field: RawElement) -> Option<String> {
 impl Given {
     /// Reads the field `step` sets. None for every other step, for a field
     /// that says nothing of what it holds, and for one that holds the text.
-    pub fn before(platform: &mut dyn Platform, step: &Step<'_>) -> Result<Option<Self>, Error> {
+    pub fn before(
+        platform: &mut dyn Platform,
+        window: Option<WindowHandle>,
+        step: &Step<'_>,
+    ) -> Result<Option<Self>, Error> {
         let Step::Act {
             handle,
             action: ElementAction::SetValue(text),
@@ -49,6 +57,7 @@ impl Given {
         };
         let held = holds(platform.element(*handle)?).filter(|held| held != text);
         Ok(held.map(|held| Self {
+            window,
             handle: *handle,
             held,
         }))
@@ -69,6 +78,10 @@ impl Given {
             // nothing against the text.
             let now = platform.element(self.handle).ok().and_then(holds);
             if now.as_ref() != Some(&self.held) {
+                return Ok(());
+            }
+            let placed = self.window.map(|window| platform.window(window, None));
+            if placed.is_some_and(|is| is.is_ok_and(|is| is.state == WindowState::Minimized)) {
                 return Ok(());
             }
         }
