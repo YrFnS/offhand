@@ -195,14 +195,14 @@ fn a_text_is_handed_over_while_the_next_one_is_still_written() {
     assert!(begun.elapsed() < pause);
 }
 
-/// How long a run takes whose one reply with lines is `wait 400`, and 400 ms
+/// How long a run takes whose one reply with lines is `wait 1000`, and 1000 ms
 /// later `wait 10`, and whose next reply ends it.
 fn run_for(arrive: bool) -> Duration {
-    let events = chat(&["wait 400\n", "wait 10"], &json!("stop"));
-    let at = events.find("wait 10").expect("the second text");
+    let events = chat(&["wait 1000\n", "wait 10"], &json!("stop"));
+    let at = events.rfind("wait 10").expect("the second text");
     let at = events[..at].rfind("data: ").expect("its event");
     let first = format!("{HEAD}{}", &events[..at]).into_bytes();
-    let late = Answer::Late(first, Duration::from_millis(400), events[at..].into());
+    let late = Answer::Late(first, Duration::from_millis(1_000), events[at..].into());
     let over = says(&chat(&["fail \"enough\""], &json!("stop")));
     let server = Server::new(vec![late, over]);
     let config = format!(
@@ -223,7 +223,7 @@ fn run_for(arrive: bool) -> Duration {
     let took = begun.elapsed();
     let data = ran.expect("the run starts").to_json();
     assert_eq!(data["steps"][0]["done"], 2, "{data}");
-    assert_eq!(data["steps"][0]["said"], "wait 400\nwait 10");
+    assert_eq!(data["steps"][0]["said"], "wait 1000\nwait 10");
     let asked: Value = serde_json::from_str(body(&server.requests()[0])).expect("JSON");
     assert_eq!(asked["stream"], arrive);
     took
@@ -233,8 +233,9 @@ fn run_for(arrive: bool) -> Duration {
 fn a_step_is_shorter_when_its_lines_run_while_the_reply_is_written() {
     let (whole, arriving) = (run_for(false), run_for(true));
     println!("read whole: {whole:?}, as it arrives: {arriving:?}");
-    // The 400 ms of the first line pass while the second is written.
-    assert!(whole >= Duration::from_millis(800), "{whole:?}");
+    // The second of the first line passes while the second line is written.
+    // A busy Mac ate 220 ms of the difference once, so it is a long one.
+    assert!(whole >= Duration::from_millis(2_000), "{whole:?}");
     assert!(
         arriving + Duration::from_millis(200) < whole,
         "{arriving:?}"
