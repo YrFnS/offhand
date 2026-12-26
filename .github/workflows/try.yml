@@ -1,0 +1,21 @@
+name: Try
+on:
+  push:
+    branches: ["try/**"]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install --no-self-update
+      - shell: bash
+        run: |
+          set +e
+          for i in $(seq 2); do (while :; do :; done) & done
+          for t in own_mouse own_mouse_page own_mouse_page; do
+            case $t in lib:*) n="--lib"; f=${t#lib:} ;; *) n="--test $t"; f="" ;; esac
+            timeout 600 cargo test -p offhand-windows --locked $n -- --ignored --nocapture --test-threads=1 $f >log 2>&1; echo "RESULT $? $t"; tail -c 60000 log
+          done
