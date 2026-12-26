@@ -19,6 +19,9 @@ pub(super) struct Spot {
     /// The window that holds it, when that is one the session's window
     /// owns, as a menu or a dialog of it. None for the session's own.
     pub window: Option<WindowHandle>,
+    /// Whether the snapshot lists another control with a risk word where a
+    /// press on this one goes (`covered`).
+    pub risky_there: bool,
 }
 
 /// Reads `#id` again. The snapshot says which element the id names; it
@@ -69,6 +72,7 @@ pub(super) fn read_as(
         element: Element::read(id, seen.depth, now),
         handle,
         window: owned.map(|(window, _)| window),
+        risky_there: false,
     })
 }
 

@@ -67,7 +67,7 @@ pub(super) fn perform(
                 aims.push(aim);
                 (aim.x, aim.y)
             }
-            Place::Point(at, _) => {
+            Place::Point(at, ..) => {
                 points.push(*at);
                 (at.x, at.y)
             }

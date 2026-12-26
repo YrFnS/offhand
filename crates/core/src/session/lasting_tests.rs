@@ -260,6 +260,7 @@ fn it_ends_when_its_time_is_over() {
         element: send.clone(),
         handle: super::fixtures::handle(3),
         window: None,
+        risky_there: false,
     };
     let made = button(
         &mut fake,

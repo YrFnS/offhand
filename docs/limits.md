@@ -178,9 +178,13 @@ of these is an open fault: those are in the
   the key opens is seen before the next key goes out. The rest of the line is not
   typed for an app that is busy for longer. An app that has many messages of its
   own waiting, and one run as administrator, can still be given a key too early.
-- A page script that blocks for more than 200 ms can give an old answer, and an
-  app slower than the double-click time sees two single clicks. Before a drag on
-  the agent's own desktop drops, the page has 500 ms.
+- A page script that blocks for more than 150 ms can give an old answer. Where the
+  snapshot lists another button, link or the like with a risk word at that point,
+  offhand asks for about a second before it presses. A page that blocks for longer
+  is still taken at its old answer, and so is one where the button came or moved
+  there after the snapshot, or does not say that it takes a press. An app slower than the double-click time sees two
+  single clicks. Before a drag on the agent's own desktop drops, the page has
+  500 ms.
 - After Escape closes a menu of the menu bar of a Windows Forms app, the bar goes
   on waiting for a key, and the next arrow opens a menu. A second Escape ends
   that.

@@ -74,6 +74,9 @@ pub(super) struct Desk {
     pub next: Option<RawElement>,
     /// How often it was asked what is at a point.
     pub asked_at: usize,
+    /// So often it says that this is at a point, whatever is there: a browser
+    /// guesses while its page is busy.
+    pub guesses: Option<(usize, RawElement)>,
     /// What happens while the app says what is at a point.
     pub meanwhile: Option<Change>,
     /// What the app does with each thing posted to it.
@@ -91,6 +94,7 @@ impl Desk {
             blind: false,
             next: None,
             asked_at: 0,
+            guesses: None,
             meanwhile: None,
             answers: None,
             rim: 0,
@@ -183,6 +187,10 @@ impl Platform for Desk {
         if self.blind {
             let cannot_say = "this desktop cannot say which element is at a point";
             return Err(Error::new(ErrorCode::Unsupported, cannot_say));
+        }
+        if let Some((left @ 1.., guess)) = &mut self.guesses {
+            *left -= 1;
+            return Ok(Some(guess.clone()));
         }
         let at = self.fake.element_at(window, x, y);
         if let Some(happens) = self.meanwhile {

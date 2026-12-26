@@ -10,7 +10,9 @@
 //! time. So such a window is asked until its answer has stayed the same for
 //! `SETTLED`: that was right in 480 runs of 480, on five pages from one at
 //! rest to one held for 200 ms at a time, where 150 ms was wrong in 14. It
-//! takes 280 ms a point. Every other app is asked once.
+//! takes 280 ms a point. A later Edge gave its guess for longer, 3 times of 6
+//! on a page held for 150 ms at a time, so core asks again where that matters
+//! (`session/covered.rs`). Every other app is asked once.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};

@@ -43,6 +43,7 @@ mod choose;
 mod clipboard;
 mod clock;
 mod close;
+mod covered;
 mod cut;
 mod double;
 mod drive;
@@ -149,6 +150,8 @@ mod clock_tests;
 mod close_tests;
 #[cfg(test)]
 mod confirm_tests;
+#[cfg(test)]
+mod covered_tests;
 #[cfg(test)]
 mod cut_tests;
 #[cfg(test)]
