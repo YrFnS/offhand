@@ -19,6 +19,14 @@ of these is an open fault: those are in the
   the window. offhand does not see what is sent or to whom, so an agent can send
   anything there until the time is over. It ends with the session, and each run of
   `offhand act` is a session of its own.
+- A yes given ahead (`offhand allow`) has the same bounds, for every session of the
+  computer that runs the same program file: another copy of offhand asks as before,
+  and so may one that runs as administrator when the command does not, or the reverse.
+  It is on Windows only. Nothing says who started the command, so an agent may put
+  the question, and only the person can answer it. The app has to stay open: its
+  next window needs a new yes. While the command runs it counts as one more agent,
+  so an agent may not press the stop key itself where one press of it stops all
+  (`safety.stop_presses = 1`).
 - The shapes of guide mode stay while the window under them moves or scrolls,
   until `clear`, the next answer after a stop, or the end of offhand. They are
   drawn at an element that shows, on the person's desktop only, and in no other

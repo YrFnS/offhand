@@ -9,9 +9,9 @@ use offhand_core::actions::Key;
 use offhand_core::config::Config;
 use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::Error;
-use offhand_core::platform::Platform;
 #[cfg(any(windows, target_os = "linux"))]
 use offhand_core::platform::keep;
+use offhand_core::platform::{Ahead, Holds, Platform};
 
 use crate::args::Pick;
 use crate::doctor::{DisplayServer, OsFacts};
@@ -70,6 +70,28 @@ pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, 
             offhand_core::error::ErrorCode::Unsupported,
             "offhand cannot read the screen on this OS yet",
         ))
+    }
+}
+
+/// Fails where `hold` would, so that nobody is asked for a yes in vain.
+pub fn can_hold() -> Result<(), Error> {
+    if cfg!(windows) {
+        return Ok(());
+    }
+    offhand_core::platform::cannot("hold a yes for other processes")
+}
+
+/// Tells the other processes of this program of the yes `ahead`, for as long
+/// as `holds`.
+pub fn hold(ahead: &Ahead, holds: Holds) -> Result<(), Error> {
+    #[cfg(windows)]
+    {
+        offhand_windows::ahead::hold(ahead, holds)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (ahead, holds);
+        offhand_core::platform::cannot("hold a yes for other processes")
     }
 }
 

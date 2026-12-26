@@ -9,7 +9,7 @@
 use std::time::{Duration, Instant};
 
 use super::{
-    Answer, App, CaptureTarget, Captured, Clipboard, Display, Drawing, ElementAction,
+    Ahead, Answer, App, CaptureTarget, Captured, Clipboard, Display, Drawing, ElementAction,
     ElementHandle, InputEvent, MadeBy, Menu, OpenTarget, PersonInput, PersonWatch, Placed,
     Platform, Posted, RawElement, ReadPresses, Started, Window, WindowHandle,
 };
@@ -181,6 +181,10 @@ impl Platform for Kept {
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
         self.on.confirm(question, wait)
+    }
+
+    fn ahead(&mut self, window: WindowHandle) -> Option<Ahead> {
+        self.on.ahead(window)
     }
 
     fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {

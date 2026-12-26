@@ -46,6 +46,7 @@ pub use browser::{
     Browser, MARK, PROFILE_CHARS, PROFILE_FLAG, SHOWN, SIGNED_OUT, own_folder, profile_text,
 };
 pub use drive::{Allow, Drive};
+pub use floor::SEND_MINUTES_MOST;
 pub use harness::{Harness, HarnessName};
 pub use marks::Marks;
 pub use mcp::Mcp;

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 /// Files that may name a network API of std's, as paths from the workspace
 /// root with `/` between folders, each with its reason beside it. None of
 /// these opens a connection to another computer.
-const ALLOWED: [&str; 9] = [
+const ALLOWED: [&str; 10] = [
     // Listens as a stand-in X server on a Unix socket in a temporary folder,
     // for `offhand doctor`'s probes of a server that lacks something.
     "crates/linux/src/acting_tests.rs",
@@ -17,11 +17,9 @@ const ALLOWED: [&str; 9] = [
     // TCP for the connection no bus address may make offhand open.
     "crates/linux/src/bus_tests.rs",
     // Linux: opens the Unix socket of this computer's own X server or D-Bus
-    // bus, the only way to ask either anything. Its test holds it to Unix
-    // socket names.
+    // bus. Its test holds it to Unix socket names.
     "crates/linux/src/local.rs",
-    // Listens, on TCP for the connection offhand must never open, and as
-    // an X server's Unix socket in a temporary folder.
+    // Listens on TCP, for what offhand must never open, and as an X server.
     "crates/linux/src/local_tests.rs",
     // `offhand mcp --http`: listens on 127.0.0.1 for a client with its token,
     // and opens nothing. The test is that client.
@@ -32,6 +30,9 @@ const ALLOWED: [&str; 9] = [
     "crates/offhand/src/run/own_key_server.rs",
     // Listens on TCP for the connection the binary must never open.
     "crates/offhand/tests/linux_local.rs",
+    // Windows: `offhand allow` tells offhands of this computer of the person's
+    // yes, over a named pipe that refuses every other computer.
+    "crates/windows/src/ahead.rs",
     // Windows, a test run by hand: listens on this computer's own address
     // and serves two pages to the browser the test starts.
     "crates/windows/tests/own_page_site/mod.rs",

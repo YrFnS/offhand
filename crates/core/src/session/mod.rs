@@ -29,6 +29,9 @@
 //! It may have more than one window, and works on one at a time (`several`).
 
 mod admit;
+mod ahead;
+#[cfg(test)]
+mod ahead_tests;
 mod arrived;
 mod ask;
 mod auto;
@@ -97,6 +100,7 @@ mod upload;
 mod upload_tests;
 mod window;
 
+pub use ahead::{Over, ask_ahead, hold_ahead};
 pub use arrived::Arrived;
 pub use auto::RealInput;
 pub use batch::Session;

@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use super::action::ElementAction;
+use super::ahead::Ahead;
 use super::answer::Answer;
 use super::cannot;
 use super::capture::{CaptureTarget, Captured};
@@ -45,10 +46,9 @@ use crate::perception::Bounds;
 ///   neither lists, reads nor acts on, so no caller can answer `confirm`;
 /// - `io`: any other OS failure.
 ///
-/// A method with a body here is one that a platform may leave out: the
-/// body is that of a platform with nothing to say or to do for it. A
-/// whole part of offhand has none, such as pictures or the pause for the
-/// person's input: a new platform that lacks one says so, with `lacks!`.
+/// A method with a body here is one that a platform may leave out. A whole
+/// part of offhand has none, such as pictures: a new platform that lacks one
+/// says so, with `lacks!`.
 pub trait Platform {
     /// Every open top-level window.
     fn windows(&mut self) -> Result<Vec<Window>, Error>;
@@ -59,7 +59,7 @@ pub trait Platform {
 
     /// The tree `snapshot` answers, read whole, without ending the life of any
     /// handle: those in it name nothing. It waits for nothing in the window.
-    /// None where a platform cannot, as the body here.
+    /// None where a platform cannot.
     fn glance(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {
         let _ = window;
         Ok(None)
@@ -109,15 +109,13 @@ pub trait Platform {
         Ok(false)
     }
 
-    /// The number of the display these windows are on, where a computer may
-    /// have several and one handle names a window on each. None where it
-    /// names one window of the whole computer.
+    /// The number of the display these windows are on, where one handle may
+    /// name a window on each of several.
     fn display_number(&mut self) -> Option<u16> {
         None
     }
 
-    /// Who made the window that has this handle now, listed or not. It only
-    /// looks, and asks no app.
+    /// Who made the window that has this handle now, listed or not.
     fn made_by(&mut self, window: WindowHandle) -> MadeBy {
         let _ = window;
         MadeBy::Unknown
@@ -168,9 +166,8 @@ pub trait Platform {
     /// Posts one raw input event to the desktop.
     fn input(&mut self, event: &InputEvent) -> Result<(), Error>;
 
-    /// Where the pointer is right now, as the screen point that
-    /// `InputEvent::PointerMove` sends it to. It only looks. Where it cannot
-    /// say, the pointer jumps and does not travel (`drive.pointer_speed`).
+    /// Where the pointer is right now, as `InputEvent::PointerMove` takes it.
+    /// Where it cannot say, the pointer jumps (`drive.pointer_speed`).
     fn pointer(&mut self) -> Result<(i32, i32), Error> {
         cannot("say where the pointer is")
     }
@@ -196,16 +193,19 @@ pub trait Platform {
     /// room for. Core calls this after each `presses`.
     fn read_presses_by(&mut self, _reader: &ReadPresses) {}
 
-    /// The pixels of one window or one display, as they are right now. A
-    /// window is captured as itself, whatever covers it on screen; a
-    /// display is captured as the person sees it. It only looks: it posts
-    /// no input and leaves the pointer, the focused window and the
-    /// clipboard as they were. `CaptureTarget` says how it fails.
+    /// The yes that another process of this same program holds for `window`
+    /// right now. None from any other program, whatever it says.
+    fn ahead(&mut self, _window: WindowHandle) -> Option<Ahead> {
+        None
+    }
+
+    /// The pixels of one window, whatever covers it on screen, or of one
+    /// display as the person sees it, right now. It only looks: it posts no
+    /// input. `CaptureTarget` says how it fails.
     fn capture(&mut self, target: CaptureTarget) -> Result<Captured, Error>;
 
     /// Every process that has a window `windows` lists, in their order there.
-    /// It only looks, and gives out no window handle: the handles of an
-    /// earlier listing name what they named before.
+    /// It gives out no window handle: those of an earlier listing stay good.
     fn apps(&mut self) -> Result<Vec<App>, Error>;
 
     /// Every display of the desktop, in the order of their numbers, which

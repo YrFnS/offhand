@@ -24,13 +24,8 @@
 
 use offhand_core::error::{Error, ErrorCode};
 use windows::Win32::Foundation::{
-    APPMODEL_ERROR_NO_PACKAGE, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HLOCAL, LPARAM,
-    LocalFree,
+    APPMODEL_ERROR_NO_PACKAGE, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, LPARAM,
 };
-use windows::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
-};
-use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::Packaging::Appx::GetPackageFullName;
 use windows::Win32::System::JobObjects::{
     CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -38,9 +33,10 @@ use windows::Win32::System::JobObjects::{
     SetInformationJobObject,
 };
 use windows::Win32::System::StationsAndDesktops::{EnumDesktopsW, GetProcessWindowStation};
-use windows::core::{BOOL, HSTRING, Owned, PCWSTR, w};
+use windows::core::{BOOL, HSTRING, Owned, PCWSTR};
 
 use super::failed;
+use crate::rights::with_rights;
 
 /// How the name of every desktop offhand makes begins.
 pub(super) const PREFIX: &str = "offhand-";
@@ -50,7 +46,7 @@ const ASK: u32 = 4;
 
 /// Who may open a job by its name: its owner, and only to `ASK`. The handle
 /// that comes with making it has every right whatever this says.
-const OWNER_ASKS: PCWSTR = w!("D:P(A;;0x4;;;OW)");
+const OWNER_ASKS: &str = "D:P(A;;0x4;;;OW)";
 
 /// The name of the job of the packaged app that was started as number
 /// `start`, from 1, on the desktop called `desktop`.
@@ -63,34 +59,17 @@ pub(super) fn apart(desktop: &str, start: usize) -> String {
 /// another program's, which could hold on to it.
 pub(super) fn make(name: &str) -> Result<Owned<HANDLE>, Error> {
     let said = |error| failed("make a job", &error);
-    let mut rights = PSECURITY_DESCRIPTOR::default();
-    // SAFETY: the text is a literal that ends in a zero, and the pointer is
-    // to `rights`, which the call fills.
-    unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            OWNER_ASKS,
-            SDDL_REVISION_1,
-            &raw mut rights,
-            None,
-        )
-    }
+    let (made, left) = with_rights(OWNER_ASKS, |attributes| {
+        // SAFETY: `attributes` and the name, which ends in a zero, outlive the
+        // call. The second call reads what the first one left.
+        unsafe {
+            let made = CreateJobObjectW(Some(attributes), &HSTRING::from(name));
+            (made, GetLastError())
+        }
+    })
     .map_err(said)?;
-    let attributes = SECURITY_ATTRIBUTES {
-        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-        lpSecurityDescriptor: rights.0,
-        bInheritHandle: false.into(),
-    };
-    // SAFETY: `attributes` says its own size and holds the descriptor made
-    // above; it and the name, which ends in a zero, outlive the call. The
-    // handle is this function's own to close. The second call reads what
-    // the first one left, and the third frees the descriptor once, as the
-    // call that made it asks.
-    let (job, left) = unsafe {
-        let made = CreateJobObjectW(Some(&raw const attributes), &HSTRING::from(name));
-        let left = GetLastError();
-        _ = LocalFree(Some(HLOCAL(rights.0)));
-        (Owned::new(made.map_err(said)?), left)
-    };
+    // SAFETY: the handle is this function's own to close.
+    let job = unsafe { Owned::new(made.map_err(said)?) };
     if left == ERROR_ALREADY_EXISTS {
         return Err(Error::new(
             ErrorCode::Io,

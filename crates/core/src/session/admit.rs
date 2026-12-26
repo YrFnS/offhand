@@ -206,10 +206,9 @@ pub(super) fn admit<'a>(
             let button =
                 lasting::button(platform, frame, command, (element, spot), (snapshot, rules));
             // The element was read just above, as for a line nobody is asked about.
-            if !button
-                .as_ref()
-                .is_some_and(|button| asking.lasts(button, Instant::now()))
-            {
+            let said =
+                |button| asking.lasts(button, Instant::now()) || asking.ahead(platform, button);
+            if !button.as_ref().is_some_and(said) {
                 ask::approval(platform, asking.clone(), command, (element, end), &reason)?;
                 if let Some(button) = button {
                     asking.offer(platform, button);

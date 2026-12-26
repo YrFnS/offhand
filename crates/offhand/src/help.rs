@@ -2,8 +2,9 @@
 
 /// The paragraphs under the options, by how each starts, and the commands
 /// it is about.
-const PARAGRAPHS: [(&str, &[&str]); 4] = [
+const PARAGRAPHS: [(&str, &[&str]); 5] = [
     ("agents prints", &["agents", "stop"]),
+    ("allow puts", &["allow"]),
     ("apps prints", &["apps", "displays"]),
     (
         "windows, apps,",
@@ -73,6 +74,8 @@ Usage:
   offhand stop [options] <number>   Stop one of them, by its number in that list, for good.
                                     `stop --all` stops every one. With --id, from
                                     `agents --json`, only while the number is that agent's
+  offhand allow [options]           Ask you now whether agents may press Send in one window
+                                    for a time you give, so that you can leave. Windows only
   offhand apps [options]            List the running apps that have a window
   offhand displays [options]        List the displays
   offhand windows [options]         List the open windows: handle, app, title
@@ -116,6 +119,10 @@ Options for setup:
                                      lines it would add to each, and adds them only when you
                                      type yes at a terminal. A --config given with it goes into
                                      the entry
+
+Options for allow:
+  --app, --title, --window           Choose the window as for observe. One is needed
+  --minutes <n>                      How long the yes lasts, from 1 to 480. Always needed
 
 Options for observe:
   --window <handle>                  Read the window with this handle
@@ -363,6 +370,14 @@ read is `unknown`, and in JSON all else of it is null. When one cannot be stoppe
 names it and ends with 1, and the others are stopped all the same. Of a config file with
 an error in it both read agents.folder and say so. Of one that is no TOML they cannot, and
 look in the default folder.
+
+allow puts the question in a dialog on your screen, which only you can answer, and then
+runs until the time is over: leave its terminal open. While it runs, no session of the same
+offhand program asks before it presses a button that says only that it sends, in that window
+and on the site it shows, also a session that starts later. Every other question still
+comes, so paying and deleting wait for you. The yes ends with the time, Ctrl+C, the stop
+key, `offhand stop` or the window. offhand does not see what is sent or to whom. With
+safety.send_minutes = 0 in the config no yes lasts, this one neither.
 
 apps prints one line for each running app that has a window: its name in quotes, which
 is the name --app takes; `pid`, the id of its process; and `windows`, how many windows it

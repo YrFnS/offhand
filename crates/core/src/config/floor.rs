@@ -51,7 +51,7 @@ const STOP_GAP_MILLIS_LEAST: u32 = 200;
 const REASON_CHARS: usize = 199;
 
 /// The most `safety.send_minutes` may be: a day's work.
-const SEND_MINUTES_MOST: u32 = 480;
+pub const SEND_MINUTES_MOST: u32 = 480;
 
 /// The most `safety.confirm_chars` may be: twice the default. The question
 /// shows at most four texts of this length, 30 lines of 80 characters, which
