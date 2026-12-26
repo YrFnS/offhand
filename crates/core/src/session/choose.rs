@@ -229,6 +229,7 @@ fn shown(platform: &mut dyn Platform, list: WindowHandle, id: u32) -> Result<Vec
             element,
             handle,
             window: Some(list),
+            risky_there: false,
         };
         let at = middle(&spot).ok()?;
         let listed = spot.element.capabilities.select && !spot.element.name.is_empty();

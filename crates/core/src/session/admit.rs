@@ -4,13 +4,14 @@ use std::time::{Duration, Instant};
 
 use super::ask::{self, Asking};
 use super::close::Closing;
+use super::drive::middle;
 use super::fresh::{self, Spot};
 use super::names::named_elements;
 use super::point::{Frame, Place, Points};
 use super::state;
 pub(super) use super::step::{Holds, Step};
 use super::upload::Uploading;
-use super::{background, lasting, own_input, own_mouse};
+use super::{background, covered, lasting, own_input, own_mouse};
 use crate::actions::{Command, Hold, Target};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
@@ -126,11 +127,16 @@ fn see(
     rules: &RiskRules,
 ) -> Result<Seen, Error> {
     let (focused, typing) = own_input::keys_to(platform, frame, snapshot, command, rules)?.unzip();
-    let named = named_elements(command)
+    let mut named = named_elements(command)
         .into_iter()
         .map(|id| fresh::named(platform, snapshot, id))
         .collect::<Result<Vec<_>, _>>()?;
-    let points = Points::read(platform, frame, command)?;
+    for spot in &mut named {
+        let at = middle(spot).ok().map(|aim| (aim.x, aim.y));
+        let judged = Some(spot.element.name.as_str());
+        spot.risky_there = at.is_some_and(|at| covered::risky_at(snapshot, rules, at, judged));
+    }
+    let points = Points::read(platform, frame, command, (snapshot, rules))?;
     Ok(Seen {
         focused,
         typing: typing.flatten(),

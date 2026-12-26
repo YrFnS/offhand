@@ -20,6 +20,7 @@
 //! it, and again before each event drive mode posts.
 
 use super::Session;
+use super::covered;
 use super::fresh::Spot;
 use crate::actions::{Command, Hold, Target};
 use crate::desktop::Desktop;
@@ -27,7 +28,7 @@ use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Bounds, Element, Filter, Numbered, Role, Shown, Snapshot};
 use crate::platform::{Platform, WindowHandle};
-use crate::safety::only_a_number;
+use crate::safety::{RiskRules, only_a_number};
 
 /// The session's window, what the picture it last sent of it showed, and
 /// the mode and the desktop the session acts on it in.
@@ -61,11 +62,12 @@ impl super::Session {
 }
 
 /// Where a line acts: an element as it was read just now, or a point, with
-/// the name of the element that the gate judged there, if there was one.
+/// the name of the element that the gate judged there, if there was one, and
+/// whether the snapshot lists another with a risk word there (`covered`).
 #[derive(Debug, Clone)]
 pub(super) enum Place {
     Element(Spot),
-    Point(At, Option<String>),
+    Point(At, Option<String>, bool),
 }
 
 /// A pixel a line names, and the screen point it is.
@@ -185,6 +187,8 @@ pub(super) struct Points {
     /// The element at each of `at`. None where the platform names none of
     /// the window's.
     under: Vec<Option<Element>>,
+    /// Whether the snapshot lists another control with a risk word there.
+    risky: Vec<bool>,
 }
 
 impl Points {
@@ -200,6 +204,7 @@ impl Points {
         platform: &mut dyn Platform,
         frame: Frame,
         command: &Command,
+        (snapshot, rules): (Option<&Snapshot>, &RiskRules),
     ) -> Result<Self, Error> {
         let pixels = named(command);
         if pixels.is_empty() {
@@ -218,11 +223,20 @@ impl Points {
         }
         let window = frame.window.ok_or_else(super::own_desktop::no_window)?;
         let at = locate(platform, window, picture, &pixels)?;
-        let mut under = Vec::new();
+        let (mut under, mut risky) = (Vec::new(), Vec::new());
+        // The wheel and the pointer alone press nothing, whatever is there.
+        let presses = !matches!(
+            command,
+            Command::Scroll { .. } | Command::Move { drops: false, .. }
+        );
         for at in &at {
             // An error is no answer: a press is asked about, and a line
             // that presses nothing runs.
-            let mut read = platform.element_at(window, at.x, at.y).ok().flatten();
+            let point = (at.x, at.y);
+            let listed = presses && covered::risky_at(snapshot, rules, point, None);
+            let mut read = covered::element_at(platform, window, point, None, (listed, rules));
+            let judged = read.as_ref().map(|raw| raw.name.as_str());
+            risky.push(listed && covered::risky_at(snapshot, rules, point, judged));
             // It may be the text of a card's field, which the reason for a
             // stop would repeat, and nothing here says so.
             if let Some(raw) = &mut read
@@ -233,14 +247,15 @@ impl Points {
             }
             under.push(read.map(|raw| Element::read(0, 0, raw)));
         }
-        Ok(Self { at, under })
+        Ok(Self { at, under, risky })
     }
 
     /// Where the pixel `x,y` of the line is on screen, and what is there.
     pub fn place(&self, x: u32, y: u32) -> Place {
-        let read = self.at.iter().find(|at| at.pixel == (x, y));
-        let at = read.expect("`read` placed every point the line names");
-        Place::Point(*at, self.under(x, y).map(|under| under.name.clone()))
+        let place = self.at.iter().position(|at| at.pixel == (x, y));
+        let place = place.expect("`read` placed every point the line names");
+        let judged = self.under(x, y).map(|under| under.name.clone());
+        Place::Point(self.at[place], judged, self.risky[place])
     }
 
     /// The element at the pixel `x,y`, when the platform named one.
