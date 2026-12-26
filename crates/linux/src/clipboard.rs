@@ -141,11 +141,11 @@ impl Clipboard for LinuxClipboard {
     /// What was kept is forgotten only once it is there again. When the server
     /// did not answer just now, it is given back when the platform ends.
     fn give_back(&mut self, leave: bool) -> Result<(), Error> {
-        if let Some(forms) = self.kept.clone().filter(|_| !leave) {
-            if let Err(error) = self.own(forms, true) {
-                self.owed = self.stamp();
-                return Err(error);
-            }
+        if let Some(forms) = self.kept.clone().filter(|_| !leave)
+            && let Err(error) = self.own(forms, true)
+        {
+            self.owed = self.stamp();
+            return Err(error);
         }
         (self.kept, self.owed) = (None, None);
         Ok(())
