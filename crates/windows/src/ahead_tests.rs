@@ -47,10 +47,14 @@ fn a_yes_that_is_held_is_told_each_time_and_to_all_at_once() {
 
 const HOLDS: &str = "OFFHAND_TEST_HOLDS";
 
+/// Not a test: what a copy of this program runs, until it is ended.
 #[test]
 #[ignore = "the stand-in another test starts"]
 fn stand_in_that_holds_a_yes() {
-    let window = std::env::var(HOLDS).unwrap().parse().unwrap();
+    let Ok(window) = std::env::var(HOLDS) else {
+        return;
+    };
+    let window = window.parse().unwrap();
     let yes = Ahead {
         window: WindowHandle(window),
         ..yes(0)
