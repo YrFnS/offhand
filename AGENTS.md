@@ -171,5 +171,3 @@ CI green.
 - Conventional commits, one focused change each. Branches are `<type>/<slug>`,
   with a commit type that `scripts/check-commits.sh` takes, such as
   `feat/<slug>` or `docs/<slug>`.
-- Commits and pull requests carry no AI attribution: no `Co-Authored-By`
-  trailer naming a model, no "Generated with" line.
