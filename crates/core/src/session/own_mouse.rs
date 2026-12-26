@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use super::covered;
 use super::drive;
 use super::fresh::{self, Spot};
 use super::menu::{self, Sends};
@@ -39,7 +40,7 @@ pub(super) fn aim(
     on: &Place,
 ) -> Result<((i32, i32), WindowHandle), Error> {
     let (at, window) = match on {
-        Place::Point(at, _) => ((at.x, at.y), window),
+        Place::Point(at, ..) => ((at.x, at.y), window),
         Place::Element(spot) => {
             let aim = drive::middle(spot)?;
             // An item of a menu, or a control of a dialog: read once more,
@@ -69,7 +70,11 @@ pub(super) fn lands(
     at: (i32, i32),
     rules: &RiskRules,
 ) -> Result<(), Error> {
-    let there = platform.element_at(window, at.0, at.1).ok().flatten();
+    let (judged, listed) = match on {
+        Place::Element(spot) => (Some(spot.element.name.as_str()), spot.risky_there),
+        Place::Point(_, judged, risky) => (judged.as_deref(), *risky),
+    };
+    let there = covered::element_at(platform, window, at, judged, (listed, rules));
     lands_on(platform, window, on, (at, there.as_ref()), rules)
 }
 
@@ -91,7 +96,7 @@ pub(super) fn lands_on(
                 instead,
             )
         }
-        Place::Point(_, judged) => {
+        Place::Point(_, judged, _) => {
             let place = "the point the line names".to_owned();
             (judged.as_ref(), place, "what is meant".to_owned())
         }
@@ -183,8 +188,14 @@ pub(super) fn click(
     };
     // An app can take its time to say what is there, and the watch window
     // can close or a menu open meanwhile, so that is asked first. What is
-    // at a pixel was judged a moment ago (`point`).
-    if matches!(on, Place::Element(_)) {
+    // at a pixel was judged a moment ago (`point`), after more than one look
+    // unless it has a risk word itself, which the person said yes to.
+    let risky = |name: &String| rules.risky_word(name).is_some();
+    let ask = match on {
+        Place::Element(_) => true,
+        Place::Point(_, judged, listed) => *listed && judged.as_ref().is_none_or(risky),
+    };
+    if ask {
         lands(platform, window, on, (x, y), rules)?;
     }
     post(platform, window, &click(false))?;
@@ -193,7 +204,10 @@ pub(super) fn click(
     }
     let mut again = || {
         stop_key.wait(platform, ANSWERS, sleep)?;
-        lands(platform, window, on, (x, y), rules)?;
+        // Asked once: the answer is known from before the first press, and a
+        // second one that comes later makes no double click.
+        let there = covered::element_at(platform, window, (x, y), None, (false, rules));
+        lands_on(platform, window, on, ((x, y), there.as_ref()), rules)?;
         post(platform, window, &click(true))
     };
     again().map_err(|error| after(1, 2, "clicks", error))
