@@ -151,6 +151,24 @@ impl TreeReader {
         let Some(first) = self.asked(point, place)? else {
             return Ok(None);
         };
+        {
+            use windows::Win32::UI::Accessibility::*;
+            // SAFETY: a probe.
+            let all = unsafe {
+                [
+                    first.CurrentFrameworkId(),
+                    first.CurrentClassName(),
+                    first.CurrentName(),
+                ]
+            };
+            println!(
+                "PROBE at {},{}: {:?}",
+                point.x,
+                point.y,
+                all.map(|one| one.map(|one| format!("{one:?}")).unwrap_or_default())
+            );
+            let _ = UIA_EditControlTypeId;
+        }
         if !chromium(&first)? {
             return Ok(Some(first));
         }

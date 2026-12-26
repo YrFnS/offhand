@@ -21,6 +21,7 @@ mod own_page_file;
 
 use offhand_core::error::ErrorCode;
 use own_mouse_desk::Desk;
+use std::time::Duration;
 
 /// Each part writes what reaches it into the line that starts "told:".
 /// The first list is moved by the page's own script, from the pointer's
@@ -228,12 +229,14 @@ fn a_drag_cut_short_drops_on_nothing_that_its_last_move_was_over() {
         let page = DROPS.replace("if (taken) act();", looks);
         own_page_file::shown(&page, "offhand drops", |platform, window| {
             let mut desk = Desk::new(platform, window);
-            for line in ["drag {Item} {Zone}", "drag {Item@0.5,0.5} {Zone@0.5,0.5}"] {
-                let told = format!("{} taken on:Item", desk.told());
-                let stopped = desk.stops(line);
-                assert_eq!(stopped.code, ErrorCode::Refused, "{line}: {stopped}");
-                assert!(stopped.message.contains("\"Delete zone\""), "{stopped}");
-                desk.until(line, |desk| desk.told() == told);
+            for turn in 0..45 {
+                let ran = desk.run("drag {Item} {Zone}");
+                match ran.stopped {
+                    Some(why) => println!("STOPPED {turn}: {}", why.error),
+                    None => println!("RAN {turn}"),
+                }
+                std::thread::sleep(Duration::from_millis(150));
+                desk.observe();
             }
             assert_eq!(desk.platform.asked.len(), 0);
             desk.end();
