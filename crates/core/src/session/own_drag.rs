@@ -30,7 +30,7 @@
 use std::time::Duration;
 
 use super::menu::{self, Sends};
-use super::own_mouse::{ANSWERS, aim, lands};
+use super::own_mouse::{aim, lands};
 use super::own_post::shown;
 use super::point::Place;
 use super::stop_key::StopKey;
@@ -43,6 +43,14 @@ use crate::safety::RiskRules;
 /// `drive.pointer_speed` says another speed. That one is 0 by default, a jump,
 /// and an app that is posted a jump sees no drag.
 const SPEED: u32 = 1_500;
+
+/// How long an app is given to act on the press and the moves before what is
+/// at the end is judged for the drop: a browser answers for a busy page with
+/// what was there before.
+// Fixed: 0 would drop on what nobody judged. No double click bounds it, as it
+// does the wait of `own_mouse`. After 100 ms a page that was busy for 400 ms
+// was dropped on, 3 times of 3.
+const ANSWERS: Duration = Duration::from_millis(500);
 
 /// A button that is down in `window` since a press at `start`, last moved
 /// to `at`. Dropping it while the button is down lets it go.

@@ -1,7 +1,9 @@
 //! `drag` on the agent's own desktop: judged at both ends, posted in
 //! steps, and the button let go however it ends.
 
-use super::fixtures::{WINDOW, batch, fake, fake_with, show, tree_with};
+use std::time::Duration;
+
+use super::fixtures::{WINDOW, batch, fake, fake_with, show, tree_with, window};
 use super::own_input_tests::{observed, posted, run, untouched};
 use super::own_mouse_tests::holding;
 use super::point_fixtures::{Change, Desk};
@@ -224,6 +226,21 @@ fn the_end_is_judged_again_before_the_button_goes_up_on_it() {
     }
 }
 
+/// A page that is busy when the button goes down says for a while what was
+/// at the end before.
+#[test]
+fn an_app_that_answers_the_press_late_is_not_dropped_on() {
+    let mut fake = fake();
+    let (session, number) = observed(Mode::Background, Desktop::Own, &mut fake);
+    let mut session = session.with_pause(fake.sleeper());
+    let late = fake.slept() + Duration::from_millis(450);
+    fake.set_window_after(late, window(), holding("To", "Delete here", (200, 115)));
+    let ran = session.run(&mut fake, number, &batch("drag #2 #4"));
+    let stop = ran.unwrap().stopped.expect("the end is another one");
+    assert_eq!(stop.error.code, ErrorCode::Refused, "{stop:?}");
+    ended(&fake, DragPart::LetGo);
+}
+
 #[test]
 fn a_drag_from_one_window_to_another_is_refused_unasked() {
     let mut root = RawElement::new(super::fixtures::handle(20), Role::Window, "Confirm");
@@ -243,7 +260,7 @@ fn a_drag_from_one_window_to_another_is_refused_unasked() {
     let dialog = Window {
         handle: WindowHandle(8),
         bounds,
-        ..super::fixtures::window()
+        ..window()
     };
     let mut fake = fake_with(tree_with("Save draft", |_| {}));
     fake.set_owned(WINDOW, dialog, root);
