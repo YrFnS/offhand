@@ -5,6 +5,7 @@
 //! the keys, and must hold every point the line moves the pointer to.
 
 use super::admit::Step;
+use super::fresh::Spot;
 use super::point::Place;
 use crate::error::{Error, ErrorCode};
 use crate::perception::Bounds;
@@ -18,6 +19,33 @@ pub(super) struct Aim {
     pub y: i32,
     /// The window the element is in, when the session's window owns it.
     pub owned: Option<WindowHandle>,
+}
+
+/// The middle of the element, where the pointer goes.
+pub(super) fn middle(spot: &Spot) -> Result<Aim, Error> {
+    let nowhere = || {
+        Error::new(
+            ErrorCode::Refused,
+            format!("#{} has no place on screen", spot.element.id),
+        )
+    };
+    // An empty rectangle has no middle inside the element.
+    let bounds = spot
+        .element
+        .bounds
+        .filter(|bounds| bounds.width > 0 && bounds.height > 0)
+        .ok_or_else(nowhere)?;
+    let half = |start: i32, size: u32| {
+        i32::try_from(i64::from(start) + i64::from(size / 2))
+            .ok()
+            .ok_or_else(nowhere)
+    };
+    Ok(Aim {
+        id: spot.element.id,
+        x: half(bounds.x, bounds.width)?,
+        y: half(bounds.y, bounds.height)?,
+        owned: spot.window,
+    })
 }
 
 /// Whether `of`, whose rectangle is `bounds`, is what shows at the point of

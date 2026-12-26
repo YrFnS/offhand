@@ -63,6 +63,12 @@ of these is an open fault: those are in the
 
 ## All systems
 
+- Before the real mouse presses, offhand asks the app what is there, and presses no
+  button, link or the like with a risk word that is over the element. An app that
+  does not say is clicked all the same, unless the snapshot lists such a button
+  there. What comes over the end of a drag after its press is not seen.
+  At a pixel offhand goes by the innermost thing the app names, not by a button around
+  it.
 - A table is told by its rows where its app lists rows, or cells with a place on
   the screen. One with another table in it, or with more than six controls in one
   cell, is listed as anything else is. JSON lists every element alone.

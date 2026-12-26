@@ -130,6 +130,20 @@ pub(super) fn holding(name: &str, inside: &str, (x, y): (i32, i32)) -> RawElemen
     })
 }
 
+/// An app can name the text on the button, not the button.
+#[test]
+fn a_press_that_would_land_on_the_text_of_another_risky_button_is_refused() {
+    let mut tree = holding("To", "Delete all", (200, 115));
+    let to = tree.children.iter_mut().find(|child| child.name == "To");
+    let button = &mut to.unwrap().children[0];
+    let mut text = RawElement::new(handle(22), Role::Text, "Delete all");
+    text.bounds = button.bounds;
+    button.children = vec![text];
+    let mut fake = fake_with(tree);
+    assert_eq!(run(&mut fake, "click #4 right"), Some(ErrorCode::Refused));
+    assert!(untouched(&fake));
+}
+
 /// The button goes down on what is at the middle of the element a line
 /// names, and that is what may not be a surprise to the person.
 #[test]

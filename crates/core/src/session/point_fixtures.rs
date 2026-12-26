@@ -72,6 +72,8 @@ pub(super) struct Desk {
     pub blind: bool,
     /// The window's tree from the moment the person has answered.
     pub next: Option<RawElement>,
+    /// The window's tree from the first move of the real pointer on.
+    pub hovered: Option<RawElement>,
     /// How often it was asked what is at a point.
     pub asked_at: usize,
     /// So often it says that this is at a point, whatever is there: a browser
@@ -93,6 +95,7 @@ impl Desk {
             later: None,
             blind: false,
             next: None,
+            hovered: None,
             asked_at: 0,
             guesses: None,
             meanwhile: None,
@@ -133,7 +136,12 @@ impl Platform for Desk {
     }
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
-        self.fake.input(event)
+        self.fake.input(event)?;
+        let moves = matches!(event, InputEvent::PointerMove { .. });
+        if let Some(hovered) = self.hovered.take_if(|_| moves) {
+            show(&mut self.fake, hovered);
+        }
+        Ok(())
     }
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {

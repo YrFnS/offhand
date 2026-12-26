@@ -18,8 +18,8 @@
 use std::time::Duration;
 
 use super::admit::{self, Step};
-use super::drive::middle;
 use super::fresh::Spot;
+use super::front::middle;
 use super::point::Place;
 use crate::actions::{Button, Command, KeyPress, Modifiers};
 use crate::config::Limits;
@@ -230,6 +230,7 @@ fn shown(platform: &mut dyn Platform, list: WindowHandle, id: u32) -> Result<Vec
             handle,
             window: Some(list),
             risky_there: false,
+            texts: Vec::new(),
         };
         let at = middle(&spot).ok()?;
         let listed = spot.element.capabilities.select && !spot.element.name.is_empty();

@@ -307,6 +307,11 @@ impl Down {
         !self.0.borrow().is_empty()
     }
 
+    pub fn button(&self) -> bool {
+        let button = |owed: &InputEvent| matches!(owed, InputEvent::ButtonUp(_));
+        self.0.borrow().iter().any(button)
+    }
+
     /// Whether `event` presses or lets go of a key that a `hold` line has
     /// down, as a shortcut does that is written with it: that is not posted.
     pub fn has(&self, event: &InputEvent) -> bool {

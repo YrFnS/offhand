@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use super::ask::{self, Asking};
 use super::close::Closing;
-use super::drive::middle;
 use super::fresh::{self, Spot};
+use super::front::middle;
 use super::names::named_elements;
 use super::point::{Frame, Place, Points};
 use super::state;
@@ -132,9 +132,11 @@ fn see(
         .map(|id| fresh::named(platform, snapshot, id))
         .collect::<Result<Vec<_>, _>>()?;
     for spot in &mut named {
-        let at = middle(spot).ok().map(|aim| (aim.x, aim.y));
+        let Ok(aim) = middle(spot) else { continue };
+        let at = (aim.x, aim.y);
         let judged = Some(spot.element.name.as_str());
-        spot.risky_there = at.is_some_and(|at| covered::risky_at(snapshot, rules, at, judged));
+        spot.risky_there = covered::risky_at(snapshot, rules, at, judged);
+        spot.texts = covered::texts_in(snapshot, rules, at, spot.element.id);
     }
     let points = Points::read(platform, frame, command, (snapshot, rules))?;
     Ok(Seen {

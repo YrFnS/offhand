@@ -261,6 +261,7 @@ fn it_ends_when_its_time_is_over() {
         handle: super::fixtures::handle(3),
         window: None,
         risky_there: false,
+        texts: Vec::new(),
     };
     let made = button(
         &mut fake,
