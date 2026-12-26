@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use super::action::ElementAction;
+use super::ahead::Ahead;
 use super::answer::Answer;
 use super::capture::{CaptureTarget, Captured};
 use super::clipboard::Clipboard;
@@ -91,15 +92,13 @@ impl FakePlatform {
         Self::default()
     }
 
-    /// Scripts a window and its tree, in place of any window with the same
-    /// handle.
+    /// Scripts a window and its tree, in place of any with the same handle.
     pub fn set_window(&mut self, window: Window, tree: RawElement) {
         self.scripted.retain(|(old, _)| old.handle != window.handle);
         self.scripted.push((window, tree));
     }
 
-    /// Makes the next call to any `Platform` method fail with `error` and
-    /// do nothing else.
+    /// Makes the next call to any `Platform` method only fail with `error`.
     pub fn fail_next(&mut self, error: Error) {
         self.fail_after(0, error);
     }
@@ -129,10 +128,8 @@ impl FakePlatform {
         &self.asked
     }
 
-    /// Scripts what the person does with the watched key: the moments one
-    /// call to `presses` reports, oldest first. Each call that reads a
-    /// watch already started takes the oldest script; with none left, the
-    /// person pressed nothing.
+    /// Scripts the moments one call to `presses` reports, oldest first. Each
+    /// call that reads a watch already started takes the oldest script.
     pub fn press(&mut self, moments: &[Instant]) {
         self.pressed.push_back(moments.to_vec());
     }
@@ -140,14 +137,13 @@ impl FakePlatform {
     /// Makes this desktop count the keys offhand posts, as a real one does:
     /// its watch cannot tell them from the person's. From now on, each time
     /// `input` posts the watched key going down, the next `presses` reports
-    /// a press stamped `lag` after that post, beside what is scripted.
+    /// a press stamped `lag` after that post.
     pub fn echo(&mut self, lag: Duration) {
         self.echo = Some(lag);
     }
 
-    /// The person's own mouse and keyboard, for a test to script, and what
-    /// the watch for them was asked. That watch is not one of the calls
-    /// `fail_next` and `fail_after` count: it fails by its own script.
+    /// The person's own mouse and keyboard, for a test to script. Their watch
+    /// fails by its own script, not by `fail_next`.
     pub const fn person(&mut self) -> &mut FakePerson {
         &mut self.person
     }
@@ -214,6 +210,10 @@ impl Platform for FakePlatform {
 
     fn made_by(&mut self, window: WindowHandle) -> MadeBy {
         self.maker_of(window)
+    }
+
+    fn ahead(&mut self, window: WindowHandle) -> Option<Ahead> {
+        self.ahead_of(window)
     }
 
     fn menu(&mut self, window: WindowHandle) -> Result<Menu, Error> {

@@ -5,7 +5,7 @@ use super::{FakePlatform, Received};
 use crate::actions::WindowChange;
 use crate::error::Error;
 use crate::perception::Bounds;
-use crate::platform::{MadeBy, Placed, WindowHandle, WindowState};
+use crate::platform::{Ahead, MadeBy, Placed, WindowHandle, WindowState};
 
 /// How the scripted desktop answers a request to bring a window to the
 /// front.
@@ -38,6 +38,8 @@ pub(super) struct Placing {
     stays: Vec<WindowHandle>,
     /// Who made a window, where a test says so.
     made: Vec<(WindowHandle, MadeBy)>,
+    /// What another process holds a yes to.
+    ahead: Option<Ahead>,
 }
 
 impl FakePlatform {
@@ -56,6 +58,16 @@ impl FakePlatform {
         let mut made = self.placing.made.iter();
         made.find(|(of, _)| *of == window)
             .map_or(MadeBy::Unknown, |(_, made)| *made)
+    }
+
+    /// Scripts the yes another process holds from now on.
+    pub fn set_ahead(&mut self, ahead: Option<Ahead>) {
+        self.placing.ahead = ahead;
+    }
+
+    pub(super) fn ahead_of(&self, window: WindowHandle) -> Option<Ahead> {
+        let ahead = self.placing.ahead.as_ref();
+        ahead.filter(|ahead| ahead.window == window).cloned()
     }
 
     /// Every window that was asked to close, oldest first.

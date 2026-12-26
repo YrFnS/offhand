@@ -50,12 +50,12 @@ const NAMES: [&str; 8] = [
 /// One button, as the person was shown it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Button {
-    window: WindowHandle,
+    pub window: WindowHandle,
     role: Role,
     name: String,
     /// The scheme and the host of the page that draws it. None where no page
     /// does.
-    site: Option<String>,
+    pub site: Option<String>,
 }
 
 /// What the person said of one button.
@@ -78,7 +78,7 @@ enum Lasts {
 
 /// The scheme and the host of `address`. None for a page that gives none:
 /// nothing would tell it from another.
-fn site(address: &str) -> Option<String> {
+pub(super) fn site(address: &str) -> Option<String> {
     let (scheme, rest) = address.split_once(':')?;
     // A file is a site of its own.
     if scheme == "file" {
@@ -92,7 +92,7 @@ fn site(address: &str) -> Option<String> {
 }
 
 /// Whether a document, as a page is, has the element `id` in it.
-fn in_a_document(snapshot: &Snapshot, id: u32) -> bool {
+pub(super) fn in_a_document(snapshot: &Snapshot, id: u32) -> bool {
     let all = snapshot.elements();
     let Some(at) = all.iter().position(|one| one.id == id) else {
         return true;
@@ -103,6 +103,11 @@ fn in_a_document(snapshot: &Snapshot, id: u32) -> bool {
         depth = depth.min(above.depth);
         holds && above.role == Role::Document
     })
+}
+
+/// Whether a button of this name sends, and nothing else.
+pub(super) fn sends(name: &str, rules: &RiskRules) -> bool {
+    rules.only_risk(name, SEND) && RiskRules::is_one_of(name, &NAMES)
 }
 
 /// The button that `command` presses, when a yes to it may last.
@@ -123,8 +128,7 @@ pub(super) fn button(
         return None;
     };
     let element = element.filter(|_| modifiers.is_empty())?;
-    let sends = rules.only_risk(&element.name, SEND) && RiskRules::is_one_of(&element.name, &NAMES);
-    if element.role != Role::Button || !sends {
+    if element.role != Role::Button || !sends(&element.name, rules) {
         return None;
     }
     // One in a dialog of the window is not in the window they said yes to,
@@ -201,11 +205,7 @@ impl Asking {
     /// offhand's own words come first, as in every question.
     fn offers(&self, button: &Button) -> String {
         let seconds = self.wait.as_millis().div_ceil(1000);
-        let minutes = self.lasting.as_secs() / 60;
-        let minutes = match minutes {
-            1 => "minute".to_owned(),
-            minutes => format!("{minutes} minutes"),
-        };
+        let minutes = for_minutes(self.lasting.as_secs() / 60);
         let mut words = format!(
             "You allowed this press of the button below. May the AI agent press it again for the \
              next {minutes} without asking you?\n\
@@ -221,6 +221,14 @@ impl Asking {
             words.push_str(&format!("\nPage: {}", shorten(&visible(site), self.chars)));
         }
         words
+    }
+}
+
+/// `minutes` as a question says them after "the next".
+pub(super) fn for_minutes(minutes: u64) -> String {
+    match minutes {
+        1 => "minute".to_owned(),
+        minutes => format!("{minutes} minutes"),
     }
 }
 

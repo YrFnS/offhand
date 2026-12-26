@@ -4,6 +4,9 @@
 //! numbering, the safety gate and mode policy stay in core.
 
 mod action;
+mod ahead;
+#[cfg(test)]
+mod ahead_tests;
 mod answer;
 mod aside;
 #[cfg(test)]
@@ -46,6 +49,7 @@ pub mod window_still;
 mod window_still_tests;
 
 pub use action::ElementAction;
+pub use ahead::{Ahead, Holds};
 pub use answer::Answer;
 pub use aside::{Aside, Missed};
 pub use capture::{CaptureTarget, Captured};

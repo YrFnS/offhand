@@ -6,6 +6,7 @@ mod act_own;
 mod act_point;
 mod act_text;
 mod agents;
+mod allow;
 mod apps;
 mod args;
 mod bench;
@@ -49,6 +50,8 @@ mod act_tests;
 mod act_window_tests;
 #[cfg(test)]
 mod agents_tests;
+#[cfg(test)]
+mod allow_tests;
 #[cfg(test)]
 mod apps_kept_tests;
 #[cfg(test)]
@@ -127,6 +130,7 @@ pub fn main() -> ExitCode {
                 command,
                 "act"
                     | "agents"
+                    | "allow"
                     | "apps"
                     | "bench"
                     | "displays"
@@ -173,6 +177,14 @@ pub fn main() -> ExitCode {
             act(&args, desktop, no_watch)
         }
         Cli::Agents(args) => report("agents", args.json, agents::show(&args)),
+        Cli::Allow(args) => {
+            let result = this_os::can_hold().and_then(|()| {
+                on_screen(args.config.as_deref(), |config, platform| {
+                    allow::run(&args, config, platform, this_os::hold)
+                })
+            });
+            report("allow", args.json, result)
+        }
         Cli::Apps(args) => {
             let result = on_screen(args.config.as_deref(), |_, platform| apps::run(platform));
             report("apps", args.json, result)

@@ -1,5 +1,8 @@
 //! Command-line argument parsing.
 
+mod allow;
+#[cfg(test)]
+mod allow_tests;
 mod bench;
 mod history;
 mod key;
@@ -26,6 +29,7 @@ use offhand_core::modes::Mode;
 use offhand_core::perception::Filter;
 use offhand_core::platform::WindowHandle;
 
+pub use self::allow::AllowArgs;
 pub use self::bench::BenchArgs;
 pub use self::history::HistoryArgs;
 pub use self::key::{KeyArgs, KeyTask};
@@ -46,6 +50,7 @@ pub enum Cli {
     /// `act` with `--no-watch`, and the desktop this run names, if any.
     ActNoWatch(Option<Desktop>, ActArgs),
     Agents(ListArgs),
+    Allow(AllowArgs),
     Apps(ListArgs),
     Models(ListArgs),
     Bench(BenchArgs),
@@ -83,6 +88,7 @@ impl Cli {
             Self::McpBoth(no_watch, _) => (None, *no_watch),
             Self::Act(_)
             | Self::Agents(_)
+            | Self::Allow(_)
             | Self::Apps(_)
             | Self::Models(_)
             | Self::Bench(_)
@@ -187,6 +193,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli, Error> {
     match command.as_str() {
         "act" => act(args),
         "agents" => list(args, Cli::Agents),
+        "allow" => allow::parse(args),
         "apps" => list(args, Cli::Apps),
         "bench" => bench::parse(args),
         "displays" => list(args, Cli::Displays),

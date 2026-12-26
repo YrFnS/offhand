@@ -189,6 +189,18 @@ that matters. `send_minutes` under `[safety]` sets the time, and `0` never asks
 this. It is for a button that says only that it sends, as "Send" or
 "Send message", and never "Send payment".
 
+To leave the computer while an agent talks to somebody for you, answer first. On
+Windows, with the chat open, run this in a terminal and leave it open:
+
+```
+offhand allow --app "Slack" --minutes 120
+```
+
+A box asks you whether agents may press Send in that window for that time. After
+a yes no session asks before that Send, also one that starts later. Paying and
+deleting still ask. The yes ends with the time, with Ctrl+C in that terminal, with
+the stop key, and when the window closes.
+
 To see what an agent does on your desktop, turn on the marks in the config file:
 
 ```toml
@@ -490,7 +502,8 @@ listen on a socket of the same computer: `offhand mcp --http` listens on
 127.0.0.1, and on Linux offhand reaches the X
 server, the session bus and the accessibility bus through their Unix
 sockets, never over the network, and refuses a `DISPLAY` that names a host
-and a bus address that names anything but a Unix socket.
+and a bus address that names anything but a Unix socket. `offhand allow` answers other
+offhands of the same computer over a named pipe that refuses every other computer.
 
 ## Benchmarks
 

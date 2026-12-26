@@ -20,6 +20,9 @@
 mod act;
 #[cfg(test)]
 mod act_tests;
+pub mod ahead;
+#[cfg(test)]
+mod ahead_tests;
 mod app_list;
 #[cfg(test)]
 mod app_list_tests;
@@ -109,6 +112,7 @@ mod program_tests;
 mod range;
 #[cfg(test)]
 mod range_tests;
+mod rights;
 mod tree;
 mod turn;
 #[cfg(test)]

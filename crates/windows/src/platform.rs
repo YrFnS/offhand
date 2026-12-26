@@ -8,9 +8,9 @@ use offhand_core::config::{Apps, Drive};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{
-    Answer, CaptureTarget, Captured, Clipboard, Drawing, ElementAction, ElementHandle, InputEvent,
-    MadeBy, Menu, PersonInput, PersonWatch, Placed, Platform, Posted, RawElement, ReadPresses,
-    Window, WindowHandle,
+    Ahead, Answer, CaptureTarget, Captured, Clipboard, Drawing, ElementAction, ElementHandle,
+    InputEvent, MadeBy, Menu, PersonInput, PersonWatch, Placed, Platform, Posted, RawElement,
+    ReadPresses, Window, WindowHandle,
 };
 
 use crate::clipboard::WindowsClipboard;
@@ -49,13 +49,9 @@ mod whole_tests;
 /// Windows, read and acted on through UI Automation. It belongs to the
 /// thread that made it.
 ///
-/// A window handle is the number Windows knows the window by, and Windows
-/// gives the number of a closed window to a new one. So `listed` keeps who
-/// made each window `windows` listed, and a handle is good only while that
-/// process still has the window (`admit`): a handle that no listing gave
-/// out, or whose window is gone, names nothing, whatever window has the
-/// number now. A window that a listed one owns has a handle too, good
-/// while it is owned (`owned`).
+/// Windows gives the number of a closed window to a new one. So `listed`
+/// keeps who made each window `windows` listed, and a handle is good only
+/// while that process still has the window (`admit`) or it is `owned`.
 ///
 /// An element handle is a number from a counter that only grows, so no two
 /// elements ever share one. `reader` keeps the live element behind every
@@ -191,6 +187,10 @@ impl Platform for WindowsPlatform {
 
     fn made_by(&mut self, window: WindowHandle) -> MadeBy {
         now(window.0).into()
+    }
+
+    fn ahead(&mut self, window: WindowHandle) -> Option<Ahead> {
+        crate::ahead::held(window)
     }
 
     fn keyboard_in(&mut self, window: WindowHandle) -> Result<WindowHandle, Error> {
