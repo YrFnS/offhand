@@ -16,12 +16,33 @@ use crate::own_desk::{all, in_front, same_front, wait_for};
 /// Whatever `run` does, Edge is ended and its folder removed, and the
 /// person's window in front must be the one it was.
 pub fn shown(page: &str, title: &str, run: impl FnOnce(WindowsPlatform, WindowHandle)) {
+    listed(
+        page,
+        title,
+        Duration::from_secs(5),
+        |mut platform, window| {
+            let ends = |root: RawElement| all(&root).iter().any(|text| text.name == "the end");
+            let whole = wait_for(|| platform.snapshot(window).is_ok_and(ends).then_some(()));
+            whole.expect("the whole page is in the tree");
+            run(platform, window);
+        },
+    );
+}
+
+/// The same as soon as Edge lists the window, before anything has read the
+/// page. `timeout` is how long an app has for one request.
+pub fn listed(
+    page: &str,
+    title: &str,
+    timeout: Duration,
+    run: impl FnOnce(WindowsPlatform, WindowHandle),
+) {
     let front = in_front();
     let name = format!("offhand-{}-{}", title.replace(' ', "-"), std::process::id());
     let folder = std::env::temp_dir().join(name);
     let job = Job::new();
     let ran = catch_unwind(AssertUnwindSafe(|| {
-        let (platform, window) = opened(&job, &folder, page, title);
+        let (platform, window) = opened(&job, &folder, page, title, timeout);
         run(platform, window);
     }));
     job.end();
@@ -31,8 +52,14 @@ pub fn shown(page: &str, title: &str, run: impl FnOnce(WindowsPlatform, WindowHa
     same_front(front);
 }
 
-fn opened(job: &Job, folder: &Path, page: &str, title: &str) -> (WindowsPlatform, WindowHandle) {
-    let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
+fn opened(
+    job: &Job,
+    folder: &Path,
+    page: &str,
+    title: &str,
+    timeout: Duration,
+) -> (WindowsPlatform, WindowHandle) {
+    let mut platform = WindowsPlatform::on_own_desktop(timeout)
         .expect("Windows makes a desktop and UI Automation starts");
     let name = platform.own_desktop().expect("it has a desktop").to_owned();
     std::fs::create_dir_all(folder).expect("the folder is made");
@@ -44,8 +71,5 @@ fn opened(job: &Job, folder: &Path, page: &str, title: &str) -> (WindowsPlatform
     let is_it = |window: &Window| window.title.starts_with(title);
     let listed = (0..2).find_map(|_| wait_for(|| platform.windows().ok()?.into_iter().find(is_it)));
     let window = listed.expect("Edge shows the page").handle;
-    let ends = |root: RawElement| all(&root).iter().any(|text| text.name == "the end");
-    let whole = wait_for(|| platform.snapshot(window).is_ok_and(ends).then_some(()));
-    whole.expect("the whole page is in the tree");
     (platform, window)
 }
