@@ -3,13 +3,17 @@
 //! keyboard alone for the few seconds it takes:
 //! `cargo test -p offhand-windows --test input -- --ignored --nocapture`.
 //!
-//! Each test starts its own Character Map (see `common`) and posts input
-//! only through `Hands`, which posts nothing unless that window is the one
-//! in front at that moment, moves the pointer only into its rectangle and
+//! Each test starts its own Character Map (see `common`) and brings it to
+//! the front as a drive session does (`common/front.rs`): where Windows
+//! refuses the front, `window front` presses and lets go of Ctrl once, in
+//! whatever window is in front then. After that the test posts input only
+//! through `Hands`, which posts nothing unless that window is the one in
+//! front at that moment, moves the pointer only into its rectangle and
 //! presses a button or turns the wheel only while the pointer is there.
 //! When the test ends, however it ends, every key and button it pressed is
 //! released and the pointer is back where the person had it. A test that
-//! could not post says `NOT VERIFIED`; one that did says `RAN`.
+//! could not post says `NOT VERIFIED` and one that did `RAN`, both with how
+//! `window front` went and what was in front before it.
 //!
 //! No test presses "Copy", presses Enter, clicks the right button or types
 //! a control character, so the clipboard is neither read nor written. The
@@ -22,6 +26,7 @@ mod common;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use common::front::{brought_forward, in_front_now, in_its_place};
 use common::{
     CharacterMap, FIELD, act, all, desktop, find, in_front, read, start, wait_for, windows,
 };
@@ -35,8 +40,8 @@ use offhand_windows::WindowsPlatform;
 use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, GetSystemMetrics, SM_CMONITORS, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SetCursorPos,
+    GetCursorPos, GetSystemMetrics, SM_CMONITORS, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SetCursorPos,
 };
 
 /// Why a test stopped posting: its window was no longer the one to post to.
@@ -77,10 +82,8 @@ struct Hands<'a> {
 
 impl Hands<'_> {
     fn post(&mut self, event: InputEvent) -> Result<(), Stopped> {
-        // SAFETY: the call takes no argument.
-        let front = unsafe { GetForegroundWindow() };
-        if front.0 as usize as u64 != self.window.0 {
-            return Err(format!("Character Map was not in front for {event:?}"));
+        if let Some(front) = in_its_place(self.platform, self.window) {
+            return Err(format!("{front} was in front for {event:?}"));
         }
         let inside = match &event {
             InputEvent::PointerMove { x, y } => holds(self.bounds, (*x, *y)),
@@ -151,11 +154,11 @@ impl Drop for Hands<'_> {
 fn run(name: &str, case: impl FnOnce(&mut Hands<'_>, &CharacterMap) -> Result<String, Stopped>) {
     let (_alone, mut platform) = desktop();
     let character_map = start(&mut platform);
+    let front = brought_forward(&mut platform, character_map.window);
     if !in_front(&mut platform, &character_map, name) {
-        println!(
-            "NOT VERIFIED: {name}: Character Map did not come to the front; nothing was posted"
-        );
-        return;
+        let now = in_front_now(&mut platform, character_map.window);
+        let why = "Character Map did not come to the front, and nothing more was posted";
+        return println!("NOT VERIFIED: {name}: {why}, {front}, after it: {now}");
     }
     let bounds = read(&mut platform, &character_map).bounds;
     let home = pointer();
@@ -171,8 +174,8 @@ fn run(name: &str, case: impl FnOnce(&mut Hands<'_>, &CharacterMap) -> Result<St
     drop(hands);
     let back = pointer() == home;
     match outcome {
-        Ok(seen) => println!("RAN: {name}: {seen}; pointer back where it was: {back}"),
-        Err(why) => println!("NOT VERIFIED: {name}: {why}"),
+        Ok(seen) => println!("RAN: {name}: {seen}; pointer back where it was: {back}; {front}"),
+        Err(why) => println!("NOT VERIFIED: {name}: {why}, {front}"),
     }
 }
 
