@@ -18,6 +18,9 @@ skip=(
   the_real_start_menus_packaged_apps_are_told_apart
   the_start_menu_tells_a_packaged_app_from_a_classic_one_before_either_starts
   two_agents_have_the_same_classic_and_the_same_packaged_app_open
+  # The same: it measures the packaged Calculator, and waits 15 seconds for
+  # one in each of its 30 runs.
+  uwp_xaml
   # These fail there, and why was not found (issue #211).
   a_dialog_and_a_tool_window_take_the_keyboard_and_a_menu_and_a_list_do_not
   agents_with_the_same_settings_each_have_a_browser_at_the_same_time
