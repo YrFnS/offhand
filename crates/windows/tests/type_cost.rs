@@ -12,23 +12,24 @@
 
 #![cfg(windows)]
 
+#[allow(dead_code)]
+mod common;
+
 use std::collections::BTreeMap;
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use common::front::drive_session;
 use offhand_core::actions::{Key, WindowChange, parse_batch};
-use offhand_core::config::{Actions, Drive, Limits};
 use offhand_core::error::Error;
-use offhand_core::modes::Mode;
 use offhand_core::perception::{Bounds, Role};
 use offhand_core::platform::{
     Answer, App, CaptureTarget, Captured, Display, ElementAction, ElementHandle, InputEvent,
     MadeBy, Menu, OpenTarget, PersonInput, PersonWatch, Placed, Platform, RawElement, ReadPresses,
     Window, WindowHandle,
 };
-use offhand_core::safety::RiskRules;
 use offhand_core::session::Session;
 use offhand_windows::WindowsPlatform;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
@@ -188,16 +189,7 @@ fn typed(text: &str, extra: usize, listing: bool) -> Duration {
         known: None,
     };
     let (_shown, window) = show(&mut platform, extra);
-    let rules = RiskRules::new(&[], &[], &[]).expect("no rules are valid rules");
-    let session = Session::unbound(Mode::Drive, rules, Limits::default(), Actions::default());
-    // Windows does not give the front to a program in the background, as this
-    // is after other tests, without a key.
-    let drive = Drive {
-        front_tap: true,
-        ..Drive::default()
-    };
-    let mut session = session.with_person(&drive);
-    session.bind(window).expect("the session had none");
+    let mut session = drive_session(window);
     runs(&mut session, &mut platform, "window front");
     runs(&mut session, &mut platform, "focus \"Field\"");
     let line = format!("type \"{text}\"");

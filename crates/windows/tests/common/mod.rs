@@ -2,8 +2,13 @@
 //!
 //! A test starts Character Map, touches that one window through
 //! accessibility only, and stops the process it started. Nothing here
-//! brings a window to the front: a test that needs its window there says
-//! which half it ran and skips the other.
+//! brings a window to the front but `front`, which is for the tests that
+//! post real input: any other test that needs its window there says which
+//! half it ran and skips the other.
+
+// Not every test that shares a Character Map brings it to the front.
+#[allow(dead_code)]
+pub mod front;
 
 use std::process::{Child, Command};
 use std::sync::{Mutex, MutexGuard, PoisonError};
