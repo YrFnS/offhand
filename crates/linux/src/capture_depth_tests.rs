@@ -1,17 +1,22 @@
-//! Pictures on X servers of another depth than 24 bits, which the test
-//! starts itself: `Xvfb`. Ignored by default; `platform_tests` says how to
-//! run them.
+//! Pictures on X servers of another depth than 24 bits, and on one with
+//! `Xft.dpi` set, which the test starts itself: `Xvfb`. Ignored by default;
+//! `platform_tests` says how to run them.
 
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 
+use offhand_core::perception::Bounds;
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{ConnectionExt as _, CreateWindowAux, WindowClass};
+use x11rb::protocol::xproto::{
+    AtomEnum, ConnectionExt as _, CreateWindowAux, PropMode, WindowClass,
+};
+use x11rb::wrapper::ConnectionExt as _;
 
-use crate::capture;
-use crate::capture_tests::done;
+use crate::capture_own_tests::made;
+use crate::capture_tests::{GREEN, colours, done};
 use crate::platform_tests::{PATIENCE, Started};
 use crate::x11::Desktop;
+use crate::{capture, display_list};
 
 /// An X server with one screen of `depth` bits, and the display it chose.
 fn server(depth: u8) -> (Started, String) {
@@ -84,4 +89,50 @@ fn a_window_and_a_display_of_30_16_and_24_bits_are_captured_in_their_colours() {
         }
         println!("RAN: a window and the display on a screen of {depth} bits in their colours");
     }
+}
+
+#[test]
+#[ignore = "starts a virtual X server of its own and sets its Xft.dpi"]
+fn with_xft_dpi_set_a_window_and_the_display_are_captured_at_their_own_pixels() {
+    let (_server, display) = server(24);
+    let open = || Desktop::connect_to(Some(&display), false, PATIENCE);
+    let (own, desktop) = (open().expect("the server"), open().expect("the server"));
+    let conn = own.conn();
+    let scale = || display_list::list(&desktop).expect("the displays")[0].scale_percent;
+    assert_eq!(scale(), 100, "a new server sets no Xft.dpi");
+    // What `xrdb -merge` does: the resources are a text on the root window.
+    let (resources, text) = (AtomEnum::RESOURCE_MANAGER, AtomEnum::STRING);
+    let twice = b"Xft.dpi:\t192\n";
+    done(conn.change_property8(PropMode::REPLACE, own.root, resources, text, twice));
+    assert_eq!(scale(), 200);
+
+    // An odd width, at a place that is no multiple of the scale.
+    let place = Bounds {
+        x: 9,
+        y: 7,
+        width: 31,
+        height: 20,
+    };
+    let window = made(&own, own.root, place, 0, false).expect("a window");
+    done(conn.map_window(window));
+    let all = 31 * 20;
+    let picture = capture::window(&desktop, window).expect("the window");
+    assert_eq!(picture.bounds, place);
+    assert_eq!((picture.width, picture.height), (31, 20));
+    assert_eq!(colours(&picture).get(&GREEN), Some(&all));
+    // The screen is the 200x100 the server was started with, and the window
+    // is on it where it was put, at its own size.
+    let screen = capture::display(&desktop, 1).expect("the display");
+    assert_eq!((screen.width, screen.height), (200, 100));
+    assert_eq!(colours(&screen).get(&GREEN), Some(&all));
+    let pixel = |x: usize, y: usize| screen.rgb[(y * 200 + x) * 3..][..3].to_owned();
+    assert_eq!(
+        (pixel(9, 7), pixel(39, 26)),
+        (GREEN.to_vec(), GREEN.to_vec())
+    );
+    assert!(pixel(8, 7) != GREEN && pixel(40, 26) != GREEN);
+    println!(
+        "RAN: with Xft.dpi 192 the display is listed at 200% and is captured at 200x100, and \
+         a window of 31x20 at 9,7 is captured there at 31x20, every pixel its own"
+    );
 }
