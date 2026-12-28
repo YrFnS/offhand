@@ -11,12 +11,13 @@ use windows::Win32::UI::Input::{
     IMO_INJECTED, IMO_SYSTEM, IMO_UNAVAILABLE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, PM_QS_POSTMESSAGE, PostMessageW, WINDOW_EX_STYLE,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WS_POPUP,
+    CreateWindowExW, DestroyWindow, MSG, PM_QS_PAINT, PM_QS_POSTMESSAGE, PM_QS_SENDMESSAGE,
+    PostMessageW, PostQuitMessage, WINDOW_EX_STYLE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_QUIT,
+    WS_POPUP,
 };
 use windows::core::w;
 
-use crate::dialog::{Button, CLASS, Click, GRACE, INPUT, class, judge, next, person, real};
+use crate::dialog::{Button, CLASS, Click, GRACE, INPUT, class, judge, next, person, quits, real};
 
 const LATE: Duration = Duration::from_secs(2);
 
@@ -162,4 +163,21 @@ fn a_click_that_a_program_posts_is_not_among_the_input_and_has_no_device() {
     assert!(next(PM_QS_POSTMESSAGE).is_none());
     // SAFETY: this thread made the window just above.
     unsafe { DestroyWindow(made) }.expect("it is there");
+}
+
+/// A request to end the thread is no input either. Wherever it is read,
+/// it ends the question and is put back for the loop around it.
+#[test]
+fn a_request_to_end_the_thread_is_read_with_what_is_posted_and_put_back() {
+    // SAFETY: the call takes a number and no pointer.
+    unsafe { PostQuitMessage(7) };
+    assert!(next(INPUT).is_none(), "it is not among the input");
+    let rest = PM_QS_POSTMESSAGE | PM_QS_PAINT | PM_QS_SENDMESSAGE;
+    let request = next(rest).expect("it waits with what was posted");
+    assert_eq!((request.message, request.wParam.0), (WM_QUIT, 7));
+    assert!(quits(&request));
+    let again = next(rest).expect("it was put back");
+    assert_eq!((again.message, again.wParam.0), (WM_QUIT, 7));
+    assert!(!quits(&MSG::default()), "another message ends nothing");
+    assert!(next(rest).is_none(), "and puts nothing back");
 }

@@ -18,10 +18,10 @@ use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::StationsAndDesktops::{HDESK, SetThreadDesktop};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BM_CLICK, FindWindowW, GUITHREADINFO, GWL_EXSTYLE, GetDlgItem, GetForegroundWindow,
-    GetGUIThreadInfo, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IDOK, IsIconic,
-    IsWindowVisible, PostMessageW, SW_MINIMIZE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
-    SendMessageW, SetWindowPos, ShowWindow, WM_CHAR, WM_CLOSE, WM_KEYDOWN, WM_KEYUP,
+    BM_CLICK, FindWindowExW, FindWindowW, GUITHREADINFO, GWL_EXSTYLE, GetDlgItem,
+    GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
+    IDOK, IsIconic, IsWindowVisible, PostMessageW, SW_MINIMIZE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOZORDER, SendMessageW, SetWindowPos, ShowWindow, WM_CHAR, WM_CLOSE, WM_KEYDOWN, WM_KEYUP,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WS_EX_NOACTIVATE, WS_EX_TOPMOST,
 };
 use windows::core::w;
@@ -215,4 +215,79 @@ fn on_a_desktop_of_its_own_the_question_takes_no_message_for_an_answer_and_stays
     }
     drop(own);
     assert_eq!(desktop_of(this_thread()), persons, "the thread is back");
+}
+
+/// How many questions are on the desktop of the calling thread.
+fn questions() -> usize {
+    let mut found = 0;
+    // SAFETY: both strings are constants that end in a zero, and a handle
+    // that names no window makes the call fail.
+    unsafe {
+        let mut next = FindWindowExW(None, None, CLASS, w!("offhand"));
+        while let Ok(question) = next {
+            found += 1;
+            next = FindWindowExW(None, Some(question), CLASS, w!("offhand"));
+        }
+    }
+    found
+}
+
+/// Three threads ask at nearly the same time, as three offhands would. The
+/// second waits for the first and is then shown for the rest of its own
+/// time; the third has less time than the first takes and is never shown.
+#[test]
+#[ignore = "makes a desktop of its own and shows offhand's question there twice, with its sound"]
+fn questions_asked_at_once_are_shown_one_after_the_other() {
+    let _alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+    let own = OwnDesktop::make().expect("Windows makes a desktop and puts this thread on it");
+    let desktop = own.handle().0 as usize;
+    let join = move || {
+        // SAFETY: the handle is open until `own` is dropped, after each
+        // thread has ended, and the thread has no window yet.
+        unsafe { SetThreadDesktop(HDESK(desktop as *mut c_void)) }
+            .expect("the thread joins the desktop");
+    };
+    let millis = Duration::from_millis;
+    let asks = move |wait: Duration| {
+        std::thread::spawn(move || {
+            join();
+            sleep(millis(300));
+            let started = Instant::now();
+            let answer = crate::dialog::ask("A test of offhand. It closes itself.", wait);
+            (answer, started.elapsed())
+        })
+    };
+    let (second, third) = (asks(millis(3000)), asks(millis(600)));
+    let counting = std::thread::spawn(move || {
+        join();
+        let started = Instant::now();
+        let mut most = 0;
+        while started.elapsed() < millis(3700) {
+            most = most.max(questions());
+            sleep(millis(10));
+        }
+        most
+    });
+    let first = crate::dialog::ask("A test of offhand. It closes itself.", millis(1500));
+    let (second, second_took) = second.join().expect("the second thread ends");
+    let (third, third_took) = third.join().expect("the third thread ends");
+    let most = counting.join().expect("the counting thread ends");
+
+    assert_eq!(most, 1, "never two questions on the screen");
+    assert_eq!(first, Ok(Answer::TimedOut));
+    assert_eq!(second, Ok(Answer::TimedOut), "shown after the first");
+    assert!(second_took >= millis(3000), "its own time: {second_took:?}");
+    assert!(second_took < millis(3500), "and no more: {second_took:?}");
+    assert_eq!(third, Ok(Answer::TimedOut), "its turn never came");
+    assert!(
+        third_took >= millis(600) && third_took < millis(1100),
+        "{third_took:?}"
+    );
+    assert_eq!(questions(), 0, "nothing is left there");
+    println!(
+        "RAN: three threads asked at once; at most {most} question was on the screen; the \
+         second answered {second:?} after {} ms and the third, never shown, {third:?} after {} ms",
+        second_took.as_millis(),
+        third_took.as_millis()
+    );
 }
