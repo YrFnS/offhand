@@ -327,7 +327,7 @@ fn no_bus_address_opens_a_tcp_connection() {
 #[test]
 fn zbus_is_built_without_its_own_way_to_a_bus() {
     let manifest = include_str!("../../../Cargo.toml");
-    let wanted = r#"zbus = { version = "6.7.0", default-features = false, features = ["core"] }"#;
+    let wanted = r#"zbus = { version = "6.9.0", default-features = false, features = ["core"] }"#;
     assert!(manifest.contains(wanted), "the zbus line changed");
     let lock = include_str!("../../../Cargo.lock");
     for built in ["zocket", "zruntime", "async-io", "socket2", "tokio"] {
