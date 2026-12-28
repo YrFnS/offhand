@@ -140,9 +140,9 @@ pub struct Limits {
     /// The longest one request to an app may take, in milliseconds, so a
     /// hung app fails a call instead of hanging it. A snapshot has the same
     /// time once more for the columns of the rows of its lists, and says
-    /// which rows it did not come to. On the agent's own desktop an app that
-    /// answers has 15 times as long for a request about a whole window. At
-    /// least 50 (see `request`).
+    /// which rows it did not come to. On Windows an app that answers a
+    /// message in that time has 15 times as long for a request about a whole
+    /// window. At least 50 (see `request`).
     pub request_millis: u32,
     /// The most times a batch that acted looks at its window again for a
     /// change, before it reports that it saw none. 0 looks not at all. At

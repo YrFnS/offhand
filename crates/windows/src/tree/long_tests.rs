@@ -18,15 +18,13 @@ fn now(reader: &TreeReader) -> u32 {
 }
 
 #[test]
-fn only_a_request_for_a_whole_window_has_longer_and_only_when_told() {
+fn only_a_request_for_a_whole_window_has_longer_on_either_desktop() {
     let _one = one_reader();
     let _apartment = ComApartment::new().expect("COM starts");
     let window = Field::new(0);
-    let mut reader = TreeReader::new(Duration::from_secs(3)).expect("UI Automation starts");
+    // As `WindowsPlatform::new` makes it, for the person's desktop too.
+    let reader = TreeReader::new(Duration::from_secs(3)).expect("UI Automation starts");
     let during = |reader: &TreeReader| reader.for_long(window.0, || Ok(now(reader)));
-    assert_eq!(during(&reader), Ok(3000));
-
-    reader.read_for_long();
     assert_eq!(during(&reader), Ok(45_000));
     assert_eq!(now(&reader), 3000);
     let failed = reader.for_long(window.0, || Err::<(), _>(E_FAIL.into()));
@@ -38,8 +36,7 @@ fn only_a_request_for_a_whole_window_has_longer_and_only_when_told() {
 fn an_app_that_hangs_is_not_asked_for_a_whole_window() {
     let _one = one_reader();
     let _apartment = ComApartment::new().expect("COM starts");
-    let mut reader = TreeReader::new(Duration::from_millis(50)).expect("UI Automation starts");
-    reader.read_for_long();
+    let reader = TreeReader::new(Duration::from_millis(50)).expect("UI Automation starts");
     // A window whose thread takes no message until the test is over.
     let (made, window) = channel();
     let (over, wait) = channel::<()>();

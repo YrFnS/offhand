@@ -177,7 +177,7 @@ impl TreeReader {
             shown_request: look::request(&automation, &control_view)?,
             automation,
             timeout,
-            long: timeout,
+            long: timeout.saturating_mul(long::TIMES),
             auto_set_focus_off,
             tree_request,
             element_request,
@@ -265,9 +265,9 @@ impl TreeReader {
         // One snapshot takes two requests more, so at most 24 250 ms, and
         // the columns of its rows, for which it has 3000 ms and the last
         // request it starts in them, 30 250 ms, and 36 250 ms with as much
-        // for elements without an id (`no_id`). On offhand's own desktop the
-        // eight requests before the columns may each take 15 times as long
-        // (`long`), and that only from an app that hangs after it answered.
+        // for elements without an id (`no_id`). Each of the eight requests
+        // before the columns may take 15 times as long (`long`), and that
+        // only from an app that is slow or hangs after it answered a message.
         loop {
             // SAFETY: both are live COM objects, which is all the call needs.
             let tree = unsafe { window.BuildUpdatedCache(&self.tree_request) }?;

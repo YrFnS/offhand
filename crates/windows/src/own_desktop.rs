@@ -254,7 +254,6 @@ impl WindowsPlatform {
         // The desktop first: the thread is on it when UI Automation starts.
         let own = OwnDesktop::make()?;
         let mut platform = Self::new(timeout)?;
-        platform.reader.read_for_long();
         // One that fails is only slow to read a window with a long rich text.
         _ = platform.reader.read_rich_text_through_msaa();
         platform.own = Some(own);
