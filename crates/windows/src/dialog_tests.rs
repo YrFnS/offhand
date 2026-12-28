@@ -17,7 +17,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-use crate::dialog::{Button, CLASS, Click, GRACE, INPUT, class, judge, next, person, quits, real};
+use crate::dialog::{
+    Button, CLASS, Click, GRACE, INPUT, after, class, judge, next, person, quits, real,
+};
 
 const LATE: Duration = Duration::from_secs(2);
 
@@ -86,6 +88,28 @@ fn a_press_right_after_the_window_opened_is_ignored_and_its_release_with_it() {
         clicked(early(press(yes), GRACE), early(release(yes), GRACE)),
         Some(Answer::Yes)
     );
+}
+
+/// A press is as old as Windows stamped it, however late it is read.
+#[test]
+fn a_press_is_timed_by_when_it_happened_and_not_by_when_it_was_read() {
+    let read = Duration::from_secs(3);
+    let millis = Duration::from_millis;
+    assert_eq!(after(1000, 1100, read), millis(100), "read late");
+    assert_eq!(after(1000, 1500, read), GRACE);
+    assert_eq!(after(1000, 1000, read), Duration::ZERO);
+    assert_eq!(after(1000, 900, read), Duration::ZERO, "from before it");
+    // The clock of Windows starts again.
+    assert_eq!(after(u32::MAX - 99, 100, read), millis(200));
+    assert_eq!(after(100, u32::MAX - 99, read), Duration::ZERO);
+    // No stamp makes a press older than the window has been shown.
+    assert_eq!(after(1000, 9000, millis(40)), millis(40));
+    // So a press from the first moment is ignored whenever it is read.
+    let early = Click {
+        after: after(1000, 1100, read),
+        ..press(Some(Button::Yes))
+    };
+    assert_eq!(clicked(early, release(Some(Button::Yes))), None);
 }
 
 #[test]

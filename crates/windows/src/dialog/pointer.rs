@@ -1,15 +1,14 @@
 //! What the pointer did in the question's window: which button a press or
-//! a release was on, and whether the button of the mouse is still down.
-//! Whose press it was is `dialog::person`.
+//! a release was on, and whether the pointer is still on it. Whose press it
+//! was is `dialog::person`.
 
 use std::time::Duration;
 
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::PtInRect;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, GetWindowRect, IDC_ARROW, IsChild, LoadCursorW, MSG, SM_SWAPBUTTON,
-    SetCursor, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    GetCursorPos, GetWindowRect, IDC_ARROW, IsChild, LoadCursorW, MSG, SetCursor, WM_LBUTTONDOWN,
+    WM_LBUTTONUP,
 };
 
 use super::window::Shown;
@@ -34,7 +33,18 @@ impl Shown {
             return None;
         }
         // Where the pointer was, on the screen: not what the message says.
-        let at = message.pt;
+        let on = self.on(message.pt);
+        Some(Click {
+            release,
+            person,
+            on,
+            after,
+        })
+    }
+
+    /// The button at a point of the screen, where the question's window is
+    /// what shows there.
+    fn on(&self, at: POINT) -> Option<Button> {
         let holds = |button: HWND| {
             let mut place = RECT::default();
             // SAFETY: the pointers are to locals: the first call fills
@@ -44,7 +54,7 @@ impl Shown {
                     && PtInRect(&raw const place, at).as_bool()
             }
         };
-        let on = if !window_list::shows_at(self.window, at.x, at.y) {
+        if !window_list::shows_at(self.window, at.x, at.y) {
             None
         } else if holds(self.yes) {
             Some(Button::Yes)
@@ -52,24 +62,15 @@ impl Shown {
             Some(Button::No)
         } else {
             None
-        };
-        Some(Click {
-            release,
-            person,
-            on,
-            after,
-        })
+        }
     }
-}
 
-/// Whether the button a click is made with is held down at this moment: the
-/// left one, or the right one for a person who swapped the two.
-pub(super) fn down() -> bool {
-    // SAFETY: both calls take a number and no pointer.
-    unsafe {
-        let swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
-        let button = if swapped { VK_RBUTTON } else { VK_LBUTTON };
-        GetAsyncKeyState(i32::from(button.0)) < 0
+    /// Whether the pointer is on `button` at this moment. No when Windows
+    /// does not say where it is.
+    pub(super) fn under(&self, button: Button) -> bool {
+        let mut at = POINT::default();
+        // SAFETY: the pointer is to `at`, which the call fills.
+        unsafe { GetCursorPos(&raw mut at) }.is_ok() && self.on(at) == Some(button)
     }
 }
 
