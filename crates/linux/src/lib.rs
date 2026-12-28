@@ -231,6 +231,8 @@ mod stand_in_tests;
 mod table;
 #[cfg(test)]
 mod table_tests;
+#[cfg(test)]
+mod toolkit_live_tests;
 mod tree;
 #[cfg(test)]
 mod tree_one_tests;
