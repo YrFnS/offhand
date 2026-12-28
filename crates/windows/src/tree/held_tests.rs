@@ -71,7 +71,7 @@ impl Field {
 
 /// A text field with `text` in it, in the window `parent` when it is a part.
 /// It takes no focus, and one that is no part is far outside every display.
-fn made(text: PCWSTR, style: WINDOW_STYLE, parent: Option<HWND>) -> HWND {
+pub(super) fn made(text: PCWSTR, style: WINDOW_STYLE, parent: Option<HWND>) -> HWND {
     let place = if parent.is_some() { 0 } else { -30_000 };
     // SAFETY: the strings are literals that end in a zero, and every other
     // argument is a value or none.
@@ -116,7 +116,7 @@ fn a_window_that_is_a_password_field_is_not_asked_what_it_holds() {
             (window, tree.expect("the field is read"))
         };
         let holdings = of_window(&window, &tree, &reader.holdings_request);
-        holdings.expect("the field answers")
+        holdings.expect("the field answers").0
     };
     let plain: Vec<_> = held(0).into_values().map(|held| held.value).collect();
     assert_eq!(plain, [Some("made-up".to_owned())]);
@@ -149,7 +149,7 @@ fn what_is_inside_a_password_field_is_not_asked_what_it_holds() {
     let ask = reader.to_ask(window.0, &tree, &[]);
     let ask = ask.expect("the tree says what to ask");
     let holdings = reader.holdings((window.0, &element), &tree, &ask);
-    let holdings = holdings.expect("the fields answer");
+    let (holdings, _) = holdings.expect("the fields answer");
     let mut held: Vec<_> = holdings.into_values().filter_map(|one| one.value).collect();
     held.sort();
     assert_eq!(held, ["beside", "made-up"]);

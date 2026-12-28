@@ -24,19 +24,24 @@
 
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
+use std::time::Instant;
 
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
     UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_DataItemControlTypeId,
-    UIA_DocumentControlTypeId, UIA_IsPasswordPropertyId,
+    UIA_DocumentControlTypeId, UIA_E_ELEMENTNOTAVAILABLE, UIA_IsPasswordPropertyId,
     UIA_IsRangeValuePatternAvailablePropertyId, UIA_IsTextPatternAvailablePropertyId,
     UIA_IsValuePatternAvailablePropertyId, UIA_LegacyIAccessibleDescriptionPropertyId,
     UIA_LegacyIAccessibleValuePropertyId, UIA_ListItemControlTypeId, UIA_PROPERTY_ID,
     UIA_RangeValueValuePropertyId, UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId,
 };
-use windows::core::Result;
+use windows::core::{HRESULT, Result};
 
+use super::TreeReader;
+use super::columns::ToAsk;
+use super::joined::{self, Joined};
 use crate::cache;
 use crate::mapping::{self, Properties};
 use crate::range;
@@ -94,6 +99,14 @@ pub(super) fn condition(automation: &IUIAutomation2) -> Result<IUIAutomationCond
     unsafe { automation.CreateAndCondition(&not_password, &holds) }
 }
 
+/// Whether `condition` matches an element of that control type, from what
+/// the tree says of it: whether it is `valued`, which is to have the Value
+/// pattern, and whether it is a password field.
+pub(super) fn listed(control_type: UIA_CONTROLTYPE_ID, valued: bool, password: bool) -> bool {
+    let kinds = || ROWS.into_iter().chain(range::ROLES);
+    !password && (valued || kinds().any(|kind| kind == control_type))
+}
+
 /// Whether the query is worth a request for one element: it has a value
 /// that may be read, or it is a row outside a password field.
 pub(super) fn asked(control_type: UIA_CONTROLTYPE_ID, properties: &Properties) -> bool {
@@ -129,30 +142,61 @@ pub(super) fn said(described: Option<String>, value: Option<String>) -> Option<S
 /// `condition`. `tree` is what the read just before it answered. The filter
 /// leaves out elements below the one asked and never that one, so a window
 /// that is a password field itself is not asked.
+///
+/// The answer is joined to the tree by the runtime id of each element, and
+/// for those without one by their place (`joined`), which is the second
+/// that is returned.
 pub(super) fn of_window(
     window: &IUIAutomationElement,
     tree: &IUIAutomationElement,
     request: &IUIAutomationCacheRequest,
-) -> Result<Holdings> {
-    let mut holdings = Holdings::new();
+) -> Result<(Holdings, Joined)> {
+    let (mut holdings, mut by_place) = (Holdings::new(), Joined::default());
     if !cache::flag(tree, UIA_IsPasswordPropertyId)? {
         // SAFETY: both are live COM objects, which is all the call needs.
         let holding = unsafe { window.BuildUpdatedCache(request) }?;
-        gather(&holding, &mut holdings)?;
+        let values = joined::part(&holding, true)?;
+        // The tree is walked only for a window that has such an element.
+        if joined::by_id(&values, &mut holdings) {
+            by_place = joined::join(&joined::part(tree, false)?, &values);
+        }
     }
-    Ok(holdings)
+    Ok((holdings, by_place))
 }
 
-/// Puts what `node` and the elements below it hold into `holdings`, from
-/// their cache: no request to the window's app.
-fn gather(node: &IUIAutomationElement, holdings: &mut Holdings) -> Result<()> {
-    if let Some(id) = cache::runtime_id(node)? {
-        holdings.insert(id, read(node)?);
+impl TreeReader {
+    /// What the elements of `window` hold: one request for all of them. It
+    /// passes every column of every row, so where such rows are most of what
+    /// is to `ask`, or anything is in a password field, each other element is
+    /// asked alone, and `columns` asks the rows. Nothing is joined by its
+    /// place then.
+    pub(super) fn holdings(
+        &self,
+        (hwnd, window): (HWND, &IUIAutomationElement),
+        tree: &IUIAutomationElement,
+        ask: &ToAsk,
+    ) -> Result<(Holdings, Joined)> {
+        let mut others = Vec::new();
+        for node in &ask.others {
+            others.extend(cache::runtime_id(node)?.map(|id| (id, node)));
+        }
+        let read = |node: &&IUIAutomationElement| match self.held(node) {
+            // It went since the tree was read.
+            Err(gone) if gone.code() == HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32) => Ok(None),
+            held => held,
+        };
+        if ask.in_password || ask.rows.len() > ask.others.len() {
+            let alone = fill(Holdings::new(), others, || true, read)?;
+            return Ok((alone, Joined::default()));
+        }
+        let all = || of_window(window, tree, &self.holdings_request);
+        let (holdings, by_place) = self.for_long(hwnd, all)?;
+        // One that the request said nothing of, as a closed list of Windows
+        // Forms, says it when it is asked alone, as it is after a line.
+        let end = Instant::now() + self.timeout;
+        let holdings = fill(holdings, others, || Instant::now() < end, read)?;
+        Ok((holdings, by_place))
     }
-    for child in cache::children(node)? {
-        gather(&child, holdings)?;
-    }
-    Ok(())
 }
 
 /// Whether the value an element `held` is the start of a longer one, for all
