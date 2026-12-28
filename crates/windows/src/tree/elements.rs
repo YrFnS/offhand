@@ -17,7 +17,7 @@ use crate::cache;
 /// the way to ask one that is in none of them.
 pub(super) type HeldBy<'a> = (
     &'a mut Holdings,
-    &'a Joined,
+    Option<&'a Joined>,
     &'a mut columns::Rows,
     &'a no_id::Ask<'a>,
 );
@@ -37,38 +37,40 @@ pub(super) fn element(
     let mut properties = properties(node)?;
     properties.password |= inside_password;
     let handle = ElementHandle(first + live.len() as u64);
-    live.push(Kept {
-        element: node.clone(),
-        password: properties.password,
-    });
     // The condition in `read` already left password fields out of
     // `holdings`; `alone` leaves out what is inside one, and `no_id` takes
     // nothing that was joined to it.
     let id = cache::runtime_id(node)?;
     let identity = id.as_ref().map(RawElement::identity_of);
-    let held = match &id {
-        Some(id) => Some(holdings.remove(id)),
-        None => no_id(node, &properties, joined.held.as_ref()),
+    // One without an id is kept as the element that said what it holds.
+    let (held, kept) = match &id {
+        Some(id) => (Some(holdings.remove(id)), node.clone()),
+        None => no_id(
+            node,
+            &properties,
+            joined.and_then(|joined| joined.from.as_ref()),
+        ),
     };
+    live.push(Kept {
+        element: kept,
+        password: properties.password,
+    });
     let row = id.and_then(|id| rows.remove(&id));
     let mut below = cache::children(node)?;
-    let mut joined = joined;
+    // The place of each in the tree, by which it is joined.
+    let mut places: Vec<usize> = (0..below.len()).collect();
     if row.is_some() {
-        // What is left below is no longer at its place in the tree.
-        columns::leave_out(&mut below)?;
-        joined = Joined::nothing();
+        columns::leave_out(&mut below, &mut places)?;
     }
     properties.setting = (properties.setting).or_no_parts(|| parts::any(&below));
     let columns_unread = matches!(row, Some(None)) || held.is_none();
     let rows_unread = unloaded::some_rows(node, &below)?;
     let no_text = held::says_nothing(node, &properties, below.is_empty())?;
     let held = row.unwrap_or(held.flatten());
-    let children = below
-        .iter()
-        .enumerate()
-        .filter(|(_, child)| !left_out(child, skip))
-        .map(|(at, child)| {
-            let held = (&mut *holdings, joined.at(at), &mut *rows, no_id);
+    let children = (below.iter().zip(places))
+        .filter(|(child, _)| !left_out(child, skip))
+        .map(|(child, at)| {
+            let held = (&mut *holdings, Joined::at(joined, at), &mut *rows, no_id);
             element(child, held, (first, skip), live, properties.password)
         })
         .collect::<Result<_>>()?;

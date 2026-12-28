@@ -143,25 +143,43 @@ pub(super) fn said(described: Option<String>, value: Option<String>) -> Option<S
 /// leaves out elements below the one asked and never that one, so a window
 /// that is a password field itself is not asked.
 ///
-/// The answer is joined to the tree by the runtime id of each element, and
-/// for those without one by their place (`joined`), which is the second
-/// that is returned.
+/// The answer is joined to the tree by the runtime id of each element. For
+/// a tree with elements that have none, the request is `with_elements` in
+/// place of `plain`: its answer keeps each element, and is joined to the
+/// tree by place too (`joined`), which is the second that is returned.
 pub(super) fn of_window(
     window: &IUIAutomationElement,
     tree: &IUIAutomationElement,
-    request: &IUIAutomationCacheRequest,
-) -> Result<(Holdings, Joined)> {
-    let (mut holdings, mut by_place) = (Holdings::new(), Joined::default());
-    if !cache::flag(tree, UIA_IsPasswordPropertyId)? {
-        // SAFETY: both are live COM objects, which is all the call needs.
-        let holding = unsafe { window.BuildUpdatedCache(request) }?;
-        let values = joined::part(&holding, true)?;
-        // The tree is walked only for a window that has such an element.
-        if joined::by_id(&values, &mut holdings) {
-            by_place = joined::join(&joined::part(tree, false)?, &values);
-        }
+    (plain, with_elements): (&IUIAutomationCacheRequest, &IUIAutomationCacheRequest),
+) -> Result<(Holdings, Option<Joined>)> {
+    let mut holdings = Holdings::new();
+    if cache::flag(tree, UIA_IsPasswordPropertyId)? {
+        return Ok((holdings, None));
     }
-    Ok((holdings, by_place))
+    let tree = joined::part(tree, false)?;
+    if !tree.lists_one_without_an_id() {
+        // SAFETY: both are live COM objects, which is all the call needs.
+        let holding = unsafe { window.BuildUpdatedCache(plain) }?;
+        gather(&holding, &mut holdings)?;
+        return Ok((holdings, None));
+    }
+    // SAFETY: both are live COM objects, which is all the call needs.
+    let holding = unsafe { window.BuildUpdatedCache(with_elements) }?;
+    let values = joined::part(&holding, true)?;
+    joined::by_id(&values, &mut holdings);
+    Ok((holdings, Some(joined::join(&tree, &values))))
+}
+
+/// Puts what `node` and the elements below it hold into `holdings`, from
+/// their cache: no request to the window's app.
+fn gather(node: &IUIAutomationElement, holdings: &mut Holdings) -> Result<()> {
+    if let Some(id) = cache::runtime_id(node)? {
+        holdings.insert(id, read(node)?);
+    }
+    for child in cache::children(node)? {
+        gather(&child, holdings)?;
+    }
+    Ok(())
 }
 
 impl TreeReader {
@@ -175,7 +193,7 @@ impl TreeReader {
         (hwnd, window): (HWND, &IUIAutomationElement),
         tree: &IUIAutomationElement,
         ask: &ToAsk,
-    ) -> Result<(Holdings, Joined)> {
+    ) -> Result<(Holdings, Option<Joined>)> {
         let mut others = Vec::new();
         for node in &ask.others {
             others.extend(cache::runtime_id(node)?.map(|id| (id, node)));
@@ -187,9 +205,10 @@ impl TreeReader {
         };
         if ask.in_password || ask.rows.len() > ask.others.len() {
             let alone = fill(Holdings::new(), others, || true, read)?;
-            return Ok((alone, Joined::default()));
+            return Ok((alone, None));
         }
-        let all = || of_window(window, tree, &self.holdings_request);
+        let requests = (&self.holdings_request, &self.joined_request);
+        let all = || of_window(window, tree, requests);
         let (holdings, by_place) = self.for_long(hwnd, all)?;
         // One that the request said nothing of, as a closed list of Windows
         // Forms, says it when it is asked alone, as it is after a line.

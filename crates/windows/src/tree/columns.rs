@@ -158,14 +158,19 @@ fn is_column(node: &IUIAutomationElement) -> Result<bool> {
     Ok(is_text && cache::children(node)?.is_empty())
 }
 
-/// Leaves of what is in a row what is not told as its value.
-pub(super) fn leave_out(below: &mut Vec<IUIAutomationElement>) -> Result<()> {
+/// Leaves of what is in a row what is not told as its value, and of
+/// `places` the place of each that went: one beside each of `below`.
+pub(super) fn leave_out(
+    below: &mut Vec<IUIAutomationElement>,
+    places: &mut Vec<usize>,
+) -> Result<()> {
     let told = |node: &IUIAutomationElement| {
         Result::Ok(is_column(node)? && !cache::flag(node, UIA_IsPasswordPropertyId)?)
     };
     let told: Vec<bool> = below.iter().map(told).collect::<Result<_>>()?;
-    let mut told = told.into_iter();
-    below.retain(|_| told.next() != Some(true));
+    let (mut of_below, mut of_places) = (told.iter(), told.iter());
+    below.retain(|_| of_below.next() != Some(&true));
+    places.retain(|_| of_places.next() != Some(&true));
     Ok(())
 }
 

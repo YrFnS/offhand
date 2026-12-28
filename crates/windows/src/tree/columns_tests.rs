@@ -2,10 +2,19 @@
 //! `single_tests` and `tests/own_tree.rs` hold the module against live lists.
 
 use std::cell::Cell;
+use std::time::Duration;
 
-use super::columns::{beside, joined, shown_first};
+use windows::Win32::UI::Accessibility::{UIA_ControlTypePropertyId, UIA_TextControlTypeId};
+use windows::Win32::UI::WindowsAndMessaging::{WS_CHILD, WS_POPUP, WS_VISIBLE};
+use windows::core::w;
+
+use super::TreeReader;
+use super::columns::{beside, joined, leave_out, shown_first};
 use super::held::{Held, Holdings, fill};
+use super::held_tests::{Field, made, made_of, one_reader};
+use crate::cache;
 use crate::classic::Column;
+use crate::com::ComApartment;
 
 /// The app's columns `order`, from left to right, of which `hidden` are.
 fn shown(order: &[usize], hidden: &[usize]) -> Vec<Column> {
@@ -128,4 +137,32 @@ fn what_the_request_for_all_says_nothing_of_is_asked_alone() {
     // With no time left what is known stands.
     let late = fill(said(), asked(), || false, alone).expect("nothing is read");
     assert_eq!(late, said());
+}
+
+/// What was joined to an element without a runtime id goes by its place in
+/// the tree (`joined`), and a row's columns are left out before what is
+/// below it is listed.
+#[test]
+fn what_is_left_of_a_row_keeps_its_place_in_the_tree() {
+    let _one = one_reader();
+    let _apartment = ComApartment::new().expect("COM starts");
+    let reader = TreeReader::new(Duration::from_secs(3)).expect("UI Automation starts");
+    // A text, a field and a text: the texts are told as the row's columns.
+    let window = Field(made(w!("made-up"), WS_POPUP | WS_VISIBLE, None));
+    let part = |class| made_of(class, w!("part"), WS_CHILD | WS_VISIBLE, Some(window.0));
+    let _parts = [part(w!("STATIC")), part(w!("EDIT")), part(w!("STATIC"))];
+    // SAFETY: the reader's objects are live, and the window is there.
+    let tree = unsafe {
+        let element = reader.automation.ElementFromHandle(window.0);
+        let element = element.expect("the window is an element");
+        element.BuildUpdatedCache(&reader.tree_request)
+    };
+    let mut below = cache::children(&tree.expect("it is read")).expect("it has parts");
+    let is_text =
+        |part| cache::number(part, UIA_ControlTypePropertyId) == Ok(UIA_TextControlTypeId.0);
+    let texts: Vec<bool> = below.iter().map(is_text).collect();
+    assert_eq!(texts, [true, false, true]);
+    let mut places: Vec<usize> = (0..below.len()).collect();
+    leave_out(&mut below, &mut places).expect("the cache says what each is");
+    assert_eq!((below.len(), places), (1, vec![1]));
 }
