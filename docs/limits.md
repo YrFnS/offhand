@@ -371,6 +371,11 @@ of these is an open fault: those are in the
   more, so it can be seen to jump by a few points.
 - Reading a window or running `offhand doctor` starts the accessibility bus when
   it is not running.
+- offhand never switches accessibility on for the session, since that writes a
+  desktop setting. On a desktop with no screen reader it is off, and an app that
+  looks at the switch gives offhand no elements until the person switches it on:
+  `offhand doctor` says when it is off, and with which command. GTK 3 apps were
+  read with it off; no other toolkit was run that way.
 - Notifications can be read, pressed and dismissed on the agent's own desktop
   only, where offhand is the service that apps show them to. On the person's
   desktop their own service has them: D-Bus has no call that lists what it

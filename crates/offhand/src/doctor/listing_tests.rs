@@ -48,7 +48,7 @@ pub(super) fn acting(acting: Acting) -> DisplayServer {
 }
 
 /// An X server that answers, and what was found of the accessibility bus.
-fn reading(found_of_the_bus: Result<bool, Unread>) -> DisplayServer {
+pub(super) fn reading(found_of_the_bus: Result<bool, Unread>) -> DisplayServer {
     DisplayServer {
         reading: Some(found_of_the_bus),
         acting: Some(Ok(capable())),
@@ -56,7 +56,7 @@ fn reading(found_of_the_bus: Result<bool, Unread>) -> DisplayServer {
     }
 }
 
-fn unread(session_bus: bool, installed: bool, error: &str) -> Result<bool, Unread> {
+pub(super) fn unread(session_bus: bool, installed: bool, error: &str) -> Result<bool, Unread> {
     Err(Unread {
         session_bus,
         installed,

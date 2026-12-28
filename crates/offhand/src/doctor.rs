@@ -29,6 +29,8 @@ mod pictures_tests;
 mod plain;
 #[cfg(test)]
 mod plain_tests;
+#[cfg(test)]
+mod switch_tests;
 
 pub use listing::DisplayServer;
 
