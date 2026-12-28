@@ -8,12 +8,20 @@
 //! earlier than the call. It asks that through a handle it keeps, and ends
 //! the process through the same handle, so what it stops is what it asked
 //! about. A Character Map it cannot tell from its own it leaves running,
-//! and says so. It opens no address and no folder, posts no input, and
-//! prints no name of any other app.
+//! and says so. It posts no input, and prints no name of any other app.
+//!
+//! A second test opens a folder it makes in the temporary folder, and knows
+//! the window by that folder's name in its title. The app that shows folders
+//! is the person's own, so the test stops no process: it asks that one
+//! window to close, and removes the folder. Neither opens an address: that
+//! goes to the person's own browser, where the test could close nothing it
+//! opened (`own_browser_open.rs` opens one on a desktop of offhand's own).
 
 #![cfg(windows)]
 
 use std::ffi::c_void;
+use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -21,12 +29,12 @@ use std::time::{Duration, Instant};
 use offhand_core::error::ErrorCode;
 use offhand_core::platform::{OpenTarget, Platform, Window, WindowHandle};
 use offhand_windows::WindowsPlatform;
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
 };
-use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, PostMessageW, WM_CLOSE};
 use windows::core::PWSTR;
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -258,10 +266,16 @@ fn opens_character_map_by_its_start_menu_name() {
         "RAN: its window was listed {} ms after the call",
         opening.elapsed().as_millis()
     );
+    says_who_has_the_keyboard(&mut platform, window.handle);
+}
+
+/// Prints whether `window`, which `open` opened, is the one with the keyboard.
+fn says_who_has_the_keyboard(platform: &mut WindowsPlatform, window: WindowHandle) {
     // A window that is going to come to the front does so within a moment.
     let has_the_keyboard = |_| {
-        let mut windows = platform.windows().unwrap().into_iter();
-        let has = windows.any(|now| now.handle == window.handle && now.focused);
+        let windows = platform.windows();
+        let mut windows = windows.expect("the open windows are listed").into_iter();
+        let has = windows.any(|now| now.handle == window && now.focused);
         has || {
             sleep(Duration::from_millis(100));
             false
@@ -275,4 +289,59 @@ fn opens_character_map_by_its_start_menu_name() {
              Windows decides whether a new window may come to the front"
         );
     }
+}
+
+/// A folder this test made, and the window that shows it once that is
+/// known. When the test ends, however it ends, that window is asked to
+/// close and the folder is removed.
+struct Folder(PathBuf, Option<WindowHandle>);
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        if let Some(window) = self.1 {
+            let window = HWND(window.0 as usize as *mut c_void);
+            // SAFETY: the call takes no pointer, and a handle that names no
+            // window makes it fail.
+            _ = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        }
+        // A window that showed the folder holds it a moment longer.
+        _ = wait_for(|| fs::remove_dir(&self.0).ok());
+    }
+}
+
+#[test]
+#[ignore = "opens a folder of its own in the app that shows folders on the real desktop"]
+fn opens_a_folder_by_its_path() {
+    let name = format!("offhand-open-folder-{}", std::process::id());
+    let mut folder = Folder(std::env::temp_dir().join(&name), None);
+    fs::create_dir_all(&folder.0).expect("the temporary folder can be written");
+    let path = folder.0.to_str().expect("its path is text").to_owned();
+    let mut platform = WindowsPlatform::new(Duration::from_secs(5)).unwrap();
+    let before: Vec<WindowHandle> = {
+        let windows = platform.windows().unwrap();
+        windows.iter().map(|window| window.handle).collect()
+    };
+
+    let opening = Instant::now();
+    let opened = platform.open(&OpenTarget::Folder(path), NAMES);
+    let returned = opening.elapsed().as_millis();
+    opened.expect("a folder that is there opens");
+    // The app that shows folders puts the folder's name in the window's title.
+    let is_its = |window: &Window| window.title.contains(&name) && !before.contains(&window.handle);
+    let window = wait_for(|| platform.windows().unwrap().into_iter().find(is_its));
+    let Some(window) = window else {
+        println!(
+            "NOT VERIFIED: `open` of a folder returned without an error after {returned} ms, \
+             and no new window with the folder's name in its title was listed in {} s",
+            PATIENCE.as_secs()
+        );
+        return;
+    };
+    folder.1 = Some(window.handle);
+    println!(
+        "RAN: `open` of a folder this test made returned after {returned} ms, and a new window \
+         with the folder's name in its title was listed {} ms after the call",
+        opening.elapsed().as_millis()
+    );
+    says_who_has_the_keyboard(&mut platform, window.handle);
 }
