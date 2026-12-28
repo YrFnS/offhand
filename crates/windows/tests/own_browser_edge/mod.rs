@@ -153,11 +153,16 @@ pub fn edge(job: &Job, desktop: &str, folder: &Path, address: &str) -> Result<u3
 /// Ends the Edge processes that have `folder` in their command line, which
 /// no other Edge was given, and gives how many there were: asked once the
 /// job has ended, those that outlived it. None when Windows did not say.
+///
+/// Only those that still run are counted: Windows lists a process that a job
+/// has ended until the last of it is gone, which takes seconds on a busy
+/// computer, and that one has its exit code by then.
 pub fn outlived(folder: &Path) -> Option<usize> {
     let script = format!(
         "$left = @(Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object {{ \
-         $_.CommandLine -and $_.CommandLine.Contains('{}') }}); $left | ForEach-Object {{ \
-         Stop-Process -Id $_.ProcessId -Force }}; $left.Count",
+         $_.CommandLine -and $_.CommandLine.Contains('{}') }} | ForEach-Object {{ Get-Process -Id \
+         $_.ProcessId -ErrorAction SilentlyContinue }} | Where-Object {{ -not $_.HasExited }}); \
+         $left | Stop-Process -Force; $left.Count",
         folder.display()
     );
     let asked = Command::new("powershell.exe")
