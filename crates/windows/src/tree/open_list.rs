@@ -204,7 +204,12 @@ impl TreeReader {
             }
             let (mut holdings, joined) = self.holdings((above, node), &tree, &ask)?;
             let mut rows = self.columns(ask, &holdings)?;
-            let held = (&mut holdings, &joined, &mut rows, &self.without_id() as _);
+            let held = (
+                &mut holdings,
+                joined.as_ref(),
+                &mut rows,
+                &self.without_id() as _,
+            );
             return element(&tree, held, given, live, inside_password);
         }
         let own = cache::number(node, UIA_NativeWindowHandlePropertyId)?;

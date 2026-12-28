@@ -62,7 +62,7 @@ pub(super) fn request(
 /// with a password field that has elements inside it.
 pub(super) fn of_tree(
     tree: &IUIAutomationElement,
-    held: (&Holdings, &Joined),
+    held: (&Holdings, Option<&Joined>),
     skip: &[HWND],
 ) -> Result<Option<Vec<Shown>>> {
     let mut shown = Vec::new();
@@ -79,14 +79,15 @@ pub(super) fn of_tree(
 /// holds in its `own` cache. The two have to agree for a window at rest: a
 /// read once kept nothing of an element without an id, and the look after
 /// it said that the window moved (issue 401).
-pub(super) fn holds(
+pub(super) fn holds<L>(
     id: Option<&Vec<i32>>,
-    read: Option<(&Holdings, &Joined)>,
+    read: Option<(&Holdings, Option<&Joined<L>>)>,
     own: impl FnOnce() -> Result<Held>,
 ) -> Result<Option<Held>> {
+    let joined = |joined: &Joined<L>| joined.from.as_ref().map(|(held, _)| held.clone());
     Ok(match (read, id) {
         (Some((holdings, _)), Some(id)) => holdings.get(id).cloned(),
-        (Some((_, joined)), None) => joined.held.clone(),
+        (Some((_, by_place)), None) => by_place.and_then(joined),
         (None, _) => Some(own()?),
     })
 }
@@ -112,7 +113,7 @@ fn holds_a_password(node: &IUIAutomationElement) -> Result<bool> {
 /// cache (`holds`).
 fn gather(
     node: &IUIAutomationElement,
-    read: Option<(&Holdings, &Joined)>,
+    read: Option<(&Holdings, Option<&Joined>)>,
     skip: &[HWND],
     shown: &mut Vec<Shown>,
 ) -> Result<()> {
@@ -125,7 +126,7 @@ fn gather(
     }
     for (at, child) in cache::children(node)?.iter().enumerate() {
         if !left_out(child, skip) {
-            let read = read.map(|(holdings, joined)| (holdings, joined.at(at)));
+            let read = read.map(|(holdings, joined)| (holdings, Joined::at(joined, at)));
             gather(child, read, skip, shown)?;
         }
     }

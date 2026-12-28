@@ -134,9 +134,8 @@ const TREE_PROPERTIES: [UIA_PROPERTY_ID; 32] = [
     UIA_GridRowCountPropertyId,
 ];
 
-/// What `tree/held.rs` asks of each element that may hold something, and
-/// the two last that `tree/joined.rs` tells one without a runtime id by.
-const HELD_PROPERTIES: [UIA_PROPERTY_ID; 9] = [
+/// What `tree/held.rs` asks of each element that may hold something.
+const HELD_PROPERTIES: [UIA_PROPERTY_ID; 7] = [
     UIA_RuntimeIdPropertyId,
     UIA_ValueValuePropertyId,
     UIA_LegacyIAccessibleDescriptionPropertyId,
@@ -144,8 +143,6 @@ const HELD_PROPERTIES: [UIA_PROPERTY_ID; 9] = [
     UIA_IsValuePatternAvailablePropertyId,
     UIA_IsRangeValuePatternAvailablePropertyId,
     UIA_RangeValueValuePropertyId,
-    UIA_ControlTypePropertyId,
-    UIA_NamePropertyId,
 ];
 
 /// What is timed of one read, in the order `Requests::apart` gives it.

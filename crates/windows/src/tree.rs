@@ -110,6 +110,10 @@ pub(crate) struct TreeReader {
     /// Fetches `held::PROPERTIES` of an element and of all below it that
     /// `may_hold` matches.
     holdings_request: IUIAutomationCacheRequest,
+    /// Fetches that of the same elements with their `TREE_PROPERTIES`, and
+    /// keeps each one's link to the live element: for a window with
+    /// elements that have no runtime id (`joined`).
+    joined_request: IUIAutomationCacheRequest,
     /// Fetches `TREE_PROPERTIES` and `ACTION_PATTERNS` of one element.
     element_request: IUIAutomationCacheRequest,
     /// Matches an element that may hold something and is not a password
@@ -169,18 +173,22 @@ impl TreeReader {
         }
 
         let may_hold = held::condition(&automation)?;
-        let values = [held::PROPERTIES.as_slice(), &joined::PROPERTIES].concat();
-        let holdings_request = request(&automation, &values, AutomationElementMode_None)?;
         // SAFETY: both are live COM objects, which is all the call needs.
         let listed = unsafe { automation.CreateAndCondition(&control_view, &may_hold) }?;
-        // SAFETY: both are live COM objects, which is all the call needs.
-        unsafe { holdings_request.SetTreeFilter(&listed) }?;
-        // SAFETY: `holdings_request` is a live COM object, which is all the call needs.
-        unsafe { holdings_request.SetTreeScope(TreeScope_Subtree) }?;
+        let of_all = |properties: &[_], mode| {
+            let request = request(&automation, properties, mode)?;
+            // SAFETY: both are live COM objects, which is all the call needs.
+            unsafe { request.SetTreeFilter(&listed) }?;
+            // SAFETY: `request` is a live COM object, which is all the call needs.
+            unsafe { request.SetTreeScope(TreeScope_Subtree) }?;
+            Result::Ok(request)
+        };
+        let both = [TREE_PROPERTIES.as_slice(), &held::PROPERTIES].concat();
 
         Ok(Self {
             held_request: request(&automation, &held::PROPERTIES, AutomationElementMode_None)?,
-            holdings_request,
+            holdings_request: of_all(&held::PROPERTIES, AutomationElementMode_None)?,
+            joined_request: of_all(&both, AutomationElementMode_Full)?,
             may_hold,
             shown_request: look::request(&automation, &control_view)?,
             automation,
@@ -213,12 +221,13 @@ impl TreeReader {
     /// tree has only the elements that may hold something and are not
     /// password fields, so a password's value is never asked for. The two
     /// answers are joined by runtime id, and for an element without one by
-    /// its place where that is certain (`joined`). Another such element is
-    /// asked alone at the end (`no_id`). The columns of the rows of a list
-    /// are asked for before that (`columns`), and where such rows are most
-    /// of the window, that second request is one for each of the few others.
-    /// So it is where anything is inside a password field, and that is not
-    /// asked.
+    /// its place where the two agree (`joined`): that one is kept under its
+    /// handle as the element of the second answer, which said what it
+    /// holds. Another such element is asked alone at the end (`no_id`). The
+    /// columns of the rows of a list are asked for before that (`columns`),
+    /// and where such rows are most of the window, that second request is
+    /// one for each of the few others. So it is where anything is inside a
+    /// password field, and that is not asked.
     ///
     /// Each of `skip` is a window that `hwnd` owns and that is read on its
     /// own (`platform::owned`): UI Automation hands an owned window's
@@ -240,13 +249,18 @@ impl TreeReader {
         let (tree, page_unread) = self.for_long(hwnd, || self.tree(&window, page))?;
         let ask = self.to_ask(hwnd, &tree, skip)?;
         let (mut holdings, joined) = self.holdings((hwnd, &window), &tree, &ask)?;
-        let shown = look::of_tree(&tree, (&holdings, &joined), skip)?;
+        let shown = look::of_tree(&tree, (&holdings, joined.as_ref()), skip)?;
         self.shown.extend(shown.map(|shown| (hwnd, shown)));
         let mut rows = self.columns(ask, &holdings)?;
         let first = *next_handle;
         let mut live = Vec::new();
         let mut root = {
-            let held = (&mut holdings, &joined, &mut rows, &self.without_id() as _);
+            let held = (
+                &mut holdings,
+                joined.as_ref(),
+                &mut rows,
+                &self.without_id() as _,
+            );
             elements::element(&tree, held, (first, skip), &mut live, false)?
         };
         root.state.page_unread = page_unread;

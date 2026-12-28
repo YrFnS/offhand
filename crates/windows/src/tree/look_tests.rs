@@ -22,26 +22,32 @@ fn a_read_keeps_of_an_element_without_an_id_what_a_look_reads_of_it() {
         described: None,
     };
     let own = || Ok(city.clone());
-    let (holdings, nothing) = (Holdings::new(), Joined::default());
-    let joined = Joined {
-        held: Some(city.clone()),
-        ..Joined::default()
+    let holdings = Holdings::new();
+    // A number stands in for the element that said so.
+    let joined = |from| Joined::<u32> {
+        from,
+        below: Vec::new(),
     };
-    let read = holds(None, Some((&holdings, &joined)), || {
+    let (joined, nothing) = (joined(Some((city.clone(), 7))), joined(None));
+    let read = holds(None, Some((&holdings, Some(&joined))), || {
         panic!("a read asks nothing")
     });
-    let look = holds(None, None, own);
+    let look = holds::<u32>(None, None, own);
     // The look after the read compares the two, and they are the same.
     assert_eq!(
         (read.clone(), look),
         (Ok(Some(city.clone())), Ok(Some(city.clone())))
     );
     // One that nothing was joined to is still told apart by that look.
-    assert_eq!(holds(None, Some((&holdings, &nothing)), own), Ok(None));
+    assert_eq!(
+        holds(None, Some((&holdings, Some(&nothing))), own),
+        Ok(None)
+    );
+    assert_eq!(holds::<u32>(None, Some((&holdings, None)), own), Ok(None));
     // One with an id has what the answer has for that id, and nothing else.
     let button = vec![42, 7];
     let by_id = Holdings::from([(button.clone(), city.clone())]);
-    let with_id = |holdings| holds(Some(&button), Some((holdings, &joined)), own);
+    let with_id = |holdings| holds(Some(&button), Some((holdings, Some(&joined))), own);
     assert_eq!(with_id(&by_id), Ok(Some(city.clone())));
     assert_eq!(with_id(&holdings), Ok(None));
 }
@@ -60,9 +66,10 @@ fn a_window_that_is_a_password_field_is_not_looked_at() {
             let tree = window.BuildUpdatedCache(&reader.tree_request);
             (window, tree.expect("the field is read"))
         };
-        let holdings = of_window(&window, &tree, &reader.holdings_request);
+        let requests = (&reader.holdings_request, &reader.joined_request);
+        let holdings = of_window(&window, &tree, requests);
         let (holdings, joined) = holdings.expect("the field answers");
-        let shown = of_tree(&tree, (&holdings, &joined), &[]);
+        let shown = of_tree(&tree, (&holdings, joined.as_ref()), &[]);
         let read = reader.read(field.0, &mut 1, &[], false);
         read.expect("the field is read");
         let moved = reader.moved(field.0, &[]);

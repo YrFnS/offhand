@@ -72,13 +72,23 @@ impl Field {
 /// A text field with `text` in it, in the window `parent` when it is a part.
 /// It takes no focus, and one that is no part is far outside every display.
 pub(super) fn made(text: PCWSTR, style: WINDOW_STYLE, parent: Option<HWND>) -> HWND {
+    made_of(w!("EDIT"), text, style, parent)
+}
+
+/// As `made`, a window of the class `class`.
+pub(super) fn made_of(
+    class: PCWSTR,
+    text: PCWSTR,
+    style: WINDOW_STYLE,
+    parent: Option<HWND>,
+) -> HWND {
     let place = if parent.is_some() { 0 } else { -30_000 };
     // SAFETY: the strings are literals that end in a zero, and every other
     // argument is a value or none.
     let made = unsafe {
         CreateWindowExW(
             WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-            w!("EDIT"),
+            class,
             text,
             style,
             place,
@@ -115,7 +125,8 @@ fn a_window_that_is_a_password_field_is_not_asked_what_it_holds() {
             let tree = window.BuildUpdatedCache(&reader.tree_request);
             (window, tree.expect("the field is read"))
         };
-        let holdings = of_window(&window, &tree, &reader.holdings_request);
+        let requests = (&reader.holdings_request, &reader.joined_request);
+        let holdings = of_window(&window, &tree, requests);
         holdings.expect("the field answers").0
     };
     let plain: Vec<_> = held(0).into_values().map(|held| held.value).collect();
