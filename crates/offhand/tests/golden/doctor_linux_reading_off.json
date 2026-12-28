@@ -15,14 +15,14 @@
         "status": "ok"
       },
       {
-        "fix": "Switch it on with `busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true`, then start the app again.",
-        "message": "the accessibility bus of this session answers, and accessibility is switched off in it, so an app that looks at that switch gives offhand no elements",
+        "fix": "Nothing to do unless offhand reads no elements from an app. Then switch it on yourself with `busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true`, and start the app again.",
+        "message": "the accessibility bus of this session answers, and accessibility is switched off in it: some apps let offhand read them with the switch off and some do not, and offhand does not switch it on itself",
         "name": "screen reading",
-        "status": "problem"
+        "status": "unknown"
       },
       {
-        "fix": "Fix the screen reading line first, then run `offhand doctor` again.",
-        "message": "not checked, because acting behind goes through the accessibility bus and it is not answering or not switched on",
+        "fix": "Nothing to do here: the screen reading line says what the switch does.",
+        "message": "background acting goes through the accessibility bus of this session, which answers with accessibility switched off: it acts only in an app that offhand can read",
         "name": "acting behind the front window",
         "status": "unknown"
       },
@@ -69,9 +69,9 @@
         "status": "ok"
       }
     ],
-    "problems": 1,
-    "unknown": 1
+    "problems": 0,
+    "unknown": 2
   },
-  "ok": false,
+  "ok": true,
   "version": 1
 }

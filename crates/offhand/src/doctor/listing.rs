@@ -138,14 +138,18 @@ fn screen(reading: Option<&Result<bool, Unread>>, no_bridge: Option<&str>) -> Ch
                         what windows show";
             return ok(SCREEN, says);
         }
+        // No problem, the owner's choice of 2026-12-28: the switch is off on any
+        // desktop without a screen reader, and offhand writes no desktop setting.
         Some(Ok(false)) => {
-            return problem(
+            return unknown(
                 SCREEN,
                 "the accessibility bus of this session answers, and accessibility is switched \
-                 off in it, so an app that looks at that switch gives offhand no elements",
+                 off in it: some apps let offhand read them with the switch off and some do not, \
+                 and offhand does not switch it on itself",
                 // Not the GSettings key: at-spi2-core 2.62 no longer follows it.
-                "Switch it on with `busctl --user set-property org.a11y.Bus /org/a11y/bus \
-                 org.a11y.Status IsEnabled b true`, then start the app again.",
+                "Nothing to do unless offhand reads no elements from an app. Then switch it on \
+                 yourself with `busctl --user set-property org.a11y.Bus /org/a11y/bus \
+                 org.a11y.Status IsEnabled b true`, and start the app again.",
             );
         }
         Some(Err(unread)) => unread,
@@ -249,6 +253,13 @@ fn behind(display: &DisplayServer) -> Check {
             BEHIND,
             "background acting goes through the accessibility bus of this session, and it \
              answers",
+        ),
+        Some(Ok(false)) => unknown(
+            BEHIND,
+            "background acting goes through the accessibility bus of this session, which \
+             answers with accessibility switched off: it acts only in an app that offhand can \
+             read",
+            "Nothing to do here: the screen reading line says what the switch does.",
         ),
         _ => unknown(
             BEHIND,
