@@ -159,10 +159,18 @@ impl Desk {
         desk
     }
 
+    /// A read that the browser does not answer in time is asked for again, and
+    /// the test says so. Firefox answers nothing for some seconds soon after it
+    /// starts, in every run, and in some for longer than the platform waits.
     fn read(&mut self) -> (u64, Vec<Element>) {
-        let read = self.session.observe(&mut self.platform);
-        let (number, snapshot) = read.expect("the window is read");
-        (number, snapshot.elements().to_vec())
+        let read = wait_for(|| match self.session.observe(&mut self.platform) {
+            Ok((number, snapshot)) => Some((number, snapshot.elements().to_vec())),
+            Err(error) => {
+                println!("NOT ANSWERED: {error}");
+                None
+            }
+        });
+        read.expect("the window is read")
     }
 
     /// Waits until what is read `is` as said.
