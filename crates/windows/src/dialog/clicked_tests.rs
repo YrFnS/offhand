@@ -59,8 +59,16 @@ pub(super) fn note(stamped: u32, shown: u32, click: Click, verdict: Verdict) {
     });
 }
 
+/// Each press and release the questions of this test program read since
+/// this was asked last, with what they made of it.
+pub(super) fn clicks() -> Vec<(Click, Verdict)> {
+    let mut reads = READS.lock().unwrap_or_else(PoisonError::into_inner);
+    let read = reads.drain(..).map(|read| (read.click, read.verdict));
+    read.collect()
+}
+
 /// The question once Windows shows it with its OK, and OK's middle.
-fn question_with_ok() -> (HWND, POINT) {
+pub(super) fn question_with_ok() -> (HWND, POINT) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         // SAFETY: both strings are constants that end in a zero, and a
@@ -85,7 +93,7 @@ fn question_with_ok() -> (HWND, POINT) {
     }
 }
 
-fn pointer() -> POINT {
+pub(super) fn pointer() -> POINT {
     let mut at = POINT::default();
     // SAFETY: the pointer is to `at`, which the call fills.
     unsafe { GetCursorPos(&raw mut at) }.expect("the pointer is somewhere");
