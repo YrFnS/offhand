@@ -21,7 +21,10 @@ fn main() -> ExitCode {
         .append(true)
         .open(own.with_file_name("calls.log"))
         .expect("a log that can be written");
-    writeln!(log, "{}", arguments.join(" ")).expect("a line in the log");
+    // In one write: `writeln!` hands over the line and its end apart, and
+    // another call of this program can write between the two.
+    log.write_all(format!("{}\n", arguments.join(" ")).as_bytes())
+        .expect("a line in the log");
 
     while let Ok(mut hang) = OpenOptions::new().append(true).open(file("hang")) {
         write!(hang, ".").expect("a dot in the file");
