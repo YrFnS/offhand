@@ -119,7 +119,9 @@ and shows for each the lines that let that agent use offhand. It adds them only
 when you type `y`, and changes nothing else in the file. The agent then starts
 offhand in background mode; `offhand setup --mode auto` lets it use your mouse
 and keyboard too. For another agent, `offhand mcp --print-config` prints what to
-paste.
+paste. Claude Code and Codex have connected to the server with these lines and
+finished small tasks. Nobody has loaded them in Cursor or OpenCode yet, so
+those two are untested.
 
 The other route is to build it, with [Rust](https://rustup.rs) installed:
 
