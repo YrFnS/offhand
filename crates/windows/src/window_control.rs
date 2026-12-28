@@ -38,9 +38,13 @@
 //!
 //! What ran: move, resize, minimize, maximize and restore on a Character
 //! Map on a desktop of offhand's own (`tests/own_window.rs`). On the
-//! person's desktop nothing here has run: not `SW_MINIMIZE` on a window in
-//! front, not whether maximize brings a window forward, and no request for
-//! the front, with or without the key.
+//! desktop of GitHub's runner, minimize and then restore of a Character
+//! Map, which read as in front afterwards (`tests/window_front.rs`), and
+//! the front with `drive.front_tap` on, which a window of a test's own got
+//! (`tests/type_cost.rs`). No run says whether that minimize was
+//! `SW_MINIMIZE` on a window in front, whether maximize brings a window
+//! forward, whether the front is given without the key, or whether the key
+//! was what gave it. No run at a person's desk is recorded.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
