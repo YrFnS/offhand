@@ -54,13 +54,21 @@ of these is an open fault: those are in the
   takes neither the keyboard nor the front. Only a click of a mouse or a
   touchpad at the machine answers it. No key does, Esc included, so a person who
   works by keyboard alone cannot say yes. A finger or a pen on the screen does
-  not answer it, and neither does a click that a program sends, as a program for
-  remote control does; whether a click through Remote Desktop counts was not
-  run. A click in its first half second is ignored.
-- That window cannot be moved, and it covers what is under it until it is
-  answered or its time is over. The stop key stops the session and leaves the
+  not answer it. A click in its first half second is ignored.
+- A click that a program sends does not answer the question, with one
+  exception: a program that Windows lets send input as the machine's own. That
+  is a driver, or a program with the right Windows calls UIAccess, which some
+  tools for assistance and for remote control have. Not run: a click through
+  Remote Desktop, a click made with Mouse Keys, where a key of the number pad
+  clicks, and a person's click while a window of a program run as administrator
+  is in front.
+- The person cannot move that window, and it covers what is under it until it
+  is answered or its time is over. The stop key stops the session and leaves the
   question on the screen until then. A question that does not fit the display
   whole is not asked, and the line is refused.
+- One question is on the screen at a time. A second offhand that asks meanwhile
+  waits, and the wait is part of its question's time: if that ends first, the
+  question was never shown and its line is refused.
 - `harness.pictures` sends no picture of a window in which offhand found a field
   for a password or a payment card. An app that gives other programs no elements
   has such fields and offhand cannot know it, so a picture can show what is in
