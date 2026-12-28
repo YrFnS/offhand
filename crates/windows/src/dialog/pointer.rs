@@ -1,6 +1,6 @@
 //! What the pointer did in the question's window: which button a press or
 //! a release was on, and whether the pointer is still on it. Whose press it
-//! was is `dialog::person`.
+//! was is `dialog::source`.
 
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::window::Shown;
-use super::{Button, Click, person};
+use super::{Button, Click, source};
 use crate::window_list;
 
 impl Shown {
@@ -20,7 +20,7 @@ impl Shown {
     /// of the left button in its window, `after` the window was shown.
     pub(super) fn click(&self, message: &MSG, after: Duration) -> Option<Click> {
         // First, while this message is the one the thread took last.
-        let person = person();
+        let from = source();
         // A wildcard is right here: the values are the OS's, not our enum.
         let release = match message.message {
             WM_LBUTTONDOWN => false,
@@ -36,7 +36,7 @@ impl Shown {
         let on = self.on(message.pt);
         Some(Click {
             release,
-            person,
+            from,
             on,
             after,
         })

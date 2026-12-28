@@ -19,7 +19,7 @@
 //!   posts waits in another part, and one it sends is in no queue at all,
 //!   so neither is ever a press.
 //! - Of each press and release Windows is asked where it came from
-//!   (`person`). Input a program injects, which is how offhand and UI
+//!   (`source`). Input a program injects, which is how offhand and UI
 //!   Automation click, is marked as injected, by Microsoft's account of
 //!   `INPUT_MESSAGE_ORIGIN_ID`, and does not count.
 //! - The buttons are text and no controls: no accessibility action presses
@@ -62,6 +62,8 @@
 //! minimised, hidden, moved or of another size is taken away, and the line
 //! is refused.
 
+#[cfg(test)]
+mod clicked_tests;
 #[cfg(test)]
 mod held_tests;
 #[cfg(test)]
@@ -132,8 +134,8 @@ pub(crate) enum Button {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Click {
     pub(crate) release: bool,
-    /// Whether a mouse or a touchpad of the machine sent it (`person`).
-    pub(crate) person: bool,
+    /// The device and the origin Windows names for it (`source`).
+    pub(crate) from: INPUT_MESSAGE_SOURCE,
     /// The button the pointer was on, where the question's window shows.
     pub(crate) on: Option<Button>,
     /// How long the window had been shown.
@@ -145,6 +147,10 @@ pub(crate) struct Click {
 /// the window was shown, and no longer than the time that has `passed`
 /// since. A program can keep the question's thread busy, and a press from
 /// the first moment is then read late.
+///
+/// Microsoft describes both times as milliseconds since the system was
+/// started and names neither beside the other, so `clicked_tests` reads
+/// them together.
 pub(crate) fn after(shown: u32, stamped: u32, passed: Duration) -> Duration {
     // The clock starts again about every 49 days, and a stamp from before
     // the window was shown reads as less than nothing.
@@ -152,22 +158,51 @@ pub(crate) fn after(shown: u32, stamped: u32, passed: Duration) -> Duration {
     Duration::from_millis(u64::try_from(since).unwrap_or(0)).min(passed)
 }
 
-/// What `click` is to the question: an answer, or nothing. `pressed` is the
-/// button the press that is held went down on.
-pub(crate) fn judge(pressed: &mut Option<Button>, click: Click) -> Option<Answer> {
-    let counts = click.person && click.after >= GRACE;
+/// What the question made of one press or release of the left button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    /// It came in the first `GRACE` after the window was shown.
+    TooEarly,
+    /// It was on neither button, or where another window showed.
+    OffTheButtons,
+    /// It was in time and on a button, and no mouse or touchpad of the
+    /// machine sent it.
+    NotFromADevice,
+    /// A press that counts: this button is held.
+    Held(Button),
+    /// A release that counts, and no press is held on its button.
+    NoPressThere,
+    /// A press and its release on one button.
+    Answers(Answer),
+}
+
+/// What `click` is to the question. `pressed` is the button the press that
+/// is held went down on. Whose click it was is asked last, so that verdict
+/// says the time and the place were right.
+pub(crate) fn judge(pressed: &mut Option<Button>, click: Click) -> Verdict {
+    let person = real(click.from.deviceType, click.from.originId);
+    let in_time = click.after >= GRACE;
+    let held = pressed.is_some() && *pressed == click.on;
+    let verdict = if !in_time {
+        Verdict::TooEarly
+    } else if !person && click.on.is_some() {
+        Verdict::NotFromADevice
+    } else {
+        match click.on {
+            None => Verdict::OffTheButtons,
+            Some(on) if !click.release => Verdict::Held(on),
+            Some(Button::Yes) if held => Verdict::Answers(Answer::Yes),
+            Some(Button::No) if held => Verdict::Answers(Answer::No),
+            Some(_) => Verdict::NoPressThere,
+        }
+    };
     if !click.release {
-        *pressed = click.on.filter(|_| counts);
-        return None;
+        // Any press takes the place of the one before it.
+        *pressed = click.on.filter(|_| person && in_time);
+    } else if person && in_time {
+        *pressed = None;
     }
-    if !counts {
-        return None;
-    }
-    match (pressed.take(), click.on) {
-        (Some(Button::Yes), Some(Button::Yes)) => Some(Answer::Yes),
-        (Some(Button::No), Some(Button::No)) => Some(Answer::No),
-        _ => None,
-    }
+    verdict
 }
 
 /// Whether input of this device and origin is a mouse or a touchpad of the
@@ -177,13 +212,15 @@ pub(crate) fn real(device: INPUT_MESSAGE_DEVICE_TYPE, origin: INPUT_MESSAGE_ORIG
     origin == IMO_HARDWARE && (device == IMDT_MOUSE || device == IMDT_TOUCHPAD)
 }
 
-/// Whether the message this thread took from its queue last is input of a
-/// mouse or a touchpad of the machine. No when Windows will not say.
-pub(crate) fn person() -> bool {
+/// The device and the origin Windows names for the message this thread
+/// took from its queue last. Neither when Windows will not say.
+pub(crate) fn source() -> INPUT_MESSAGE_SOURCE {
     let mut source = INPUT_MESSAGE_SOURCE::default();
     // SAFETY: the pointer is to `source`, which the call fills.
-    let said = unsafe { GetCurrentInputMessageSource(&raw mut source) };
-    said.is_ok() && real(source.deviceType, source.originId)
+    match unsafe { GetCurrentInputMessageSource(&raw mut source) } {
+        Ok(()) => source,
+        Err(_) => INPUT_MESSAGE_SOURCE::default(),
+    }
 }
 
 /// The mouse and keyboard input in this thread's queue, and nothing a
@@ -257,10 +294,13 @@ pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
                 return Ok(Answer::No);
             }
             let after = after(stamped, message.time, since.elapsed());
-            if let Some(click) = shown.click(&message, after)
-                && let Some(answer) = judge(&mut pressed, click)
-            {
-                return Ok(answer);
+            if let Some(click) = shown.click(&message, after) {
+                let verdict = judge(&mut pressed, click);
+                #[cfg(test)]
+                clicked_tests::note(message.time, stamped, click, verdict);
+                if let Verdict::Answers(answer) = verdict {
+                    return Ok(answer);
+                }
             }
             if message.message == WM_MOUSEMOVE {
                 // The pointer is over the window: only then is its shape

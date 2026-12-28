@@ -8,7 +8,7 @@ use offhand_core::platform::Answer;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::Input::{
     IMDT_KEYBOARD, IMDT_MOUSE, IMDT_PEN, IMDT_TOUCH, IMDT_TOUCHPAD, IMDT_UNAVAILABLE, IMO_HARDWARE,
-    IMO_INJECTED, IMO_SYSTEM, IMO_UNAVAILABLE,
+    IMO_INJECTED, IMO_SYSTEM, IMO_UNAVAILABLE, INPUT_MESSAGE_SOURCE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, MSG, PM_QS_PAINT, PM_QS_POSTMESSAGE, PM_QS_SENDMESSAGE,
@@ -18,15 +18,27 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 use crate::dialog::{
-    Button, CLASS, Click, GRACE, INPUT, after, class, judge, next, person, quits, real,
+    Button, CLASS, Click, GRACE, INPUT, Verdict, after, class, judge, next, quits, real, source,
 };
 
 const LATE: Duration = Duration::from_secs(2);
 
+/// The mouse of the machine.
+const MOUSE: INPUT_MESSAGE_SOURCE = INPUT_MESSAGE_SOURCE {
+    deviceType: IMDT_MOUSE,
+    originId: IMO_HARDWARE,
+};
+
+/// The mouse a program plays.
+const POSTED: INPUT_MESSAGE_SOURCE = INPUT_MESSAGE_SOURCE {
+    deviceType: IMDT_MOUSE,
+    originId: IMO_INJECTED,
+};
+
 fn press(on: Option<Button>) -> Click {
     Click {
         release: false,
-        person: true,
+        from: MOUSE,
         on,
         after: LATE,
     }
@@ -42,12 +54,20 @@ fn release(on: Option<Button>) -> Click {
 /// What a press and then a release are to a question nothing is pressed in.
 fn clicked(down: Click, up: Click) -> Option<Answer> {
     let mut pressed = None;
-    assert_eq!(
-        judge(&mut pressed, down),
-        None,
-        "a press alone is no answer"
+    let down = judge(&mut pressed, down);
+    assert!(
+        !matches!(down, Verdict::Answers(_)),
+        "a press alone: {down:?}"
     );
-    judge(&mut pressed, up)
+    answer(judge(&mut pressed, up))
+}
+
+fn answer(verdict: Verdict) -> Option<Answer> {
+    if let Verdict::Answers(answer) = verdict {
+        Some(answer)
+    } else {
+        None
+    }
 }
 
 #[test]
@@ -61,18 +81,63 @@ fn a_press_and_its_release_inside_one_button_answer_and_nothing_else_does() {
     }
     // A release with no press before it, and one after a click that ended.
     let mut pressed = None;
-    assert_eq!(judge(&mut pressed, release(yes)), None);
-    assert_eq!(judge(&mut pressed, press(yes)), None);
-    assert_eq!(judge(&mut pressed, release(None)), None);
+    let none = Verdict::NoPressThere;
+    assert_eq!(judge(&mut pressed, release(yes)), none);
+    assert_eq!(judge(&mut pressed, press(yes)), Verdict::Held(Button::Yes));
+    assert_eq!(judge(&mut pressed, release(None)), Verdict::OffTheButtons);
     assert_eq!(
         judge(&mut pressed, release(yes)),
-        None,
+        none,
         "that press is over"
     );
     // A second press takes the place of the first.
-    assert_eq!(judge(&mut pressed, press(yes)), None);
-    assert_eq!(judge(&mut pressed, press(None)), None);
-    assert_eq!(judge(&mut pressed, release(yes)), None);
+    assert_eq!(judge(&mut pressed, press(yes)), Verdict::Held(Button::Yes));
+    assert_eq!(judge(&mut pressed, press(None)), Verdict::OffTheButtons);
+    assert_eq!(judge(&mut pressed, release(yes)), none);
+}
+
+/// Each press and release gets the one reason it was dropped for. Whose it
+/// was is asked last: "not from a device" says it was in time and on a
+/// button.
+#[test]
+fn what_is_dropped_says_why_and_the_device_is_asked_last() {
+    let (yes, no) = (Some(Button::Yes), Some(Button::No));
+    let at = |click: Click, after| Click { after, ..click };
+    let posted = |click: Click| Click {
+        from: POSTED,
+        ..click
+    };
+    let unnamed = |click: Click| Click {
+        from: INPUT_MESSAGE_SOURCE::default(),
+        ..click
+    };
+    let just_before = GRACE - Duration::from_millis(1);
+    for click in [press(yes), release(yes), press(no), release(None)] {
+        let mut pressed = None;
+        let early = [at(click, Duration::ZERO), at(posted(click), just_before)];
+        for early in early {
+            assert_eq!(judge(&mut pressed, early), Verdict::TooEarly, "{early:?}");
+        }
+    }
+    for click in [press(yes), release(yes), press(no), release(no)] {
+        let mut pressed = None;
+        for from in [posted(click), at(posted(click), GRACE), unnamed(click)] {
+            let verdict = judge(&mut pressed, from);
+            assert_eq!(verdict, Verdict::NotFromADevice, "{from:?}");
+        }
+    }
+    for click in [press(None), release(None)] {
+        let mut pressed = None;
+        for off in [click, posted(click)] {
+            assert_eq!(judge(&mut pressed, off), Verdict::OffTheButtons, "{off:?}");
+        }
+    }
+    let mut pressed = None;
+    assert_eq!(judge(&mut pressed, press(no)), Verdict::Held(Button::No));
+    assert_eq!(judge(&mut pressed, release(yes)), Verdict::NoPressThere);
+    assert_eq!(judge(&mut pressed, press(yes)), Verdict::Held(Button::Yes));
+    let yes_said = Verdict::Answers(Answer::Yes);
+    assert_eq!(judge(&mut pressed, at(release(yes), GRACE)), yes_said);
 }
 
 #[test]
@@ -116,7 +181,7 @@ fn a_press_is_timed_by_when_it_happened_and_not_by_when_it_was_read() {
 fn what_no_person_did_is_ignored_and_is_no_answer_either() {
     let (yes, no) = (Some(Button::Yes), Some(Button::No));
     let posted = |click: Click| Click {
-        person: false,
+        from: POSTED,
         ..click
     };
     for on in [yes, no] {
@@ -126,13 +191,14 @@ fn what_no_person_did_is_ignored_and_is_no_answer_either() {
     }
     // The person's own click still counts beside what a program posts, and
     // a press of a program's ends the person's.
-    let mut pressed = None;
-    assert_eq!(judge(&mut pressed, press(yes)), None);
-    assert_eq!(judge(&mut pressed, posted(release(yes))), None);
-    assert_eq!(judge(&mut pressed, release(yes)), Some(Answer::Yes));
-    assert_eq!(judge(&mut pressed, press(yes)), None);
-    assert_eq!(judge(&mut pressed, posted(press(yes))), None);
-    assert_eq!(judge(&mut pressed, release(yes)), None);
+    let (mut pressed, not_theirs) = (None, Verdict::NotFromADevice);
+    assert_eq!(judge(&mut pressed, press(yes)), Verdict::Held(Button::Yes));
+    assert_eq!(judge(&mut pressed, posted(release(yes))), not_theirs);
+    let yes_said = Verdict::Answers(Answer::Yes);
+    assert_eq!(judge(&mut pressed, release(yes)), yes_said);
+    assert_eq!(judge(&mut pressed, press(yes)), Verdict::Held(Button::Yes));
+    assert_eq!(judge(&mut pressed, posted(press(yes))), not_theirs);
+    assert_eq!(judge(&mut pressed, release(yes)), Verdict::NoPressThere);
 }
 
 #[test]
@@ -182,7 +248,9 @@ fn a_click_that_a_program_posts_is_not_among_the_input_and_has_no_device() {
     for message in [WM_LBUTTONDOWN, WM_LBUTTONUP] {
         let posted = next(PM_QS_POSTMESSAGE).expect("what was posted waits elsewhere");
         assert_eq!((posted.hwnd, posted.message), (made, message));
-        assert!(!person(), "Windows names no device for it");
+        let from = source();
+        assert!(!real(from.deviceType, from.originId), "{from:?}");
+        assert_eq!(from, INPUT_MESSAGE_SOURCE::default(), "no device named");
     }
     assert!(next(PM_QS_POSTMESSAGE).is_none());
     // SAFETY: this thread made the window just above.

@@ -5,10 +5,11 @@
 //! Each test shows offhand's question, a small window above the others,
 //! for a few seconds, most beside a Character Map of their own (see
 //! `common`), one from a second copy of this test program. Nothing here
-//! answers it: a test looks at it with calls that only read, and waits. One
-//! test moves the pointer and clicks OK with the input offhand posts, which
-//! is no answer either. What a program can post or send to the window is
-//! beside the code, in `dialog::shown_tests` and `dialog::held_tests`.
+//! answers it: a test looks at it with calls that only read, and waits.
+//! What a program can post or send to the window is beside the code, in
+//! `dialog::shown_tests` and `dialog::held_tests`, and the click offhand
+//! posts on its OK in `dialog::clicked_tests`, which reads why it is no
+//! answer.
 //!
 //! The question takes neither the front nor the keyboard, so each test
 //! says what was in front before, during and after it.
@@ -19,21 +20,16 @@ mod common;
 mod dialog_look;
 
 use std::process::{Command, Stdio};
-use std::thread::{self, sleep};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use common::{CharacterMap, FIELD, act, desktop, find, in_front, read, start, wait_for};
-use dialog_look::{foreground, middle, place, shows_at, the_box, watch};
-use offhand_core::actions::Button;
+use dialog_look::{foreground, the_box, watch};
 use offhand_core::error::ErrorCode;
 use offhand_core::perception::Role;
-use offhand_core::platform::{Answer, ElementAction, InputEvent, Platform, WindowHandle};
+use offhand_core::platform::{Answer, ElementAction, Platform, WindowHandle};
 use offhand_windows::WindowsPlatform;
-use windows::Win32::Foundation::POINT;
-use windows::Win32::Graphics::Gdi::PtInRect;
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetDlgItem, GetWindowThreadProcessId, IDOK,
-};
+use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 
 /// Text that would become an access key or a link if the box read markup.
 const QUESTION: &str = "offhand's own test. Do nothing: this box closes by itself.\n\
@@ -182,71 +178,6 @@ fn a_person_says_yes() {
         Err(error) => panic!("the question could not be shown: {error}"),
     }
     assert!(the_box().is_none(), "nothing is left on screen");
-}
-
-/// What offhand posts is injected input, as is the click UI Automation makes
-/// for a press. The pointer goes to the middle of OK and the left button
-/// down and up there, after the time in which a press is ignored anyway.
-/// Then the pointer goes back to where it was.
-#[test]
-#[ignore = "shows offhand's question on the real desktop and clicks its OK with posted input"]
-fn a_click_that_offhand_posts_on_ok_is_no_answer() {
-    let (_alone, mut platform) = desktop();
-    let wait = Duration::from_secs(4);
-    let clicking = thread::spawn(move || {
-        let found = wait_for(the_box).expect("the box opens");
-        sleep(Duration::from_secs(1));
-        let poster = WindowsPlatform::new(Duration::from_secs(5));
-        let mut poster = poster.expect("UI Automation starts on a desktop");
-        // SAFETY: a handle that names no window makes the call fail.
-        let ok = unsafe { GetDlgItem(Some(found), IDOK.0) }.expect("the box has OK");
-        let ok = place(ok);
-        let POINT { x, y } = middle(ok);
-        let mut post = |event| {
-            poster.input(&event).expect("offhand posts it");
-            sleep(Duration::from_millis(100));
-        };
-        let (mut home, mut pointer) = (POINT::default(), POINT::default());
-        // SAFETY: the pointer is to `home`, which the call fills.
-        unsafe { GetCursorPos(&raw mut home) }.expect("the pointer is somewhere");
-        post(InputEvent::PointerMove { x, y });
-        // SAFETY: the pointers are to locals: the first call fills
-        // `pointer`, and the second reads `ok`.
-        let on_ok = unsafe {
-            GetCursorPos(&raw mut pointer).expect("the pointer is somewhere");
-            PtInRect(&raw const ok, pointer).as_bool()
-        };
-        let on_the_box = shows_at(pointer) == found;
-        // A click is posted only where it lands on the question.
-        if on_ok && on_the_box {
-            post(InputEvent::ButtonDown(Button::Left));
-            post(InputEvent::ButtonUp(Button::Left));
-        }
-        sleep(Duration::from_millis(300));
-        let stayed = the_box() == Some(found);
-        post(InputEvent::PointerMove {
-            x: home.x,
-            y: home.y,
-        });
-        ((x, y), on_ok, on_the_box, stayed)
-    });
-    let started = Instant::now();
-    let answer = platform.confirm(QUESTION, wait);
-    let waited = started.elapsed();
-    let (aimed, on_ok, on_the_box, stayed) = clicking.join().expect("the clicking thread ends");
-
-    assert!(on_ok, "the pointer went to OK");
-    assert!(on_the_box, "the question is what showed under the pointer");
-    assert!(stayed, "the question stayed after the click");
-    assert_eq!(answer, Ok(Answer::TimedOut), "a posted click is no answer");
-    assert!(waited > Duration::from_millis(3800), "{waited:?}");
-    assert!(the_box().is_none(), "nothing is left on screen");
-    println!(
-        "RAN: offhand moved the pointer to {aimed:?}, the middle of OK, and clicked; the \
-         pointer was on OK: {on_ok}; the question showed there: {on_the_box}; it stayed and \
-         answered {answer:?} after {} ms",
-        waited.as_millis()
-    );
 }
 
 /// One caller may run two offhands, and neither may answer the other's
