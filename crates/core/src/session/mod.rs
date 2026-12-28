@@ -20,6 +20,8 @@
 //! `pause` looks there for the person's own mouse and keyboard, which
 //! pause the session. With `drive.pointer_speed` set, `travel` lays a
 //! pointer move out as the steps of an eased way, each an event of its own.
+//! A drag of drive mode rests short of its end and before its release
+//! (`drag`).
 //! After a batch that acted, `change` looks at the window again and tells
 //! the caller whether it changed, and `settle` reads it anew once it has
 //! come to rest, for a caller that shows its model the window next.
@@ -46,6 +48,7 @@ mod close;
 mod covered;
 mod cut;
 mod double;
+mod drag;
 mod drive;
 mod fill;
 mod fresh;
@@ -158,6 +161,8 @@ mod covered_tests;
 mod cut_tests;
 #[cfg(test)]
 mod dialog_tests;
+#[cfg(test)]
+mod drag_tests;
 #[cfg(test)]
 mod drawn_menu_tests;
 #[cfg(test)]

@@ -163,7 +163,7 @@ fn a_drag_is_judged_where_it_ends_too() {
     fake.answer(Answer::Yes);
     let result = run(Mode::Drive, &mut fake, "drag #2 #3");
     assert_eq!(result.stopped, None);
-    assert_eq!(fake.received().len(), 4);
+    assert_eq!(fake.received().len(), 6);
     let (question, _) = &fake.asked()[0];
     let shown = "Command: drag #2 #3\nElement: button \"Save draft\"\nWhere the drag ends: button \
                  \"Send\"\nReason: \"Save draft\" matches no risk word; where the drag ends, \

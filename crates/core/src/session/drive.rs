@@ -6,6 +6,7 @@ use std::{iter, mem};
 use super::admit::{Holds, Step};
 use super::covered;
 use super::double::Second;
+use super::drag;
 use super::front::{self, middle};
 use super::held::Held;
 use super::hold;
@@ -16,7 +17,7 @@ use super::rejudge::Again;
 use super::state;
 use super::stop_key::StopKey;
 use super::travel;
-use crate::actions::{Button, Command, Modifiers};
+use crate::actions::{Command, Modifiers};
 use crate::config::Limits;
 use crate::error::{Error, ErrorCode};
 use crate::platform::{InputEvent, InputKey, Platform, WindowHandle};
@@ -151,12 +152,7 @@ pub(super) fn perform(
         }
         Step::Hold(Holds::Keys(modifiers)) => hold::downs(hold::keys_of(*modifiers)),
         Step::Hold(Holds::Key { key, .. }) => hold::downs(vec![InputKey::Key(*key)]),
-        Step::Drag { from, to } => vec![
-            centre(from)?,
-            InputEvent::ButtonDown(Button::Left),
-            centre(to)?,
-            InputEvent::ButtonUp(Button::Left),
-        ],
+        Step::Drag { from, to } => drag::events(centre(from)?, centre(to)?),
         Step::Scroll { on: None, .. } => return Err(no_place()),
         Step::Scroll {
             on: Some(on),
@@ -298,6 +294,11 @@ pub(super) fn perform(
             };
             second.check(held.platform(), rules, &mut wait)?;
         }
+        // A drag rests before its last moves and its release (`drag`).
+        let rest = drag::rest(events.len() - index).filter(|_| matches!(step, Step::Drag { .. }));
+        if let Some(time) = rest {
+            person.wait(held.platform(), stop_key, time, sleep)?;
+        }
         while let Some(time) = stop_key.turn(&timed.event)? {
             person.wait(held.platform(), stop_key, time, sleep)?;
         }
@@ -318,7 +319,12 @@ pub(super) fn perform(
         stop_key.check(held.platform())?;
         // And so does their own mouse or keyboard.
         person.check(held.platform())?;
-        let done = front::done(step, &timed.event, held.presses(), &aims);
+        // The pointer has been at the end of a drag that rests, and an app
+        // can show a picture of what is dragged under it there.
+        let done = match rest {
+            Some(_) => aims.len(),
+            None => front::done(step, &timed.event, held.presses(), &aims),
+        };
         let bounds = front::check(held.platform(), window, (&aims, done))?;
         let sends = keys.then(|| match &timed.event {
             InputEvent::KeyDown(InputKey::Key(key)) | InputEvent::KeyUp(InputKey::Key(key)) => {

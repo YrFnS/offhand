@@ -132,9 +132,10 @@ fn what_a_press_opens_over_its_own_element_ends_no_line() {
     let click = vec![to(140, 210), LEFT_DOWN, LEFT_UP];
     assert_eq!(posted(&mut desk, "click #2"), (None, click));
     // The picture an app shows under the pointer of what is dragged, where
-    // the drag began and where it ends.
-    let drag = vec![to(140, 210), LEFT_DOWN, to(200, 115), LEFT_UP];
-    for (events, over) in [(2, OVER_SAVE), (3, OVER_THE_FIELD)] {
+    // the drag began and where it ends, once the pointer is there.
+    let end = [to(198, 117), to(199, 116), to(200, 115)];
+    let drag = [&[to(140, 210), LEFT_DOWN], &end[..], &[LEFT_UP]].concat();
+    for (events, over) in [(2, OVER_SAVE), (3, OVER_THE_FIELD), (4, OVER_THE_FIELD)] {
         let mut desk = Desk::new(fake());
         desk.covers_after = Some((events, over));
         assert_eq!(posted(&mut desk, "drag #2 #4"), (None, drag.clone()));

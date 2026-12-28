@@ -82,9 +82,17 @@ pub(super) fn save_to_send() -> Vec<InputEvent> {
     SAVE_TO_SEND.iter().map(|&x| to(x, 210)).collect()
 }
 
-/// The jump to #2, the press, and the first three steps of the way to #3.
+/// A drag's way from #2's middle to #3's: it stops two points short of the
+/// end (`drag`), after 98 points in ten steps, and goes on by a point twice.
+const DRAGGED_TO_SEND: [i32; 12] = [143, 150, 161, 174, 189, 204, 217, 228, 235, 238, 239, 240];
+
+pub(super) fn dragged_to_send() -> Vec<InputEvent> {
+    DRAGGED_TO_SEND.iter().map(|&x| to(x, 210)).collect()
+}
+
+/// The jump to #2, the press, and the first three steps of a drag's way to #3.
 pub(super) fn three_steps_held(start: &[InputEvent]) -> Vec<InputEvent> {
-    let steps = [to(143, 210), to(150, 210), to(162, 210)];
+    let steps = [to(143, 210), to(150, 210), to(161, 210)];
     [start, &[LEFT_DOWN], &steps, &[LEFT_UP]].concat()
 }
 
@@ -201,10 +209,8 @@ fn with_no_speed_a_move_jumps_as_it_always_did() {
     let result = run_at(0, &mut fake, "move #2\nmove #3\ndrag #2 #3");
     assert_eq!(stop_code(&result), None);
     let jumps = [to(140, 210), to(240, 210), to(140, 210), LEFT_DOWN];
-    assert_eq!(
-        posted(&fake),
-        [&jumps[..], &[to(240, 210), LEFT_UP]].concat()
-    );
+    let end = [to(238, 210), to(239, 210), to(240, 210), LEFT_UP];
+    assert_eq!(posted(&fake), [&jumps[..], &end].concat());
 }
 
 #[test]
@@ -241,7 +247,8 @@ fn a_drag_holds_the_button_along_the_way() {
     let mut fake = fake();
     let result = run_at(1000, &mut fake, "drag #2 #3");
     assert_eq!(stop_code(&result), None);
-    let expected = [vec![to(140, 210), LEFT_DOWN], save_to_send(), vec![LEFT_UP]];
+    let way = dragged_to_send();
+    let expected = [vec![to(140, 210), LEFT_DOWN], way, vec![LEFT_UP]];
     assert_eq!(posted(&fake), expected.concat());
 }
 
