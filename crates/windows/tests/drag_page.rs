@@ -20,7 +20,7 @@ mod own_desk;
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use offhand_core::actions::parse_batch;
 use offhand_core::config::{Actions, Drive, Limits};
@@ -37,7 +37,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
 
 /// The item is dragged with the browser's drag and drop, and the target
 /// takes a drop. The line that starts "told:" holds each thing that reached
-/// them, once.
+/// them, once, in the order it first came.
 const PAGE: &str = r##"<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>offhand drag</title>
@@ -60,7 +60,9 @@ const PAGE: &str = r##"<!doctype html>
       e.dataTransfer.setData("text/plain", "item");
       note("dragstart");
     });
+    by("target").addEventListener("dragenter", () => note("dragenter"));
     by("target").addEventListener("dragover", (e) => { e.preventDefault(); note("dragover"); });
+    by("target").addEventListener("dragleave", () => note("dragleave"));
     by("target").addEventListener("drop", (e) => { e.preventDefault(); note("drop"); });
     by("item").addEventListener("dragend", () => note("dragend"));
     addEventListener("mouseup", () => note("mouseup"));
@@ -122,7 +124,9 @@ fn dragged(job: &Job, folder: &Path) {
     };
     let line = format!("drag #{} #{}", id("Item"), id("Target"));
     let batch = parse_batch(&line, 10).expect("the line parses");
+    let began = Instant::now();
     let ran = session.run(&mut platform, number, &batch);
+    let took = began.elapsed().as_millis();
     let stopped = ran.expect("the batch runs").stopped;
     let went = match stopped {
         None => "ran".to_owned(),
@@ -138,13 +142,15 @@ fn dragged(job: &Job, folder: &Path) {
         let saw = |what: &str| told.split(' ').any(|said| said == what);
         (saw("dragend") || saw("mouseup")).then_some(())
     });
-    let saw = |what: &str| told.split(' ').any(|said| said == what);
+    let drop = if told.split(' ').any(|said| said == "drop") {
+        "yes"
+    } else {
+        "NO"
+    };
     println!(
-        "RAN: a drag of drive mode on a page with HTML drag and drop {went}; the page saw \
-         dragstart: {}, dragover: {}, drop: {} (it told:{told})",
-        saw("dragstart"),
-        saw("dragover"),
-        saw("drop")
+        "RAN: a drag of drive mode on a page with HTML drag and drop, drop: {drop}. The page \
+         saw, each once and in this order:{told}. The batch {went}, in {took} ms with its look \
+         at the window after."
     );
 }
 
