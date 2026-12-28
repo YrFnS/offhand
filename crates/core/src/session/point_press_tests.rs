@@ -220,7 +220,11 @@ fn a_press_on_a_disabled_element_at_a_point_is_refused() {
 #[test]
 fn a_drag_on_points_is_judged_at_both_ends() {
     let posted = posts_unasked(&mut Desk::new(), "drag 540,210 520,205");
-    assert_eq!(posted, [to(140, 210), LEFT_DOWN, to(120, 205), LEFT_UP]);
+    let end = [to(122, 207), to(121, 206), to(120, 205)];
+    assert_eq!(
+        posted,
+        [&[to(140, 210), LEFT_DOWN], &end[..], &[LEFT_UP]].concat()
+    );
     // The reason says what is at each end, whichever needs the yes.
     let starts = format!("{SEND}; where the drag ends, {SAVE}");
     let ends = format!("{SAVE}; where the drag ends, {SEND}");
@@ -326,9 +330,10 @@ fn the_one_question_about_a_drag_names_both_ends() {
     let result = run_pictured(Mode::Drive, &mut bin, "drag 640,210 540,210");
     assert_eq!(result.stopped, None);
     assert_eq!(bin.asked().len(), 1);
+    let end = [to(142, 210), to(141, 210), to(140, 210)];
     assert_eq!(
         bin.received(),
-        [to(240, 210), LEFT_DOWN, to(140, 210), LEFT_UP]
+        [&[to(240, 210), LEFT_DOWN], &end[..], &[LEFT_UP]].concat()
     );
 }
 

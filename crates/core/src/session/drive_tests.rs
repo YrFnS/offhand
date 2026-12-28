@@ -80,9 +80,17 @@ fn a_double_click_is_two_presses_of_the_named_button() {
 
 #[test]
 fn a_drag_holds_the_button_from_one_element_to_the_other() {
+    // The end in three moves: two points short of it, one, and there.
     assert_eq!(
         events("drag #2 #6"),
-        [to(140, 210), LEFT_DOWN, to(-250, 350), LEFT_UP]
+        [
+            to(140, 210),
+            LEFT_DOWN,
+            to(-248, 348),
+            to(-249, 349),
+            to(-250, 350),
+            LEFT_UP
+        ]
     );
 }
 

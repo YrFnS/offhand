@@ -7,7 +7,7 @@ use super::fixtures::batch;
 use super::pause_tests::observed;
 use super::point_fixtures::picture;
 use super::travel_tests::{
-    LEFT_DOWN, LEFT_UP, fake, posted, run_at, save_to_send, speed, three_steps_held, to,
+    LEFT_DOWN, LEFT_UP, dragged_to_send, fake, posted, run_at, speed, three_steps_held, to,
 };
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
@@ -28,16 +28,18 @@ fn covered_at(x: i32, y: i32) -> FakePlatform {
 }
 
 /// A cover on the way from #2's middle (140,210) to #3's (240,210): it
-/// holds the fourth step, at 175,210, and neither end.
+/// holds the fourth step, at 175,210 or for a drag at 174,210, and neither
+/// end.
 fn covered() -> FakePlatform {
     covered_at(170, 200)
 }
 
 /// The error of a line that says `before` first: what it had posted.
-fn over_the_fourth_step(before: &str) -> Error {
-    let message = "the pointer's way passes 175,210, where another window shows over the \
-                   session's window, so the rest of the line was not posted";
-    Error::new(ErrorCode::Refused, format!("{before}{message}"))
+fn over_the_fourth_step(before: &str, x: i32) -> Error {
+    let message = "where another window shows over the session's window, so the rest of the \
+                   line was not posted";
+    let way = format!("{before}the pointer's way passes {x},210, {message}");
+    Error::new(ErrorCode::Refused, way)
 }
 
 #[test]
@@ -45,7 +47,8 @@ fn a_step_another_window_covers_ends_the_line() {
     let mut fake = covered();
     let result = run_at(1000, &mut fake, "drag #2 #3");
     let stop = result.stopped.expect("the line was refused");
-    assert_eq!((stop.line, stop.error), (1, over_the_fourth_step(DRAG_CUT)));
+    let cut = over_the_fourth_step(DRAG_CUT, 174);
+    assert_eq!((stop.line, stop.error), (1, cut));
     // The steps before the cover, then the button let go: no step on the
     // cover or past it.
     assert_eq!(posted(&fake), three_steps_held(&[to(140, 210)]));
@@ -61,7 +64,8 @@ fn a_move_to_a_point_ends_at_a_cover_on_its_way() {
     let result = session.run(&mut fake, number, &lines).unwrap();
     let stop = result.stopped.expect("the line was refused");
     let begun = format!("{BEGUN} on the pointer's way, and then: ");
-    assert_eq!((stop.line, stop.error), (2, over_the_fourth_step(&begun)));
+    let cut = over_the_fourth_step(&begun, 175);
+    assert_eq!((stop.line, stop.error), (2, cut));
     let before = [to(140, 210), to(143, 210), to(150, 210), to(162, 210)];
     assert_eq!(posted(&fake), before);
 }
@@ -72,7 +76,8 @@ fn a_way_no_window_covers_is_travelled_where_the_desktop_can_say() {
     for mut fake in [covered_at(5000, 5000), covered_at(170, 190)] {
         let result = run_at(1000, &mut fake, "drag #2 #3");
         assert_eq!(result.stopped, None);
-        let expected = [vec![to(140, 210), LEFT_DOWN], save_to_send(), vec![LEFT_UP]];
+        let way = dragged_to_send();
+        let expected = [vec![to(140, 210), LEFT_DOWN], way, vec![LEFT_UP]];
         assert_eq!(posted(&fake), expected.concat());
     }
 }

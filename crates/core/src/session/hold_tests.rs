@@ -244,7 +244,11 @@ fn a_key_that_types_is_held_to_the_field_it_goes_to() {
     let ran = run(Mode::Drive, &mut fake, "hold space\ndrag #2 #6");
     assert_eq!(ran.stopped, None);
     let space = InputKey::Key(Key::Named(NamedKey::Space));
-    let drag = [DRAFT, LEFT_DOWN, INBOX, LEFT_UP];
+    let short = |by| InputEvent::PointerMove {
+        x: -250 + by,
+        y: 350 - by,
+    };
+    let drag = [DRAFT, LEFT_DOWN, short(2), short(1), INBOX, LEFT_UP];
     let expected = [&[down(space)][..], &drag, &[up(space)]].concat();
     assert_eq!(posted(&fake), expected);
 }
