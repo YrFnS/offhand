@@ -1,20 +1,21 @@
 //! `window front` on the person's desktop, both ways in one sitting: a
-//! Character Map of the test's own is sent behind and brought to the
-//! front through a drive session, first with the setting `drive.front_tap`
-//! off, as it is by default, and then with it on. Ignored by default, and
-//! for a person to run at their own desk, hands off the mouse and the
-//! keyboard for the few seconds it takes:
+//! Character Map of the test's own is sent behind a second one and brought
+//! to the front through a drive session, first with the setting
+//! `drive.front_tap` off, as it is by default, and then with it on. Ignored
+//! by default, and for a person to run at their own desk, hands off the
+//! mouse and the keyboard for the few seconds it takes:
 //! `cargo test -p offhand-windows --test window_front -- --ignored --nocapture`.
 //!
-//! This test has never run, nor been compiled: it was written on a machine
-//! with no Windows, where the person's desktop was not to be touched, so
-//! what it prints is not known yet. It changes which window is in front,
+//! It runs on GitHub's Windows runner (`scripts/windows-desktop-tests.sh`),
+//! where its one Character Map came back in front after it was sent behind,
+//! so neither way was tried there: hence the second one. No run at a
+//! person's desk is recorded. It changes which window is in front,
 //! four times. With the setting on it presses and releases Ctrl once,
 //! marked as offhand's own, in whatever window is in front then, and
 //! prints which app that was: a lone Ctrl is not nothing in every app
 //! (rings around the pointer, Office's paste options, a screen reader that
 //! stops speaking). It moves no pointer, types nothing, presses no "Copy"
-//! and ends by stopping the Character Map it started.
+//! and ends by stopping the Character Maps it started.
 //!
 //! The first way is the line as it is by default: one request, and no key.
 //! The second must reach the key, whatever Windows answered the first, so
@@ -179,6 +180,24 @@ fn listed(platform: &mut Watched) -> Vec<Window> {
     platform.windows().expect("the open windows are listed")
 }
 
+/// Starts a Character Map and waits for its window: the one of that app
+/// that is not among `before`.
+fn character_map(platform: &mut Watched, before: &[WindowHandle]) -> (Started, WindowHandle) {
+    let process = Command::new("charmap.exe").spawn();
+    let started = Started(process.expect("Windows ships Character Map"));
+    let is_new = |window: &Window| {
+        window.app.eq_ignore_ascii_case("charmap") && !before.contains(&window.handle)
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(window) = listed(platform).into_iter().find(is_new) {
+            return (started, window.handle);
+        }
+        assert!(Instant::now() < deadline, "Character Map opens a window");
+        sleep(Duration::from_millis(100));
+    }
+}
+
 /// A drive session bound to `window`, with `drive` as its `[drive]`
 /// settings.
 fn session(window: WindowHandle, drive: &Drive) -> Session {
@@ -248,20 +267,12 @@ fn a_window_behind_comes_to_the_front_with_and_without_the_key_or_the_answer_say
         took_key: Vec::new(),
         withhold: false,
     };
-    let before: Vec<WindowHandle> = listed(&mut platform).iter().map(|w| w.handle).collect();
-    let process = Command::new("charmap.exe").spawn();
-    let _started = Started(process.expect("Windows ships Character Map"));
-    let is_new = |window: &Window| {
-        window.app.eq_ignore_ascii_case("charmap") && !before.contains(&window.handle)
-    };
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let window = loop {
-        if let Some(window) = listed(&mut platform).into_iter().find(is_new) {
-            break window.handle;
-        }
-        assert!(Instant::now() < deadline, "Character Map opens a window");
-        sleep(Duration::from_millis(100));
-    };
+    let mut before: Vec<WindowHandle> = listed(&mut platform).iter().map(|w| w.handle).collect();
+    let (_started, window) = character_map(&mut platform, &before);
+    // A second one, for the front to go to: on GitHub's runner the first
+    // alone came back in front after it was minimized and restored.
+    before.push(window);
+    let _other = character_map(&mut platform, &before);
     let off = Drive::default();
     assert!(!off.front_tap, "the setting is off by default");
     let on = Drive {
