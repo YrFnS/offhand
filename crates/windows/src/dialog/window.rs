@@ -189,7 +189,11 @@ impl Shown {
             work.right - work.left - frame.0,
             work.bottom - work.top - frame.1,
         );
-        let (line, text_size) = shown.measure(text, room.0);
+        let Some((line, text_size)) = measure(window, shown.font, text, room.0) else {
+            return Err(
+                "Windows did not say how large the question is, so nobody was asked".to_owned(),
+            );
+        };
         let Some(laid) = laid(text_size, line, room) else {
             return Err(
                 "the question does not fit this display whole, and one that is cut is not asked"
@@ -269,36 +273,6 @@ impl Shown {
         Ok(shown)
     }
 
-    /// The height of one line in the question's font, and the size `text`
-    /// takes when no line is wider than `widest` allows or than `room`.
-    fn measure(&self, text: &str, room: i32) -> (i32, (i32, i32)) {
-        let mut letters: Vec<u16> = text.encode_utf16().collect();
-        let (mut one, mut all) = (RECT::default(), RECT::default());
-        // SAFETY: the context is this window's own and given back below;
-        // each pointer is to a local the call fills, and each text is a
-        // slice the call only reads.
-        unsafe {
-            let dc = GetDC(Some(self.window));
-            let before = SelectObject(dc, self.font.into());
-            let format = DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX;
-            DrawTextW(dc, &mut [u16::from(b'X')], &raw mut one, format);
-            let line = one.bottom.max(1);
-            all.right = widest(line).min(room - 2 * line).max(line);
-            let across = all.right;
-            // As the text control draws it.
-            let format = DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_EXPANDTABS | DT_NOPREFIX;
-            DrawTextW(dc, &mut letters, &raw mut all, format);
-            SelectObject(dc, before);
-            ReleaseDC(Some(self.window), dc);
-            // Half a line more: a control that lacks a pixel leaves its
-            // last line out.
-            (
-                line,
-                (across.max(all.right), all.bottom.max(line) + line / 2),
-            )
-        }
-    }
-
     /// Whether the question is on the screen for the person to see: not
     /// hidden, not minimised, on a display, and marked as above the others.
     fn seen(&self) -> bool {
@@ -334,5 +308,46 @@ impl Shown {
         };
         let buttons = window_list::shown(self.yes) && window_list::shown(self.no);
         placed && now == self.place && buttons && self.seen()
+    }
+}
+
+/// The height of one line in `font`, and the size `text` takes when no
+/// line is wider than `widest` allows or than `room`. None when Windows
+/// does not say: a size made up would show a question nobody can read.
+pub(super) fn measure(
+    window: HWND,
+    font: HFONT,
+    text: &str,
+    room: i32,
+) -> Option<(i32, (i32, i32))> {
+    let mut letters: Vec<u16> = text.encode_utf16().collect();
+    if letters.is_empty() {
+        // The call that measures crashed on a text of no letters.
+        letters.push(u16::from(b' '));
+    }
+    let (mut one, mut all) = (RECT::default(), RECT::default());
+    // SAFETY: the context is the window's own and given back below; each
+    // pointer is to a local the call fills, and each text is a slice the
+    // call only reads.
+    unsafe {
+        let dc = GetDC(Some(window));
+        if dc.is_invalid() {
+            return None;
+        }
+        let before = SelectObject(dc, font.into());
+        let format = DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX;
+        let mut said = DrawTextW(dc, &mut [u16::from(b'X')], &raw mut one, format) != 0;
+        let line = one.bottom;
+        all.right = widest(line).min(room - 2 * line).max(line);
+        let across = all.right;
+        // As the text control draws it.
+        let format = DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_EXPANDTABS | DT_NOPREFIX;
+        said &= DrawTextW(dc, &mut letters, &raw mut all, format) != 0;
+        SelectObject(dc, before);
+        ReleaseDC(Some(window), dc);
+        // Half a line more: a control that lacks a pixel leaves its last
+        // line out.
+        let size = (across.max(all.right), all.bottom.max(line) + line / 2);
+        (said && !before.is_invalid() && line > 0).then_some((line, size))
     }
 }
