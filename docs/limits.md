@@ -376,6 +376,10 @@ of these is an open fault: those are in the
   looks at the switch gives offhand no elements until the person switches it on:
   `offhand doctor` says when it is off, and with which command. GTK 3 apps were
   read with it off; no other toolkit was run that way.
+- A `focus` on a text field that holds text takes the X primary selection, also
+  in background mode: GTK selects the field's text, so what the person had
+  selected for a middle-click paste is replaced. The clipboard is not touched.
+  Run on GTK 3 on Ubuntu; other toolkits were not run.
 - Notifications can be read, pressed and dismissed on the agent's own desktop
   only, where offhand is the service that apps show them to. On the person's
   desktop their own service has them: D-Bus has no call that lists what it
