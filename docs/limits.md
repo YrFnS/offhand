@@ -36,6 +36,10 @@ of these is an open fault: those are in the
   is drawn only where the element's window shows, and not for a point.
 - Input is watched while a batch acts and not between batches, by the privacy
   rule. In drive mode a person's input between two batches pauses nothing.
+- Each run of `offhand act` is a session of its own. The person's input in its
+  first `drive.pause_grace_millis` (300 ms) does not pause it, as in the first
+  batch of any session, and a pause of the run before does not hold it back. No
+  file keeps a pause: an agent could delete it, as it could write a yes.
 - A new task that is typed while `offhand run` goes on takes real keys. In drive
   mode, and in auto mode while a line uses the real mouse or keyboard, typing is
   the person's own input, which pauses the session, and the run ends there. Type
@@ -69,6 +73,10 @@ of these is an open fault: those are in the
   there. What comes over the end of a drag after its press is not seen.
   At a pixel offhand goes by the innermost thing the app names, not by a button around
   it.
+- A click on a point where the app names only the window itself asks the person
+  when the window's title has a risk word, though nothing may be there. A system
+  names the window also for a control that the app draws and does not expose, so
+  the title is all that would stop such a press.
 - A table is told by its rows where its app lists rows, or cells with a place on
   the screen. One with another table in it, or with more than six controls in one
   cell, is listed as anything else is. JSON lists every element alone.
@@ -91,6 +99,10 @@ of these is an open fault: those are in the
   of another person on the same computer could take the port and be sent it.
   Delete the token file if that may have happened. A program that runs as you can
   read the file.
+- `offhand mcp` holds one session for as long as the server runs: its windows,
+  the snapshot, the picture, a stop and a pause are kept in the server's own
+  process, and no call names a session by a handle. A name given to `observe` is
+  all that a later server goes on with (below).
 - A server of `offhand mcp --http` whose client went away without ending the
   session has to be started again: a second client gets no session.
 - A scroll can run and change nothing, because some controls ignore the wheel.
@@ -317,6 +329,9 @@ of these is an open fault: those are in the
   manager. Its own menu or tip is no such cover, and is in the picture where it
   lies over the window; under a compositing manager it is not. A minimised
   window, or one on another workspace, gives none.
+- A picture of a window whose app does not answer, or has not drawn yet, can
+  hold pixels of a window that was in front of it. offhand waits for no
+  drawing, and nothing tells those pixels from the app's own.
 - GTK 3 keeps no cache of its elements, so a large window is read level by
   level: 12,036 elements took 1.36 s.
 - A program built on GTK 4 gives no place on the screen for its windows and

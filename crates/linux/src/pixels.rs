@@ -4,11 +4,13 @@
 //! The server says how it lays an image out when the connection opens: the
 //! bits a pixel takes and the bits a row is padded to, for each depth, the
 //! order of a pixel's bytes, and for each visual which bits of a pixel hold
-//! red, green and blue. Converted are the layouts whose colours are a byte
-//! each: 24 or 32 bits of depth, in 32 or 24 bits a pixel, either byte
-//! order, any padding. Every other is refused by its depth. What a 32-bit
-//! visual holds beside the colours, its alpha, is never read, so no picture
-//! comes out transparent.
+//! red, green and blue. Converted are the layouts whose visual names those
+//! bits, in 8, 16, 24 or 32 bits a pixel, either byte order, rows padded to
+//! whole bytes: depths of 30 and 16 as well as 24 and 32, each colour brought
+//! to a byte. A visual that names no such bits is refused, as one of depth 8
+//! whose pixels are numbers of a table of colours. What a 32-bit visual holds
+//! beside the colours, its alpha, is never read, so no picture comes out
+//! transparent.
 
 use offhand_core::error::{Error, ErrorCode};
 use x11rb::protocol::xproto::{ImageOrder, Setup, Visualid};
