@@ -1,8 +1,7 @@
 //! Lines typed during a run: which are taken, and what the run prints of them.
 
-use std::io::{BufReader, Cursor};
-use std::thread;
-use std::time::Duration;
+use std::io::Cursor;
+use std::sync::mpsc::{Sender, channel};
 
 use offhand_core::output;
 use serde_json::{Value, json};
@@ -12,10 +11,25 @@ use super::{Outcome, run_watched};
 use crate::args::{Cli, parse};
 use crate::test_desktop::desktop;
 
+/// A text that hangs up on `typed` when the reader it is in is let go of.
+struct Text {
+    text: &'static str,
+    _held: Sender<()>,
+}
+
+impl AsRef<[u8]> for Text {
+    fn as_ref(&self) -> &[u8] {
+        self.text.as_bytes()
+    }
+}
+
 /// What is typed in `text`, once all of it is read.
 fn typed(text: &'static str) -> Typed {
-    let typed = Typed::from(move || BufReader::new(Cursor::new(text)));
-    thread::sleep(Duration::from_millis(50));
+    let (held, let_go) = channel();
+    let typed = Typed::from(move || Cursor::new(Text { text, _held: held }));
+    // The thread that reads lets go of the text after it handed over the
+    // last line. A fixed time to wait is one a busy machine outlasts.
+    assert!(let_go.recv().is_err(), "nothing is sent, so it hung up");
     typed
 }
 
