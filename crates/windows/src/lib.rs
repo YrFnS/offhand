@@ -1,7 +1,7 @@
 //! The Windows platform: lists the open windows, reads one window's element
 //! tree and acts on its elements, all through UI Automation, and asks the
-//! person at the machine a question in a message box. It also watches one
-//! key of the person's keyboard, by looking and never by posting input, and
+//! person at the machine a question in a window of its own. It also watches
+//! one key of the person's keyboard, by looking and never by posting input, and
 //! takes a picture of one window or one display through GDI, and posts the
 //! mouse and keyboard input of drive mode. It lists the running apps and
 //! the displays too, and opens an app, a folder or an address through the
@@ -50,6 +50,8 @@ mod credentials;
 mod credentials_tests;
 mod dates;
 mod dialog;
+#[cfg(test)]
+mod dialog_tests;
 mod display_list;
 #[cfg(test)]
 mod display_list_tests;

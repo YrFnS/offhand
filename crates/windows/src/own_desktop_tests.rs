@@ -31,6 +31,7 @@ use windows::core::w;
 
 use crate::WindowsPlatform;
 use crate::act::{Failed, alone};
+use crate::dialog::CLASS;
 use crate::own_desktop::start::let_go;
 use crate::own_desktop::{RIGHTS, posts};
 use crate::watch::Watch;
@@ -38,10 +39,10 @@ use crate::watch::Watch;
 /// Held by each test that makes a desktop. One at a time: with a platform
 /// on one desktop of its own, UI Automation did not start for a second
 /// thread of this program on another ("Unspecified error").
-static ALONE: Mutex<()> = Mutex::new(());
+pub(crate) static ALONE: Mutex<()> = Mutex::new(());
 
 /// The name of the desktop the thread `thread` is on.
-fn desktop_of(thread: u32) -> String {
+pub(crate) fn desktop_of(thread: u32) -> String {
     let mut name = [0_u16; 256];
     // SAFETY: the handle is the thread's own, which nothing here closes;
     // the pointer and the size in bytes are those of `name`, which the
@@ -57,7 +58,7 @@ fn desktop_of(thread: u32) -> String {
     String::from_utf16_lossy(&name[..end])
 }
 
-fn this_thread() -> u32 {
+pub(crate) fn this_thread() -> u32 {
     // SAFETY: the call takes no argument.
     unsafe { GetCurrentThreadId() }
 }
@@ -152,8 +153,8 @@ fn the_question_opens_on_the_persons_desktop() {
         let on = desktop_of(this_thread());
         let deadline = Instant::now() + Duration::from_secs(5);
         let the_box = loop {
-            // SAFETY: both strings are literals that end in a zero.
-            let the_box = unsafe { FindWindowW(w!("#32770"), w!("offhand")) };
+            // SAFETY: both strings are constants that end in a zero.
+            let the_box = unsafe { FindWindowW(CLASS, w!("offhand")) };
             match the_box {
                 Ok(the_box) => break Some(the_box),
                 Err(_) if Instant::now() > deadline => break None,

@@ -56,8 +56,9 @@ pub const SEND_MINUTES_MOST: u32 = 480;
 /// The most `safety.confirm_chars` may be: twice the default. The question
 /// shows at most four texts of this length, 30 lines of 80 characters, which
 /// with its own words still fit above the buttons on a screen 768 points
-/// high. That is reckoned, not run: a message box of Windows does not scroll,
-/// and the window on Linux cuts a longer question and says to answer no.
+/// high. That is reckoned, not run: the window on Windows does not scroll
+/// and is not shown for a question that does not fit the display whole, and
+/// the window on Linux cuts a longer question and says to answer no.
 const CONFIRM_CHARS_MOST: usize = 600;
 
 /// The least `safety.confirm_chars` may be with `rules`: the longest

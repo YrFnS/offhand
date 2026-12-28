@@ -77,7 +77,11 @@ fn a_long_title_is_read_to_its_end() {
 
 #[test]
 fn a_question_is_known_by_what_it_is_and_not_by_the_program_that_shows_it() {
+    crate::dialog::class().expect("Windows registers the question's class");
     for (class, name, asks) in [
+        (crate::dialog::CLASS, "offhand", true),
+        (crate::dialog::CLASS, "offhand settings", false),
+        // The message box an older offhand asks in.
         (w!("#32770"), "offhand", true),
         (w!("#32770"), "offhand settings", false),
         (w!("STATIC"), "offhand", false),
