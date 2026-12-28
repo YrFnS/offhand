@@ -110,6 +110,8 @@ Usage:
 Options for every command:
   --config <path>                    Use this config file
   --json                             Print one JSON object instead of text (not for mcp and setup)
+                                     Its `ok` is true exactly when the command ends with 0. One
+                                     that ends with 1 and has something to show keeps it in `data`
 
 Options for setup:
   --mode <name>                      The mode an agent starts offhand in, as for mcp
@@ -313,8 +315,8 @@ Options for run:
                                      timing.file: no text of the screen, model or lines
   --json-lines                       Print one JSON object on each line as the run goes: the
                                      `event` in its `data` is `start`, then `step` for each
-                                     step once it is over, then `end`. --json prints one
-                                     object at the end
+                                     step once it is over, then `end`, whose `ok` is as for
+                                     --json, which prints one object at the end
                                      While a run goes on, a line typed in its terminal is a new
                                      task in place of the old one, from the next step on (the
                                      event `task`). Standard input that is no terminal, and on

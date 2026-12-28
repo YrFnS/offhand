@@ -1,5 +1,5 @@
 use crate::doctor::{ConfigFact, Facts, OsFacts, Report};
-use crate::test_desktop::{golden, is_clean, printed};
+use crate::test_desktop::{golden, is_clean, printed_as};
 
 /// A computer where every check is ok.
 fn healthy() -> Facts {
@@ -64,12 +64,14 @@ fn the_text_is_frozen() {
 #[test]
 fn the_json_is_frozen() {
     for (name, facts) in cases() {
-        let data = Report::of(&facts).to_json();
-        assert_eq!(
-            printed("doctor", data),
-            golden(&format!("{name}.json")),
-            "{name}"
-        );
+        let report = Report::of(&facts);
+        // A problem ends the command with 1: its JSON is not `ok`, and
+        // holds the checks all the same.
+        let failed = report.problems() > 0;
+        let (json, code) = printed_as("doctor", report.to_json(), !failed);
+        assert_eq!(json, golden(&format!("{name}.json")), "{name}");
+        assert_eq!(code, u8::from(failed), "{name}");
+        assert_eq!(json.contains("\n  \"ok\": false,\n"), failed, "{name}");
     }
 }
 

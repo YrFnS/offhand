@@ -69,6 +69,8 @@ mod displays_tests;
 #[cfg(test)]
 mod doctor_tests;
 #[cfg(test)]
+mod envelope_tests;
+#[cfg(test)]
 mod help_tests;
 #[cfg(test)]
 mod inside_tests;
@@ -106,7 +108,7 @@ use offhand_core::output;
 use offhand_core::platform::Platform;
 
 use crate::args::{ActArgs, Cli, McpArgs};
-use crate::envelope::report;
+use crate::envelope::{report, report_as};
 #[cfg(test)]
 use crate::help::HELP;
 
@@ -204,14 +206,11 @@ pub fn main() -> ExitCode {
         }
         Cli::Doctor(args) => {
             let found = doctor::run(&args);
-            let printed = report("doctor", args.json, Ok((found.to_text(), found.to_json())));
-            // The command ran, so its JSON says `ok`; what it found decides
-            // how it ends.
-            if found.problems() == 0 {
-                printed
-            } else {
-                ExitCode::FAILURE
-            }
+            // A check that is a problem ends the command with 1, and what
+            // was found is printed all the same.
+            let good = found.problems() == 0;
+            let result = Ok((found.to_text(), found.to_json()));
+            report_as("doctor", args.json, result, good)
         }
         Cli::History(args) => report("history", args.json, history::run(&args)),
         Cli::Key(args) => report("key", args.json, keys::run(&args)),
@@ -221,29 +220,21 @@ pub fn main() -> ExitCode {
         Cli::McpBoth(_, args) => serve(&args, Some(Desktops::Both), no_watch),
         Cli::Models(args) => {
             let result = run::models::ask(&args);
-            // The endpoint was asked, so its JSON says `ok`; what it answered
-            // decides how the command ends.
+            // A question the endpoint did not answer ends the command with
+            // 1, and what it did answer is printed all the same.
             let good = result.as_ref().is_ok_and(run::models::Found::good);
-            let printed = report(
-                "models",
-                args.json,
-                result.map(|found| (found.to_text(), found.to_json())),
-            );
-            if good { printed } else { ExitCode::FAILURE }
+            let result = result.map(|found| (found.to_text(), found.to_json()));
+            report_as("models", args.json, result, good)
         }
         Cli::Observe(args) => {
             let result = on_screen(args.config.as_deref(), |config, platform| {
                 observe::run(&args, config, platform)
             });
-            // The window was read, so its JSON says `ok`; a picture that was
-            // asked for and not written decides how the command ends.
-            let code = result.as_ref().ok().map(observe::Observed::exit_code);
-            let printed = report(
-                "observe",
-                args.json,
-                result.map(|seen| (seen.text, seen.data)),
-            );
-            code.map_or(printed, ExitCode::from)
+            // A picture that was asked for and not written ends the command
+            // with 1, and the window that was read is printed all the same.
+            let good = result.as_ref().is_ok_and(|seen| seen.exit_code() == 0);
+            let result = result.map(|seen| (seen.text, seen.data));
+            report_as("observe", args.json, result, good)
         }
         Cli::Replay(args) => report("replay", args.json, replay::run(&args)),
         Cli::Run(args) => run::command(&args),
@@ -273,10 +264,9 @@ fn act(args: &ActArgs, desktop: Option<Desktop>, no_watch: bool) -> ExitCode {
     let (result, stopped) = act_own::run_watched(args, desktop, stdin, |config, desktop| {
         this_os::watched(config, desktop, no_watch)
     });
-    let printed = report("act", args.json, result);
-    // The batch started, so its JSON says `ok`; a line that stopped
-    // it decides how the command ends.
-    if stopped { ExitCode::FAILURE } else { printed }
+    // A line that stopped the batch ends the command with 1, and what the
+    // batch did until then is printed all the same.
+    report_as("act", args.json, result, !stopped)
 }
 
 /// `offhand mcp`, on what `--desktop` named, if it named anything, with

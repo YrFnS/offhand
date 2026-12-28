@@ -328,10 +328,10 @@ fn a_picture_that_cannot_be_taken_keeps_the_snapshot() {
     data["no_picture"] = json!({ "code": "unsupported", "message": said });
     assert_eq!(seen.data, data);
     assert_eq!(seen.text, golden("observe_no_picture.txt"));
-    assert_eq!(
-        printed("observe", seen.data),
-        golden("observe_no_picture.json")
-    );
+    // Its JSON is not `ok`, as the code says, and holds the snapshot.
+    let good = seen.exit_code() == 0;
+    let (json, code) = crate::test_desktop::printed_as("observe", seen.data, good);
+    assert_eq!((json, code), (golden("observe_no_picture.json"), 1));
     assert_eq!(out.size(), None);
 }
 

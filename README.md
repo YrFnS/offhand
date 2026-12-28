@@ -160,6 +160,15 @@ offhand act --mode background --desktop own --app "Character Map" --text "copy" 
   'open "Character Map"' 'wait "Characters to copy"' 'click "Select"'
 ```
 
+With `--json` a command prints one JSON object in place of the text, for a
+script. Its `ok` is true exactly when the command ends with 0. A command that
+ends with 1 and still has something to show says `"ok": false` and keeps it in
+`data`: the checks of `doctor` when one is a problem, the batch of `act` that a
+line stopped, the window of `observe` whose picture was not written, the
+answers of `models` when a question got none, and a task that `run` did not
+get done. A command that could do nothing has an `error` with a `code` and a
+`message` in place of `data`.
+
 ## Modes
 
 - **dry-run**: shows what would happen and does nothing.

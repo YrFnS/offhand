@@ -10,6 +10,9 @@
 //! - `end`, last: `state` and `message`, as `--json` holds them in `end`,
 //!   and how many `steps` it took.
 //!
+//! The `ok` of the last line is true exactly when the command ends with 0,
+//! as with `--json`. A line before it only says what happened, and is `ok`.
+//!
 //! A run that cannot start prints its error alone, on one line.
 
 use offhand_core::brain::Step;

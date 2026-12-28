@@ -48,30 +48,59 @@ pub fn show(text: impl Display) -> ExitCode {
     ended(print(text), ExitCode::SUCCESS)
 }
 
-/// Prints a command's result as the JSON envelope on one line: the last of
-/// a command that prints a line for each thing it did.
-pub fn report_line(command: &str, result: Result<(String, Value), Error>) -> ExitCode {
-    let (line, code) = match result {
-        Ok((_, data)) => (output::success(command, data), ExitCode::SUCCESS),
-        Err(error) => (output::failure(command, &error), ExitCode::FAILURE),
-    };
-    ended(print(format_args!("{line}\n")), code)
+/// What a command's result prints, as text and as the JSON envelope, and
+/// the code the command ends with. This is the one place that decides the
+/// envelope's `ok` and the code, so `ok` is true exactly when the code is 0.
+/// `good` is false for a command that has something to show and did not do
+/// what it was asked: it ends with 1 and keeps what it shows in `data`,
+/// which says why. An error has no `data`, and `good` says nothing of it.
+pub fn ending(
+    command: &str,
+    result: Result<(String, Value), Error>,
+    good: bool,
+) -> (Result<String, Error>, Value, u8) {
+    match result {
+        Ok((text, data)) => (
+            Ok(text),
+            output::shown(command, good, data),
+            u8::from(!good),
+        ),
+        Err(error) => {
+            let envelope = output::failure(command, &error);
+            (Err(error), envelope, 1)
+        }
+    }
 }
 
-/// Prints a command's result as text or as the JSON envelope.
-pub fn report(command: &str, json: bool, result: Result<(String, Value), Error>) -> ExitCode {
-    let code = if result.is_ok() {
-        ExitCode::SUCCESS
+/// Prints a command's result as the JSON envelope on one line: the last of
+/// a command that prints a line for each thing it did. `good` is as for
+/// `ending`.
+pub fn report_line(command: &str, result: Result<(String, Value), Error>, good: bool) -> ExitCode {
+    let (_, envelope, code) = ending(command, result, good);
+    ended(print(format_args!("{envelope}\n")), ExitCode::from(code))
+}
+
+/// Prints a command's result as text or as the JSON envelope. `good` is as
+/// for `ending`.
+pub fn report_as(
+    command: &str,
+    json: bool,
+    result: Result<(String, Value), Error>,
+    good: bool,
+) -> ExitCode {
+    let (text, envelope, code) = ending(command, result, good);
+    let printed = if json {
+        print(format_args!("{envelope:#}\n"))
     } else {
-        ExitCode::FAILURE
+        text.and_then(print)
     };
-    let printed = match result {
-        Ok((_, data)) if json => print(format_args!("{:#}\n", output::success(command, data))),
-        Ok((text, _)) => print(text),
-        Err(error) if json => print(format_args!("{:#}\n", output::failure(command, &error))),
-        Err(error) => Err(error),
-    };
-    ended(printed, code)
+    ended(printed, ExitCode::from(code))
+}
+
+/// `report_as` for a command that did what it was asked whenever it has a
+/// result to show.
+pub fn report(command: &str, json: bool, result: Result<(String, Value), Error>) -> ExitCode {
+    report_as(command, json, result, true)
 }
 
 /// Says `warning` on standard error, beside what the command prints. One

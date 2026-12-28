@@ -9,13 +9,13 @@ use std::rc::Rc;
 use offhand_core::config::Config;
 use offhand_core::desktop::{Desktop, Shown};
 use offhand_core::error::Error;
-use offhand_core::output;
 use offhand_core::platform::Platform;
 use serde_json::Value;
 
 use super::config_tests::Temporary;
 use super::run_watched;
 use crate::args::{Cli, RunArgs, parse};
+use crate::envelope::ending;
 use crate::test_desktop::{desktop, golden};
 
 /// An output that keeps each text as it was flushed.
@@ -61,9 +61,11 @@ fn run(name: &str, script: &str, shown: Option<Shown>) -> (Vec<String>, String, 
         Ok((Box::new(desktop()), shown))
     };
     let (result, done) = run_watched(&args, Some(&mut out), &Typed::nothing(), make);
-    let (_, data) = result.expect("the run starts");
+    assert!(result.is_ok(), "the run starts");
     let printed = out.0.borrow().1.clone();
-    (printed, format!("{}\n", output::success("run", data)), done)
+    // The last line, as `report_line` prints it.
+    let (_, last, _) = ending("run", result, done);
+    (printed, format!("{last}\n"), done)
 }
 
 #[test]
@@ -101,6 +103,11 @@ fn a_step_holds_what_the_one_result_of_json_holds_of_it() {
         assert_eq!(Some(&*data), step.as_object());
     }
     let end: Value = serde_json::from_str(&end).unwrap();
+    // The task was not done, so the command ends with 1 and the last line
+    // is not `ok`; each line before it is, for it only says what happened.
+    assert_eq!(end["ok"], false);
+    let said_ok = |line: &String| line.contains(r#""ok":true"#);
+    assert!(printed.iter().all(said_ok), "{printed:?}");
     assert_eq!(end["data"]["state"], whole["end"]["state"]);
     assert_eq!(end["data"]["message"], whole["end"]["message"]);
 }

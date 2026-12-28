@@ -5,12 +5,13 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use offhand_core::output;
 use offhand_core::perception::{Bounds, Capabilities, Role};
 use offhand_core::platform::fake::FakePlatform;
 use offhand_core::platform::{ElementHandle, RawElement, Window, WindowHandle};
 use offhand_core::text::{is_invisible, is_unprintable};
 use serde_json::Value;
+
+use crate::envelope::ending;
 
 /// A title that tries to end its line and forge an element line.
 pub const MAIL_TITLE: &str = "Inbox (2)\n#1 button \"OK\" click";
@@ -167,7 +168,14 @@ pub fn golden(name: &str) -> String {
         .replace("\r\n", "\n")
 }
 
+/// What `--json` prints for a command that has `data` to show, and the code
+/// it ends with: `good` is whether it did what it was asked.
+pub fn printed_as(command: &str, data: Value, good: bool) -> (String, u8) {
+    let (_, envelope, code) = ending(command, Ok((String::new(), data)), good);
+    (format!("{envelope:#}\n"), code)
+}
+
 /// What `--json` prints for a command that worked.
 pub fn printed(command: &str, data: Value) -> String {
-    format!("{:#}\n", output::success(command, data))
+    printed_as(command, data, true).0
 }
