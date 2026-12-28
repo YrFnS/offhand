@@ -1,6 +1,6 @@
 use crate::doctor::listing::{Acting, Unread};
 use crate::doctor::{ConfigFact, DisplayServer, Report};
-use crate::test_desktop::{golden, is_clean, printed};
+use crate::test_desktop::{golden, is_clean, printed_as};
 
 pub(super) fn found(x11: Option<(&str, Result<(), &str>)>, wayland: bool) -> DisplayServer {
     let owned = |(named, answers): (&str, Result<(), &str>)| {
@@ -169,12 +169,12 @@ fn the_text_is_frozen() {
 #[test]
 fn the_json_is_frozen() {
     for (name, display) in cases() {
-        let data = report(&display).to_json();
-        assert_eq!(
-            printed("doctor", data),
-            golden(&format!("{name}.json")),
-            "{name}"
-        );
+        let report = report(&display);
+        // As on every system: a problem ends with 1 and is not `ok`.
+        let failed = report.problems() > 0;
+        let (json, code) = printed_as("doctor", report.to_json(), !failed);
+        assert_eq!(json, golden(&format!("{name}.json")), "{name}");
+        assert_eq!(code, u8::from(failed), "{name}");
     }
 }
 

@@ -7,13 +7,19 @@ use crate::error::Error;
 /// Bumped when the envelope changes shape.
 pub const ENVELOPE_VERSION: u32 = 1;
 
-pub fn success(command: &str, data: Value) -> Value {
+/// A command that has `data` to show. `ok` is whether it ends with 0: one
+/// that ends with 1 keeps its `data`, which says why.
+pub fn shown(command: &str, ok: bool, data: Value) -> Value {
     json!({
         "version": ENVELOPE_VERSION,
-        "ok": true,
+        "ok": ok,
         "command": command,
         "data": data,
     })
+}
+
+pub fn success(command: &str, data: Value) -> Value {
+    shown(command, true, data)
 }
 
 pub fn failure(command: &str, error: &Error) -> Value {

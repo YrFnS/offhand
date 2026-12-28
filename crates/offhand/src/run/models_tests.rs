@@ -152,6 +152,15 @@ fn a_key_that_is_missing_is_said_and_nothing_is_sent() {
     let server = Server::new(Vec::new());
     let found = ask_with(&settings(&server.base()), &|_| None, &no_store).expect("an endpoint");
     assert!(!found.good());
+    // The command ends with 1: its JSON is not `ok`, and holds what was
+    // found all the same.
+    let data = found.to_json();
+    let (json, code) = crate::test_desktop::printed_as("models", data.clone(), found.good());
+    let json: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        (&json["ok"], &json["data"], code),
+        (&json!(false), &data, 1)
+    );
     let said = "the environment has no variable `OFFHAND_TEST_OWN_KEY`";
     assert_eq!(found.to_text().matches(said).count(), 2);
     assert!(server.requests().is_empty());

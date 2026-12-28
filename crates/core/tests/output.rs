@@ -1,7 +1,7 @@
 //! The JSON envelope and the error codes are a contract.
 
 use offhand_core::error::{Error, ErrorCode};
-use offhand_core::output::{failure, success};
+use offhand_core::output::{failure, shown, success};
 use serde_json::json;
 
 #[test]
@@ -28,6 +28,11 @@ fn the_envelope_keeps_its_shape() {
     assert_eq!(
         success("act", json!({ "steps": [] })),
         json!({ "version": 1, "ok": true, "command": "act", "data": { "steps": [] } })
+    );
+    // A command that ends with 1 and has something to show keeps it.
+    assert_eq!(
+        shown("act", false, json!({ "steps": [] })),
+        json!({ "version": 1, "ok": false, "command": "act", "data": { "steps": [] } })
     );
     assert_eq!(
         failure("act", &Error::new(ErrorCode::Io, "disk full")),

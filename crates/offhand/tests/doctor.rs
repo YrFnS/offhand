@@ -74,6 +74,9 @@ fn json_carries_the_same_checks_in_the_envelope() {
     let printed: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("one JSON object");
     assert_eq!(printed["command"], "doctor");
+    // `ok` follows the exit code, and the checks are kept beside it.
+    assert_eq!(printed["ok"], false);
+    assert!(printed["error"].is_null());
     let checks = printed["data"]["checks"].as_array().expect("the checks");
     let names: Vec<&str> = checks
         .iter()

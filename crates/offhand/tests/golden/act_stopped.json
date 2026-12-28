@@ -17,6 +17,6 @@
       "message": "background mode cannot do this: `type` uses the keyboard"
     }
   },
-  "ok": true,
+  "ok": false,
   "version": 1
 }

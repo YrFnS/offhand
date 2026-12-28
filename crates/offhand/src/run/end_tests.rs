@@ -5,10 +5,11 @@ use offhand_core::brain::{End, ModelError};
 use offhand_core::config::Run;
 use offhand_core::desktop::Desktop;
 use offhand_core::modes::Mode;
+use serde_json::Value;
 
 use super::Outcome;
 use super::config_tests::run_with;
-use crate::test_desktop::{desktop, golden, printed};
+use crate::test_desktop::{desktop, golden, printed, printed_as};
 
 /// One run of each end, oldest variant first, both kinds of model error.
 fn every_end() -> Vec<End> {
@@ -69,6 +70,19 @@ fn only_a_task_that_was_done_ends_with_zero() {
     for end in every_end() {
         let is_done = place(&end) == 0;
         assert_eq!(ended(end.clone()).done(), is_done, "{end:?}");
+    }
+}
+
+#[test]
+fn the_json_is_ok_only_for_a_task_that_was_done_and_holds_every_run() {
+    for end in every_end() {
+        let ran = ended(end.clone());
+        let (done, data) = (ran.done(), ran.to_json());
+        let (json, code) = printed_as("run", data.clone(), done);
+        let json: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!((&json["ok"], code), (&done.into(), u8::from(!done)));
+        assert_eq!(json["data"], data, "{end:?}");
+        assert!(json["error"].is_null(), "{end:?}");
     }
 }
 

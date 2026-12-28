@@ -12,7 +12,7 @@ use offhand_core::session::Screen;
 use crate::act::{Outcome, run, screen_json};
 use crate::args::{Cli, parse};
 use crate::observe;
-use crate::test_desktop::{MAIL_TITLE, desktop, golden, printed, window};
+use crate::test_desktop::{MAIL_TITLE, desktop, golden, printed, printed_as, window};
 
 /// Runs `offhand act` with `options`, the test's config in front of them.
 /// `screen` gives the platform, as `main` does.
@@ -291,7 +291,10 @@ fn a_line_that_stops_the_batch_is_reported_with_its_code() {
     assert_eq!(platform.received(), [press(7)]);
     assert!(ran.stopped());
     assert_eq!(ran.to_text(), golden("act_stopped.txt"));
-    assert_eq!(printed("act", ran.to_json()), golden("act_stopped.json"));
+    // The command ends with 1: its JSON is not `ok`, and holds what the
+    // batch did all the same.
+    let (json, code) = printed_as("act", ran.to_json(), !ran.stopped());
+    assert_eq!((json, code), (golden("act_stopped.json"), 1));
 }
 
 #[test]

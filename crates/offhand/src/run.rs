@@ -44,7 +44,7 @@ use serde_json::Value;
 
 use crate::agents::seat;
 use crate::args::RunArgs;
-use crate::envelope::{report, report_line};
+use crate::envelope::{report_as, report_line};
 use crate::history::{self, Finished};
 use crate::observe::{COMMAND_LINE, choose};
 use crate::step_log::state;
@@ -186,14 +186,13 @@ pub fn command(args: &RunArgs) -> ExitCode {
     let (result, done) = run_watched(args, out, &typed, |config, desktop| {
         this_os::watched(config, desktop, false)
     });
-    let printed = if args.json_lines {
-        report_line("run", result)
+    // A task that was not done ends the command with 1, and what became
+    // of it is printed all the same.
+    if args.json_lines {
+        report_line("run", result, done)
     } else {
-        report("run", args.json, result)
-    };
-    // The task was worked on, so its JSON says `ok`; how it ended decides
-    // how the command ends.
-    if done { printed } else { ExitCode::FAILURE }
+        report_as("run", args.json, result, done)
+    }
 }
 
 /// `run_given` with a platform from `make`, which also says whether
