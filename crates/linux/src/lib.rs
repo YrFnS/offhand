@@ -212,6 +212,8 @@ mod point_shows_tests;
 #[cfg(test)]
 mod pointer_live_tests;
 mod popup;
+#[cfg(test)]
+mod primary_live_tests;
 mod process;
 #[cfg(test)]
 mod process_tests;
