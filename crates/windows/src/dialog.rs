@@ -64,6 +64,8 @@
 
 #[cfg(test)]
 mod held_tests;
+#[cfg(test)]
+mod mouse_keys_tests;
 mod place;
 #[cfg(test)]
 mod place_tests;
