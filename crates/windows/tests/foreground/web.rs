@@ -134,7 +134,7 @@ fn a_page_is_in_the_first_snapshot_of_its_window() {
     let page = page(&root).expect("the first snapshot holds the page");
     let has =
         |role, name: &str| find(page, role, name).unwrap_or_else(|| panic!("a {role:?} {name:?}"));
-    has(Role::Text, "Offhand test page");
+    has(Role::Heading, "Offhand test page");
     assert!(has(Role::Link, "First link").capabilities.press);
     assert!(has(Role::Link, "Second link").capabilities.press);
     assert!(has(Role::Button, "Press me").capabilities.press);
