@@ -68,6 +68,19 @@ for file in "${files[@]}"; do
   grep 'NOT VERIFIED' "$log" | sed "s/^/$file: /"
 done
 
+# One test of the binary, which needs no desktop and is not ignored: what
+# `offhand doctor` says of administrator, which a runner is. It is run here
+# as well because this run shows what a test prints.
+if [ $# = 0 ]; then
+  echo "::group::doctor of the binary"
+  cargo test --locked -p offhand --test doctor -- --nocapture administrator 2>&1 | tee "$log"
+  code=${PIPESTATUS[0]}
+  echo "::endgroup::"
+  if [ "$code" != 0 ] || ! grep -qE '^test result: ok\. [1-9]' "$log"; then
+    failed+=("doctor of the binary")
+  fi
+fi
+
 if [ ${#failed[@]} != 0 ]; then
   printf 'error: %s\n' "${failed[@]}" >&2
   exit 1

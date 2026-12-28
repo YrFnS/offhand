@@ -122,6 +122,35 @@ fn a_valid_settings_file_is_ok() {
     assert!(first.contains("strict.toml"));
 }
 
+/// The binary runs with the access token of the test that starts it, so what
+/// it says of administrator is held to what Windows says of this process:
+/// elevated on GitHub's runner, and not at most desks. The line is printed
+/// for the log of a run (`scripts/windows-desktop-tests.sh`).
+#[cfg(windows)]
+#[test]
+fn the_administrator_line_says_what_windows_says_of_this_process() {
+    let elevated = offhand_windows::elevated();
+    let output = doctor("strict.toml", &[]);
+    let shown = String::from_utf8_lossy(&output.stdout);
+    let line = shown
+        .lines()
+        .find(|line| line.contains(" administrator windows: "));
+    let line = line.expect("a line about administrator");
+    println!("RAN: this process is elevated: {elevated:?}, and doctor says: {line}");
+    let (status, says) = match elevated {
+        Some(true) => ("ok ", "offhand runs as administrator, so it can also read"),
+        Some(false) => (
+            "ok ",
+            "offhand does not run as administrator, so it cannot read",
+        ),
+        None => (
+            "unknown ",
+            "would not say whether offhand runs as administrator",
+        ),
+    };
+    assert!(line.starts_with(status) && line.contains(says), "{line}");
+}
+
 /// The binary these tests run is told of no display, whatever display the
 /// computer that runs them has: the platform line says that none was found.
 #[cfg(target_os = "linux")]
