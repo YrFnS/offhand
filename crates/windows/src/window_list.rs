@@ -137,16 +137,19 @@ impl Maker {
 
 /// Whether `hwnd` is a question of offhand, whatever program shows it: one
 /// that offhand was built into as a library has a file name of its own, so
-/// `Maker::ours` does not know it in another process. The box is known by
-/// its class, the one Windows gives a dialog, and by its whole title. A
-/// dialog of another app with that title is taken for one too, and then
+/// `Maker::ours` does not know it in another process. The window is known
+/// by its class and by its whole title: the class of `dialog`, or the one
+/// Windows gives a dialog, in which an older offhand asked. A window of
+/// another app with that class and title is taken for one too, and then
 /// nobody but the person presses it.
 pub(crate) fn asks(hwnd: HWND) -> bool {
-    let mut class = [0_u16; 16];
+    let mut class = [0_u16; 32];
     // SAFETY: the call writes only inside the slice it is given.
     let length = unsafe { GetClassNameW(hwnd, &mut class) };
-    let class = &class[..usize::try_from(length).unwrap_or(0)];
-    String::from_utf16_lossy(class) == DIALOG && title(hwnd) == crate::dialog::TITLE
+    let class = String::from_utf16_lossy(&class[..usize::try_from(length).unwrap_or(0)]);
+    // SAFETY: the class's name is a constant that ends in a zero.
+    let question = unsafe { crate::dialog::CLASS.to_string() }.unwrap_or_default();
+    (class == question || class == DIALOG) && title(hwnd) == crate::dialog::TITLE
 }
 
 /// The process that made the window `hwnd`.

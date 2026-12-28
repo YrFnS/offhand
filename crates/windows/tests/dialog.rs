@@ -2,39 +2,38 @@
 //! by default; run by hand with
 //! `cargo test -p offhand-windows --test dialog -- --ignored --nocapture`.
 //!
-//! Each test shows a message box titled "offhand" for a few seconds, most
-//! beside a Character Map of their own (see `common`), one from a second
-//! copy of this test program. Nothing here answers the box:
-//! no input, no accessibility action and no window message goes to it. A
-//! test looks at it with calls that only read, and waits.
+//! Each test shows offhand's question, a small window above the others,
+//! for a few seconds, most beside a Character Map of their own (see
+//! `common`), one from a second copy of this test program. Nothing here
+//! answers it: a test looks at it with calls that only read, and waits. One
+//! test moves the pointer and clicks OK with the input offhand posts, which
+//! is no answer either. What a program can send to the window is in
+//! `dialog_tests`, beside the code.
 //!
-//! Taking focus runs only in the window in front, so each test prints what
-//! was in front before, during and after the box.
+//! The question takes neither the front nor the keyboard, so each test
+//! says what was in front before, during and after it.
 
 #![cfg(windows)]
 
 mod common;
+mod dialog_look;
 
 use std::process::{Command, Stdio};
-use std::thread::{self, JoinHandle, sleep};
+use std::thread::{self, sleep};
 use std::time::{Duration, Instant};
 
 use common::{CharacterMap, FIELD, act, desktop, find, in_front, read, start, wait_for};
+use dialog_look::{foreground, middle, place, shows_at, the_box, watch};
+use offhand_core::actions::Button;
 use offhand_core::error::ErrorCode;
 use offhand_core::perception::Role;
-use offhand_core::platform::{Answer, ElementAction, Platform, WindowHandle};
+use offhand_core::platform::{Answer, ElementAction, InputEvent, Platform, WindowHandle};
 use offhand_windows::WindowsPlatform;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::POINT;
+use windows::Win32::Graphics::Gdi::PtInRect;
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GW_CHILD, GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetDlgItem, GetForegroundWindow,
-    GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IDCANCEL, IDOK,
-    WINDOW_LONG_PTR_INDEX, WS_EX_TOPMOST,
+    GetCursorPos, GetDlgItem, GetWindowThreadProcessId, IDOK,
 };
-use windows::core::w;
-
-/// `SS_NOPREFIX` of winuser.h: a text control that shows `&` as it is. Its
-/// binding sits behind a feature this crate does not turn on.
-const SS_NOPREFIX: u32 = 0x80;
 
 /// Text that would become an access key or a link if the box read markup.
 const QUESTION: &str = "offhand's own test. Do nothing: this box closes by itself.\n\
@@ -43,93 +42,6 @@ const QUESTION: &str = "offhand's own test. Do nothing: this box closes by itsel
 /// Set for the second copy of this test program that
 /// `a_box_of_another_copy_of_this_program_is_out_of_reach` starts.
 const OTHER_COPY: &str = "OFFHAND_TEST_OTHER_COPY";
-
-/// The message box, while one is on screen.
-fn the_box() -> Option<HWND> {
-    // SAFETY: both strings are literals that end in a zero.
-    unsafe { FindWindowW(w!("#32770"), w!("offhand")) }.ok()
-}
-
-fn foreground() -> usize {
-    // SAFETY: the call takes no argument.
-    unsafe { GetForegroundWindow() }.0 as usize
-}
-
-fn text(window: HWND) -> String {
-    let mut text = [0_u16; 1024];
-    // SAFETY: the call writes only inside the slice it is given.
-    let length = unsafe { GetWindowTextW(window, &mut text) };
-    String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0)])
-}
-
-fn style(window: HWND, which: WINDOW_LONG_PTR_INDEX) -> u32 {
-    // SAFETY: a handle that names no window makes the call return zero.
-    (unsafe { GetWindowLongW(window, which) }) as u32
-}
-
-fn children(window: HWND) -> Vec<HWND> {
-    let mut found = Vec::new();
-    // SAFETY: a handle that names no window makes the call fail.
-    let mut next = unsafe { GetWindow(window, GW_CHILD) };
-    while let Ok(child) = next {
-        found.push(child);
-        // SAFETY: as above.
-        next = unsafe { GetWindow(child, GW_HWNDNEXT) };
-    }
-    found
-}
-
-/// What a second thread saw of the box while the first waited in `confirm`.
-struct Seen {
-    /// The box is a window of this process.
-    ours: bool,
-    listed: bool,
-    snapshot: Option<ErrorCode>,
-    focused: Option<ErrorCode>,
-    in_front: bool,
-    topmost: bool,
-    /// What the buttons say, the one that means yes first.
-    buttons: [String; 2],
-    /// A child shows `question` letter for letter, and `&` as it is.
-    plain: bool,
-}
-
-/// Looks at the box that is about to open, through a platform of its own
-/// and with calls that only read.
-fn watch(question: &'static str) -> JoinHandle<Seen> {
-    thread::spawn(move || {
-        let found = wait_for(the_box).expect("the box opens");
-        // A moment for Windows to settle which window is in front.
-        sleep(Duration::from_millis(500));
-        let platform = WindowsPlatform::new(Duration::from_secs(5));
-        let mut platform = platform.expect("UI Automation starts on a desktop");
-        let handle = WindowHandle(found.0 as usize as u64);
-        let mut process = 0_u32;
-        // SAFETY: the pointer is to `process`, which the call fills.
-        unsafe { GetWindowThreadProcessId(found, Some(&raw mut process)) };
-        let button = |id: i32| {
-            // SAFETY: a handle that names no window makes the call fail.
-            let button = unsafe { GetDlgItem(Some(found), id) };
-            text(button.expect("the box has this button"))
-        };
-        let shows_it =
-            |child: &HWND| text(*child) == question && style(*child, GWL_STYLE) & SS_NOPREFIX != 0;
-        Seen {
-            ours: process == std::process::id(),
-            listed: platform
-                .windows()
-                .expect("the open windows can be listed")
-                .iter()
-                .any(|window| window.handle == handle),
-            snapshot: platform.snapshot(handle).err().map(|error| error.code),
-            focused: platform.focused(handle).err().map(|error| error.code),
-            in_front: foreground() == found.0 as usize,
-            topmost: style(found, GWL_EXSTYLE) & WS_EX_TOPMOST.0 != 0,
-            buttons: [button(IDOK.0), button(IDCANCEL.0)],
-            plain: children(found).iter().any(shows_it),
-        }
-    })
-}
 
 /// Prints what is in front once the box has closed, and whether an action
 /// on Character Map runs then.
@@ -160,7 +72,7 @@ fn after_the_box(
 }
 
 #[test]
-#[ignore = "shows a message box on the real desktop for about three seconds"]
+#[ignore = "shows offhand's question on the real desktop for about five seconds"]
 fn with_no_answer_the_box_closes_itself_and_no_caller_reaches_it() {
     let (_alone, mut platform) = desktop();
     let character_map = start(&mut platform);
@@ -171,10 +83,9 @@ fn with_no_answer_the_box_closes_itself_and_no_caller_reaches_it() {
     );
     let before = foreground();
 
-    // Twice, the second time from another thread: Windows lets a process
-    // bring a window forward at some times and not at others, and both
-    // cases are worth seeing. The second box also shows that the first
-    // one's deadline is not left behind to close the next box as it opens.
+    // Twice, the second time from another thread, which is how a platform
+    // on a desktop of its own asks. The second box also shows that nothing
+    // of the first one's deadline is left behind to close the next.
     let wait = Duration::from_secs(2);
     let elsewhere = move || {
         let platform = WindowsPlatform::new(Duration::from_secs(5));
@@ -182,6 +93,8 @@ fn with_no_answer_the_box_closes_itself_and_no_caller_reaches_it() {
         platform.confirm(QUESTION, wait)
     };
     for round in ["first box", "second box, from another thread"] {
+        // What is in front right before this box, which is to stay there.
+        let before = foreground();
         let watcher = watch(QUESTION);
         let started = Instant::now();
         let answer = if round == "first box" {
@@ -203,19 +116,28 @@ fn with_no_answer_the_box_closes_itself_and_no_caller_reaches_it() {
         assert!(!seen.listed, "{round}: windows() leaves it out");
         assert_eq!(seen.snapshot, Some(ErrorCode::Refused), "{round}");
         assert_eq!(seen.focused, Some(ErrorCode::Refused), "{round}");
-        // What was asked for is there whenever Windows let the box forward.
-        assert!(seen.topmost || !seen.in_front, "{round}: it is topmost");
+        assert!(!seen.in_front, "{round}: it did not take the front");
+        assert_eq!(seen.front, before, "{round}: the window in front stayed");
+        assert!(seen.topmost, "{round}: it is marked as above the others");
+        assert!(seen.above_front, "{round}: it is above the window in front");
+        assert!(seen.shows, "{round}: at its middle it is what shows");
+        assert_eq!(foreground(), before, "{round}: the front is as it was");
         assert!(seen.plain, "{round}: it shows the text as it is");
         println!("{round}: the buttons read {:?}", seen.buttons);
         let no_access_key = |label: &String| !label.is_empty() && !label.contains('&');
         assert!(seen.buttons.iter().all(no_access_key), "no letter answers");
         println!(
-            "MEASURED ({round}, no answer): the box came to the front: {}; it is topmost, \
-             shown above the window in front: {}; the window in front after it closed is the \
-             one before: {}",
+            "RAN ({round}, nobody clicked): Character Map in front before: {was_in_front}; the \
+             window in front before, during and after: {before:#x}, {:#x}, {:#x}; the question \
+             came to the front: {}; marked as above the others: {}; above the window in \
+             front: {}; what shows at its middle: {}; it answered {answer:?} after {} ms",
+            seen.front,
+            foreground(),
             seen.in_front,
             seen.topmost,
-            foreground() == before
+            seen.above_front,
+            seen.shows,
+            waited.as_millis()
         );
     }
     after_the_box(
@@ -228,7 +150,7 @@ fn with_no_answer_the_box_closes_itself_and_no_caller_reaches_it() {
 }
 
 #[test]
-#[ignore = "waits for a person to click OK in a message box on the real desktop"]
+#[ignore = "waits for a person to click OK in offhand's question on the real desktop"]
 fn a_person_says_yes() {
     // A person who means to answer gives themselves time:
     // `OFFHAND_PERSON_SECONDS=60`. Left alone, the box is gone in 3 s.
@@ -245,7 +167,10 @@ fn a_person_says_yes() {
     );
     let before = foreground();
 
-    println!("PERSON NEEDED: click OK in the box titled \"offhand\", within {seconds} s.");
+    println!(
+        "PERSON NEEDED: click OK in offhand's question, the small window above the others, \
+         with the mouse and within {seconds} s. No key answers it."
+    );
     let question = "offhand's own test. Click OK, with the mouse, to let it write the word \
                     \"offhand\" into Character Map's text field.";
     match platform.confirm(question, Duration::from_secs(seconds)) {
@@ -254,16 +179,74 @@ fn a_person_says_yes() {
         }
         Ok(Answer::No) => println!("NOT VERIFIED: the person said no"),
         Ok(Answer::TimedOut) => println!("NOT VERIFIED: nobody answered within {seconds} s"),
-        Err(error) => panic!("the box could not be shown: {error}"),
+        Err(error) => panic!("the question could not be shown: {error}"),
     }
     assert!(the_box().is_none(), "nothing is left on screen");
+}
+
+/// What offhand posts is injected input, as is the click UI Automation makes
+/// for a press. The pointer goes to the middle of OK and the left button
+/// down and up there, after the time in which a press is ignored anyway.
+/// The pointer is left there.
+#[test]
+#[ignore = "shows offhand's question on the real desktop and clicks its OK with posted input"]
+fn a_click_that_offhand_posts_on_ok_is_no_answer() {
+    let (_alone, mut platform) = desktop();
+    let wait = Duration::from_secs(4);
+    let clicking = thread::spawn(move || {
+        let found = wait_for(the_box).expect("the box opens");
+        sleep(Duration::from_secs(1));
+        let poster = WindowsPlatform::new(Duration::from_secs(5));
+        let mut poster = poster.expect("UI Automation starts on a desktop");
+        // SAFETY: a handle that names no window makes the call fail.
+        let ok = unsafe { GetDlgItem(Some(found), IDOK.0) }.expect("the box has OK");
+        let ok = place(ok);
+        let POINT { x, y } = middle(ok);
+        let mut post = |event| {
+            poster.input(&event).expect("offhand posts it");
+            sleep(Duration::from_millis(100));
+        };
+        post(InputEvent::PointerMove { x, y });
+        let mut pointer = POINT::default();
+        // SAFETY: the pointers are to locals: the first call fills
+        // `pointer`, and the second reads `ok`.
+        let on_ok = unsafe {
+            GetCursorPos(&raw mut pointer).expect("the pointer is somewhere");
+            PtInRect(&raw const ok, pointer).as_bool()
+        };
+        let on_the_box = shows_at(pointer) == found;
+        // A click is posted only where it lands on the question.
+        if on_ok && on_the_box {
+            post(InputEvent::ButtonDown(Button::Left));
+            post(InputEvent::ButtonUp(Button::Left));
+        }
+        sleep(Duration::from_millis(300));
+        ((x, y), on_ok, on_the_box, the_box() == Some(found))
+    });
+    let started = Instant::now();
+    let answer = platform.confirm(QUESTION, wait);
+    let waited = started.elapsed();
+    let (aimed, on_ok, on_the_box, stayed) = clicking.join().expect("the clicking thread ends");
+
+    assert!(on_ok, "the pointer went to OK");
+    assert!(on_the_box, "the question is what showed under the pointer");
+    assert!(stayed, "the question stayed after the click");
+    assert_eq!(answer, Ok(Answer::TimedOut), "a posted click is no answer");
+    assert!(waited > Duration::from_millis(3800), "{waited:?}");
+    assert!(the_box().is_none(), "nothing is left on screen");
+    println!(
+        "RAN: offhand moved the pointer to {aimed:?}, the middle of OK, and clicked; the \
+         pointer was on OK: {on_ok}; the question showed there: {on_the_box}; it stayed and \
+         answered {answer:?} after {} ms",
+        waited.as_millis()
+    );
 }
 
 /// One caller may run two offhands, and neither may answer the other's
 /// question. Here the two are two copies of this test program: a window is
 /// offhand's when its program has the file name of the one that asks.
 #[test]
-#[ignore = "shows a message box on the real desktop, from a second copy of this test program"]
+#[ignore = "shows offhand's question on the real desktop, from a second copy of this test program"]
 fn a_box_of_another_copy_of_this_program_is_out_of_reach() {
     let (_alone, mut platform) = desktop();
     let this_program = std::env::current_exe().expect("a test program knows its own path");

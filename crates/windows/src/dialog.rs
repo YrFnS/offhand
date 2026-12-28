@@ -1,101 +1,226 @@
-//! The question only the person at the machine can answer: a message box
-//! of the OS, with a deadline.
+//! The question only the person at the machine can answer: a small window
+//! of offhand's own, with the buttons OK and Cancel and a deadline.
 //!
-//! The box is a window of this process, and this crate lists, reads and
-//! acts on none of those (`window_list::ours`), so no caller of offhand can
-//! press its button.
+//! **It takes nothing from the person.** The window is made without the
+//! style that would let it be activated and is shown with the flag that
+//! does not activate, as the watch window is (`own_desktop::view`). No call
+//! here asks for the keyboard or for the front, so what the person types
+//! goes on into their own app, and no key is read: none answers. It is
+//! above every other window, the one in front included, and each look puts
+//! it back there. Windows keeps a few things above all else, such as the
+//! lock screen and a game that has the whole display to itself, and those
+//! cover it.
 //!
-//! It asks to be topmost, and is, above the window in front, whenever
-//! Windows lets this process's window come forward. When Windows does not,
-//! the box opens behind the window in front and is not topmost, and it
-//! stays there: Windows moves a window up only for a process that may take
-//! the foreground, and nothing here asks for the foreground.
+//! **Who may answer.** Only a click does: a press of the left button and
+//! its release, both inside the same button and both by a mouse or a
+//! touchpad of the machine.
+//! - Only what comes out of the part of this thread's queue that holds
+//!   mouse and keyboard input is looked at (`next`). A message a program
+//!   posts waits in another part, and one it sends is in no queue at all,
+//!   so neither is ever a press.
+//! - Of each press and release Windows is asked where it came from
+//!   (`person`). Input a program injects, which is how offhand and UI
+//!   Automation click, is marked as injected, by Microsoft's account of
+//!   `INPUT_MESSAGE_ORIGIN_ID`, and does not count.
+//! - The buttons are text and no controls: no accessibility action presses
+//!   them, and they answer no message.
+//! - A press in the first `GRACE` after the window is shown is ignored, and
+//!   its release with it, and so is a release whose press this window did
+//!   not see (`judge`).
+//!
+//! What does not count is no answer either: the question stays until its
+//! deadline. Only OK is a yes. A finger or a pen on the screen does not
+//! answer, and neither does a mouse that another program plays, as one for
+//! remote control does.
+//!
+//! **The limit.** Windows reports as the machine's own what a program posts
+//! that may pass for an assistive tool (`uiAccess`: a signed program in a
+//! folder only an administrator writes to), and what a driver makes up.
+//!
+//! **Not a window anyone reads or acts on.** It is a window of this
+//! process, known by its class and title too (`window_list::asks`), and
+//! this crate lists, reads and acts on none of those.
+//!
+//! **No answer is no.** The deadline, a request to close the window, which
+//! any program can post, and its end by any other hand are no yes. A
+//! question that Windows did not show above the other windows, or that
+//! does not fit the display whole, is not asked.
 
-use std::cell::Cell;
-use std::time::Duration;
+mod place;
+#[cfg(test)]
+mod place_tests;
+mod pointer;
+mod window;
+#[cfg(test)]
+mod window_tests;
+
+use std::time::{Duration, Instant};
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Answer;
-use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{
-    IDOK, KillTimer, MB_DEFBUTTON2, MB_ICONWARNING, MB_OKCANCEL, MB_TOPMOST, MESSAGEBOX_RESULT,
-    MSG, MessageBoxW, PM_REMOVE, PeekMessageW, PostQuitMessage, SetTimer, USER_TIMER_MAXIMUM,
-    WM_QUIT,
+use windows::Win32::Foundation::WAIT_FAILED;
+use windows::Win32::UI::Input::{
+    GetCurrentInputMessageSource, IMDT_MOUSE, IMDT_TOUCHPAD, IMO_HARDWARE,
+    INPUT_MESSAGE_DEVICE_TYPE, INPUT_MESSAGE_ORIGIN_ID, INPUT_MESSAGE_SOURCE,
 };
-use windows::core::HSTRING;
+use windows::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, MSG, MWMO_NONE, MsgWaitForMultipleObjectsEx, PEEK_MESSAGE_REMOVE_TYPE,
+    PM_QS_INPUT, PM_QS_PAINT, PM_QS_POSTMESSAGE, PM_QS_SENDMESSAGE, PM_REMOVE, PeekMessageW,
+    PostQuitMessage, QS_ALLINPUT, USER_TIMER_MAXIMUM, WM_QUIT,
+};
 
-/// The title of the box, by which `window_list::asks` knows it.
+pub(crate) use self::window::CLASS;
+use self::window::Shown;
+#[cfg(test)]
+pub(crate) use self::window::class;
+
+/// The title of the window, by which `window_list::asks` knows it.
 pub(crate) const TITLE: &str = "offhand";
 
-thread_local! {
-    /// True once the deadline of this thread's message box has passed.
-    static TIMED_OUT: Cell<bool> = const { Cell::new(false) };
+/// How long after the window is shown a press is ignored, and its release
+/// with it: the same time as on Linux (`dialog_judge`). It guards the
+/// person's own double click, or a click aimed at what was there a moment
+/// ago, which would land on a button the window opened under the pointer.
+/// A caller of offhand can open the question at a time it picks, so no
+/// press this early is believed.
+pub(crate) const GRACE: Duration = Duration::from_millis(500);
+
+/// How long the question waits at most between two looks at its deadline
+/// and at where it stands among the windows.
+const TICK: Duration = Duration::from_millis(50);
+
+/// A button of the question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Button {
+    Yes,
+    No,
 }
 
-/// The timer's callback. The message box's own message loop calls it, on
-/// the thread that asked, when the deadline passes. A message loop ends
-/// when its thread is asked to quit, and that closes the box: Microsoft's
-/// way to give a message box a deadline ("How to create a timed message
-/// box", KB 181934).
-extern "system" fn deadline(_: HWND, _: u32, _: usize, _: u32) {
-    TIMED_OUT.set(true);
-    // SAFETY: the call takes a number and no pointer.
-    unsafe { PostQuitMessage(0) };
+/// One press or release of the left button, as the question read it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Click {
+    pub(crate) release: bool,
+    /// Whether a mouse or a touchpad of the machine sent it (`person`).
+    pub(crate) person: bool,
+    /// The button the pointer was on, where the question's window shows.
+    pub(crate) on: Option<Button>,
+    /// How long the window had been shown.
+    pub(crate) after: Duration,
 }
 
-fn failed(to: &str) -> Error {
-    let os = windows::core::Error::from_thread();
-    Error::new(
-        ErrorCode::Io,
-        format!("Windows could not {to}: {}", os.message()),
-    )
+/// What `click` is to the question: an answer, or nothing. `pressed` is the
+/// button the press that is held went down on.
+pub(crate) fn judge(pressed: &mut Option<Button>, click: Click) -> Option<Answer> {
+    let counts = click.person && click.after >= GRACE;
+    if !click.release {
+        *pressed = click.on.filter(|_| counts);
+        return None;
+    }
+    if !counts {
+        return None;
+    }
+    match (pressed.take(), click.on) {
+        (Some(Button::Yes), Some(Button::Yes)) => Some(Answer::Yes),
+        (Some(Button::No), Some(Button::No)) => Some(Answer::No),
+        _ => None,
+    }
 }
 
-/// Shows `question` as plain text with the buttons OK and Cancel, Cancel
-/// being the default, and blocks until one is pressed, the box is closed,
-/// or `wait` has passed. Only OK is a yes.
-///
-/// OK and Cancel, not Yes and No: Windows gives Yes the access key Y, so
-/// one letter of whatever the person was typing would approve. OK has no
-/// access key; Enter, Space and Esc all land on Cancel.
+/// Whether input of this device and origin is a mouse or a touchpad of the
+/// machine. Injected input has another origin, and a message that is no
+/// input has none.
+pub(crate) fn real(device: INPUT_MESSAGE_DEVICE_TYPE, origin: INPUT_MESSAGE_ORIGIN_ID) -> bool {
+    origin == IMO_HARDWARE && (device == IMDT_MOUSE || device == IMDT_TOUCHPAD)
+}
+
+/// Whether the message this thread took from its queue last is input of a
+/// mouse or a touchpad of the machine. No when Windows will not say.
+pub(crate) fn person() -> bool {
+    let mut source = INPUT_MESSAGE_SOURCE::default();
+    // SAFETY: the pointer is to `source`, which the call fills.
+    let said = unsafe { GetCurrentInputMessageSource(&raw mut source) };
+    said.is_ok() && real(source.deviceType, source.originId)
+}
+
+/// The mouse and keyboard input in this thread's queue, and nothing a
+/// program posted or sent.
+pub(crate) const INPUT: PEEK_MESSAGE_REMOVE_TYPE = PM_QS_INPUT;
+
+/// Takes the next message of the kinds `which` names out of this thread's
+/// queue, or gives none when no such message waits.
+pub(crate) fn next(which: PEEK_MESSAGE_REMOVE_TYPE) -> Option<MSG> {
+    let mut message = MSG::default();
+    // SAFETY: the pointer is to `message`, which the call fills.
+    let got = unsafe { PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE | which) };
+    got.as_bool().then_some(message)
+}
+
+fn dispatch(message: &MSG) {
+    // SAFETY: the message is one `PeekMessageW` filled.
+    unsafe { DispatchMessageW(message) };
+}
+
+/// Shows `question` as plain text with the buttons OK and Cancel, and
+/// blocks until a person clicks one, the window is closed, or `wait` has
+/// passed. Only a click on OK is a yes.
 pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
     // A zero character would end the text there and hide what follows it.
-    let text = HSTRING::from(question.replace('\0', "\u{fffd}"));
-    // Windows caps a timer at `USER_TIMER_MAXIMUM`, about 24 days.
-    let millis = u32::try_from(wait.as_millis())
-        .map_or(USER_TIMER_MAXIMUM, |millis| millis.min(USER_TIMER_MAXIMUM));
-    TIMED_OUT.set(false);
-    // SAFETY: no window and no pointer is passed, and `deadline` has the
-    // signature of a timer callback.
-    let timer = unsafe { SetTimer(None, 0, millis, Some(deadline)) };
-    if timer == 0 {
-        // A box with no deadline would wait for ever, so none is shown.
-        return Err(failed("start the question's deadline"));
+    let text = question.replace('\0', "\u{fffd}");
+    // No longer than a timer of Windows lasts, about 24 days.
+    let wait = wait.min(Duration::from_millis(USER_TIMER_MAXIMUM.into()));
+    let deadline = Instant::now() + wait;
+    let shown = Shown::show(&text).map_err(|why| Error::new(ErrorCode::Io, why))?;
+    let since = Instant::now();
+    let mut pressed = None;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(Answer::TimedOut);
+        }
+        if !shown.stays() {
+            // Something closed the window, which is no yes.
+            return Ok(Answer::No);
+        }
+        while let Some(message) = next(INPUT) {
+            // A stream of input does not hold the question past its deadline.
+            if Instant::now() >= deadline {
+                return Ok(Answer::TimedOut);
+            }
+            if let Some(click) = shown.click(&message, since.elapsed())
+                && let Some(answer) = judge(&mut pressed, click)
+            {
+                return Ok(answer);
+            }
+            dispatch(&message);
+        }
+        // A press whose release went to another window is no half of a
+        // click: with the button up and no release read, it is forgotten.
+        if pressed.is_some() && !pointer::down() {
+            pressed = None;
+        }
+        while let Some(message) = next(PM_QS_POSTMESSAGE | PM_QS_PAINT | PM_QS_SENDMESSAGE) {
+            if message.message == WM_QUIT {
+                // The thread is asked to end, which closes the question.
+                // The request is for the loop around this one: put back.
+                // SAFETY: the call takes a number and no pointer.
+                unsafe { PostQuitMessage(message.wParam.0 as i32) };
+                return Ok(Answer::No);
+            }
+            dispatch(&message);
+            if Instant::now() >= deadline {
+                return Ok(Answer::TimedOut);
+            }
+        }
+        let millis = u32::try_from(left.min(TICK).as_millis()).unwrap_or(1);
+        // SAFETY: no handle is waited on, only this thread's own queue.
+        let woke = unsafe { MsgWaitForMultipleObjectsEx(None, millis, QS_ALLINPUT, MWMO_NONE) };
+        if woke == WAIT_FAILED {
+            // A question that cannot wait cannot see its deadline.
+            let os = windows::core::Error::from_thread();
+            return Err(Error::new(
+                ErrorCode::Io,
+                format!("Windows could not wait for the answer: {}", os.message()),
+            ));
+        }
     }
-    let style = MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONWARNING | MB_TOPMOST;
-    // SAFETY: both strings end in a zero and outlive the call, which
-    // returns when the box has closed.
-    let pressed = unsafe { MessageBoxW(None, &text, &HSTRING::from(TITLE), style) };
-    let shown = if pressed == MESSAGEBOX_RESULT(0) {
-        Err(failed("show the question"))
-    } else {
-        Ok(pressed)
-    };
-    // SAFETY: `timer` is the id `SetTimer` gave this thread just above. A
-    // timer that is already gone leaves nothing to do.
-    _ = unsafe { KillTimer(None, timer) };
-    if TIMED_OUT.get() {
-        // The box passed the request to quit on, for the loop around it.
-        // There is none: it was only ever meant for the box, so it is
-        // taken back, or it would close the next box as it opens.
-        let mut request = MSG::default();
-        // SAFETY: the pointer is to `request`, which the call fills.
-        _ = unsafe { PeekMessageW(&raw mut request, None, WM_QUIT, WM_QUIT, PM_REMOVE) };
-        return Ok(Answer::TimedOut);
-    }
-    // A wildcard is right here: the values are the OS's, not our enum.
-    Ok(match shown? {
-        IDOK => Answer::Yes,
-        _ => Answer::No,
-    })
 }

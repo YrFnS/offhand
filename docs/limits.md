@@ -50,6 +50,17 @@ of these is an open fault: those are in the
   the next line.
 - A question shows the number of characters bound for a password or card field,
   and never the text.
+- On Windows the question is a small window that stays above the others and
+  takes neither the keyboard nor the front. Only a click of a mouse or a
+  touchpad at the machine answers it. No key does, Esc included, so a person who
+  works by keyboard alone cannot say yes. A finger or a pen on the screen does
+  not answer it, and neither does a click that a program sends, as a program for
+  remote control does; whether a click through Remote Desktop counts was not
+  run. A click in its first half second is ignored.
+- That window cannot be moved, and it covers what is under it until it is
+  answered or its time is over. The stop key stops the session and leaves the
+  question on the screen until then. A question that does not fit the display
+  whole is not asked, and the line is refused.
 - `harness.pictures` sends no picture of a window in which offhand found a field
   for a password or a payment card. An app that gives other programs no elements
   has such fields and offhand cannot know it, so a picture can show what is in
