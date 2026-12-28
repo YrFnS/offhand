@@ -41,15 +41,33 @@
 //! process, known by its class and title too (`window_list::asks`), and
 //! this crate lists, reads and acts on none of those.
 //!
+//! **Nothing sent moves it or holds it.** The window and its parts hand
+//! Windows only the few messages that draw, read and end a window
+//! (`serve`). A message that would move, size, minimise or hide it, or open
+//! a menu of it, is answered with nothing done: Windows does those in a
+//! loop of its own that takes the mouse, changes the pointer of the whole
+//! session and does not look at a deadline.
+//!
 //! **No answer is no.** The deadline, a request to close the window, which
 //! any program can post, and its end by any other hand are no yes. A
 //! question that Windows did not show above the other windows, or that
-//! does not fit the display whole, is not asked.
+//! does not fit the display whole, is not asked; one that is later found
+//! minimised, hidden, moved or of another size is taken away, and the line
+//! is refused.
 
+#[cfg(test)]
+mod held_tests;
 mod place;
 #[cfg(test)]
 mod place_tests;
 mod pointer;
+mod serve;
+#[cfg(test)]
+mod serve_tests;
+#[cfg(test)]
+mod shown_tests;
+#[cfg(test)]
+mod watching_tests;
 mod window;
 #[cfg(test)]
 mod window_tests;
@@ -66,7 +84,7 @@ use windows::Win32::UI::Input::{
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, MWMO_NONE, MsgWaitForMultipleObjectsEx, PEEK_MESSAGE_REMOVE_TYPE,
     PM_QS_INPUT, PM_QS_PAINT, PM_QS_POSTMESSAGE, PM_QS_SENDMESSAGE, PM_REMOVE, PeekMessageW,
-    PostQuitMessage, QS_ALLINPUT, USER_TIMER_MAXIMUM, WM_QUIT,
+    PostQuitMessage, QS_ALLINPUT, USER_TIMER_MAXIMUM, WM_MOUSEMOVE, WM_QUIT,
 };
 
 pub(crate) use self::window::CLASS;
@@ -177,9 +195,14 @@ pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
         if left.is_zero() {
             return Ok(Answer::TimedOut);
         }
-        if !shown.stays() {
+        if shown.gone() {
             // Something closed the window, which is no yes.
             return Ok(Answer::No);
+        }
+        if !shown.stays() {
+            let why = "the question was no longer on the screen as it was shown, whole and above \
+                       the other windows, so it was taken away";
+            return Err(Error::new(ErrorCode::Io, why));
         }
         while let Some(message) = next(INPUT) {
             // A stream of input does not hold the question past its deadline.
@@ -190,6 +213,11 @@ pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
                 && let Some(answer) = judge(&mut pressed, click)
             {
                 return Ok(answer);
+            }
+            if message.message == WM_MOUSEMOVE {
+                // The pointer is over the window: only then is its shape
+                // set, and never for a message that says so (`serve`).
+                pointer::arrow();
             }
             dispatch(&message);
         }

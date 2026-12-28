@@ -1,6 +1,6 @@
 //! The question's window: how it is made, shown above the other windows
-//! and kept there. Where its parts go is `place`, and what the pointer
-//! did in it `pointer`.
+//! and kept there. Where its parts go is `place`, what the pointer did in
+//! it `pointer`, and what it does with a message `serve`.
 //!
 //! The text and the two buttons are text controls of Windows, which draw
 //! themselves, wrap a long line and let a screen reader read them. They
@@ -10,7 +10,7 @@
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::{
-    ERROR_CLASS_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM,
+    ERROR_CLASS_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
     COLOR_3DFACE, CreateFontIndirectW, DT_CALCRECT, DT_EDITCONTROL, DT_EXPANDTABS, DT_NOPREFIX,
@@ -22,17 +22,18 @@ use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, SystemParametersInfoForDpi};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE,
-    GetForegroundWindow, GetWindowLongW, HMENU, HWND_TOPMOST, IDC_ARROW, IDCANCEL, IDOK, IsIconic,
-    LoadCursorW, MA_NOACTIVATE, MB_ICONWARNING, NONCLIENTMETRICSW, RegisterClassExW,
-    SPI_GETNONCLIENTMETRICS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW,
-    SetWindowPos, WINDOW_EX_STYLE, WINDOW_STYLE, WM_MOUSEACTIVATE, WM_SETFONT, WNDCLASSEXW,
-    WS_BORDER, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    AdjustWindowRectEx, CreateWindowExW, DestroyWindow, GWL_EXSTYLE, GetForegroundWindow,
+    GetWindowLongW, GetWindowRect, HMENU, HWND_TOPMOST, IDCANCEL, IDOK, IsIconic, MB_ICONWARNING,
+    NONCLIENTMETRICSW, RegisterClassExW, SPI_GETNONCLIENTMETRICS, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, SetWindowPos, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_SETFONT, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
 use super::TITLE;
 use super::place::{laid, widest};
+use super::serve::{guard, serve};
 use crate::window_list;
 
 /// The class of the question's window, registered once for the process.
@@ -61,18 +62,6 @@ const STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_POPUP.0 | WS_BORDER.0);
 pub(crate) const EX_STYLE: WINDOW_EX_STYLE =
     WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0);
 
-/// The window's own messages. A click does not activate it. Nothing here
-/// is an answer; a request to close it destroys it, as Windows does with
-/// any window, and the question then ends with a no.
-unsafe extern "system" fn serve(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    // A wildcard is right here: the values are the OS's, not our enum.
-    match message {
-        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
-        // SAFETY: the arguments are the ones Windows called this with.
-        _ => unsafe { DefWindowProcW(window, message, w, l) },
-    }
-}
-
 /// Registers the window's class, unless this process has.
 pub(crate) fn class() -> windows::core::Result<HINSTANCE> {
     // SAFETY: no name asks for the module this process was started from,
@@ -82,9 +71,7 @@ pub(crate) fn class() -> windows::core::Result<HINSTANCE> {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
         lpfnWndProc: Some(serve),
         hInstance: instance,
-        // SAFETY: both are the system's own, which nothing frees.
-        hCursor: unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default(),
-        // SAFETY: as above.
+        // SAFETY: the brush is the system's own, which nothing frees.
         hbrBackground: unsafe { GetSysColorBrush(COLOR_3DFACE) },
         lpszClassName: CLASS,
         ..WNDCLASSEXW::default()
@@ -107,6 +94,8 @@ pub(super) struct Shown {
     pub(super) yes: HWND,
     pub(super) no: HWND,
     font: HFONT,
+    /// Where on the screen it was shown, and how large.
+    place: RECT,
 }
 
 impl Drop for Shown {
@@ -169,6 +158,7 @@ impl Shown {
             yes: HWND::default(),
             no: HWND::default(),
             font: HFONT::default(),
+            place: RECT::default(),
         };
         // The font Windows writes its own messages in, as large as the
         // person set it, for the scale of that display.
@@ -212,7 +202,8 @@ impl Shown {
             // SAFETY: the class is Windows' own, the text ends in a zero and
             // outlives the call, and the parent is this thread's window.
             // The second call gives the control the font above, which
-            // outlives it.
+            // outlives it. After that it is handed no message that could
+            // change it (`serve`).
             unsafe {
                 let made = CreateWindowExW(
                     WINDOW_EX_STYLE(0),
@@ -230,6 +221,9 @@ impl Shown {
                 )?;
                 let font = WPARAM(shown.font.0 as usize);
                 SendMessageW(made, WM_SETFONT, Some(font), Some(LPARAM(0)));
+                if !guard(made) {
+                    return Err(windows::core::Error::from_thread());
+                }
                 windows::core::Result::Ok(made)
             }
         };
@@ -257,7 +251,13 @@ impl Shown {
         // it above the others and, by its flag, does not activate it.
         unsafe { SetWindowPos(window, Some(HWND_TOPMOST), x, y, across, down, flags) }
             .map_err(|error| os(&error))?;
-        if !shown.seen() {
+        shown.place = RECT {
+            left: x,
+            top: y,
+            right: x + across,
+            bottom: y + down,
+        };
+        if !shown.stays() {
             return Err(
                 "Windows did not show the question above the other windows, so nobody was asked"
                     .to_owned(),
@@ -314,13 +314,25 @@ impl Shown {
         window_list::shown(self.window) && !minimised && above && !on.is_invalid()
     }
 
-    /// Puts the window back above every other and on the screen, as it is
-    /// to stay, without activating it. No once the window is gone.
+    /// Whether the window is gone: something closed it.
+    pub(super) fn gone(&self) -> bool {
+        !window_list::exists(self.window)
+    }
+
+    /// Puts the window back above every other, without activating it, and
+    /// says whether it is still on the screen as it was shown: to be seen,
+    /// with both buttons, and where and as large as it was put.
     pub(super) fn stays(&self) -> bool {
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
-        // SAFETY: the window is this thread's own; the call fails, and does
-        // nothing, for one that is gone.
-        _ = unsafe { SetWindowPos(self.window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) };
-        window_list::exists(self.window)
+        let mut now = RECT::default();
+        // SAFETY: the window is this thread's own; the first call fails,
+        // and does nothing, for one that is gone. The pointer is to `now`,
+        // which the second call fills.
+        let placed = unsafe {
+            _ = SetWindowPos(self.window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+            GetWindowRect(self.window, &raw mut now).is_ok()
+        };
+        let buttons = window_list::shown(self.yes) && window_list::shown(self.no);
+        placed && now == self.place && buttons && self.seen()
     }
 }

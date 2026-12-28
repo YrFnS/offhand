@@ -8,7 +8,8 @@ use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::PtInRect;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, GetWindowRect, IsChild, MSG, SM_SWAPBUTTON, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    GetSystemMetrics, GetWindowRect, IDC_ARROW, IsChild, LoadCursorW, MSG, SM_SWAPBUTTON,
+    SetCursor, WM_LBUTTONDOWN, WM_LBUTTONUP,
 };
 
 use super::window::Shown;
@@ -69,5 +70,17 @@ pub(super) fn down() -> bool {
         let swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
         let button = if swapped { VK_RBUTTON } else { VK_LBUTTON };
         GetAsyncKeyState(i32::from(button.0)) < 0
+    }
+}
+
+/// Gives the pointer the shape of an arrow, as it has over a window with
+/// buttons.
+pub(super) fn arrow() {
+    // SAFETY: the shape is Windows' own, by its number, which nothing
+    // frees; the second call takes it by value.
+    unsafe {
+        if let Ok(arrow) = LoadCursorW(None, IDC_ARROW) {
+            SetCursor(Some(arrow));
+        }
     }
 }
