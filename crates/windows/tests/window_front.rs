@@ -1,15 +1,16 @@
 //! `window front` on the person's desktop, both ways in one sitting: a
-//! Character Map of the test's own is sent behind a second one and brought
-//! to the front through a drive session, first with the setting
-//! `drive.front_tap` off, as it is by default, and then with it on. Ignored
-//! by default, and for a person to run at their own desk, hands off the
-//! mouse and the keyboard for the few seconds it takes:
+//! Character Map of the test's own is sent behind and brought to the
+//! front through a drive session, first with the setting `drive.front_tap`
+//! off, as it is by default, and then with it on. Ignored by default, and
+//! for a person to run at their own desk, hands off the mouse and the
+//! keyboard for the few seconds it takes:
 //! `cargo test -p offhand-windows --test window_front -- --ignored --nocapture`.
 //!
 //! It runs on GitHub's Windows runner (`scripts/windows-desktop-tests.sh`),
-//! where its one Character Map came back in front after it was sent behind,
-//! so neither way was tried there: hence the second one. No run at a
-//! person's desk is recorded. It changes which window is in front,
+//! where its Character Map came back in front after it was minimized and
+//! restored, alone and with a second one open, so neither way was tried
+//! there: `send_behind` opens one more over it when that happens. No run at
+//! a person's desk is recorded. It changes which window is in front,
 //! four times. With the setting on it presses and releases Ctrl once,
 //! marked as offhand's own, in whatever window is in front then, and
 //! prints which app that was: a lone Ctrl is not nothing in every app
@@ -67,11 +68,14 @@ impl Drop for Started {
 /// input the session posts through it and of the app in front when a key
 /// went down. While `withhold` is set, the next request for the front is
 /// not passed on: it is answered with the window as Windows has it.
+/// `fronts` is what was asked of the window, in order, each with whether
+/// the window read as in front in the answer.
 struct Watched {
     platform: WindowsPlatform,
     posted: Vec<InputEvent>,
     took_key: Vec<String>,
     withhold: bool,
+    fronts: Vec<(Option<WindowChange>, bool)>,
 }
 
 impl Platform for Watched {
@@ -168,7 +172,11 @@ impl Platform for Watched {
             self.withhold = false;
             return self.platform.window(window, None);
         }
-        self.platform.window(window, to)
+        let placed = self.platform.window(window, to);
+        if let Ok(placed) = &placed {
+            self.fronts.push((to, placed.front));
+        }
+        placed
     }
 
     fn restore_takes_front(&mut self) -> bool {
@@ -181,8 +189,9 @@ fn listed(platform: &mut Watched) -> Vec<Window> {
 }
 
 /// Starts a Character Map and waits for its window: the one of that app
-/// that is not among `before`.
-fn character_map(platform: &mut Watched, before: &[WindowHandle]) -> (Started, WindowHandle) {
+/// that was not listed before.
+fn character_map(platform: &mut Watched) -> (Started, WindowHandle) {
+    let before: Vec<WindowHandle> = listed(platform).iter().map(|w| w.handle).collect();
     let process = Command::new("charmap.exe").spawn();
     let started = Started(process.expect("Windows ships Character Map"));
     let is_new = |window: &Window| {
@@ -223,19 +232,47 @@ fn run(session: &mut Session, platform: &mut Watched, lines: &str) -> BatchResul
 }
 
 /// Sends `window` behind: minimized, which hands the front to the next
-/// window, and shown again without being activated. False, with a line
-/// that says so, when it came back in front all the same.
-fn send_behind(session: &mut Session, platform: &mut Watched, window: WindowHandle) -> bool {
+/// window, and shown again without being activated. On GitHub's runner it
+/// came back in front all the same, twice, so one more Character Map is
+/// then opened over it, kept in `covers`, and Windows is left to bring
+/// that one forward, as `foreground/apps.rs` does: nothing asks for the
+/// front and no input is posted. Prints what was asked of the window and
+/// whether it was in front after each. False, with a line that says so,
+/// when the window is in front after all that.
+fn send_behind(
+    session: &mut Session,
+    platform: &mut Watched,
+    window: WindowHandle,
+    covers: &mut Vec<Started>,
+) -> bool {
+    platform.fronts.clear();
     let sent = run(session, platform, "window minimize\nwindow restore");
     assert_eq!(sent.stopped, None, "the window is sent behind");
-    let behind = platform.window(window, None).expect("the window is read");
-    if behind.front {
+    let in_front = |platform: &mut Watched| {
+        let now = platform.window(window, None);
+        now.expect("the window is read").front
+    };
+    let mut front = in_front(platform);
+    println!(
+        "SENT BEHIND: asked, and in front after it: {:?}",
+        platform.fronts
+    );
+    if front {
+        covers.push(character_map(platform).0);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while in_front(platform) && Instant::now() < deadline {
+            sleep(Duration::from_millis(100));
+        }
+        front = in_front(platform);
+        println!("COVERED: one more Character Map was opened; the window is in front: {front}");
+    }
+    if front {
         println!(
             "NOT VERIFIED: Character Map is in front though it was restored without being \
-             activated, so no window is behind to bring forward"
+             activated and one more was opened after it, so no window is behind to bring forward"
         );
     }
-    !behind.front
+    !front
 }
 
 /// Runs `window front` and holds the answer to what the window reads as
@@ -266,13 +303,10 @@ fn a_window_behind_comes_to_the_front_with_and_without_the_key_or_the_answer_say
         posted: Vec::new(),
         took_key: Vec::new(),
         withhold: false,
+        fronts: Vec::new(),
     };
-    let mut before: Vec<WindowHandle> = listed(&mut platform).iter().map(|w| w.handle).collect();
-    let (_started, window) = character_map(&mut platform, &before);
-    // A second one, for the front to go to: on GitHub's runner the first
-    // alone came back in front after it was minimized and restored.
-    before.push(window);
-    let _other = character_map(&mut platform, &before);
+    let (_started, window) = character_map(&mut platform);
+    let mut covers = Vec::new();
     let off = Drive::default();
     assert!(!off.front_tap, "the setting is off by default");
     let on = Drive {
@@ -282,7 +316,7 @@ fn a_window_behind_comes_to_the_front_with_and_without_the_key_or_the_answer_say
     let (mut plain, mut tapping) = (session(window, &off), session(window, &on));
 
     // The first way: the setting off, one request and no key.
-    if !send_behind(&mut plain, &mut platform, window) {
+    if !send_behind(&mut plain, &mut platform, window, &mut covers) {
         return;
     }
     let given = front(&mut plain, &mut platform, window);
@@ -294,7 +328,7 @@ fn a_window_behind_comes_to_the_front_with_and_without_the_key_or_the_answer_say
 
     // The second way: the setting on, and the first request held back so
     // that the session reads a refusal and presses the key.
-    if !send_behind(&mut tapping, &mut platform, window) {
+    if !send_behind(&mut tapping, &mut platform, window, &mut covers) {
         return;
     }
     platform.withhold = true;
