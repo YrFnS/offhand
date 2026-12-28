@@ -3,8 +3,9 @@
 //!
 //! The cells of a table are such elements in an app on a .NET Framework
 //! before 4.8, and so is all else inside that table (read from Windows
-//! PowerShell on Windows Server 2025). Each is asked for alone, one request
-//! after another, of which the last starts before `timeout` is over.
+//! PowerShell on Windows Server 2025). One has what was joined to it by its
+//! place (`joined`). Each that nothing was joined to is asked for alone, one
+//! request after another, of which the last starts before `timeout` is over.
 
 use std::time::Instant;
 
@@ -16,19 +17,28 @@ use super::held::{self, Held};
 use super::{TreeReader, cache};
 use crate::mapping::Properties;
 
-/// Asks for what an element without an id holds. None for one that it did
-/// not come to in time, or that is gone by now.
-pub(super) type Ask<'a> = dyn Fn(&IUIAutomationElement, &Properties) -> Option<Option<Held>> + 'a;
+/// What an element without an id holds, given what was joined to it, and
+/// else by asking for it. None for one that it did not come to in time, or
+/// that is gone by now.
+pub(super) type Ask<'a> =
+    dyn Fn(&IUIAutomationElement, &Properties, Option<&Held>) -> Option<Option<Held>> + 'a;
 
 impl TreeReader {
+    /// The properties given are those of the element after its reader
+    /// decided whether it counts as a password field. One that does, as all
+    /// inside a password field do, holds nothing, whatever was joined to it.
     pub(super) fn without_id(
         &self,
-    ) -> impl Fn(&IUIAutomationElement, &Properties) -> Option<Option<Held>> + '_ {
+    ) -> impl Fn(&IUIAutomationElement, &Properties, Option<&Held>) -> Option<Option<Held>> + '_
+    {
         let end = Instant::now() + self.timeout;
-        move |node, properties| {
+        move |node, properties, joined| {
             let control_type = cache::number(node, UIA_ControlTypePropertyId).ok()?;
             if !held::asked(UIA_CONTROLTYPE_ID(control_type), properties) {
                 return Some(None);
+            }
+            if joined.is_some() {
+                return Some(joined.cloned());
             }
             (Instant::now() < end).then(|| self.held(node).ok())?
         }

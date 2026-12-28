@@ -226,16 +226,16 @@ pub(super) type Rows = HashMap<Vec<i32>, Option<Held>>;
 #[derive(Default)]
 pub(super) struct ToAsk {
     /// The rows whose columns may be texts, each with whether it is on screen.
-    rows: Vec<(bool, Row)>,
+    pub(super) rows: Vec<(bool, Row)>,
     /// The other elements that may hold something (`held::asked`).
-    others: Vec<IUIAutomationElement>,
+    pub(super) others: Vec<IUIAutomationElement>,
     /// Whether anything is inside a password field. The OS marks the field
     /// alone, so one request for all would ask what its parts hold too.
     pub(super) in_password: bool,
 }
 
 /// A row to ask for its columns.
-struct Row {
+pub(super) struct Row {
     node: IUIAutomationElement,
     id: Vec<i32>,
     list: Rc<List>,
@@ -254,36 +254,6 @@ impl TreeReader {
         let list = Rc::new(List::new(hwnd, self.timeout));
         gather(tree, (skip, &list, false, false), &mut ask)?;
         Ok(ask)
-    }
-
-    /// What the elements of `window` hold: one request for all of them. It
-    /// passes every column of every row, so where such rows are most of what
-    /// is to `ask`, or anything is in a password field, each other element is
-    /// asked alone, and `columns` asks the rows.
-    pub(super) fn holdings(
-        &self,
-        (hwnd, window): (HWND, &IUIAutomationElement),
-        tree: &IUIAutomationElement,
-        ask: &ToAsk,
-    ) -> Result<Holdings> {
-        let mut others = Vec::new();
-        for node in &ask.others {
-            others.extend(cache::runtime_id(node)?.map(|id| (id, node)));
-        }
-        let read = |node: &&IUIAutomationElement| match self.held(node) {
-            // It went since the tree was read.
-            Err(gone) if gone.code() == HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32) => Ok(None),
-            held => held,
-        };
-        if ask.in_password || ask.rows.len() > ask.others.len() {
-            return held::fill(Holdings::new(), others, || true, read);
-        }
-        let all = || held::of_window(window, tree, &self.holdings_request);
-        let holdings = self.for_long(hwnd, all)?;
-        // One that the request said nothing of, as a closed list of Windows
-        // Forms, says it when it is asked alone, as it is after a line.
-        let end = Instant::now() + self.timeout;
-        held::fill(holdings, others, || Instant::now() < end, read)
     }
 
     /// Reads the columns of the rows to `ask`: one request for each, of

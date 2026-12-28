@@ -32,7 +32,8 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::{HRESULT, Result};
 
 use super::columns::ToAsk;
-use super::{Kept, TreeReader, element, hung, left_out};
+use super::elements::element;
+use super::{Kept, TreeReader, hung, left_out};
 use crate::cache;
 use crate::until_modal::timed_out;
 use crate::{combo_list, window_list};
@@ -201,9 +202,9 @@ impl TreeReader {
             } else {
                 ask = self.to_ask(above, &tree, given.1)?;
             }
-            let mut holdings = self.holdings((above, node), &tree, &ask)?;
+            let (mut holdings, joined) = self.holdings((above, node), &tree, &ask)?;
             let mut rows = self.columns(ask, &holdings)?;
-            let held = (&mut holdings, &mut rows, &self.without_id() as _);
+            let held = (&mut holdings, &joined, &mut rows, &self.without_id() as _);
             return element(&tree, held, given, live, inside_password);
         }
         let own = cache::number(node, UIA_NativeWindowHandlePropertyId)?;

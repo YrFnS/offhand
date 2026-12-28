@@ -15,7 +15,8 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::Result;
 
-use super::held::{self, Holdings};
+use super::held::{self, Held, Holdings};
+use super::joined::Joined;
 use super::{TREE_PROPERTIES, TreeReader, alone, left_out, properties};
 use crate::cache;
 
@@ -53,22 +54,41 @@ pub(super) fn request(
     Ok(request)
 }
 
-/// What `tree`, the whole tree of a window, shows on screen. `holdings` is
-/// what its elements hold. None for a window that is not to be looked at:
+/// What `tree`, the whole tree of a window, shows on screen. `held` is
+/// what its elements hold: by runtime id, and by their place for those
+/// without one. None for a window that is not to be looked at:
 /// one that is a password field itself, since the filter of `request`
 /// leaves out elements below the one asked and never that one, and one
 /// with a password field that has elements inside it.
 pub(super) fn of_tree(
     tree: &IUIAutomationElement,
-    holdings: &Holdings,
+    held: (&Holdings, &Joined),
     skip: &[HWND],
 ) -> Result<Option<Vec<Shown>>> {
     let mut shown = Vec::new();
     if cache::flag(tree, UIA_IsPasswordPropertyId)? || holds_a_password(tree)? {
         return Ok(None);
     }
-    gather(tree, Some(holdings), skip, &mut shown)?;
+    gather(tree, Some(held), skip, &mut shown)?;
     Ok(Some(shown))
+}
+
+/// What an element on screen holds, which has the runtime id `id` or none.
+/// A read gives what it `read`: the answer for that id, or for an element
+/// without one what was joined to it by its place. A look has what each
+/// holds in its `own` cache. The two have to agree for a window at rest: a
+/// read once kept nothing of an element without an id, and the look after
+/// it said that the window moved (issue 401).
+pub(super) fn holds(
+    id: Option<&Vec<i32>>,
+    read: Option<(&Holdings, &Joined)>,
+    own: impl FnOnce() -> Result<Held>,
+) -> Result<Option<Held>> {
+    Ok(match (read, id) {
+        (Some((holdings, _)), Some(id)) => holdings.get(id).cloned(),
+        (Some((_, joined)), None) => joined.held.clone(),
+        (None, _) => Some(own()?),
+    })
 }
 
 /// Whether a password field of `node` has elements inside it. The OS marks
@@ -88,26 +108,25 @@ fn holds_a_password(node: &IUIAutomationElement) -> Result<bool> {
 
 /// Puts `node` and the elements below it that are on screen and no
 /// password field into `shown`, from their cache: no request to the
-/// window's app. What each holds is in `holdings`, or in its own cache.
+/// window's app. What each holds is what was `read` of it, or in its own
+/// cache (`holds`).
 fn gather(
     node: &IUIAutomationElement,
-    holdings: Option<&Holdings>,
+    read: Option<(&Holdings, &Joined)>,
     skip: &[HWND],
     shown: &mut Vec<Shown>,
 ) -> Result<()> {
     let is = |property| cache::flag(node, property);
     if !is(UIA_IsOffscreenPropertyId)? && !is(UIA_IsPasswordPropertyId)? {
         let id = cache::runtime_id(node)?;
-        let held = match holdings {
-            Some(holdings) => id.as_ref().and_then(|id| holdings.get(id)).cloned(),
-            None => Some(held::read(node)?),
-        };
+        let held = holds(id.as_ref(), read, || held::read(node))?;
         let element = alone(node, &properties(node)?, UNKEPT, held)?;
         shown.push(Shown(id, element));
     }
-    for child in cache::children(node)? {
-        if !left_out(&child, skip) {
-            gather(&child, holdings, skip, shown)?;
+    for (at, child) in cache::children(node)?.iter().enumerate() {
+        if !left_out(child, skip) {
+            let read = read.map(|(holdings, joined)| (holdings, joined.at(at)));
+            gather(child, read, skip, shown)?;
         }
     }
     Ok(())

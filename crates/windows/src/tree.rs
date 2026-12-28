@@ -1,9 +1,11 @@
 //! Reads one window's element tree through UI Automation, in three requests
 //! however many elements the window has and one more for each row of a list
 //! that has columns (`columns`), and keeps the live element behind each
-//! handle it gives out. `single` reads one element on its own, and
-//! `held` says what an element holds. A browser's window whose page is not
-//! in the tree yet is read again, one more request each time (see `page`).
+//! handle it gives out. `single` reads one element on its own, `elements`
+//! lists all of a tree, and `held` says what an element holds, which
+//! `joined` joins to one without a runtime id. A browser's window whose
+//! page is not in the tree yet is read again, one more request each time
+//! (see `page`).
 
 use std::time::Duration;
 
@@ -32,11 +34,15 @@ mod asked;
 mod columns;
 #[cfg(test)]
 mod columns_tests;
+mod elements;
 mod glance;
 mod held;
 #[cfg(test)]
 mod held_tests;
 pub(crate) mod hung;
+mod joined;
+#[cfg(test)]
+mod joined_tests;
 mod long;
 #[cfg(test)]
 mod long_tests;
@@ -67,8 +73,8 @@ mod unloaded;
 
 pub(crate) use asked::properties;
 use asked::{TREE_PROPERTIES, left_out};
+use held::Held;
 pub(crate) use held::VALUE_UNITS;
-use held::{Held, Holdings};
 pub(crate) use page::PageReads;
 
 /// The patterns an action goes through. Fetching a pattern reads none of
@@ -165,7 +171,8 @@ impl TreeReader {
         }
 
         let may_hold = held::condition(&automation)?;
-        let holdings_request = request(&automation, &held::PROPERTIES, AutomationElementMode_None)?;
+        let values = [held::PROPERTIES.as_slice(), &joined::PROPERTIES].concat();
+        let holdings_request = request(&automation, &values, AutomationElementMode_None)?;
         // SAFETY: both are live COM objects, which is all the call needs.
         let listed = unsafe { automation.CreateAndCondition(&control_view, &may_hold) }?;
         // SAFETY: both are live COM objects, which is all the call needs.
@@ -207,11 +214,13 @@ impl TreeReader {
     /// What the elements hold (`held`) comes from a second request, whose
     /// tree has only the elements that may hold something and are not
     /// password fields, so a password's value is never asked for. The two
-    /// answers are joined by runtime id, and an element without one is asked
-    /// alone at the end (`no_id`). The columns of the rows of a list are asked
-    /// for before that (`columns`), and where such rows are most of the
-    /// window, that second request is one for each of the few others. So it
-    /// is where anything is inside a password field, and that is not asked.
+    /// answers are joined by runtime id, and for an element without one by
+    /// its place where that is certain (`joined`). Another such element is
+    /// asked alone at the end (`no_id`). The columns of the rows of a list
+    /// are asked for before that (`columns`), and where such rows are most
+    /// of the window, that second request is one for each of the few others.
+    /// So it is where anything is inside a password field, and that is not
+    /// asked.
     ///
     /// Each of `skip` is a window that `hwnd` owns and that is read on its
     /// own (`platform::owned`): UI Automation hands an owned window's
@@ -232,15 +241,15 @@ impl TreeReader {
         let window = unsafe { self.automation.ElementFromHandle(hwnd) }?;
         let (tree, page_unread) = self.for_long(hwnd, || self.tree(&window, page))?;
         let ask = self.to_ask(hwnd, &tree, skip)?;
-        let mut holdings = self.holdings((hwnd, &window), &tree, &ask)?;
-        let shown = look::of_tree(&tree, &holdings, skip)?;
+        let (mut holdings, joined) = self.holdings((hwnd, &window), &tree, &ask)?;
+        let shown = look::of_tree(&tree, (&holdings, &joined), skip)?;
         self.shown.extend(shown.map(|shown| (hwnd, shown)));
         let mut rows = self.columns(ask, &holdings)?;
         let first = *next_handle;
         let mut live = Vec::new();
         let mut root = {
-            let held = (&mut holdings, &mut rows, &self.without_id() as _);
-            element(&tree, held, (first, skip), &mut live, false)?
+            let held = (&mut holdings, &joined, &mut rows, &self.without_id() as _);
+            elements::element(&tree, held, (first, skip), &mut live, false)?
         };
         root.state.page_unread = page_unread;
         page::leave_out_behind(&tree, &mut root)?;
@@ -302,62 +311,6 @@ impl TreeReader {
         // SAFETY: both are live COM objects, which is all the call needs.
         unsafe { element.BuildUpdatedCache(&self.element_request) }
     }
-}
-
-/// `node` and everything below it, parents numbered before children: an
-/// element's handle is `first` plus its place in `live`, where it is kept.
-/// A child that is one of the windows `skip` names is left out with all
-/// below it. `inside_password` is true below a password field: whatever
-/// sits inside one is treated as one too, so no part of it keeps a value.
-fn element(
-    node: &IUIAutomationElement,
-    (holdings, rows, no_id): (&mut Holdings, &mut columns::Rows, &no_id::Ask<'_>),
-    (first, skip): (u64, &[HWND]),
-    live: &mut Vec<Kept>,
-    inside_password: bool,
-) -> Result<RawElement> {
-    let mut properties = properties(node)?;
-    properties.password |= inside_password;
-    let handle = ElementHandle(first + live.len() as u64);
-    live.push(Kept {
-        element: node.clone(),
-        password: properties.password,
-    });
-    // The condition in `read` already left password fields out of
-    // `holdings`; `alone` leaves out what is inside one.
-    let id = cache::runtime_id(node)?;
-    let identity = id.as_ref().map(RawElement::identity_of);
-    let held = match &id {
-        Some(id) => Some(holdings.remove(id)),
-        None => no_id(node, &properties),
-    };
-    let row = id.and_then(|id| rows.remove(&id));
-    let mut below = cache::children(node)?;
-    if row.is_some() {
-        columns::leave_out(&mut below)?;
-    }
-    properties.setting = (properties.setting).or_no_parts(|| parts::any(&below));
-    let columns_unread = matches!(row, Some(None)) || held.is_none();
-    let rows_unread = unloaded::some_rows(node, &below)?;
-    let no_text = held::says_nothing(node, &properties, below.is_empty())?;
-    let held = row.unwrap_or(held.flatten());
-    let children = below
-        .iter()
-        .filter(|child| !left_out(child, skip))
-        .map(|child| {
-            let held = (&mut *holdings, &mut *rows, no_id);
-            element(child, held, (first, skip), live, properties.password)
-        })
-        .collect::<Result<_>>()?;
-    let mut element = RawElement {
-        identity,
-        children,
-        ..alone(node, &properties, handle, held)?
-    };
-    element.state.columns_unread = columns_unread;
-    element.state.rows_unread = rows_unread;
-    element.state.text_unread |= no_text;
-    Ok(element)
 }
 
 /// `node` without its children. `properties` are its own, after the caller

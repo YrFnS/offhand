@@ -7,10 +7,44 @@ use windows::Win32::UI::WindowsAndMessaging::{ES_PASSWORD, SetWindowTextW};
 use windows::core::w;
 
 use super::TreeReader;
-use super::held::of_window;
+use super::held::{Held, Holdings, of_window};
 use super::held_tests::{Field, one_reader};
-use super::look::of_tree;
+use super::joined::Joined;
+use super::look::{holds, of_tree};
 use crate::com::ComApartment;
+
+#[test]
+fn a_read_keeps_of_an_element_without_an_id_what_a_look_reads_of_it() {
+    // The header of a column in a table of Windows Forms, which has no
+    // runtime id: the answer for what it holds was joined to it by its place.
+    let city = Held {
+        value: Some("City".to_owned()),
+        described: None,
+    };
+    let own = || Ok(city.clone());
+    let (holdings, nothing) = (Holdings::new(), Joined::default());
+    let joined = Joined {
+        held: Some(city.clone()),
+        ..Joined::default()
+    };
+    let read = holds(None, Some((&holdings, &joined)), || {
+        panic!("a read asks nothing")
+    });
+    let look = holds(None, None, own);
+    // The look after the read compares the two, and they are the same.
+    assert_eq!(
+        (read.clone(), look),
+        (Ok(Some(city.clone())), Ok(Some(city.clone())))
+    );
+    // One that nothing was joined to is still told apart by that look.
+    assert_eq!(holds(None, Some((&holdings, &nothing)), own), Ok(None));
+    // One with an id has what the answer has for that id, and nothing else.
+    let button = vec![42, 7];
+    let by_id = Holdings::from([(button.clone(), city.clone())]);
+    let with_id = |holdings| holds(Some(&button), Some((holdings, &joined)), own);
+    assert_eq!(with_id(&by_id), Ok(Some(city.clone())));
+    assert_eq!(with_id(&holdings), Ok(None));
+}
 
 #[test]
 fn a_window_that_is_a_password_field_is_not_looked_at() {
@@ -27,7 +61,8 @@ fn a_window_that_is_a_password_field_is_not_looked_at() {
             (window, tree.expect("the field is read"))
         };
         let holdings = of_window(&window, &tree, &reader.holdings_request);
-        let shown = of_tree(&tree, &holdings.expect("the field answers"), &[]);
+        let (holdings, joined) = holdings.expect("the field answers");
+        let shown = of_tree(&tree, (&holdings, &joined), &[]);
         let read = reader.read(field.0, &mut 1, &[], false);
         read.expect("the field is read");
         let moved = reader.moved(field.0, &[]);
