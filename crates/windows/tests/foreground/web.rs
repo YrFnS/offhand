@@ -165,17 +165,22 @@ fn a_page_is_in_the_first_snapshot_of_its_window() {
     );
 }
 
-/// Acts on `on`, and when the window is behind another, fails if the
-/// window in front is another one afterwards.
-fn act(platform: &mut WindowsPlatform, edge: &Started, on: &RawElement, action: &ElementAction) {
+/// Acts on `on`. False when the window was behind another and the window
+/// in front is another one afterwards.
+fn act(
+    platform: &mut WindowsPlatform,
+    edge: &Started,
+    on: &RawElement,
+    action: &ElementAction,
+) -> bool {
     let behind = !apps::in_front(edge.window);
     let before = apps::foreground();
     let done = platform.act(on.handle, action);
     done.unwrap_or_else(|error| panic!("{action:?} on {:?} {:?}: {error}", on.role, on.name));
     if behind {
         sleep(SETTLE);
-        assert_eq!(apps::foreground(), before, "the window in front stays");
     }
+    !behind || apps::foreground() == before
 }
 
 /// Reads the page again until `holds` is true of it.
@@ -193,12 +198,14 @@ fn until(
 
 /// Presses the button, a link and the check box of the page and sets its
 /// field to `text`, each read back from what the page shows afterwards.
-fn acts_on_the_page(platform: &mut WindowsPlatform, edge: &Started, text: &str) {
+/// False when the window in front changed at one of them (see `act`).
+fn acts_on_the_page(platform: &mut WindowsPlatform, edge: &Started, text: &str) -> bool {
     let get = |root: &RawElement, role, name: &str| {
         let found = find(root, role, name).cloned();
         found.unwrap_or_else(|| panic!("the page has a {role:?} {name:?}"))
     };
     let told = |told: &'static str| move |root: &RawElement| find(root, Role::Text, told).is_some();
+    let mut stayed = true;
 
     for (role, name, tells) in [
         (Role::Button, "Press me", "pressed Press me"),
@@ -206,7 +213,7 @@ fn acts_on_the_page(platform: &mut WindowsPlatform, edge: &Started, text: &str) 
     ] {
         let root = read(platform, edge);
         assert!(!told(tells)(&root), "the page does not say {tells:?} yet");
-        act(
+        stayed &= act(
             platform,
             edge,
             &get(&root, role, name),
@@ -222,7 +229,7 @@ fn acts_on_the_page(platform: &mut WindowsPlatform, edge: &Started, text: &str) 
 
     let root = read(platform, edge);
     let field = get(&root, Role::TextField, "Field");
-    act(
+    stayed &= act(
         platform,
         edge,
         &field,
@@ -241,10 +248,11 @@ fn acts_on_the_page(platform: &mut WindowsPlatform, edge: &Started, text: &str) 
 
     let root = read(platform, edge);
     let check = get(&root, Role::CheckBox, "Check me");
-    act(platform, edge, &check, &ElementAction::Press);
+    stayed &= act(platform, edge, &check, &ElementAction::Press);
     until(platform, edge, "the check box changes", |root| {
         get(root, Role::CheckBox, "Check me").state.checked != check.state.checked
     });
+    stayed
 }
 
 #[test]
@@ -264,9 +272,49 @@ fn acts_on_a_page_in_front_and_behind() {
     }
     let mut cover = None;
     if apps::behind(edge.window, &mut cover) {
-        acts_on_the_page(&mut platform, &edge, "offhand behind");
+        let stayed = acts_on_the_page(&mut platform, &edge, "offhand behind");
+        assert!(stayed, "the window in front stays");
         println!("RAN: {done}, behind the window in front, which stayed in front");
     } else {
         println!("NOT VERIFIED: acting on a page behind the window in front: Edge stayed in front");
     }
+}
+
+/// How often the page behind is acted on in one run, to see whether the
+/// window in front ever changes (issue 214): it did once, in one of two runs.
+const ROUNDS: usize = 20;
+
+#[test]
+#[ignore = "starts Edge on a profile of its own and Character Maps on the real desktop"]
+fn the_window_in_front_stays_while_a_page_behind_is_acted_on_again_and_again() {
+    let _alone = crate::alone();
+    let Some(edge) = started() else { return };
+    sleep(LOADED);
+    let mut platform = platform();
+    let began = Instant::now();
+    let (mut behind, mut kept, mut cover) = (0, 0, None);
+    for round in 1..=ROUNDS {
+        // A round that brought Edge forward leaves it there, so each begins
+        // by getting it behind, as the first does.
+        if !apps::behind(edge.window, &mut cover) {
+            continue;
+        }
+        behind += 1;
+        if acts_on_the_page(&mut platform, &edge, &format!("offhand round {round}")) {
+            kept += 1;
+        } else {
+            let came = apps::in_front(edge.window);
+            println!("round {round}: the window in front changed; it is now Edge: {came}");
+        }
+    }
+    println!(
+        "RAN: the window in front stayed in {kept} of {behind} rounds of a button, a link and a \
+         check box pressed and a field set on a page behind it; they took {:.1} s",
+        began.elapsed().as_secs_f64()
+    );
+    if behind < ROUNDS {
+        let not = ROUNDS - behind;
+        println!("NOT VERIFIED: {not} of {ROUNDS} rounds: Edge stayed in front before them");
+    }
+    assert_eq!(kept, behind, "the window in front stays");
 }
