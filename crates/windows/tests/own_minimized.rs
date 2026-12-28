@@ -89,7 +89,9 @@ impl Desk {
             let found = windows.into_iter().find(|w| w.title == "stand-in");
             found.map(|window| window.handle)
         };
-        let window = (0..3).find_map(|_| wait_for(&mut listed));
+        // A minute: on GitHub's runner the two windows of WPF that PowerShell 7
+        // shows here took up to 28 s together, and one alone more than 30.
+        let window = (0..6).find_map(|_| wait_for(&mut listed));
         let window = window.expect("the stand-in shows its window");
         let rules = RiskRules::new(&[], &[], &[]).expect("no rules are valid rules");
         let (limits, actions) = (Limits::default(), Actions::default());

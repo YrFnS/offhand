@@ -48,14 +48,15 @@ fn run(job: &Job, desktop: &str, shell: &Path, name: &str, arguments: &str) {
     start(job, desktop, shell, &arguments).expect("the stand-in starts");
 }
 
-/// The window called `title`, once it is there.
+/// The window called `title`, once it is there, within a minute: on GitHub's
+/// runner PowerShell 7 twice showed none within 30 s.
 pub fn listed(platform: &mut WindowsPlatform, title: &str) -> WindowHandle {
     let mut shown = || {
         let windows = platform.windows().expect("the desktop's windows");
         let found = windows.into_iter().find(|window| window.title == title);
         found.map(|window| window.handle)
     };
-    let window = (0..3).find_map(|_| wait_for(&mut shown));
+    let window = (0..6).find_map(|_| wait_for(&mut shown));
     window.expect("the stand-in shows its window")
 }
 
