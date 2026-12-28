@@ -13,7 +13,7 @@
 //!
 //! **Who may answer.** Only a click does: a press of the left button and
 //! its release, both inside the same button and both by a mouse or a
-//! touchpad of the machine.
+//! touchpad of the machine, with the pointer on that button all the while.
 //! - Only what comes out of the part of this thread's queue that holds
 //!   mouse and keyboard input is looked at (`next`). A message a program
 //!   posts waits in another part, and one it sends is in no queue at all,
@@ -26,7 +26,10 @@
 //!   them, and they answer no message.
 //! - A press in the first `GRACE` after the window is shown is ignored, and
 //!   its release with it, and so is a release whose press this window did
-//!   not see (`judge`).
+//!   not see (`judge`). The time is the one Windows stamped on the press,
+//!   not the one it was read at (`after`): a press can wait in the queue.
+//! - A press is forgotten once the pointer is off its button. Its release
+//!   may then go to another window, where it is not seen.
 //!
 //! What does not count is no answer either: the question stays until its
 //! deadline. Only OK is a yes. A finger or a pen on the screen does not
@@ -84,6 +87,7 @@ use std::time::{Duration, Instant};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Answer;
 use windows::Win32::Foundation::WAIT_FAILED;
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Input::{
     GetCurrentInputMessageSource, IMDT_MOUSE, IMDT_TOUCHPAD, IMO_HARDWARE,
     INPUT_MESSAGE_DEVICE_TYPE, INPUT_MESSAGE_ORIGIN_ID, INPUT_MESSAGE_SOURCE,
@@ -132,6 +136,18 @@ pub(crate) struct Click {
     pub(crate) on: Option<Button>,
     /// How long the window had been shown.
     pub(crate) after: Duration,
+}
+
+/// How long after the window was shown a press or a release happened: by
+/// the time Windows stamped on it, where `shown` is that clock's time when
+/// the window was shown, and no longer than the time that has `passed`
+/// since. A program can keep the question's thread busy, and a press from
+/// the first moment is then read late.
+pub(crate) fn after(shown: u32, stamped: u32, passed: Duration) -> Duration {
+    // The clock starts again about every 49 days, and a stamp from before
+    // the window was shown reads as less than nothing.
+    let since = stamped.wrapping_sub(shown) as i32;
+    Duration::from_millis(u64::try_from(since).unwrap_or(0)).min(passed)
 }
 
 /// What `click` is to the question: an answer, or nothing. `pressed` is the
@@ -213,7 +229,8 @@ pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
         Err(unasked) => return Ok(unasked),
     };
     let shown = Shown::show(&text).map_err(|why| Error::new(ErrorCode::Io, why))?;
-    let since = Instant::now();
+    // SAFETY: the call takes no argument.
+    let (since, stamped) = (Instant::now(), unsafe { GetTickCount() });
     let mut pressed = None;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -237,7 +254,8 @@ pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
             if quits(&message) {
                 return Ok(Answer::No);
             }
-            if let Some(click) = shown.click(&message, since.elapsed())
+            let after = after(stamped, message.time, since.elapsed());
+            if let Some(click) = shown.click(&message, after)
                 && let Some(answer) = judge(&mut pressed, click)
             {
                 return Ok(answer);
@@ -249,11 +267,9 @@ pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
             }
             dispatch(&message);
         }
-        // A press whose release went to another window is no half of a
-        // click: with the button up and no release read, it is forgotten.
-        if pressed.is_some() && !pointer::down() {
-            pressed = None;
-        }
+        // A press whose release may go to another window is no half of
+        // a click: once the pointer is off its button, it is forgotten.
+        pressed = pressed.filter(|button| shown.under(*button));
         while let Some(message) = next(PM_QS_POSTMESSAGE | PM_QS_PAINT | PM_QS_SENDMESSAGE) {
             if quits(&message) {
                 return Ok(Answer::No);
