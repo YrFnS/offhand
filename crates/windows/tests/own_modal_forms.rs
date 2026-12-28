@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use offhand_core::perception::Role;
 use offhand_core::platform::{ElementAction, ElementHandle, Platform, RawElement};
-use own_desk::{all, in_front, same_front, wait_for};
+use own_desk::{all, in_front, runs, same_front, wait_for};
 use own_forms::{Form, WAIT, shell};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -49,6 +49,30 @@ fn press(form: &mut Form, role: Role, name: &str) -> Result<(), String> {
     let element = element.unwrap_or_else(|| panic!("{role:?} {name:?} is not there"));
     let done = form.act_on(element, &ElementAction::Press);
     done.map_err(|error| error.message)
+}
+
+/// Says of a press of `name` that the platform gave up on, which fails the
+/// test, whether its dialog came all the same, how long after `began`, and
+/// whether the app still runs. The dialog is looked for for 30 s at most, and
+/// a look at an app that does not answer takes seconds itself.
+fn given_up(form: &mut Form, (name, no): (&str, &str), began: Instant) {
+    let gave_up = began.elapsed();
+    let came = (0..3).find_map(|_| wait_for(|| seen(form, Role::Button, no)));
+    let came = match came {
+        Some(_) => format!("was read {:?} after the press began", began.elapsed()),
+        None => "was not read in 30 s more".to_owned(),
+    };
+    let mut process = 0_u32;
+    // SAFETY: the pointer is to `process`, which the call fills, or leaves
+    // for a handle that names no window.
+    unsafe {
+        let window = HWND(form.window.0 as usize as *mut _);
+        GetWindowThreadProcessId(window, Some(&raw mut process));
+    }
+    let alive = process != 0 && runs(process);
+    println!(
+        "GIVEN UP: {name} after {gave_up:?}; its dialog {came}; the stand-in still runs: {alive}"
+    );
 }
 
 /// Waits until the app has heard of `what`.
@@ -115,7 +139,11 @@ fn each_dialog_can_be_answered(shell: &Path, access: &str) {
             press(&mut form, Role::MenuItem, "File").expect("pressed");
         }
         let began = Instant::now();
-        assert_eq!(press(&mut form, role, name), Ok(()), "{name}");
+        let done = press(&mut form, role, name);
+        if matches!(&done, Err(why) if why.contains("did not answer in time")) {
+            given_up(&mut form, (name, no), began);
+        }
+        assert_eq!(done, Ok(()), "{name}");
         let pressed = began.elapsed();
         let answer = seen(&mut form, Role::Button, no);
         println!(
