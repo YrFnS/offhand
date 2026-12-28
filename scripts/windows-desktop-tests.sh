@@ -31,8 +31,10 @@ skip=(
 files=("$@")
 if [ $# = 0 ]; then
   files=(lib)
-  for file in crates/windows/tests/*.rs; do
-    file=$(basename "$file" .rs)
+  for file in crates/windows/tests/*.rs crates/windows/tests/*/main.rs; do
+    [ -e "$file" ] || continue
+    # A folder with a `main.rs` is a test too, by the folder's name.
+    file=$(basename "${file%/main.rs}" .rs)
     # It waits for a person at the keyboard and for nothing else.
     [ "$file" = stop_key ] || files+=("$file")
   done
