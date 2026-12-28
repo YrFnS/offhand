@@ -32,7 +32,7 @@ use offhand_core::safety::RiskRules;
 use offhand_core::session::Session;
 use offhand_windows::WindowsPlatform;
 use own_browser_edge::{Job, start};
-use own_desk::{in_front, on_the_persons_desktop, same_front, wait_for};
+use own_desk::{in_front, on_the_persons_desktop, runs, same_front, wait_for};
 
 /// The controls, by `put`, which each of the two scripts has its own of. The
 /// first says how often the button was pressed.
@@ -83,7 +83,7 @@ impl Desk {
         let run = if wpf { SHOW_WPF } else { SHOW_FORMS };
         let arguments = format!("-NoProfile -Sta -Command \"{script} {CONTROLS} {run}\"");
         let desktop = own.as_deref().unwrap_or("Default");
-        start(&job, desktop, shell, &arguments).expect("the stand-in starts");
+        let process = start(&job, desktop, shell, &arguments).expect("the stand-in starts");
         let mut listed = || {
             let windows = platform.windows().expect("the desktop's windows");
             let found = windows.into_iter().find(|w| w.title == "stand-in");
@@ -92,6 +92,10 @@ impl Desk {
         // A minute: on GitHub's runner the two windows of WPF that PowerShell 7
         // shows here took up to 28 s together, and one alone more than 30.
         let window = (0..6).find_map(|_| wait_for(&mut listed));
+        if window.is_none() {
+            let alive = runs(process);
+            println!("NO WINDOW: the stand-in's process still runs: {alive}");
+        }
         let window = window.expect("the stand-in shows its window");
         let rules = RiskRules::new(&[], &[], &[]).expect("no rules are valid rules");
         let (limits, actions) = (Limits::default(), Actions::default());
