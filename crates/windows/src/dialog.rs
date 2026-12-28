@@ -48,6 +48,10 @@
 //! loop of its own that takes the mouse, changes the pointer of the whole
 //! session and does not look at a deadline.
 //!
+//! **One at a time.** A question waits until no other question of an
+//! offhand of this session is on the screen (`turn`), and the wait is part
+//! of its own time.
+//!
 //! **No answer is no.** The deadline, a request to close the window, which
 //! any program can post, and its end by any other hand are no yes. A
 //! question that Windows did not show above the other windows, or that
@@ -66,6 +70,9 @@ mod serve;
 mod serve_tests;
 #[cfg(test)]
 mod shown_tests;
+mod turn;
+#[cfg(test)]
+mod turn_tests;
 #[cfg(test)]
 mod watching_tests;
 mod window;
@@ -87,6 +94,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostQuitMessage, QS_ALLINPUT, USER_TIMER_MAXIMUM, WM_MOUSEMOVE, WM_QUIT,
 };
 
+use self::turn::Turn;
 pub(crate) use self::window::CLASS;
 use self::window::Shown;
 #[cfg(test)]
@@ -178,6 +186,18 @@ fn dispatch(message: &MSG) {
     unsafe { DispatchMessageW(message) };
 }
 
+/// Whether `message` asks this thread to end, which closes the question
+/// with a no. The request is for the loop around the question's own, so
+/// it is put back for that one.
+pub(crate) fn quits(message: &MSG) -> bool {
+    let quits = message.message == WM_QUIT;
+    if quits {
+        // SAFETY: the call takes a number and no pointer.
+        unsafe { PostQuitMessage(message.wParam.0 as i32) };
+    }
+    quits
+}
+
 /// Shows `question` as plain text with the buttons OK and Cancel, and
 /// blocks until a person clicks one, the window is closed, or `wait` has
 /// passed. Only a click on OK is a yes.
@@ -187,6 +207,11 @@ pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
     // No longer than a timer of Windows lasts, about 24 days.
     let wait = wait.min(Duration::from_millis(USER_TIMER_MAXIMUM.into()));
     let deadline = Instant::now() + wait;
+    // Dropped after the window, which is gone before the next one's turn.
+    let _turn = match Turn::take(turn::NAME, deadline)? {
+        Ok(turn) => turn,
+        Err(unasked) => return Ok(unasked),
+    };
     let shown = Shown::show(&text).map_err(|why| Error::new(ErrorCode::Io, why))?;
     let since = Instant::now();
     let mut pressed = None;
@@ -209,6 +234,9 @@ pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
             if Instant::now() >= deadline {
                 return Ok(Answer::TimedOut);
             }
+            if quits(&message) {
+                return Ok(Answer::No);
+            }
             if let Some(click) = shown.click(&message, since.elapsed())
                 && let Some(answer) = judge(&mut pressed, click)
             {
@@ -227,11 +255,7 @@ pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
             pressed = None;
         }
         while let Some(message) = next(PM_QS_POSTMESSAGE | PM_QS_PAINT | PM_QS_SENDMESSAGE) {
-            if message.message == WM_QUIT {
-                // The thread is asked to end, which closes the question.
-                // The request is for the loop around this one: put back.
-                // SAFETY: the call takes a number and no pointer.
-                unsafe { PostQuitMessage(message.wParam.0 as i32) };
+            if quits(&message) {
                 return Ok(Answer::No);
             }
             dispatch(&message);
