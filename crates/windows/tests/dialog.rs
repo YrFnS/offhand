@@ -7,8 +7,8 @@
 //! `common`), one from a second copy of this test program. Nothing here
 //! answers it: a test looks at it with calls that only read, and waits. One
 //! test moves the pointer and clicks OK with the input offhand posts, which
-//! is no answer either. What a program can send to the window is in
-//! `dialog_tests`, beside the code.
+//! is no answer either. What a program can post or send to the window is
+//! beside the code, in `dialog::shown_tests` and `dialog::held_tests`.
 //!
 //! The question takes neither the front nor the keyboard, so each test
 //! says what was in front before, during and after it.
@@ -187,7 +187,7 @@ fn a_person_says_yes() {
 /// What offhand posts is injected input, as is the click UI Automation makes
 /// for a press. The pointer goes to the middle of OK and the left button
 /// down and up there, after the time in which a press is ignored anyway.
-/// The pointer is left there.
+/// Then the pointer goes back to where it was.
 #[test]
 #[ignore = "shows offhand's question on the real desktop and clicks its OK with posted input"]
 fn a_click_that_offhand_posts_on_ok_is_no_answer() {
@@ -206,8 +206,10 @@ fn a_click_that_offhand_posts_on_ok_is_no_answer() {
             poster.input(&event).expect("offhand posts it");
             sleep(Duration::from_millis(100));
         };
+        let (mut home, mut pointer) = (POINT::default(), POINT::default());
+        // SAFETY: the pointer is to `home`, which the call fills.
+        unsafe { GetCursorPos(&raw mut home) }.expect("the pointer is somewhere");
         post(InputEvent::PointerMove { x, y });
-        let mut pointer = POINT::default();
         // SAFETY: the pointers are to locals: the first call fills
         // `pointer`, and the second reads `ok`.
         let on_ok = unsafe {
@@ -221,7 +223,12 @@ fn a_click_that_offhand_posts_on_ok_is_no_answer() {
             post(InputEvent::ButtonUp(Button::Left));
         }
         sleep(Duration::from_millis(300));
-        ((x, y), on_ok, on_the_box, the_box() == Some(found))
+        let stayed = the_box() == Some(found);
+        post(InputEvent::PointerMove {
+            x: home.x,
+            y: home.y,
+        });
+        ((x, y), on_ok, on_the_box, stayed)
     });
     let started = Instant::now();
     let answer = platform.confirm(QUESTION, wait);
