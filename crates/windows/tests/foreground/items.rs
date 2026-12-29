@@ -1,15 +1,16 @@
 //! What selecting and pressing a tab, a tree item and a list item does
 //! while their window is behind the one in front, for each UI framework
-//! that can be started here (issue 214), and a check that `act.rs` lets
+//! that can be started here (issue 214), and a check that `behind.rs` lets
 //! such a press through only where these lines show it leaves the window
-//! in front, the keyboard and the pointer alone.
+//! in front, the keyboard and the pointer alone and takes effect.
 //!
 //! `cargo test -p offhand-windows --test foreground items:: -- --ignored --nocapture`
 //!
-//! `act.rs` refuses a press behind the window in front for an element that
-//! offers both Invoke and SelectionItem, because one such press, on an item
-//! of an open Win32 list, brought its window forward. It lets through those
-//! `mapping::PRESSED_BEHIND` names. This calls the patterns themselves, with
+//! `behind.rs` refuses a press behind the window in front for an element
+//! that offers both Invoke and SelectionItem, because one such press, on an
+//! item of an open Win32 list, brought its window forward. It lets through
+//! those `PRESSED_BEHIND` names whose control answers UI Automation itself
+//! and that are in no drop-down list. This calls the patterns themselves, with
 //! no rule of `WindowsPlatform::act` in between: Select, Invoke, Expand or
 //! Collapse, and the default action of LegacyIAccessible, on each control,
 //! with UI Automation's `AutoSetFocus` setting off, as `TreeReader` makes
@@ -17,7 +18,10 @@
 //! and the others once. An item that offers Invoke and SelectionItem is
 //! first pressed through `WindowsPlatform::act` too, which says what the
 //! rule makes of it. The item of Character Map's open list of fonts is one
-//! of them: the one press that was seen to bring a window forward.
+//! of them, and a list view item of Windows Forms on .NET Framework: the
+//! presses that were seen to bring a window forward. So are the options of
+//! a drop-down list of Windows Forms and of a page, which the rule refuses
+//! whatever these lines show of them.
 //!
 //! A Character Map covers the window (`Run::covered`). A call is made only
 //! while that one is the window in front: otherwise the line says
@@ -37,11 +41,10 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use calls::{PATTERNS, Pattern};
-use controls::{Control, LIST, OPEN_LIST, TAB, TREE, VIEW, target};
-use held::{Cell, Pressed, Tally};
+use controls::{ARIA, Control, DROP, LIST, OPEN_LIST, TAB, TREE, VIEW, target};
+use held::{Cell, Tally};
 use offhand_windows::WindowsPlatform;
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Accessibility::UIA_CONTROLTYPE_ID;
 
 use crate::apps::{self, Started};
 use crate::uia::By::{self, Id};
@@ -53,8 +56,20 @@ const SETTLE: Duration = Duration::from_millis(300);
 const COMES: Duration = Duration::from_secs(3);
 /// How often the Invoke of an item is called.
 const REPEATS: u32 = 10;
-/// The framework whose item offhand must still refuse to press.
-const COMES_FORWARD: &str = "Win32(Character-Map)";
+const CHARACTER_MAP: &str = "Win32(Character-Map)";
+/// The items the list of `behind.rs` rests on: offhand must press each.
+const EVIDENCE: [&str; 4] = [
+    "WinForms(.NET) tree-item",
+    "WinForms(.NET) list-item",
+    "WinForms(.NET) list-view-item",
+    "Chromium(Edge) list-item",
+];
+/// The items whose Invoke was seen to bring their window forward: offhand
+/// must refuse each.
+const COME_FORWARD: [&str; 2] = [
+    "Win32(Character-Map) open-list-item",
+    "WinForms(.NET-Framework) list-view-item",
+];
 
 const POWERSHELL: &str = "powershell";
 /// PowerShell 7, whose Windows Forms and WPF are those of .NET.
@@ -68,7 +83,7 @@ struct Run {
     cover: Option<Started>,
     /// Every line in short, for the table at the end.
     table: Vec<String>,
-    /// The items `act.rs` decides for, for `held::hold`.
+    /// The items `behind.rs` decides for, for `held::hold`.
     cells: Vec<Cell>,
 }
 
@@ -116,11 +131,15 @@ impl Run {
         pattern: Pattern,
     ) -> Result<(Option<[bool; 4]>, String), String> {
         let cover = self.covered(window)?;
-        let item = target(&self.uia, window, control)?;
+        let (item, opened) = target(&self.uia, window, control)?;
         let offered = PATTERNS.iter().filter(|pattern| pattern.offered_by(&item));
         let offered: Vec<String> = offered.map(|pattern| format!("{pattern:?}")).collect();
-        let offered = offered.join(" ");
-        let about = format!("made by {} | offers {offered}", uia::made_by(&item));
+        let about = format!(
+            "made by {} | {} | offers {} | {opened}",
+            uia::made_by(&item),
+            self.uia.above(&item, window),
+            offered.join(" ")
+        );
         if !pattern.offered_by(&item) {
             return Ok((None, about));
         }
@@ -171,23 +190,28 @@ impl Run {
         Ok((Some(held), rest))
     }
 
-    /// Offhand's own press of the item of `control`, behind the cover, with
-    /// what `act.rs` tells such an item by. None for an item that does not
-    /// offer both Invoke and SelectionItem, or was not found.
-    fn pressed(
-        &mut self,
-        window: HWND,
-        control: &Control,
-    ) -> Option<(String, UIA_CONTROLTYPE_ID, Pressed)> {
+    /// The item of `control` with offhand's own press of it, behind the
+    /// cover, and what `behind.rs` tells such an item by. None for an item
+    /// that does not offer both Invoke and SelectionItem, or was not found.
+    fn pressed(&mut self, framework: &str, window: HWND, control: &Control) -> Option<Cell> {
         let cover = self.covered(window);
-        let item = target(&self.uia, window, control).ok()?;
+        let (item, _) = target(&self.uia, window, control).ok()?;
         if !(Pattern::Invoke.offered_by(&item) && Pattern::Select.offered_by(&item)) {
             return None;
         }
-        let (framework, kind) = uia::pair(&item);
+        let (made_by, kind) = uia::pair(&item);
         let name = uia::name(&item);
+        let above = self.uia.above(&item, window);
         let pressed = cover.and_then(|cover| held::press(&mut self.platform, window, &name, cover));
-        Some((framework, kind, pressed))
+        Some(Cell {
+            name: format!("{framework} {}", control.name),
+            framework: made_by,
+            kind,
+            made_by: format!("{} | {above}", uia::made_by(&item)),
+            drop_down: control.opener.is_some(),
+            invoked: Tally::default(),
+            pressed,
+        })
     }
 
     /// One pattern on one control: a line for it here and in the table.
@@ -202,11 +226,11 @@ impl Run {
         let name = format!("{framework} {} {pattern:?}", control.name);
         let invoke = matches!(pattern, Pattern::Invoke);
         let pressed = if invoke {
-            self.pressed(window, control)
+            self.pressed(framework, window, control)
         } else {
             None
         };
-        if let Some((_, _, pressed)) = &pressed {
+        if let Some(Cell { pressed, .. }) = &pressed {
             let said = if pressed.is_err() {
                 "NOT VERIFIED"
             } else {
@@ -251,14 +275,9 @@ impl Run {
         let (control, pattern) = (control.name, format!("{pattern:?}"));
         let line = format!("{framework:<26}{control:<16}{pattern:<21}{short}");
         self.table.push(line);
-        if let Some((made_by, kind, pressed)) = pressed {
-            self.cells.push(Cell {
-                name: format!("{framework} {control}"),
-                framework: made_by,
-                kind,
-                invoked: tally,
-                pressed,
-            });
+        if let Some(mut cell) = pressed {
+            cell.invoked = tally;
+            self.cells.push(cell);
         }
     }
 
@@ -326,25 +345,22 @@ fn selects_and_presses_items_behind_the_window_in_front() {
     let forms = include_str!("items_forms.ps1");
     let wpf = include_str!("items_wpf.ps1");
     let seen = Some(Id("lbl"));
-    let (own, of_forms) = ([&TAB, &TREE, &LIST], [&TAB, &TREE, &LIST, &VIEW]);
-    let scripted: [(_, _, _, _, &[&Control]); 5] = [
-        (
-            "WinForms(.NET-Framework)",
-            POWERSHELL,
-            forms,
-            seen,
-            &of_forms,
-        ),
+    // An item that brings its window forward comes last: what came forward
+    // is not covered again. On .NET Framework the list view item does, so
+    // the list that is opened has a window of its own there.
+    let (own, last) = ([&TAB, &TREE, &LIST], [&DROP]);
+    let (older, newer) = (
+        [&TAB, &TREE, &LIST, &VIEW],
+        [&TAB, &TREE, &LIST, &VIEW, &DROP],
+    );
+    let win32 = include_str!("items_win32.ps1");
+    let scripted: [(_, _, _, _, &[&Control]); 6] = [
+        ("WinForms(.NET-Framework)", POWERSHELL, forms, seen, &older),
+        ("WinForms(.NET-Framework)", POWERSHELL, forms, seen, &last),
         ("WPF(.NET-Framework)", POWERSHELL, wpf, seen, &own),
         // This window does not say what it saw: Windows draws its controls.
-        (
-            "Win32",
-            POWERSHELL,
-            include_str!("items_win32.ps1"),
-            None,
-            &own,
-        ),
-        ("WinForms(.NET)", PWSH, forms, seen, &of_forms),
+        ("Win32", POWERSHELL, win32, None, &own),
+        ("WinForms(.NET)", PWSH, forms, seen, &newer),
         ("WPF(.NET)", PWSH, wpf, seen, &own),
     ];
     for (framework, shell, script, witness, controls) in scripted {
@@ -353,9 +369,10 @@ fn selects_and_presses_items_behind_the_window_in_front() {
         run.measure(framework, started, witness, controls);
     }
     let character_map = Ok(apps::character_map());
-    run.measure(COMES_FORWARD, character_map, None, &[&OPEN_LIST]);
+    run.measure(CHARACTER_MAP, character_map, None, &[&OPEN_LIST]);
     let edge = apps::edge(include_str!("items.html")).map_err(str::to_owned);
-    run.measure("Chromium(Edge)", edge, seen, &own);
+    let of_a_page = [&TAB, &TREE, &LIST, &ARIA, &DROP];
+    run.measure("Chromium(Edge)", edge, seen, &of_a_page);
     drop(run.cover.take());
 
     println!(
@@ -368,5 +385,5 @@ fn selects_and_presses_items_behind_the_window_in_front() {
     for line in &run.table {
         println!("{line}");
     }
-    held::hold(&run.cells, REPEATS, COMES_FORWARD);
+    held::hold(&run.cells, REPEATS, &EVIDENCE, &COME_FORWARD);
 }

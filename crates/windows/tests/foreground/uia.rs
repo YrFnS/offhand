@@ -8,14 +8,18 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation2, IUIAutomationCondition, IUIAutomationElement,
-    IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern, IUIAutomationScrollPattern,
-    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
-    ScrollAmount_NoAmount, ScrollAmount_SmallDecrement, ScrollAmount_SmallIncrement,
-    TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_CONTROLTYPE_ID,
-    UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId, UIA_InvokePatternId,
-    UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_ScrollPatternId,
-    UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ValuePatternId,
+    CUIAutomation8, ExpandCollapseState_Expanded, IUIAutomation2, IUIAutomationCondition,
+    IUIAutomationElement, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
+    IUIAutomationScrollPattern, IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern,
+    IUIAutomationValuePattern, ScrollAmount_NoAmount, ScrollAmount_SmallDecrement,
+    ScrollAmount_SmallIncrement, TreeScope_Descendants, UIA_AutomationIdPropertyId,
+    UIA_CONTROLTYPE_ID, UIA_ComboBoxControlTypeId, UIA_ControlTypePropertyId,
+    UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_NamePropertyId, UIA_PATTERN_ID,
+    UIA_PROPERTY_ID, UIA_ScrollPatternId, UIA_SelectionItemPatternId, UIA_TogglePatternId,
+    UIA_ValuePatternId, UiaHasServerSideProvider,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GA_ROOT, GW_OWNER, GetAncestor, GetClassNameW, GetWindow,
 };
 use windows::core::{BSTR, Interface, Result};
 
@@ -144,6 +148,47 @@ impl Uia {
             }
         }
         found
+    }
+
+    /// What is above `element` in the raw view, which `behind` reads too:
+    /// whether a combo box is, and the nearest window, with its class,
+    /// whether it is `window` or inside it, and whether it answers UI
+    /// Automation itself, so that nothing stands in for it. Then whether
+    /// Windows names an owner of `window`.
+    pub fn above(&self, element: &Element, window: HWND) -> String {
+        // SAFETY: `automation` is a live COM object, which is all the call needs.
+        let Ok(walker) = (unsafe { self.automation.RawViewWalker() }) else {
+            return "what is above it was not read".to_owned();
+        };
+        let (mut combo_box, mut nearest) = (false, HWND::default());
+        let mut at = element.clone();
+        // SAFETY: both are live COM objects. The walker fails above the desktop.
+        while let Ok(parent) = unsafe { walker.GetParentElement(&at) } {
+            // SAFETY: `parent` is a live COM object, which is all the call needs.
+            let kind = unsafe { parent.CurrentControlType() };
+            combo_box |= kind.is_ok_and(|kind| kind == UIA_ComboBoxControlTypeId);
+            if nearest.is_invalid() {
+                // SAFETY: as above.
+                nearest = unsafe { parent.CurrentNativeWindowHandle() }.unwrap_or_default();
+            }
+            at = parent;
+        }
+        let mut class = [0_u16; 128];
+        // SAFETY: the calls take the handle by value, whatever it names,
+        // and the buffer is as long as it says.
+        let (length, top, own, owned) = unsafe {
+            let length = GetClassNameW(nearest, &mut class);
+            let top = GetAncestor(nearest, GA_ROOT);
+            let own = UiaHasServerSideProvider(nearest).as_bool();
+            (length, top, own, GetWindow(window, GW_OWNER).is_ok())
+        };
+        let class = String::from_utf16_lossy(&class[..usize::try_from(length).unwrap_or(0)]);
+        format!(
+            "above it a combo box: {combo_box}, and nearest a window of class {class:?}, which \
+             is the element's window or in it: {}, and answers UI Automation itself: {own}; \
+             the element's window has an owner: {owned}",
+            top == window
+        )
     }
 
     fn condition(&self, by: By) -> Result<IUIAutomationCondition> {
@@ -285,9 +330,14 @@ pub fn made_by(element: &Element) -> String {
     )
 }
 
-/// Opens what `element` holds, such as the list of a combo box.
-pub fn expand(element: &Element) -> Result<()> {
+/// Opens what `element` holds, such as the list of a combo box, unless it
+/// is open: true when it was asked to.
+pub fn expand(element: &Element) -> Result<bool> {
     let opens: IUIAutomationExpandCollapsePattern = pattern(element, UIA_ExpandCollapsePatternId)?;
     // SAFETY: `opens` is a live COM object, which is all the call needs.
-    unsafe { opens.Expand() }
+    if unsafe { opens.CurrentExpandCollapseState() }? == ExpandCollapseState_Expanded {
+        return Ok(false);
+    }
+    // SAFETY: as above.
+    unsafe { opens.Expand() }.map(|()| true)
 }
