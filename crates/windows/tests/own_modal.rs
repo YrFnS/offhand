@@ -24,6 +24,7 @@ use offhand_core::error::Error;
 use offhand_core::perception::Role;
 use offhand_core::platform::{ElementAction, ElementHandle, Platform, RawElement, WindowHandle};
 use offhand_windows::WindowsPlatform;
+use own_desk::probe::step;
 use own_desk::{all, desktops, find, in_front, runs, wait_for};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -193,9 +194,11 @@ struct Desk {
 impl Desk {
     fn new() -> Self {
         let front = in_front();
+        step(&format!("start; in front: {}", own_desk::probe::front()));
         let mut platform = WindowsPlatform::on_own_desktop(REQUEST)
             .expect("Windows makes a desktop and UI Automation starts");
         let desktop = platform.own_desktop().expect("it has one").to_owned();
+        step(&format!("the desktop is {desktop}; the stand-in starts"));
         let this = std::env::current_exe().expect("this program has a path");
         let program =
             std::env::temp_dir().join(format!("offhand-modal-stand-in-{}.exe", std::process::id()));
@@ -211,6 +214,7 @@ impl Desk {
             let found = windows.into_iter().find(|w| w.title == "stand-in");
             found.map(|w| w.handle)
         });
+        step(&format!("the stand-in's window: {window:?}"));
         let window = window.expect("the stand-in shows its window");
         Self {
             stand_in,
@@ -270,12 +274,20 @@ impl Desk {
         let pid = self.stand_in.process.id();
         let name = self.platform.own_desktop().expect("it has one").to_owned();
         let now = in_front();
+        step(&format!("the end; in front: {}", own_desk::probe::front()));
         assert_ne!(now.1, pid, "the stand-in came to the front");
         println!("front window unchanged: {}", now == self.front);
         drop(self.stand_in);
+        step("the stand-in is ended");
         drop(self.platform);
+        step(&format!(
+            "the platform is dropped; the desktops are {:?}",
+            desktops()
+        ));
         assert!(wait_for(|| (!runs(pid)).then_some(())).is_some());
+        step("the stand-in's process is gone");
         assert!(wait_for(|| (!desktops().contains(&name)).then_some(())).is_some());
+        step(&format!("the desktops are {:?}", desktops()));
     }
 }
 
@@ -360,8 +372,14 @@ fn a_set_value_that_times_out_says_it_may_have_been_done() {
     let (_, said) = desk.act(Role::TextField, "Slow field", &set);
     // The field had taken the text before its handler went to sleep.
     let taken = wait_for(|| {
-        let root = desk.platform.snapshot(desk.window).ok()?;
-        let value = find(&root, Role::TextField, "Slow field").value.clone();
+        let read = desk.platform.snapshot(desk.window);
+        let value = read
+            .as_ref()
+            .map(|root| find(root, Role::TextField, "Slow field").value);
+        step(&format!("the slow field reads {value:?}"));
+        let value = find(&read.ok()?, Role::TextField, "Slow field")
+            .value
+            .clone();
         (value.as_deref() == Some("text")).then_some(())
     });
     desk.end();

@@ -193,26 +193,43 @@ fn make(class: PCWSTR, style: WINDOW_STYLE, more: WINDOW_EX_STYLE, of: Option<HW
     made.expect("Windows makes the window")
 }
 
+/// The probe of issue #211, not for merging: a step of this test on stderr,
+/// which nothing buffers, with the seconds since the first.
+fn step(what: &str) {
+    static BEGAN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let at = BEGAN.get_or_init(Instant::now).elapsed().as_secs_f64();
+    eprintln!("STEP {at:8.3}s {what}");
+}
+
 /// The app's thread: at each stop it says what is open and which window
 /// should have the keyboard, and waits. The window itself comes first.
 fn app(says: &mpsc::Sender<(&'static str, isize)>, waits: &mpsc::Receiver<()>) {
     let stop = |open, window: HWND| {
+        step(&format!("the app has {open} and says so"));
         says.send((open, window.0 as isize)).expect("it listens");
         waits.recv().expect("the test goes on");
+        step(&format!("the app goes on after {open}"));
     };
     let plain = WINDOW_EX_STYLE(0);
+    step("the app makes its window");
     let main = make(w!("STATIC"), WS_OVERLAPPEDWINDOW, plain, None);
+    step("the app makes the field");
     let field = make(w!("EDIT"), WS_CHILD, plain, Some(main));
     let list = WS_CHILD | WINDOW_STYLE(CBS_DROPDOWNLIST as u32);
+    step("the app makes the list");
     let list = make(w!("COMBOBOX"), list, plain, Some(main));
     // SAFETY: every window and the menu are this thread's, the strings are
     // static, and each call takes its arguments by value.
     unsafe {
-        SetFocus(Some(field)).expect("the field takes the focus");
+        step("the app gives the field the focus");
+        let had = SetFocus(Some(field));
+        step(&format!("the focus was in {had:?}"));
+        had.expect("the field takes the focus");
         stop("a field that has the focus", main);
 
         let send = |message, w, l| SendMessageW(list, message, Some(WPARAM(w)), Some(LPARAM(l)));
         send(CB_ADDSTRING, 0, w!("Apples").0 as isize);
+        step("the app opens the list");
         send(CB_SHOWDROPDOWN, 1, 0);
         assert_eq!(send(CB_GETDROPPEDSTATE, 0, 0).0, 1, "the list is open");
         stop("a drop-down list", main);
@@ -220,9 +237,11 @@ fn app(says: &mpsc::Sender<(&'static str, isize)>, waits: &mpsc::Receiver<()>) {
 
         let menu = CreatePopupMenu().expect("a menu is made");
         AppendMenuW(menu, MF_STRING, 1, w!("Apples")).expect("it has an item");
+        step("the app says it opens a menu, and opens it");
         says.send(("a menu", main.0 as isize)).expect("it listens");
         // It returns once the test has closed the menu.
         _ = TrackPopupMenu(menu, TPM_LEFTALIGN, 20, 20, None, main, None);
+        step("the menu has closed");
         waits.recv().expect("the test goes on");
 
         // As a modal dialog does, with a control named as its owner.
@@ -263,7 +282,9 @@ fn info(window: HWND) -> GUITHREADINFO {
 #[test]
 #[ignore = "makes a desktop of its own and windows on it"]
 fn a_dialog_and_a_tool_window_take_the_keyboard_and_a_menu_and_a_list_do_not() {
+    step("the test makes a desktop");
     let desktop = OwnDesktop::make().expect("a desktop is made");
+    step(&format!("the desktop is {}", desktop.name()));
     let name = HSTRING::from(desktop.name());
     let (says, said) = mpsc::channel();
     let (go, waits) = mpsc::channel();
@@ -277,14 +298,25 @@ fn a_dialog_and_a_tool_window_take_the_keyboard_and_a_menu_and_a_list_do_not() {
         // test's desktop before it has a window.
         unsafe {
             let desktop = OpenDesktopW(&name, DESKTOP_CONTROL_FLAGS(0), false, rights);
+            step(&format!("the app's thread opens the desktop: {desktop:?}"));
             SetThreadDesktop(desktop.expect("it opens")).expect("the thread joins it");
         }
+        step("the app's thread is on the desktop");
         app(&says, &waits);
+        step("the app's thread ends");
     });
     let wait = Duration::from_secs(10);
     let handle = |window: isize| HWND(window as *mut std::ffi::c_void);
     let mut main = None;
-    while let Ok((open, wanted)) = said.recv_timeout(wait) {
+    loop {
+        let (open, wanted) = match said.recv_timeout(wait) {
+            Ok(told) => told,
+            Err(why) => {
+                step(&format!("the test hears no more of the app: {why:?}"));
+                break;
+            }
+        };
+        step(&format!("the test heard of {open}"));
         let main = *main.get_or_insert(handle(wanted));
         let in_a_menu = || info(main).flags.contains(GUI_POPUPMENUMODE);
         let until = Instant::now() + wait;
@@ -294,6 +326,9 @@ fn a_dialog_and_a_tool_window_take_the_keyboard_and_a_menu_and_a_list_do_not() {
         }
         let asked = Instant::now();
         let (active, focus) = (info(main).hwndActive, info(main).hwndFocus);
+        step(&format!(
+            "active {active:?}, focus {focus:?}: which has the keyboard?"
+        ));
         let told = has_keyboard(main, active, above);
         let took = asked.elapsed();
         println!("RAN: {open}: active {active:?}, focus {focus:?}, told {told:?}, in {took:?}");
@@ -308,5 +343,7 @@ fn a_dialog_and_a_tool_window_take_the_keyboard_and_a_menu_and_a_list_do_not() {
         }
         go.send(()).expect("the thread waits");
     }
+    step("the test waits for the app's thread to end");
     thread.join().expect("every window opened and closed");
+    step("the app's thread has ended");
 }

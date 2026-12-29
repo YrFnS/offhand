@@ -109,15 +109,26 @@ $form.Controls.AddRange(@($field, $popper, $card, $place, $shows, (put (New-Obje
 fn a_window_is_sent_whole_clicks_the_release_of_a_drag_and_nothing_of_a_refused_line() {
     stand_in(SCRIPT, |desk| {
         desk.until("the whole window", |desk| desk.text.contains("told:"));
+        let step = own_desk::probe::step;
+        step("nothing_is_sent_while_the_person_is_not_shown_the_desktop");
         nothing_is_sent_while_the_person_is_not_shown_the_desktop(desk);
+        step("each_click_is_whole");
         each_click_is_whole(desk);
+        step("what_a_click_lands_on_is_judged");
         what_a_click_lands_on_is_judged(desk);
+        step("what_the_first_half_of_a_line_brings_up_is_judged");
         what_the_first_half_of_a_line_brings_up_is_judged(desk);
+        step("a_menu_that_windows_forms_draws_is_chosen_from_and_closed");
         a_menu_that_windows_forms_draws_is_chosen_from_and_closed(desk);
+        step("the_wheel_turns_what_is_under_the_point");
         the_wheel_turns_what_is_under_the_point(desk);
+        step("a_line_with_no_effect_claims_none");
         a_line_with_no_effect_claims_none(desk);
+        step("the_wheel_does_not_choose_from_a_closed_list");
         the_wheel_does_not_choose_from_a_closed_list(desk);
+        step("a_drag_cut_short_lets_the_button_go");
         a_drag_cut_short_lets_the_button_go(desk);
+        step("nothing_is_sent_behind_a_dialog");
         nothing_is_sent_behind_a_dialog(desk);
     });
 }

@@ -89,6 +89,7 @@ impl Desk {
     /// Whether what is on screen moved once the button `name` did its work,
     /// and the page as it reads then.
     fn after(&mut self, name: &str) -> (bool, RawElement) {
+        own_desk::probe::step(&format!("the button {name}"));
         let button = find(&self.read(), Role::Button, name);
         let pressed = self.platform.act(button.handle, &ElementAction::Press);
         pressed.expect("the button is pressed");
@@ -108,7 +109,15 @@ fn has(root: &RawElement, name: &str) -> bool {
 
 fn run(platform: WindowsPlatform, window: WindowHandle) {
     let mut desk = Desk { platform, window };
+    let listed = desk.platform.windows().map(|all| {
+        let said = |w: offhand_core::platform::Window| (w.app, w.title, w.bounds);
+        all.into_iter().map(said).collect::<Vec<_>>()
+    });
+    own_desk::probe::step(&format!(
+        "the windows are {listed:?}; the page comes to rest"
+    ));
     let root = desk.at_rest();
+    own_desk::probe::step("the page is at rest");
     let told = find(&root, Role::Text, "not told");
 
     let (moved, root) = desk.after("Below");

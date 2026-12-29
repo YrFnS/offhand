@@ -13,12 +13,23 @@ use windows::Win32::System::StationsAndDesktops::{EnumDesktopsW, GetProcessWindo
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use windows::core::{BOOL, PCWSTR};
 
+/// The probe of issue #211: steps on stderr, and what is in front.
+#[allow(dead_code)]
+#[path = "../probe/mod.rs"]
+pub mod probe;
+
 /// Asks again until `ask` answers or ten seconds have passed.
+#[track_caller]
 pub fn wait_for<T>(mut ask: impl FnMut() -> Option<T>) -> Option<T> {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let (asked, began) = (std::panic::Location::caller(), Instant::now());
+    let deadline = began + Duration::from_secs(10);
     loop {
         let answer = ask();
         if answer.is_some() || Instant::now() > deadline {
+            if answer.is_none() {
+                let waited = began.elapsed();
+                probe::step(&format!("the wait at {asked} gave up after {waited:.1?}"));
+            }
             return answer;
         }
         sleep(Duration::from_millis(100));

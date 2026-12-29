@@ -230,6 +230,14 @@ fn changes_state(platform: &mut WindowsPlatform, character_map: &CharacterMap) {
     if let (Some(all), Some(at)) = (list.bounds, item.bounds) {
         let middle = |start: i32, size: u32| start + i32::try_from(size / 2).unwrap_or(0);
         let (x, y) = (middle(at.x, at.width), middle(at.y, at.height));
+        let (shows, popup) = (
+            platform.shows_at(character_map.window, x, y),
+            platform.popup_at(character_map.window, x, y),
+        );
+        crate::common::probe::step(&format!(
+            "the list is at {all:?}, its item at {at:?}; at {x},{y} shows_at {shows:?}, \
+             popup_at {popup:?}"
+        ));
         if all.holds(x, y) {
             assert_eq!(platform.shows_at(character_map.window, x, y), Ok(false));
             assert_eq!(platform.popup_at(character_map.window, x, y), Ok(true));
@@ -260,11 +268,24 @@ fn changes_state(platform: &mut WindowsPlatform, character_map: &CharacterMap) {
 #[test]
 #[ignore = "starts two Character Maps on the real desktop"]
 fn toggles_expands_selects_and_collapses_in_front_and_behind() {
+    let step = crate::common::probe::step;
+    let front_now = crate::common::probe::front;
+    step(&format!("start; in front: {}", front_now()));
     let (_alone, mut platform) = desktop();
     // At most one of the two is in front, so one or both are acted on behind.
     let character_maps = [start(&mut platform), start(&mut platform)];
+    step(&format!("two Character Maps; in front: {}", front_now()));
     // Whichever of the two is going to come to the front is there by now.
     sleep(4 * SETTLE);
+    let listed = platform.windows().map(|all| {
+        let said = |w: offhand_core::platform::Window| (w.app, w.title, w.bounds, w.focused);
+        all.into_iter().map(said).collect::<Vec<_>>()
+    });
+    let displays = platform.displays();
+    step(&format!(
+        "in front: {}; the windows are {listed:?}; the displays {displays:?}",
+        front_now()
+    ));
     let [first, second] = &character_maps;
     println!(
         "Character Maps: {:#x} and {:#x}",
@@ -285,5 +306,9 @@ fn toggles_expands_selects_and_collapses_in_front_and_behind() {
             foreground()
         );
         changes_state(&mut platform, character_map);
+        step(&format!(
+            "Character Map {number} done; in front: {}",
+            front_now()
+        ));
     }
 }

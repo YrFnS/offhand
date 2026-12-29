@@ -22,6 +22,7 @@ use offhand_windows::WindowsPlatform;
 use unseen::Unseen;
 
 use crate::own_browser_edge::{Job, start};
+use crate::own_desk::probe::{front, step};
 use crate::own_desk::{desktops, in_front, same_front, wait_for};
 use crate::own_input_person::{Watched, watch};
 
@@ -46,6 +47,11 @@ pub struct Desk {
 pub fn shown(platform: &mut WindowsPlatform, is_it: impl Fn(&Window) -> bool) -> WindowHandle {
     let mut listed = || platform.windows().ok()?.into_iter().find(&is_it);
     let window = (0..3).find_map(|_| wait_for(&mut listed));
+    let all = platform.windows().map(|all| {
+        let said = |window: Window| (window.app, window.title, window.bounds);
+        all.into_iter().map(said).collect::<Vec<_>>()
+    });
+    step(&format!("the desktop's windows are {all:?}"));
     window.expect("the app shows its window").handle
 }
 
@@ -53,8 +59,12 @@ pub fn shown(platform: &mut WindowsPlatform, is_it: impl Fn(&Window) -> bool) ->
 /// which must show a window called "stand-in", hands `run` a session on that
 /// window, and ends both.
 pub fn stand_in(script: &str, run: impl FnOnce(&mut Desk)) {
+    step(&format!("start; in front: {}", front()));
     let mut platform = own_platform();
     let desktop = platform.own_desktop().expect("it has one").to_owned();
+    step(&format!(
+        "the desktop is {desktop}; Windows PowerShell starts on it"
+    ));
     let job = Job::new();
     let system = std::env::var_os("SystemRoot").expect("Windows has a folder");
     let shell = PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe");
@@ -63,7 +73,12 @@ pub fn stand_in(script: &str, run: impl FnOnce(&mut Desk)) {
     start(&job, &desktop, &shell, &arguments).expect("the stand-in starts");
     let window = shown(&mut platform, |window| window.title == "stand-in");
     let mut desk = Desk::new(platform, window);
+    step(&format!(
+        "the session is on the window, which reads:\n{}",
+        desk.text
+    ));
     run(&mut desk);
+    step(&format!("the test's lines are done; in front: {}", front()));
     drop(job);
     desk.end();
     let gone = wait_for(|| (!desktops().contains(&desktop)).then_some(()));

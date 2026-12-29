@@ -29,9 +29,10 @@ use std::time::{Duration, Instant};
 
 use offhand_core::config::{Browser, MARK, PROFILE_FLAG};
 use offhand_core::perception::Role;
-use offhand_core::platform::{ElementAction, OpenTarget, Platform, RawElement};
+use offhand_core::platform::{ElementAction, OpenTarget, Platform, RawElement, Window};
 use offhand_windows::WindowsPlatform;
 use own_browser_edge::outlived;
+use own_desk::probe::{self, step};
 use own_desk::{all, in_front, same_front, wait_for};
 
 /// Set for a copy of this test program: the title of its page, the setting
@@ -71,7 +72,9 @@ impl Agent {
         let said = program.stdout.take().expect("a piped stdout");
         let said = BufReader::new(said).lines();
         let mut agent = Self { program, said };
+        step(&format!("agent {page} is process {}", agent.program.id()));
         agent.says(READY);
+        step(&format!("agent {page} is ready"));
         agent
     }
 
@@ -109,8 +112,12 @@ fn an_agent_opens_a_page_and_presses_its_button() {
     };
     let title = std::env::var(PAGE).expect("an agent is told its page");
     let page = own_page_site::serve_titled(&title);
+    step(&format!(
+        "agent {title} serves {page} and makes its desktop"
+    ));
     let made = WindowsPlatform::on_own_desktop(Duration::from_secs(5));
     let mut platform = made.expect("Windows makes a desktop and UI Automation starts");
+    step(&format!("agent {title} is on {:?}", platform.own_desktop()));
     platform.set_own_browser(&Browser {
         apps: vec!["Microsoft Edge".to_owned()],
         profile: profile.into(),
@@ -124,17 +131,29 @@ fn an_agent_opens_a_page_and_presses_its_button() {
     while input.next().is_some() {
         let began = Instant::now();
         if expected == "keys:" {
+            step(&format!("agent {title} opens its page"));
             let opened = platform.open(&OpenTarget::Address(page.clone()), 10);
+            step(&format!("agent {title}: open said {opened:?}"));
             opened.unwrap_or_else(|error| panic!("{error}"));
         }
         let open = began.elapsed().as_millis();
-        let told = platform.notes().len();
+        let notes = platform.notes();
+        let told = notes.len();
         let button = |at: &RawElement| at.role == Role::Button && at.name == "Press me";
         // Twice, since a browser's first start on a new profile is slow.
         let found = (0..2).find_map(|_| wait_for(|| look(&mut platform, button)));
+        let listed = platform.windows().map(|all| {
+            let said = |window: Window| (window.app, window.title, window.bounds);
+            all.into_iter().map(said).collect::<Vec<_>>()
+        });
+        step(&format!(
+            "agent {title}: button {}, windows {listed:?}, notes {notes:?}",
+            found.is_some()
+        ));
         let found = found.expect("the page is there and has its button");
         let read = began.elapsed().as_millis();
         let pressed = platform.act(found.handle, &ElementAction::Press);
+        step(&format!("agent {title}: the press said {pressed:?}"));
         pressed.expect("the button is pressed");
         expected.push_str(" [pressed]");
         let keys = |at: &RawElement| at.name.starts_with(&expected);
@@ -203,9 +222,11 @@ fn browsers(folder: &Path) -> Vec<String> {
 #[ignore = "makes up to three desktops of offhand's own at a time and starts Edge on each, on new profiles"]
 fn agents_with_the_same_settings_each_have_a_browser_at_the_same_time() {
     let front = in_front();
+    step(&format!("start; in front: {}", probe::front()));
     let folder = temporary("at-once");
     let flags: Vec<String> = Browser::default().flags().map(str::to_owned).collect();
     for agents in [2, 3] {
+        step(&format!("{agents} agents start"));
         let agent = |page| Agent::new(page, &folder.join("browser"), true);
         let mut all: Vec<Agent> = PAGES[..agents].iter().copied().map(agent).collect();
         all.iter_mut().for_each(Agent::go);
@@ -225,6 +246,7 @@ fn agents_with_the_same_settings_each_have_a_browser_at_the_same_time() {
         );
         // One browser on each folder, and each held to all that one is.
         let lines = browsers(&folder);
+        step(&format!("browsers on the folder: {lines:#?}"));
         assert_eq!(lines.len(), agents, "{lines:?}");
         for name in &taken {
             let on = format!("{PROFILE_FLAG}=\"{}\"", folder.join(name).display());
@@ -237,6 +259,7 @@ fn agents_with_the_same_settings_each_have_a_browser_at_the_same_time() {
         }
         // One that ends takes no other browser with it.
         let mut ends = vec![all.remove(0).end(false)];
+        step(&format!("the first agent ended in {ends:?}"));
         let ended = wait_for(|| (browsers(&folder).len() == agents - 1).then_some(()));
         assert!(ended.is_some(), "its own browser ended and no other");
         for agent in &mut all {
@@ -244,6 +267,7 @@ fn agents_with_the_same_settings_each_have_a_browser_at_the_same_time() {
             println!("TIMING: after one ended: {}", agent.says(DONE));
         }
         ends.extend(all.into_iter().map(|agent| agent.end(false)));
+        step(&format!("all agents ended in {ends:?}"));
         let gone = wait_for(|| browsers(&folder).is_empty().then_some(()));
         assert!(gone.is_some(), "a browser is left");
         // The first folder is kept, and a spare is emptied as its session
@@ -257,8 +281,10 @@ fn agents_with_the_same_settings_each_have_a_browser_at_the_same_time() {
         println!("RAN: ended in {ends:?}, not emptied: {left:?}");
         assert!(left.len() <= late, "each that was in time emptied its own");
     }
+    step(&format!("outlived: {:?}", outlived(&folder)));
     assert_eq!(outlived(&folder), Some(0), "no process of theirs is left");
     removed(&folder);
+    step(&format!("end; in front: {}", probe::front()));
     same_front(front);
 }
 

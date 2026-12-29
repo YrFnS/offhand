@@ -239,9 +239,9 @@ pub fn own() -> Own {
     let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
         .expect("Windows makes a desktop and UI Automation starts");
     let character_map = OpenTarget::App("Character Map".to_owned());
-    platform
-        .open(&character_map, 10)
-        .expect("Character Map opens on the desktop of its own");
+    let opened = platform.open(&character_map, 10);
+    crate::own_desk::probe::step(&format!("opening Character Map said {opened:?}"));
+    opened.expect("Character Map opens on the desktop of its own");
     let is_it = |window: &Window| window.app.eq_ignore_ascii_case("charmap");
     let listed = wait_for(|| {
         let windows = platform.windows();
@@ -262,8 +262,10 @@ impl Own {
     pub fn show(&mut self, watch: &Watch) -> (usize, Bounds, u32) {
         let started = Instant::now();
         let shown = self.platform.show_own_desktop(watch);
+        let found = watch_window();
+        crate::own_desk::probe::step(&format!("showing it said {shown:?}; found {found:?}"));
         shown.expect("the watch window is made");
-        let (window, place, style, visible) = watch_window().expect("it is on their desktop");
+        let (window, place, style, visible) = found.expect("it is on their desktop");
         println!(
             "TIMING: the watch window was on the person's desktop {} ms after it was asked for",
             started.elapsed().as_millis()

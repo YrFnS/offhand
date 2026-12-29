@@ -40,12 +40,23 @@ impl Drop for CharacterMap {
     }
 }
 
+/// The probe of issue #211: steps on stderr, and what is in front.
+#[allow(dead_code)]
+#[path = "../probe/mod.rs"]
+pub mod probe;
+
 /// Asks again until `ask` answers or patience runs out.
+#[track_caller]
 pub fn wait_for<T>(mut ask: impl FnMut() -> Option<T>) -> Option<T> {
-    let deadline = Instant::now() + PATIENCE;
+    let (asked, began) = (std::panic::Location::caller(), Instant::now());
+    let deadline = began + PATIENCE;
     loop {
         let answer = ask();
         if answer.is_some() || Instant::now() > deadline {
+            if answer.is_none() {
+                let waited = began.elapsed();
+                probe::step(&format!("the wait at {asked} gave up after {waited:.1?}"));
+            }
             return answer;
         }
         sleep(Duration::from_millis(100));
