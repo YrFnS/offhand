@@ -126,8 +126,10 @@ fn a_window_that_is_a_password_field_is_not_asked_what_it_holds() {
             (window, tree.expect("the field is read"))
         };
         let requests = (&reader.holdings_request, &reader.joined_request);
-        let holdings = of_window(&window, &tree, requests);
-        holdings.expect("the field answers").0
+        let (holdings, joined) = of_window(&window, &tree, requests).expect("the field answers");
+        // Every element has a runtime id: the request is the one it was.
+        assert_eq!(joined, None);
+        holdings
     };
     let plain: Vec<_> = held(0).into_values().map(|held| held.value).collect();
     assert_eq!(plain, [Some("made-up".to_owned())]);

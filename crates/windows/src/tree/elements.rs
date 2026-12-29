@@ -8,13 +8,13 @@ use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::core::Result;
 
 use super::held::{self, Holdings};
-use super::joined::Joined;
+use super::joined::{self, Joined};
 use super::{Kept, alone, columns, left_out, no_id, parts, properties, unloaded};
 use crate::cache;
 
-/// What the elements of a tree hold: by runtime id, by their place for
-/// those without one (`joined`), the columns of the rows of its lists, and
-/// the way to ask one that is in none of them.
+/// What the elements of a tree hold: by runtime id, the second answer's
+/// elements for those without one (`joined`), the columns of the rows of
+/// its lists, and the way to ask one that is in none of them.
 pub(super) type HeldBy<'a> = (
     &'a mut Holdings,
     Option<&'a Joined>,
@@ -34,30 +34,30 @@ pub(super) fn element(
     live: &mut Vec<Kept>,
     inside_password: bool,
 ) -> Result<RawElement> {
+    let in_tree = cache::children(node)?;
+    let id = cache::runtime_id(node)?;
+    // In a region that is the second answer's, the element is the answer's
+    // from here on: it is kept, and all that is listed is read of it.
+    let (node, joined_held) = joined::own(node, joined);
     let mut properties = properties(node)?;
     properties.password |= inside_password;
     let handle = ElementHandle(first + live.len() as u64);
+    live.push(Kept {
+        element: node.clone(),
+        password: properties.password,
+    });
     // The condition in `read` already left password fields out of
     // `holdings`; `alone` leaves out what is inside one, and `no_id` takes
     // nothing that was joined to it.
-    let id = cache::runtime_id(node)?;
     let identity = id.as_ref().map(RawElement::identity_of);
-    // One without an id is kept as the element that said what it holds.
-    let (held, kept) = match &id {
-        Some(id) => (Some(holdings.remove(id)), node.clone()),
-        None => no_id(
-            node,
-            &properties,
-            joined.and_then(|joined| joined.from.as_ref()),
-        ),
+    let held = match &id {
+        Some(id) => Some(holdings.remove(id)),
+        None => no_id(node, &properties, joined_held),
     };
-    live.push(Kept {
-        element: kept,
-        password: properties.password,
-    });
     let row = id.and_then(|id| rows.remove(&id));
-    let mut below = cache::children(node)?;
-    // The place of each in the tree, by which it is joined.
+    // Those below it, each as it is listed, and its place in the tree.
+    let own = |(at, child)| joined::own(child, Joined::at(joined, at)).0.clone();
+    let mut below: Vec<_> = in_tree.iter().enumerate().map(own).collect();
     let mut places: Vec<usize> = (0..below.len()).collect();
     if row.is_some() {
         columns::leave_out(&mut below, &mut places)?;
@@ -69,9 +69,9 @@ pub(super) fn element(
     let held = row.unwrap_or(held.flatten());
     let children = (below.iter().zip(places))
         .filter(|(child, _)| !left_out(child, skip))
-        .map(|(child, at)| {
+        .map(|(_, at)| {
             let held = (&mut *holdings, Joined::at(joined, at), &mut *rows, no_id);
-            element(child, held, (first, skip), live, properties.password)
+            element(&in_tree[at], held, (first, skip), live, properties.password)
         })
         .collect::<Result<_>>()?;
     let mut element = RawElement {

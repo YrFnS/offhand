@@ -16,7 +16,7 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::Result;
 
 use super::held::{self, Held, Holdings};
-use super::joined::Joined;
+use super::joined::{self, Joined};
 use super::{TREE_PROPERTIES, TreeReader, alone, left_out, properties};
 use crate::cache;
 
@@ -75,7 +75,8 @@ pub(super) fn of_tree(
 
 /// What an element on screen holds, which has the runtime id `id` or none.
 /// A read gives what it `read`: the answer for that id, or for an element
-/// without one what was joined to it by its place. A look has what each
+/// without one what the answer's element at its place holds, where it is
+/// that one (`joined`). A look has what each
 /// holds in its `own` cache. The two have to agree for a window at rest: a
 /// read once kept nothing of an element without an id, and the look after
 /// it said that the window moved (issue 401).
@@ -110,13 +111,17 @@ fn holds_a_password(node: &IUIAutomationElement) -> Result<bool> {
 /// Puts `node` and the elements below it that are on screen and no
 /// password field into `shown`, from their cache: no request to the
 /// window's app. What each holds is what was `read` of it, or in its own
-/// cache (`holds`).
+/// cache (`holds`). One that a read lists as the second answer's element
+/// is that element here too (`joined::own`).
 fn gather(
     node: &IUIAutomationElement,
     read: Option<(&Holdings, Option<&Joined>)>,
     skip: &[HWND],
     shown: &mut Vec<Shown>,
 ) -> Result<()> {
+    let in_tree = cache::children(node)?;
+    let joined = read.and_then(|(_, joined)| joined);
+    let (node, _) = joined::own(node, joined);
     let is = |property| cache::flag(node, property);
     if !is(UIA_IsOffscreenPropertyId)? && !is(UIA_IsPasswordPropertyId)? {
         let id = cache::runtime_id(node)?;
@@ -124,10 +129,15 @@ fn gather(
         let element = alone(node, &properties(node)?, UNKEPT, held)?;
         shown.push(Shown(id, element));
     }
-    for (at, child) in cache::children(node)?.iter().enumerate() {
-        if !left_out(child, skip) {
-            let read = read.map(|(holdings, joined)| (holdings, Joined::at(joined, at)));
-            gather(child, read, skip, shown)?;
+    for (at, child) in in_tree.iter().enumerate() {
+        let below = Joined::at(joined, at);
+        if !left_out(joined::own(child, below).0, skip) {
+            gather(
+                child,
+                read.map(|(holdings, _)| (holdings, below)),
+                skip,
+                shown,
+            )?;
         }
     }
     Ok(())

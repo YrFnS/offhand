@@ -32,6 +32,8 @@ mod columns;
 #[cfg(test)]
 mod columns_tests;
 mod elements;
+#[cfg(test)]
+mod elements_tests;
 mod glance;
 mod held;
 #[cfg(test)]
@@ -110,9 +112,10 @@ pub(crate) struct TreeReader {
     /// Fetches `held::PROPERTIES` of an element and of all below it that
     /// `may_hold` matches.
     holdings_request: IUIAutomationCacheRequest,
-    /// Fetches that of the same elements with their `TREE_PROPERTIES`, and
-    /// keeps each one's link to the live element: for a window with
-    /// elements that have no runtime id (`joined`).
+    /// Fetches `TREE_PROPERTIES` and `held::PROPERTIES` of every element
+    /// that `tree_request` lists and that is no password field, and keeps
+    /// each one's link to the live element: for a window with elements that
+    /// have no runtime id (`joined`).
     joined_request: IUIAutomationCacheRequest,
     /// Fetches `TREE_PROPERTIES` and `ACTION_PATTERNS` of one element.
     element_request: IUIAutomationCacheRequest,
@@ -174,11 +177,13 @@ impl TreeReader {
 
         let may_hold = held::condition(&automation)?;
         // SAFETY: both are live COM objects, which is all the call needs.
-        let listed = unsafe { automation.CreateAndCondition(&control_view, &may_hold) }?;
-        let of_all = |properties: &[_], mode| {
+        let holding = unsafe { automation.CreateAndCondition(&control_view, &may_hold) }?;
+        // All that the tree lists but its password fields.
+        let open = held::no_password(&automation, &listed)?;
+        let of_all = |properties: &[_], mode, filter| {
             let request = request(&automation, properties, mode)?;
             // SAFETY: both are live COM objects, which is all the call needs.
-            unsafe { request.SetTreeFilter(&listed) }?;
+            unsafe { request.SetTreeFilter(filter) }?;
             // SAFETY: `request` is a live COM object, which is all the call needs.
             unsafe { request.SetTreeScope(TreeScope_Subtree) }?;
             Result::Ok(request)
@@ -187,8 +192,8 @@ impl TreeReader {
 
         Ok(Self {
             held_request: request(&automation, &held::PROPERTIES, AutomationElementMode_None)?,
-            holdings_request: of_all(&held::PROPERTIES, AutomationElementMode_None)?,
-            joined_request: of_all(&both, AutomationElementMode_Full)?,
+            holdings_request: of_all(&held::PROPERTIES, AutomationElementMode_None, &holding)?,
+            joined_request: of_all(&both, AutomationElementMode_Full, &open)?,
             may_hold,
             shown_request: look::request(&automation, &control_view)?,
             automation,
@@ -220,10 +225,11 @@ impl TreeReader {
     /// What the elements hold (`held`) comes from a second request, whose
     /// tree has only the elements that may hold something and are not
     /// password fields, so a password's value is never asked for. The two
-    /// answers are joined by runtime id, and for an element without one by
-    /// its place where the two agree (`joined`): that one is kept under its
-    /// handle as the element of the second answer, which said what it
-    /// holds. Another such element is asked alone at the end (`no_id`). The
+    /// answers are joined by runtime id. What has no runtime id is the
+    /// second answer's element in all that is listed of it, where that
+    /// answer has it as the tree does (`joined`), and that request then
+    /// fetches every element that is no password field. Another such
+    /// element is the tree's and is asked alone at the end (`no_id`). The
     /// columns of the rows of a list are asked for before that (`columns`),
     /// and where such rows are most of the window, that second request is
     /// one for each of the few others. So it is where anything is inside a
