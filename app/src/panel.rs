@@ -78,17 +78,10 @@ fn stay(window: &PanelWindow, panel: &Arc<Panel>) -> Result<(), PlatformError> {
             ticking.refresh();
         }
     });
-    loop {
-        // Until nothing of the program is in sight: no window and no icon.
+    // Until nothing of the program is in sight: no window and no icon.
+    window.run()?;
+    while panel.goes_on() {
         window.run()?;
-        let mut calls = panel.calls();
-        // With a task, that is the window closed behind an icon that was
-        // never there. The task is stopped first then, in the window.
-        if calls.task.is_none() || calls.tray.take().is_none() {
-            break;
-        }
-        drop(calls);
-        panel.quit();
     }
     // A Stop pressed just before the window was closed is still carried out.
     let stops = std::mem::take(&mut panel.calls().stops);
@@ -192,34 +185,43 @@ impl Panel {
             return;
         }
         self.show_stopping(|other| other.id == row.id);
-        let (number, id) = pressed.clone();
+        let (number, id) = pressed;
         let stop = self.start(
             move |offhand| offhand.stop(&number, &id),
-            move |panel, window, answer| {
-                panel.calls().stopping.remove(&pressed);
-                // What did not stop is told in sight, also behind the icon.
-                if !matches!(answer, Ok(Stop::Stopped | Stop::Ended | Stop::Another)) {
-                    panel.show();
-                }
-                let words = Words::get(window);
-                let number = row.number;
-                panel.stopped(
-                    window,
-                    match answer {
-                        Ok(Stop::Stopped) => words.invoke_stopped(number),
-                        Ok(Stop::LeftRunning) => words.invoke_left_running(number),
-                        Ok(Stop::Ended) => words.invoke_ended(number),
-                        Ok(Stop::Another) => words.invoke_another(number),
-                        Ok(Stop::InDoubt(failure)) => {
-                            words.invoke_in_doubt(number, reason(&words, failure))
-                        }
-                        Err(failure) => words.invoke_not_stopped(number, reason(&words, failure)),
-                    },
-                );
-            },
+            move |panel, window, answer| panel.one_stopped(window, &row, answer),
         );
         calls.stops.retain(|other| !other.is_finished());
         calls.stops.push(stop);
+    }
+
+    /// Says what the Stop of the agent of `row` did: in sight, also behind
+    /// the icon, when it did not stop it or that is not known.
+    fn one_stopped(
+        self: &Arc<Self>,
+        window: &PanelWindow,
+        row: &AgentRow,
+        answer: Result<Stop, Failure>,
+    ) {
+        let pressed = (row.number.to_string(), row.id.to_string());
+        self.calls().stopping.remove(&pressed);
+        if !matches!(answer, Ok(Stop::Stopped | Stop::Ended | Stop::Another)) {
+            self.tell();
+        }
+        let words = Words::get(window);
+        let number = row.number.clone();
+        self.stopped(
+            window,
+            match answer {
+                Ok(Stop::Stopped) => words.invoke_stopped(number),
+                Ok(Stop::LeftRunning) => words.invoke_left_running(number),
+                Ok(Stop::Ended) => words.invoke_ended(number),
+                Ok(Stop::Another) => words.invoke_another(number),
+                Ok(Stop::InDoubt(failure)) => {
+                    words.invoke_in_doubt(number, reason(&words, failure))
+                }
+                Err(failure) => words.invoke_not_stopped(number, reason(&words, failure)),
+            },
+        );
     }
 
     fn stop_all(self: &Arc<Self>) {
@@ -237,8 +239,9 @@ impl Panel {
     fn all_stopped(self: &Arc<Self>, window: &PanelWindow, answer: Result<usize, Failure>) {
         self.calls().stopping_all = false;
         if answer.is_err() {
-            self.show();
+            self.tell();
         }
+        self.outlived_stop_all(window);
         let words = Words::get(window);
         self.stopped(
             window,
@@ -252,13 +255,15 @@ impl Panel {
         );
     }
 
-    /// Says what a Stop did, and reads the list as it is after it.
+    /// Says what a Stop did, and reads the list as it is after it. A
+    /// program that was asked to end waited for this.
     fn stopped(self: &Arc<Self>, window: &PanelWindow, notice: slint::SharedString) {
         window.set_notice(notice);
         let mut calls = self.calls();
         calls.outdated = calls.listing;
         drop(calls);
         self.refresh();
+        self.leave(window);
     }
 
     /// Shows the agents `which` picks as stopping until the list says more.
