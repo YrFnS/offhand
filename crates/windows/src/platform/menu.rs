@@ -63,11 +63,16 @@ const IN_A_MENU: u32 = GUI_INMENUMODE.0 | GUI_POPUPMENUMODE.0 | GUI_SYSTEMMENUMO
 pub(crate) const fn told(itself: bool, flags: u32) -> Menu {
     if itself {
         Menu::Itself
-    } else if flags & IN_A_MENU != 0 {
+    } else if in_a_menu(flags) {
         Menu::Over
     } else {
         Menu::Closed
     }
+}
+
+/// Whether a thread whose flags are `flags` is in a menu's loop.
+pub(crate) const fn in_a_menu(flags: u32) -> bool {
+    flags & IN_A_MENU != 0
 }
 
 /// What Windows says right now of the thread that made `window`: the flags

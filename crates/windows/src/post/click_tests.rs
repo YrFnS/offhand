@@ -1,8 +1,8 @@
 //! Where a posted click goes: the key that opens an item of a menu bar,
 //! the point a menu's window is sent, which messages each kind of click and
 //! the wheel become, and that all stay inside the window the platform
-//! admitted. Nothing here posts a message, and the one window made here is
-//! never shown.
+//! admitted. Nothing here posts a message. Of the two windows made here one
+//! is never shown, and the other has no size and does not come to the front.
 
 use std::ffi::c_void;
 use std::sync::mpsc;
@@ -13,14 +13,15 @@ use offhand_core::actions::{Button, Direction};
 use offhand_core::error::ErrorCode;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, SC_KEYMENU, WINDOW_EX_STYLE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
-    WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCOMMAND, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GetClassNameW, IsWindowVisible, SC_KEYMENU, SW_SHOWNOACTIVATE,
+    ShowWindow, WINDOW_EX_STYLE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK,
+    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SYSCOMMAND, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::w;
 
 use super::click::{
-    clicked, clicked_again, is_menu, is_wpf, key, opens, screen, shows, turned, turns,
+    clicked, clicked_again, is_menu, is_wpf, key, opens, screen, shows, shows_a_menu, turned, turns,
 };
 use super::receiver;
 
@@ -135,6 +136,33 @@ fn a_window_whose_app_does_not_answer_is_told_from_a_menu_all_the_same() {
     drop(ends);
     app.join().expect("the window was made and closed");
     assert_eq!(answer, Ok(false), "the question waited for the app");
+}
+
+#[test]
+fn a_shown_window_of_a_menus_class_is_none_while_its_thread_has_no_menu_open() {
+    // SAFETY: the class is one Windows registers for every process, the
+    // title is a static string, and the room for the class outlives its call.
+    let (class, shows, told) = unsafe {
+        let (quiet, none) = (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, None);
+        let (class, name) = (w!("STATIC"), w!("offhand test"));
+        let made = CreateWindowExW(
+            quiet, class, name, WS_POPUP, 0, 0, 0, 0, none, None, None, None,
+        )
+        .expect("Windows makes a window");
+        _ = ShowWindow(made, SW_SHOWNOACTIVATE);
+        let mut class = [0; 16];
+        let read = GetClassNameW(made, &mut class);
+        let class = String::from_utf16_lossy(&class[..read as usize]);
+        let answers = (IsWindowVisible(made).as_bool(), shows_a_menu(made, &class));
+        DestroyWindow(made).expect("the window is this thread's");
+        (class, answers.0, answers.1)
+    };
+    // Its class is the one asked for and it shows: only the thread says no.
+    assert!(shows, "the window shows");
+    assert!(
+        !told,
+        "a window of the class {class:?} was told as a menu's"
+    );
 }
 
 #[test]
