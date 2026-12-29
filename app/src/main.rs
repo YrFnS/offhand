@@ -1,6 +1,7 @@
 //! `offhand-panel`: a window that lists every agent working on this PC, with
 //! a Stop for each and one for all, and starts a task of the person's own.
-//! All it knows and does goes through the `offhand` CLI.
+//! On Windows it stays behind an icon in the notification area when the
+//! window is closed. All it knows and does goes through the `offhand` CLI.
 // No console window beside the panel. Tests keep theirs.
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 

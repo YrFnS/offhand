@@ -322,3 +322,6 @@ fn closing_the_window_stops_its_task_first() {
     panel.task_ended(&window, &run.0, end);
     assert!(!window.window().is_visible());
 }
+
+#[path = "panel_tray_tests.rs"]
+mod tray;

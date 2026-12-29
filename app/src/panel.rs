@@ -15,8 +15,10 @@ use crate::ui::{AgentDesktop, AgentRow, AgentState, PanelWindow, View, Words};
 
 #[path = "panel_task.rs"]
 mod task;
+#[path = "panel_tray.rs"]
+mod tray;
 
-/// How often the list is read while the window is not minimised.
+/// How often the list is read while the window is in sight.
 const EVERY: Duration = Duration::from_secs(1);
 
 /// Characters shown of the name of an app, a window or a client.
@@ -45,31 +47,49 @@ struct Calls {
     stops: Vec<JoinHandle<()>>,
     /// The task this window started, until the window has seen its end.
     task: Option<Arc<Run>>,
-    /// The person closed the window while that task ran: it closes once the
-    /// task is stopped.
+    /// The person asked the program to end while that task ran: it ends once
+    /// the task is stopped.
     leaving: bool,
+    /// Ends the program, where an icon in the notification area keeps it
+    /// behind its closed window. None: closing the window ends it.
+    tray: Option<Box<dyn Fn() + Send>>,
 }
 
-/// Opens the window and returns when the person has closed it.
+/// Opens the window and returns when the person has ended the program.
 pub fn run(offhand: Offhand) -> Result<(), PlatformError> {
-    run_in(&PanelWindow::new()?, offhand)
+    let window = PanelWindow::new()?;
+    let panel = open(&window, offhand);
+    // Without an icon the window does all there is, as where there is none.
+    #[cfg(windows)]
+    let _tray = tray::make(&panel).ok();
+    stay(&window, &panel)
 }
 
-fn run_in(window: &PanelWindow, offhand: Offhand) -> Result<(), PlatformError> {
-    let panel = open(window, offhand);
+fn stay(window: &PanelWindow, panel: &Arc<Panel>) -> Result<(), PlatformError> {
     panel.refresh();
     let ticking = panel.clone();
     let timer = Timer::default();
     timer.start(TimerMode::Repeated, EVERY, move || {
-        let minimised = ticking
+        let unseen = ticking
             .window
             .upgrade()
-            .is_none_or(|window| window.window().is_minimized());
-        if !minimised {
+            .is_none_or(|window| window.window().is_minimized() || !window.window().is_visible());
+        if !unseen {
             ticking.refresh();
         }
     });
-    window.run()?;
+    loop {
+        // Until nothing of the program is in sight: no window and no icon.
+        window.run()?;
+        let mut calls = panel.calls();
+        // With a task, that is the window closed behind an icon that was
+        // never there. The task is stopped first then, in the window.
+        if calls.task.is_none() || calls.tray.take().is_none() {
+            break;
+        }
+        drop(calls);
+        panel.quit();
+    }
     // A Stop pressed just before the window was closed is still carried out.
     let stops = std::mem::take(&mut panel.calls().stops);
     for stop in stops {
@@ -177,6 +197,10 @@ impl Panel {
             move |offhand| offhand.stop(&number, &id),
             move |panel, window, answer| {
                 panel.calls().stopping.remove(&pressed);
+                // What did not stop is told in sight, also behind the icon.
+                if !matches!(answer, Ok(Stop::Stopped | Stop::Ended | Stop::Another)) {
+                    panel.show();
+                }
                 let words = Words::get(window);
                 let number = row.number;
                 panel.stopped(
@@ -204,23 +228,28 @@ impl Panel {
             return;
         }
         self.show_stopping(|_| true);
-        let stop = self.start(Offhand::stop_all, |panel, window, answer| {
-            panel.calls().stopping_all = false;
-            let words = Words::get(window);
-            panel.stopped(
-                window,
-                match answer {
-                    Ok(agents) => {
-                        words.invoke_all_stopped(i32::try_from(agents).unwrap_or(i32::MAX))
-                    }
-                    Err(failure) if failure.leaves_doubt() => {
-                        words.invoke_all_in_doubt(reason(&words, failure))
-                    }
-                    Err(failure) => words.invoke_all_failed(reason(&words, failure)),
-                },
-            );
-        });
+        let stop = self.start(Offhand::stop_all, Self::all_stopped);
         calls.stops.push(stop);
+    }
+
+    /// Says what a Stop all did: in sight, also behind the icon, when it
+    /// did not stop them all or that is not known.
+    fn all_stopped(self: &Arc<Self>, window: &PanelWindow, answer: Result<usize, Failure>) {
+        self.calls().stopping_all = false;
+        if answer.is_err() {
+            self.show();
+        }
+        let words = Words::get(window);
+        self.stopped(
+            window,
+            match answer {
+                Ok(agents) => words.invoke_all_stopped(i32::try_from(agents).unwrap_or(i32::MAX)),
+                Err(failure) if failure.leaves_doubt() => {
+                    words.invoke_all_in_doubt(reason(&words, failure))
+                }
+                Err(failure) => words.invoke_all_failed(reason(&words, failure)),
+            },
+        );
     }
 
     /// Says what a Stop did, and reads the list as it is after it.

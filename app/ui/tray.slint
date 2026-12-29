@@ -1,0 +1,33 @@
+import { Words } from "words.slint";
+
+// The icon in the notification area, which the program stays behind when its
+// window is closed. It is made on Windows only. Nothing in its menu starts a
+// task.
+export component Tray inherits SystemTrayIcon {
+    // Made of pixels by the program: it has no picture file.
+    in property <image> picture;
+    callback show-window();
+    callback stop-all();
+    callback quit();
+
+    icon: root.picture;
+    // What a screen reader calls it, too.
+    tooltip: Words.title;
+    // A click with the left button. The right one opens the menu.
+    clicked => { root.show-window(); }
+
+    Menu {
+        MenuItem {
+            title: Words.show-window;
+            activated => { root.show-window(); }
+        }
+        MenuItem {
+            title: Words.stop-all;
+            activated => { root.stop-all(); }
+        }
+        MenuItem {
+            title: Words.quit;
+            activated => { root.quit(); }
+        }
+    }
+}

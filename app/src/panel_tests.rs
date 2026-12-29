@@ -386,7 +386,7 @@ fn a_press_on_stop_reaches_offhand_and_says_what_came_of_it() {
             pressed = true;
         }
     });
-    run_in(&window, fake.offhand()).unwrap();
+    stay(&window, &open(&window, fake.offhand())).unwrap();
     let mut stops = fake.calls();
     stops.retain(|call| call != "agents --json");
     let (one, all) = ("stop 2 --id a20 --json", "stop --all --json");

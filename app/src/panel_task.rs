@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering::SeqCst;
 
-use slint::{CloseRequestResponse, ComponentHandle, Global};
+use slint::Global;
 
 use super::{Panel, reason};
 use crate::offhand::Offhand;
@@ -75,12 +75,12 @@ impl Panel {
             words.invoke_task_ended(end.code.into(), end.said.into())
         });
         if leaving {
-            _ = window.hide();
+            self.leave(window);
         }
     }
 
-    /// Stop was pressed, or the window was closed. One Stop of a task runs
-    /// at a time.
+    /// Stop was pressed, or the program was asked to end. One Stop of a task
+    /// runs at a time.
     pub(super) fn stop_task(self: &Arc<Self>) {
         let Some(window) = self.window.upgrade() else {
             return;
@@ -129,26 +129,15 @@ impl Panel {
                 (false, words.invoke_task_not_stopped(why))
             }
         };
-        // A window that was closed stays open with a task that was not
-        // stopped. One that was stopped closes it as its program ends.
+        // The program does not end with a task that was not stopped, and the
+        // window says so in sight, also when it was closed behind the icon.
+        // With one that was stopped it ends as the task's program does.
         if !stopped {
             self.calls().leaving = false;
+            self.show();
         }
         // Until its program has ended, it can be stopped again.
         window.set_task_state(TaskState::Running);
         window.set_task_said(said);
-    }
-
-    /// The window is asked to close, which ends this program. A task it
-    /// started is stopped first: nobody would see it run, or stop it here.
-    pub(super) fn closing(self: &Arc<Self>) -> CloseRequestResponse {
-        let mut calls = self.calls();
-        if calls.task.is_none() {
-            return CloseRequestResponse::HideWindow;
-        }
-        calls.leaving = true;
-        drop(calls);
-        self.stop_task();
-        CloseRequestResponse::KeepWindowShown
     }
 }
