@@ -1,18 +1,23 @@
 //! Where a posted click goes: the key that opens an item of a menu bar,
 //! the point a menu's window is sent, which messages each kind of click and
 //! the wheel become, and that all stay inside the window the platform
-//! admitted. Nothing here posts a message.
+//! admitted. Nothing here posts a message, and the one window made here is
+//! never shown.
 
 use std::ffi::c_void;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use offhand_core::actions::{Button, Direction};
 use offhand_core::error::ErrorCode;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SC_KEYMENU, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN,
-    WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_SYSCOMMAND,
+    CreateWindowExW, DestroyWindow, SC_KEYMENU, WINDOW_EX_STYLE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
+    WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCOMMAND, WS_POPUP,
 };
+use windows::core::w;
 
 use super::click::{
     clicked, clicked_again, is_menu, is_wpf, key, opens, screen, shows, turned, turns,
@@ -98,6 +103,38 @@ fn a_handle_that_names_no_window_is_no_menu_and_not_of_wpf() {
     for none in [window(0), HWND::default()] {
         assert!(!is_menu(none) && !is_wpf(none));
     }
+}
+
+#[test]
+fn a_window_whose_app_does_not_answer_is_told_from_a_menu_all_the_same() {
+    let (says, said) = mpsc::channel();
+    let (ends, waits) = mpsc::channel::<()>();
+    // The app: it makes a window, never shown, and then takes no message.
+    let app = thread::spawn(move || {
+        // SAFETY: the class is one Windows registers for every process, the
+        // title is a static string, and no pointer outlives the call.
+        let made = unsafe {
+            let (plain, none) = (WINDOW_EX_STYLE(0), None);
+            let (class, name) = (w!("STATIC"), w!("offhand test"));
+            CreateWindowExW(
+                plain, class, name, WS_POPUP, 0, 0, 10, 10, none, None, None, None,
+            )
+        };
+        let made = made.expect("Windows makes a window that is not shown");
+        says.send(made.0 as usize).expect("the test listens");
+        _ = waits.recv();
+        // SAFETY: a window this thread made, destroyed once.
+        unsafe { DestroyWindow(made) }.expect("the window is this thread's");
+    });
+    let made = said.recv().expect("the window is made");
+    let (tells, told) = mpsc::channel();
+    thread::spawn(move || tells.send(is_menu(window(made))));
+    let answer = told.recv_timeout(Duration::from_secs(2));
+    // Whatever came of it the window goes, and a question that waits for
+    // its thread is answered then.
+    drop(ends);
+    app.join().expect("the window was made and closed");
+    assert_eq!(answer, Ok(false), "the question waited for the app");
 }
 
 #[test]
