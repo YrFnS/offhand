@@ -134,6 +134,36 @@ fn stop_all_of_the_icon_shows_the_window_that_has_a_task() {
     assert_eq!(offered(&window), [Some(false), Some(true)]);
 }
 
+#[test]
+fn a_window_that_comes_back_takes_no_key_for_a_button() {
+    let fake = Fake::new("came-back");
+    let (window, panel, _ended) = behind_the_icon(&fake);
+    // Started by the keyboard, and the task ends at once.
+    at_start(&window);
+    press(&window, Key::Return);
+    ends(&window, &panel);
+    // The keyboard is on Start as the window goes out of sight: closed
+    // behind the icon, and to the taskbar.
+    for closed in [true, false] {
+        at_start(&window);
+        if closed {
+            window.window().dispatch_event(WindowEvent::CloseRequested);
+            assert!(!in_sight(&window));
+        } else {
+            window.window().set_minimized(true);
+        }
+        // By the icon, or by itself for a Stop that failed.
+        panel.show();
+        press(&window, Key::Return);
+        press(&window, Key::Space);
+        assert!(panel.calls().task.is_none(), "closed: {closed}");
+    }
+    // From Start, where the keyboard was each time, Enter starts the task.
+    at_start(&window);
+    press(&window, Key::Return);
+    ends(&window, &panel);
+}
+
 /// What Slint makes the icon of on Windows: an image it can read as pixels.
 #[cfg(windows)]
 #[test]

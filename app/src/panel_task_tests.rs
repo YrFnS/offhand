@@ -47,6 +47,53 @@ fn offered(window: &PanelWindow) -> [Option<bool>; 2] {
     ["Start task", "Stop task"].map(|label| button(window, label).accessible_enabled())
 }
 
+/// Types a task and takes the keyboard to Start, which comes after the App
+/// field. Start is not pressed.
+fn at_start(window: &PanelWindow) {
+    found(window, AccessibleRole::TextInput, "Task").set_accessible_value("a task");
+    found(window, AccessibleRole::TextInput, "App").mock_single_click(PointerEventButton::Left);
+    press(window, Key::Tab);
+}
+
+/// The task that was started ends, and the window hears of it.
+fn ends(window: &PanelWindow, panel: &Arc<Panel>) {
+    let run = panel.calls().task.clone();
+    let run = run.expect("a task that was started");
+    panel.task_ended(window, &run, run.end());
+}
+
+#[test]
+fn enter_held_on_start_starts_the_task_once() {
+    let fake = Fake::new("held");
+    let (window, panel) = asked(&fake);
+    at_start(&window);
+    let enter = slint::SharedString::from(char::from(Key::Return));
+    let pressed = WindowEvent::KeyPressed {
+        text: enter.clone(),
+    };
+    window.window().dispatch_event(pressed);
+    // It ends at once, as one that offhand refuses does, with Enter down.
+    ends(&window, &panel);
+    assert_eq!(offered(&window), [Some(true), Some(false)]);
+    for _ in 0..3 {
+        let held = WindowEvent::KeyPressRepeated {
+            text: enter.clone(),
+        };
+        window.window().dispatch_event(held);
+        assert!(panel.calls().task.is_none());
+    }
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyReleased { text: enter });
+    // Nor does the next key start it, until the person is on Start again.
+    press(&window, Key::Return);
+    press(&window, Key::Space);
+    assert!(panel.calls().task.is_none());
+    at_start(&window);
+    press(&window, Key::Return);
+    ends(&window, &panel);
+}
+
 #[test]
 fn start_without_a_task_starts_nothing() {
     let fake = Fake::new("no-task");
