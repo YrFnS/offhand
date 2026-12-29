@@ -19,9 +19,10 @@
 //!   from there failed ("Malformed Cacheresponse"), 5 of 5, and the same
 //!   read from a thread on this desktop gave the list.
 //! - A call to an element's app is made on a thread of its own, which joins
-//!   this desktop first (`until_modal`). One that waits behind a modal box
-//!   is left: until it ends the desktop cannot be closed, so when the
-//!   platform is dropped meanwhile, the desktop goes with the process.
+//!   this desktop first (`until_modal`). One that waits behind a modal box,
+//!   or that its app had not answered when the wait for it ended, is left:
+//!   until it ends the desktop cannot be closed, so when the platform is
+//!   dropped meanwhile, the desktop goes with the process.
 //! - A thread Windows starts for offhand begins on the desktop the process
 //!   started on, whichever thread asked for it. So the watch on the stop
 //!   key (`watch`) is on the person's desktop, whose keyboard it asks
