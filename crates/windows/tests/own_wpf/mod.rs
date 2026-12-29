@@ -4,12 +4,13 @@
 //! desktop.
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use offhand_core::platform::{Platform, WindowHandle};
 use offhand_windows::WindowsPlatform;
 
 use crate::own_browser_edge::{Job, start};
-use crate::own_desk::wait_for;
+use crate::own_desk::{runs, wait_for};
 
 /// Windows PowerShell, whose WPF is that of the .NET Framework.
 #[allow(dead_code)]
@@ -55,14 +56,22 @@ pub fn show_in(
         "-NoProfile -Sta -Command \"Add-Type -AssemblyName PresentationFramework; {window} \
          {script}; [void]$window.ShowDialog()\""
     );
-    start(job, &desktop, shell, &arguments).expect("the stand-in starts");
-    // PowerShell takes long to start on a busy machine.
-    let shown = (0..3).find_map(|_| {
+    let began = Instant::now();
+    let process = start(job, &desktop, shell, &arguments).expect("the stand-in starts");
+    // The first WPF window a computer shows takes long: on GitHub's runner
+    // from 3 seconds to more than the 30 that this waited before (issue 389).
+    let shown = (0..12).find_map(|_| {
         wait_for(|| {
             let windows = platform.windows().expect("the desktop's windows");
             let found = windows.into_iter().find(|w| w.title == "stand-in");
             found.map(|window| window.handle)
         })
     });
-    shown.expect("the stand-in shows its window")
+    let took = began.elapsed();
+    let Some(shown) = shown else {
+        let runs = runs(process);
+        panic!("the stand-in shows no window in {took:.2?}; its process still runs: {runs}");
+    };
+    println!("RAN: the stand-in's window was listed {took:.2?} after its start");
+    shown
 }

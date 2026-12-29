@@ -16,7 +16,8 @@ mod own_desk;
 mod own_wpf;
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Key, Modifiers};
 use offhand_core::perception::Role;
@@ -186,6 +187,18 @@ fn ctrl_s_reaches_a_wpf_window_with_ctrl_and_the_next_key_without() {
         .expect("Windows makes a desktop and UI Automation starts");
     let job = Job::new();
     let window = own_wpf::show(&mut platform, &job, WPF);
+    // In a run of all the tests this is the first WPF window, and on GitHub's
+    // runner Windows listed it 5 seconds and more before its app answered a
+    // read (issue 389). The keys are for an app that answers.
+    let listed = Instant::now();
+    let mut read = platform.snapshot(window);
+    while read.is_err() && listed.elapsed() < Duration::from_secs(120) {
+        sleep(Duration::from_millis(100));
+        read = platform.snapshot(window);
+    }
+    let (waited, last) = (listed.elapsed(), read.as_ref().map(|_| "answered"));
+    println!("RAN: a read of it was asked for {waited:.2?} after that, the last: {last:?}");
+    read.expect("the stand-in's app answers a read");
     let after = ["saved: once", "saved: once with None"];
     saves(&mut platform, window, RawElement::clone, after);
     drop(job);
