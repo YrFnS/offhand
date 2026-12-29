@@ -1,12 +1,18 @@
-# A Windows Forms window with a tab control, a tree and a list, for the
-# measurement of items. The label, whose AutomationId is lbl, says what the
-# window saw happen. The window stays until its process is stopped.
+# A Windows Forms window with a tab control, a tree, a list box and a list
+# view, for the measurement of items. The label, whose AutomationId is lbl,
+# says what the window saw happen. The window stays until its process is
+# stopped.
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+# As an app of Windows Forms does when it starts. Without it UI Automation
+# found no item in the tree under Windows PowerShell, on GitHub's runner:
+# the controls are then the older common controls. That this is the cause
+# is likely and was not shown.
+[System.Windows.Forms.Application]::EnableVisualStyles()
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'offhand measurement (items, Windows Forms)'
-$form.ClientSize = New-Object System.Drawing.Size(284, 330)
+$form.ClientSize = New-Object System.Drawing.Size(284, 400)
 
 function New-Control($type, $name, $top, $height) {
     $control = New-Object ('System.Windows.Forms.' + $type)
@@ -26,6 +32,11 @@ $tabs.TabPages.Add('South')
 [void]$tree.Nodes.Add('Grain').Nodes.Add('Rice')
 'Red', 'Green', 'Blue' | ForEach-Object { [void]$list.Items.Add($_) }
 $list.SelectedIndex = 2
+$view = New-Control ListView view 318 70
+$view.View = 'List'
+$view.MultiSelect = $false
+'Oak', 'Elm', 'Ash' | ForEach-Object { [void]$view.Items.Add($_) }
+$view.Items[2].Selected = $true
 
 $script:seen = 0
 $label.Text = '0 seen, last: nothing'
@@ -39,7 +50,9 @@ $tree.Add_AfterExpand({ Note 'tree item opened' })
 $tree.Add_AfterCollapse({ Note 'tree item closed' })
 $list.Add_SelectedIndexChanged({ Note 'list item chosen' })
 $list.Add_DoubleClick({ Note 'list double-clicked' })
-foreach ($control in $tabs, $tree, $list) {
+$view.Add_SelectedIndexChanged({ Note 'view item chosen' })
+$view.Add_ItemActivate({ Note 'view item opened' })
+foreach ($control in $tabs, $tree, $list, $view) {
     $control.Add_MouseDown({ Note ('mouse button down on ' + $this.Name) })
 }
 

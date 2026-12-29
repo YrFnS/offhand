@@ -32,7 +32,8 @@
 //! which reads and acts on a web page through `WindowsPlatform`.
 //!
 //! `items` is one more measurement, of the items of tabs, trees and lists,
-//! with windows of its own (`items_*.ps1`, `items.html`).
+//! with windows of its own (`items_*.ps1`, `items.html`), and a check that
+//! `act.rs` lets a press of one through only where it measures that safe.
 
 #![cfg(windows)]
 

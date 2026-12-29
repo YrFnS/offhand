@@ -117,6 +117,35 @@ impl Uia {
         self.all(window, by).into_iter().next()
     }
 
+    /// Up to `most` elements of `window` as the raw view has them, each as
+    /// its depth, control type and name and what made it: what to print
+    /// when an element was looked for and not found.
+    pub fn census(&self, window: HWND, most: usize) -> Vec<String> {
+        // SAFETY: `automation` is a live COM object, which is all the call needs.
+        let walker = unsafe { self.automation.RawViewWalker() };
+        // SAFETY: as above, and a handle that names no window makes the call fail.
+        let root = unsafe { self.automation.ElementFromHandle(window) };
+        let (Ok(walker), Ok(root)) = (walker, root) else {
+            return Vec::new();
+        };
+        let (mut found, mut next) = (Vec::new(), vec![(0_usize, root)]);
+        while let Some((depth, element)) = next.pop().filter(|_| found.len() < most) {
+            // SAFETY: `element` is a live COM object, which is all the call needs.
+            let kind = unsafe { element.CurrentControlType() }.unwrap_or_default();
+            let (kind, name) = (kind.0, name(&element));
+            found.push(format!("{depth}: {kind} {name:?} {}", made_by(&element)));
+            // SAFETY: both are live COM objects. The walker fails where
+            // there is no child, and no next one.
+            let mut child = unsafe { walker.GetFirstChildElement(&element) }.ok();
+            while let Some(one) = child {
+                // SAFETY: as above.
+                child = unsafe { walker.GetNextSiblingElement(&one) }.ok();
+                next.push((depth + 1, one));
+            }
+        }
+        found
+    }
+
     fn condition(&self, by: By) -> Result<IUIAutomationCondition> {
         let property = |id: UIA_PROPERTY_ID, value: VARIANT| {
             // SAFETY: `automation` is a live COM object and the variant
@@ -226,6 +255,21 @@ fn value(of: &Element) -> Result<String> {
 
 pub fn string(text: &BSTR) -> String {
     String::from_utf16_lossy(text)
+}
+
+pub fn name(of: &Element) -> String {
+    // SAFETY: `of` is a live COM object, which is all the call needs.
+    string(&unsafe { of.CurrentName() }.unwrap_or_default())
+}
+
+/// The element's `FrameworkId` and control type, which `act.rs` tells the
+/// elements it lets be pressed behind the window in front by.
+pub fn pair(element: &Element) -> (String, UIA_CONTROLTYPE_ID) {
+    // SAFETY: `element` is a live COM object, which is all the call needs.
+    let framework = unsafe { element.CurrentFrameworkId() }.unwrap_or_default();
+    // SAFETY: as above.
+    let kind = unsafe { element.CurrentControlType() }.unwrap_or_default();
+    (string(&framework), kind)
 }
 
 /// The element's `FrameworkId` and `ClassName`, as UI Automation reports them.
