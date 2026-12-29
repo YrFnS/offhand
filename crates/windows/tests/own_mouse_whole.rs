@@ -28,7 +28,7 @@ use own_mouse_desk::{Desk, stand_in};
 /// "Once" of one that does not. "Holder" has a "Send" button in its middle.
 /// "Open box" shows a window of the form's with a control "Gone", which
 /// hides that window as the button goes down on it, and "Open dialog" a
-/// modal one. "Strip" has a menu of the kind Windows Forms draws itself, and
+/// modal one, which "Shut" closes. "Strip" has a menu of the kind Windows Forms draws itself, and
 /// "Field" is for text. A "Send it" button comes over "Popper" as a button
 /// goes up on it, and a "Delete here" button over "Place" as one goes down
 /// on "Card", which tells whether it comes up at a point of a display.
@@ -70,6 +70,8 @@ $box.Controls.Add((put (New-Object Raw) 'Beside' 10 95 200 15));
 $opens = put (New-Object Windows.Forms.Button) $null 10 200 100 25; $opens.Text = 'Open box';
 $opens.Add_Click({ $box.Show($form) });
 $dialog = form 'dialog'; $dialog.SetBounds(400, 60, 250, 150);
+$shut = put (New-Object Windows.Forms.Button) $null 10 10 80 25; $shut.Text = 'Shut';
+$shut.Add_Click({ $dialog.Close() }); $dialog.Controls.Add($shut);
 $asks = put (New-Object Windows.Forms.Button) $null 10 230 100 25; $asks.Text = 'Open dialog';
 $asks.Add_Click({ [void]$dialog.ShowDialog($form) });
 $strip = put (New-Object Windows.Forms.Panel) 'Strip' 10 270 150 50;
@@ -287,6 +289,11 @@ fn nothing_is_sent_behind_a_dialog(desk: &mut Desk) {
     for line in ["click {Raw}", "click {Raw} double", "drag {Raw} {Once}"] {
         refuses(desk, line, "while a dialog of its app is open");
     }
+    // The click that opened the dialog waits behind it on a thread of its
+    // own, and until that ends the desktop cannot be closed (`own_desktop`).
+    desk.does("click {Shut}", |desk| {
+        !desk.text.starts_with("dialog in front")
+    });
 }
 
 /// "Show bar" shows a window of the form's with no title bar and a menu bar

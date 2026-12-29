@@ -24,7 +24,6 @@ skip=(
   # These fail there, and why was not found (issue #211).
   agents_with_the_same_settings_each_have_a_browser_at_the_same_time
   a_window_over_the_edge_of_the_screen_is_drawn_in_part_and_one_off_it_not_at_all
-  a_window_is_sent_whole_clicks_the_release_of_a_drag_and_nothing_of_a_refused_line
   toggles_expands_selects_and_collapses_in_front_and_behind
   a_look_sees_what_changed_on_screen_and_only_that
 )
