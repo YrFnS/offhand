@@ -209,6 +209,20 @@ fn quit_waits_for_the_stops_under_way_and_stays_when_one_failed() {
 }
 
 #[test]
+fn a_task_started_while_quit_waits_keeps_the_program() {
+    let fake = Fake::new("quit-then-start");
+    let (window, panel, ended) = behind_the_icon(&fake);
+    panel.stop_all();
+    panel.quit();
+    assert!(panel.calls().leaving);
+    // The person starts a task before the stop has answered.
+    let _run = start(&window, &panel, "a task").expect("a task that was started");
+    panel.all_stopped(&window, Ok(1));
+    ends(&window, &panel);
+    assert!(in_sight(&window) && !ended.load(SeqCst));
+}
+
+#[test]
 fn a_stop_of_one_agent_that_failed_is_told_in_sight() {
     let fake = Fake::new("icon-stop-one");
     let (window, panel, _ended) = behind_the_icon(&fake);
