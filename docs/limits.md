@@ -380,6 +380,10 @@ of these is an open fault: those are in the
   in background mode: GTK selects the field's text, so what the person had
   selected for a middle-click paste is replaced. The clipboard is not touched.
   Run on GTK 3 on Ubuntu; other toolkits were not run.
+- Of Qt 5 and Java Swing only a first read was run, on Ubuntu: a button, a
+  greyed button, a checked box and a text field came with their roles, names
+  and states. No action was run on them, and no Electron or GTK 4 window was
+  read.
 - Notifications can be read, pressed and dismissed on the agent's own desktop
   only, where offhand is the service that apps show them to. On the person's
   desktop their own service has them: D-Bus has no call that lists what it
