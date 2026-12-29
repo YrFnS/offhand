@@ -210,8 +210,7 @@ fn the_pointer_goes_to_the_pixel_it_is_sent_to() {
         // A diagonal of neighbouring pixels: a wrong rounding is off by one
         // every few dozen pixels, along either axis.
         let steps = hands.bounds.width.min(hands.bounds.height).min(240);
-        // Moves the pointer had not reached by the first read: core reads once.
-        let mut late = 0;
+        let mut late = 0; // Moves not reached by the first read: core reads once.
         for step in 0..i32::try_from(steps).expect("at most 240") {
             let aim = (hands.bounds.x + step, hands.bounds.y + step);
             hands.to(aim)?;
@@ -222,7 +221,6 @@ fn the_pointer_goes_to_the_pixel_it_is_sent_to() {
                     false
                 }
             });
-            // The first miss ends it, so the pointer is held a moment only.
             assert!(arrived, "sent to {aim:?}, arrived at {:?}", pointer());
         }
         // SAFETY: the call takes no argument.
