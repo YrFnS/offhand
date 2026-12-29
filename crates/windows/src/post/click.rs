@@ -47,6 +47,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::{Message, error, held};
+use crate::platform::menu::{in_a_menu, thread_of};
 
 /// The most UTF-16 units read of one menu bar item's label.
 const LABEL_UNITS: usize = 256;
@@ -259,16 +260,24 @@ pub(crate) const fn turned(direction: Direction, place: isize) -> Message {
 
 /// True when `window` is the window of an open menu: one that shows, of
 /// the class Windows keeps for a menu (learn.microsoft.com, "About Window
-/// Classes"). Windows knows both without the window's app, so one that does
-/// not answer holds nothing up. `GetMenuBarInfo`, which names the menu such
-/// a window shows, waits for the thread of the window it is asked about.
+/// Classes"), in a thread that has a menu open. Windows knows all three
+/// without the window's app, so one that does not answer holds nothing up.
+/// `GetMenuBarInfo`, which names the menu such a window shows, waits for the
+/// thread of the window it is asked about.
 pub(crate) fn is_menu(window: HWND) -> bool {
+    shows_a_menu(window, MENU)
+}
+
+/// `is_menu`, were `named` the class of a menu's window. An app can make a
+/// window of that class as of any other, so the class alone tells none.
+pub(super) fn shows_a_menu(window: HWND, named: &str) -> bool {
     // Room for one unit more than the name, so a longer class is not it.
-    let mut class = [0; MENU.len() + 2];
-    // SAFETY: the first call fills no more than the array it is handed, and
+    let mut class = vec![0; named.len() + 2];
+    // SAFETY: the first call fills no more than the room it is handed, and
     // each answers 0 for a handle that names no window.
     let (read, shows) = unsafe { (GetClassNameW(window, &mut class), IsWindowVisible(window)) };
-    shows.as_bool() && String::from_utf16_lossy(&class[..read as usize]) == MENU
+    let of_class = shows.as_bool() && String::from_utf16_lossy(&class[..read as usize]) == named;
+    of_class && thread_of(window).is_some_and(|thread| in_a_menu(thread.flags.0))
 }
 
 /// The `lParam` of a mouse message at the screen point `point`: x in the
