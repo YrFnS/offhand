@@ -214,6 +214,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `--stdin` for text that must not be in the arguments | A | works | works | compiles |
 | `offhand skill`: the guide for coding agents | A D | works | works | compiles |
 | `offhand-panel`: the list of agents with a Stop for each | A | works | compiles | none |
+| `offhand-panel`: a task typed into the window, started in a chosen mode and stopped there | G F P | compiles | compiles | none |
 
 ### The loop
 
