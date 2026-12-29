@@ -246,6 +246,29 @@ fn changes_state(platform: &mut WindowsPlatform, character_map: &CharacterMap) {
     }
     assert!(item.capabilities.select, "{item:?}");
     does(platform, item, ElementAction::Select);
+    for pause in [0, 500, 2000] {
+        sleep(std::time::Duration::from_millis(pause));
+        let root = read(platform, character_map);
+        let combo = font(&root);
+        let list = font_list(&root);
+        let items = list
+            .map(|list| list.children.as_slice())
+            .unwrap_or_default();
+        let chosen = items
+            .iter()
+            .filter(|item| item.state.selected == Some(true));
+        let chosen: Vec<&str> = chosen.map(|item| item.name.as_str()).collect();
+        crate::common::probe::step(&format!(
+            "after the select of {:?}: the combo box is expanded {:?} and holds {:?}; its list \
+             is in the tree: {}, with {} items, {} of that name, selected {chosen:?}",
+            item.name,
+            combo.state.expanded,
+            combo.value,
+            list.is_some(),
+            items.len(),
+            items.iter().filter(|now| now.name == item.name).count(),
+        ));
+    }
     let the_item = |root: &RawElement| {
         let items = font_list(root).map(|list| list.children.iter());
         items?.find(|now| now.name == item.name).cloned()
