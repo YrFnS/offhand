@@ -265,19 +265,21 @@ pub(crate) const fn turned(direction: Direction, place: isize) -> Message {
 /// `GetMenuBarInfo`, which names the menu such a window shows, waits for the
 /// thread of the window it is asked about.
 pub(crate) fn is_menu(window: HWND) -> bool {
-    shows_a_menu(window, MENU)
-}
-
-/// `is_menu`, were `named` the class of a menu's window. An app can make a
-/// window of that class as of any other, so the class alone tells none.
-pub(super) fn shows_a_menu(window: HWND, named: &str) -> bool {
     // Room for one unit more than the name, so a longer class is not it.
-    let mut class = vec![0; named.len() + 2];
+    let mut class = [0; MENU.len() + 2];
     // SAFETY: the first call fills no more than the room it is handed, and
     // each answers 0 for a handle that names no window.
     let (read, shows) = unsafe { (GetClassNameW(window, &mut class), IsWindowVisible(window)) };
-    let of_class = shows.as_bool() && String::from_utf16_lossy(&class[..read as usize]) == named;
-    of_class && thread_of(window).is_some_and(|thread| in_a_menu(thread.flags.0))
+    let class = String::from_utf16_lossy(&class[..read as usize]);
+    let flags = || thread_of(window).map(|thread| thread.flags.0);
+    of_a_menu(&class, shows.as_bool(), flags)
+}
+
+/// `is_menu` by what Windows said of a window: its class, whether it shows
+/// and, asked for only then, the flags of its thread. An app can make a
+/// window of a menu's class as of any other, so the class alone tells none.
+pub(super) fn of_a_menu(class: &str, shows: bool, flags: impl FnOnce() -> Option<u32>) -> bool {
+    shows && class == MENU && flags().is_some_and(in_a_menu)
 }
 
 /// The `lParam` of a mouse message at the screen point `point`: x in the
