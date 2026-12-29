@@ -82,7 +82,7 @@ impl TreeReader {
         page: bool,
     ) -> Result<RawElement> {
         // Before the first request, which waits for a hung window's app.
-        hung::all_awake(hwnd)?;
+        hung::awake(hwnd)?;
         let most = MOST.max(self.long);
         if let Some(open) = self.open_lists(hwnd)? {
             return self.in_parts(hwnd, &open, next_handle, skip, most);
@@ -190,6 +190,21 @@ impl TreeReader {
             return Err(HRESULT(UIA_E_TIMEOUT as i32).into());
         }
         let id = cache::runtime_id(node)?;
+        let own = cache::number(node, UIA_NativeWindowHandlePropertyId)?;
+        let window = match own {
+            0 => above,
+            own => HWND(own as isize as *mut _),
+        };
+        let handle = ElementHandle(parts.given.0 + parts.live.len() as u64);
+        // Before anything is asked for it, or for what is below it.
+        if let Some(unread) = hung::unread(handle, (window, above)) {
+            parts.live.push(Kept {
+                element: node.clone(),
+                password: inside_password,
+                window,
+            });
+            return Ok(unread);
+        }
         if !id.is_some_and(|id| parts.open.above.contains(&id)) {
             // SAFETY: both are live COM objects, which is all the call needs.
             let read = || unsafe { node.BuildUpdatedCache(&self.tree_request) };
@@ -212,7 +227,6 @@ impl TreeReader {
             );
             return element(&tree, held, given, live, (inside_password, above));
         }
-        let own = cache::number(node, UIA_NativeWindowHandlePropertyId)?;
         let mut lists = parts.open.lists.iter();
         let below = match lists.find(|(combo, _)| number(*combo) == own) {
             Some((_, list)) => self.combo_parts(node, *list)?,
@@ -223,15 +237,10 @@ impl TreeReader {
                 cache::children(&unsafe { node.BuildUpdatedCache(&places) }?)?
             }
         };
-        let (first, skip) = parts.given;
-        let handle = ElementHandle(first + parts.live.len() as u64);
+        let skip = parts.given.1;
         let now = self.refresh(node)?;
         let mut read = self.single(&now, handle, inside_password)?;
         let password = read.state.password;
-        let window = match own {
-            0 => above,
-            own => HWND(own as isize as *mut _),
-        };
         parts.live.push(Kept {
             element: now,
             password,

@@ -266,19 +266,28 @@ of these is an open fault: those are in the
 - On the agent's own desktop a click, a turn of the wheel, a key, a text and the
   press of a drag are not posted to a hung window either, and end with the same
   `io`: a posted message waits in the window's queue, and the app acts on it
-  when it takes messages again. A drag whose button is down already is not cut
-  short by this. Its moves and its release are posted to a hung window all the
-  same, so the button does not stay down, and the app takes them when it
-  answers.
-- A window inside another can hang alone, when another thread of its app made
-  it. The `io` then says that a window inside the window is not answering. It
-  ends a read of all of the window, of what moved in it and a picture of it for
-  as long as such a window shows, and a read of, an action on and input posted
-  to an element or a point in that window. An element outside it is read and
-  acted on as before. Two things are not told of: a part with no window of its
-  own, as the page that a browser shows, which can hang while the browser's
-  window answers; and a window that stopped taking messages less than those 5
-  seconds ago, which is waited for as a busy one is.
+  when it takes messages again. The button of a drag that is down already comes
+  up all the same: its moves, its release and its letting go are posted to a
+  hung window, and the app takes them when it answers. A drag to a numbered
+  element is not dropped there, though. Nothing says what is at its end any
+  more, so the line ends with `refused` and the drag is let go, which drops
+  nothing. `window close` is posted without asking whether the window is hung,
+  and the app takes it when it answers.
+- A window inside another can hang alone, when another thread made it, of its
+  app or of another. A read of all of the window then lists one element in its
+  place and nothing of what is in it: a group with the title that Windows holds
+  for that window, `disabled` and `text-unread`. The rest of the window is read
+  and acted on as before, and what moved in it is answered. A read of that
+  element says why, with an `io` that a window inside the window is not
+  answering. The same `io` ends a read of or an action on an element that an
+  earlier snapshot listed in that window, a read of what is at a point in it,
+  and input posted to a point or an element in it. A picture of the window is
+  asked for as before; no run has shown what it holds of the hung part, or
+  whether Windows ends the drawing while that part hangs. Two things are not
+  told of: a part with no window of its own, as the page that a browser shows,
+  which can hang while the browser's window answers; and a window that stopped
+  taking messages less than those 5 seconds ago, which is waited for as a busy
+  one is.
 - Protected video comes out black in a picture, with no warning.
 - A typed key waits in its app's queue, so offhand types the next once the app
   has answered often enough to have taken it, for 3 seconds at most. A dialog that
