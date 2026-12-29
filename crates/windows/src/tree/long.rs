@@ -24,6 +24,7 @@
 
 use std::time::Duration;
 
+use offhand_core::platform::ElementHandle;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::core::Result;
@@ -48,21 +49,30 @@ impl TreeReader {
         answer
     }
 
-    /// `refresh` of an element of `window` that may be out of such a request,
-    /// waited for no longer than the usual time. The request is a copy: one
-    /// that is given up goes on, and holds what it was given.
+    /// `refresh` of the element behind `handle`, which may be out of such a
+    /// request, waited for no longer than the usual time. The request is a
+    /// copy: one that is given up goes on, and holds what it was given. None
+    /// when no window's latest snapshot gave that handle out.
     pub(crate) fn refresh_in_time(
         &self,
-        window: HWND,
-        element: &IUIAutomationElement,
-    ) -> Result<IUIAutomationElement> {
-        hung::awake(window)?;
-        // SAFETY: the request is a live COM object, which is all the call needs.
-        let of = (element.clone(), unsafe { self.element_request.Clone() }?);
-        until_modal::asked(self.timeout, of, |(element, request)| {
-            // SAFETY: both are live COM objects, which is all the call needs.
-            unsafe { element.BuildUpdatedCache(request) }
-        })
+        handle: ElementHandle,
+    ) -> Option<Result<IUIAutomationElement>> {
+        let (window, kept) = self.handles.find(handle.0)?;
+        let asked = || {
+            hung::awake(window)?;
+            hung::awake_inside(kept.window)?;
+            // SAFETY: the request is a live COM object, which is all the call needs.
+            let request = unsafe { self.element_request.Clone() }?;
+            until_modal::asked(
+                self.timeout,
+                (kept.element.clone(), request),
+                |(element, request)| {
+                    // SAFETY: both are live COM objects, which is all the call needs.
+                    unsafe { element.BuildUpdatedCache(request) }
+                },
+            )
+        };
+        Some(asked())
     }
 
     /// Sets how long the app may take over the requests from here on.

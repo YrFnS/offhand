@@ -15,16 +15,13 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_Full, AutomationElementMode_None, CUIAutomation8, IUIAutomation2,
     IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement, TreeScope_Subtree,
-    UIA_AriaRolePropertyId, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId,
-    UIA_ExpandCollapsePatternId, UIA_FrameworkIdPropertyId, UIA_InvokePatternId,
-    UIA_NamePropertyId, UIA_PATTERN_ID, UIA_ScrollPatternId, UIA_SelectionItemPatternId,
-    UIA_TogglePatternId, UIA_ValuePatternId,
+    UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_PATTERN_ID, UIA_ScrollPatternId,
+    UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ValuePatternId,
 };
 use windows::core::Result;
 
 use crate::cache::{self, request};
 use crate::handles::Handles;
-use crate::mapping::{self, Properties};
 use crate::window_list;
 
 mod above;
@@ -42,6 +39,8 @@ mod held;
 #[cfg(test)]
 mod held_tests;
 pub(crate) mod hung;
+#[cfg(test)]
+mod hung_tests;
 mod joined;
 #[cfg(test)]
 mod joined_tests;
@@ -75,9 +74,9 @@ mod unloaded;
 
 pub(crate) use asked::properties;
 use asked::{TREE_PROPERTIES, left_out};
-use held::Held;
 pub(crate) use held::VALUE_UNITS;
 pub(crate) use page::PageReads;
+use single::alone;
 
 /// The patterns an action goes through. Fetching a pattern reads none of
 /// its properties, so the Value pattern here asks for no value.
@@ -96,6 +95,8 @@ struct Kept {
     element: IUIAutomationElement,
     /// The snapshot treated it as a password field, or as inside one.
     password: bool,
+    /// The window it is, or the nearest above it (`hung`).
+    window: HWND,
 }
 
 pub(crate) struct TreeReader {
@@ -269,7 +270,7 @@ impl TreeReader {
                 &mut rows,
                 &self.without_id() as _,
             );
-            elements::element(&tree, held, (first, skip), &mut live, false)?
+            elements::element(&tree, held, (first, skip), &mut live, (false, hwnd))?
         };
         root.state.page_unread = page_unread;
         page::leave_out_behind(&tree, &mut root)?;
@@ -331,43 +332,4 @@ impl TreeReader {
         // SAFETY: both are live COM objects, which is all the call needs.
         unsafe { element.BuildUpdatedCache(&self.element_request) }
     }
-}
-
-/// `node` without its children. `properties` are its own, after the caller
-/// has decided whether it counts as a password field. `held` is what the
-/// query for it answered, and gives its value (`held::content`): the same
-/// for a snapshot and a read of one element, which both come through here.
-fn alone(
-    node: &IUIAutomationElement,
-    properties: &Properties,
-    handle: ElementHandle,
-    held: Option<Held>,
-) -> Result<RawElement> {
-    let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
-    let name = cache::text(node, UIA_NamePropertyId)?.unwrap_or_default();
-    let aria = cache::text(node, UIA_AriaRolePropertyId)?;
-    let mut state = mapping::state(properties);
-    state.text_unread = held
-        .as_ref()
-        .is_some_and(|held| held::cut(properties, held));
-    let value = match held {
-        Some(held) => {
-            let framework = cache::text(node, UIA_FrameworkIdPropertyId)?;
-            let framework = framework.as_deref().unwrap_or_default();
-            held::content(control_type, framework, properties, held)
-        }
-        None => None,
-    };
-    let control_type = crate::dates::control_type(control_type, properties.setting);
-    Ok(RawElement {
-        handle,
-        identity: None,
-        role: mapping::role_in_page(control_type, (aria.as_deref(), &name)),
-        name,
-        value,
-        state,
-        bounds: mapping::bounds(cache::rectangle(node)?),
-        capabilities: mapping::capabilities(properties),
-        children: Vec::new(),
-    })
 }

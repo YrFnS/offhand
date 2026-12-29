@@ -82,7 +82,7 @@ impl TreeReader {
         page: bool,
     ) -> Result<RawElement> {
         // Before the first request, which waits for a hung window's app.
-        hung::awake(hwnd)?;
+        hung::all_awake(hwnd)?;
         let most = MOST.max(self.long);
         if let Some(open) = self.open_lists(hwnd)? {
             return self.in_parts(hwnd, &open, next_handle, skip, most);
@@ -210,7 +210,7 @@ impl TreeReader {
                 &mut rows,
                 &self.without_id() as _,
             );
-            return element(&tree, held, given, live, inside_password);
+            return element(&tree, held, given, live, (inside_password, above));
         }
         let own = cache::number(node, UIA_NativeWindowHandlePropertyId)?;
         let mut lists = parts.open.lists.iter();
@@ -228,14 +228,15 @@ impl TreeReader {
         let now = self.refresh(node)?;
         let mut read = self.single(&now, handle, inside_password)?;
         let password = read.state.password;
-        parts.live.push(Kept {
-            element: now,
-            password,
-        });
         let window = match own {
             0 => above,
             own => HWND(own as isize as *mut _),
         };
+        parts.live.push(Kept {
+            element: now,
+            password,
+            window,
+        });
         for child in below.iter().filter(|child| !left_out(child, skip)) {
             read.children
                 .push(self.part(child, parts, (window, password))?);

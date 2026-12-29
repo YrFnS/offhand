@@ -72,11 +72,10 @@ impl WindowsPlatform {
     /// The `io` error for a failed request to a window's app. `could_not`
     /// finishes the sentence "UI Automation could not".
     pub(super) fn io_error(&self, error: &windows::core::Error, could_not: &str) -> Error {
-        let message = if hung::told(error) {
-            "the window is not answering Windows, which calls it hung; nothing was asked of its \
-             app and nothing was sent to it"
-                .to_owned()
-        } else if until_modal::timed_out(error) {
+        if let Some(hung) = hung::said(error) {
+            return hung;
+        }
+        let message = if until_modal::timed_out(error) {
             format!(
                 "the window's app did not answer in time (`limits.request_millis` is {}); it may \
                  be busy or hung",

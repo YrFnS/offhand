@@ -5,7 +5,7 @@
 //! desktop the test made before it makes a window, titled "stand-in".
 //! Nothing comes onto the person's screen, and nothing posts input.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
@@ -52,6 +52,21 @@ pub fn joins() -> bool {
     true
 }
 
+/// The file that wakes the stand-in whose program is `program`.
+fn flag(program: &Path) -> PathBuf {
+    program.with_extension("wake")
+}
+
+/// What a handler of the stand-in does to take no message: it waits here
+/// until its test wakes it (`Desk::wake`), for `most` at the longest.
+pub fn sleeps(most: Duration) {
+    let flag = flag(&std::env::current_exe().expect("this program has a path"));
+    let started = Instant::now();
+    while !flag.exists() && started.elapsed() < most {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 pub type Said = Result<(), Error>;
 
 /// The stand-in process, ended and its program file removed when dropped.
@@ -65,6 +80,7 @@ impl Drop for StandIn {
         _ = self.process.kill();
         _ = self.process.wait();
         _ = std::fs::remove_file(&self.program);
+        _ = std::fs::remove_file(flag(&self.program));
     }
 }
 
@@ -105,6 +121,11 @@ impl Desk {
             window,
             front,
         }
+    }
+
+    /// Ends what the stand-in `sleeps` in.
+    pub fn wake(&self) {
+        std::fs::write(flag(&self.stand_in.program), []).expect("the flag is written");
     }
 
     pub fn element(&mut self, window: WindowHandle, role: Role, name: &str) -> ElementHandle {

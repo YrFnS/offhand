@@ -149,6 +149,7 @@ impl TreeReader {
     /// `skip` show. None when nothing of it was on screen then, when it was
     /// never read, and while it takes a read in parts (`open_list`).
     pub(crate) fn moved(&mut self, hwnd: HWND, skip: &[HWND]) -> Result<Option<bool>> {
+        super::hung::all_awake(hwnd)?;
         if self.open_lists(hwnd)?.is_some() {
             return Ok(None);
         }

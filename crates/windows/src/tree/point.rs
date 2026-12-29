@@ -24,10 +24,11 @@ use windows::Win32::UI::Accessibility::{
     UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_FrameworkIdPropertyId,
     UIA_ListControlTypeId, UIA_TextControlTypeId,
 };
+use windows::Win32::UI::WindowsAndMessaging::WindowFromPoint;
 use windows::core::Result;
 
 use super::single::UNKEPT;
-use super::{TreeReader, alone, properties};
+use super::{TreeReader, alone, hung, properties};
 use crate::cache;
 
 /// The `FrameworkId` of what Chromium draws.
@@ -89,6 +90,10 @@ impl TreeReader {
     /// reads the element. Its value is never asked for, whatever it is: the
     /// safety gate judges a role, a name and a state.
     pub(crate) fn at(&self, hwnd: HWND, x: i32, y: i32) -> Result<Option<RawElement>> {
+        hung::awake(hwnd)?;
+        // SAFETY: the call takes the point by value and returns null where no
+        // window is.
+        hung::awake_within(hwnd, unsafe { WindowFromPoint(POINT { x, y }) })?;
         let place = self.place_request()?;
         let Some(found) = self.found(POINT { x, y }, &place)? else {
             return Ok(None);
