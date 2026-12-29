@@ -190,6 +190,32 @@ pub fn scripted(script: &str) -> Started {
     started(process.expect("Windows ships PowerShell"), "the script")
 }
 
+/// `scripted`, by the PowerShell `shell`: Windows PowerShell, or PowerShell 7
+/// (`pwsh`), whose Windows Forms and WPF are those of .NET and not of .NET
+/// Framework. The window may take `waits` times `PATIENCE` to show: that of
+/// PowerShell 7 took more than 30 s at times on GitHub's runner.
+pub fn scripted_by(shell: &str, script: &str, waits: u32) -> Result<Started, String> {
+    let mut command = quiet(shell);
+    command.args(["-NoProfile", "-STA", "-Command", script]);
+    let process = command.spawn().map_err(|error| {
+        if error.kind() == ErrorKind::NotFound {
+            format!("no {shell}")
+        } else {
+            format!("{shell} did not start: {error}")
+        }
+    })?;
+    let id = process.id();
+    // From here on, dropping this stops the process.
+    let mut started = Started {
+        window: HWND::default(),
+        stop: Stop::Child(process),
+    };
+    let window = (0..waits).find_map(|_| window_of(id));
+    let waited = PATIENCE * waits;
+    started.window = window.ok_or(format!("{shell} showed no window within {waited:?}"))?;
+    Ok(started)
+}
+
 /// The ids of the processes that run the program `image`.
 fn running(image: &str) -> Vec<u32> {
     let filter = format!("IMAGENAME eq {image}");

@@ -30,11 +30,15 @@
 //! Two modules here are checks and not measurements, and share the windows
 //! of `apps`: `canary`, to run before anything else starts Edge, and `web`,
 //! which reads and acts on a web page through `WindowsPlatform`.
+//!
+//! `items` is one more measurement, of the items of tabs, trees and lists,
+//! with windows of its own (`items_*.ps1`, `items.html`).
 
 #![cfg(windows)]
 
 mod apps;
 mod canary;
+mod items;
 mod measure;
 mod uia;
 mod web;
