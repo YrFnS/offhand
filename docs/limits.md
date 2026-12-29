@@ -362,6 +362,15 @@ of these is an open fault: those are in the
 
 - What was copied in a way that only its app can give, as an attachment dragged
   out of a mail program, cannot be put back. So no `clipboard` line changes it.
+- `offhand-panel` stays behind its icon in the notification area when its
+  window is closed. Windows may put a new icon into the overflow of that area,
+  behind the arrow beside it, where only the person brings it out. The program
+  and a task of the window go on all the same.
+- Slint, which that window is made with, does not tell the program whether
+  Windows took the icon. While Explorer is not running or does not answer, a
+  closed window has no icon to come back by, until Explorer starts again and is
+  given the icon. A task that is in the list of agents is stopped meanwhile by
+  the stop key, by `offhand stop`, or by the Stop of a second `offhand-panel`.
 
 ### The agent's own desktop
 
