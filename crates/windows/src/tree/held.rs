@@ -99,6 +99,19 @@ pub(super) fn condition(automation: &IUIAutomation2) -> Result<IUIAutomationCond
     unsafe { automation.CreateAndCondition(&not_password, &holds) }
 }
 
+/// `listed` without the password fields: what a request may ask of every
+/// element for what it holds.
+pub(super) fn no_password(
+    automation: &IUIAutomation2,
+    listed: &IUIAutomationCondition,
+) -> Result<IUIAutomationCondition> {
+    let is_none = &false.into();
+    // SAFETY: `automation` is a live COM object and the variant outlives the call.
+    let none = unsafe { automation.CreatePropertyCondition(UIA_IsPasswordPropertyId, is_none) }?;
+    // SAFETY: all three are live COM objects, which is all the call needs.
+    unsafe { automation.CreateAndCondition(listed, &none) }
+}
+
 /// Whether `condition` matches an element of that control type, from what
 /// the tree says of it: whether it is `valued`, which is to have the Value
 /// pattern, and whether it is a password field.
@@ -144,9 +157,10 @@ pub(super) fn said(described: Option<String>, value: Option<String>) -> Option<S
 /// that is a password field itself is not asked.
 ///
 /// The answer is joined to the tree by the runtime id of each element. For
-/// a tree with elements that have none, the request is `with_elements` in
-/// place of `plain`: its answer keeps each element, and is joined to the
-/// tree by place too (`joined`), which is the second that is returned.
+/// a tree with elements that have none and may hold something, the request
+/// is `with_elements` in place of `plain`: its answer has every element
+/// that is no password field, and those without an id are taken from it
+/// (`joined`), which is the second that is returned.
 pub(super) fn of_window(
     window: &IUIAutomationElement,
     tree: &IUIAutomationElement,
