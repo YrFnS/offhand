@@ -99,10 +99,16 @@ fn a_press_behind_is_refused_when_it_would_invoke_what_can_also_be_selected() {
         selected: Some(false),
         ..Properties::default()
     };
+    // One that `mapping::PRESSED_BEHIND` holds.
+    let measured = Properties {
+        pressed_behind: true,
+        ..invoke_and_select
+    };
     // Each with the pattern its press goes through, and whether that press
-    // brings a window that is not in front forward.
+    // is taken to bring a window that is not in front forward.
     let shapes = [
         (invoke_and_select, Press::Invoke, true),
+        (measured, Press::Invoke, false),
         (invoke_alone, Press::Invoke, false),
         (toggle, Press::Toggle, false),
         (select_alone, Press::Select, false),
@@ -113,8 +119,10 @@ fn a_press_behind_is_refused_when_it_would_invoke_what_can_also_be_selected() {
             for setting_off in [false, true] {
                 let why = refusal(&ElementAction::Press, &properties, in_front, setting_off);
                 let case = format!(
-                    "{through:?}, selectable {}, in front {in_front}, setting off {setting_off}",
-                    properties.selected.is_some()
+                    "{through:?}, selectable {}, measured {}, in front {in_front}, setting off \
+                     {setting_off}",
+                    properties.selected.is_some(),
+                    properties.pressed_behind
                 );
                 let may = in_front || (setting_off && !comes_forward);
                 assert_eq!(why.is_none(), may, "{case}");

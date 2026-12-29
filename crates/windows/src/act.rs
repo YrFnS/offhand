@@ -18,13 +18,14 @@
 //! place that decides.
 //!
 //! One Invoke breaks this with the setting off: on an item of Character
-//! Map's open list of fonts, a Win32 list item, it closed the list and
-//! brought the window to the front, 5 times of 5. Other frameworks were
-//! not measured. So for a window that is not in front, a press that would
-//! go through Invoke on an element that also offers SelectionItem is
-//! refused, whatever made the element. In front, and on the agent's own
-//! desktop, a press of such a Win32 item selects it, since its Invoke is a
-//! double click with the real mouse (`classic`).
+//! Map's open list of fonts, a Win32 list item that names no framework, it
+//! closed the list and brought the window to the front, 5 times of 5. So
+//! for a window that is not in front, a press that would go through Invoke
+//! on an element that also offers SelectionItem is refused, unless its
+//! framework and control type are a pair of `mapping::PRESSED_BEHIND`: see
+//! there what was measured. In front, and on the agent's own desktop, a
+//! press of such a Win32 item selects it, since its Invoke is a double
+//! click with the real mouse (`classic`).
 //!
 //! On the agent's own desktop no window is ever in front, and `alone`
 //! decides in place of `may_act`: see there what was measured.
@@ -150,7 +151,8 @@ pub(crate) fn scroll_calls(
 /// forward changes nothing. Behind, taking focus never may, and the other
 /// actions may only when UI Automation's `AutoSetFocus` setting is off
 /// (`auto_set_focus_off`). Even then a press may not when it would go
-/// through Invoke on an element that offers SelectionItem as well.
+/// through Invoke on an element that offers SelectionItem as well and was
+/// not measured to stay behind (`Properties::pressed_behind`).
 pub(crate) fn may_act(
     action: &ElementAction,
     properties: &Properties,
@@ -181,11 +183,13 @@ pub(crate) fn may_act(
             ))
         }
         ElementAction::Press => match press(properties) {
-            Some(Press::Invoke) if properties.selected.is_some() => Err(unsupported(
-                "pressing this element behind the front window would bring its window \
-                 forward; `select` chooses it where it is, and it can be pressed once its \
-                 window is in front",
-            )),
+            Some(Press::Invoke) if properties.selected.is_some() && !properties.pressed_behind => {
+                Err(unsupported(
+                    "pressing this element behind the front window would bring its window \
+                     forward; `select` chooses it where it is, and it can be pressed once \
+                     its window is in front",
+                ))
+            }
             // None is refused by `perform`, for what the element lacks.
             Some(Press::Invoke | Press::Toggle | Press::Select) | None => Ok(()),
         },
