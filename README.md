@@ -363,6 +363,16 @@ beside `offhand`. On Linux it needs fontconfig, which a desktop has. To build it
 yourself, run `cargo build --release` in the folder [`app`](app), which on Linux
 needs fontconfig's development files (`libfontconfig1-dev` on Ubuntu).
 
+Below the list the window starts a task of your own. Type it into Task and
+press Start task: the window runs `offhand run` on it. Enter in the field starts
+nothing. Mode is `dry-run`, `background`, `auto` or `drive`, or what the config
+file says, and everything else comes from the config file. A task in
+`background`, `auto` or `drive` mode on your own desktop needs the name of the
+app it works in, in App. Stop task stops the task with `offhand stop` when it is
+in the list, and ends its program when it is not, as with a dry run. Closing
+the window stops its task first. When the task has ended, the window shows its
+exit code and the last line offhand printed.
+
 The words of that window are English, and its columns run from left to right in
 every language: it has no translation yet, and no mirrored layout for a language
 that reads from right to left. A title in Arabic or Hebrew shows in its own
