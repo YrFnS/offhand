@@ -193,6 +193,8 @@ export component PanelWindow inherits Window {
     // `mode` and `app` are empty for what the config file says.
     callback start-task(task: string, mode: string, app: string);
     callback stop-task();
+    // Whether `text` holds a task: more than spaces.
+    pure callback is-task(text: string) -> bool;
 
     property <bool> about-shown;
 
@@ -366,32 +368,32 @@ export component PanelWindow inherits Window {
                 }
             }
 
+            // Above the task and not below it: a notice that comes, goes or
+            // gets longer moves the list, and nothing of the task.
+            if root.notice != "": Rectangle {
+                background: Palette.alternate-background;
+                Rectangle { y: 0; height: 1px; background: Theme.line; }
+                HorizontalLayout {
+                    padding: 10px;
+                    padding-left: Theme.edge;
+                    padding-right: Theme.edge;
+                    Said { text: root.notice; }
+                }
+            }
+
             Rectangle { height: 1px; background: Theme.line; }
+            // The task, in the order Tab goes: what it is and how it runs,
+            // then Start. Nothing in it changes its height, so nothing in it
+            // moves under a click.
             VerticalLayout {
                 padding: Theme.edge;
                 padding-top: 12px;
                 padding-bottom: 12px;
                 spacing: 8px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    // Enter in it starts nothing: only Start does.
-                    ask := LineEdit {
-                        horizontal-stretch: 1;
-                        placeholder-text: Words.ask-hint;
-                        accessible-label: Words.ask;
-                    }
-                    // Each has its own place, so that a second click on one
-                    // never lands on the other.
-                    Button {
-                        text: Words.start-task;
-                        enabled: root.task-state == TaskState.idle && ask.text != "";
-                        clicked => { root.start-task(ask.text, root.mode(), app.text); }
-                    }
-                    Button {
-                        text: Words.stop-task;
-                        enabled: root.task-state == TaskState.running;
-                        clicked => { root.stop-task(); }
-                    }
+                // Enter in it starts nothing: only Start does.
+                ask := LineEdit {
+                    placeholder-text: Words.ask-hint;
+                    accessible-label: Words.ask;
                 }
                 RadioGroup {
                     title: Words.mode;
@@ -427,17 +429,32 @@ export component PanelWindow inherits Window {
                         font-size: Theme.small;
                     }
                 }
-                if root.task-said != "": Said { text: root.task-said; }
-            }
-
-            if root.notice != "": Rectangle {
-                background: Palette.alternate-background;
-                Rectangle { y: 0; height: 1px; background: Theme.line; }
                 HorizontalLayout {
-                    padding: 10px;
-                    padding-left: Theme.edge;
-                    padding-right: Theme.edge;
-                    Said { text: root.notice; }
+                    spacing: 8px;
+                    // As high with nothing to say as with much, which scrolls.
+                    Said {
+                        height: 56px;
+                        horizontal-stretch: 1;
+                        text: root.task-said;
+                    }
+                    // Each has its own place, so that a second click on one
+                    // never lands on the other.
+                    VerticalLayout {
+                        alignment: start;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Button {
+                                text: Words.start-task;
+                                enabled: root.task-state == TaskState.idle && root.is-task(ask.text);
+                                clicked => { root.start-task(ask.text, root.mode(), app.text); }
+                            }
+                            Button {
+                                text: Words.stop-task;
+                                enabled: root.task-state == TaskState.running;
+                                clicked => { root.stop-task(); }
+                            }
+                        }
+                    }
                 }
             }
         }
