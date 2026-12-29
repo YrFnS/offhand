@@ -13,6 +13,12 @@
 //! answers a call with a box that says no is told as done as well: that box
 //! is what the next look at the window shows.
 //!
+//! UI Automation gives a call on an element the time that was set when the
+//! element was read, and not the time set when the call is made: an element
+//! out of a read of a whole window has that read's longer time (`tree::long`),
+//! and so has what is read again from it. So the wait for a call of UI
+//! Automation's ends here after the reader's timeout, as one that timed out.
+//!
 //! The call left behind is not cancelled. UI Automation's timeout ends it,
 //! or the box being closed; its thread then lets go of the pattern, of COM
 //! and of itself. A process that exits first takes the thread with it: what
@@ -21,7 +27,7 @@
 use std::iter::successors;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{E_FAIL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::StationsAndDesktops::{GetThreadDesktop, HDESK, SetThreadDesktop};
@@ -59,6 +65,10 @@ impl Pattern for IUIAutomationSelectionItemPattern {}
 impl Pattern for IUIAutomationExpandCollapsePattern {}
 impl Pattern for IUIAutomationValuePattern {}
 impl Pattern for IUIAutomationRangeValuePattern {}
+
+/// The window an element is in, and how long its app has for one call of
+/// UI Automation's: no time for a call that bounds each of its own steps.
+pub(crate) type App = (HWND, Option<Duration>);
 
 /// A pattern on its way to the thread that calls it.
 struct Sent<T: Pattern>(T);
@@ -110,11 +120,18 @@ pub(crate) fn timed_out(error: &Error) -> bool {
     error.code() == HRESULT(UIA_E_TIMEOUT as i32)
 }
 
-/// Waits for what `done` brings. A box that `blocked` sees meanwhile is the
-/// app's answer to a call that says nothing for `REFUSAL` more, or that
-/// timed out, so that call ends as done. Anything else the call said
-/// stands, and a call whose thread ended and said nothing has failed.
-pub(crate) fn wait(done: &Receiver<Result<()>>, blocked: impl Fn() -> bool) -> Result<()> {
+/// Waits for what `done` brings, for `most` when there is one: a call that
+/// has said nothing by then has timed out. A box that `blocked` sees
+/// meanwhile is the app's answer to a call that says nothing for `REFUSAL`
+/// more, or that timed out, so that call ends as done. Anything else the
+/// call said stands, and a call whose thread ended and said nothing has
+/// failed.
+pub(crate) fn wait(
+    done: &Receiver<Result<()>>,
+    most: Option<Duration>,
+    blocked: impl Fn() -> bool,
+) -> Result<()> {
+    let until = most.map(|most| Instant::now() + most);
     let mut boxed = false;
     let said = loop {
         match done.recv_timeout(if boxed { REFUSAL } else { LOOK }) {
@@ -122,6 +139,9 @@ pub(crate) fn wait(done: &Receiver<Result<()>>, blocked: impl Fn() -> bool) -> R
             Err(RecvTimeoutError::Timeout) if boxed => return Ok(()),
             Err(RecvTimeoutError::Timeout) => boxed = blocked(),
             Err(RecvTimeoutError::Disconnected) => return Err(E_FAIL.into()),
+        }
+        if !boxed && until.is_some_and(|until| Instant::now() >= until) {
+            break Err(HRESULT(UIA_E_TIMEOUT as i32).into());
         }
     };
     said.or_else(|error| {
@@ -134,10 +154,11 @@ pub(crate) fn wait(done: &Receiver<Result<()>>, blocked: impl Fn() -> bool) -> R
 }
 
 /// Makes `call` on `pattern`, of an element in `window`, and returns once it
-/// does, or once it has brought up a modal box. A window that was disabled
-/// before the call shows nothing by being so, and the call is waited out.
+/// does, once it has brought up a modal box, or after `most`. A window that
+/// was disabled before the call shows nothing by being so, and the call is
+/// waited out for as long.
 pub(crate) fn run<T: Pattern + 'static>(
-    window: HWND,
+    (window, most): App,
     pattern: T,
     call: impl FnOnce(&T) -> Result<()> + Send + 'static,
 ) -> Result<()> {
@@ -146,15 +167,17 @@ pub(crate) fn run<T: Pattern + 'static>(
         return call(&pattern);
     }
     let pattern = Sent(pattern);
-    apart(window, move || {
+    apart(window, most, move || {
         let pattern = pattern.take();
         call(&pattern)
     })
 }
 
-/// The same for a `call` that needs no pattern.
+/// The same for a `call` that needs no pattern. One that bounds each of its
+/// own steps has no `most`.
 pub(crate) fn apart(
     window: HWND,
+    most: Option<Duration>,
     call: impl FnOnce() -> Result<()> + Send + 'static,
 ) -> Result<()> {
     // SAFETY: the call takes a handle by value and fails for one that names
@@ -191,7 +214,7 @@ pub(crate) fn apart(
     }
     let new = |at: &HWND| !before.contains(at) && enabled(at) && answers(*at);
     let unowned = || !enabled(&last) && window_list::beside(last).iter().any(new);
-    wait(&done, || {
+    wait(&done, most, || {
         windows.iter().any(|window| modal(*window)) || unowned()
     })
 }

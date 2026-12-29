@@ -8,7 +8,6 @@
 
 use std::result;
 
-use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationRangeValuePattern, UIA_CONTROLTYPE_ID,
     UIA_RangeValuePatternId, UIA_SliderControlTypeId, UIA_SpinnerControlTypeId,
@@ -75,14 +74,14 @@ pub(crate) fn refuses(element: &IUIAutomationElement, text: &str) -> Result<Opti
     Ok(refusal(text, (least, most), fixed.as_bool()))
 }
 
-/// Sets `element` of `window` to the number `text` says.
+/// Sets `element`, of the window of `app`, to the number `text` says.
 pub(crate) fn set(
     element: &IUIAutomationElement,
-    window: HWND,
+    app: until_modal::App,
     text: &str,
 ) -> result::Result<(), Failed> {
     let to = number(text).ok_or(unsupported(NO_NUMBER))?;
-    let done = until_modal::run(window, pattern(element)?, move |range| {
+    let done = until_modal::run(app, pattern(element)?, move |range| {
         // SAFETY: `range` is a live COM object, which is all the call needs.
         unsafe { range.SetValue(to) }
     });

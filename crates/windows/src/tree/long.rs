@@ -10,6 +10,10 @@
 //!
 //! On the person's desktop it has as long: a table of 500 rows was given up
 //! there in the usual time (issue 160).
+//!
+//! An element out of such a request keeps the longer time for each later
+//! call on it, whatever time is set by then. The wait for an action's call
+//! ends after the usual time all the same (`until_modal`).
 
 use std::time::Duration;
 

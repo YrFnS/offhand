@@ -30,6 +30,7 @@
 //! decides in place of `may_act`: see there what was measured.
 
 use std::iter::{RepeatN, repeat_n};
+use std::time::Duration;
 
 use offhand_core::actions::Direction;
 use offhand_core::error::ErrorCode;
@@ -242,8 +243,8 @@ pub(crate) fn alone(action: &ElementAction, auto_set_focus_off: bool) -> Result<
 /// Performs `action` on `element`, which `TreeReader::refresh` has just
 /// read and which sits in the window `window`, of the agent's own desktop
 /// when `own`. `auto_set_focus_off` is the reader's. Each call to the
-/// element's app is bounded by the reader's timeout; a scroll makes one per
-/// step. One that brings up a modal box ends once the box is there
+/// element's app is bounded by the reader's timeout, `most`; a scroll makes
+/// one per step. One that brings up a modal box ends once the box is there
 /// (`until_modal`), but for a scroll and the focus, which are waited out.
 /// `classic` is what the action does in place of UI Automation's own call.
 pub(crate) fn perform(
@@ -252,8 +253,10 @@ pub(crate) fn perform(
     own: bool,
     action: &ElementAction,
     auto_set_focus_off: bool,
+    most: Duration,
     classic: Option<Classic>,
 ) -> Result<(), Failed> {
+    let app = (window, Some(most));
     // Read from what the refresh fetched: no call to the element's app.
     let properties = tree::properties(element)?;
     if own {
@@ -266,7 +269,7 @@ pub(crate) fn perform(
         return Err(unsupported("the element is disabled"));
     }
     if let Some(click @ Classic::Click(_)) = classic {
-        return Ok(until_modal::apart(window, || click.act(|| Ok(())))?);
+        return Ok(until_modal::apart(window, None, || click.act(|| Ok(())))?);
     }
     // An item of such a control is chosen, whatever else it offers.
     let press = (classic.as_ref()).map_or_else(|| press(&properties), |_| Some(Press::Select));
@@ -275,10 +278,10 @@ pub(crate) fn perform(
             Some(Press::Invoke) => {
                 let invoke: IUIAutomationInvokePattern = pattern(element, UIA_InvokePatternId)?;
                 // SAFETY: `invoke` is a live COM object, which is all the call needs.
-                until_modal::run(window, invoke, |invoke| unsafe { invoke.Invoke() })?;
+                until_modal::run(app, invoke, |invoke| unsafe { invoke.Invoke() })?;
             }
-            Some(Press::Toggle) => toggle(element, window)?,
-            Some(Press::Select) => select(element, window, classic)?,
+            Some(Press::Toggle) => toggle(element, app)?,
+            Some(Press::Select) => select(element, app, classic)?,
             None => {
                 return Err(unsupported(
                     "the element cannot be pressed through accessibility: it offers no \
@@ -297,14 +300,14 @@ pub(crate) fn perform(
             (Setting::Text | Setting::OptionOrText | Setting::Slider, _) => {
                 let value: IUIAutomationValuePattern = pattern(element, UIA_ValuePatternId)?;
                 let text = text.clone();
-                classic::run(classic, window, value, move |value| {
+                classic::run(classic, app, value, move |value| {
                     // SAFETY: `value` is a live COM object and the string
                     // outlives the call.
                     unsafe { value.SetValue(&string(&text)) }
                 })?;
             }
             // `WindowsPlatform::set_number` has asked for its range.
-            (Setting::Range, _) => range::set(element, window, text)?,
+            (Setting::Range, _) => range::set(element, app, text)?,
             (_, Some(true)) => return Err(unsupported("the element's value is read-only")),
             // Nothing, or what the platform sets another way: an option, a
             // row, a date.
@@ -326,33 +329,33 @@ pub(crate) fn perform(
                 unsafe { scroll.Scroll(horizontal, vertical) }?;
             }
         }
-        ElementAction::Toggle if properties.toggle.is_some() => toggle(element, window)?,
+        ElementAction::Toggle if properties.toggle.is_some() => toggle(element, app)?,
         ElementAction::Toggle => return Err(unsupported("the element cannot be toggled")),
         ElementAction::Select if properties.selected.is_some() => {
-            select(element, window, classic)?;
+            select(element, app, classic)?;
         }
         ElementAction::Select => return Err(unsupported("the element cannot be selected")),
-        ElementAction::Expand => fold(element, window, &properties, true)?,
-        ElementAction::Collapse => fold(element, window, &properties, false)?,
+        ElementAction::Expand => fold(element, app, &properties, true)?,
+        ElementAction::Collapse => fold(element, app, &properties, false)?,
     }
     Ok(())
 }
 
-fn toggle(element: &IUIAutomationElement, window: HWND) -> Result<(), Failed> {
+fn toggle(element: &IUIAutomationElement, app: until_modal::App) -> Result<(), Failed> {
     let toggle: IUIAutomationTogglePattern = pattern(element, UIA_TogglePatternId)?;
     // SAFETY: `toggle` is a live COM object, which is all the call needs.
-    let done = until_modal::run(window, toggle, |toggle| unsafe { toggle.Toggle() });
+    let done = until_modal::run(app, toggle, |toggle| unsafe { toggle.Toggle() });
     Ok(done?)
 }
 
 fn select(
     element: &IUIAutomationElement,
-    window: HWND,
+    app: until_modal::App,
     classic: Option<Classic>,
 ) -> Result<(), Failed> {
     let item: IUIAutomationSelectionItemPattern = pattern(element, UIA_SelectionItemPatternId)?;
     // SAFETY: `item` is a live COM object, which is all the call needs.
-    classic::run(classic, window, item, |item| unsafe { item.Select() })
+    classic::run(classic, app, item, |item| unsafe { item.Select() })
 }
 
 /// `text` for a provider. `BSTR::from("")` is a null pointer, which a field
@@ -375,7 +378,7 @@ fn pattern<T: Interface>(element: &IUIAutomationElement, id: UIA_PATTERN_ID) -> 
 /// Expands the element when `open`, and collapses it otherwise.
 fn fold(
     element: &IUIAutomationElement,
-    window: HWND,
+    app: until_modal::App,
     properties: &Properties,
     open: bool,
 ) -> Result<(), Failed> {
@@ -383,7 +386,7 @@ fn fold(
         return Err(unsupported("the element cannot be expanded or collapsed"));
     }
     let folds: IUIAutomationExpandCollapsePattern = pattern(element, UIA_ExpandCollapsePatternId)?;
-    let done = until_modal::run(window, folds, move |folds| {
+    let done = until_modal::run(app, folds, move |folds| {
         if open {
             // SAFETY: `folds` is a live COM object, which is all the call needs.
             unsafe { folds.Expand() }
