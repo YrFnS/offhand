@@ -379,9 +379,16 @@ the window still running. A click on the icon brings the window back. Its menu
 has Show the window, Stop all and Quit, and nothing in it starts a task. Stop
 all is that of the window; when the window has a task of its own, it also
 brings the window back, where that task has its Stop. Quit stops a task of the
-window first and ends the program when the task has ended. A Stop that did not
-stop keeps the program, and brings the window back to say so. On Linux there is
-no icon: closing the window stops its task first, and then ends the program.
+window first, and ends the program when the task has ended and every Stop that
+is under way has answered. A Stop that did not stop keeps the program, and
+brings the window back to say so. A task that ends behind the icon with another
+exit code than 0 brings the window back too. A window that comes back gives its
+keys to no button until you move to one, and Start task gives them up once it
+is pressed. Windows may keep the icon in the overflow of the notification area,
+and has none while Explorer is not running:
+[`docs/limits.md`](docs/limits.md#windows) says how a task is stopped then. On
+Linux there is no icon: closing the window stops its task first, and then ends
+the program.
 
 The words of that window are English, and its columns run from left to right in
 every language: it has no translation yet, and no mirrored layout for a language
