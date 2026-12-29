@@ -1,6 +1,7 @@
 <!doctype html>
-<!-- A page with tabs, a tree and a list, for the measurement of items. The
-     field whose id is lbl says what the page saw happen. -->
+<!-- A page with tabs, a tree, a list, a list made of other elements and a
+     drop-down list, for the measurement of items. The field whose id is lbl
+     says what the page saw happen. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -21,6 +22,18 @@
       <option>Red</option>
       <option>Green</option>
       <option selected>Blue</option>
+    </select>
+  </p>
+  <ul role="listbox" aria-label="Stones">
+    <li role="option" tabindex="0" aria-selected="false">Flint</li>
+    <li role="option" tabindex="-1" aria-selected="false">Chalk</li>
+    <li role="option" tabindex="-1" aria-selected="true">Slate</li>
+  </ul>
+  <p>
+    <select id="combo" aria-label="Wood">
+      <option>Pine</option>
+      <option>Fir</option>
+      <option selected>Yew</option>
     </select>
   </p>
   <script>
@@ -46,6 +59,12 @@
     const list = document.querySelector("select");
     list.addEventListener("change", () => note("list changed"));
     list.addEventListener("click", () => note("list clicked"));
+    for (const item of document.querySelectorAll("[role=option]")) {
+      item.addEventListener("click", () => { choose(item, "[role=option]"); note("option clicked"); });
+    }
+    const options = document.getElementById("combo");
+    options.addEventListener("change", () => note("drop-down option chosen"));
+    options.addEventListener("click", () => note("drop-down clicked"));
     document.addEventListener("mousedown", () => note("mouse button down"));
   </script>
 </body>

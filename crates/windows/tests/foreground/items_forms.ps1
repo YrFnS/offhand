@@ -1,5 +1,5 @@
-# A Windows Forms window with a tab control, a tree, a list box and a list
-# view, for the measurement of items. The label, whose AutomationId is lbl,
+# A Windows Forms window with a tab control, a tree, a list box, a list view
+# and a drop-down list, for the measurement of items. The label, whose AutomationId is lbl,
 # says what the window saw happen. The window stays until its process is
 # stopped.
 Add-Type -AssemblyName System.Windows.Forms
@@ -12,7 +12,7 @@ Add-Type -AssemblyName System.Drawing
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'offhand measurement (items, Windows Forms)'
-$form.ClientSize = New-Object System.Drawing.Size(284, 400)
+$form.ClientSize = New-Object System.Drawing.Size(284, 430)
 
 function New-Control($type, $name, $top, $height) {
     $control = New-Object ('System.Windows.Forms.' + $type)
@@ -37,6 +37,10 @@ $view.View = 'List'
 $view.MultiSelect = $false
 'Oak', 'Elm', 'Ash' | ForEach-Object { [void]$view.Items.Add($_) }
 $view.Items[2].Selected = $true
+$combo = New-Control ComboBox combo 394 24
+$combo.DropDownStyle = 'DropDownList'
+'Pine', 'Fir', 'Yew' | ForEach-Object { [void]$combo.Items.Add($_) }
+$combo.SelectedIndex = 2
 
 $script:seen = 0
 $label.Text = '0 seen, last: nothing'
@@ -52,7 +56,10 @@ $list.Add_SelectedIndexChanged({ Note 'list item chosen' })
 $list.Add_DoubleClick({ Note 'list double-clicked' })
 $view.Add_SelectedIndexChanged({ Note 'view item chosen' })
 $view.Add_ItemActivate({ Note 'view item opened' })
-foreach ($control in $tabs, $tree, $list, $view) {
+$combo.Add_SelectedIndexChanged({ Note 'drop-down option chosen' })
+$combo.Add_DropDown({ Note 'drop-down opened' })
+$combo.Add_DropDownClosed({ Note 'drop-down closed' })
+foreach ($control in $tabs, $tree, $list, $view, $combo) {
     $control.Add_MouseDown({ Note ('mouse button down on ' + $this.Name) })
 }
 

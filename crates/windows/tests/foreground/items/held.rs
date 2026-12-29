@@ -1,10 +1,11 @@
-//! How `items` holds `act::may_act` to what it measures. The rule lets an
-//! element that offers Invoke and SelectionItem be pressed behind the
+//! How `items` holds `behind::may_act` to what it measures. The rule lets
+//! an element that offers Invoke and SelectionItem be pressed behind the
 //! window in front only when its `FrameworkId` and control type are a pair
-//! of `PRESSED_BEHIND`, which is read here from the crate itself. So each
+//! of `PRESSED_BEHIND`, which is read here from the crate itself, it is in
+//! no drop-down list and its control answers UI Automation itself. So each
 //! such item is pressed through `WindowsPlatform::act` too, behind the
-//! cover, and `hold` fails when what offhand did and what the calls of the
-//! patterns showed are not what the list says.
+//! cover, and `hold` fails when offhand pressed what the calls of the
+//! patterns show to move something, or what the rule cannot let through.
 
 use std::thread::sleep;
 
@@ -16,7 +17,7 @@ use windows::Win32::UI::Accessibility::UIA_CONTROLTYPE_ID;
 use super::{SETTLE, calls};
 use crate::apps;
 
-/// What `act::may_act` says of a press it refuses for this reason.
+/// What `behind::may_act` says of a press it refuses for this reason.
 const REFUSAL: &str = "would bring its window forward";
 
 /// How many calls were made, and after how many of them the window in
@@ -44,9 +45,10 @@ impl Tally {
         )
     }
 
-    /// All of `times` calls were made, and each left the three alone.
-    fn left_alone(self, times: u32) -> bool {
-        self.calls == times && self.counts[..3].iter().all(|count| *count == times)
+    /// All of `times` calls were made, and each left the three alone and
+    /// took effect: a press that does nothing is not one to let through.
+    fn held(self, times: u32) -> bool {
+        self.calls == times && self.counts.iter().all(|count| *count == times)
     }
 }
 
@@ -61,9 +63,33 @@ pub struct Cell {
     pub name: String,
     pub framework: String,
     pub kind: UIA_CONTROLTYPE_ID,
+    /// What it names and what is above it, to print.
+    pub made_by: String,
+    /// It is an item of a list that the test opened: a drop-down list.
+    pub drop_down: bool,
     /// What the calls of its Invoke did.
     pub invoked: Tally,
     pub pressed: Pressed,
+}
+
+impl Cell {
+    /// The rule may let it through: it is of a pair of the list and in no
+    /// drop-down list. Whether the rule does is for what is above it to say.
+    fn may(&self) -> bool {
+        let of_a_pair = (PRESSED_BEHIND.iter())
+            .any(|(framework, kind)| self.framework == *framework && self.kind == *kind);
+        of_a_pair && !self.drop_down
+    }
+
+    /// Offhand pressed it.
+    fn let_through(&self) -> bool {
+        matches!(self.pressed, Ok(Ok(_)))
+    }
+
+    /// Offhand refused to press it, as one that would come forward.
+    fn refused(&self) -> bool {
+        matches!(&self.pressed, Ok(Err(why)) if why.contains(REFUSAL))
+    }
 }
 
 fn listed<'a>(root: &'a RawElement, name: &str) -> Option<&'a RawElement> {
@@ -93,39 +119,67 @@ pub fn press(platform: &mut WindowsPlatform, window: HWND, name: &str, cover: HW
     Ok(done.map(|()| stayed).map_err(|error| error.message))
 }
 
-/// Prints what the rule allows and what was seen of each item it decides
-/// for, and fails unless: every allowed pair was measured; the Invoke of
-/// each item of an allowed pair left the window in front, the keyboard and
-/// the pointer alone `times` of `times`, and offhand pressed it and left
-/// them alone too; offhand refused every other item it was asked to press;
-/// and it was asked for, and refused, the item of the framework `refused`.
-pub fn hold(cells: &[Cell], times: u32, refused: &str) {
+/// Prints what was seen of each item `behind::may_act` decides for, and
+/// fails unless all of this holds.
+///
+/// - Offhand was asked to press every one of them, behind the cover.
+/// - One it pressed is of a pair of the list and in no drop-down list. Its
+///   press left the window in front, the keyboard and the pointer alone,
+///   and its Invoke left them alone and took effect `times` of `times`.
+/// - Every other one it refused as one that would come forward.
+/// - It pressed each of `evidence`, the items the list rests on, and at
+///   least one item of each pair of the list.
+/// - It refused each of `refused`, the items whose Invoke was seen to bring
+///   a window forward, and each was there to be asked for.
+pub fn hold(cells: &[Cell], times: u32, evidence: &[&str], refused: &[&str]) {
     let mut wrong = Vec::new();
     for (framework, kind) in PRESSED_BEHIND {
-        let made = |cell: &&Cell| cell.framework == framework && cell.kind == kind;
+        let made =
+            |cell: &&Cell| cell.framework == framework && cell.kind == kind && cell.let_through();
         let on: Vec<&str> = cells.iter().filter(made).map(|cell| &*cell.name).collect();
         let pair = format!("FrameworkId {framework:?} with control type {}", kind.0);
-        println!("ALLOWED: a press behind the window in front, by {pair}: measured on {on:?}");
+        println!("ALLOWED: a press behind the window in front, by {pair}: pressed on {on:?}");
         if on.is_empty() {
-            wrong.push(format!("{pair} is allowed, and no such item was measured"));
+            wrong.push(format!(
+                "{pair} is on the list, and no such item was pressed"
+            ));
         }
     }
+    let named = |name: &str| cells.iter().find(|cell| cell.name == name);
+    for name in evidence {
+        if !named(name).is_some_and(Cell::let_through) {
+            wrong.push(format!(
+                "{name} is what the list rests on, and it was not found, or does not offer \
+                 Invoke and SelectionItem, or offhand did not press it"
+            ));
+        }
+    }
+    for name in refused {
+        if !named(name).is_some_and(Cell::refused) {
+            wrong.push(format!(
+                "the Invoke of {name} was seen to bring its window forward, and it was not \
+                 found, or does not offer Invoke and SelectionItem, or offhand did not refuse it"
+            ));
+        }
+    }
+    let (mut asked, mut others, mut refusals) = (0, 0, 0);
     for cell in cells {
-        let allowed = (PRESSED_BEHIND.iter())
-            .any(|(framework, kind)| cell.framework == *framework && cell.kind == *kind);
-        let right = match (&cell.pressed, allowed) {
-            (Ok(Ok(stayed)), true) => *stayed && cell.invoked.left_alone(times),
-            (Ok(Err(why)), false) => why.contains(REFUSAL),
-            // Not asked, so nothing is known of what the rule does there.
-            (Err(_), false) => !cell.name.starts_with(refused),
-            (Ok(Ok(_)), false) | (Ok(Err(_)) | Err(_), true) => false,
+        let may = cell.may();
+        let right = match &cell.pressed {
+            Ok(Ok(stayed)) => may && *stayed && cell.invoked.held(times),
+            Ok(Err(_)) => cell.refused(),
+            Err(_) => false,
         };
+        asked += usize::from(cell.pressed.is_ok());
+        others += u32::from(!may);
+        refusals += u32::from(!may && cell.refused());
         let line = format!(
-            "{}: FrameworkId {:?}, control type {}, allowed {allowed} | offhand's press ran and \
-             left all alone, or what it said: {:?} | its Invoke: {}",
+            "{}: made by {}, control type {}, in a list that was opened {} | offhand's press ran \
+             and left all alone, or what it said: {:?} | its Invoke: {}",
             cell.name,
-            cell.framework,
+            cell.made_by,
             cell.kind.0,
+            cell.drop_down,
             cell.pressed,
             cell.invoked.short()
         );
@@ -134,12 +188,18 @@ pub fn hold(cells: &[Cell], times: u32, refused: &str) {
             wrong.push(line);
         }
     }
-    if !cells.iter().any(|cell| cell.name.starts_with(refused)) {
-        wrong.push(format!("no item of {refused} was pressed through offhand"));
+    println!(
+        "ASKED: offhand was asked to press {asked} of the {} items that offer Invoke and \
+         SelectionItem, and refused {refusals} of the {others} that are of no pair of the list \
+         or in a list that was opened",
+        cells.len()
+    );
+    if asked != cells.len() || refusals != others {
+        wrong.push("offhand was not asked for every item, or pressed one it may not".to_owned());
     }
     let wrong = wrong.join("\n");
     assert!(
         wrong.is_empty(),
-        "`act::may_act` and what was measured disagree:\n{wrong}"
+        "`behind::may_act` and what was measured disagree:\n{wrong}"
     );
 }

@@ -10,7 +10,7 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use super::SETTLE;
-use crate::uia::By::{self, Kind, Named};
+use crate::uia::By::{self, Id, Kind, Named};
 use crate::uia::{self, Action, Element, Uia};
 
 /// One kind of item. A call goes to the first of `items` that is not
@@ -18,7 +18,7 @@ use crate::uia::{self, Action, Element, Uia};
 pub struct Control {
     pub name: &'static str,
     pub items: &'static [By],
-    /// What to expand when no item is in the tree.
+    /// What holds the items in a list that has to be opened: a combo box.
     pub opener: Option<By>,
 }
 
@@ -68,31 +68,48 @@ pub const OPEN_LIST: Control = Control {
     opener: Some(Named(UIA_ComboBoxControlTypeId, "Font :")),
 };
 
-/// The item of `control` to call, with its list opened when it has to be.
-pub fn target(uia: &Uia, window: HWND, control: &Control) -> Result<Element, String> {
-    let pick = || {
-        let found = |by: &By| uia.all(window, *by);
-        let all: Vec<Element> = control.items.iter().flat_map(found).collect();
-        let unselected = |item: &&Element| {
-            uia::state(Action::Select, item).is_ok_and(|selected| selected == "false")
-        };
-        all.iter().find(unselected).or(all.first()).cloned()
+/// The options of the combo box whose `AutomationId` is `combo`, which
+/// `items_forms.ps1` and `items.html` have: items of a drop-down list, as
+/// the fonts of Character Map are, of other frameworks.
+pub const DROP: Control = Control {
+    name: "drop-down-item",
+    items: &[
+        Named(UIA_ListItemControlTypeId, "Pine"),
+        Named(UIA_ListItemControlTypeId, "Fir"),
+    ],
+    opener: Some(Id("combo")),
+};
+/// The options of the list that `items.html` makes of other elements.
+pub const ARIA: Control = of(
+    "aria-option",
+    &[
+        Named(UIA_ListItemControlTypeId, "Flint"),
+        Named(UIA_ListItemControlTypeId, "Chalk"),
+    ],
+);
+
+/// The item of `control` to call, and what was done to open its list: a
+/// list that has an opener is open when its item is called.
+pub fn target(uia: &Uia, window: HWND, control: &Control) -> Result<(Element, String), String> {
+    let opened = control.opener.map_or_else(String::new, |by| {
+        let opened = uia.first(window, by).map(|opener| uia::expand(&opener));
+        // An open list is left as it is.
+        if !matches!(opened, Some(Ok(false))) {
+            sleep(SETTLE);
+        }
+        format!("what holds its list was found and asked to open, or was open: {opened:?}")
+    });
+    let found = |by: &By| uia.all(window, *by);
+    let all: Vec<Element> = control.items.iter().flat_map(found).collect();
+    let unselected = |item: &&Element| {
+        uia::state(Action::Select, item).is_ok_and(|selected| selected == "false")
     };
-    if let Some(found) = pick() {
-        return Ok(found);
-    }
+    let item = all.iter().find(unselected).or(all.first()).cloned();
     // What the window does hold, to tell a wrong name or kind from no item.
-    let missing = |opened: &str| {
+    let missing = || {
         let holds = uia.census(window, 40);
-        format!("the element was not found{opened}; its window holds {holds:?}")
+        format!("the element was not found | {opened} | its window holds {holds:?}")
     };
-    let opener = control.opener.and_then(|by| uia.first(window, by));
-    let opener = opener.ok_or_else(|| missing(""))?;
-    let opened = uia::expand(&opener);
-    sleep(SETTLE);
-    pick().ok_or_else(|| {
-        missing(&format!(
-            ", also once its holder was asked to open: {opened:?}"
-        ))
-    })
+    let item = item.ok_or_else(missing)?;
+    Ok((item, opened))
 }
