@@ -6,6 +6,12 @@
 # Slint's tree also names crates for phones, browsers and small systems,
 # which the window is never built for.
 targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-pc-windows-msvc", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin"]
+# Slint's tray names `ksni` for Linux. The window turns the tray on for
+# Windows only (`Cargo.toml`), so `ksni` is in the lock file and never
+# built: this check, which does not tell features by target, would count it
+# for Linux. The app job of `.github/workflows/ci.yml` fails if a Linux
+# build gets it.
+exclude = ["ksni"]
 
 [advisories]
 # Empty on purpose, as in `../deny.toml`.

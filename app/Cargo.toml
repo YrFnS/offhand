@@ -28,6 +28,13 @@ slint = { version = "1.19.1", default-features = false, features = [
     "std",
 ] }
 
+# The icon in the notification area, on Windows only. Slint's feature also
+# names `ksni`, its tray on Linux: this table does not reach Linux, so that
+# crate is in the lock file and never built (`deny.toml`, and the step of
+# `.github/workflows/ci.yml` that holds it).
+[target.'cfg(windows)'.dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["system-tray"] }
+
 [build-dependencies]
 # Turns `ui/*.slint` into Rust.
 slint-build = { version = "1.19.1", default-features = false, features = ["compat-1-18"] }

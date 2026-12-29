@@ -121,6 +121,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes libfontconfig1-dev
       - run: cargo fmt --check
+      # The icon in the notification area is for Windows only. Slint's crate
+      # for one on Linux, `ksni`, is in the lock file and left out of the
+      # licence check (app/deny.toml), because no Linux build gets it: this
+      # holds that, for both Linux targets of a release. `cargo tree` ends
+      # with 0 either way, and prints the crate only where a build gets it.
+      # When the lock file names it no longer, it fails, and this step and
+      # the line in app/deny.toml can go.
+      - if: matrix.os == 'ubuntu-latest'
+        run: |
+          built="$(cargo tree --locked --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu --edges normal,build --invert ksni)"
+          if [ -n "$built" ]; then
+            echo "error: a Linux build of the app window gets ksni:" >&2
+            echo "$built" >&2
+            exit 1
+          fi
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
 
