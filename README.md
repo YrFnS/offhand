@@ -369,9 +369,19 @@ nothing. Mode is `dry-run`, `background`, `auto` or `drive`, or what the config
 file says, and everything else comes from the config file. A task in
 `background`, `auto` or `drive` mode on your own desktop needs the name of the
 app it works in, in App. Stop task stops the task with `offhand stop` when it is
-in the list, and ends its program when it is not, as with a dry run. Closing
-the window stops its task first. When the task has ended, the window shows its
-exit code and the last line offhand printed.
+in the list, and ends its program when it is not, as with a dry run. When the
+task has ended, the window shows its exit code and the last line offhand
+printed.
+
+On Windows the program also has an icon in the notification area. Closing the
+window hides it there, and the program stays behind the icon, with a task of
+the window still running. A click on the icon brings the window back. Its menu
+has Show the window, Stop all and Quit, and nothing in it starts a task. Stop
+all is that of the window; when the window has a task of its own, it also
+brings the window back, where that task has its Stop. Quit stops a task of the
+window first and ends the program when the task has ended. A Stop that did not
+stop keeps the program, and brings the window back to say so. On Linux there is
+no icon: closing the window stops its task first, and then ends the program.
 
 The words of that window are English, and its columns run from left to right in
 every language: it has no translation yet, and no mirrored layout for a language

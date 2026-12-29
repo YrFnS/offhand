@@ -215,6 +215,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `offhand skill`: the guide for coding agents | A D | works | works | compiles |
 | `offhand-panel`: the list of agents with a Stop for each | A | works | compiles | none |
 | `offhand-panel`: a task typed into the window, started in a chosen mode and stopped there | G F P | compiles | compiles | none |
+| `offhand-panel`: an icon in the notification area that the program stays behind, with Show the window, Stop all and Quit | G F P | compiles | none | none |
 
 ### The loop
 
