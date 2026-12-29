@@ -32,7 +32,7 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::{HRESULT, Result};
 
 use super::columns::ToAsk;
-use super::{Kept, TreeReader, element, left_out};
+use super::{Kept, TreeReader, element, hung, left_out};
 use crate::cache;
 use crate::until_modal::timed_out;
 use crate::{combo_list, window_list};
@@ -80,6 +80,8 @@ impl TreeReader {
         skip: &[HWND],
         page: bool,
     ) -> Result<RawElement> {
+        // Before the first request, which waits for a hung window's app.
+        hung::awake(hwnd)?;
         let most = MOST.max(self.long);
         if let Some(open) = self.open_lists(hwnd)? {
             return self.in_parts(hwnd, &open, next_handle, skip, most);
