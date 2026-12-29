@@ -20,14 +20,17 @@
 //! rule makes of it. The item of Character Map's open list of fonts is one
 //! of them, and a list view item of Windows Forms on .NET Framework: the
 //! presses that were seen to bring a window forward. So are the options of
-//! a drop-down list of Windows Forms and of a page, which the rule refuses
-//! whatever these lines show of them.
+//! a drop-down list of Windows Forms on .NET and of a page, which the rule
+//! refuses whatever these lines show of them.
 //!
 //! A Character Map covers the window (`Run::covered`). A call is made only
 //! while that one is the window in front: otherwise the line says
-//! `NOT VERIFIED` and nothing is called. One line is printed for each
-//! framework, control and pattern, and all of them once more at the end.
-//! Then `held::hold` fails the test where the rule and the lines disagree.
+//! `NOT VERIFIED` and nothing is called. A window that came forward is not
+//! covered again, so it is ended before its next control and one more is
+//! started, and the items the rule rests on are called before any that was
+//! seen to do so. One line is printed for each framework, control and
+//! pattern, and all of them once more at the end. Then `held::hold` fails
+//! the test where the rule and the lines disagree.
 //!
 //! This posts no input and moves no pointer. An app may, in answer to a
 //! call: `act.rs` says the Invoke of a Win32 list item is a double click
@@ -56,24 +59,13 @@ const SETTLE: Duration = Duration::from_millis(300);
 const COMES: Duration = Duration::from_secs(3);
 /// How often the Invoke of an item is called.
 const REPEATS: u32 = 10;
-const CHARACTER_MAP: &str = "Win32(Character-Map)";
-/// The items the list of `behind.rs` rests on: offhand must press each.
-const EVIDENCE: [&str; 4] = [
-    "WinForms(.NET) tree-item",
-    "WinForms(.NET) list-item",
-    "WinForms(.NET) list-view-item",
-    "Chromium(Edge) list-item",
-];
-/// The items whose Invoke was seen to bring their window forward: offhand
-/// must refuse each.
-const COME_FORWARD: [&str; 2] = [
-    "Win32(Character-Map) open-list-item",
-    "WinForms(.NET-Framework) list-view-item",
-];
 
 const POWERSHELL: &str = "powershell";
 /// PowerShell 7, whose Windows Forms and WPF are those of .NET.
 const PWSH: &str = "pwsh";
+
+/// What starts a window to measure.
+type Start<'a> = &'a dyn Fn() -> Result<Started, String>;
 
 struct Run {
     uia: Uia,
@@ -192,9 +184,13 @@ impl Run {
 
     /// The item of `control` with offhand's own press of it, behind the
     /// cover, and what `behind.rs` tells such an item by. None for an item
-    /// that does not offer both Invoke and SelectionItem, or was not found.
+    /// that does not offer both Invoke and SelectionItem, or was not found,
+    /// or whose list was not opened: that is done behind the cover alone.
     fn pressed(&mut self, framework: &str, window: HWND, control: &Control) -> Option<Cell> {
         let cover = self.covered(window);
+        if control.opener.is_some() && cover.is_err() {
+            return None;
+        }
         let (item, _) = target(&self.uia, window, control).ok()?;
         if !(Pattern::Invoke.offered_by(&item) && Pattern::Select.offered_by(&item)) {
             return None;
@@ -281,16 +277,8 @@ impl Run {
         }
     }
 
-    /// Every pattern on every one of `controls` in the window that
-    /// `started` holds, which is stopped when this returns.
-    fn measure(
-        &mut self,
-        framework: &str,
-        started: Result<Started, String>,
-        witness: Option<By>,
-        controls: &[&Control],
-    ) {
-        let began = Instant::now();
+    /// The window `start` gives, once it shows one of `controls`.
+    fn ready(&self, start: Start, controls: &[&Control]) -> Result<Started, String> {
         // Any of the items, or what opens them: one that is missing has a
         // line of its own to say so.
         let any = |window: HWND| {
@@ -303,30 +291,44 @@ impl Run {
             let mut wanted = controls.iter().flat_map(wanted);
             wanted.find_map(|by| self.uia.first(window, by))
         };
-        let ready = started.and_then(|subject| {
-            let there = apps::wait_for(apps::PATIENCE, || any(subject.window));
-            let none = format!("its window showed no item within {:?}", apps::PATIENCE);
-            there.map(|_| subject).ok_or(none)
-        });
-        let subject = match ready {
-            Ok(subject) => subject,
-            Err(why) => {
-                println!("NOT VERIFIED: {why}: {framework} was not measured");
-                self.table
-                    .push(format!("{framework:<26}NOT VERIFIED: {why}"));
-                return;
-            }
-        };
-        let shown = began.elapsed().as_millis();
+        let subject = start()?;
+        let there = apps::wait_for(apps::PATIENCE, || any(subject.window));
+        let none = format!("its window showed no item within {:?}", apps::PATIENCE);
+        there.map(|_| subject).ok_or(none)
+    }
+
+    /// Every pattern on every one of `controls` in a window that `start`
+    /// gives, which is stopped when this returns.
+    fn measure(
+        &mut self,
+        framework: &str,
+        start: Start,
+        witness: Option<By>,
+        controls: &[&Control],
+    ) {
+        let began = Instant::now();
+        let mut subject: Option<Started> = None;
         for control in controls {
+            // What came forward is not covered again: that window is ended
+            // here, and the control gets one more.
+            let behind = subject.take().filter(|shown| !apps::in_front(shown.window));
+            let shown = match behind.map_or_else(|| self.ready(start, controls), Ok) {
+                Ok(shown) => shown,
+                Err(why) => {
+                    let from = control.name;
+                    println!("NOT VERIFIED: {why}: {framework} was not measured from {from} on");
+                    let line = format!("{framework:<26}{from:<16}NOT VERIFIED: {why}");
+                    self.table.push(line);
+                    return;
+                }
+            };
             for pattern in PATTERNS {
-                self.cell(framework, subject.window, witness, control, pattern);
+                self.cell(framework, shown.window, witness, control, pattern);
             }
+            subject = Some(shown);
         }
-        println!(
-            "{framework}: its window was ready after {shown} ms, and all of it took {} ms",
-            began.elapsed().as_millis()
-        );
+        let took = began.elapsed().as_millis();
+        println!("{framework}: all of it took {took} ms");
     }
 }
 
@@ -342,37 +344,40 @@ fn selects_and_presses_items_behind_the_window_in_front() {
         table: Vec::new(),
         cells: Vec::new(),
     };
-    let forms = include_str!("items_forms.ps1");
-    let wpf = include_str!("items_wpf.ps1");
-    let seen = Some(Id("lbl"));
-    // An item that brings its window forward comes last: what came forward
-    // is not covered again. On .NET Framework the list view item does, so
-    // the list that is opened has a window of its own there.
-    let (own, last) = ([&TAB, &TREE, &LIST], [&DROP]);
-    let (older, newer) = (
-        [&TAB, &TREE, &LIST, &VIEW],
-        [&TAB, &TREE, &LIST, &VIEW, &DROP],
+    let scripted = |shell: &'static str, script: &'static str| {
+        move || apps::scripted_by(shell, script, if shell == PWSH { 4 } else { 1 })
+    };
+    let (forms, wpf) = (
+        include_str!("items_forms.ps1"),
+        include_str!("items_wpf.ps1"),
     );
-    let win32 = include_str!("items_win32.ps1");
-    let scripted: [(_, _, _, _, &[&Control]); 6] = [
-        ("WinForms(.NET-Framework)", POWERSHELL, forms, seen, &older),
-        ("WinForms(.NET-Framework)", POWERSHELL, forms, seen, &last),
-        ("WPF(.NET-Framework)", POWERSHELL, wpf, seen, &own),
+    let (older_forms, newer_forms) = (scripted(POWERSHELL, forms), scripted(PWSH, forms));
+    let (older_wpf, newer_wpf) = (scripted(POWERSHELL, wpf), scripted(PWSH, wpf));
+    let win32 = scripted(POWERSHELL, include_str!("items_win32.ps1"));
+    let edge = || apps::edge(include_str!("items.html")).map_err(str::to_owned);
+    let character_map = || Ok(apps::character_map());
+    let seen = Some(Id("lbl"));
+    let (own, of_forms) = ([&TAB, &TREE, &LIST], [&TAB, &TREE, &LIST, &VIEW]);
+    let windows: [(_, Start, _, &[&Control]); 9] = [
+        // First the items the rule rests on, and what no call brought
+        // forward.
+        ("WinForms(.NET)", &newer_forms, seen, &of_forms),
+        ("Chromium(Edge)", &edge, seen, &own),
+        ("WPF(.NET-Framework)", &older_wpf, seen, &own),
         // This window does not say what it saw: Windows draws its controls.
-        ("Win32", POWERSHELL, win32, None, &own),
-        ("WinForms(.NET)", PWSH, forms, seen, &newer),
-        ("WPF(.NET)", PWSH, wpf, seen, &own),
+        ("Win32", &win32, None, &own),
+        ("WPF(.NET)", &newer_wpf, seen, &own),
+        // Then what a call brought forward, last in its window, and the
+        // lists that are opened. That of .NET Framework is not: its combo
+        // box offers no ExpandCollapse.
+        ("WinForms(.NET-Framework)", &older_forms, seen, &of_forms),
+        ("WinForms(.NET)", &newer_forms, seen, &[&DROP]),
+        ("Chromium(Edge)", &edge, seen, &[&ARIA, &DROP]),
+        ("Win32(Character-Map)", &character_map, None, &[&OPEN_LIST]),
     ];
-    for (framework, shell, script, witness, controls) in scripted {
-        let waits = if shell == PWSH { 4 } else { 1 };
-        let started = apps::scripted_by(shell, script, waits);
-        run.measure(framework, started, witness, controls);
+    for (framework, start, witness, controls) in windows {
+        run.measure(framework, start, witness, controls);
     }
-    let character_map = Ok(apps::character_map());
-    run.measure(CHARACTER_MAP, character_map, None, &[&OPEN_LIST]);
-    let edge = apps::edge(include_str!("items.html")).map_err(str::to_owned);
-    let of_a_page = [&TAB, &TREE, &LIST, &ARIA, &DROP];
-    run.measure("Chromium(Edge)", edge, seen, &of_a_page);
     drop(run.cover.take());
 
     println!(
@@ -385,5 +390,5 @@ fn selects_and_presses_items_behind_the_window_in_front() {
     for line in &run.table {
         println!("{line}");
     }
-    held::hold(&run.cells, REPEATS, &EVIDENCE, &COME_FORWARD);
+    held::hold(&run.cells, REPEATS);
 }
