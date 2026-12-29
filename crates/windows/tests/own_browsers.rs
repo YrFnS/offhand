@@ -160,9 +160,15 @@ fn look(platform: &mut WindowsPlatform, is: impl Fn(&RawElement) -> bool) -> Opt
 }
 
 /// A new temporary folder for `test`, and the names of what is in one.
+/// A folder for `test` in the temporary one, spelled as the disk spells it,
+/// which is how offhand names a profile folder to its browser: a runner of
+/// GitHub has a short name in the path of its temporary folder, and no
+/// browser's command line had that.
 fn temporary(test: &str) -> PathBuf {
     let folder = format!("offhand-own-browsers-{}-{test}", std::process::id());
-    std::env::temp_dir().join(folder)
+    let real = fs::canonicalize(std::env::temp_dir()).expect("the temporary folder is there");
+    let real = real.to_string_lossy();
+    PathBuf::from(real.strip_prefix(r"\\?\").unwrap_or(&real)).join(folder)
 }
 
 fn names(folder: &Path) -> Vec<String> {
