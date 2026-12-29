@@ -4,7 +4,7 @@
 use slint::CloseRequestResponse;
 
 use super::*;
-use crate::run::tests::Over;
+use crate::run::tests::{Over, process, runs};
 use crate::run::{Halt, Run};
 use crate::ui::TaskState;
 
@@ -236,6 +236,29 @@ fn a_press_on_stop_stops_the_task() {
         }
     }
     assert_eq!(lists(), 2);
+}
+
+#[test]
+fn a_task_that_left_the_list_is_not_called_ended_while_its_program_runs() {
+    let fake = Fake::new("gone").says("run.hang", "");
+    let (window, panel) = asked(&fake);
+    let run = start(&window, &panel, "a task").expect("a task that was started");
+    // In the list at the first look, and gone from it at the next one,
+    // which `offhand stop` is not called after.
+    let listed = fake::list(&[fake::agent(2, process(&run))]);
+    let fake = fake.says("agents.out", &listed);
+    let fake = fake.says("agents.then", &fake::list(&[]));
+    window.set_task_state(TaskState::Stopping);
+    let halt = run.0.halt(&fake.offhand());
+    assert_eq!(halt, Halt::Gone);
+    let mut calls = fake.calls();
+    calls.retain(|call| call != "run a task");
+    assert_eq!(calls, ["agents --json", "agents --json"]);
+    assert!(runs(&run) && !run.0.ended_here());
+    panel.task_halted(&window, &run.0, halt);
+    assert_eq!(offered(&window), [Some(false), Some(true)]);
+    let said = window.get_task_said();
+    assert!(said.contains("the program this window started still runs"));
 }
 
 #[test]
