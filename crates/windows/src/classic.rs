@@ -186,15 +186,17 @@ impl Classic {
 }
 
 /// Does what `classic` is, or `uia` on `pattern` without one, and waits for
-/// it as `until_modal::run` does.
+/// it as `until_modal::run` does: for `most` when the call is UI Automation's
+/// alone. Each message of a control has its own time.
 pub(crate) fn run<T: until_modal::Pattern + 'static>(
     classic: Option<Classic>,
-    window: HWND,
+    (window, most): until_modal::App,
     pattern: T,
     uia: impl FnOnce(&T) -> Result<()> + Send + 'static,
 ) -> result::Result<(), Failed> {
     let done = classic.clone();
-    until_modal::run(window, pattern, move |pattern| match classic {
+    let most = most.filter(|_| matches!(classic, None | Some(Classic::Row)));
+    until_modal::run((window, most), pattern, move |pattern| match classic {
         Some(classic) => classic.act(|| uia(pattern)),
         None => uia(pattern),
     })?;

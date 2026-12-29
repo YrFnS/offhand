@@ -127,7 +127,7 @@ pub(crate) fn set(
     let left = Arc::new(AtomicBool::new(false));
     let said = Arc::new(OnceLock::new());
     let (leave, says) = (Arc::clone(&left), Arc::clone(&said));
-    until_modal::apart(window, move || {
+    until_modal::apart(window, None, move || {
         let picker = Picker::open(of(), wait)?;
         if picker.is_open()? {
             _ = says.set(Some(OPEN.to_owned()));

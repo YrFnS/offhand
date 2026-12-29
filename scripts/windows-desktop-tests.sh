@@ -27,7 +27,6 @@ skip=(
   a_window_is_sent_whole_clicks_the_release_of_a_drag_and_nothing_of_a_refused_line
   toggles_expands_selects_and_collapses_in_front_and_behind
   a_look_sees_what_changed_on_screen_and_only_that
-  a_set_value_that_times_out_says_it_may_have_been_done
 )
 
 files=("$@")
