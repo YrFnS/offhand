@@ -6,8 +6,15 @@ use std::sync::Arc;
 
 use slint::{CloseRequestResponse, ComponentHandle};
 
-use super::Panel;
+use super::{Calls, Panel};
 use crate::ui::PanelWindow;
+
+impl Calls {
+    /// Whether a task of the window runs or a Stop is under way.
+    fn busy(&self) -> bool {
+        self.task.is_some() || self.stopping_all || !self.stopping.is_empty()
+    }
+}
 
 impl Panel {
     /// Brings the window in sight: from the icon, and for what went wrong,
@@ -24,6 +31,13 @@ impl Panel {
         }
     }
 
+    /// A Stop did not stop, or it is not known whether it did: the program
+    /// stays, also when it was asked to end, and says so in sight.
+    pub(super) fn tell(&self) {
+        self.calls().leaving = false;
+        self.show();
+    }
+
     /// Stop all of the icon: that of the window. It does not reach a task of
     /// this window that is not in the list, so with a task the window comes
     /// in sight, where the task says how it is and has its own Stop.
@@ -37,24 +51,31 @@ impl Panel {
 
     /// The person asks the program to end. A task of the window is stopped
     /// first, in sight: nobody would see it run, or stop it here. The
-    /// program ends when the task has, and not with a Stop that failed.
+    /// program ends when the task has, and when every Stop that is under
+    /// way has answered: not with one that failed.
     pub(super) fn quit(self: &Arc<Self>) {
         let Some(window) = self.window.upgrade() else {
             return;
         };
         let mut calls = self.calls();
-        if calls.task.is_none() {
-            drop(calls);
-            return self.leave(&window);
-        }
         calls.leaving = true;
+        let task = calls.task.is_some();
         drop(calls);
-        self.show();
-        self.stop_task();
+        if task {
+            self.show();
+            self.stop_task();
+        }
+        self.leave(&window);
     }
 
-    /// Ends the program: nothing of it stays in sight.
+    /// Ends the program that was asked to end, once no task runs and no
+    /// Stop is under way: nothing of it stays in sight.
     pub(super) fn leave(&self, window: &PanelWindow) {
+        let calls = self.calls();
+        if !calls.leaving || calls.busy() {
+            return;
+        }
+        drop(calls);
         _ = window.hide();
         if let Some(quit) = &self.calls().tray {
             quit();
@@ -72,6 +93,20 @@ impl Panel {
         drop(calls);
         self.quit();
         CloseRequestResponse::KeepWindowShown
+    }
+
+    /// The event loop has ended: nothing of the program is in sight. With a
+    /// task, that is the window closed behind an icon that was never there.
+    /// Then the program goes on, as where there is no icon: the window comes
+    /// back and the task is stopped first.
+    pub(super) fn goes_on(self: &Arc<Self>) -> bool {
+        let mut calls = self.calls();
+        if calls.task.is_none() || calls.tray.take().is_none() {
+            return false;
+        }
+        drop(calls);
+        self.quit();
+        true
     }
 }
 

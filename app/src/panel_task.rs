@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering::SeqCst;
 
-use slint::Global;
+use slint::{ComponentHandle, Global};
 
 use super::{Panel, reason};
 use crate::offhand::Offhand;
@@ -34,6 +34,8 @@ impl Panel {
             }
         };
         calls.task = Some(run.clone());
+        // Who starts a task is not on the way out.
+        calls.leaving = false;
         drop(calls);
         window.set_task_state(TaskState::Running);
         window.set_task_said(words.get_task_running());
@@ -60,8 +62,13 @@ impl Panel {
         }
         let mut calls = self.calls();
         calls.task = None;
-        let leaving = std::mem::take(&mut calls.leaving);
+        let leaving = calls.leaving;
         drop(calls);
+        // An end that is not a good one is told in sight, also behind the
+        // icon. Not the one a program waits for that was asked to end.
+        if !leaving && end.code != "0" && !window.window().is_visible() {
+            self.show();
+        }
         let words = Words::get(window);
         window.set_task_state(TaskState::Idle);
         window.set_task_said(if run.ended_here() {
@@ -74,8 +81,17 @@ impl Panel {
         } else {
             words.invoke_task_ended(end.code.into(), end.said.into())
         });
-        if leaving {
-            self.leave(window);
+        self.leave(window);
+    }
+
+    /// Stop all has answered. It stops what is in the list, which a task of
+    /// this window may not be: one that still runs says so, and what stops
+    /// it.
+    pub(super) fn outlived_stop_all(&self, window: &PanelWindow) {
+        let task = self.calls().task.clone();
+        // Not over what its own Stop, which is under way, will say.
+        if task.is_some_and(|run| !run.stopping.load(SeqCst)) {
+            window.set_task_said(Words::get(window).get_task_after_stop_all());
         }
     }
 
@@ -133,8 +149,7 @@ impl Panel {
         // window says so in sight, also when it was closed behind the icon.
         // With one that was stopped it ends as the task's program does.
         if !stopped {
-            self.calls().leaving = false;
-            self.show();
+            self.tell();
         }
         // Until its program has ended, it can be stopped again.
         window.set_task_state(TaskState::Running);

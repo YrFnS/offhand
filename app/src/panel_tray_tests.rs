@@ -4,6 +4,16 @@
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 use super::*;
+use crate::run::End;
+
+/// The agent whose Stop was pressed.
+fn agent_2() -> AgentRow {
+    AgentRow {
+        number: "2".into(),
+        id: "a20".into(),
+        ..Default::default()
+    }
+}
 
 /// The window as it is behind an icon. True once the program was told to
 /// end.
@@ -132,6 +142,13 @@ fn stop_all_of_the_icon_shows_the_window_that_has_a_task() {
     // The task is stopped in the window, by its own Stop.
     assert!(in_sight(&window) && runs(&run));
     assert_eq!(offered(&window), [Some(false), Some(true)]);
+    // And the window says so, once Stop all has answered.
+    panel.all_stopped(&window, Ok(0));
+    assert_eq!(
+        window.get_task_said(),
+        "The task of this window still runs after Stop all. Press Stop task to stop it."
+    );
+    assert_eq!(offered(&window), [Some(false), Some(true)]);
 }
 
 #[test]
@@ -162,6 +179,85 @@ fn a_window_that_comes_back_takes_no_key_for_a_button() {
     at_start(&window);
     press(&window, Key::Return);
     ends(&window, &panel);
+}
+
+#[test]
+fn quit_waits_for_the_stops_under_way_and_stays_when_one_failed() {
+    let fake = Fake::new("quit-waits");
+    let (window, panel, ended) = behind_the_icon(&fake);
+    window.hide().unwrap();
+    panel.stop_all();
+    panel.quit();
+    assert!(!ended.load(SeqCst) && panel.calls().leaving);
+    // It failed: the program stays, and says so in sight.
+    panel.all_stopped(&window, fake.offhand().stop_all());
+    assert!(in_sight(&window) && !ended.load(SeqCst) && !panel.calls().leaving);
+    assert!(
+        window
+            .get_notice()
+            .starts_with("It is not known which agents")
+    );
+    // Two that stop: the program ends with the answer of the second.
+    window.hide().unwrap();
+    panel.stop_all();
+    panel.stop(agent_2());
+    panel.quit();
+    panel.all_stopped(&window, Ok(1));
+    assert!(!ended.load(SeqCst));
+    panel.one_stopped(&window, &agent_2(), Ok(Stop::Stopped));
+    assert!(ended.load(SeqCst) && !in_sight(&window));
+}
+
+#[test]
+fn a_stop_of_one_agent_that_failed_is_told_in_sight() {
+    let fake = Fake::new("icon-stop-one");
+    let (window, panel, _ended) = behind_the_icon(&fake);
+    window.hide().unwrap();
+    panel.one_stopped(&window, &agent_2(), Ok(Stop::Stopped));
+    assert!(!in_sight(&window));
+    panel.one_stopped(&window, &agent_2(), Ok(Stop::LeftRunning));
+    assert!(in_sight(&window));
+    assert_eq!(window.get_notice(), "offhand did not stop agent 2.");
+}
+
+#[test]
+fn a_task_that_ended_badly_behind_the_icon_is_told_in_sight() {
+    let fake = Fake::new("bad-end");
+    let (window, panel, ended) = behind_the_icon(&fake);
+    let ended_with = |code: &str| {
+        window.show().unwrap();
+        let run = start(&window, &panel, "a task").expect("a task that was started");
+        window.hide().unwrap();
+        let (code, said) = (code.into(), String::new());
+        panel.task_ended(&window, &run.0, End { code, said });
+    };
+    // A good end stays quiet.
+    ended_with("0");
+    assert!(!in_sight(&window));
+    ended_with("3");
+    assert!(in_sight(&window) && !ended.load(SeqCst));
+    assert_eq!(window.get_task_said(), "The task ended, exit code 3.");
+}
+
+#[test]
+fn a_program_whose_icon_never_came_stops_its_task_before_it_ends() {
+    let fake = Fake::new("no-icon").says("run.hang", "");
+    let fake = fake.says("agents.out", &fake::list(&[]));
+    let (window, panel, ended) = behind_the_icon(&fake);
+    let run = start(&window, &panel, "a task").expect("a task that was started");
+    window.window().dispatch_event(WindowEvent::CloseRequested);
+    assert!(!in_sight(&window));
+    // The event loop ends there only when no icon holds the program. It
+    // goes on then, with the window back and the task being stopped.
+    assert!(panel.goes_on());
+    assert!(in_sight(&window) && !ended.load(SeqCst));
+    assert_eq!(window.get_task_said(), "Stopping the task.");
+    // As where there is no icon: closing stops first, and ends after.
+    window.window().dispatch_event(WindowEvent::CloseRequested);
+    assert!(in_sight(&window));
+    let end = run.0.end();
+    panel.task_ended(&window, &run.0, end);
+    assert!(!in_sight(&window) && !panel.goes_on());
 }
 
 /// What Slint makes the icon of on Windows: an image it can read as pixels.
