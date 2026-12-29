@@ -306,8 +306,11 @@ fn item(
     let Some(kind) = control.kind()? else {
         return Ok(None);
     };
+    // It waits for the window's thread, 5.7 s for one that was busy so long,
+    // so it has the usual time: no answer by then is no provider of its own.
     // SAFETY: the call takes the handle by value, whatever it names.
-    let own_provider = unsafe { UiaHasServerSideProvider(window) }.as_bool();
+    let ask = |window: &HWND| Ok(unsafe { UiaHasServerSideProvider(*window) }.as_bool());
+    let own_provider = until_modal::asked(wait, window, ask).unwrap_or(false);
     // UI Automation numbers the items of a control it stands in for from 1.
     let place = || {
         // SAFETY: `element` is a live COM object, which is all the call needs.
