@@ -9,7 +9,7 @@ use windows::core::Result;
 
 use super::held::{self, Holdings};
 use super::joined::{self, Joined};
-use super::{Kept, alone, columns, left_out, no_id, parts, properties, unloaded};
+use super::{Kept, alone, columns, hung, left_out, no_id, parts, properties, unloaded};
 use crate::cache;
 
 /// What the elements of a tree hold: by runtime id, the second answer's
@@ -27,7 +27,8 @@ pub(super) type HeldBy<'a> = (
 /// A child that is one of the windows `skip` names is left out with all
 /// below it. `inside_password` is true below a password field: whatever
 /// sits inside one is treated as one too, so no part of it keeps a value.
-/// `above` is the nearest window above `node`.
+/// `above` is the nearest window above `node`. A window inside that is hung
+/// is one element, with nothing below it (`hung::unread`).
 pub(super) fn element(
     node: &IUIAutomationElement,
     (holdings, joined, rows, no_id): HeldBy<'_>,
@@ -52,6 +53,9 @@ pub(super) fn element(
         password: properties.password,
         window,
     });
+    if let Some(unread) = hung::unread(handle, (window, above)) {
+        return Ok(unread);
+    }
     // The condition in `read` already left password fields out of
     // `holdings`; `alone` leaves out what is inside one, and `no_id` takes
     // nothing that was joined to it.

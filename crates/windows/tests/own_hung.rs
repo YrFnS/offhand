@@ -2,8 +2,9 @@
 //! calls hung, which it does some 5 s after the window's thread last took a
 //! message, on a desktop of offhand's own: nothing is asked of the app and
 //! nothing is sent to it, but the release of a button that is down. So it
-//! is for a window inside that hangs alone. Before that the app is only
-//! busy, and is waited for as long as a request may take. Ignored by
+//! is for what is in a window inside that hangs alone, which a read of all
+//! of the window leaves out. Before that the app is only busy, and is
+//! waited for as long as a request may take. Ignored by
 //! default; run one at a time by name, with
 //! `cargo test -p offhand-windows --test own_hung -- --ignored --exact
 //! input_posted_to_a_hung_window_is_not_queued --nocapture`.
@@ -25,9 +26,9 @@ mod own_hung_desk;
 #[allow(dead_code)]
 mod own_stand_in;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use offhand_core::actions::{Button, Direction};
+use offhand_core::actions::{Button, Direction, Key};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Role;
 use offhand_core::platform::{
@@ -118,6 +119,10 @@ fn input_posted_to_a_hung_window_is_not_queued() {
             amount: 1,
         },
         Posted::Text { to, text },
+        Posted::Key {
+            to,
+            key: Key::Char('a'),
+        },
     ];
     for what in posts {
         let post = || it.desk.platform.post(window, &what);
@@ -155,33 +160,50 @@ fn the_button_of_a_drag_comes_up_in_a_window_that_hung_since_it_went_down() {
 
 #[test]
 #[ignore = "makes a desktop of its own and a window on it"]
-fn what_is_in_a_hung_window_inside_is_not_read_and_not_acted_on() {
+fn a_hung_window_inside_is_left_out_and_the_rest_is_read() {
     let mut it = Sleeper::new().sleep(true, true);
     let window = it.desk.window;
     let sleep = it.part(true, Role::Button, "Inner sleep").handle;
     let button = it.part(true, Role::Button, "");
+    let to = it.part(true, Role::TextField, "").handle;
     let outside = it.part(false, Role::Button, "Sleep").handle;
     let (x, y) = middle(&button);
     // The read of the element with the keyboard is held to its answer only
     // where Windows says that the keyboard is in there.
     let inside = it.keyboard_in_a_hung_window_inside();
     let platform = &mut it.desk.platform;
+    // What was listed in it before it hung is not read and not acted on.
     let one = || platform.element(sleep).map(|now| now.name);
     refused(true, timed("one element inside", one));
     let press = || platform.act(button.handle, &ElementAction::Press);
     refused(true, timed("a press inside", press));
     let there = || platform.element_at(window, x, y).map(drop);
     refused(true, timed("what is at a point inside", there));
-    let click = Posted::Click {
-        x,
-        y,
-        button: Button::Left,
-        double: false,
-    };
-    refused(
-        true,
-        timed("a click inside", || platform.post(window, &click)),
-    );
+    let (button, double, key) = (Button::Left, false, Key::Char('a'));
+    let posts = [
+        Posted::Click {
+            x,
+            y,
+            button,
+            double,
+        },
+        Posted::Key { to, key },
+        Posted::Drag {
+            x,
+            y,
+            part: DragPart::Press,
+        },
+    ];
+    for what in posts {
+        let post = || platform.post(window, &what);
+        refused(true, timed(&format!("{what:?} inside"), post));
+    }
+    // No button went down: there is none to come up.
+    let part = DragPart::Release;
+    let up = timed("a release after the press that was refused", || {
+        platform.post(window, &Posted::Drag { x, y, part })
+    });
+    assert_eq!(up.1.map_err(|said| said.code), Err(ErrorCode::StaleRef));
     let focused = || platform.focused(window).map(drop);
     let focused = timed("the element with the keyboard", focused);
     println!("RAN: Windows says the keyboard is in the hung window inside: {inside}");
@@ -191,8 +213,42 @@ fn what_is_in_a_hung_window_inside_is_not_read_and_not_acted_on() {
     // What is outside it answers as ever.
     let one = || platform.element(outside).map(|now| now.name);
     assert_eq!(timed("one element outside", one).1, Ok("Sleep".to_owned()));
-    let all = || platform.snapshot(window).map(drop);
-    refused(true, timed("all of the window", all));
+    // All of the window is read, with one element in place of the hung one.
+    let started = Instant::now();
+    let root = platform.snapshot(window).expect("the rest is read");
+    let listed = own_desk::all(&root);
+    let named = |name: &str| listed.iter().find(|now| now.name == name).copied();
+    let unread = named("inner").expect("the window inside is listed");
+    println!(
+        "RAN: all of the window: {:?}, Ok with {} elements; for the window inside {:?} {:?}, \
+         enabled {}, text_unread {}, {} below",
+        started.elapsed(),
+        listed.len(),
+        unread.role,
+        unread.name,
+        unread.state.enabled,
+        unread.state.text_unread,
+        unread.children.len()
+    );
+    assert!(unread.state.text_unread && !unread.state.enabled && unread.children.is_empty());
+    assert!(named("Inner sleep").is_none(), "nothing in it is listed");
+    // That element says why, and what is outside is read by its new number.
+    let why = || platform.element(unread.handle).map(|now| now.name);
+    refused(true, timed("the element in its place", why));
+    let outside = named("Sleep").expect("the rest is listed").handle;
+    let one = || platform.element(outside).map(|now| now.name);
+    assert_eq!(
+        timed("one element outside, read anew", one).1,
+        Ok("Sleep".to_owned())
+    );
+    let moved = timed("what moved", || platform.moved(window));
+    assert!(moved.1.is_ok(), "{moved:?}");
+    // The picture is asked for; whether Windows draws it while a part hangs
+    // is what the line says.
+    let picture = || platform.capture(CaptureTarget::Window(window)).map(drop);
+    let picture = timed("the picture", picture);
+    let hung = |said: &Error| said.message.contains("calls it hung");
+    assert!(!picture.1.as_ref().is_err_and(hung), "{picture:?}");
     let it = it.woken();
     assert_eq!(it.mark(true).0, "idle");
     it.desk.end();
