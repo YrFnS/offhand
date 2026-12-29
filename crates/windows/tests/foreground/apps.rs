@@ -37,8 +37,9 @@ enum Stop {
     Child(Child),
     /// Calculator, which Windows started for us, by its process id.
     Calculator(u32),
-    /// Edge, with the folder that holds its profile and its page.
-    Edge(Child, PathBuf),
+    /// A browser, with the name of its program and the folder that holds
+    /// its profile and its page.
+    Browser(Child, String, PathBuf),
 }
 
 impl Started {
@@ -46,7 +47,7 @@ impl Started {
     /// until this is dropped. None for any other window.
     pub fn profile(&self) -> Option<PathBuf> {
         match &self.stop {
-            Stop::Edge(_, folder) => Some(folder.join("profile")),
+            Stop::Browser(_, _, folder) => Some(folder.join("profile")),
             Stop::Child(_) | Stop::Calculator(_) => None,
         }
     }
@@ -63,23 +64,29 @@ impl Drop for Started {
                 let gone = || CALCULATORS.iter().all(|image| running(image).is_empty());
                 _ = wait_for(Duration::from_secs(5), || gone().then_some(()));
             }
-            Stop::Edge(browser, folder) => {
+            Stop::Browser(browser, image, folder) => {
                 stop(browser);
-                // The browser's other processes, known by the folder in
-                // their command line, which no other Edge was given.
-                let ours = format!(
-                    "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | \
-                     Where-Object {{ $_.CommandLine -and $_.CommandLine.Contains('{}') }} | \
-                     ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}",
-                    folder.display()
-                );
-                _ = powershell(&ours).stderr(Stdio::null()).status();
+                let end = "Stop-Process -Id $_.ProcessId -Force";
+                _ = of_the_folder(image, folder, end).status();
                 // A process that has just been stopped holds its files a moment longer.
                 let removed = || fs::remove_dir_all(&*folder).ok();
                 _ = wait_for(Duration::from_secs(5), removed);
             }
         }
     }
+}
+
+/// PowerShell that does `then` with each process of the browser `image`
+/// that has `folder` in its command line, which no other browser was given.
+fn of_the_folder(image: &str, folder: &Path, then: &str) -> Command {
+    let mut command = powershell(&format!(
+        "Get-CimInstance Win32_Process -Filter \"Name='{image}'\" | \
+         Where-Object {{ $_.CommandLine -and $_.CommandLine.Contains('{}') }} | \
+         ForEach-Object {{ {then} }}",
+        folder.display()
+    ));
+    command.stderr(Stdio::null());
+    command
 }
 
 fn stop(process: &mut Child) {
@@ -125,7 +132,7 @@ pub fn in_front(window: HWND) -> bool {
     front == window || unsafe { GetAncestor(front, GA_ROOTOWNER) } == window
 }
 
-fn top_level() -> Vec<HWND> {
+pub fn top_level() -> Vec<HWND> {
     unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
         // SAFETY: `found` is the pointer `top_level` gave `EnumWindows`,
         // which calls back only on that thread and before it returns, so
@@ -154,15 +161,20 @@ fn process(hwnd: HWND) -> u32 {
 /// The visible window of the process `id` that no other window owns: its
 /// own, or the frame Windows puts around a packaged app.
 fn window_of(id: u32) -> Option<HWND> {
+    wait_for(PATIENCE, || shown_of(&[id]))
+}
+
+/// `window_of` for any of the processes `ids`, as it is now.
+fn shown_of(ids: &[u32]) -> Option<HWND> {
     let shows = |&hwnd: &HWND| {
         // SAFETY: a handle that names no window makes each call fail.
         let (visible, owned) = unsafe { (IsWindowVisible(hwnd), GetWindow(hwnd, GW_OWNER)) };
         // SAFETY: as above, and the class name is a literal that ends in a zero.
         let content = unsafe { FindWindowExW(Some(hwnd), None, CORE_WINDOW, PCWSTR::null()) };
-        let holds = process(hwnd) == id || content.is_ok_and(|content| process(content) == id);
-        visible.as_bool() && owned.is_err() && holds
+        let of_one = |hwnd: HWND| ids.contains(&process(hwnd));
+        visible.as_bool() && owned.is_err() && (of_one(hwnd) || content.is_ok_and(of_one))
     };
-    wait_for(PATIENCE, || top_level().into_iter().find(shows))
+    top_level().into_iter().find(shows)
 }
 
 fn started(mut process: Child, what: &str) -> Started {
@@ -316,9 +328,58 @@ pub fn edge(page: &str) -> Result<Started, &'static str> {
     // From here on, dropping this stops Edge and removes the folder.
     let mut started = Started {
         window: HWND::default(),
-        stop: Stop::Edge(browser, folder),
+        stop: Stop::Browser(browser, "msedge.exe".to_owned(), folder),
     };
     started.window = window_of(id).ok_or("Edge opened no window")?;
+    Ok(started)
+}
+
+/// A browser that is not Edge, `program`, on a profile of its own in a new
+/// temporary folder, showing `page`. `arguments` is given the folder of the
+/// profile, which is there and empty, and gives what the command line holds
+/// before the page. The window is that of whichever of the browser's
+/// processes has the folder in its command line and shows one: the process
+/// Firefox is started as starts another, and that one shows the window.
+pub fn browser(
+    program: &Path,
+    page: &str,
+    arguments: impl FnOnce(&Path) -> std::io::Result<Vec<String>>,
+) -> Result<Started, String> {
+    let image = program.file_name().unwrap_or_default();
+    let image = image.to_string_lossy().into_owned();
+    let folder = format!("offhand-foreground-{}-{image}", std::process::id());
+    let folder = std::env::temp_dir().join(folder);
+    let (file, profile) = (folder.join("page.html"), folder.join("profile"));
+    fresh(&folder)?;
+    let written = fs::create_dir(&profile).and_then(|()| fs::write(&file, page));
+    let arguments = written.and_then(|()| arguments(&profile));
+    let arguments = arguments.map_err(|_| "the temporary folder could not be written")?;
+    let mut browser = Command::new(program);
+    // A process of the browser's that outlived the test would hold open the
+    // output it was handed down, and whoever reads that would wait for it.
+    let none = Stdio::null;
+    browser.stdin(none()).stdout(none()).stderr(none());
+    let browser = browser.args(arguments).arg(&file).spawn();
+    let browser = browser.map_err(|error| format!("it did not start: {error}"))?;
+    // From here on, dropping this stops the browser and removes the folder.
+    let mut started = Started {
+        window: HWND::default(),
+        stop: Stop::Browser(browser, image.clone(), folder.clone()),
+    };
+    let mut ids: Vec<u32> = Vec::new();
+    let shown = || {
+        let mut ours = of_the_folder(&image, &folder, "$_.ProcessId");
+        let ours = ours.stdout(Stdio::piped()).output().ok()?;
+        let ours = String::from_utf8_lossy(&ours.stdout).into_owned();
+        ids = ours
+            .lines()
+            .filter_map(|id| id.trim().parse().ok())
+            .collect();
+        shown_of(&ids)
+    };
+    let window = wait_for(2 * PATIENCE, shown);
+    let none = || format!("none of its processes, {ids:?} at last, showed a window within 30 s");
+    started.window = window.ok_or_else(none)?;
     Ok(started)
 }
 

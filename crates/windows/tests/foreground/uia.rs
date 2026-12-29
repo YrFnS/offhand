@@ -125,11 +125,16 @@ impl Uia {
     /// its depth, control type and name and what made it: what to print
     /// when an element was looked for and not found.
     pub fn census(&self, window: HWND, most: usize) -> Vec<String> {
-        // SAFETY: `automation` is a live COM object, which is all the call needs.
-        let walker = unsafe { self.automation.RawViewWalker() };
-        // SAFETY: as above, and a handle that names no window makes the call fail.
+        // SAFETY: `automation` is a live COM object, and a handle that names
+        // no window makes the call fail.
         let root = unsafe { self.automation.ElementFromHandle(window) };
-        let (Ok(walker), Ok(root)) = (walker, root) else {
+        root.map_or_else(|_| Vec::new(), |root| self.under(root, most))
+    }
+
+    /// `census` of `root` and what is under it.
+    pub fn under(&self, root: Element, most: usize) -> Vec<String> {
+        // SAFETY: `automation` is a live COM object, which is all the call needs.
+        let Ok(walker) = (unsafe { self.automation.RawViewWalker() }) else {
             return Vec::new();
         };
         let (mut found, mut next) = (Vec::new(), vec![(0_usize, root)]);

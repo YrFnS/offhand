@@ -36,6 +36,7 @@
 //! call: `act.rs` says the Invoke of a Win32 list item is a double click
 //! with the real mouse, and "pointer stayed" is there to show that.
 
+mod browsers;
 mod calls;
 mod controls;
 mod held;
