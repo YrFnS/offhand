@@ -215,6 +215,15 @@ of these is an open fault: those are in the
 - Nothing takes back what Windows was asked to open. An `open` that failed
   because Windows gave no answer in time can still bring its window later, so
   look for that window before you try again.
+- Nothing takes back an action either. One that its app has not answered after
+  `limits.request_millis` ends with `io` and says that it may have been done.
+  UI Automation goes on waiting for that call, for up to 15 times the limit, and
+  the app can still do it then: a line that is run again without a look can do
+  it twice. `observe` first.
+- A read of all of a window has 15 times `limits.request_millis`, once its app
+  has answered a message within the limit. A read of one element begins with
+  that message too, and an app that answers messages and not UI Automation is
+  then waited for as long.
 - Protected video comes out black in a picture, with no warning.
 - A typed key waits in its app's queue, so offhand types the next once the app
   has answered often enough to have taken it, for 3 seconds at most. A dialog that
