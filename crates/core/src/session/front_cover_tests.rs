@@ -190,6 +190,15 @@ fn a_pointer_the_person_has_moved_is_not_taken_back() {
     assert_eq!(error.message, format!("{DRAG_CUT}{}", covered(4).message));
     let left = [to(140, 210), LEFT_DOWN, to(198, 117), LEFT_UP];
     assert_eq!(posted, left);
+    // A desktop that cannot say where the pointer is may have it in their
+    // hand as well: it is left alone there too.
+    let mut desk = Desk::new(fake());
+    desk.covers_after = Some((3, OVER_THE_FIELD));
+    desk.blind = true;
+    let (stopped, posted) = self::posted(&mut desk, "drag #2 #4");
+    let error = stopped.expect("the line was refused");
+    assert_eq!(error.message, format!("{DRAG_CUT}{}", covered(4).message));
+    assert_eq!(posted, left);
 }
 
 #[test]

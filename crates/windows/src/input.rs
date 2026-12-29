@@ -213,6 +213,22 @@ pub(crate) fn pointer(x: i32, y: i32, desktop: Desktop) -> Result<MOUSEINPUT, Er
     })
 }
 
+/// Where the pointer is, in the pixels `pointer` moves it to: Windows
+/// answers in the coordinates of the desktop around every display, in
+/// physical pixels for a process that is DPI aware as the platform makes
+/// this one (`dpi`). `tests/input.rs` reads the pointer with the same call
+/// after each move it posts, and finds it on the pixel it was sent to. An
+/// error where Windows does not say, as for a desktop that takes no input.
+pub(crate) fn pointer_at() -> Result<(i32, i32), Error> {
+    let mut at = POINT::default();
+    // SAFETY: the pointer is to a local the call fills.
+    let read = unsafe { GetCursorPos(&raw mut at) };
+    read.map(|()| (at.x, at.y)).map_err(|error| {
+        let said = format!("Windows did not say where the pointer is: {error}");
+        Error::new(ErrorCode::Io, said)
+    })
+}
+
 /// The pixel `at`, of the `size` pixels that begin at `start`, as a number
 /// from 0 to 65535. None when the pixel is not one of them.
 ///

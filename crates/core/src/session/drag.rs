@@ -158,7 +158,8 @@ pub(super) fn lands(
 ///
 /// Only a drag moves between its press and its release. A pointer that is
 /// not where the line left it is in the person's own hand, and is not moved:
-/// the button comes up where they have it.
+/// the button comes up where they have it. One whose place the platform
+/// cannot say is taken for theirs.
 pub(super) fn back(held: &mut Held<'_>, posted: &[Timed], sleep: &mut dyn FnMut(Duration)) -> bool {
     let press = |timed: &Timed| matches!(timed.event, InputEvent::ButtonDown(_));
     let Some(pressed) = posted.iter().position(press).filter(|_| held.presses()) else {
@@ -168,9 +169,9 @@ pub(super) fn back(held: &mut Held<'_>, posted: &[Timed], sleep: &mut dyn FnMut(
     let (Some(start), Some(at)) = (last(&posted[..pressed]), last(&posted[pressed..])) else {
         return false;
     };
-    let theirs = held.platform().pointer().is_ok_and(|now| now != at);
+    let ours = held.platform().pointer().is_ok_and(|now| now == at);
     let (x, y) = start;
-    if at == start || theirs || held.post(&InputEvent::PointerMove { x, y }).is_err() {
+    if at == start || !ours || held.post(&InputEvent::PointerMove { x, y }).is_err() {
         return false;
     }
     sleep(ANSWERS);

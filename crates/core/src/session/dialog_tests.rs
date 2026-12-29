@@ -31,6 +31,8 @@ pub(super) struct Desk {
     pub covers_after: Option<(usize, Bounds)>,
     /// Where the person's own hand keeps the pointer, whatever is posted.
     pub hand: Option<(i32, i32)>,
+    /// This desktop cannot say where the pointer is.
+    pub blind: bool,
 }
 
 impl Desk {
@@ -42,6 +44,7 @@ impl Desk {
             unread: None,
             covers_after: None,
             hand: None,
+            blind: false,
         }
     }
 }
@@ -88,6 +91,12 @@ impl Platform for Desk {
     }
 
     fn pointer(&mut self) -> Result<(i32, i32), Error> {
+        if self.blind {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "no pointer is read here",
+            ));
+        }
         self.hand.map_or_else(|| self.fake.pointer(), Ok)
     }
 

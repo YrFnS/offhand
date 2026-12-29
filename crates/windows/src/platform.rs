@@ -64,21 +64,17 @@ pub struct WindowsPlatform {
     pub(crate) timeout: Duration,
     listed: Listed,
     given: owned::Given,
-    /// The watch on the one key `presses` was last asked about.
-    pub(crate) watch: Option<Watch>,
+    pub(crate) watch: Option<Watch>, // on the one key `presses` was last asked about
     /// The one for the person's own input, while core has it run (`person`).
     person: Option<InputWatch>,
-    /// Whether the action that runs is one of drive mode's.
-    drives: bool,
-    /// The wait after each character of a typed text.
-    typing_pause: Duration,
+    drives: bool,           // whether the action that runs is one of drive mode's
+    typing_pause: Duration, // the wait after each character of a typed text
     /// The desktop of its own this platform works on, when it was made
     /// for one (`own_desktop`); none works on the person's.
     pub(crate) own: Option<OwnDesktop>,
-    drawn: Option<Drawn>, // what `draw` drew over the person's desktop
-    /// The person's clipboard, which every desktop shares.
-    clipboard: WindowsClipboard,
-    pub(crate) apps: Apps, // those `open` does not start (`apps_kept`)
+    drawn: Option<Drawn>,        // what `draw` drew over the person's desktop
+    clipboard: WindowsClipboard, // the person's, which every desktop shares
+    pub(crate) apps: Apps,       // those `open` does not start (`apps_kept`)
     // Last, because fields drop in this order and COM must outlive `reader`.
     _apartment: ComApartment,
 }
@@ -249,6 +245,10 @@ impl Platform for WindowsPlatform {
             Some(person) if !nothing => person.posting(post),
             Some(_) | None => post(),
         })
+    }
+
+    fn pointer(&mut self) -> Result<(i32, i32), Error> {
+        crate::input::pointer_at()
     }
 
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {

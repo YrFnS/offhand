@@ -210,9 +210,12 @@ fn the_pointer_goes_to_the_pixel_it_is_sent_to() {
         // A diagonal of neighbouring pixels: a wrong rounding is off by one
         // every few dozen pixels, along either axis.
         let steps = hands.bounds.width.min(hands.bounds.height).min(240);
+        // Moves the pointer had not reached by the first read: core reads once.
+        let mut late = 0;
         for step in 0..i32::try_from(steps).expect("at most 240") {
             let aim = (hands.bounds.x + step, hands.bounds.y + step);
             hands.to(aim)?;
+            late += u32::from(pointer() != aim);
             let arrived = (0..50).any(|_| {
                 pointer() == aim || {
                     sleep(Duration::from_millis(2));
@@ -225,7 +228,7 @@ fn the_pointer_goes_to_the_pixel_it_is_sent_to() {
         // SAFETY: the call takes no argument.
         let dpi = unsafe { GetDpiForSystem() };
         Ok(format!(
-            "{steps} of {steps} pixels exact; {desktop}, {}% scale",
+            "{steps} of {steps} pixels exact, {late} not at the first read; {desktop}, {}% scale",
             dpi * 100 / 96
         ))
     });
