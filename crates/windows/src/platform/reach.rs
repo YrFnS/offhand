@@ -26,7 +26,8 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use super::WindowsPlatform;
-use crate::act::{Failed, alone, may_act, unsupported};
+use crate::act::{Failed, alone, unsupported};
+use crate::behind::may_act;
 use crate::{cache, tree, window_list};
 
 /// How long a row may take to be there once its list was asked to bring it
@@ -65,7 +66,9 @@ impl WindowsPlatform {
         if self.own.is_some() {
             alone(&choose, off)?;
         } else {
-            may_act(&choose, &properties, window_list::in_front(window), off)?;
+            // A select asks nothing of what is above the list.
+            let in_front = window_list::in_front(window);
+            may_act(&choose, &properties, in_front, off, || None)?;
         }
         if !properties.enabled {
             return Err(unsupported("the list is disabled"));

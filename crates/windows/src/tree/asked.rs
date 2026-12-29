@@ -21,6 +21,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::Result;
 
+use crate::behind;
 use crate::cache;
 use crate::dates::is_picker;
 use crate::mapping::{self, Properties, Setting};
@@ -117,7 +118,7 @@ pub(crate) fn properties(node: &IUIAutomationElement) -> Result<Properties> {
             .then(|| cache::real(node, UIA_ScrollVerticalScrollPercentPropertyId))
             .transpose()?
             .and_then(mapping::percent),
-        pressed_behind: mapping::pressed_behind(&framework, control_type),
+        pressed_behind: behind::listed(&framework, control_type),
     })
 }
 

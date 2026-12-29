@@ -30,6 +30,9 @@ mod apps_kept;
 #[cfg(test)]
 mod apps_kept_tests;
 mod ask_hidden;
+mod behind;
+#[cfg(test)]
+mod behind_tests;
 mod cache;
 mod capture;
 #[cfg(test)]
@@ -75,8 +78,6 @@ mod listed;
 #[cfg(test)]
 mod listed_tests;
 mod mapping;
-#[cfg(test)]
-mod mapping_behind_tests;
 #[cfg(test)]
 mod mapping_list_tests;
 #[cfg(test)]
@@ -141,5 +142,5 @@ pub use elevation::elevated;
 pub use entropy::random;
 // For `tests/foreground/items`, which holds the list to what it measures.
 #[doc(hidden)]
-pub use mapping::PRESSED_BEHIND;
+pub use behind::PRESSED_BEHIND;
 pub use platform::WindowsPlatform;

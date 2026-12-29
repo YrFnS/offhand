@@ -25,6 +25,9 @@ use crate::handles::Handles;
 use crate::mapping::{self, Properties};
 use crate::window_list;
 
+mod above;
+#[cfg(test)]
+mod above_tests;
 mod asked;
 mod columns;
 #[cfg(test)]
@@ -93,8 +96,7 @@ pub(crate) struct TreeReader {
     timeout: Duration,
     /// How long it may take over a request for all of a window (`long`).
     long: Duration,
-    /// True when `automation` reports its `AutoSetFocus` setting off, which
-    /// `new` asks for. `act::may_act` reads it.
+    /// True when `automation` reports `AutoSetFocus` off, as `new` asks. `behind` reads it.
     auto_set_focus_off: bool,
     /// Fetches a whole subtree of the control view with `TREE_PROPERTIES`,
     /// without the columns `columns::off_screen` matches.
@@ -135,7 +137,7 @@ impl TreeReader {
         // While `AutoSetFocus` is on, UI Automation sets the focus to an
         // element before it calls one of the element's patterns, and that
         // brings the element's window to the front. A failure here is not
-        // one of the reader: `act::may_act` then keeps to the window in front.
+        // one of the reader: `behind` then keeps to the window in front.
         // SAFETY: `automation` is a live COM object, which is all the call needs.
         let turned_off = unsafe { automation.SetAutoSetFocus(false) };
         // SAFETY: `automation` is a live COM object, which is all the call needs.

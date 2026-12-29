@@ -211,16 +211,31 @@ of these is an open fault: those are in the
   refused when the element can be both pressed and selected, as an item of a
   list or a tree can: one such press, on an item of Character Map's open list of
   fonts, brought its window forward. `select` chooses the item where it is, and
-  `click` works once its window is in front. Let through are the elements whose
-  press was measured behind another window to leave that window, the keyboard
-  and the pointer alone and to do what a press does, on GitHub's runner of
-  Windows Server 2025: a tree item and a list item of Windows Forms on .NET, as
-  PowerShell 7 runs it, and a list item of a page in Edge. They are told by the
-  framework and the kind of control the element names. Whatever was not
-  measured so stays refused, and so does an element that names no framework,
-  since nothing tells it from Character Map's item: a list item of Windows
-  Forms on .NET Framework, as Windows PowerShell runs it, and one of a plain
-  Win32 list box are refused, though their press moved nothing there.
+  `click` works once its window is in front. Let through are every list item
+  and every tree item of a Windows Forms control that answers UI Automation
+  itself, as those of an app on .NET do, and every list item of a window of
+  Chromium that does, which is Edge, Chrome and an app built on Electron or
+  WebView2. Three kinds of item are not, whatever made them. One is an item of
+  a drop-down list: one that has a combo box above it, or whose list is another
+  window than the one acted on. Another is an item in a window that another
+  window owns, as a dialog is, and as the list is that a control which is no
+  combo box drops down in a window it owns: no press in such a window was
+  measured. The third is an item of a control that Windows answers for in the
+  app's place: a list view item of Windows Forms on .NET Framework is one. Its
+  press through UI Automation was measured in two runs: in one it put a mouse
+  button down on the list and brought its window forward with the keyboard, in
+  the other the call failed and nothing changed. Where offhand cannot read what
+  is around an item, it refuses the `click` and says that. Not all of what is
+  let through was measured. A test presses an item of one tree, one list
+  box and one list view of Windows Forms on .NET, as PowerShell 7 runs it, and
+  of one list of a page in Edge, behind another window on GitHub's runner of
+  Windows Server 2025. It holds each press to leave that window, the keyboard
+  and the pointer alone and to take effect, and the rest is taken to do as
+  those do. What the press runs is the app's or the page's own handler, as
+  with any `click`. An element that names no framework stays refused, since
+  Character Map's item names none: a list item of a list box of Windows Forms
+  on .NET Framework, as Windows PowerShell runs it, and one of a plain Win32
+  list box are refused, though their press moved nothing there.
 - While a window of a program run as administrator is in front, Windows drops
   what offhand posts and hides what the person does. A line that posts input
   then fails, and the session is paused.

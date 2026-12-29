@@ -44,8 +44,7 @@ pub(crate) struct Properties {
     pub scrollable: bool,
     /// How far down it is scrolled (`percent`), when it scrolls that way.
     pub scrolled: Option<u8>,
-    /// Its Invoke leaves a window that is not in front where it is
-    /// (`pressed_behind`).
+    /// Its framework and control type are a pair of `behind::PRESSED_BEHIND`.
     pub pressed_behind: bool,
 }
 
@@ -278,33 +277,6 @@ pub(crate) fn value_may_be_read(properties: &Properties) -> bool {
 /// The `FrameworkId` of the system's own window controls, rich-edit fields
 /// among them (read from the field of Character Map, class `RICHEDIT50W`).
 pub(crate) const SYSTEM_CONTROLS: &str = "Win32";
-
-/// The `FrameworkId` that the items of Windows Forms name on .NET.
-pub(crate) const FORMS: &str = "WinForm";
-
-/// The elements that offer SelectionItem too and whose Invoke may all the
-/// same be called in a window that is not in front (`act::may_act`), by
-/// `FrameworkId` and control type. A pair is here only once its Invoke was
-/// measured behind another window to leave the window in front, the
-/// keyboard and the pointer as they were and to do what a press does: the
-/// tree item and the list item of Windows Forms on .NET, and the list item
-/// of a page in Edge, on GitHub's Windows Server runner. The list items of
-/// Windows Forms on .NET Framework and of a Win32 list box name no
-/// framework there, as the item of Character Map that comes forward does
-/// not: those stay refused. `tests/foreground/items` calls each pair 10
-/// times and fails when one does not leave all three alone, or was not
-/// measured.
-pub const PRESSED_BEHIND: [(&str, UIA_CONTROLTYPE_ID); 3] = [
-    (FORMS, UIA_TreeItemControlTypeId),
-    (FORMS, UIA_ListItemControlTypeId),
-    (CHROMIUM, UIA_ListItemControlTypeId),
-];
-
-/// Whether an element is one of `PRESSED_BEHIND`. One that names no
-/// framework, or one not measured, is not.
-pub(crate) fn pressed_behind(framework: &str, control_type: UIA_CONTROLTYPE_ID) -> bool {
-    PRESSED_BEHIND.contains(&(framework, control_type))
-}
 
 /// A value as its content. A rich-edit field answers the Value pattern
 /// with its whole story, and every story ends in a paragraph mark, one

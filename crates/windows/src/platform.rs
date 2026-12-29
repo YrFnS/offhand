@@ -38,7 +38,7 @@ use handle::{hwnd, now, number};
 pub(crate) mod menu;
 #[cfg(test)]
 mod menu_tests;
-mod owned;
+pub(crate) mod owned;
 #[cfg(test)]
 mod owned_tests;
 mod reach;

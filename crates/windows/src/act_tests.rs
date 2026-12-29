@@ -1,6 +1,5 @@
 use offhand_core::actions::Direction;
 use offhand_core::error::ErrorCode;
-use offhand_core::platform::ElementAction;
 use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL};
 use windows::Win32::UI::Accessibility::{
     ScrollAmount_NoAmount, ScrollAmount_SmallDecrement, ScrollAmount_SmallIncrement,
@@ -9,129 +8,13 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::{BSTR, Error, HRESULT};
 
-use crate::act::{Failed, Press, may_act, press, scroll_calls, string};
+use crate::act::{Failed, Press, press, scroll_calls, string};
 use crate::mapping::Properties;
 
 fn code_of(os: u32) -> Option<ErrorCode> {
     match Failed::from(Error::from_hresult(HRESULT(os as i32))) {
         Failed::Element(code, _) => Some(code),
         Failed::Os(_) => None,
-    }
-}
-
-/// Why `may_act` refuses, or None when it does not. Every refusal is
-/// `unsupported`.
-fn refusal(
-    action: &ElementAction,
-    properties: &Properties,
-    in_front: bool,
-    setting_off: bool,
-) -> Option<&'static str> {
-    match may_act(action, properties, in_front, setting_off) {
-        Ok(()) => None,
-        Err(Failed::Element(ErrorCode::Unsupported, why)) => Some(why),
-        Err(other) => panic!("{action:?} is refused as unsupported, not {other:?}"),
-    }
-}
-
-#[test]
-fn only_taking_focus_needs_the_window_in_front_once_auto_set_focus_is_off() {
-    let button = Properties {
-        invoke: true,
-        ..Properties::default()
-    };
-    let actions = [
-        ElementAction::Press,
-        ElementAction::Focus,
-        ElementAction::SetValue("x".to_owned()),
-        ElementAction::Scroll {
-            direction: Direction::Down,
-            amount: 1,
-        },
-        ElementAction::Toggle,
-        ElementAction::Expand,
-        ElementAction::Collapse,
-        ElementAction::Select,
-    ];
-    for action in &actions {
-        // Every action by name: a new one stops the build here, and then
-        // belongs in `actions` too.
-        let leaves_the_front_alone = match action {
-            ElementAction::Press
-            | ElementAction::SetValue(_)
-            | ElementAction::Scroll { .. }
-            | ElementAction::Toggle
-            | ElementAction::Expand
-            | ElementAction::Collapse
-            | ElementAction::Select => true,
-            ElementAction::Focus => false,
-        };
-        for in_front in [false, true] {
-            for setting_off in [false, true] {
-                let may = in_front || (setting_off && leaves_the_front_alone);
-                let why = refusal(action, &button, in_front, setting_off);
-                let case = format!("{action:?}, in front {in_front}, setting off {setting_off}");
-                assert_eq!(why.is_none(), may, "{case}");
-                let Some(why) = why else { continue };
-                assert!(why.contains("not in front"), "{case}: {why}");
-                let blames_focus = why.contains("taking focus would bring it to the front");
-                assert_eq!(blames_focus, !leaves_the_front_alone, "{case}: {why}");
-            }
-        }
-    }
-}
-
-#[test]
-fn a_press_behind_is_refused_when_it_would_invoke_what_can_also_be_selected() {
-    let invoke_alone = Properties {
-        invoke: true,
-        ..Properties::default()
-    };
-    let invoke_and_select = Properties {
-        selected: Some(false),
-        ..invoke_alone
-    };
-    let toggle = Properties {
-        toggle: Some(ToggleState_Off),
-        ..Properties::default()
-    };
-    let select_alone = Properties {
-        selected: Some(false),
-        ..Properties::default()
-    };
-    // One that `mapping::PRESSED_BEHIND` holds.
-    let measured = Properties {
-        pressed_behind: true,
-        ..invoke_and_select
-    };
-    // Each with the pattern its press goes through, and whether that press
-    // is taken to bring a window that is not in front forward.
-    let shapes = [
-        (invoke_and_select, Press::Invoke, true),
-        (measured, Press::Invoke, false),
-        (invoke_alone, Press::Invoke, false),
-        (toggle, Press::Toggle, false),
-        (select_alone, Press::Select, false),
-    ];
-    for (properties, through, comes_forward) in shapes {
-        assert_eq!(press(&properties), Some(through));
-        for in_front in [false, true] {
-            for setting_off in [false, true] {
-                let why = refusal(&ElementAction::Press, &properties, in_front, setting_off);
-                let case = format!(
-                    "{through:?}, selectable {}, measured {}, in front {in_front}, setting off \
-                     {setting_off}",
-                    properties.selected.is_some(),
-                    properties.pressed_behind
-                );
-                let may = in_front || (setting_off && !comes_forward);
-                assert_eq!(why.is_none(), may, "{case}");
-                let Some(why) = why else { continue };
-                // The setting comes first: while it is on, every press is refused.
-                let blames_the_press = why.contains("pressing this element behind");
-                assert_eq!(blames_the_press, setting_off, "{case}: {why}");
-            }
-        }
     }
 }
 
