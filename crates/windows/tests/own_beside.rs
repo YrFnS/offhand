@@ -284,8 +284,13 @@ fn two_agents_with_the_same_settings_each_have_a_browser_open() {
     assert_eq!(opened, Ok(()), "{:?}", other.pids);
     let (window, browsing) = agent.window("msedge");
     println!("RAN: {:?} is process {browsing}", window.title);
+    // A browser writes this file a moment after its first window is there.
     for name in ["browser", "browser-2"] {
-        assert!(folder.join(name).join("Local State").exists(), "{name}");
+        let state = folder.join(name).join("Local State");
+        assert!(
+            wait_for(|| state.exists().then_some(())).is_some(),
+            "{name}"
+        );
     }
     beside(other, agent, &[browsing], &desktop);
     _ = std::fs::remove_dir_all(&folder);
