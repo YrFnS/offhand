@@ -28,15 +28,36 @@ fn a_box_ends_the_wait_as_done_while_the_call_is_out_or_after_it_timed_out() {
 
 #[test]
 fn a_call_that_says_nothing_in_its_time_has_timed_out_unless_a_box_is_there() {
-    let (said, done) = mpsc::channel::<Result<(), Error>>();
+    // Kept open: a call whose thread ended has failed.
+    let (_open, done) = mpsc::channel::<Result<(), Error>>();
     let (most, began) = (Duration::from_millis(50), Instant::now());
     let waited = wait(&done, Some(most), || false);
     assert!(waited.is_err_and(|error| timed_out(&error)));
     assert!(began.elapsed() >= most, "{:?}", began.elapsed());
     assert_eq!(wait(&done, Some(most), || true), Ok(()));
-    // What the call says in its time stands.
-    said.send(Ok(())).expect("the channel is open");
-    assert_eq!(wait(&done, Some(Duration::ZERO), || false), Ok(()));
+}
+
+#[test]
+fn done_said_as_the_time_ends_has_timed_out_unless_a_box_is_there() {
+    let (said, done) = mpsc::channel();
+    let says = |answer: Result<(), Error>, most: Duration, boxed: bool| {
+        said.send(answer).expect("the channel is open");
+        wait(&done, Some(most), || boxed)
+    };
+    // With less than a tick of Windows' clock left, and read after the end.
+    for left in [Duration::from_millis(15), Duration::ZERO] {
+        let late = says(Ok(()), left, false);
+        assert!(late.is_err_and(|error| timed_out(&error)), "{left:?}");
+        // A box is the app's answer to it, as to any call that timed out.
+        assert_eq!(says(Ok(()), left, true), Ok(()), "{left:?}");
+        // A refusal is the app's, whenever it comes.
+        let refused = failed(UIA_E_ELEMENTNOTENABLED);
+        assert_eq!(says(refused.clone(), left, false), refused, "{left:?}");
+    }
+    // What the call says in its time stands, and is not waited for.
+    let (most, began) = (Duration::from_secs(10), Instant::now());
+    assert_eq!(says(Ok(()), most, false), Ok(()));
+    assert!(began.elapsed() < most / 2, "{:?}", began.elapsed());
 }
 
 #[test]

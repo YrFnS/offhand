@@ -21,6 +21,12 @@
 //! The first request of a read of one such element is waited for the same
 //! way (`asked`), with no look for a box: a read opens none.
 //!
+//! A call that says done only as its time ends was not answered either: a
+//! step of a scroll of a window, whose bar Windows answers for, said done
+//! after 3.0 s at a limit of 3 s, with its app busy for 12 s. The reader's
+//! timeout is the time set for UI Automation as well (`TreeReader::new`).
+//! So done stands only from a call that left `MARGIN` of its time.
+//!
 //! The call left behind is not cancelled. UI Automation's timeout ends it,
 //! or the box being closed; its thread then lets go of the pattern, of COM
 //! and of itself. A process that exits first takes the thread with it: what
@@ -58,6 +64,13 @@ const LOOK: Duration = Duration::from_millis(10);
 /// How long an app that shows a box may still take to say that it refused
 /// the call: the box may have come up by itself, at the same moment.
 const REFUSAL: Duration = Duration::from_millis(200);
+
+/// How much of its time a call must leave for its word that it was done to
+/// stand: with less left, UI Automation may have ended it and not the app.
+/// The wait's time begins before the call's, so the call's can only end
+/// early by what Windows cuts off a wait, which it counts in ticks of its
+/// clock: 15.6 ms at the most, and this is two.
+const MARGIN: Duration = Duration::from_millis(32);
 
 /// What a call that reaches the app is made on: a pattern, or the element
 /// itself, which takes the focus.
@@ -127,7 +140,8 @@ pub(crate) fn timed_out(error: &Error) -> bool {
 }
 
 /// Waits for what `done` brings, for `most` when there is one: a call that
-/// has said nothing by then has timed out. A box that `blocked` sees
+/// has said nothing by then has timed out, and so has one that says done
+/// with less than `MARGIN` of that time left. A box that `blocked` sees
 /// meanwhile is the app's answer to a call that says nothing for `REFUSAL`
 /// more, or that timed out, so that call ends as done. Anything else the
 /// call said stands, and a call whose thread ended and said nothing has
@@ -138,16 +152,19 @@ pub(crate) fn wait(
     blocked: impl Fn() -> bool,
 ) -> Result<()> {
     let until = most.map(|most| Instant::now() + most);
+    let late = |margin| until.is_some_and(|until| Instant::now() + margin >= until);
+    let timeout = || Err(HRESULT(UIA_E_TIMEOUT as i32).into());
     let mut boxed = false;
     let said = loop {
         match done.recv_timeout(if boxed { REFUSAL } else { LOOK }) {
+            Ok(Ok(())) if late(MARGIN) => break timeout(),
             Ok(said) => break said,
             Err(RecvTimeoutError::Timeout) if boxed => return Ok(()),
             Err(RecvTimeoutError::Timeout) => boxed = blocked(),
             Err(RecvTimeoutError::Disconnected) => return Err(E_FAIL.into()),
         }
-        if !boxed && until.is_some_and(|until| Instant::now() >= until) {
-            break Err(HRESULT(UIA_E_TIMEOUT as i32).into());
+        if !boxed && late(Duration::ZERO) {
+            break timeout();
         }
     };
     said.or_else(|error| {
@@ -197,9 +214,12 @@ pub(crate) fn apart(
     // The last, since a menu is gone once an item of it is chosen.
     let last = windows.last().copied().unwrap_or_default();
     let before = window_list::beside(last);
+    // Before the call is out: its own time then ends after the wait's.
+    let began = Instant::now();
     let done = start(call)?;
     let new = |at: &HWND| !before.contains(at) && enabled(at) && answers(*at);
     let unowned = || !enabled(&last) && window_list::beside(last).iter().any(new);
+    let most = most.map(|most| most.saturating_sub(began.elapsed()));
     wait(&done, most, || {
         windows.iter().any(|window| modal(*window)) || unowned()
     })
