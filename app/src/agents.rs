@@ -8,6 +8,10 @@ use crate::text;
 #[derive(Deserialize)]
 pub struct Agents {
     pub agents: Vec<Agent>,
+    /// Why this may not be the whole list: offhand could not read where the
+    /// config file keeps the agents, and an agent may be at work elsewhere.
+    #[serde(default)]
+    pub warning: Option<String>,
 }
 
 /// Of an agent whose entry offhand cannot read, all but the number and the

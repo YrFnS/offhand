@@ -115,8 +115,10 @@ impl Panel {
             Halt::Stopped => (true, words.get_task_stopped()),
             Halt::Ended => (true, words.get_task_ended_here()),
             Halt::Over => (true, words.get_task_over()),
+            Halt::Gone => (false, words.get_task_gone()),
             Halt::LeftRunning => (false, words.get_task_left_running()),
             Halt::Unread => (false, words.get_task_unread()),
+            Halt::Unsure(warning) => (false, words.invoke_task_unsure(warning.into())),
             Halt::NotEnded(why) => (false, words.invoke_task_not_ended(why.into())),
             Halt::InDoubt(failure) => {
                 let why = reason(&words, failure);

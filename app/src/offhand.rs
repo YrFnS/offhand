@@ -99,10 +99,15 @@ impl Offhand {
     }
 
     pub fn agents(&self) -> Result<Vec<Agent>, Failure> {
+        Ok(self.list()?.agents)
+    }
+
+    /// The agents, with what offhand warns of its list beside them.
+    pub fn list(&self) -> Result<Agents, Failure> {
         let mut found: Agents = self.ask(&["agents"])?;
         found.agents.sort_by_key(|agent| agent.number);
         found.agents.dedup_by_key(|agent| agent.number);
-        Ok(found.agents)
+        Ok(found)
     }
 
     /// Stops the agent `number` whose `Agent::id` is `id`. offhand is told
