@@ -47,11 +47,34 @@ fn a_task_that_is_not_in_the_list_is_ended_by_its_handle() {
     let (fake, run, _) = hanging("unlisted");
     // Another agent is in the list, with another process.
     let fake = fake.says("agents.out", &fake::list(&[fake::agent(2, 1)]));
+    // One that left the list has not ended while its program runs.
+    assert_eq!(run.0.left(), Halt::Gone);
     assert_eq!(run.0.halt(&fake.offhand()), Halt::Ended);
     assert!(run.0.ended_here());
     assert_ne!(run.0.end().code, "0");
     assert!(!fake.calls().iter().any(|call| call.starts_with("stop")));
     assert_eq!(run.0.halt(&fake.offhand()), Halt::Over);
+    assert_eq!(run.0.left(), Halt::Over);
+}
+
+#[test]
+fn a_task_is_not_ended_by_a_list_that_offhand_warns_of() {
+    let (fake, run, process) = hanging("warned");
+    // The list of another folder than the one the task may be in.
+    let warned = |agents: &[String]| {
+        let warning = r#"],"warning":"the config file has\u202e an error"}}"#;
+        fake::list(agents).replace("]}}", warning)
+    };
+    let fake = fake.says("agents.out", &warned(&[fake::agent(2, 1)]));
+    let unsure = Halt::Unsure("the config file has an error".into());
+    assert_eq!(run.0.halt(&fake.offhand()), unsure);
+    assert!(runs(&run) && !run.0.ended_here());
+    // In a list with a warning it is still stopped by offhand.
+    let fake = fake
+        .says("agents.out", &warned(&[fake::agent(2, process)]))
+        .says("stop.out", r#"{"data":{"stopped":[2]}}"#);
+    assert_eq!(run.0.halt(&fake.offhand()), Halt::Stopped);
+    assert!(runs(&run));
 }
 
 #[test]
@@ -85,6 +108,14 @@ fn the_end_of_a_task_is_its_exit_code_and_what_offhand_said_last() {
         said: said.into(),
     };
     assert_eq!(run.end(), end);
+    // Of more than there is room for, the end is kept: the last error.
+    let long = format!("{}offhand: no window is named\n", "é warning\n".repeat(500));
+    let fake = fake.says("run.err", &long);
+    let run = Run::start(&fake.offhand(), "", "", "a task").unwrap();
+    let said = run.end().said;
+    assert!(said.starts_with('…') && said.ends_with("warning offhand: no window is named"));
+    // The mark, and at most a space less.
+    assert!((LONGEST_END..=LONGEST_END + 1).contains(&said.chars().count()));
 }
 
 #[test]

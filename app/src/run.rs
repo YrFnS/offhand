@@ -51,6 +51,11 @@ pub enum Halt {
     Ended,
     /// It had ended by itself.
     Over,
+    /// offhand has it in the list no longer, and its program still runs.
+    Gone,
+    /// It is not in the list, which offhand warns may not be the whole one,
+    /// so its program was not ended. The warning is safe to show.
+    Unsure(String),
     /// offhand answered, and does not name it as stopped.
     LeftRunning,
     /// An agent of the list cannot be read and may be this task, so its
@@ -122,10 +127,25 @@ impl Run {
             line.unwrap_or_default(),
             String::from_utf8_lossy(&errors)
         );
+        // The end of it: what offhand said last is why the task ended.
+        let said = plain(&said, usize::MAX);
+        let kept = said.char_indices().rev().nth(LONGEST_END - 1);
+        let cut = kept.map_or(0, |(at, _)| at);
+        let mark = if cut > 0 { "…" } else { "" };
         End {
             code,
-            said: plain(&said, LONGEST_END),
+            said: format!("{mark}{}", said[cut..].trim_start()),
         }
+    }
+
+    /// Whether its program has ended.
+    fn over(&self) -> bool {
+        matches!(self.program().try_wait(), Ok(Some(_)))
+    }
+
+    /// What is known of a task that is in the list no longer.
+    fn left(&self) -> Halt {
+        if self.over() { Halt::Over } else { Halt::Gone }
     }
 
     /// Stops the task. One that is in the list of agents is stopped by
@@ -135,25 +155,29 @@ impl Run {
     pub fn halt(&self, offhand: &Offhand) -> Halt {
         // Before the list is read: the id of a process that has ended can be
         // given to another one, which is not this task.
-        if matches!(self.program().try_wait(), Ok(Some(_))) {
+        if self.over() {
             return Halt::Over;
         }
-        let agents = match offhand.agents() {
-            Ok(agents) => agents,
+        let found = match offhand.list() {
+            Ok(found) => found,
             Err(failure) => return Halt::Failed(failure),
         };
         let own = |process: &Option<u32>| *process == Some(self.process);
-        if let Some(agent) = agents.iter().find(|agent| own(&agent.process)) {
+        if let Some(agent) = found.agents.iter().find(|agent| own(&agent.process)) {
             return match offhand.stop(&agent.number.to_string(), agent.id()) {
                 Ok(Stop::Stopped) => Halt::Stopped,
                 // It left the list by itself, which it does as it ends.
-                Ok(Stop::Ended | Stop::Another) => Halt::Over,
+                Ok(Stop::Ended | Stop::Another) => self.left(),
                 Ok(Stop::LeftRunning) => Halt::LeftRunning,
                 Ok(Stop::InDoubt(failure)) => Halt::InDoubt(failure),
                 Err(failure) => Halt::Failed(failure),
             };
         }
-        if agents.iter().any(|agent| agent.process.is_none()) {
+        // Not in this list is not in the list, only when this is all of it.
+        if let Some(warning) = found.warning {
+            return Halt::Unsure(plain(&warning, LONGEST_END));
+        }
+        if found.agents.iter().any(|agent| agent.process.is_none()) {
             return Halt::Unread;
         }
         let mut program = self.program();

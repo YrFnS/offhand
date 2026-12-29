@@ -178,6 +178,7 @@ export global Words {
     out property <string> task-stopped: @tr("offhand stopped the task. This window waits for its program to end.");
     out property <string> task-ended-here: @tr("The task was not in the list of agents, so this window ended the program it had started. An agent that is still working shows in the list above, with its own Stop.");
     out property <string> task-over: @tr("The task had already ended.");
+    out property <string> task-gone: @tr("offhand has the task in its list of agents no longer, but the program this window started still runs. Press Stop task again to end that program.");
     out property <string> task-left-running: @tr("offhand did not stop the task.");
     out property <string> task-unread: @tr("The task was not stopped: an agent in the list cannot be read, and may be this task. Stop that agent in the list.");
 
@@ -193,6 +194,10 @@ export global Words {
 
     public pure function task-not-stopped(reason: string) -> string {
         @tr("The task was not stopped. {}", reason)
+    }
+
+    public pure function task-unsure(warning: string) -> string {
+        @tr("The task was not stopped: it is not in the list of agents, and offhand warns that the list may not be the whole one. offhand says: {}", warning)
     }
 
     public pure function task-in-doubt(reason: string) -> string {
