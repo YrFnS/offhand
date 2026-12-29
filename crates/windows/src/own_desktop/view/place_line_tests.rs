@@ -1,12 +1,10 @@
 //! The line at the top of the watch window where it is too narrow for all of
-//! it, and what a thumbnail is asked for.
-
-use offhand_core::perception::Bounds;
+//! it.
 
 use windows::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC};
 
 use super::paint::fitting;
-use super::place::{Scene, counted, lines};
+use super::place::{Scene, lines};
 
 #[test]
 fn a_long_name_takes_the_room_of_the_words_before_it() {
@@ -42,24 +40,6 @@ fn a_line_with_no_name_keeps_what_it_counts() {
     let [_, short, least] = lines(&scene);
     assert_eq!(short, "offhand: 1 program, 2 windows off screen");
     assert_eq!(least, short);
-}
-
-#[test]
-fn a_part_is_counted_from_where_the_thumbnail_starts() {
-    // A window with a border of 7 pixels at the left, the right and the
-    // bottom, whose right half is off the screen.
-    let frame = Bounds {
-        x: 107,
-        y: 50,
-        width: 800,
-        height: 600,
-    };
-    let (cut, inset) = ([7, 0, 407, 600], (7, 0));
-    // The source is the whole window: counted from its own corner.
-    assert_eq!(counted(cut, (frame, inset), (814, 607)), cut);
-    // The source is the frame alone: counted from the corner of that.
-    let from_frame = counted(cut, (frame, inset), (800, 600));
-    assert_eq!(from_frame, [0, 0, 400, 600]);
 }
 
 #[test]

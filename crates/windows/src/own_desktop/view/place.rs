@@ -57,6 +57,9 @@ pub(super) struct Drawn {
     /// measures the window from, unseen border and all. Measured: a part
     /// asked for from the corner of the drawn rectangle came out two
     /// pixels to the side, the width of that border on the window tried.
+    /// A thumbnail says that its source is as large as the drawn rectangle,
+    /// and counts from the window's corner all the same: for a window no
+    /// program had moved, and for one that another had (Windows 11).
     pub cut: Option<[i32; 4]>,
 }
 
@@ -214,26 +217,6 @@ pub(super) fn lines(scene: &Scene) -> Lines {
         format!("{short}: {said}"),
         format!("{short}: {least}"),
     ]
-}
-
-/// `cut`, a part of a window counted from the window's own corner, as a
-/// thumbnail counts it whose source is `source` pixels wide and high. One of
-/// a window that Windows moved counted from that corner, unseen border and
-/// all. A source of the size of the `frame` the window is drawn in, which
-/// starts `inset` right of and below that corner, has no such border.
-pub(super) fn counted(
-    cut: [i32; 4],
-    (frame, inset): (Bounds, (i32, i32)),
-    source: (i32, i32),
-) -> [i32; 4] {
-    if (i64::from(source.0), i64::from(source.1))
-        != (i64::from(frame.width), i64::from(frame.height))
-    {
-        return cut;
-    }
-    let [left, top, right, bottom] = cut;
-    let (across, down) = inset;
-    [left - across, top - down, right - across, bottom - down]
 }
 
 /// Where a side that starts at `start` and is `size` long ends.
