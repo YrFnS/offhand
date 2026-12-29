@@ -237,6 +237,8 @@ impl Click {
         if !takes(to) || !takes(unsafe { GetAncestor(to, GA_ROOT) }) {
             return Err(HRESULT(UIA_E_ELEMENTNOTENABLED as i32).into());
         }
+        // A hung window would take the click when it takes messages again.
+        crate::tree::hung::awake(to)?;
         LEFT.set(self.messages.len());
         for (message, w, l) in self.messages {
             // SAFETY: each message carries numbers alone, and a handle that
