@@ -135,6 +135,49 @@ impl Offhand {
         Ok(done.stopped.len())
     }
 
+    /// Starts `offhand run` on `task`, as a person does on the command line,
+    /// and returns its program, with what it prints held. `mode` and `app`
+    /// are the values of `--mode` and `--app`, each left out when empty: the
+    /// config file says the rest. No option answers a question for the person.
+    pub fn run(&self, mode: &str, app: &str, task: &str) -> Result<Child, Failure> {
+        let mut command = self.command()?;
+        command.arg("run");
+        for (option, value) in [("--mode", mode), ("--app", app)] {
+            if !value.is_empty() {
+                command.args([option, value]);
+            }
+        }
+        // One argument, and the last, so that it is the value of no option.
+        // offhand has no `--` to end its options with: it reads an argument
+        // as one when it is spelt as one or begins with `--`, so a space in
+        // front keeps a task that begins with `-` a task.
+        if task.starts_with('-') {
+            command.arg(format!(" {task}"));
+        } else {
+            command.arg(task);
+        }
+        command
+            .spawn()
+            .map_err(|error| Failure::new(Trouble::NotStarted, &error.to_string()))
+    }
+
+    /// `offhand`, with no window of its own, and with what it prints held by
+    /// this program.
+    fn command(&self) -> Result<Command, Failure> {
+        let mut command = Command::new(self.program()?);
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        Ok(command)
+    }
+
     /// The program to run: the one the person named, else the one beside
     /// this program, else the first on the `PATH`.
     fn program(&self) -> Result<PathBuf, Failure> {
@@ -155,19 +198,8 @@ impl Offhand {
 
     /// Runs `offhand <arguments> --json` and returns the `data` it answers.
     fn ask<T: DeserializeOwned>(&self, arguments: &[&str]) -> Result<T, Failure> {
-        let mut command = Command::new(self.program()?);
-        command
-            .args(arguments)
-            .arg("--json")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
+        let mut command = self.command()?;
+        command.args(arguments).arg("--json");
         let mut child = command
             .spawn()
             .map_err(|error| Failure::new(Trouble::NotStarted, &error.to_string()))?;

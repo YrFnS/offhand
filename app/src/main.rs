@@ -1,12 +1,13 @@
 //! `offhand-panel`: a window that lists every agent working on this PC, with
-//! a Stop for each and one for all. All it knows and does goes through the
-//! `offhand` CLI.
+//! a Stop for each and one for all, and starts a task of the person's own.
+//! All it knows and does goes through the `offhand` CLI.
 // No console window beside the panel. Tests keep theirs.
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod agents;
 mod offhand;
 mod panel;
+mod run;
 // The characters that hide or reorder text are listed once, in core. The
 // file is taken alone, because core as a crate would bring its dependencies
 // into this lock file.

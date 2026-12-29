@@ -10,7 +10,11 @@ use slint::{ComponentHandle, Global, Model, ModelRc, PlatformError, Timer, Timer
 
 use crate::agents::{Agent, Desktop, State, plain};
 use crate::offhand::{Failure, Offhand, Stop};
+use crate::run::Run;
 use crate::ui::{AgentDesktop, AgentRow, AgentState, PanelWindow, View, Words};
+
+#[path = "panel_task.rs"]
+mod task;
 
 /// How often the list is read while the window is not minimised.
 const EVERY: Duration = Duration::from_secs(1);
@@ -39,6 +43,11 @@ struct Calls {
     /// The number and the `Agent::id` each had when its Stop was pressed.
     stopping: HashSet<(String, String)>,
     stops: Vec<JoinHandle<()>>,
+    /// The task this window started, until the window has seen its end.
+    task: Option<Arc<Run>>,
+    /// The person closed the window while that task ran: it closes once the
+    /// task is stopped.
+    leaving: bool,
 }
 
 /// Opens the window and returns when the person has closed it.
@@ -83,6 +92,14 @@ fn open(window: &PanelWindow, offhand: Offhand) -> Arc<Panel> {
     window.on_stop(move |row| stopping.stop(row));
     let stopping = panel.clone();
     window.on_stop_all(move || stopping.stop_all());
+    let starting = panel.clone();
+    window.on_start_task(move |task, mode, app| starting.start_task(&task, &mode, &app));
+    let stopping = panel.clone();
+    window.on_stop_task(move || stopping.stop_task());
+    let closing = panel.clone();
+    window
+        .window()
+        .on_close_requested(move || closing.closing());
     panel
 }
 

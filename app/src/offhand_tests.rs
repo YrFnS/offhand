@@ -44,7 +44,16 @@ impl Fake {
     }
 
     pub fn calls(&self) -> Vec<String> {
-        let log = fs::read_to_string(self.0.join("calls.log")).unwrap_or_default();
+        self.log("calls.log")
+    }
+
+    /// The calls with each argument apart, as `["stop", "--all"]`.
+    pub fn arguments(&self) -> Vec<String> {
+        self.log("arguments.log")
+    }
+
+    fn log(&self, file: &str) -> Vec<String> {
+        let log = fs::read_to_string(self.0.join(file)).unwrap_or_default();
         log.lines().map(str::to_owned).collect()
     }
 }
