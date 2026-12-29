@@ -10,10 +10,15 @@ use super::Panel;
 use crate::ui::PanelWindow;
 
 impl Panel {
-    /// Brings the window in sight: from the icon, and for a Stop that did
-    /// not stop, which is never told in a window nobody sees.
+    /// Brings the window in sight: from the icon, and for what went wrong,
+    /// which is never told in a window nobody sees.
     pub(super) fn show(&self) {
         if let Some(window) = self.window.upgrade() {
+            // One that was out of sight gives its keys to no button: the
+            // next key may have been meant for the program that was in front.
+            if !window.window().is_visible() || window.window().is_minimized() {
+                window.invoke_rest();
+            }
             window.window().set_minimized(false);
             _ = window.show();
         }

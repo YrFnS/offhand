@@ -220,6 +220,12 @@ export component PanelWindow inherits Window {
         settling.restart();
     }
 
+    // Takes the keys from every button and field: a window that comes back
+    // in sight presses nothing with a key that was meant for another one.
+    public function rest() {
+        keys.focus();
+    }
+
     settling := Timer {
         interval: root.settling-time;
         running: false;
@@ -448,7 +454,13 @@ export component PanelWindow inherits Window {
                             Button {
                                 text: Words.start-task;
                                 enabled: root.task-state == TaskState.idle && root.is-task(ask.text);
-                                clicked => { root.start-task(ask.text, root.mode(), app.text); }
+                                // One press starts one task: a key that is
+                                // held, or the next one, finds no Start when
+                                // the task ends at once.
+                                clicked => {
+                                    root.start-task(ask.text, root.mode(), app.text);
+                                    keys.focus();
+                                }
                             }
                             Button {
                                 text: Words.stop-task;
