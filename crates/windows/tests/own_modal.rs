@@ -13,6 +13,7 @@
 
 #[allow(dead_code)]
 mod own_desk;
+#[allow(dead_code)]
 mod own_stand_in;
 
 use std::time::{Duration, Instant};

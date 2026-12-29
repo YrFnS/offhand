@@ -8,19 +8,20 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_Full, AutomationElementMode_None, IUIAutomationCacheRequest,
     IUIAutomationElement, TreeScope_Children, TreeScope_Element, TreeScope_Subtree,
-    UIA_BoundingRectanglePropertyId, UIA_CONTROLTYPE_ID, UIA_ComboBoxControlTypeId,
-    UIA_ControlTypePropertyId, UIA_CustomControlTypeId, UIA_EditControlTypeId,
-    UIA_FrameworkIdPropertyId, UIA_IsPasswordPropertyId, UIA_ListItemControlTypeId,
-    UIA_MenuControlTypeId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
-    UIA_SpinnerControlTypeId,
+    UIA_AriaRolePropertyId, UIA_BoundingRectanglePropertyId, UIA_CONTROLTYPE_ID,
+    UIA_ComboBoxControlTypeId, UIA_ControlTypePropertyId, UIA_CustomControlTypeId,
+    UIA_EditControlTypeId, UIA_FrameworkIdPropertyId, UIA_IsPasswordPropertyId,
+    UIA_ListItemControlTypeId, UIA_MenuControlTypeId, UIA_NamePropertyId,
+    UIA_NativeWindowHandlePropertyId, UIA_SpinnerControlTypeId,
 };
 use windows::core::Result;
 
 use super::columns;
 use super::held::{self, Held};
-use super::{TreeReader, alone, hung, properties};
+use super::{TreeReader, hung, properties};
 use crate::cache::{self, request};
-use crate::mapping::Setting;
+use crate::mapping::{self, Properties, Setting};
+use crate::platform::menu::thread_of;
 
 /// The handle of the element `focused` or `at` (`point`) returns. The counter that
 /// numbers a snapshot's elements starts above it, so it names no element
@@ -37,10 +38,10 @@ impl TreeReader {
     /// An element the snapshot treated as a password field stays one,
     /// whatever its app says now.
     pub(crate) fn element(&self, handle: ElementHandle) -> Option<Result<RawElement>> {
-        let (window, kept) = self.handles.find(handle.0)?;
+        let (_, kept) = self.handles.find(handle.0)?;
         // The element can have the time of a read of all its window.
-        let now = || self.refresh_in_time(window, &kept.element);
-        Some(now().and_then(|now| self.single(&now, handle, kept.password)))
+        let now = self.refresh_in_time(handle)?;
+        Some(now.and_then(|now| self.single(&now, handle, kept.password)))
     }
 
     /// The element that holds keyboard focus, when it is inside the window
@@ -53,6 +54,8 @@ impl TreeReader {
     /// Inside it, two more requests read the element, as `element` does.
     pub(crate) fn focused(&self, hwnd: HWND) -> Result<Option<RawElement>> {
         hung::awake(hwnd)?;
+        // The window that has the keyboard, as Windows knows it without the app.
+        hung::awake_within(hwnd, thread_of(hwnd).unwrap_or_default().hwndFocus)?;
         let place = self.place_request()?;
         // SAFETY: both are live COM objects, which is all the call needs.
         let focused = unsafe { self.automation.GetFocusedElementBuildCache(&place) };
@@ -312,4 +315,43 @@ impl TreeReader {
         };
         cache::found(holding)?.as_ref().map(held::read).transpose()
     }
+}
+
+/// `node` without its children. `properties` are its own, after the caller
+/// has decided whether it counts as a password field. `held` is what the
+/// query for it answered, and gives its value (`held::content`): the same
+/// for a snapshot and a read of one element, which both come through here.
+pub(super) fn alone(
+    node: &IUIAutomationElement,
+    properties: &Properties,
+    handle: ElementHandle,
+    held: Option<Held>,
+) -> Result<RawElement> {
+    let control_type = UIA_CONTROLTYPE_ID(cache::number(node, UIA_ControlTypePropertyId)?);
+    let name = cache::text(node, UIA_NamePropertyId)?.unwrap_or_default();
+    let aria = cache::text(node, UIA_AriaRolePropertyId)?;
+    let mut state = mapping::state(properties);
+    state.text_unread = held
+        .as_ref()
+        .is_some_and(|held| held::cut(properties, held));
+    let value = match held {
+        Some(held) => {
+            let framework = cache::text(node, UIA_FrameworkIdPropertyId)?;
+            let framework = framework.as_deref().unwrap_or_default();
+            held::content(control_type, framework, properties, held)
+        }
+        None => None,
+    };
+    let control_type = crate::dates::control_type(control_type, properties.setting);
+    Ok(RawElement {
+        handle,
+        identity: None,
+        role: mapping::role_in_page(control_type, (aria.as_deref(), &name)),
+        name,
+        value,
+        state,
+        bounds: mapping::bounds(cache::rectangle(node)?),
+        capabilities: mapping::capabilities(properties),
+        children: Vec::new(),
+    })
 }

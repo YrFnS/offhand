@@ -146,7 +146,8 @@ impl WindowsPlatform {
         };
         // Nothing was asked of the element while this is not answered. It can
         // have the time of a read of all its window, and is not waited for so long.
-        let fresh = self.reader.refresh_in_time(window, live);
+        let fresh = self.reader.refresh_in_time(element);
+        let fresh = fresh.ok_or_else(|| unknown(element))?;
         let fresh = fresh.map_err(|error| self.read_error(&error))?;
         // An item of a list goes by its place, and `live` holds the name the
         // action was allowed for. Core compares the two too, but its last

@@ -4,7 +4,7 @@
 
 use offhand_core::platform::{ElementHandle, RawElement};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Accessibility::IUIAutomationElement;
+use windows::Win32::UI::Accessibility::{IUIAutomationElement, UIA_NativeWindowHandlePropertyId};
 use windows::core::Result;
 
 use super::held::{self, Holdings};
@@ -27,12 +27,13 @@ pub(super) type HeldBy<'a> = (
 /// A child that is one of the windows `skip` names is left out with all
 /// below it. `inside_password` is true below a password field: whatever
 /// sits inside one is treated as one too, so no part of it keeps a value.
+/// `above` is the nearest window above `node`.
 pub(super) fn element(
     node: &IUIAutomationElement,
     (holdings, joined, rows, no_id): HeldBy<'_>,
     (first, skip): (u64, &[HWND]),
     live: &mut Vec<Kept>,
-    inside_password: bool,
+    (inside_password, above): (bool, HWND),
 ) -> Result<RawElement> {
     let in_tree = cache::children(node)?;
     let id = cache::runtime_id(node)?;
@@ -42,9 +43,14 @@ pub(super) fn element(
     let mut properties = properties(node)?;
     properties.password |= inside_password;
     let handle = ElementHandle(first + live.len() as u64);
+    let window = match cache::number(node, UIA_NativeWindowHandlePropertyId)? {
+        0 => above,
+        own => HWND(own as isize as *mut _),
+    };
     live.push(Kept {
         element: node.clone(),
         password: properties.password,
+        window,
     });
     // The condition in `read` already left password fields out of
     // `holdings`; `alone` leaves out what is inside one, and `no_id` takes
@@ -71,7 +77,8 @@ pub(super) fn element(
         .filter(|(child, _)| !left_out(child, skip))
         .map(|(_, at)| {
             let held = (&mut *holdings, Joined::at(joined, at), &mut *rows, no_id);
-            element(&in_tree[at], held, (first, skip), live, properties.password)
+            let inside = (properties.password, window);
+            element(&in_tree[at], held, (first, skip), live, inside)
         })
         .collect::<Result<_>>()?;
     let mut element = RawElement {

@@ -61,7 +61,7 @@ fn an_element_of_a_joined_region_is_the_answers_element_at_its_place() {
     let (mut holdings, mut rows, mut live) = (Holdings::new(), Rows::new(), Vec::new());
     let ask = reader.without_id();
     let held = (&mut holdings, Some(&joined), &mut rows, &ask as _);
-    let root = element(&tree, held, (7, &[]), &mut live, false).expect("it is listed");
+    let root = element(&tree, held, (7, &[]), &mut live, (false, window.0)).expect("it is listed");
     // The element kept under the handle of the second field is the text,
     // and what is listed of it is read of the text.
     let kept: Vec<bool> = live.iter().map(|kept| kept.element == other).collect();
@@ -84,7 +84,8 @@ fn an_element_of_a_joined_region_is_the_answers_element_at_its_place() {
     );
     // A window to leave out is left out where the answer's element is it.
     let held = (&mut holdings, Some(&joined), &mut rows, &ask as _);
-    let root = element(&tree, held, (7, &[text.0]), &mut live, false).expect("it is listed");
+    let root =
+        element(&tree, held, (7, &[text.0]), &mut live, (false, window.0)).expect("it is listed");
     let shown = of_tree(&tree, (&holdings, Some(&joined)), &[text.0]);
     let shown = shown.expect("it is read").map(|shown| shown.len());
     assert_eq!((root.children.len(), shown), (1, Some(2)));

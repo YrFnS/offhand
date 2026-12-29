@@ -18,6 +18,9 @@ impl WindowsPlatform {
             // offhand's own window is refused here too, like every read.
             CaptureTarget::Window(window) => {
                 self.admit(hwnd(window))?;
+                // Its app takes part in the drawing, and is not waited for.
+                let awake = crate::tree::hung::all_awake(hwnd(window));
+                awake.map_err(|hung| self.io_error(&hung, "draw the window"))?;
                 crate::capture::window(hwnd(window), self.timeout)
             }
             CaptureTarget::Display(number) => match &self.own {
