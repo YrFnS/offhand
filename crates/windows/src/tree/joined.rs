@@ -46,9 +46,28 @@
 //!
 //! The second request leaves out password fields, so what one holds is never
 //! asked for, and nothing is joined below one that the tree has: its place
-//! is empty in the answer. The answer cannot say that an element came to be
-//! inside a password field after the tree was read, since it lists that
-//! element where the field, which it leaves out, would be.
+//! is empty in the answer.
+//!
+//! A limit, which `docs/limits.md` tells too: the text of an element inside
+//! a password field can be listed as plain text. The answer lists what is
+//! inside a password field where the field, which it leaves out, would be,
+//! so it cannot say that an element is inside one. If the app puts a
+//! password field in the place of an element without an id between the two
+//! requests, and inside the field is one element of the same control type,
+//! name and patterns, the region is as the tree has it and is the answer's:
+//! that element is listed with what it holds, as no password. Before the
+//! join it was not: such an element was asked alone through the tree's own
+//! element, which the tree had read outside any password field. A window
+//! built to do this did it; no control that comes with Windows was found to.
+//!
+//! One request cannot close it. A cache request fetches the same properties
+//! of every element in its view, so one that lists password fields asks
+//! what they hold; its scope cannot take in a parent; and no property says
+//! what an element is inside ("Caching UI Automation Properties and Control
+//! Patterns" and "Automation Element Property Identifiers", Microsoft
+//! Learn). A third request, for any password field after the second answer,
+//! leaves the time between the two open and doubled the read of a table of
+//! 500 rows.
 
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, UIA_CONTROLTYPE_ID, UIA_ControlTypePropertyId, UIA_IsPasswordPropertyId,

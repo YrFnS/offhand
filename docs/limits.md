@@ -283,6 +283,17 @@ of these is an open fault: those are in the
   number by its range is not offered `set`: its app may never hear of it.
 - An empty cell of a table in a Windows Forms app that keeps the accessibility of
   before .NET Framework 4.8 is listed as `(null)`, which is what the app says.
+- The cells of such a table have no runtime id, and neither has anything else
+  inside it. A window with elements like that, when one of them may hold
+  something, is read by two requests for all its elements, and the second
+  cannot tell what is inside a password field. If the app puts a password field
+  in the place of such an element between the two requests, and inside the
+  field is an element of the same kind and name, the text of that element is
+  listed as plain text. No control that comes with Windows was seen to do this.
+- Such a window reads slower when most of its elements hold nothing: one of
+  1,500 labels and a table of one cell took 5.76 s, and 4.16 s when only the
+  elements that may hold something were asked a second time (a debug build, on
+  a PC in use).
 - A list or table can make the elements of its rows only as they come on screen,
   as those of WPF do. The others are in no snapshot, so a search names the list
   and does not look through them. That a list does so is told from its own word
