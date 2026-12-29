@@ -1,19 +1,20 @@
-//! What a read and an action say of a window that Windows calls hung,
-//! which it does some 5 s after the window's thread last took a message, on
-//! a desktop of offhand's own: nothing is asked of the app and nothing is
-//! sent to it. So it is for a window inside that hangs alone. Before that
-//! the app is only busy, and is waited for as long as a request may take.
-//! Ignored by default; run one at a time by name, with
+//! What a read, an action and posted input say of a window that Windows
+//! calls hung, which it does some 5 s after the window's thread last took a
+//! message, on a desktop of offhand's own: nothing is asked of the app and
+//! nothing is sent to it, but the release of a button that is down. So it
+//! is for a window inside that hangs alone. Before that the app is only
+//! busy, and is waited for as long as a request may take. Ignored by
+//! default; run one at a time by name, with
 //! `cargo test -p offhand-windows --test own_hung -- --ignored --exact
-//! each_read_of_a_hung_window_says_so_and_asks_nothing --nocapture`.
-//! The three of a hung window take some 7 s each, the three of a busy one
-//! some 4 s: 32 s in all. Each prints, in lines that begin `RAN:`, when
+//! input_posted_to_a_hung_window_is_not_queued --nocapture`.
+//! The five of a hung window take some 7 s each, the three of a busy one
+//! some 4 s: 45 s in all. Each prints, in lines that begin `RAN:`, when
 //! Windows called the window hung, how long each call took and what it
 //! said, and what the window held once it was awake again.
 //!
 //! The window is a stand-in's (`own_hung_desk`), which sleeps until its
-//! test wakes it. Nothing comes onto the person's screen, and nothing posts
-//! input.
+//! test wakes it. Nothing comes onto the person's screen, and what is
+//! posted is posted to the stand-in's window.
 
 #![cfg(windows)]
 
@@ -26,9 +27,12 @@ mod own_stand_in;
 
 use std::time::Duration;
 
+use offhand_core::actions::{Button, Direction};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Role;
-use offhand_core::platform::{CaptureTarget, ElementAction, Platform, RawElement};
+use offhand_core::platform::{
+    CaptureTarget, DragPart, ElementAction, Platform, Posted, RawElement,
+};
 use own_hung_desk::{Sleeper, refused, timed};
 use own_stand_in::REQUEST;
 
@@ -94,6 +98,63 @@ fn an_action_on_an_element_with_no_name_in_a_hung_window_is_not_sent() {
 
 #[test]
 #[ignore = "makes a desktop of its own and a window on it"]
+fn input_posted_to_a_hung_window_is_not_queued() {
+    let mut it = Sleeper::new().sleep(false, true);
+    let window = it.desk.window;
+    let (x, y) = middle(&it.part(false, Role::Button, ""));
+    let to = it.part(false, Role::TextField, "").handle;
+    let (button, direction, text) = (Button::Left, Direction::Down, "text".to_owned());
+    let posts = [
+        Posted::Click {
+            x,
+            y,
+            button,
+            double: false,
+        },
+        Posted::Wheel {
+            x,
+            y,
+            direction,
+            amount: 1,
+        },
+        Posted::Text { to, text },
+    ];
+    for what in posts {
+        let post = || it.desk.platform.post(window, &what);
+        refused(false, timed(&format!("{what:?}"), post));
+    }
+    let it = it.woken();
+    let (mark, holds) = it.mark(false);
+    assert_eq!((mark.as_str(), holds.as_deref()), ("idle", Some("")));
+    it.desk.end();
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and a window on it"]
+fn the_button_of_a_drag_comes_up_in_a_window_that_hung_since_it_went_down() {
+    let mut it = Sleeper::new();
+    let window = it.desk.window;
+    // A point of the window that none of its controls is at.
+    let all = it.root.bounds.expect("the window shows");
+    let high = i32::try_from(all.height).expect("a height on a screen");
+    let (x, y) = (all.x + 100, all.y + high - 60);
+    let part = |part| Posted::Drag { x, y, part };
+    let down = it.desk.platform.post(window, &part(DragPart::Press));
+    assert_eq!(down, Ok(()));
+    let mut it = it.sleep(false, true);
+    let platform = &mut it.desk.platform;
+    let up = || platform.post(window, &part(DragPart::Release));
+    assert_eq!(timed("the release", up).1, Ok(()));
+    // No button goes down there from then on.
+    let again = || platform.post(window, &part(DragPart::Press));
+    refused(false, timed("another press", again));
+    let it = it.woken();
+    assert_eq!(it.mark(false).0, "up");
+    it.desk.end();
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and a window on it"]
 fn what_is_in_a_hung_window_inside_is_not_read_and_not_acted_on() {
     let mut it = Sleeper::new().sleep(true, true);
     let window = it.desk.window;
@@ -111,6 +172,16 @@ fn what_is_in_a_hung_window_inside_is_not_read_and_not_acted_on() {
     refused(true, timed("a press inside", press));
     let there = || platform.element_at(window, x, y).map(drop);
     refused(true, timed("what is at a point inside", there));
+    let click = Posted::Click {
+        x,
+        y,
+        button: Button::Left,
+        double: false,
+    };
+    refused(
+        true,
+        timed("a click inside", || platform.post(window, &click)),
+    );
     let focused = || platform.focused(window).map(drop);
     let focused = timed("the element with the keyboard", focused);
     println!("RAN: Windows says the keyboard is in the hung window inside: {inside}");

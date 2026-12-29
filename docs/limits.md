@@ -263,15 +263,22 @@ of these is an open fault: those are in the
   which is why: an element read with no name, a press was said to be done and
   reached the app when it took messages again, and a set was said to have had
   no answer in time though nothing went to the app.
+- On the agent's own desktop a click, a turn of the wheel, a key, a text and the
+  press of a drag are not posted to a hung window either, and end with the same
+  `io`: a posted message waits in the window's queue, and the app acts on it
+  when it takes messages again. A drag whose button is down already is not cut
+  short by this. Its moves and its release are posted to a hung window all the
+  same, so the button does not stay down, and the app takes them when it
+  answers.
 - A window inside another can hang alone, when another thread of its app made
   it. The `io` then says that a window inside the window is not answering. It
   ends a read of all of the window, of what moved in it and a picture of it for
-  as long as such a window shows, and a read of or an action on an element or
-  a point in that window. An element outside it is read and acted on as
-  before. Two things are not told of: a part with no window of its own, as the
-  page that a browser shows, which can hang while the browser's window answers;
-  and a window that stopped taking messages less than those 5 seconds ago,
-  which is waited for as a busy one is.
+  as long as such a window shows, and a read of, an action on and input posted
+  to an element or a point in that window. An element outside it is read and
+  acted on as before. Two things are not told of: a part with no window of its
+  own, as the page that a browser shows, which can hang while the browser's
+  window answers; and a window that stopped taking messages less than those 5
+  seconds ago, which is waited for as a busy one is.
 - Protected video comes out black in a picture, with no warning.
 - A typed key waits in its app's queue, so offhand types the next once the app
   has answered often enough to have taken it, for 3 seconds at most. A dialog that
