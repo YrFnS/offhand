@@ -1,7 +1,7 @@
-//! A measurement, not a check: does a drag of drive mode, with the real
-//! mouse, drop an item on its target on a web page that uses HTML drag and
-//! drop (issue 217)? A posted drag does not (`own_mouse_page`), and the
-//! agent's own desktop takes no drive mode, so this is on the real desktop.
+//! A drag of drive mode, with the real mouse, drops an item on its target
+//! on a web page that uses HTML drag and drop (issue 217). A posted drag
+//! does not (`own_mouse_page`), and the agent's own desktop takes no drive
+//! mode, so this is on the real desktop. It prints what the page saw.
 //! Ignored by default. It moves the real pointer and presses its button, so
 //! run it by hand and leave the mouse and the keyboard alone meanwhile:
 //! `cargo test -p offhand-windows --test drag_page -- --ignored --nocapture`.
@@ -152,11 +152,12 @@ fn dragged(job: &Job, folder: &Path) {
          saw, each once and in this order:{told}. The batch {went}, in {took} ms with its look \
          at the window after."
     );
+    assert_eq!(drop, "yes", "the page saw no drop:{told}");
 }
 
 #[test]
 #[ignore = "starts Edge on a profile of its own on the real desktop and drags on its page with the real mouse"]
-fn what_a_page_with_html_drag_and_drop_sees_of_a_drag_with_the_real_mouse() {
+fn a_drag_with_the_real_mouse_drops_an_item_on_its_target_on_a_page() {
     let name = format!("offhand-drag-page-{}", std::process::id());
     let folder = std::env::temp_dir().join(name);
     let mut home = POINT::default();
