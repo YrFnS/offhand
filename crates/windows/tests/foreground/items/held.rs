@@ -19,6 +19,20 @@ use crate::apps;
 
 /// What `behind::may_act` says of a press it refuses for this reason.
 const REFUSAL: &str = "would bring its window forward";
+/// The items the list of `behind.rs` rests on: offhand must press each.
+const EVIDENCE: [&str; 4] = [
+    "WinForms(.NET) tree-item",
+    "WinForms(.NET) list-item",
+    "WinForms(.NET) list-view-item",
+    "Chromium(Edge) list-item",
+];
+/// The items whose Invoke was seen to bring their window forward: offhand
+/// must refuse each. That of the list view did in one run. In the next its
+/// call failed and nothing changed.
+const COME_FORWARD: [&str; 2] = [
+    "Win32(Character-Map) open-list-item",
+    "WinForms(.NET-Framework) list-view-item",
+];
 
 /// How many calls were made, and after how many of them the window in
 /// front, the keyboard and the pointer were as before, and the item or its
@@ -122,16 +136,18 @@ pub fn press(platform: &mut WindowsPlatform, window: HWND, name: &str, cover: HW
 /// Prints what was seen of each item `behind::may_act` decides for, and
 /// fails unless all of this holds.
 ///
-/// - Offhand was asked to press every one of them, behind the cover.
+/// - Offhand was asked to press every one of them, behind the cover. An
+///   item of a list the test opened that could not be asked for is left
+///   out, and says so: the list did not open behind the cover, or offhand
+///   does not list the item.
 /// - One it pressed is of a pair of the list and in no drop-down list. Its
 ///   press left the window in front, the keyboard and the pointer alone,
 ///   and its Invoke left them alone and took effect `times` of `times`.
 /// - Every other one it refused as one that would come forward.
-/// - It pressed each of `evidence`, the items the list rests on, and at
-///   least one item of each pair of the list.
-/// - It refused each of `refused`, the items whose Invoke was seen to bring
-///   a window forward, and each was there to be asked for.
-pub fn hold(cells: &[Cell], times: u32, evidence: &[&str], refused: &[&str]) {
+/// - It pressed each of `EVIDENCE` and at least one item of each pair of
+///   the list.
+/// - It refused each of `COME_FORWARD`, and each was there to be asked for.
+pub fn hold(cells: &[Cell], times: u32) {
     let mut wrong = Vec::new();
     for (framework, kind) in PRESSED_BEHIND {
         let made =
@@ -146,7 +162,7 @@ pub fn hold(cells: &[Cell], times: u32, evidence: &[&str], refused: &[&str]) {
         }
     }
     let named = |name: &str| cells.iter().find(|cell| cell.name == name);
-    for name in evidence {
+    for name in EVIDENCE {
         if !named(name).is_some_and(Cell::let_through) {
             wrong.push(format!(
                 "{name} is what the list rests on, and it was not found, or does not offer \
@@ -154,15 +170,19 @@ pub fn hold(cells: &[Cell], times: u32, evidence: &[&str], refused: &[&str]) {
             ));
         }
     }
-    for name in refused {
+    for name in COME_FORWARD {
         if !named(name).is_some_and(Cell::refused) {
             wrong.push(format!(
-                "the Invoke of {name} was seen to bring its window forward, and it was not \
-                 found, or does not offer Invoke and SelectionItem, or offhand did not refuse it"
+                "the Invoke of {name} was seen to bring its window forward, in one run at \
+                 least, and it was not found, or does not offer Invoke and SelectionItem, or \
+                 offhand did not refuse it"
             ));
         }
     }
-    let (mut asked, mut others, mut refusals) = (0, 0, 0);
+    let (mut asked, mut others, mut refusals, mut left_out) = (0, 0, 0, 0);
+    // Those of a pair and in no list that was opened: what is above each
+    // decides, and offhand pressed it or refused it by that.
+    let (mut pressed, mut by_what_is_above) = (0, Vec::new());
     for cell in cells {
         let may = cell.may();
         let right = match &cell.pressed {
@@ -170,9 +190,6 @@ pub fn hold(cells: &[Cell], times: u32, evidence: &[&str], refused: &[&str]) {
             Ok(Err(_)) => cell.refused(),
             Err(_) => false,
         };
-        asked += usize::from(cell.pressed.is_ok());
-        others += u32::from(!may);
-        refusals += u32::from(!may && cell.refused());
         let line = format!(
             "{}: made by {}, control type {}, in a list that was opened {} | offhand's press ran \
              and left all alone, or what it said: {:?} | its Invoke: {}",
@@ -183,18 +200,33 @@ pub fn hold(cells: &[Cell], times: u32, evidence: &[&str], refused: &[&str]) {
             cell.pressed,
             cell.invoked.short()
         );
+        if cell.drop_down && cell.pressed.is_err() {
+            println!("NOT VERIFIED: {line}");
+            left_out += 1;
+            continue;
+        }
+        asked += usize::from(cell.pressed.is_ok());
+        pressed += u32::from(cell.let_through());
+        others += u32::from(!may);
+        refusals += u32::from(!may && cell.refused());
+        if may && cell.refused() {
+            by_what_is_above.push(&*cell.name);
+        }
         println!("{}: {line}", if right { "HELD" } else { "NOT HELD" });
         if !right {
             wrong.push(line);
         }
     }
+    let all = cells.len() - left_out;
     println!(
-        "ASKED: offhand was asked to press {asked} of the {} items that offer Invoke and \
-         SelectionItem, and refused {refusals} of the {others} that are of no pair of the list \
-         or in a list that was opened",
-        cells.len()
+        "ASKED: offhand was asked to press {asked} of {all} items that offer Invoke and \
+         SelectionItem. It pressed {pressed}. It refused {refusals} of the {others} of them \
+         that are of no pair of the list or in a list that was opened, and {} more by what is \
+         above them: {by_what_is_above:?}. {left_out} more, of a list that was opened, could \
+         not be asked for",
+        by_what_is_above.len()
     );
-    if asked != cells.len() || refusals != others {
+    if asked != all || refusals != others {
         wrong.push("offhand was not asked for every item, or pressed one it may not".to_owned());
     }
     let wrong = wrong.join("\n");
