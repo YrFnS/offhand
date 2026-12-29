@@ -1,12 +1,16 @@
 // The window. Its words are in words.slint, and what its buttons do is in
 // src/panel.rs.
 
-import { AboutSlint, Button, Palette, ScrollView } from "std-widgets.slint";
+import { AboutSlint, Button, LineEdit, Palette, RadioGroup, ScrollView } from "std-widgets.slint";
 import { AgentDesktop, AgentState, Trouble, Words } from "words.slint";
 
 export { AgentDesktop, AgentState, Trouble, Words }
 
 export enum View { waiting, agents, failed }
+
+// The task this window started: none, one that runs, or one whose Stop is
+// under way.
+export enum TaskState { idle, running, stopping }
 
 export struct AgentRow {
     // Which agent this is: its number alone can pass to another one. Empty
@@ -156,6 +160,23 @@ component Message inherits VerticalLayout {
     }
 }
 
+// What a Stop did, or what became of the task. A long one scrolls, and
+// leaves room for the list.
+component Said inherits ScrollView {
+    in property <string> text;
+
+    // Not by the window's height, which follows this one.
+    height: min(said.preferred-height, 80px);
+    content-height: said.preferred-height;
+    said := Text {
+        // Beside the scroll bar.
+        width: root.visible-width - 16px;
+        text: root.text;
+        wrap: word-wrap;
+        accessible-live-region: polite;
+    }
+}
+
 export component PanelWindow inherits Window {
     in property <View> view;
     in property <[AgentRow]> agents;
@@ -166,8 +187,24 @@ export component PanelWindow inherits Window {
     in property <string> notice;
     callback stop(agent: AgentRow);
     callback stop-all();
+    // The task this window started, and what became of it.
+    in property <TaskState> task-state;
+    in property <string> task-said;
+    // `mode` and `app` are empty for what the config file says.
+    callback start-task(task: string, mode: string, app: string);
+    callback stop-task();
 
     property <bool> about-shown;
+
+    // The mode a task is started in, read from the buttons as Start is
+    // pressed, so that it is the one they show. Empty: the config file's.
+    pure function mode() -> string {
+        mode-dry-run.checked ? mode-dry-run.text
+            : mode-background.checked ? mode-background.text
+            : mode-auto.checked ? mode-auto.text
+            : mode-drive.checked ? mode-drive.text
+            : ""
+    }
 
     // How long a person needs to see that the lines have moved.
     property <duration> settling-time: 700ms;
@@ -187,9 +224,9 @@ export component PanelWindow inherits Window {
 
     title: Words.title;
     preferred-width: 880px;
-    preferred-height: 440px;
+    preferred-height: 620px;
     min-width: 700px;
-    min-height: 260px;
+    min-height: 480px;
     // The scope and no button has the first focus, so that Enter does
     // nothing until the person has moved to a button.
     forward-focus: keys;
@@ -329,6 +366,70 @@ export component PanelWindow inherits Window {
                 }
             }
 
+            Rectangle { height: 1px; background: Theme.line; }
+            VerticalLayout {
+                padding: Theme.edge;
+                padding-top: 12px;
+                padding-bottom: 12px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    // Enter in it starts nothing: only Start does.
+                    ask := LineEdit {
+                        horizontal-stretch: 1;
+                        placeholder-text: Words.ask-hint;
+                        accessible-label: Words.ask;
+                    }
+                    // Each has its own place, so that a second click on one
+                    // never lands on the other.
+                    Button {
+                        text: Words.start-task;
+                        enabled: root.task-state == TaskState.idle && ask.text != "";
+                        clicked => { root.start-task(ask.text, root.mode(), app.text); }
+                    }
+                    Button {
+                        text: Words.stop-task;
+                        enabled: root.task-state == TaskState.running;
+                        clicked => { root.stop-task(); }
+                    }
+                }
+                RadioGroup {
+                    title: Words.mode;
+                    orientation: horizontal;
+                    RadioButton { text: Words.mode-of-config; checked: true; }
+                    mode-dry-run := RadioButton { text: Words.modes[0]; }
+                    mode-background := RadioButton { text: Words.modes[1]; }
+                    mode-auto := RadioButton { text: Words.modes[2]; }
+                    mode-drive := RadioButton { text: Words.modes[3]; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: Words.app;
+                        // The field says it in its own label.
+                        accessible-role: none;
+                        vertical-alignment: center;
+                    }
+                    app := LineEdit {
+                        width: 200px;
+                        placeholder-text: Words.app-hint;
+                        accessible-label: Words.app;
+                        accessible-description: Words.app-needed;
+                    }
+                    Text {
+                        text: Words.app-needed;
+                        // The field says it in its own description.
+                        accessible-role: none;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        color: Theme.quiet;
+                        font-size: Theme.small;
+                    }
+                }
+                if root.task-said != "": Said { text: root.task-said; }
+            }
+
             if root.notice != "": Rectangle {
                 background: Palette.alternate-background;
                 Rectangle { y: 0; height: 1px; background: Theme.line; }
@@ -336,19 +437,7 @@ export component PanelWindow inherits Window {
                     padding: 10px;
                     padding-left: Theme.edge;
                     padding-right: Theme.edge;
-                    // A long one scrolls, and leaves room for the list.
-                    notice-view := ScrollView {
-                        // Not by the window's height, which follows this one.
-                        height: min(notice-text.preferred-height, 80px);
-                        content-height: notice-text.preferred-height;
-                        notice-text := Text {
-                            // Beside the scroll bar.
-                            width: notice-view.visible-width - 16px;
-                            text: root.notice;
-                            wrap: word-wrap;
-                            accessible-live-region: polite;
-                        }
-                    }
+                    Said { text: root.notice; }
                 }
             }
         }

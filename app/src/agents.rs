@@ -19,6 +19,8 @@ pub struct Agent {
     /// offhand that has none is one this window cannot stop agents by.
     #[serde(rename = "id", deserialize_with = "Option::deserialize")]
     session: Option<String>,
+    /// The id of its process: how a task this window started is found.
+    pub process: Option<u32>,
     pub client: Option<String>,
     pub desktop: Option<Desktop>,
     pub window: Option<AppWindow>,

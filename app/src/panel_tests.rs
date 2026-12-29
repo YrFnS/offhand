@@ -121,7 +121,7 @@ fn a_screen_reader_hears_each_agent_and_each_button() {
         ]
     );
     assert_eq!(
-        labels(&window, AccessibleRole::Button),
+        labels(&window, AccessibleRole::Button)[..4],
         [
             "About",
             "Stop all",
@@ -252,7 +252,7 @@ fn no_name_moves_a_stop_or_leaves_its_line() {
         assert!(text.chars().count() <= 201);
     }
     let labels = labels(&window, AccessibleRole::Button);
-    let buttons: Vec<ElementHandle> = labels[2..]
+    let buttons: Vec<ElementHandle> = labels[2..4]
         .iter()
         .map(|label| button(&window, label))
         .collect();
@@ -322,7 +322,7 @@ fn escape_closes_about_and_stop_all_stays_in_reach() {
     press(&window, Key::Escape);
     assert_eq!(
         labels(&window, AccessibleRole::Button),
-        ["About", "Stop all"]
+        ["About", "Stop all", "Start task", "Stop task"]
     );
 }
 
@@ -395,3 +395,5 @@ fn a_press_on_stop_reaches_offhand_and_says_what_came_of_it() {
 
 #[path = "panel_moves_tests.rs"]
 mod moves;
+#[path = "panel_task_tests.rs"]
+mod task;

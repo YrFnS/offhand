@@ -159,4 +159,47 @@ export global Words {
     public pure function all-in-doubt(reason: string) -> string {
         @tr("It is not known which agents were stopped: see their states in the list. {}", reason)
     }
+
+    // The task the window starts.
+    out property <string> ask: @tr("Task");
+    out property <string> ask-hint: @tr("What should the agent do?");
+    out property <string> start-task: @tr("Start task");
+    out property <string> stop-task: @tr("Stop task");
+    out property <string> mode: @tr("Mode");
+    out property <string> mode-of-config: @tr("as the config file says");
+    // offhand's own names for its modes, which it is given as they are.
+    out property <[string]> modes: ["dry-run", "background", "auto", "drive"];
+    out property <string> app: @tr("App");
+    out property <string> app-hint: @tr("its name");
+    out property <string> app-needed: @tr("A task in background, auto or drive mode on your own desktop needs the name of the app it works in.");
+
+    out property <string> task-running: @tr("The task is running.");
+    out property <string> task-stopping: @tr("Stopping the task.");
+    out property <string> task-stopped: @tr("offhand stopped the task. This window waits for its program to end.");
+    out property <string> task-ended-here: @tr("The task was not in the list of agents, so this window ended its program.");
+    out property <string> task-over: @tr("The task had already ended.");
+    out property <string> task-left-running: @tr("offhand did not stop the task.");
+    out property <string> task-unread: @tr("The task was not stopped: an agent in the list cannot be read, and may be this task. Stop that agent in the list.");
+
+    public pure function task-not-started(reason: string) -> string {
+        @tr("The task was not started. {}", reason)
+    }
+
+    /// `said` is the last line offhand printed and what it said of its errors.
+    public pure function task-ended(code: string, said: string) -> string {
+        said == "" ? @tr("The task ended, exit code {}.", code)
+            : @tr("The task ended, exit code {}. offhand says: {}", code, said)
+    }
+
+    public pure function task-not-stopped(reason: string) -> string {
+        @tr("The task was not stopped. {}", reason)
+    }
+
+    public pure function task-in-doubt(reason: string) -> string {
+        @tr("It is not known whether the task was stopped. {}", reason)
+    }
+
+    public pure function task-not-ended(reason: string) -> string {
+        @tr("The task was not stopped: its program could not be ended. {}", reason)
+    }
 }
