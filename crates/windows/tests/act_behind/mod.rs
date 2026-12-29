@@ -238,12 +238,41 @@ fn changes_state(platform: &mut WindowsPlatform, character_map: &CharacterMap) {
     }
     assert!(item.capabilities.select, "{item:?}");
     does(platform, item, ElementAction::Select);
-    let the_item = |root: &RawElement| {
-        let items = font_list(root).map(|list| list.children.iter());
-        items?.find(|now| now.name == item.name).cloned()
-    };
-    let root = becomes(platform, &the_item, |item| item.state.selected, true);
+    // The select took when the open list reads the item as selected, or when
+    // it closed the list and the combo box holds the item: Windows Server
+    // 2025 does the second.
+    let mut last = String::new();
+    let took = wait_for(|| {
+        let root = read(platform, character_map);
+        let combo = font(&root);
+        let listed = font_list(&root).map(|list| {
+            let now = list.children.iter().find(|now| now.name == item.name);
+            now.and_then(|now| now.state.selected)
+        });
+        let (expanded, holds) = (combo.state.expanded, combo.value);
+        let took = match listed {
+            Some(selected) => {
+                last = format!("the open list reads the item as selected: {selected:?}");
+                selected == Some(true)
+            }
+            None => {
+                last = format!(
+                    "no list is open, and the combo box is expanded {expanded:?} and holds \
+                     {holds:?}"
+                );
+                expanded == Some(false) && holds.as_ref() == Some(&item.name)
+            }
+        };
+        took.then_some(root)
+    });
+    let mut root =
+        took.unwrap_or_else(|| panic!("the select of {:?} did not take: {last}", item.name));
 
+    // A collapse is for an open list: one that the select closed opens again.
+    if font(&root).state.expanded != Some(true) {
+        does(platform, &font(&root), ElementAction::Expand);
+        root = becomes(platform, &|root| Some(font(root)), expanded, true);
+    }
     does(platform, &font(&root), ElementAction::Collapse);
     let root = becomes(platform, &|root| Some(font(root)), expanded, false);
 
