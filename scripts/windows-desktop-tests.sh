@@ -21,8 +21,11 @@ skip=(
   # The same: it measures the packaged Calculator, and waits 15 seconds for
   # one in each of its 30 runs.
   uwp_xaml
-  # These fail there, and why was not found (issue #211).
+  # It fails there, and why was not found (issue #211): an item of Character
+  # Map's open list is selected behind another window, and is not read after.
   toggles_expands_selects_and_collapses_in_front_and_behind
+  # It passed there once, with about 100 ms to spare (issue #211): its first
+  # look has to end before the page changes, 500 ms after a press.
   a_look_sees_what_changed_on_screen_and_only_that
 )
 
