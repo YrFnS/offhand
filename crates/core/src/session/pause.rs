@@ -4,7 +4,10 @@
 //! keyboard feed. When they use either while a batch runs, the session
 //! stops posting at once, so that it neither fights them for the pointer
 //! nor types into what they do, and it posts nothing more until it is told
-//! to go on. A pause is not a stop: the stop key ends a session for good
+//! to go on. But for one move: a drag whose button is down is ended by one
+//! move back to where it began and the release, unless the pointer is not
+//! where the line last put it, as when their own mouse has moved it
+//! (`drag::back`). A pause is not a stop: the stop key ends a session for good
 //! and outranks a pause, and `Session::resume` lifts a pause and nothing
 //! else.
 //!

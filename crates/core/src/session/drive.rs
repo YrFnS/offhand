@@ -226,10 +226,11 @@ pub(super) fn perform(
     // Every event goes through the guard, so nothing stays held down. The
     // stop key is looked at before each one: the person's stop ends the
     // line there, with the rest of it unposted, and the guard lets go of
-    // what is down. The window is read before each one too, last of all,
-    // so what it says is as fresh as it can be when the event goes out: a
-    // person who brings another window forward while a line types gets
-    // none of the rest of it.
+    // what is down. One line posts a move after that: a drag whose button
+    // is down goes back to where it began first (`drag::back`). The window
+    // is read before each one too, last of all, so what it says is as fresh
+    // as it can be when the event goes out: a person who brings another
+    // window forward while a line types gets none of the rest of it.
     //
     // A pointer move travels in steps when the setting says so, each one
     // an event that waits its turn and is looked at as any is.
@@ -314,6 +315,8 @@ pub(super) fn perform(
             let holds = person.down.button();
             covered::real_press(held.platform(), window, step, (holds, rules))?;
         }
+        // And so is what the end of a drag is by now, before its release.
+        drag::lands(held.platform(), window, (step, &timed.event), rules)?;
         stop_key.check(held.platform())?;
         // And so does their own mouse or keyboard.
         person.check(held.platform())?;
@@ -348,8 +351,6 @@ pub(super) fn perform(
             travel::inside(bounds, *x, *y)?;
             travel::shows(held.platform(), window, *x, *y)?;
         }
-        // The last look before a drag lets go: what its end is by now.
-        drag::lands(held.platform(), window, (step, event), rules)?;
         // Before it goes out: one that fails can have reached the app.
         person.posted = true;
         stop_key.posting(event, || held.post(event), sleep)?;
