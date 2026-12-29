@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- A page with tabs, a tree and a list, for the measurement of items. The
+     field whose id is lbl says what the page saw happen. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>offhand measurement (items of a web page)</title>
+</head>
+<body>
+  <p><input type="text" id="lbl" aria-label="Seen" readonly value="0 seen, last: nothing"></p>
+  <div role="tablist" aria-label="Tabs">
+    <button role="tab" aria-selected="true">North</button>
+    <button role="tab" aria-selected="false">South</button>
+  </div>
+  <ul role="tree" aria-label="Tree">
+    <li role="treeitem" tabindex="0" aria-selected="false" aria-expanded="false">Fruit</li>
+    <li role="treeitem" tabindex="-1" aria-selected="false" aria-expanded="false">Grain</li>
+  </ul>
+  <p>
+    <select size="3" aria-label="List">
+      <option>Red</option>
+      <option>Green</option>
+      <option selected>Blue</option>
+    </select>
+  </p>
+  <script>
+    let seen = 0;
+    const label = document.getElementById("lbl");
+    const note = (what) => { label.value = ++seen + " seen, last: " + what; };
+    // A page keeps what is chosen itself: the browser only passes the click on.
+    const choose = (item, group) => {
+      for (const other of document.querySelectorAll(group)) {
+        other.setAttribute("aria-selected", String(other === item));
+      }
+    };
+    for (const tab of document.querySelectorAll("[role=tab]")) {
+      tab.addEventListener("click", () => { choose(tab, "[role=tab]"); note("tab clicked"); });
+    }
+    for (const item of document.querySelectorAll("[role=treeitem]")) {
+      item.addEventListener("click", () => {
+        choose(item, "[role=treeitem]");
+        item.setAttribute("aria-expanded", String(item.getAttribute("aria-expanded") !== "true"));
+        note("tree item clicked");
+      });
+    }
+    const list = document.querySelector("select");
+    list.addEventListener("change", () => note("list changed"));
+    list.addEventListener("click", () => note("list clicked"));
+    document.addEventListener("mousedown", () => note("mouse button down"));
+  </script>
+</body>
+</html>

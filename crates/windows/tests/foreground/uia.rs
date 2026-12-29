@@ -138,7 +138,7 @@ impl Uia {
 }
 
 /// The pattern `id` of `element`, asked of the element's app now.
-fn pattern<T: Interface>(element: &Element, id: UIA_PATTERN_ID) -> Result<T> {
+pub fn pattern<T: Interface>(element: &Element, id: UIA_PATTERN_ID) -> Result<T> {
     // SAFETY: `element` is a live COM object. The call itself asks the
     // pattern for the interface `T` and fails when it has none.
     unsafe { element.GetCurrentPatternAs(id) }
@@ -224,7 +224,7 @@ fn value(of: &Element) -> Result<String> {
     Ok(string(&unsafe { value.CurrentValue() }?))
 }
 
-fn string(text: &BSTR) -> String {
+pub fn string(text: &BSTR) -> String {
     String::from_utf16_lossy(text)
 }
 
