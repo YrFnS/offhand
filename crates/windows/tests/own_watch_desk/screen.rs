@@ -31,6 +31,19 @@ fn columns(picture: &[u8], width: u32, top: u32, (from, to): (usize, usize)) -> 
         .collect()
 }
 
+/// Where the watch window is once it has been in one place for half a
+/// second. It follows a window that moved only where that changed what it
+/// draws, so its place after a move may be the one it had.
+fn rested() -> offhand_core::perception::Bounds {
+    let mut last = None;
+    let rested = wait_for(|| {
+        let now = watch_window()?.1;
+        sleep(Duration::from_millis(500));
+        (last.replace(now) == Some(now)).then_some(now)
+    });
+    rested.expect("the watch window comes to rest")
+}
+
 /// A picture of the watch window once what it shows has settled.
 fn settled(place: offhand_core::perception::Bounds, other_than: &[u8], by: usize) -> Vec<u8> {
     let changed = wait_for(|| Some(pictured(place)).filter(|now| differing(now, other_than) > by));
@@ -50,7 +63,7 @@ fn a_window_over_the_edge_of_the_screen_is_drawn_in_part_and_one_off_it_not_at_a
         refresh_millis: 100,
         ..Watch::default()
     };
-    let (window, first, _) = own.show(&watch);
+    let (window, ..) = own.show(&watch);
     let listed = own.platform.windows().expect("the desktop's windows");
     let found = listed.iter().find(|listed| listed.handle == own.window);
     let at = found.expect("Character Map is listed").bounds;
@@ -60,12 +73,12 @@ fn a_window_over_the_edge_of_the_screen_is_drawn_in_part_and_one_off_it_not_at_a
         .map(|display| display.bounds.x + display.bounds.width as i32);
     let edge = edge.max().expect("there is a display");
 
-    // Moved once on the screen first: Windows gives a window another
+    // Moved once on the screen first: Windows 11 gives a window another
     // program moved a frame a few pixels larger than it had, here 487 by
     // 435 for 477 by 430, and the pictures compared are both of that one.
+    // On Windows Server 2025 the watch window stayed as it was after it.
     move_to(&own, 300, at.y);
-    let moved = wait_for(|| watch_window().filter(|seen| seen.1 != first));
-    let (_, place, ..) = moved.expect("the watch window follows the window that moved");
+    let place = rested();
     let hidden = pictured(place);
     capturable(window, WDA_NONE);
     let whole = settled(place, &hidden, (place.width * place.height / 8) as usize);

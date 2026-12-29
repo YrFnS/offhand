@@ -21,8 +21,8 @@ use offhand_core::perception::Bounds;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE,
-    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmQueryThumbnailSourceSize,
-    DwmRegisterThumbnail, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
+    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmRegisterThumbnail, DwmUnregisterThumbnail,
+    DwmUpdateThumbnailProperties,
 };
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
@@ -41,7 +41,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-use super::place::{Found, Layout, Lines, Scene, counted, frame, layout, lines, scene};
+use super::place::{Found, Layout, Lines, Scene, frame, layout, lines, scene};
 use super::spot::{Places, Spot};
 use crate::{capture, mapping, window_list};
 
@@ -132,7 +132,7 @@ impl Look {
             };
             self.thumbnails.push(thumbnail);
             // Of a window partly off the screen, only the part on it.
-            let cut = drawn.cut.map(|cut| from_source(cut, source, thumbnail));
+            let cut = drawn.cut;
             let [from_left, from_top, to_right, to_bottom] = cut.unwrap_or_default();
             let properties = DWM_THUMBNAIL_PROPERTIES {
                 dwFlags: DWM_TNP_RECTDESTINATION
@@ -188,18 +188,6 @@ impl Look {
 impl Drop for Look {
     fn drop(&mut self) {
         self.clear();
-    }
-}
-
-/// `cut`, the part to draw of the window `source`, as its `thumbnail` counts
-/// it. A thumbnail that does not say how large the window is to it is taken
-/// to count from the window's own corner.
-fn from_source(cut: [i32; 4], source: HWND, thumbnail: isize) -> [i32; 4] {
-    // SAFETY: the thumbnail was registered just before and is alive.
-    let size = unsafe { DwmQueryThumbnailSourceSize(thumbnail) };
-    match (size, bounds(source)) {
-        (Ok(size), Some((frame, inset))) => counted(cut, (frame, inset), (size.cx, size.cy)),
-        (Err(_), _) | (_, None) => cut,
     }
 }
 
