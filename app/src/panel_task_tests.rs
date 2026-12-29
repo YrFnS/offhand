@@ -52,9 +52,95 @@ fn start_without_a_task_starts_nothing() {
     let fake = Fake::new("no-task");
     let (window, panel) = asked(&fake);
     assert_eq!(offered(&window), [Some(false), Some(false)]);
+    // Spaces are no task: Start is not offered, and does nothing.
     assert!(start(&window, &panel, "  ").is_none());
-    assert!(fake.calls().is_empty());
+    assert_eq!(offered(&window), [Some(false), Some(false)]);
+    window.invoke_start_task("  ".into(), "".into(), "".into());
+    assert!(panel.calls().task.is_none() && fake.calls().is_empty());
     assert_eq!(window.get_task_state(), TaskState::Idle);
+    found(&window, AccessibleRole::TextInput, "Task").set_accessible_value(" a ");
+    assert_eq!(offered(&window), [Some(true), Some(false)]);
+}
+
+/// Where each control of the task is, and how large.
+fn places(window: &PanelWindow) -> Vec<(String, f32, f32, f32, f32)> {
+    let all = window.root_element().query_descendants().find_all();
+    let roles = [
+        AccessibleRole::TextInput,
+        AccessibleRole::RadioButton,
+        AccessibleRole::Button,
+    ];
+    let controls = all.iter().filter(|control| {
+        let role = control.accessible_role();
+        role.is_some_and(|role| roles.contains(&role))
+    });
+    controls
+        .map(|control| {
+            let (corner, size) = (control.absolute_position(), control.size());
+            let label = control.accessible_label().unwrap_or_default().to_string();
+            (label, corner.x, corner.y, size.width, size.height)
+        })
+        .filter(|(label, ..)| label != "About" && label != "Stop all")
+        .collect()
+}
+
+#[test]
+fn no_control_of_the_task_moves_with_what_the_window_says() {
+    let fake = Fake::new("places");
+    let (window, _panel) = asked(&fake);
+    let places_before = places(&window);
+    let labels: Vec<&str> = places_before.iter().map(|place| &*place.0).collect();
+    // In the order Tab goes: the choices come before Start.
+    let modes = ["dry-run", "background", "auto", "drive"];
+    let mut order = vec!["Task", "as the config file says"];
+    order.extend(modes);
+    order.extend(["App", "Start task", "Stop task"]);
+    assert_eq!(labels, order);
+    // The longest it says of a task, of a Stop above, and both.
+    window.set_task_said("a long end of a task ".repeat(40).into());
+    assert_eq!(places(&window), places_before);
+    window.set_notice("a long notice ".repeat(80).into());
+    mock_elapsed_time(1000);
+    assert_eq!(places(&window), places_before);
+    window.set_task_said("".into());
+    assert_eq!(places(&window), places_before);
+}
+
+#[test]
+fn tab_goes_from_the_task_by_the_mode_and_the_app_to_start() {
+    let fake = Fake::new("tab");
+    let (window, panel) = asked(&fake);
+    let field = found(&window, AccessibleRole::TextInput, "Task");
+    field.set_accessible_value("a task");
+    field.mock_single_click(PointerEventButton::Left);
+    let app = found(&window, AccessibleRole::TextInput, "App");
+    // At each stop a letter, which only a field takes, and Enter, which only
+    // a button takes.
+    let (mut in_app, mut on_start) = (None, None);
+    for stop in 1..10 {
+        press(&window, Key::Tab);
+        let text = slint::SharedString::from("z");
+        let pressed = WindowEvent::KeyPressed { text: text.clone() };
+        window.window().dispatch_event(pressed);
+        window
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+        press(&window, Key::Return);
+        if in_app.is_none() && app.accessible_value().as_deref() == Some("z") {
+            in_app = Some(stop);
+        }
+        if panel.calls().task.is_some() {
+            on_start = Some(stop);
+            break;
+        }
+    }
+    let _run = panel.calls().task.clone().map(Over);
+    // The mode is between the task and the app, and Start comes last.
+    assert!(
+        in_app > Some(1) && on_start > in_app,
+        "{in_app:?} {on_start:?}"
+    );
+    assert_eq!(field.accessible_value().as_deref(), Some("a task"));
 }
 
 #[test]
@@ -165,6 +251,11 @@ fn a_stop_that_failed_says_so_and_stop_is_offered_again() {
         said.starts_with("The task was not stopped: an agent"),
         "{said}"
     );
+    // One that left offhand's list has not ended while its program runs.
+    panel.task_halted(&window, &run.0, Halt::Gone);
+    assert_eq!(offered(&window), [Some(false), Some(true)]);
+    let said = window.get_task_said();
+    assert!(said.contains("the program this window started still runs"));
     // Nor does it close a window that was closed to stop the task.
     panel.calls().leaving = true;
     panel.task_halted(&window, &run.0, Halt::LeftRunning);

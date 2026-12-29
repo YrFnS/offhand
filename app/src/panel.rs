@@ -92,6 +92,7 @@ fn open(window: &PanelWindow, offhand: Offhand) -> Arc<Panel> {
     window.on_stop(move |row| stopping.stop(row));
     let stopping = panel.clone();
     window.on_stop_all(move || stopping.stop_all());
+    window.on_is_task(|text| !text.trim().is_empty());
     let starting = panel.clone();
     window.on_start_task(move |task, mode, app| starting.start_task(&task, &mode, &app));
     let stopping = panel.clone();
