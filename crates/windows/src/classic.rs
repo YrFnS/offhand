@@ -187,7 +187,10 @@ impl Classic {
 
 /// Does what `classic` is, or `uia` on `pattern` without one, and waits for
 /// it as `until_modal::run` does: for `most` when the call is UI Automation's
-/// alone. Each message of a control has its own time.
+/// alone, and for three times that when two messages follow it (`Text`).
+/// Each message of a control has its own time, and where their number is not
+/// known beforehand that is the only limit: `uia` in `Named` then has the
+/// time UI Automation gives it, after messages that its app answered.
 pub(crate) fn run<T: until_modal::Pattern + 'static>(
     classic: Option<Classic>,
     (window, most): until_modal::App,
@@ -195,7 +198,17 @@ pub(crate) fn run<T: until_modal::Pattern + 'static>(
     uia: impl FnOnce(&T) -> Result<()> + Send + 'static,
 ) -> result::Result<(), Failed> {
     let done = classic.clone();
-    let most = most.filter(|_| matches!(classic, None | Some(Classic::Row)));
+    let most = most.and_then(|most| match &classic {
+        None | Some(Classic::Row) => Some(most),
+        Some(Classic::Text(_)) => Some(3 * most),
+        Some(
+            Classic::Tab(..)
+            | Classic::Item(..)
+            | Classic::Option(..)
+            | Classic::Named(..)
+            | Classic::Click(_),
+        ) => None,
+    });
     until_modal::run((window, most), pattern, move |pattern| match classic {
         Some(classic) => classic.act(|| uia(pattern)),
         None => uia(pattern),

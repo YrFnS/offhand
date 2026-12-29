@@ -242,11 +242,10 @@ pub(crate) fn alone(action: &ElementAction, auto_set_focus_off: bool) -> Result<
 
 /// Performs `action` on `element`, which `TreeReader::refresh` has just
 /// read and which sits in the window `window`, of the agent's own desktop
-/// when `own`. `auto_set_focus_off` is the reader's. Each call to the
-/// element's app is bounded by the reader's timeout, `most`; a scroll makes
-/// one per step. One that brings up a modal box ends once the box is there
-/// (`until_modal`), but for a scroll and the focus, which are waited out.
-/// `classic` is what the action does in place of UI Automation's own call.
+/// when `own`. `auto_set_focus_off` is the reader's. The wait for a call of
+/// UI Automation's to the element's app ends after the reader's timeout,
+/// `most`, or at a modal box that the call brought up (`until_modal`); a
+/// scroll makes one per step. `classic` is what is done in place of that call.
 pub(crate) fn perform(
     element: &IUIAutomationElement,
     window: HWND,
@@ -294,7 +293,8 @@ pub(crate) fn perform(
                 return Err(unsupported("the element cannot take keyboard focus"));
             }
             // SAFETY: `element` is a live COM object, which is all the call needs.
-            unsafe { element.SetFocus() }?;
+            let focus = |element: &IUIAutomationElement| unsafe { element.SetFocus() };
+            until_modal::run(app, element.clone(), focus)?;
         }
         ElementAction::SetValue(text) => match (properties.setting, properties.value_read_only) {
             (Setting::Text | Setting::OptionOrText | Setting::Slider, _) => {
@@ -324,9 +324,10 @@ pub(crate) fn perform(
                 return Err(unsupported("the element cannot scroll in that direction"));
             };
             let scroll: IUIAutomationScrollPattern = pattern(element, UIA_ScrollPatternId)?;
-            for (horizontal, vertical) in calls {
-                // SAFETY: `scroll` is a live COM object, which is all the call needs.
-                unsafe { scroll.Scroll(horizontal, vertical) }?;
+            for (x, y) in calls {
+                // SAFETY: `by` is a live COM object, which is all the call needs.
+                let step = move |by: &IUIAutomationScrollPattern| unsafe { by.Scroll(x, y) };
+                until_modal::run(app, scroll.clone(), step)?;
             }
         }
         ElementAction::Toggle if properties.toggle.is_some() => toggle(element, app)?,

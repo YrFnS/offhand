@@ -67,9 +67,11 @@ pub(super) fn named(
     to: ElementHandle,
 ) -> Result<(&IUIAutomationElement, HWND), Error> {
     let element = of_window(reader.live(to), window)?;
+    // The element can have the time of a read of all its window.
+    let answers = reader.answers(window);
     // SAFETY: `element` is a live COM object, which is all the call needs.
-    let own = unsafe { element.CurrentNativeWindowHandle() }
-        .map_err(|failed| uia(failed, "say which window the element is"))?;
+    let own = answers.and_then(|()| unsafe { element.CurrentNativeWindowHandle() });
+    let own = own.map_err(|failed| uia(failed, "say which window the element is"))?;
     Ok((element, own))
 }
 

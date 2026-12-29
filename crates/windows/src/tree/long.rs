@@ -13,7 +13,10 @@
 //!
 //! An element out of such a request keeps the longer time for each later
 //! call on it, whatever time is set by then. The wait for an action's call
-//! ends after the usual time all the same (`until_modal`).
+//! ends after the usual time all the same (`until_modal`), and a read of one
+//! such element begins with the same message (`answers`): an app that hangs
+//! is told of in the usual time, and one that answers messages and not UI
+//! Automation is waited for as long as for all of a window.
 
 use std::time::Duration;
 
@@ -31,11 +34,16 @@ impl TreeReader {
     /// What `ask` answers, which asks for all of `window` or of a part of it
     /// that can be as long.
     pub(super) fn for_long<T>(&self, window: HWND, ask: impl FnOnce() -> Result<T>) -> Result<T> {
-        Control::new(window, self.timeout).answers()?;
+        self.answers(window)?;
         self.wait_most(self.long)?;
         let answer = ask();
         self.wait_most(self.timeout)?;
         answer
+    }
+
+    /// Fails unless the app of `window` answers a message in the usual time.
+    pub(crate) fn answers(&self, window: HWND) -> Result<()> {
+        Control::new(window, self.timeout).answers()
     }
 
     /// Sets how long the app may take over the requests from here on.
