@@ -27,6 +27,11 @@ fn the_short_moves_come_from_the_side_of_the_start_and_stay_inside_a_small_end()
     // move goes to 99 or to 103, which are beside it.
     assert_eq!(shorts(101, 0, Some((100, 3))), [100, 100]);
     assert_eq!(shorts(101, 500, Some((100, 3))), [102, 102]);
+    // One of four points has its middle at 102, with one point after it:
+    // from five on there are three places from either side.
+    assert_eq!(shorts(102, 500, Some((100, 4))), [103, 103]);
+    assert_eq!(shorts(102, 0, Some((100, 5))), [100, 101]);
+    assert_eq!(shorts(102, 500, Some((100, 5))), [104, 103]);
     // In one of a single point each is the end itself, and a wide one
     // changes nothing.
     assert_eq!(shorts(100, 0, Some((100, 1))), [100, 100]);
@@ -207,10 +212,64 @@ fn an_end_that_turned_risky_while_the_drag_rested_is_not_dropped_on() {
     // place to drop on that a page shows once the drag has begun.
     let send = super::fixtures::tree();
     let (said, posted) = cut(0, Duration::from_millis(50), (window(), send));
-    let judged = "the end of the drag was judged once more before the button came up there, and \
+    let judged = "the drag was ended because this came to lie on its end during the drag, and \
                   nobody is asked while a button is down: button \"Send\", which matches the \
                   risk word `send`, is at the middle of #3";
     assert!(said.starts_with(&format!("{DRAG_BACK}{judged}")), "{said}");
     // Every move went out, and the button came up where the drag began.
     assert_eq!(posted, back_after(&[238, 239, 240]));
+}
+
+#[test]
+fn the_end_is_judged_before_the_last_looks_at_the_stop_key_and_the_front() {
+    // Both from the last rest on: "Send" at the end, and the window behind.
+    // The judgement asks the app, so it comes first, and the looks that cost
+    // nothing are the last before the release: the answer is the judgement's.
+    let behind = Window {
+        focused: false,
+        ..window()
+    };
+    let rested = BEGINS + ANSWERS + Duration::from_millis(1);
+    let (said, posted) = cut(0, rested, (behind, super::fixtures::tree()));
+    assert!(said.contains("came to lie on its end"), "{said}");
+    assert_eq!(posted, back_after(&[238, 239, 240]));
+}
+
+#[test]
+fn an_end_that_cannot_be_read_again_is_not_said_to_have_something_on_it() {
+    use super::admit::Step;
+    use super::fixtures::{WINDOW, handle, rules, session};
+    use super::point::Place;
+
+    // An element of a window that the session's owns is read once more. The
+    // line took this one for "Save", and the desktop reads "Keep".
+    let mut fake = fake();
+    let mut session = session(crate::modes::Mode::Drive);
+    let (_, seen) = session.observe(&mut fake).unwrap();
+    let mut element = seen
+        .elements()
+        .iter()
+        .find(|one| one.id == 3)
+        .unwrap()
+        .clone();
+    element.name = "Save".to_owned();
+    let end = || {
+        Place::Element(super::fresh::Spot {
+            element: element.clone(),
+            handle: handle(3),
+            window: Some(WINDOW),
+            risky_there: false,
+            texts: Vec::new(),
+        })
+    };
+    let step = Step::Drag {
+        from: end(),
+        to: end(),
+    };
+    let error = super::drag::lands(&mut fake, WINDOW, (&step, &LEFT_UP), &rules()).unwrap_err();
+    assert_eq!(error.code, ErrorCode::StaleRef);
+    assert_eq!(
+        error.message,
+        "#3 is no longer what the snapshot listed; observe again"
+    );
 }

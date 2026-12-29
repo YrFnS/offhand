@@ -78,17 +78,23 @@ of these is an open fault: those are in the
   What is at the end is judged before the press and once more before the
   release. A button with a risk word that has come there by then, as a place to
   drop on that a page shows once a drag has begun, ends the drag, and nobody is
-  asked while a button is down. A window that comes over the end by then ends
+  asked while a button is down. A page that moves the dragged element under the
+  pointer itself puts that element on the end: when its name has a risk word,
+  the drag is refused this way. A window that comes over the end by then ends
   the drag too. What comes there after that last look gets the release.
 - A drag that ends early, by that, the stop key, the person's own input, a window
   that is no longer in front or anything else, goes back to where it began and
-  lets go there. What the app did as the pointer moved can stay, and a window
-  that has come over the start by then gets the release. A pointer that the
-  person's own hand has moved is not taken back, and neither is one whose place
-  the desktop does not say: the button comes up where it is, and an app can
-  drop there.
-- An element less than three points wide or high gets the last moves of a drag
-  on its middle alone. Whether a page drops there was not run.
+  lets go there. That move is the one thing a session posts after the stop key
+  or a pause, besides letting go of what it holds down. What the app did as the
+  pointer moved can stay. Nothing is judged on the way back or at the start
+  again, so a cut drag is let go where it began, whatever is there by then: what
+  the app has scrolled or put there, or a window that has come over the start,
+  gets the release. A pointer that the person's own hand has moved is not taken
+  back, and neither is one whose place the desktop does not say: the button
+  comes up where it is, and an app can drop there.
+- The last three moves of a drag stay inside the element it ends on. On one less
+  than five points wide or high, two of them can be the same place, or all
+  three. Whether a page drops there was not run.
 - `hold mouse`, `move` and `release` are no `drag`: they rest nowhere, what is
   under the pointer is not judged before the `release`, and nothing goes back.
   Whether a page takes a drop from them was not run.

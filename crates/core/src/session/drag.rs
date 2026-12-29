@@ -28,7 +28,7 @@ use super::held::Held;
 use super::point::Place;
 use super::travel::Timed;
 use crate::actions::Button;
-use crate::error::Error;
+use crate::error::{Error, ErrorCode};
 use crate::platform::{InputEvent, Platform, WindowHandle};
 use crate::safety::RiskRules;
 
@@ -129,8 +129,13 @@ pub(super) const fn rest(left: usize) -> Option<Duration> {
 /// Before `event`, the release of the drag `step`: what is at its end by now
 /// is held to `rules` once more, as it was before the press
 /// (`covered::real_lands`). The app has had the rests to put something else
-/// there. Nobody is asked while a button is down, so what would need a yes
-/// by now ends the drag, which lets go where it began (`back`).
+/// there, or the page the dragged element itself, which some move under the
+/// pointer. Nobody is asked while a button is down, so what would need a yes
+/// by now ends the drag, which lets go where it began (`back`): the answer
+/// says that it came to lie on the end during the drag, and names both.
+///
+/// It asks the app, so the line looks at the stop key, the person's input
+/// and the window in front after it, and posts the release right then.
 pub(super) fn lands(
     platform: &mut dyn Platform,
     window: WindowHandle,
@@ -141,9 +146,14 @@ pub(super) fn lands(
         return Ok(());
     };
     covered::real_lands(platform, window, to, rules).map_err(|error| {
+        // The line's own places were read before the press, so what is
+        // refused here is what the end holds now.
+        if error.code != ErrorCode::Refused {
+            return error;
+        }
         let said = format!(
-            "the end of the drag was judged once more before the button came up there, and \
-             nobody is asked while a button is down: {}",
+            "the drag was ended because this came to lie on its end during the drag, and nobody \
+             is asked while a button is down: {}",
             error.message
         );
         Error::new(error.code, said)
@@ -155,6 +165,19 @@ pub(super) fn lands(
 /// button went down, and the app has `ANSWERS` to answer that move before
 /// `held` lets go there. That place was judged, and where the pointer had
 /// come the system's drag and drop would drop. True when it went back.
+///
+/// The wait is what makes the move count: a release that follows a move at
+/// once is dropped on the answer to the move before it, which was at the
+/// place the drag was cut at. It is not watched, since the line has ended.
+///
+/// This move is the one event a line posts after the stop key or a pause
+/// ended it, besides the releases of what it holds down. A button left to
+/// come up in place can drop on something, and one move to where the drag
+/// began is the lesser harm. Nothing is judged on the way back or at the
+/// start again: the button has to come up somewhere, and a refusal would
+/// have nowhere left to go. So it comes up on what is there by then, also
+/// when the session's window is no longer in front, as on the agent's own
+/// desktop (`own_drag`).
 ///
 /// Only a drag moves between its press and its release. A pointer that is
 /// not where the line left it is in the person's own hand, and is not moved:
