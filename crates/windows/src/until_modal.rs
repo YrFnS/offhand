@@ -33,9 +33,9 @@ use windows::Win32::Foundation::{E_FAIL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::StationsAndDesktops::{GetThreadDesktop, HDESK, SetThreadDesktop};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern, IUIAutomationRangeValuePattern,
-    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
-    UIA_E_TIMEOUT,
+    IUIAutomationElement, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
+    IUIAutomationRangeValuePattern, IUIAutomationScrollPattern, IUIAutomationSelectionItemPattern,
+    IUIAutomationTogglePattern, IUIAutomationValuePattern, UIA_E_TIMEOUT,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -57,8 +57,11 @@ const LOOK: Duration = Duration::from_millis(10);
 /// the call: the box may have come up by itself, at the same moment.
 const REFUSAL: Duration = Duration::from_millis(200);
 
-/// The patterns whose calls reach the app.
+/// What a call that reaches the app is made on: a pattern, or the element
+/// itself, which takes the focus.
 pub(crate) trait Pattern: Interface {}
+impl Pattern for IUIAutomationElement {}
+impl Pattern for IUIAutomationScrollPattern {}
 impl Pattern for IUIAutomationInvokePattern {}
 impl Pattern for IUIAutomationTogglePattern {}
 impl Pattern for IUIAutomationSelectionItemPattern {}
@@ -162,7 +165,8 @@ pub(crate) fn run<T: Pattern + 'static>(
     pattern: T,
     call: impl FnOnce(&T) -> Result<()> + Send + 'static,
 ) -> Result<()> {
-    // From any other apartment the pattern may not go to another thread.
+    // From any other apartment the pattern may not go to another thread, so
+    // the call is waited out there, for as long as UI Automation waits.
     if !com::multithreaded() {
         return call(&pattern);
     }

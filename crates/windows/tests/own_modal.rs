@@ -73,7 +73,8 @@ extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -
             LRESULT(0)
         }
         (WM_COMMAND, SLOW_FIELD) if code == EN_CHANGE => {
-            std::thread::sleep(SLOW);
+            // Asleep still when a read follows the set that was given up.
+            std::thread::sleep(2 * SLOW);
             LRESULT(0)
         }
         // SAFETY: the arguments are the ones Windows gave.
@@ -368,4 +369,26 @@ fn a_set_value_that_times_out_says_it_may_have_been_done() {
     let said = said.expect_err("the handler takes longer than a request may");
     assert!(said.message.contains("may have been done"), "{said:?}");
     assert!(taken.is_some(), "the field did not take the text");
+}
+
+#[test]
+#[ignore = "makes a desktop of its own and a window on it"]
+fn a_read_after_a_set_value_that_timed_out_ends_in_time_too() {
+    let mut desk = Desk::new();
+    let field = desk.element(desk.window, Role::TextField, "Slow field");
+    let set = ElementAction::SetValue("text".to_owned());
+    let set = desk.platform.act(field, &set);
+    // The field came out of a read of all its window, and its app sleeps on.
+    let started = Instant::now();
+    let read = desk.platform.element(field);
+    let took = started.elapsed();
+    println!(
+        "the read after the set took {took:?}: {:?}",
+        read.as_ref().err()
+    );
+    desk.end();
+    set.expect_err("the handler takes longer than a request may");
+    let read = read.expect_err("the app is asleep still");
+    assert!(read.message.contains("did not answer in time"), "{read:?}");
+    assert!(took < REQUEST * 3 / 2, "the read waited for the handler");
 }

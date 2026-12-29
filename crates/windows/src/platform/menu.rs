@@ -139,8 +139,10 @@ impl WindowsPlatform {
         let Some((_, live)) = self.reader.live(element) else {
             return Err(unknown(element));
         };
-        // Nothing was asked of the element while this is not answered.
-        let fresh = (self.reader.refresh(live)).map_err(|error| self.read_error(&error))?;
+        // Nothing was asked of the element while this is not answered. It can
+        // have the time of a read of all its window, so a message goes first.
+        let fresh = (self.reader.answers(window)).and_then(|()| self.reader.refresh(live));
+        let fresh = fresh.map_err(|error| self.read_error(&error))?;
         // An item of a list goes by its place, and `live` holds the name the
         // action was allowed for. Core compares the two too, but its last
         // look is before this one: a list that changes in between has another
