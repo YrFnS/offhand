@@ -52,6 +52,7 @@ pub(super) fn element(
         element: node.clone(),
         password: properties.password,
         window,
+        stands_in: false,
     });
     if let Some(unread) = hung::unread(handle, (window, above)) {
         return Ok(unread);

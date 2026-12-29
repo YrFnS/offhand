@@ -97,6 +97,9 @@ struct Kept {
     password: bool,
     /// The window it is, or the nearest above it (`hung`).
     window: HWND,
+    /// It is the element of the window read, kept for a hung window inside
+    /// that UI Automation gave no element of (`hung::leave_out`).
+    stands_in: bool,
 }
 
 pub(crate) struct TreeReader {
@@ -323,8 +326,18 @@ impl TreeReader {
     /// The window and the live element behind `handle`, or None when no
     /// window's latest snapshot gave that handle out.
     pub(crate) fn live(&self, handle: ElementHandle) -> Option<(HWND, &IUIAutomationElement)> {
-        let (window, kept) = self.handles.find(handle.0)?;
+        let (window, kept) = self.kept(handle)?;
         Some((window, &kept.element))
+    }
+
+    /// The window `handle` was given out for and what is kept behind it, or
+    /// None when no window's latest snapshot gave it out. None too for one
+    /// that stands in for a hung window inside, once that window answers:
+    /// what is kept is not of that window, so the handle names nothing then.
+    fn kept(&self, handle: ElementHandle) -> Option<(HWND, &Kept)> {
+        let (window, kept) = self.handles.find(handle.0)?;
+        let over = kept.stands_in && hung::awake_inside(kept.window).is_ok();
+        (!over).then_some((window, kept))
     }
 
     /// `element` as it is now, with `TREE_PROPERTIES` and `ACTION_PATTERNS`

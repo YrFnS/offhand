@@ -203,6 +203,7 @@ impl TreeReader {
                 element: node.clone(),
                 password: inside_password,
                 window,
+                stands_in: false,
             });
             return Ok(unread);
         }
@@ -246,6 +247,7 @@ impl TreeReader {
             element: now,
             password,
             window,
+            stands_in: false,
         });
         for child in below.iter().filter(|child| !left_out(child, skip)) {
             read.children

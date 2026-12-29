@@ -38,7 +38,7 @@ impl TreeReader {
     /// An element the snapshot treated as a password field stays one,
     /// whatever its app says now.
     pub(crate) fn element(&self, handle: ElementHandle) -> Option<Result<RawElement>> {
-        let (_, kept) = self.handles.find(handle.0)?;
+        let (_, kept) = self.kept(handle)?;
         // The element can have the time of a read of all its window.
         let now = self.refresh_in_time(handle)?;
         Some(now.and_then(|now| self.single(&now, handle, kept.password)))

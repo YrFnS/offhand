@@ -260,6 +260,17 @@ fn a_hung_window_inside_is_left_out_and_the_rest_is_read() {
     let picture = timed("the picture", picture);
     let hung = |said: &Error| said.message.contains("calls it hung");
     assert!(!picture.1.as_ref().is_err_and(hung), "{picture:?}");
+    // UI Automation gave no element of the hung window, so the one in its
+    // place names nothing once that window answers.
+    let place = unread.handle;
+    it.desk.wake();
+    let platform = &mut it.desk.platform;
+    let awake = |now: &Result<RawElement, Error>| !now.as_ref().is_err_and(hung);
+    let now = own_desk::wait_for(|| Some(platform.element(place)).filter(awake));
+    println!("RAN: awake again, the element in its place: {now:?}");
+    let gone = now.expect("the window inside answers again");
+    let gone = gone.expect_err("what was kept for it is not of that window");
+    assert_eq!(gone.code, ErrorCode::StaleRef, "{gone:?}");
     let it = it.woken();
     assert_eq!(it.mark(true).0, "idle");
     it.desk.end();
