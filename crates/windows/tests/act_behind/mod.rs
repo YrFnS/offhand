@@ -267,6 +267,7 @@ fn changes_state(platform: &mut WindowsPlatform, character_map: &CharacterMap) {
     });
     let mut root =
         took.unwrap_or_else(|| panic!("the select of {:?} did not take: {last}", item.name));
+    println!("RAN: the select of {:?} took: {last}", item.name);
 
     // A collapse is for an open list: one that the select closed opens again.
     if font(&root).state.expanded != Some(true) {
