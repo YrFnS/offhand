@@ -22,8 +22,13 @@ fn hanging(test: &str) -> (Fake, Over, u32) {
     (fake, Over(Arc::new(run)), process)
 }
 
-fn runs(run: &Over) -> bool {
+pub fn runs(run: &Over) -> bool {
     matches!(run.0.program().try_wait(), Ok(None))
+}
+
+/// The id of its process, which a list names it by.
+pub fn process(run: &Over) -> u32 {
+    run.0.process
 }
 
 #[test]

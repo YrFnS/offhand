@@ -1,6 +1,7 @@
 //! A stand-in for `offhand` in tests and in trials of the window by hand. It
 //! answers from files beside itself: `<command>.out` to standard output,
 //! `<command>.err` to standard error and `<command>.code` as its exit code.
+//! `<command>.then`, when there, is what the next call says to standard output.
 //! While `<command>.hang` is there it does not end, and adds dots to it. It
 //! adds each command line it gets to `calls.log`, and to `arguments.log` with
 //! each argument apart.
@@ -36,7 +37,10 @@ fn main() -> ExitCode {
         drop(hang);
         thread::sleep(Duration::from_millis(50));
     }
-    print!("{}", fs::read_to_string(file("out")).unwrap_or_default());
+    let out = fs::read_to_string(file("out")).unwrap_or_default();
+    // Fails when the next call says the same as this one.
+    _ = fs::rename(file("then"), file("out"));
+    print!("{out}");
     eprint!("{}", fs::read_to_string(file("err")).unwrap_or_default());
     let code = fs::read_to_string(file("code")).unwrap_or_default();
     ExitCode::from(code.trim().parse().unwrap_or(0))
