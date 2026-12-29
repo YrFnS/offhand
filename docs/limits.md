@@ -85,8 +85,9 @@ of these is an open fault: those are in the
   that is no longer in front or anything else, goes back to where it began and
   lets go there. What the app did as the pointer moved can stay, and a window
   that has come over the start by then gets the release. A pointer that the
-  person's own hand has moved is not taken back: the button comes up where they
-  have it, and an app can drop there.
+  person's own hand has moved is not taken back, and neither is one whose place
+  the desktop does not say: the button comes up where it is, and an app can
+  drop there.
 - An element less than three points wide or high gets the last moves of a drag
   on its middle alone. Whether a page drops there was not run.
 - `hold mouse`, `move` and `release` are no `drag`: they rest nowhere, what is
