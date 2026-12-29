@@ -76,6 +76,8 @@ mod listed;
 mod listed_tests;
 mod mapping;
 #[cfg(test)]
+mod mapping_behind_tests;
+#[cfg(test)]
 mod mapping_list_tests;
 #[cfg(test)]
 mod mapping_tests;
@@ -137,4 +139,7 @@ pub use ask_hidden::ask_hidden;
 pub use credentials::KeyStore;
 pub use elevation::elevated;
 pub use entropy::random;
+// For `tests/foreground/items`, which holds the list to what it measures.
+#[doc(hidden)]
+pub use mapping::PRESSED_BEHIND;
 pub use platform::WindowsPlatform;

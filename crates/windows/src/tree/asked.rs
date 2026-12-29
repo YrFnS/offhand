@@ -117,6 +117,7 @@ pub(crate) fn properties(node: &IUIAutomationElement) -> Result<Properties> {
             .then(|| cache::real(node, UIA_ScrollVerticalScrollPercentPropertyId))
             .transpose()?
             .and_then(mapping::percent),
+        pressed_behind: mapping::pressed_behind(&framework, control_type),
     })
 }
 

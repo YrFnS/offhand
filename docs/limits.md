@@ -207,6 +207,20 @@ of these is an open fault: those are in the
   presses none: text goes there with `type`.
 - Taking the keyboard focus brings a window forward, so on the person's desktop
   `focus`, `type` and `key` need drive mode.
+- On the person's desktop a `click` on an element behind the window in front is
+  refused when the element can be both pressed and selected, as an item of a
+  list or a tree can: one such press, on an item of Character Map's open list of
+  fonts, brought its window forward. `select` chooses the item where it is, and
+  `click` works once its window is in front. Let through are the elements whose
+  press was measured behind another window to leave that window, the keyboard
+  and the pointer alone and to do what a press does, on GitHub's runner of
+  Windows Server 2025: a tree item and a list item of Windows Forms on .NET, as
+  PowerShell 7 runs it, and a list item of a page in Edge. They are told by the
+  framework and the kind of control the element names. Whatever was not
+  measured so stays refused, and so does an element that names no framework,
+  since nothing tells it from Character Map's item: a list item of Windows
+  Forms on .NET Framework, as Windows PowerShell runs it, and one of a plain
+  Win32 list box are refused, though their press moved nothing there.
 - While a window of a program run as administrator is in front, Windows drops
   what offhand posts and hides what the person does. A line that posts input
   then fails, and the session is paused.
