@@ -133,15 +133,12 @@ fn what_a_press_opens_over_its_own_element_ends_no_line() {
     desk.covers_after = Some((2, OVER_SAVE));
     let click = vec![to(140, 210), LEFT_DOWN, LEFT_UP];
     assert_eq!(posted(&mut desk, "click #2"), (None, click));
-    // The picture an app shows under the pointer of what is dragged, where
-    // the drag began and where it ends.
+    // The picture an app shows of what is dragged, where the drag began.
     let end = [to(198, 117), to(199, 116), to(200, 115)];
     let drag = [&[to(140, 210), LEFT_DOWN], &end[..], &[LEFT_UP]].concat();
-    for (events, over) in [(2, OVER_SAVE), (5, OVER_THE_FIELD)] {
-        let mut desk = Desk::new(fake());
-        desk.covers_after = Some((events, over));
-        assert_eq!(posted(&mut desk, "drag #2 #4"), (None, drag.clone()));
-    }
+    let mut desk = Desk::new(fake());
+    desk.covers_after = Some((2, OVER_SAVE));
+    assert_eq!(posted(&mut desk, "drag #2 #4"), (None, drag));
 }
 
 #[test]
@@ -152,19 +149,20 @@ fn a_window_that_comes_over_the_end_of_a_drag_gets_no_drop() {
 }
 
 /// What a drag from #2 to #4 has posted when a window came over #4 after
-/// the first `moves` of its two short ones: those, then the pointer back
-/// where the button went down, and the button let go there.
+/// the first `moves` of its last three: those, then the pointer back where
+/// the button went down, and the button let go there.
 fn back_after(moves: usize) -> Vec<Received> {
-    let short = [to(198, 117), to(199, 116)];
+    let last = [to(198, 117), to(199, 116), to(200, 115)];
     let (held, back) = ([to(140, 210), LEFT_DOWN], [to(140, 210), LEFT_UP]);
-    [&held[..], &short[..moves], &back].concat()
+    [&held[..], &last[..moves], &back].concat()
 }
 
 #[test]
 fn a_window_that_comes_over_the_end_while_a_drag_rests_gets_no_drop_either() {
     // The drag rests with the button down, and a window that takes no
-    // keyboard can come meanwhile.
-    for moves in [1, 2] {
+    // keyboard can come meanwhile. The last rest is with the pointer at the
+    // end, before the button comes up: a window that comes then is seen too.
+    for moves in [1, 2, 3] {
         let left = cut_by(2 + moves, OVER_THE_FIELD, "drag #2 #4", 4);
         assert_eq!(left, back_after(moves), "{moves}");
         // The end as a pixel is held to the same. This desktop names

@@ -140,8 +140,13 @@ fn behind(platform: &mut dyn Platform, window: WindowHandle) -> Error {
 /// the pointer of what is dragged, and a platform cannot always say whose
 /// such a window is. Before a release it is all of them: `Held` would post
 /// that one all the same, and the answer would deny a click that was made.
+/// Not before the release of a drag: its end has had no press, and a drag
+/// that is refused there lets go where it began (`drag::back`), with nothing
+/// dropped that the answer could deny.
 pub(super) fn done(step: &Step<'_>, event: &InputEvent, presses: bool, aims: &[Aim]) -> usize {
-    if matches!(event, InputEvent::ButtonUp(_) | InputEvent::KeyUp(_)) {
+    let release = matches!(event, InputEvent::ButtonUp(_) | InputEvent::KeyUp(_));
+    let drops = matches!((step, event), (Step::Drag { .. }, InputEvent::ButtonUp(_)));
+    if release && !drops {
         return aims.len();
     }
     // The other end of a drag may be a point, which is no aim.

@@ -78,9 +78,8 @@ of these is an open fault: those are in the
   What is at the end is judged before the press and once more before the
   release. A button with a risk word that has come there by then, as a place to
   drop on that a page shows once a drag has begun, ends the drag, and nobody is
-  asked while a button is down. A window that comes over the end is seen up to
-  the last move. One that comes in the 0.2 s after it is not, where the end is
-  an element.
+  asked while a button is down. A window that comes over the end by then ends
+  the drag too. What comes there after that last look gets the release.
 - A drag that ends early, by that, the stop key, the person's own input, a window
   that is no longer in front or anything else, goes back to where it began and
   lets go there. What the app did as the pointer moved can stay, and a window
