@@ -20,6 +20,11 @@ pub(super) const BEGUN: &str = "the line was begun with real input and cut short
 pub(super) const DRAG_CUT: &str = "the line was begun with real input and cut short after its \
                                    button was pressed, which was let go where the pointer had \
                                    come, and then: ";
+/// What a drag says first that ended with its button down away from where
+/// it began.
+pub(super) const DRAG_BACK: &str = "the line was begun with real input and cut short after its \
+                                    button was pressed: the pointer went back to where the drag \
+                                    began, and the button was let go there, and then: ";
 
 #[test]
 fn the_persons_stop_says_how_much_of_the_line_was_posted() {

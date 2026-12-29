@@ -29,6 +29,8 @@ pub(super) struct Desk {
     unread: Option<WindowHandle>,
     /// Once this many events went out, this window is on top.
     pub covers_after: Option<(usize, Bounds)>,
+    /// Where the person's own hand keeps the pointer, whatever is posted.
+    pub hand: Option<(i32, i32)>,
 }
 
 impl Desk {
@@ -39,6 +41,7 @@ impl Desk {
             popup: None,
             unread: None,
             covers_after: None,
+            hand: None,
         }
     }
 }
@@ -85,7 +88,7 @@ impl Platform for Desk {
     }
 
     fn pointer(&mut self) -> Result<(i32, i32), Error> {
-        self.fake.pointer()
+        self.hand.map_or_else(|| self.fake.pointer(), Ok)
     }
 
     fn focused(&mut self, window: WindowHandle) -> Result<Option<RawElement>, Error> {

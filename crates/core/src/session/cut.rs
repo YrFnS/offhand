@@ -31,9 +31,17 @@ pub(super) struct Sent {
     /// Whether the steps that run are parts of a `set` line, which alone
     /// says what became of it.
     pub part: bool,
+    /// Whether a drag that was cut short went back to its start to let go
+    /// of the button (`drag::back`).
+    pub back: bool,
 }
 
 impl Sent {
+    /// How many of the line's events went out, from its first.
+    pub const fn events(&self) -> usize {
+        self.events
+    }
+
     pub fn count(&mut self, event: &InputEvent) {
         self.events += 1;
         match event {
@@ -76,6 +84,10 @@ impl Sent {
                 return after(self.buttons, 2, "clicks", error);
             }
             Step::Click { .. } if pressed => " after its button was pressed and let go",
+            Step::Drag { .. } if pressed && self.back => {
+                " after its button was pressed: the pointer went back to where the drag began, \
+                 and the button was let go there"
+            }
             Step::Drag { .. } if pressed => {
                 " after its button was pressed, which was let go where the pointer had come"
             }

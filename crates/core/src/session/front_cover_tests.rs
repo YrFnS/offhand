@@ -3,6 +3,7 @@
 //! window covers nothing of it.
 
 use super::auto_tests::allow;
+use super::cut_tests::DRAG_CUT;
 use super::dialog_tests::Desk;
 use super::fixtures::{WINDOW, batch, fake, run, session, stop_code};
 use super::point_fixtures::{LEFT_DOWN, LEFT_UP, run_pictured, to};
@@ -10,6 +11,7 @@ use crate::config::Allow;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::Bounds;
+use crate::platform::Answer;
 use crate::platform::fake::Received;
 
 /// Over #2, "Save draft", and its middle, 140,210, alone.
@@ -132,10 +134,10 @@ fn what_a_press_opens_over_its_own_element_ends_no_line() {
     let click = vec![to(140, 210), LEFT_DOWN, LEFT_UP];
     assert_eq!(posted(&mut desk, "click #2"), (None, click));
     // The picture an app shows under the pointer of what is dragged, where
-    // the drag began and where it ends, once the pointer is there.
+    // the drag began and where it ends.
     let end = [to(198, 117), to(199, 116), to(200, 115)];
     let drag = [&[to(140, 210), LEFT_DOWN], &end[..], &[LEFT_UP]].concat();
-    for (events, over) in [(2, OVER_SAVE), (3, OVER_THE_FIELD), (4, OVER_THE_FIELD)] {
+    for (events, over) in [(2, OVER_SAVE), (5, OVER_THE_FIELD)] {
         let mut desk = Desk::new(fake());
         desk.covers_after = Some((events, over));
         assert_eq!(posted(&mut desk, "drag #2 #4"), (None, drag.clone()));
@@ -147,6 +149,47 @@ fn a_window_that_comes_over_the_end_of_a_drag_gets_no_drop() {
     // The button is let go where it went down.
     let left = [to(140, 210), LEFT_DOWN, LEFT_UP];
     assert_eq!(cut_by(2, OVER_THE_FIELD, "drag #2 #4", 4), left);
+}
+
+/// What a drag from #2 to #4 has posted when a window came over #4 after
+/// the first `moves` of its two short ones: those, then the pointer back
+/// where the button went down, and the button let go there.
+fn back_after(moves: usize) -> Vec<Received> {
+    let short = [to(198, 117), to(199, 116)];
+    let (held, back) = ([to(140, 210), LEFT_DOWN], [to(140, 210), LEFT_UP]);
+    [&held[..], &short[..moves], &back].concat()
+}
+
+#[test]
+fn a_window_that_comes_over_the_end_while_a_drag_rests_gets_no_drop_either() {
+    // The drag rests with the button down, and a window that takes no
+    // keyboard can come meanwhile.
+    for moves in [1, 2] {
+        let left = cut_by(2 + moves, OVER_THE_FIELD, "drag #2 #4", 4);
+        assert_eq!(left, back_after(moves), "{moves}");
+        // The end as a pixel is held to the same. This desktop names
+        // nothing at a point, which the person says yes to.
+        let mut desk = Desk::new(fake());
+        desk.fake.answer(Answer::Yes);
+        desk.covers_after = Some((2 + moves, OVER_THE_FIELD));
+        let result = run_pictured(Mode::Drive, &mut desk, "drag #2 600,115");
+        assert_eq!(stop_code(&result), Some(ErrorCode::Refused), "{moves}");
+        assert_eq!(desk.fake.received(), back_after(moves), "{moves}");
+    }
+}
+
+#[test]
+fn a_pointer_the_person_has_moved_is_not_taken_back() {
+    // Their hand has it elsewhere when the drag is cut: the button comes up
+    // there, and nothing moves the pointer again.
+    let mut desk = Desk::new(fake());
+    desk.covers_after = Some((3, OVER_THE_FIELD));
+    desk.hand = Some((500, 300));
+    let (stopped, posted) = posted(&mut desk, "drag #2 #4");
+    let error = stopped.expect("the line was refused");
+    assert_eq!(error.message, format!("{DRAG_CUT}{}", covered(4).message));
+    let left = [to(140, 210), LEFT_DOWN, to(198, 117), LEFT_UP];
+    assert_eq!(posted, left);
 }
 
 #[test]

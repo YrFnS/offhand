@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use super::cut_tests::{BEGUN, DRAG_CUT};
+use super::cut_tests::{BEGUN, DRAG_BACK};
 use super::fixtures::{batch, fake_with, stop_code, tree_with, window};
 use super::pause_tests::{grace, is_paused_midway, observed};
 use super::stop_key_tests::{is_cut_at, moments, quiet};
@@ -90,10 +90,11 @@ pub(super) fn dragged_to_send() -> Vec<InputEvent> {
     DRAGGED_TO_SEND.iter().map(|&x| to(x, 210)).collect()
 }
 
-/// The jump to #2, the press, and the first three steps of a drag's way to #3.
+/// The jump to #2, the press, the first three steps of a drag's way to #3,
+/// and the pointer back at #2, where the button is let go.
 pub(super) fn three_steps_held(start: &[InputEvent]) -> Vec<InputEvent> {
     let steps = [to(143, 210), to(150, 210), to(161, 210)];
-    [start, &[LEFT_DOWN], &steps, &[LEFT_UP]].concat()
+    [start, &[LEFT_DOWN], &steps, &[to(140, 210), LEFT_UP]].concat()
 }
 
 #[test]
@@ -263,7 +264,7 @@ fn a_stop_on_the_way_posts_no_further_step_and_lets_the_button_go() {
     let result = session
         .run(&mut fake, number, &batch("drag #2 #3"))
         .unwrap();
-    is_cut_at(&result, 1, DRAG_CUT);
+    is_cut_at(&result, 1, DRAG_BACK);
     assert_eq!(posted(&fake), three_steps_held(&[to(140, 210)]));
 }
 
@@ -275,7 +276,9 @@ fn the_persons_own_input_on_the_way_pauses_and_lets_the_button_go() {
     let result = session
         .run(&mut fake, number, &batch("drag #2 #3"))
         .unwrap();
-    is_paused_midway(&result, 1, DRAG_CUT);
+    // They used the keyboard, or a button: the pointer is where the line
+    // left it, and goes back as after any cut.
+    is_paused_midway(&result, 1, DRAG_BACK);
     assert_eq!(posted(&fake), three_steps_held(&[to(140, 210)]));
 }
 

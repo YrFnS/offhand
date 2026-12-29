@@ -2,7 +2,7 @@
 //! another window shows ends the line, as a point a line names is refused
 //! there.
 
-use super::cut_tests::{BEGUN, DRAG_CUT};
+use super::cut_tests::{BEGUN, DRAG_BACK};
 use super::fixtures::batch;
 use super::pause_tests::observed;
 use super::point_fixtures::picture;
@@ -47,10 +47,10 @@ fn a_step_another_window_covers_ends_the_line() {
     let mut fake = covered();
     let result = run_at(1000, &mut fake, "drag #2 #3");
     let stop = result.stopped.expect("the line was refused");
-    let cut = over_the_fourth_step(DRAG_CUT, 174);
+    let cut = over_the_fourth_step(DRAG_BACK, 174);
     assert_eq!((stop.line, stop.error), (1, cut));
-    // The steps before the cover, then the button let go: no step on the
-    // cover or past it.
+    // The steps before the cover, then back and the button let go: no step
+    // on the cover or past it.
     assert_eq!(posted(&fake), three_steps_held(&[to(140, 210)]));
 }
 

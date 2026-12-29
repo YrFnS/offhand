@@ -70,9 +70,28 @@ of these is an open fault: those are in the
 - Before the real mouse presses, offhand asks the app what is there, and presses no
   button, link or the like with a risk word that is over the element. An app that
   does not say is clicked all the same, unless the snapshot lists such a button
-  there. What comes over the end of a drag after its press is not seen.
-  At a pixel offhand goes by the innermost thing the app names, not by a button around
-  it.
+  there. At a pixel offhand goes by the innermost thing the app names, not by a
+  button around it.
+- A drag with the real mouse holds the button about 0.9 s longer than a click
+  does: it rests two points short of its end, before its last move and before
+  its release, so that an app with a drag and drop of its own takes the drop.
+  What is at the end is judged before the press and once more before the
+  release. A button with a risk word that has come there by then, as a place to
+  drop on that a page shows once a drag has begun, ends the drag, and nobody is
+  asked while a button is down. A window that comes over the end is seen up to
+  the last move. One that comes in the 0.2 s after it is not, where the end is
+  an element.
+- A drag that ends early, by that, the stop key, the person's own input, a window
+  that is no longer in front or anything else, goes back to where it began and
+  lets go there. What the app did as the pointer moved can stay, and a window
+  that has come over the start by then gets the release. A pointer that the
+  person's own hand has moved is not taken back: the button comes up where they
+  have it, and an app can drop there.
+- An element less than three points wide or high gets the last moves of a drag
+  on its middle alone. Whether a page drops there was not run.
+- `hold mouse`, `move` and `release` are no `drag`: they rest nowhere, what is
+  under the pointer is not judged before the `release`, and nothing goes back.
+  Whether a page takes a drop from them was not run.
 - A click on a point where the app names only the window itself asks the person
   when the window's title has a risk word, though nothing may be there. A system
   names the window also for a control that the app draws and does not expose, so

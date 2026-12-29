@@ -148,10 +148,10 @@ pub(super) fn element_at(
 /// `refused` when the real mouse button of `step` would act on an element
 /// with a risk word that is not the one the gate judged. Asked right before
 /// the button goes down, with the pointer there: a page can show a button
-/// where the pointer is. The end of a drag is judged with its start: a button
-/// that is down can only be let go where the pointer is, so a refusal there
-/// would drop. `holds` says that a line before left a button down, which the
-/// pointer takes along.
+/// where the pointer is. The end of a drag is judged with its start, so that
+/// no button goes down for a drag that may not end there, and once more
+/// before the button comes up (`drag::lands`). `holds` says that a line
+/// before left a button down, which the pointer takes along.
 ///
 /// Where the platform names nothing at the point the press goes out, unless
 /// the snapshot lists another control with a risk word there: many an app
