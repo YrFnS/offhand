@@ -276,18 +276,19 @@ of these is an open fault: those are in the
 - A window inside another can hang alone, when another thread made it, of its
   app or of another. A read of all of the window then lists one element in its
   place and nothing of what is in it: a group with the title that Windows holds
-  for that window, `disabled` and `text-unread`. The rest of the window is read
-  and acted on as before, and what moved in it is answered. A read of that
-  element says why, with an `io` that a window inside the window is not
-  answering. The same `io` ends a read of or an action on an element that an
-  earlier snapshot listed in that window, a read of what is at a point in it,
-  and input posted to a point or an element in it. A picture of the window is
-  asked for as before; no run has shown what it holds of the hung part, or
-  whether Windows ends the drawing while that part hangs. Two things are not
-  told of: a part with no window of its own, as the page that a browser shows,
-  which can hang while the browser's window answers; and a window that stopped
-  taking messages less than those 5 seconds ago, which is waited for as a busy
-  one is.
+  for that window, `disabled` and `text-unread`. Where UI Automation says
+  nothing of that window, the element comes last, right below the window
+  itself. The rest of the window is read and acted on as before, and what moved
+  in it is answered. A read of that element says why, with an `io` that a
+  window inside the window is not answering. The same `io` ends a read of or an
+  action on an element that an earlier snapshot listed in that window, a read
+  of what is at a point in it, and input posted to a point or an element in it.
+  A picture of the window is asked for as before; no run has shown what it
+  holds of the hung part, or whether Windows ends the drawing while that part
+  hangs. Two things are not told of: a part with no window of its own, as the
+  page that a browser shows, which can hang while the browser's window answers;
+  and a window that stopped taking messages less than those 5 seconds ago,
+  which is waited for as a busy one is.
 - Protected video comes out black in a picture, with no warning.
 - A typed key waits in its app's queue, so offhand types the next once the app
   has answered often enough to have taken it, for 3 seconds at most. A dialog that

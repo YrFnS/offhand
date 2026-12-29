@@ -216,21 +216,32 @@ fn a_hung_window_inside_is_left_out_and_the_rest_is_read() {
     // All of the window is read, with one element in place of the hung one.
     let started = Instant::now();
     let root = platform.snapshot(window).expect("the rest is read");
+    let took = started.elapsed();
     let listed = own_desk::all(&root);
-    let named = |name: &str| listed.iter().find(|now| now.name == name).copied();
-    let unread = named("inner").expect("the window inside is listed");
+    let one = |now: &&RawElement| {
+        let unread = if now.state.text_unread { " unread" } else { "" };
+        format!("{:?} {:?}{unread}", now.role, now.name)
+    };
+    let all: Vec<String> = listed.iter().map(one).collect();
     println!(
-        "RAN: all of the window: {:?}, Ok with {} elements; for the window inside {:?} {:?}, \
-         enabled {}, text_unread {}, {} below",
-        started.elapsed(),
-        listed.len(),
+        "RAN: all of the window: {took:?}, Ok, listed: {}",
+        all.join("; ")
+    );
+    let named = |name: &str| listed.iter().find(|now| now.name == name).copied();
+    let marked: Vec<_> = listed.iter().filter(|now| now.state.text_unread).collect();
+    let [unread] = marked[..] else {
+        panic!("one element stands for the hung window inside: {all:?}");
+    };
+    println!(
+        "RAN: for the window inside {:?} {:?}, enabled {}, text_unread {}, {} below",
         unread.role,
         unread.name,
         unread.state.enabled,
         unread.state.text_unread,
         unread.children.len()
     );
-    assert!(unread.state.text_unread && !unread.state.enabled && unread.children.is_empty());
+    assert_eq!((unread.name.as_str(), unread.role), ("inner", Role::Group));
+    assert!(!unread.state.enabled && unread.children.is_empty());
     assert!(named("Inner sleep").is_none(), "nothing in it is listed");
     // That element says why, and what is outside is read by its new number.
     let why = || platform.element(unread.handle).map(|now| now.name);

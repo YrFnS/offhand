@@ -120,8 +120,9 @@ impl TreeReader {
         // SAFETY: both are live COM objects; a handle that names no window
         // makes the call fail, not misbehave.
         let window = unsafe { self.automation.ElementFromHandleBuildCache(hwnd, &place) }?;
-        let root = self.part(&window, &mut parts, (hwnd, false))?;
+        let mut root = self.part(&window, &mut parts, (hwnd, false))?;
         let first = *next_handle;
+        hung::leave_out(hwnd, &mut root, first, &mut parts.live);
         *next_handle += parts.live.len() as u64;
         self.handles.keep(hwnd, first, parts.live);
         Ok(root)
