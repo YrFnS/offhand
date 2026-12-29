@@ -131,15 +131,9 @@ impl WindowsPlatform {
             classic => classic,
         };
         let clicked = matches!(classic, Some(Classic::Click(_)));
-        act::perform(
-            element,
-            window,
-            own,
-            action,
-            setting_off,
-            self.timeout,
-            classic,
-        )?;
+        let above = || self.reader.above(element, window);
+        let app = (window, Some(self.timeout));
+        act::perform(element, app, own, action, setting_off, classic, above)?;
         if clicked && matches!(action, ElementAction::Select) {
             return self.taken(element, window);
         }
