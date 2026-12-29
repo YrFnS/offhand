@@ -152,7 +152,7 @@ pub(super) fn perform(
         }
         Step::Hold(Holds::Keys(modifiers)) => hold::downs(hold::keys_of(*modifiers)),
         Step::Hold(Holds::Key { key, .. }) => hold::downs(vec![InputKey::Key(*key)]),
-        Step::Drag { from, to } => drag::events(centre(from)?, centre(to)?),
+        Step::Drag { from, to } => drag::events(centre(from)?, centre(to)?, to),
         Step::Scroll { on: None, .. } => return Err(no_place()),
         Step::Scroll {
             on: Some(on),
@@ -239,12 +239,10 @@ pub(super) fn perform(
         Step::Type { .. } | Step::Key { .. } | Step::Hold(Holds::Key { .. })
     );
     // The way to a dialog's element would leave the window, so that is a jump.
-    let speed = if aims.iter().any(|aim| aim.owned.is_some()) {
-        0
-    } else {
-        person.pointer_speed()
-    };
-    let events = travel::lay_out(platform, window, speed, events);
+    let owned = aims.iter().any(|aim| aim.owned.is_some());
+    let speed = if owned { 0 } else { person.pointer_speed() };
+    let mut events = travel::lay_out(platform, window, speed, events);
+    drag::laid(step, owned, &mut events);
     let second = match (step, aims.first(), points.first()) {
         (
             Step::Click {
@@ -319,12 +317,7 @@ pub(super) fn perform(
         stop_key.check(held.platform())?;
         // And so does their own mouse or keyboard.
         person.check(held.platform())?;
-        // The pointer has been at the end of a drag that rests, and an app
-        // can show a picture of what is dragged under it there.
-        let done = match rest {
-            Some(_) => aims.len(),
-            None => front::done(step, &timed.event, held.presses(), &aims),
-        };
+        let done = front::done(step, &timed.event, held.presses(), &aims);
         let bounds = front::check(held.platform(), window, (&aims, done))?;
         let sends = keys.then(|| match &timed.event {
             InputEvent::KeyDown(InputKey::Key(key)) | InputEvent::KeyUp(InputKey::Key(key)) => {
@@ -355,6 +348,8 @@ pub(super) fn perform(
             travel::inside(bounds, *x, *y)?;
             travel::shows(held.platform(), window, *x, *y)?;
         }
+        // The last look before a drag lets go: what its end is by now.
+        drag::lands(held.platform(), window, (step, event), rules)?;
         // Before it goes out: one that fails can have reached the app.
         person.posted = true;
         stop_key.posting(event, || held.post(event), sleep)?;
@@ -363,6 +358,11 @@ pub(super) fn perform(
     });
     if ended.is_ok() && matches!(step, Step::Hold(_)) {
         held.stays();
+    }
+    // A drag that ends with its button down lets go where it began (`drag`).
+    if ended.is_err() {
+        let posted = person.sent.events().min(events.len());
+        person.sent.back = drag::back(&mut held, &events[..posted], sleep);
     }
     ended.map_err(|error| person.sent.cut(step, error))
 }

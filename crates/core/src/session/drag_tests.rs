@@ -1,34 +1,63 @@
-//! What a drag of drive mode posts at its end, and where it rests.
+//! What a drag of drive mode posts at its end, where it rests, and how it
+//! ends when it is cut short.
 
 use std::time::Duration;
 
-use super::drag::{ANSWERS, BEGINS, events, rest};
+use super::cut_tests::{DRAG_BACK, DRAG_CUT};
+use super::drag::{ANSWERS, BEGINS, rest, short_of};
 use super::fixtures::{tree_with, window};
 use super::travel_tests::{LEFT_DOWN, LEFT_UP, fake, posted, run_at, to};
 use crate::error::ErrorCode;
-use crate::platform::{InputEvent, Window};
+use crate::perception::Bounds;
+use crate::platform::fake::FakePlatform;
+use crate::platform::{InputEvent, RawElement, Window};
 
 #[test]
-fn the_end_is_reached_in_three_moves_from_the_side_of_the_start() {
-    let ends = |from: (i32, i32), end: (i32, i32)| {
-        let posted = events(to(from.0, from.1), to(end.0, end.1));
-        assert_eq!(posted.len(), 6, "{from:?} to {end:?}");
-        assert_eq!(posted[..2], [to(from.0, from.1), LEFT_DOWN]);
-        assert_eq!(posted[4..], [to(end.0, end.1), LEFT_UP]);
-        [posted[2].clone(), posted[3].clone()]
-    };
-    assert_eq!(ends((140, 210), (240, 210)), [to(238, 210), to(239, 210)]);
-    assert_eq!(
-        ends((140, 210), (-250, 350)),
-        [to(-248, 348), to(-249, 349)]
-    );
-    assert_eq!(ends((0, 300), (0, 100)), [to(0, 102), to(0, 101)]);
+fn the_short_moves_come_from_the_side_of_the_start_and_stay_inside_a_small_end() {
+    let shorts = |to, from, inside| [2, 1].map(|by| short_of(to, from, by, inside));
+    assert_eq!(shorts(240, 140, None), [238, 239]);
+    assert_eq!(shorts(-250, 140, None), [-248, -249]);
     // A start that is nearer is not passed: the pointer stays on it.
-    assert_eq!(ends((5, 5), (6, 5)), [to(5, 5), to(5, 5)]);
-    assert_eq!(ends((7, 7), (7, 7)), [to(7, 7), to(7, 7)]);
+    assert_eq!(shorts(6, 5, None), [5, 5]);
+    assert_eq!(shorts(7, 7, None), [7, 7]);
     // The ends of what a number holds.
-    let far = ends((i32::MIN, 0), (i32::MAX, 0));
-    assert_eq!(far, [to(i32::MAX - 2, 0), to(i32::MAX - 1, 0)]);
+    let far = shorts(i32::MAX, i32::MIN, None);
+    assert_eq!(far, [i32::MAX - 2, i32::MAX - 1]);
+    // An element of three points from 100 on has its middle at 101: no
+    // move goes to 99 or to 103, which are beside it.
+    assert_eq!(shorts(101, 0, Some((100, 3))), [100, 100]);
+    assert_eq!(shorts(101, 500, Some((100, 3))), [102, 102]);
+    // In one of a single point each is the end itself, and a wide one
+    // changes nothing.
+    assert_eq!(shorts(100, 0, Some((100, 1))), [100, 100]);
+    assert_eq!(shorts(240, 140, Some((200, 80))), [238, 239]);
+}
+
+/// The fixture tree with #3 called "Keep", three points wide and high at
+/// 200,200 when `small`.
+fn keep(small: bool) -> RawElement {
+    tree_with("Send", |send| {
+        send.name = "Keep".to_owned();
+        if small {
+            send.bounds = Some(Bounds {
+                x: 200,
+                y: 200,
+                width: 3,
+                height: 3,
+            });
+        }
+    })
+}
+
+#[test]
+fn a_drag_onto_a_small_element_moves_inside_it_only() {
+    let mut fake = super::fixtures::fake_with(keep(true));
+    let result = run_at(0, &mut fake, "drag #2 #3");
+    assert_eq!(result.stopped, None);
+    // From 140,210, left of it and below: its middle is 201,201.
+    let inside = [to(200, 202), to(200, 202), to(201, 201)];
+    let all = [&[to(140, 210), LEFT_DOWN], &inside[..], &[LEFT_UP]].concat();
+    assert_eq!(posted(&fake), all);
 }
 
 #[test]
@@ -38,42 +67,71 @@ fn only_the_last_two_moves_and_the_release_are_rested_before() {
     assert_eq!(rests, [None, None, None, None, begins, answers, answers]);
 }
 
-/// What `drag #2 #3` has posted, at `speed`, when the session's window
-/// leaves the front once the line has rested for `after`: the events before
-/// that, and the button let go.
-fn posted_until(speed: u32, after: Duration) -> Vec<InputEvent> {
+#[test]
+fn the_rests_are_as_long_as_a_page_was_dropped_on_with() {
+    // `BEGINS` is what an app has to begin a drag of its own after the press
+    // and the first move, and `ANSWERS` what it has to answer a move before
+    // the next one and before the release. With these a page in Edge got its
+    // `drop` on GitHub's Windows runner (`drag_page` of the Windows crate).
+    // With none it got no `drop`, and nothing between was tried there.
+    assert_eq!(BEGINS, Duration::from_millis(500));
+    assert_eq!(ANSWERS, Duration::from_millis(200));
+}
+
+/// `drag #2 #3` at `speed`, on a desktop whose window is `later` once the
+/// line has rested for `after`: the code it stopped with, what it said, and
+/// what it had posted.
+fn cut(speed: u32, after: Duration, later: (Window, RawElement)) -> (String, Vec<InputEvent>) {
     let mut fake = fake();
+    fake.set_window_after(after, later.0, later.1);
+    cut_on(speed, &mut fake)
+}
+
+fn cut_on(speed: u32, fake: &mut FakePlatform) -> (String, Vec<InputEvent>) {
+    let result = run_at(speed, fake, "drag #2 #3");
+    let stop = result.stopped.expect("the line was refused");
+    assert_eq!((stop.line, stop.error.code), (1, ErrorCode::Refused));
+    assert!(fake.asked().is_empty(), "nobody is asked");
+    (stop.error.message, posted(fake))
+}
+
+/// What the drag has posted when the session's window leaves the front
+/// after `after`.
+fn posted_until(speed: u32, after: Duration) -> Vec<InputEvent> {
     let behind = Window {
         focused: false,
         ..window()
     };
-    let tree = tree_with("Send", |send| send.name = "Keep".to_owned());
-    fake.set_window_after(after, behind, tree);
-    let result = run_at(speed, &mut fake, "drag #2 #3");
-    let stop = result.stopped.expect("the line was refused");
-    assert_eq!((stop.line, stop.error.code), (1, ErrorCode::Refused));
-    posted(&fake)
+    let (said, posted) = cut(speed, after, (behind, keep(false)));
+    assert!(said.contains("not in front"), "{said}");
+    posted
+}
+
+/// The press at #2, moves along y 210 to each of `moves`, and the pointer
+/// back at #2 with the button let go there.
+fn back_after(moves: &[i32]) -> Vec<InputEvent> {
+    let moves: Vec<_> = moves.iter().map(|&x| to(x, 210)).collect();
+    let (held, back) = ([to(140, 210), LEFT_DOWN], [to(140, 210), LEFT_UP]);
+    [&held[..], &moves[..], &back].concat()
 }
 
 #[test]
 fn a_drag_rests_short_of_its_end_and_before_each_of_what_follows() {
     let milli = Duration::from_millis(1);
-    let held = |moves: &[i32]| {
-        let moves: Vec<_> = moves.iter().map(|&x| to(x, 210)).collect();
-        [&[to(140, 210), LEFT_DOWN], &moves[..], &[LEFT_UP]].concat()
-    };
     // With no speed the pointer jumps to its first stop, and rests there.
-    assert_eq!(posted_until(0, milli), held(&[238]));
-    assert_eq!(posted_until(0, BEGINS), held(&[238]));
-    assert_eq!(posted_until(0, BEGINS + milli), held(&[238, 239]));
-    assert_eq!(posted_until(0, BEGINS + ANSWERS), held(&[238, 239]));
-    let all = held(&[238, 239, 240]);
-    assert_eq!(posted_until(0, BEGINS + ANSWERS + milli), all);
-    assert_eq!(posted_until(0, BEGINS + ANSWERS * 2), all);
+    assert_eq!(posted_until(0, milli), back_after(&[238]));
+    assert_eq!(posted_until(0, BEGINS), back_after(&[238]));
+    assert_eq!(posted_until(0, BEGINS + milli), back_after(&[238, 239]));
+    assert_eq!(posted_until(0, BEGINS + ANSWERS), back_after(&[238, 239]));
+    let there = back_after(&[238, 239, 240]);
+    assert_eq!(posted_until(0, BEGINS + ANSWERS + milli), there);
+    assert_eq!(posted_until(0, BEGINS + ANSWERS * 2), there);
     // The whole drag, and nothing ends it.
     let mut fake = fake();
     let result = run_at(0, &mut fake, "drag #2 #3");
     assert_eq!(result.stopped, None);
+    let moves = [to(238, 210), to(239, 210), to(240, 210)];
+    let all = [&[to(140, 210), LEFT_DOWN], &moves[..], &[LEFT_UP]].concat();
     assert_eq!(posted(&fake), all);
     assert!(fake.slept() >= BEGINS + ANSWERS * 2);
 }
@@ -86,10 +144,73 @@ fn a_way_that_travels_rests_as_one_that_jumps() {
     let milli = Duration::from_millis(1);
     let last = |after: Duration| {
         let posted = posted_until(1000, after);
-        posted[posted.len() - 2..].to_vec()
+        posted[posted.len() - 3..].to_vec()
     };
-    assert_eq!(last(way + BEGINS + milli), [to(238, 210), LEFT_UP]);
-    assert_eq!(last(way + BEGINS + milli * 2), [to(239, 210), LEFT_UP]);
-    let there = way + BEGINS + ANSWERS + milli * 3;
-    assert_eq!(last(there), [to(240, 210), LEFT_UP]);
+    let back = [to(140, 210), LEFT_UP];
+    let ends = |x: i32| [&[to(x, 210)], &back[..]].concat();
+    assert_eq!(last(way + BEGINS + milli), ends(238));
+    assert_eq!(last(way + BEGINS + milli * 2), ends(239));
+    assert_eq!(last(way + BEGINS + ANSWERS + milli * 3), ends(240));
+}
+
+#[test]
+fn a_drag_cut_short_lets_go_where_it_began_and_says_so() {
+    // While it rests, where the system's drag and drop would drop.
+    let behind = Window {
+        focused: false,
+        ..window()
+    };
+    let rested = Duration::from_millis(1);
+    let (said, posted) = cut(0, rested, (behind.clone(), keep(false)));
+    assert!(said.starts_with(DRAG_BACK), "{said}");
+    assert_eq!(posted, back_after(&[238]));
+    // The app has the time of an answer for the move back, and the button
+    // comes up after it.
+    let mut fake = fake();
+    fake.set_window_after(rested, behind, keep(false));
+    cut_on(0, &mut fake);
+    assert_eq!(fake.slept(), BEGINS + ANSWERS);
+}
+
+#[test]
+fn a_press_that_is_cut_before_the_pointer_moved_is_let_go_there() {
+    // Nothing is over the end at 240,210, and a window is over the way's
+    // last points before it: the first short move is not posted.
+    let mut fake = fake();
+    fake.set_covers(&[Bounds {
+        x: 236,
+        y: 200,
+        width: 4,
+        height: 20,
+    }]);
+    let (said, posted) = cut_on(0, &mut fake);
+    let way = "the pointer's way passes 238,210, where another window shows over the session's \
+               window, so the rest of the line was not posted";
+    assert_eq!(said, format!("{DRAG_CUT}{way}"));
+    assert_eq!(posted, [to(140, 210), LEFT_DOWN, LEFT_UP]);
+    // One over the second short move alone ends it after the first.
+    let mut fake = self::fake();
+    fake.set_covers(&[Bounds {
+        x: 239,
+        y: 200,
+        width: 1,
+        height: 20,
+    }]);
+    let (said, posted) = cut_on(0, &mut fake);
+    assert!(said.contains("the pointer's way passes 239,210"), "{said}");
+    assert_eq!(posted, back_after(&[238]));
+}
+
+#[test]
+fn an_end_that_turned_risky_while_the_drag_rested_is_not_dropped_on() {
+    // "Keep" at the press, and "Send" from 50 ms into the first rest, as a
+    // place to drop on that a page shows once the drag has begun.
+    let send = super::fixtures::tree();
+    let (said, posted) = cut(0, Duration::from_millis(50), (window(), send));
+    let judged = "the end of the drag was judged once more before the button came up there, and \
+                  nobody is asked while a button is down: button \"Send\", which matches the \
+                  risk word `send`, is at the middle of #3";
+    assert!(said.starts_with(&format!("{DRAG_BACK}{judged}")), "{said}");
+    // Every move went out, and the button came up where the drag began.
+    assert_eq!(posted, back_after(&[238, 239, 240]));
 }

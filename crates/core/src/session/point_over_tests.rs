@@ -60,11 +60,12 @@ fn what_is_at_each_point_of_a_line_is_read_once() {
     for (line, reads) in [
         ("move 540,210", 1),
         ("scroll 540,210 down", 1),
-        // The real button is down only after one more look at each end.
+        // The real button is down only after one more look at each end,
+        // and that of a drag comes up after another at its end.
         ("click 540,210", 2),
-        ("drag 540,210 520,205", 4),
+        ("drag 540,210 520,205", 5),
         ("click #2", 1),
-        ("drag #2 540,210", 3),
+        ("drag #2 540,210", 4),
         ("move #2", 0),
     ] {
         let mut desk = Desk::new();
