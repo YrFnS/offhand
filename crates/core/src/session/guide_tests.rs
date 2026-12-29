@@ -2,12 +2,14 @@
 //! element shows.
 
 use super::fixtures::{batch, fake, session, stop_code, window};
+use super::guide::held_to_guide;
 use super::{BatchResult, Session};
+use crate::actions::Command;
 use crate::desktop::Desktop;
 use crate::error::ErrorCode;
 use crate::modes::Mode;
-use crate::platform::Answer;
 use crate::platform::fake::FakePlatform;
+use crate::platform::{Answer, Platform};
 
 fn guide() -> (Session, FakePlatform) {
     let mut fake = fake();
@@ -65,15 +67,75 @@ fn every_line_that_acts_is_refused_and_nobody_is_asked() {
             // something held.
             Err(error) => assert!(picture || line == "release", "{line}: {error}"),
         }
-        assert!(fake.received().is_empty(), "{line}");
-        assert!(
-            fake.asked().is_empty() && fake.opened().is_empty(),
-            "{line}"
-        );
-        assert!(fake.uploaded().is_empty() && fake.closed().is_empty());
-        assert!(fake.window_changes().is_empty(), "{line}");
-        assert!(fake.person().drawn().is_empty(), "{line}");
+        untouched(&mut fake, line);
     }
+}
+
+/// Nothing of `line` reached the platform or the person.
+fn untouched(fake: &mut FakePlatform, line: &str) {
+    assert!(fake.received().is_empty(), "{line}");
+    assert!(
+        fake.asked().is_empty() && fake.opened().is_empty(),
+        "{line}"
+    );
+    assert!(
+        fake.uploaded().is_empty() && fake.closed().is_empty(),
+        "{line}"
+    );
+    assert!(fake.window_changes().is_empty(), "{line}");
+    assert!(fake.person().drawn().is_empty(), "{line}");
+}
+
+/// Whether `command` only shows, waits or asks. Every other one acts, and so
+/// does a new one until it is named here.
+fn shows(command: &Command) -> bool {
+    if let Command::Named(named) = command {
+        return shows(named.line());
+    }
+    matches!(
+        command,
+        Command::Shape(_)
+            | Command::Clear
+            | Command::Wait { .. }
+            | Command::WaitFor { .. }
+            | Command::Confirm { .. }
+    )
+}
+
+/// The grammar's golden file holds each form of each command, so a new command
+/// is tried here once it is in the grammar, with no list of this test's own
+/// to add it to.
+#[test]
+fn every_acting_line_of_the_grammar_is_refused() {
+    let golden = include_str!("../../tests/golden/grammar.txt");
+    let forms = golden.lines().filter_map(|line| line.split_once(" => "));
+    let (mut acting, mut showing) = (0, 0);
+    for (_, line) in forms.filter(|(_, form)| !form.starts_with("error: ")) {
+        let command = batch(line).remove(0);
+        let held = held_to_guide(Mode::Guide, &command);
+        if shows(&command) {
+            assert!(held.is_ok(), "{line}");
+            showing += 1;
+            continue;
+        }
+        acting += 1;
+        let code = held.err().map(|error| error.code);
+        assert_eq!(code, Some(ErrorCode::Refused), "{line}");
+        // Through a session it does nothing, whatever else is wrong with it:
+        // most of these name an element that the fixture window has not. The
+        // way in is the one for lines from outside, which may open an app.
+        let (mut session, mut fake) = guide();
+        fake.answer(Answer::Yes);
+        let (number, _) = session.observe(&mut fake).expect("the window is read");
+        let mut none = |_: &dyn Platform, _: Vec<_>| panic!("no window is brought");
+        let ran = session.run_opening(&mut fake, number, &[command], &mut none);
+        assert!(ran.ok().is_none_or(|ran| ran.done == 0), "{line}");
+        untouched(&mut fake, line);
+    }
+    assert!(
+        acting > 60 && showing > 10,
+        "the golden file lost its lines"
+    );
 }
 
 #[test]
