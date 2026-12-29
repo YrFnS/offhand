@@ -283,10 +283,14 @@ of these is an open fault: those are in the
   window inside the window is not answering. The same `io` ends a read of or an
   action on an element that an earlier snapshot listed in that window, a read
   of what is at a point in it, and input posted to a point or an element in it.
-  A picture of the window is asked for as before; no run has shown what it
-  holds of the hung part, or whether Windows ends the drawing while that part
-  hangs. Two things are not told of: a part with no window of its own, as the
-  page that a browser shows, which can hang while the browser's window answers;
+  Once that window answers, the number of an element that came last in this way
+  names nothing: a read of it or an action on it ends with `stale_ref`, so
+  `observe` again. A picture of the window is asked for as before, and Windows
+  did not draw one in the run of a test: it ended after `limits.request_millis`
+  with the `io` of a window whose app did not draw it in that time, which says
+  that the app may be busy or hung. Two things are not told of: a part with no
+  window of its own, as the page that a browser shows, which can hang while the
+  browser's window answers;
   and a window that stopped taking messages less than those 5 seconds ago,
   which is waited for as a busy one is.
 - Protected video comes out black in a picture, with no warning.

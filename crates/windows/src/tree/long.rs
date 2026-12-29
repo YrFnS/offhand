@@ -53,7 +53,7 @@ impl TreeReader {
     /// under is hung, or the window it is or is in (`hung`). No element
     /// behind it is no failure: what follows says so.
     pub(crate) fn awake(&self, handle: ElementHandle) -> Result<()> {
-        let Some((window, kept)) = self.handles.find(handle.0) else {
+        let Some((window, kept)) = self.kept(handle) else {
             return Ok(());
         };
         hung::awake(window)?;
@@ -68,7 +68,7 @@ impl TreeReader {
         &self,
         handle: ElementHandle,
     ) -> Option<Result<IUIAutomationElement>> {
-        let (window, kept) = self.handles.find(handle.0)?;
+        let (window, kept) = self.kept(handle)?;
         let asked = || {
             hung::awake(window)?;
             hung::awake_inside(kept.window)?;

@@ -31,9 +31,11 @@
 //! lists one element in its place and nothing of what is in it
 //! (`leave_out`), whatever UI Automation answered for that window, so the
 //! rest of the window is read and acted on as ever, and a read of that
-//! element or an action on it says why. Each question is one call that no
-//! app answers, of 0.4 µs. What a page shows has no window of its own, so a
-//! page that hangs in a browser that answers is not told of.
+//! element or an action on it says why. Where UI Automation gave no element
+//! of that window, the handle of the one in its place names nothing once
+//! the window answers. Each question is one call that no app answers, of
+//! 0.4 µs. What a page shows has no window of its own, so a page that hangs
+//! in a browser that answers is not told of.
 
 use offhand_core::error::ErrorCode;
 use offhand_core::perception::Role;
@@ -161,14 +163,16 @@ pub(super) fn leave_out(top: HWND, root: &mut RawElement, first: u64, live: &mut
         };
         done.push(hung);
         let handle = ElementHandle(first + live.len() as u64);
-        // shortcut: no element of the hung window is at hand, so that of
-        // the window stands in, and a read once it answers reads the window;
-        // ask for its own when such a read has to be right.
+        // No element of the hung window is at hand, so that of the window
+        // stands in, and the handle names nothing once the hung one answers
+        // (`TreeReader::kept`): nothing is read of or done to the window
+        // under it.
         let (element, password) = (whole.element.clone(), false);
         live.push(Kept {
             element,
             password,
             window: hung,
+            stands_in: true,
         });
         root.children.push(placed(handle, hung));
     }
