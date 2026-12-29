@@ -22,7 +22,6 @@ skip=(
   # one in each of its 30 runs.
   uwp_xaml
   # These fail there, and why was not found (issue #211).
-  agents_with_the_same_settings_each_have_a_browser_at_the_same_time
   toggles_expands_selects_and_collapses_in_front_and_behind
   a_look_sees_what_changed_on_screen_and_only_that
 )
