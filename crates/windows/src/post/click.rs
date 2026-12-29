@@ -40,10 +40,10 @@ use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_DBLCLKS, GA_ROOT, GCL_STYLE, GetAncestor, GetClassLongW, GetClassNameW, GetClientRect,
-    GetMenu, GetMenuBarInfo, GetMenuItemCount, GetMenuStringW, HMENU, MENUBARINFO, MF_BYPOSITION,
-    MenuItemFromPoint, OBJID_CLIENT, SC_KEYMENU, WHEEL_DELTA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCOMMAND, WindowFromPoint,
+    GetMenu, GetMenuItemCount, GetMenuStringW, HMENU, IsWindowVisible, MF_BYPOSITION,
+    MenuItemFromPoint, SC_KEYMENU, WHEEL_DELTA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCOMMAND, WindowFromPoint,
 };
 
 use super::{Message, error, held};
@@ -53,6 +53,9 @@ const LABEL_UNITS: usize = 256;
 
 /// How the class of every window that WPF draws begins.
 const WPF: &str = "HwndWrapper[";
+
+/// The class of every window that shows a menu.
+const MENU: &str = "#32768";
 
 /// The `wParam` of a mouse message while the left button is down.
 pub(super) const LEFT_DOWN: usize = 1;
@@ -254,17 +257,18 @@ pub(crate) const fn turned(direction: Direction, place: isize) -> Message {
     (message, (notch as usize) << 16, place)
 }
 
-/// True when `window` is the window of an open menu: Windows names the
-/// menu it shows. Nothing is asked of the window's app.
+/// True when `window` is the window of an open menu: one that shows, of
+/// the class Windows keeps for a menu (learn.microsoft.com, "About Window
+/// Classes"). Windows knows both without the window's app, so one that does
+/// not answer holds nothing up. `GetMenuBarInfo`, which names the menu such
+/// a window shows, waits for the thread of the window it is asked about.
 pub(crate) fn is_menu(window: HWND) -> bool {
-    let mut shown = MENUBARINFO {
-        cbSize: size_of::<MENUBARINFO>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: the pointer is to `shown`, which says its own size and which
-    // the call fills; a handle that names no window makes it fail.
-    let read = unsafe { GetMenuBarInfo(window, OBJID_CLIENT, 0, &raw mut shown) };
-    read.is_ok() && !shown.hMenu.is_invalid()
+    // Room for one unit more than the name, so a longer class is not it.
+    let mut class = [0; MENU.len() + 2];
+    // SAFETY: the first call fills no more than the array it is handed, and
+    // each answers 0 for a handle that names no window.
+    let (read, shows) = unsafe { (GetClassNameW(window, &mut class), IsWindowVisible(window)) };
+    shows.as_bool() && String::from_utf16_lossy(&class[..read as usize]) == MENU
 }
 
 /// The `lParam` of a mouse message at the screen point `point`: x in the
