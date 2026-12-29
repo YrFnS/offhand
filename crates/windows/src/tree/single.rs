@@ -28,22 +28,19 @@ use crate::mapping::Setting;
 pub(super) const UNKEPT: ElementHandle = ElementHandle(0);
 
 impl TreeReader {
-    /// The element behind `handle` as it is now, once its app has answered a
-    /// message (`long`), in two requests to it, or one when it can hold
-    /// nothing to read (`held::asked`), and one more for a row of the
-    /// system's own list and one for that list (`columns`). None when no
-    /// window's latest snapshot gave that handle out.
+    /// The element behind `handle` as it is now, in two requests to its
+    /// app, or one when it can hold nothing to read (`held::asked`), and one
+    /// more for a row of the system's own list and one for that list
+    /// (`columns`). The first is waited for no longer than the usual time
+    /// (`long`). None when no window's latest snapshot gave that handle out.
     ///
     /// An element the snapshot treated as a password field stays one,
     /// whatever its app says now.
     pub(crate) fn element(&self, handle: ElementHandle) -> Option<Result<RawElement>> {
-        let (window, kept) = self.handles.find(handle.0)?;
-        let read = || {
-            // The element can have the time of a read of all its window.
-            self.answers(window)?;
-            self.single(&self.refresh(&kept.element)?, handle, kept.password)
-        };
-        Some(read())
+        let (_, kept) = self.handles.find(handle.0)?;
+        // The element can have the time of a read of all its window.
+        let now = || self.refresh_in_time(&kept.element);
+        Some(now().and_then(|now| self.single(&now, handle, kept.password)))
     }
 
     /// The element that holds keyboard focus, when it is inside the window

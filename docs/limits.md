@@ -221,9 +221,12 @@ of these is an open fault: those are in the
   the app can still do it then: a line that is run again without a look can do
   it twice. `observe` first.
 - A read of all of a window has 15 times `limits.request_millis`, once its app
-  has answered a message within the limit. A read of one element begins with
-  that message too, and an app that answers messages and not UI Automation is
-  then waited for as long.
+  has answered a message within the limit. A read of one element, as before an
+  action on it, waits for a busy app for `limits.request_millis` and then ends
+  with `io`: nothing was asked of the element. After some 5 seconds without an
+  answer Windows calls the window hung, and UI Automation then answers at once
+  without the app: a button and a text field read with no name, and a line that
+  names one ends with `stale_ref`.
 - Protected video comes out black in a picture, with no warning.
 - A typed key waits in its app's queue, so offhand types the next once the app
   has answered often enough to have taken it, for 3 seconds at most. A dialog that

@@ -145,8 +145,8 @@ impl WindowsPlatform {
             return Err(unknown(element));
         };
         // Nothing was asked of the element while this is not answered. It can
-        // have the time of a read of all its window, so a message goes first.
-        let fresh = (self.reader.answers(window)).and_then(|()| self.reader.refresh(live));
+        // have the time of a read of all its window, and is not waited for so long.
+        let fresh = self.reader.refresh_in_time(live);
         let fresh = fresh.map_err(|error| self.read_error(&error))?;
         // An item of a list goes by its place, and `live` holds the name the
         // action was allowed for. Core compares the two too, but its last
