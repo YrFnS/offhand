@@ -18,7 +18,7 @@ use windows::core::Result;
 
 use super::columns;
 use super::held::{self, Held};
-use super::{TreeReader, alone, properties};
+use super::{TreeReader, alone, hung, properties};
 use crate::cache::{self, request};
 use crate::mapping::Setting;
 
@@ -37,9 +37,9 @@ impl TreeReader {
     /// An element the snapshot treated as a password field stays one,
     /// whatever its app says now.
     pub(crate) fn element(&self, handle: ElementHandle) -> Option<Result<RawElement>> {
-        let (_, kept) = self.handles.find(handle.0)?;
+        let (window, kept) = self.handles.find(handle.0)?;
         // The element can have the time of a read of all its window.
-        let now = || self.refresh_in_time(&kept.element);
+        let now = || self.refresh_in_time(window, &kept.element);
         Some(now().and_then(|now| self.single(&now, handle, kept.password)))
     }
 
@@ -52,6 +52,7 @@ impl TreeReader {
     /// another window. Of an element outside `hwnd` nothing else is asked.
     /// Inside it, two more requests read the element, as `element` does.
     pub(crate) fn focused(&self, hwnd: HWND) -> Result<Option<RawElement>> {
+        hung::awake(hwnd)?;
         let place = self.place_request()?;
         // SAFETY: both are live COM objects, which is all the call needs.
         let focused = unsafe { self.automation.GetFocusedElementBuildCache(&place) };

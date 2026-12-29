@@ -223,10 +223,16 @@ of these is an open fault: those are in the
 - A read of all of a window has 15 times `limits.request_millis`, once its app
   has answered a message within the limit. A read of one element, as before an
   action on it, waits for a busy app for `limits.request_millis` and then ends
-  with `io`: nothing was asked of the element. After some 5 seconds without an
-  answer Windows calls the window hung, and UI Automation then answers at once
-  without the app: a button and a text field read with no name, and a line that
-  names one ends with `stale_ref`.
+  with `io`: nothing was asked of the element.
+- Windows calls a window hung some 5 seconds after its app last took a message.
+  From then on a read of the window, a read of one listed element or of the one
+  that has the keyboard, and an action on an element end at once with `io`,
+  which says that the window is not answering Windows. Nothing is asked of the
+  app and nothing is sent to it, so nothing is done when it answers again.
+  `observe` once it does. UI Automation answers for such a Win32 window without
+  its app, which is why: an element read with no name, a press was said to be
+  done and reached the app when it took messages again, and a set was said to
+  have had no answer in time though nothing went to the app.
 - Protected video comes out black in a picture, with no warning.
 - A typed key waits in its app's queue, so offhand types the next once the app
   has answered often enough to have taken it, for 3 seconds at most. A dialog that

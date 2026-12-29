@@ -181,8 +181,10 @@ fn an_action_on_a_busy_app_ends_at_its_first_read_with_nothing_asked() {
         panic!("two actions: {said:?}");
     };
     assert_eq!(given_up(first), (true, true), "{first:?}");
-    // The read before the action was not answered, so no action went out.
-    assert_eq!(given_up(second), (true, false), "{second:?}");
+    // The read before the action was not answered, or was not asked for of a
+    // window that Windows calls hung by then: either way no action went out.
+    assert_eq!(second.code, ErrorCode::Io, "{second:?}");
+    assert!(!given_up(second).1, "{second:?}");
     assert!(*took < REQUEST * 3 / 2, "the read waited for the handler");
 }
 
