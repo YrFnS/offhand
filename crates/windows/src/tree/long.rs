@@ -49,6 +49,17 @@ impl TreeReader {
         answer
     }
 
+    /// Fails when the window that the element behind `handle` was read
+    /// under is hung, or the window it is or is in (`hung`). No element
+    /// behind it is no failure: what follows says so.
+    pub(crate) fn awake(&self, handle: ElementHandle) -> Result<()> {
+        let Some((window, kept)) = self.handles.find(handle.0) else {
+            return Ok(());
+        };
+        hung::awake(window)?;
+        hung::awake_inside(kept.window)
+    }
+
     /// `refresh` of the element behind `handle`, which may be out of such a
     /// request, waited for no longer than the usual time. The request is a
     /// copy: one that is given up goes on, and holds what it was given. None

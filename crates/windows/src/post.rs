@@ -46,6 +46,10 @@
 //! app may ignore them. Windows holds 10 000 posted messages for one thread;
 //! when that is full the post is tried again, for `QUEUE_WAIT` at most.
 //!
+//! Nothing is posted to a window that Windows calls hung (`tree::hung`): it
+//! would wait in the queue until the app takes messages again. The moves and
+//! the release of a drag whose button is down are posted all the same.
+//!
 //! What the mouse did in which app is in `tests/own_mouse*.rs`. What ran
 //! with text, on Character Map (`tests/own_input.rs`): its field took
 //! every character of 200 and of 2 000, with letters outside ASCII and
@@ -71,7 +75,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GetAncestor, PostMessageW, WM_LBUTTONUP, WM_MBUTTONUP, WM_RBUTTONUP,
 };
 
-use crate::tree::TreeReader;
+use crate::tree::{TreeReader, hung};
 
 pub(crate) mod click;
 pub(crate) use click::{clicked, is_menu, is_wpf, place_in};
@@ -164,6 +168,10 @@ fn post_held(
     if !owed {
         admitted?;
     }
+    if let Posted::Text { to, .. } | Posted::Key { to, .. } = what {
+        // Before the element is asked which window it is.
+        told(reader.awake(*to))?;
+    }
     // Laid out first: nothing is asked of an app for a call that would
     // post nothing.
     let (to, messages) = match what {
@@ -183,6 +191,8 @@ fn post_held(
             amount,
         } => {
             let (to, messages) = click::wheel(window, (*x, *y), *direction, *amount)?;
+            // Before UI Automation is asked what is there.
+            awake(window, to)?;
             click::turns(reader.wheel_chooses(*x, *y))?;
             (to, messages)
         }
@@ -201,15 +211,28 @@ fn post_held(
     queued(window, to, (&messages, held), || Ok(()))
 }
 
-/// Queues `messages` for the window `to`, behind `guarded`: every post but
-/// the moves and the release of a drag, whose press went through here. With
-/// modifiers, the app has taken them by the time this returns.
+/// `io` when Windows calls `window` hung, or `to` inside it (`hung`): a
+/// message would wait in its queue, and be acted on when nobody looks.
+fn awake(window: HWND, to: HWND) -> Result<(), Error> {
+    told(hung::awake(window).and_then(|()| hung::awake_inside(to)))
+}
+
+/// What `hung` answered, as an error of a post.
+fn told(asked: windows::core::Result<()>) -> Result<(), Error> {
+    asked.map_err(|hung| hung::said(&hung).unwrap_or_else(|| error(ErrorCode::Io, hung.message())))
+}
+
+/// Queues `messages` for the window `to`, behind `awake` and `guarded`:
+/// every post but the moves and the release of a drag, whose press went
+/// through here, so a button that is down comes up in a hung window too.
+/// With modifiers, the app has taken them by the time this returns.
 pub(crate) fn queued(
     window: HWND,
     to: HWND,
     (messages, with): (&[Message], Modifiers),
     hold: impl FnOnce() -> Result<(), Error>,
 ) -> Result<(), Error> {
+    awake(window, to)?;
     let post = |message| put(window, to, message);
     guarded(
         || plain::plain(to),

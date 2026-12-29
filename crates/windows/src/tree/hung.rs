@@ -1,4 +1,4 @@
-//! A window that Windows calls hung is asked nothing.
+//! A window that Windows calls hung is asked nothing and sent nothing.
 //!
 //! Windows calls a window hung some 5 s after its thread last took a
 //! message, and says so without the app (`IsHungAppWindow`). UI Automation
@@ -9,7 +9,8 @@
 //! set of it ends as one that the app did not answer in time, though
 //! nothing went to the app. A message that gives up on a hung window fails
 //! at once as well, as if its time had passed, and a read of all of the
-//! window waited for the app in its first request.
+//! window waited for the app in its first request. A message that is posted
+//! waits in the queue, and the app acts on it when it takes messages again.
 //!
 //! A window inside another can hang alone, when another thread of the app
 //! made it: Windows then calls that window hung and every window inside
@@ -23,7 +24,8 @@
 //! one at the point, for what is at a point, when it is inside; every window
 //! inside that shows, for a read of all of the window, of what moved in it
 //! and for a picture of it. One that is hung fails the call with an error of
-//! its own.
+//! its own. Input is not posted to one either (`post`), but the moves and
+//! the release of a drag whose button is down: that button comes up.
 //!
 //! Each question is one call that no app answers: all of them for the 254
 //! windows of a desktop took 77 µs. What a page shows has no window of
