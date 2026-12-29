@@ -18,6 +18,8 @@
 //! out of a read of a whole window has that read's longer time (`tree::long`),
 //! and so has what is read again from it. So the wait for a call of UI
 //! Automation's ends here after the reader's timeout, as one that timed out.
+//! The first request of a read of one such element is waited for the same
+//! way (`asked`), with no look for a box: a read opens none.
 //!
 //! The call left behind is not cancelled. UI Automation's timeout ends it,
 //! or the box being closed; its thread then lets go of the pattern, of COM
@@ -73,15 +75,16 @@ impl Pattern for IUIAutomationRangeValuePattern {}
 /// UI Automation's: no time for a call that bounds each of its own steps.
 pub(crate) type App = (HWND, Option<Duration>);
 
-/// A pattern on its way to the thread that calls it.
-struct Sent<T: Pattern>(T);
+/// COM objects on their way to the thread that calls them, or what such a
+/// call answered on its way back.
+struct Sent<T>(T);
 
-// SAFETY: `run` sends a pattern only from a thread in the multithreaded
-// apartment, and only to a thread that joins the same one, where any of its
-// threads may call it.
-unsafe impl<T: Pattern> Send for Sent<T> {}
+// SAFETY: `run` and `asked` send one only from a thread in the multithreaded
+// apartment, and only to a thread that joins the same one or back from it,
+// where any of its threads may call the objects.
+unsafe impl<T> Send for Sent<T> {}
 
-impl<T: Pattern> Sent<T> {
+impl<T> Sent<T> {
     fn take(self) -> T {
         self.0
     }
@@ -194,6 +197,39 @@ pub(crate) fn apart(
     // The last, since a menu is gone once an item of it is chosen.
     let last = windows.last().copied().unwrap_or_default();
     let before = window_list::beside(last);
+    let done = start(call)?;
+    let new = |at: &HWND| !before.contains(at) && enabled(at) && answers(*at);
+    let unowned = || !enabled(&last) && window_list::beside(last).iter().any(new);
+    wait(&done, most, || {
+        windows.iter().any(|window| modal(*window)) || unowned()
+    })
+}
+
+/// What `ask` answers of the COM objects `of`, asked on a thread of its own
+/// and waited for no longer than `most`: a read, which brings up no box. One
+/// that says nothing by then has timed out, and is left as a call is. From
+/// any other apartment it is asked here, and has UI Automation's time.
+pub(crate) fn asked<O: 'static, T: 'static>(
+    most: Duration,
+    of: O,
+    ask: impl FnOnce(&O) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    if !com::multithreaded() {
+        return ask(&of);
+    }
+    let of = Sent(of);
+    let done = start(move || ask(&of.take()).map(Sent))?;
+    match done.recv_timeout(most) {
+        Ok(said) => said.map(Sent::take),
+        Err(RecvTimeoutError::Timeout) => Err(HRESULT(UIA_E_TIMEOUT as i32).into()),
+        Err(RecvTimeoutError::Disconnected) => Err(E_FAIL.into()),
+    }
+}
+
+/// Starts `call` on a thread of its own, and gives where its answer comes.
+fn start<T: Send + 'static>(
+    call: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<Receiver<Result<T>>> {
     // SAFETY: the first call takes no argument and the second the id it gave.
     let desktop = unsafe { GetThreadDesktop(GetCurrentThreadId()) }?;
     let desktop = desktop.0 as usize;
@@ -210,15 +246,8 @@ pub(crate) fn apart(
                 let _apartment = ComApartment::new()?;
                 call()
             })();
-            // Nobody listens once a box has ended the wait.
+            // Nobody listens once the wait has ended.
             _ = said.send(result);
         });
-    if spawned.is_err() {
-        return Err(E_FAIL.into());
-    }
-    let new = |at: &HWND| !before.contains(at) && enabled(at) && answers(*at);
-    let unowned = || !enabled(&last) && window_list::beside(last).iter().any(new);
-    wait(&done, most, || {
-        windows.iter().any(|window| modal(*window)) || unowned()
-    })
+    spawned.map(|_| done).map_err(|_| E_FAIL.into())
 }

@@ -249,3 +249,22 @@ fn a_read_after_a_set_value_that_timed_out_ends_in_time_too() {
     assert!(read.message.contains("did not answer in time"), "{read:?}");
     assert!(took < REQUEST * 3 / 2, "the read waited for the handler");
 }
+
+#[test]
+#[ignore = "makes a desktop of its own and a window on it"]
+fn a_read_that_says_its_app_gave_no_answer_in_time_has_waited_that_time() {
+    let mut desk = Desk::new();
+    let button = desk.element(desk.window, Role::Button, "Slow");
+    let pressed = desk.platform.act(button, &ElementAction::Press);
+    // Windows calls a window hung some 5 s after its app last took a message.
+    std::thread::sleep(SLOW - Duration::from_millis(600));
+    let started = Instant::now();
+    let read = desk.platform.element(button);
+    let took = started.elapsed();
+    println!("the read of a window that Windows calls hung took {took:?}: {read:?}");
+    desk.end();
+    assert_eq!(pressed, Ok(()));
+    if let Err(read) = read {
+        assert!(took >= REQUEST, "{read:?} after {took:?}");
+    }
+}

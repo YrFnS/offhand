@@ -13,18 +13,24 @@
 //!
 //! An element out of such a request keeps the longer time for each later
 //! call on it, whatever time is set by then. The wait for an action's call
-//! ends after the usual time all the same (`until_modal`), and a read of one
-//! such element begins with the same message (`answers`): an app that hangs
-//! is told of in the usual time, and one that answers messages and not UI
-//! Automation is waited for as long as for all of a window.
+//! ends after the usual time all the same (`until_modal`), and so does the
+//! wait for the first request of a read of one such element
+//! (`refresh_in_time`). No message goes before that one: Windows fails it
+//! at once for a window it calls hung, some 5 s after its app last took a
+//! message, as if the usual time had passed. UI Automation answers for such
+//! a window at once as well, without its app: a button and a text field then
+//! read with no name. What a read asks after its first request has the
+//! longer time again, from an app that has just answered.
 
 use std::time::Duration;
 
 use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::core::Result;
 
 use super::TreeReader;
 use crate::classic::Control;
+use crate::until_modal;
 
 /// How many times as long as over any other request: 45 s by default, since
 /// an MCP client often gives a call 60 s and would not see offhand's error.
@@ -34,16 +40,26 @@ impl TreeReader {
     /// What `ask` answers, which asks for all of `window` or of a part of it
     /// that can be as long.
     pub(super) fn for_long<T>(&self, window: HWND, ask: impl FnOnce() -> Result<T>) -> Result<T> {
-        self.answers(window)?;
+        Control::new(window, self.timeout).answers()?;
         self.wait_most(self.long)?;
         let answer = ask();
         self.wait_most(self.timeout)?;
         answer
     }
 
-    /// Fails unless the app of `window` answers a message in the usual time.
-    pub(crate) fn answers(&self, window: HWND) -> Result<()> {
-        Control::new(window, self.timeout).answers()
+    /// `refresh` of an element that may be out of such a request, waited for
+    /// no longer than the usual time. The request is a copy: one that is
+    /// given up goes on, and holds what it was given.
+    pub(crate) fn refresh_in_time(
+        &self,
+        element: &IUIAutomationElement,
+    ) -> Result<IUIAutomationElement> {
+        // SAFETY: the request is a live COM object, which is all the call needs.
+        let of = (element.clone(), unsafe { self.element_request.Clone() }?);
+        until_modal::asked(self.timeout, of, |(element, request)| {
+            // SAFETY: both are live COM objects, which is all the call needs.
+            unsafe { element.BuildUpdatedCache(request) }
+        })
     }
 
     /// Sets how long the app may take over the requests from here on.
