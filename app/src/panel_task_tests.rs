@@ -127,9 +127,29 @@ fn a_press_on_stop_stops_the_task() {
     assert_eq!(offered(&window), [Some(false), Some(false)]);
     assert_eq!(window.get_task_said(), "Stopping the task.");
     // It is not in the list, so its program is ended.
-    assert_ne!(run.0.end().code, "0");
-    assert!(run.0.ended_here());
-    assert!(fake.calls().contains(&"agents --json".to_owned()));
+    let end = run.0.end();
+    assert!(end.code != "0" && run.0.ended_here());
+    let lists = || {
+        fake.calls()
+            .iter()
+            .filter(|call| *call == "agents --json")
+            .count()
+    };
+    assert_eq!(lists(), 1);
+    // The window says what it did, and reads the list again at once: an
+    // agent that still works shows there.
+    panel.task_ended(&window, &run.0, end);
+    assert!(
+        window
+            .get_task_said()
+            .ends_with("in the list above, with its own Stop.")
+    );
+    for _ in 0..200 {
+        if lists() < 2 {
+            thread::sleep(Duration::from_millis(25));
+        }
+    }
+    assert_eq!(lists(), 2);
 }
 
 #[test]

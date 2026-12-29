@@ -65,6 +65,11 @@ impl Panel {
         let words = Words::get(window);
         window.set_task_state(TaskState::Idle);
         window.set_task_said(if run.ended_here() {
+            // What still works shows in the list at once, with its own Stop.
+            let mut calls = self.calls();
+            calls.outdated = calls.listing;
+            drop(calls);
+            self.refresh();
             words.get_task_ended_here()
         } else {
             words.invoke_task_ended(end.code.into(), end.said.into())
