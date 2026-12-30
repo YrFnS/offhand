@@ -25,11 +25,11 @@ use crate::test_desktop::desktop;
 /// What nothing a run gives out may hold: it is in each reply, and no count.
 const KEPT_OUT: &str = "KEPT-OUT";
 
-const CHAT: HarnessName = HarnessName::OpenaiCompatible;
-const MESSAGES: HarnessName = HarnessName::Anthropic;
+pub(super) const CHAT: HarnessName = HarnessName::OpenaiCompatible;
+pub(super) const MESSAGES: HarnessName = HarnessName::Anthropic;
 
 /// Each form of API, with whether its reply comes piece by piece.
-const SHAPES: [(HarnessName, bool); 4] = [
+pub(super) const SHAPES: [(HarnessName, bool); 4] = [
     (CHAT, false),
     (CHAT, true),
     (MESSAGES, false),
@@ -38,7 +38,7 @@ const SHAPES: [(HarnessName, bool); 4] = [
 
 /// `input` and `output` as the `usage` of a reply of `name` names them,
 /// beside what it names that offhand does not read.
-fn usage(name: HarnessName, input: &Value, output: &Value) -> Value {
+pub(super) fn usage(name: HarnessName, input: &Value, output: &Value) -> Value {
     if name == CHAT {
         let details = json!({ "cached_tokens": 7, "note": KEPT_OUT });
         json!({ "prompt_tokens": input, "completion_tokens": output, "total_tokens": 9,
@@ -49,7 +49,7 @@ fn usage(name: HarnessName, input: &Value, output: &Value) -> Value {
 }
 
 /// `data` as an event of a reply that comes piece by piece.
-fn piece(data: &Value) -> String {
+pub(super) fn piece(data: &Value) -> String {
     format!("data: {data}\n\n")
 }
 
@@ -57,7 +57,7 @@ fn piece(data: &Value) -> String {
 /// with `usage` where such a reply names it. A message that comes in pieces
 /// names what it was sent as it starts, with a first count of what it wrote,
 /// and what it wrote in the end as it ends.
-fn reply(name: HarnessName, stream: bool, said: &str, usage: Option<&Value>) -> Answer {
+pub(super) fn reply(name: HarnessName, stream: bool, said: &str, usage: Option<&Value>) -> Answer {
     let with = |mut data: Value, usage: Option<&Value>| {
         if let Some(usage) = usage {
             data["usage"] = usage.clone();
@@ -118,7 +118,11 @@ fn costs(name: HarnessName, stream: bool, usages: &[Option<Value>]) -> Vec<Optio
 
 /// The same of `answers`, each of which says `click #7` and is read as a
 /// reply, whatever else it holds.
-fn costs_of(name: HarnessName, stream: bool, answers: Vec<Answer>) -> Vec<Option<Tokens>> {
+pub(super) fn costs_of(
+    name: HarnessName,
+    stream: bool,
+    answers: Vec<Answer>,
+) -> Vec<Option<Tokens>> {
     let replies = 0..answers.len();
     let server = Server::new(answers);
     let settings = config::Harness {
@@ -226,9 +230,9 @@ fn what_is_no_count_is_none_and_the_reply_is_read_all_the_same() {
 }
 
 /// What one run gave out: its outcome and the lines of its timing log.
-struct Ran {
-    outcome: Outcome,
-    log: Vec<Value>,
+pub(super) struct Ran {
+    pub outcome: Outcome,
+    pub log: Vec<Value>,
     /// Everything it printed or wrote, as one text.
     all: String,
 }
@@ -236,7 +240,7 @@ struct Ran {
 /// Runs a task in background mode with the stand-in `server` as its model,
 /// of the form `name`, the timing log on and `more` in the config. `test`
 /// keeps the files of two tests apart.
-fn run(test: &str, name: HarnessName, more: &str, server: &Server) -> Ran {
+pub(super) fn run(test: &str, name: HarnessName, more: &str, server: &Server) -> Ran {
     let log = format!("offhand-run-tokens-{}-{test}.jsonl", std::process::id());
     let config = format!(
         "[harness]\nname = \"{}\"\nmodel = \"some-model\"\nbase_url = \"{}\"\n\
@@ -286,7 +290,7 @@ fn run(test: &str, name: HarnessName, more: &str, server: &Server) -> Ran {
 }
 
 /// The two replies of a run that is done at its second step.
-const SAID: [&str; 2] = ["click #7", "done \"the message is open\""];
+pub(super) const SAID: [&str; 2] = ["click #7", "done \"the message is open\""];
 
 #[test]
 fn a_run_logs_what_each_step_cost_and_says_the_sum_at_its_end() {

@@ -100,8 +100,9 @@ pub struct OwnKey {
     key: Result<Option<String>, String>,
     /// The longest one reply may take.
     wait: Duration,
-    /// What its replies cost since the loop last asked (`Model::tokens`).
-    spent: Option<Tokens>,
+    /// What its replies cost since the loop last asked (`Model::tokens`):
+    /// none of them yet, or their sum, which is none once one named none.
+    spent: Option<Option<Tokens>>,
 }
 
 impl OwnKey {

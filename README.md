@@ -77,8 +77,10 @@ Where an endpoint's reply says how many tokens it cost, the run says the sum
 in a line before the last one, which says how it ended, as the tokens the
 model was sent and the tokens it wrote; `--json` and `--json-lines` hold it in `end`, as
 `input_tokens`, `output_tokens` and `counted_steps`, the number of steps it is
-the sum of. A reply that says none is not counted, and no 0 stands for it:
-those of a script and of a harness say none, and neither does a
+the sum of. A reply that says none is not counted, and no 0 stands for it;
+neither is a step that asked more than once when one of its replies said
+none or one of its requests failed. The replies of a script and of a
+harness say none, and neither does a
 chat-completions endpoint that is asked piece by piece
 (`run.lines_as_they_arrive`) unless it sends its counts unasked. Like the
 endpoint itself, this has met a stand-in only. On Linux

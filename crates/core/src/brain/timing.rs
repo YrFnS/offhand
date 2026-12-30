@@ -56,7 +56,8 @@ pub struct Timing {
     /// (see `Session::responded`). None when it did not look.
     pub response: Option<Duration>,
     /// What the step's replies cost (see `Model::tokens`). None when the
-    /// model's service named no counts: absent, which is not zero.
+    /// model's service named no counts for one of them: absent, which is
+    /// not zero.
     pub tokens: Option<Tokens>,
 }
 
