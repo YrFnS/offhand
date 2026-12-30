@@ -241,8 +241,10 @@ Options for act:
                                      A line may name its element in place of #id, as in
                                      `click \"Save\"` or `click button \"Save\"`: the name is
                                      looked up when the line runs, and one that fits none or
-                                     several does nothing. After a line that opens a dialog
-                                     put `wait \"text\"`, with a text only the dialog has
+                                     several does nothing. A second element of a name that
+                                     came since the window was read and is not on screen may
+                                     go unseen. After a line that opens a dialog put
+                                     `wait \"text\"`, with a text only the dialog has
   --desktop <person|own>             Where background and auto work (default: default_desktop
                                      in the config, else person): on the person's desktop, or
                                      on the agent's own, which their screen never shows. The
