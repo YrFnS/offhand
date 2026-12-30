@@ -270,7 +270,7 @@ fn eight_levels_below_the_frame_are_asked_and_no_more() {
         for path in &paths {
             let last = things.last_mut().expect("the frame");
             last.children = vec![*path].leak();
-            things.push(thing(*path, "", (0, 0, 200, 120), &[]));
+            things.push(thing(path, "", (0, 0, 200, 120), &[]));
         }
         things.last_mut().expect("the frame").children = &["/one", "/two"];
         things.extend(pair());
@@ -290,7 +290,7 @@ fn sixty_four_elements_of_a_level_are_asked_and_no_more() {
         let mut children: Vec<&'static str> = paths.collect();
         let mut things: Vec<Thing> = children
             .iter()
-            .map(|path| thing(*path, "", (0, 0, 20, 10), &[]))
+            .map(|path| thing(path, "", (0, 0, 20, 10), &[]))
             .collect();
         children.extend(["/one", "/two"]);
         things.push(thing("/main", "Sample", (0, 0, 200, 120), children.leak()));
