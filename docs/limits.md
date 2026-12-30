@@ -32,22 +32,33 @@ of these is an open fault: those are in the
   mode it stays until `clear`, the next answer after a stop, or the end of
   offhand. In the modes that act it also goes by itself, `marks.stay_seconds`
   after the last line that drew, so a line that draws keeps what is there for
-  that long again. With `offhand act` it goes when the command ends, and a dry
-  run draws nothing.
+  that long again. An agent that keeps drawing keeps its drawings up, for no
+  longer than the lines its session may run (`limits.session_lines`) times that
+  time. With `offhand act` it goes when the command ends, and a dry run draws
+  nothing.
 - A shape is drawn at an element or a pixel of a window that shows, on the
-  person's desktop only. A session on the agent's own desktop draws no shape,
-  and its `say` is drawn on the person's screen.
+  person's desktop only. An area is checked at its two corners: another window
+  may cover its middle, and the shape is then drawn over that window. A session
+  on the agent's own desktop draws no shape, and its `say` is drawn on the
+  person's screen.
+- A line that draws claims no window and needs no entry in the list of agents:
+  a batch that only draws runs also where the session could not be told to the
+  list, and `offhand agents` then does not say who drew.
 - Every text an agent draws begins with `agent: `, which no line changes or
   leaves out, and nothing offhand itself shows begins that way. The words after
   that mark are the agent's, and may repeat what a page or a file told it: they
-  are never offhand's own. A question of offhand's
-  is a window with buttons, and nothing an agent draws has a button or takes a
-  click. While a session asks its question, what it drew is taken away, and it
-  is put back after the answer.
+  are never offhand's own. A question of offhand's is a window with buttons,
+  and nothing an agent draws has a button or takes a click.
+- While a question of any copy of offhand is open, nothing any copy drew for
+  an agent is shown, and nothing new is drawn; it comes back after the answer,
+  without what had its time meanwhile. The frame and the bar of `[marks]` are
+  in the same drawing and go and come back with it.
 - A drawing can cover what is under it for as long as it stays.
   `marks.shapes_most`, `marks.text_chars` and `marks.stay_seconds` bound how
   much and how long, and no setting lifts them above 200 shapes and texts, 240
-  characters and 600 seconds.
+  characters and 600 seconds. A text is counted as it is shown, with a
+  character that is shown as an escape at the full length of that, and is cut
+  at 1200 pixels of a display at 100 percent.
 - The person cannot take one shape or one text away. `clear` is a line of the
   agent's, and the stop key takes all of them away with the session.
 - A copy of offhand that is ended takes what it drew with it. One that is

@@ -246,9 +246,10 @@ run. `circle`, `box`, `arrow`, `highlight` and `note` draw at an element, at a
 pixel (`circle 640,400`) or over an area (`box 100,200 400,350`), and
 `say "Saving the file"` writes one text in a corner of your screen. Every text
 begins with `agent: `, so you know whose words they are: nothing offhand itself
-shows you begins that way. Clicks go through all of it, and no picture that offhand takes
-shows it. In guide mode it stays until the agent sends `clear`; in the other
-modes it also goes by itself. The config file bounds it:
+shows you begins that way. None of it shows while offhand asks you a question.
+Clicks go through all of it, and no picture that offhand takes shows it. In
+guide mode it stays until the agent sends `clear`; in the other modes it also
+goes by itself. The config file bounds it:
 
 ```toml
 [marks]
