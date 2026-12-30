@@ -44,8 +44,11 @@ jobs:
       # 100 times and reads it again 300 ms after each answer: about 45 s.
       # python3-pyqt5, the Java ATK wrapper and gir1.2-gtk-4.0 are for the
       # reads of a Qt, a Swing and a GTK 4 window, for the actions in them
-      # and for the typing in the first two, which hold nothing of what the
-      # toolkit gives; the Java is the runner's own. No package has Electron, so its
+      # and for the typing in the first two; the Java is the runner's own.
+      # They print what a toolkit gives, and hold this of it: the GTK 4
+      # window is read, a click and a set in it work, two GTK 4 windows of
+      # one title are refused, and a text typed into the Qt or the Swing
+      # field stands after the text it had. No package has Electron, so its
       # read prints NOT VERIFIED.
       - if: matrix.os == 'ubuntu-latest'
         run: |
@@ -67,7 +70,7 @@ jobs:
             xvfb-run -a dbus-run-session -- cargo test --locked "${@:2}" -- --ignored --nocapture | tee "$RUNNER_TEMP/display-tests.log"
             grep "^test result: ok\. $1 passed; 0 failed" "$RUNNER_TEMP/display-tests.log"
           }
-          display_tests 111 -p offhand-linux --lib
+          display_tests 112 -p offhand-linux --lib
           # The accessibility switch this test turns on is kept through
           # GSettings; the memory backend keeps it from any file.
           GSETTINGS_BACKEND=memory display_tests 1 -p offhand --test linux_doctor

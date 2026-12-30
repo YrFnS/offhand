@@ -1,8 +1,9 @@
 //! Acts on the Qt, the Swing and the GTK 4 sample of `toolkit_live_tests`,
-//! and types into the field of the first two, on a real X server. Runs to write the result down by:
-//! they hold nothing of what a toolkit does with an action or with a key,
-//! and print what came. Ignored by default; `platform_tests` says how to run
-//! them, and `toolkit_live_tests` what each sample needs.
+//! and types into the field of the first two, on a real X server. Runs to
+//! write the result down by: they print what came, and hold of what a
+//! toolkit does with an action or with a key only what is said below.
+//! Ignored by default; `platform_tests` says how to run them, and
+//! `toolkit_live_tests` what each sample needs.
 //!
 //! What a line they print begins with:
 //! - `RAN`: an action that was answered as done and that the next read of
@@ -16,7 +17,9 @@
 //! accessibility calls for a `click`, a `set` and a `toggle` line: a press
 //! of the button `Press`, which makes the sample write `pressed` into its
 //! field, a text set in the field, and a toggle of the checked box `Agree`.
-//! Each is done on a read of its own.
+//! Each is done on a read of its own. In the GTK 4 sample the press and the
+//! set are held: both showed in the next read when they were first run. Its
+//! box is not: GTK 4 gives a check box no action to call.
 //!
 //! Typing is drive mode's: a click of the real pointer at the middle of the
 //! field, then one event for each character, with the pauses a new platform
@@ -24,9 +27,8 @@
 //! says the display is a virtual one. One thing of it is held: a text that
 //! arrived whole stands after the text the field had. Qt once took the one
 //! click for two, which selects the old text, and the typed one took its
-//! place (`input::HELD`). The GTK 4 sample is not typed into:
-//! its elements are read with no place (`frame`), so there is no point to
-//! click.
+//! place (`input::HELD`). The GTK 4 sample is not typed into: its elements
+//! are read with no place (`frame`), so there is no point to click.
 
 use offhand_core::actions::Button;
 use offhand_core::perception::Role;
@@ -107,14 +109,15 @@ fn acts() -> [Act; 3] {
 
 impl Act {
     /// Does the action on its element of a new read of `window`, and prints
-    /// what came of it in the sample of `kit`.
-    fn run(&self, platform: &mut LinuxPlatform, kit: &str, window: &Window) {
+    /// what came of it in the sample of `kit`. Whether a read of the window
+    /// afterwards shows it.
+    fn run(&self, platform: &mut LinuxPlatform, kit: &str, window: &Window) -> bool {
         let what = self.what;
         let tree = match platform.snapshot(window.handle) {
             Ok(tree) => tree,
             Err(refused) => {
                 println!("NOT VERIFIED: {kit}: {what}: the read before it is refused: {refused}");
-                return;
+                return false;
             }
         };
         let Some(on) = flat(&tree).into_iter().find(|one| (self.on)(one)) else {
@@ -122,14 +125,14 @@ impl Act {
                 "NOT VERIFIED: {kit}: {what}: the window has no such element: {}",
                 listed(&tree)
             );
-            return;
+            return false;
         };
         if let Err(refused) = platform.act(on.handle, &self.action) {
             println!(
                 "RAN: {kit}: {what} is refused ({:?}): {refused}",
                 refused.code
             );
-            return;
+            return false;
         }
         // An app answers before its window shows what it did: the window is
         // read again until it does, and the last read is the one told.
@@ -145,7 +148,7 @@ impl Act {
         if worked.is_some() {
             let then = self.then;
             println!("RAN: {kit}: {what} worked: in the window read afterwards {then}");
-            return;
+            return true;
         }
         match read {
             Ok(read) => println!(
@@ -158,11 +161,13 @@ impl Act {
                  afterwards is refused: {refused}"
             ),
         }
+        false
     }
 }
 
-/// Starts the sample `kit` and does the three actions in its window.
-fn acted(kit: Option<Kit>) {
+/// Starts the sample `kit` and does the three actions in its window. The
+/// first `held` of them have to show in a read afterwards.
+fn acted(kit: Option<Kit>, held: usize) {
     let Some(mut kit) = kit else {
         return;
     };
@@ -170,10 +175,12 @@ fn acted(kit: Option<Kit>) {
     let mut platform = platform();
     let _window_manager = window_manager(&mut platform);
     let Some((_sample, window, _)) = opened(&mut platform, &mut kit) else {
+        assert_eq!(held, 0, "{}: its window is listed", kit.name);
         return;
     };
-    for act in acts() {
-        act.run(&mut platform, kit.name, &window);
+    for (nth, act) in acts().iter().enumerate() {
+        let worked = act.run(&mut platform, kit.name, &window);
+        assert!(worked || nth >= held, "{}: {} worked", kit.name, act.what);
     }
 }
 
@@ -299,19 +306,20 @@ fn typed(kit: Option<Kit>) {
 #[test]
 #[ignore = "starts a window manager and a Qt app on the X display"]
 fn a_click_a_set_and_a_toggle_in_a_qt_window_are_tried_and_what_came_is_printed() {
-    acted(qt());
+    acted(qt(), 0);
 }
 
 #[test]
 #[ignore = "starts a window manager and a Java Swing app on the X display"]
 fn a_click_a_set_and_a_toggle_in_a_swing_window_are_tried_and_what_came_is_printed() {
-    acted(swing());
+    acted(swing(), 0);
 }
 
 #[test]
 #[ignore = "starts a window manager and a GTK 4 app on the X display"]
-fn a_click_a_set_and_a_toggle_in_a_gtk4_window_are_tried_and_what_came_is_printed() {
-    acted(gtk4());
+fn a_click_and_a_set_in_a_gtk4_window_work_and_a_toggle_is_tried() {
+    // The click and the set, the first two.
+    acted(gtk4(), 2);
 }
 
 #[test]
