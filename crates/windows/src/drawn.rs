@@ -49,7 +49,7 @@ use windows::Win32::Foundation::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClassNameW,
     GetLayeredWindowAttributes, GetMessageW, HTTRANSPARENT, LWA_ALPHA, MA_NOACTIVATE, MSG,
     PM_NOREMOVE, PeekMessageW, PostThreadMessageW, RegisterClassExW, SetLayeredWindowAttributes,
     SetTimer, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE, WM_MOUSEACTIVATE,
@@ -66,8 +66,6 @@ const ORDER: u32 = WM_APP;
 const WITHIN: Duration = Duration::from_secs(2);
 /// The timer of the window that has it look.
 const LOOKS: usize = 1;
-/// The most windows of drawings one question hides: each platform has one.
-const MOST: usize = 256;
 
 /// Sets how much of `window` shows through what is under it: all of it for 0,
 /// none for the most. No message is sent for it, so it waits for no thread.
@@ -86,16 +84,17 @@ fn fade(window: HWND, to: u8) {
 /// thread to take away: that of an offhand that runs as administrator, where
 /// this one does not. The question is shown all the same.
 pub(crate) fn hide_all() {
-    let mut last = None;
-    for _ in 0..MOST {
-        // SAFETY: the class is a constant string, no title is asked for, and
-        // the handles are taken by value.
-        let found = unsafe { FindWindowExW(None, last, CLASS, PCWSTR::null()) };
-        let Ok(found) = found else {
-            return;
-        };
-        fade(found, 0);
-        last = Some(found);
+    // Listed once, before any is changed: a window that is put above another
+    // meanwhile is in the list all the same.
+    for window in crate::window_list::top_level(None).unwrap_or_default() {
+        let mut class = [0_u16; 32];
+        // SAFETY: the call writes only inside the slice it is given.
+        let length = unsafe { GetClassNameW(window, &mut class) };
+        let class = &class[..usize::try_from(length).unwrap_or(0)];
+        // SAFETY: the class's name is a constant that ends in a zero.
+        if class == unsafe { CLASS.as_wide() } {
+            fade(window, 0);
+        }
     }
 }
 
