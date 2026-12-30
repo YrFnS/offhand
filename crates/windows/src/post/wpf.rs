@@ -108,7 +108,7 @@ pub(crate) fn no_list(kinds: &[UIA_CONTROLTYPE_ID]) -> Result<(), Error> {
 }
 
 /// Whether one of `messages` is a message `of` one of `keys`.
-fn has(messages: &[Message], of: u32, keys: &[u16]) -> bool {
+pub(super) fn has(messages: &[Message], of: u32, keys: &[u16]) -> bool {
     let is = |one: &Message| one.0 == of && keys.iter().any(|key| usize::from(*key) == one.1);
     messages.iter().any(is)
 }
@@ -134,7 +134,7 @@ pub(crate) fn window(messages: &[Message]) -> Result<(), Error> {
 /// when one of them presses a button of the window, or is a tab in a text.
 pub(crate) fn each(
     messages: &[Message],
-    post: impl FnMut(&[Message]) -> Result<(), Error>,
+    mut post: impl FnMut(&[Message]) -> Result<(), Error>,
 ) -> Result<(), Error> {
     if has(messages, WM_KEYDOWN, &[VK_RETURN.0, VK_ESCAPE.0]) {
         return Err(refused(
@@ -151,15 +151,6 @@ pub(crate) fn each(
              and `set #N \"text\"` writes a text with a tab in it",
         ));
     }
-    in_turn(messages, post)
-}
-
-/// Hands `post` the `parts` of `messages` in turn. One that fails after the
-/// first says how many were posted.
-pub(crate) fn in_turn(
-    messages: &[Message],
-    mut post: impl FnMut(&[Message]) -> Result<(), Error>,
-) -> Result<(), Error> {
     for (sent, part) in parts(messages).into_iter().enumerate() {
         post(part).map_err(|failed| match sent {
             0 => failed,
@@ -184,18 +175,6 @@ pub(crate) fn parts(messages: &[Message]) -> Vec<&[Message]> {
     messages.chunk_by(whole).collect()
 }
 
-/// `refused` when `window` takes no input, as behind a dialog.
-pub(super) fn takes_input(window: HWND) -> Result<(), Error> {
-    // SAFETY: the call takes the handle by value, whatever it names.
-    if unsafe { IsWindowEnabled(window) }.as_bool() {
-        return Ok(());
-    }
-    Err(refused(
-        "the window takes no input now, as while a dialog of its app is open, and that dialog \
-         would take the keys. Nothing was posted. Observe again",
-    ))
-}
-
 /// `drawn::hold` for a field of `window`, and `refused` when the window takes
 /// no input, as behind a dialog, or the field can only be read.
 pub(super) fn hold(
@@ -203,7 +182,13 @@ pub(super) fn hold(
     window: HWND,
     auto_set_focus_off: bool,
 ) -> Result<(), Error> {
-    takes_input(window)?;
+    // SAFETY: the call takes the handle by value, whatever it names.
+    if !unsafe { IsWindowEnabled(window) }.as_bool() {
+        return Err(refused(
+            "the window takes no input now, as while a dialog of its app is open, and that \
+             dialog would take the keys. Nothing was posted. Observe again",
+        ));
+    }
     drawn::hold(element, auto_set_focus_off)?;
     // SAFETY: `element` is a live COM object. The call itself asks the
     // pattern for the interface named and fails when it has none.
