@@ -1,7 +1,8 @@
 //! A first read of a window of four toolkits that were never read: Qt 5,
 //! Java Swing, GTK 4 and Electron. A run to write the result down by, which
 //! holds nothing of what a toolkit gives: a read that answers and one that
-//! is refused in words both pass. Ignored by default; `platform_tests` says
+//! is refused in words both pass. What is held of GTK 4 since is in
+//! `toolkit_gtk4_live_tests`. Ignored by default; `platform_tests` says
 //! how to run them and what they need. Each needs one program more, and
 //! prints `NOT VERIFIED` where it is not there:
 //! - Qt: `python3` with PyQt5 (Debian: `python3-pyqt5`). The app is started
@@ -109,25 +110,28 @@ public class Sample {
 const WRAPPER: &str = "/usr/share/java/java-atk-wrapper.jar";
 const WRAPPER_NATIVE: &str = "/usr/lib/x86_64-linux-gnu/jni:/usr/lib/aarch64-linux-gnu/jni";
 
-const GTK4: &str = r#"import gi
+const GTK4: &str = r#"import sys
+import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk
 
 Gtk.init()
-window = Gtk.Window(title="Offhand GTK 4 Sample")
-column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-greyed = Gtk.Button(label="Greyed")
-greyed.set_sensitive(False)
-agree = Gtk.CheckButton(label="Agree")
-agree.set_active(True)
-field = Gtk.Entry()
-field.set_text("hello")
-press = Gtk.Button(label="Press")
-press.connect("clicked", lambda button: field.set_text("pressed"))
-for one in (press, greyed, agree, field):
-    column.append(one)
-window.set_child(column)
-window.present()
+# One window, and one more like it for each word after the file's name.
+for _ in sys.argv:
+    window = Gtk.Window(title="Offhand GTK 4 Sample")
+    column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    greyed = Gtk.Button(label="Greyed")
+    greyed.set_sensitive(False)
+    agree = Gtk.CheckButton(label="Agree")
+    agree.set_active(True)
+    field = Gtk.Entry()
+    field.set_text("hello")
+    press = Gtk.Button(label="Press")
+    press.connect("clicked", lambda button, field=field: field.set_text("pressed"))
+    for one in (press, greyed, agree, field):
+        column.append(one)
+    window.set_child(column)
+    window.present()
 GLib.MainLoop().run()
 "#;
 
@@ -265,20 +269,23 @@ pub(crate) fn opened(
     Some((sample, window, read))
 }
 
-/// Starts the sample `kit` and prints what a read of its window came to.
-fn read(mut kit: Kit) {
+/// Starts the sample `kit`, prints what a read of its window came to, and
+/// gives the read where one came.
+pub(crate) fn read(mut kit: Kit) -> Option<RawElement> {
     let _turn = turn();
     let mut platform = platform();
     let _window_manager = window_manager(&mut platform);
-    let Some((_sample, _, read)) = opened(&mut platform, &mut kit) else {
-        return;
-    };
+    let (_sample, _, read) = opened(&mut platform, &mut kit)?;
     let toolkit = kit.name;
     match read {
-        Ok(tree) => println!("RAN: {toolkit}: the window is read: {}", told(&tree)),
+        Ok(tree) => {
+            println!("RAN: {toolkit}: the window is read: {}", told(&tree));
+            Some(tree)
+        }
         Err(refused) => {
             assert!(!refused.message.is_empty(), "{refused:?}");
             println!("RAN: {toolkit}: the read is refused: {refused}");
+            None
         }
     }
 }
@@ -361,12 +368,11 @@ pub(crate) fn gtk4() -> Option<Kit> {
     })
 }
 
-#[test]
-#[ignore = "starts a window manager and a GTK 4 app on the X display"]
-fn a_gtk4_window_is_read_and_what_came_is_printed() {
-    if let Some(kit) = gtk4() {
-        read(kit);
-    }
+/// The GTK 4 sample with two windows of its one title.
+pub(crate) fn gtk4_twins() -> Option<Kit> {
+    let mut kit = gtk4()?;
+    kit.command.arg("twin");
+    Some(kit)
 }
 
 #[test]
