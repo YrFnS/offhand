@@ -385,8 +385,8 @@ pub trait Platform {
     }
 
     /// Draws `drawing` over the person's desktop in the place of the one
-    /// before; nothing for an empty one. It takes no click, no keyboard and no
-    /// front, and is in no list and no picture that the platform gives.
+    /// before; nothing for an empty one. It takes no click, key or front, is in
+    /// no list or picture the platform gives, and not there while `confirm` asks.
     fn draw(&mut self, drawing: &Drawing) -> Result<(), Error> {
         let _ = drawing;
         cannot("draw over the desktop")

@@ -215,6 +215,7 @@ fn a_frame_and_a_bar_take_nothing_from_the_person() {
             colour: Colour::Blue,
             at: At::Corner(Corner::TopRight),
         }],
+        brief: None,
     };
     for _ in 0..2 {
         drawn.draw(&drawing).expect("it is drawn");

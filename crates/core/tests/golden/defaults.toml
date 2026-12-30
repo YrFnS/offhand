@@ -89,6 +89,10 @@ next_action = false
 before_millis = 400
 state = false
 corner = "top-right"
+shapes_most = 50
+text_chars = 120
+stay_seconds = 30
+say_corner = "bottom-left"
 
 [mcp]
 # The file of the token that `offhand mcp --http` asks a client for. offhand

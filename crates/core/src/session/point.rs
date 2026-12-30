@@ -155,7 +155,7 @@ pub fn names_one(command: &Command) -> bool {
 /// What a point is answered with when the session has no picture: none
 /// came with the snapshot, or a `window` line made it forget the one that
 /// did, which `reshaped` says.
-fn no_picture(reshaped: bool) -> Error {
+pub(super) fn no_picture(reshaped: bool) -> Error {
     if reshaped {
         return super::window::picture_is_old();
     }
@@ -320,7 +320,7 @@ pub(super) fn check(
 /// longer listed, or is not the size `picture` showed; `refused` when the
 /// platform says another window shows at a point. A platform that cannot
 /// say which window shows leaves the rectangle to decide alone.
-fn locate(
+pub(super) fn locate(
     platform: &mut dyn Platform,
     window: WindowHandle,
     picture: Shown,

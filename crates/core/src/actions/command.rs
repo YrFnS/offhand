@@ -212,8 +212,8 @@ pub enum Command {
         /// None waits as long as `limits.wait_millis` allows.
         millis: Option<u32>,
     },
-    /// `circle`, `box`, `arrow`, `highlight` or `note`: a shape over the
-    /// person's screen, in guide mode (see `session::guide`).
+    /// `circle`, `box`, `arrow`, `highlight`, `note` or `say`: a shape or a
+    /// text over the person's screen (see `session::guide`).
     Shape(Shape),
     /// `clear`: takes every shape away.
     Clear,

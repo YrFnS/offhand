@@ -1,7 +1,7 @@
 //! Each shape points at its element and leaves it to be read.
 
 use super::shapes::add;
-use crate::actions::{Shape, ShapeKind};
+use crate::actions::{Place, Shape, ShapeKind};
 use crate::perception::Bounds;
 use crate::platform::{At, Colour, Drawing};
 
@@ -22,7 +22,7 @@ fn drawn(kind: ShapeKind, at: Bounds, label: Option<&str>) -> Drawing {
     let mut drawing = Drawing::default();
     let shape = Shape {
         kind,
-        element: 1,
+        at: Place::Element(1),
         label: label.map(str::to_owned),
         colour: Colour::Blue,
     };
@@ -108,7 +108,7 @@ fn two_texts_do_not_lie_one_over_the_other() {
     let mut drawing = drawn(ShapeKind::Note, AT, Some("one"));
     let shape = Shape {
         kind: ShapeKind::Circle,
-        element: 2,
+        at: Place::Element(2),
         label: Some("two".to_owned()),
         colour: Colour::Red,
     };
