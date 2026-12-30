@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use super::batch::Session;
 use super::glance::Looks;
-use super::names::named_elements;
 use super::stop_key::StopKey;
 use crate::actions::Command;
 use crate::config::Limits;
@@ -123,15 +122,22 @@ impl Session {
         }
     }
 
-    /// Whether `differs` looks at every element `batch` names, and at
-    /// `typing`, which its keys went to unnamed. One of a long window that
-    /// a filter found may not be printed: what a line did to it, or that it
-    /// is gone, is then no part of what was seen.
-    pub(super) fn printed_all(&self, batch: &[Command], typing: Option<u32>) -> bool {
+    /// Whether `differs` looks at every element the lines of a batch act
+    /// on, `named`, and at `typing`, which its keys went to unnamed. One of
+    /// a long window that a filter found may not be printed: what a line did
+    /// to it, or that it is gone, is then no part of what was seen. Nor is
+    /// one a line called by a name that was not looked up, which has the
+    /// number 0. One that was has its number in the reading the line made,
+    /// which is its number in the snapshot wherever the batch saw no change:
+    /// a reading that lists otherwise is a change (`screen_after`).
+    pub(super) fn printed_all(
+        &self,
+        named: impl Iterator<Item = u32>,
+        typing: Option<u32>,
+    ) -> bool {
         self.snapshot.as_ref().is_some_and(|snapshot| {
             let printed = snapshot.printed(self.limits.snapshot_elements);
             let is_printed = |id| printed.iter().any(|element| element.id == id);
-            let named = batch.iter().flat_map(named_elements);
             named.chain(typing).all(is_printed)
         })
     }

@@ -10,7 +10,7 @@ use super::change::{self, Screen};
 use super::clock::Clock;
 use super::hold::{self, Holding};
 use super::line::Did;
-use super::names::numbers;
+use super::names::{named_elements, numbers};
 use super::pause::{Pause, Watching};
 use super::result::{BatchResult, Stop};
 use super::stop_key::StopKey;
@@ -350,8 +350,11 @@ impl Session {
         self.watch_lent(platform);
         let done = stopped.as_ref().map_or(batch.len(), |stop| stop.line - 1);
         let screen = self.screen_after(platform, acted, already && !did.began);
+        // A line that was not looked up names what it names in `batch`.
+        let unfound = batch[did.looked_up..].iter().flat_map(named_elements);
+        let named = did.named.iter().copied().chain(unfound);
         self.unmoved =
-            matches!(screen, Screen::Unchanged { .. }) && self.printed_all(batch, typing);
+            matches!(screen, Screen::Unchanged { .. }) && self.printed_all(named, typing);
         let mut notes = platform.notes();
         self.marks_end(platform, &mut notes);
         Ok(BatchResult {

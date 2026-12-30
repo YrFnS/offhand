@@ -201,9 +201,13 @@ fn an_answer_says_so_when_only_what_is_on_screen_was_looked_at() {
         let pick = Pick::Handle(WindowHandle(103));
         let read = holder.observe(&mut platform, &pick, &Filter::default());
         read.unwrap();
-        let result = holder.act(&mut platform, 1, "click #7").unwrap();
-        assert_eq!((result.done, result.stopped.is_none()), (1, true));
-        let holds = format!("snapshot 1 still holds: {what}");
-        assert_eq!(holder.after(&mut platform, &result, None), Some(holds));
+        // By its name as by its number, and the number is good after both.
+        for line in ["click #7", r#"click "Hello from Ana""#, "click #7"] {
+            let result = holder.act(&mut platform, 1, line).unwrap();
+            assert_eq!((result.done, result.stopped.is_none()), (1, true));
+            let holds = format!("snapshot 1 still holds: {what}");
+            let after = holder.after(&mut platform, &result, None);
+            assert_eq!(after, Some(holds), "{line}");
+        }
     }
 }
