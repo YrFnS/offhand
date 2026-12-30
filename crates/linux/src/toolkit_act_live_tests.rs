@@ -27,7 +27,7 @@
 //! says the display is a virtual one. One thing of it is held: a text that
 //! arrived whole stands after the text the field had. Qt once took the one
 //! click for two, which selects the old text, and the typed one took its
-//! place (`input::HELD`). The GTK 4 sample is not typed into: its elements
+//! place (`drive.button_down_millis`). The GTK 4 sample is not typed into: its elements
 //! are read with no place (`frame`), so there is no point to click.
 
 use offhand_core::actions::Button;
@@ -284,7 +284,7 @@ fn typed(kit: Option<Kit>) {
         );
         // One click puts the caret after the old text and selects nothing.
         // A click the app took for two selected the word, and the typed
-        // text took its place (`input::HELD`).
+        // text took its place (`drive.button_down_millis`).
         let old = before.as_deref().unwrap_or_default();
         assert_eq!(
             held.as_deref(),

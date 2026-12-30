@@ -49,8 +49,8 @@ pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, 
     {
         use offhand_linux::LinuxPlatform;
         // Of the settings a platform has, the longest wait for one answer,
-        // the wait after each typed character and the time a lent key
-        // stays lent reach the Linux one.
+        // the wait after each typed character, the time a lent key stays
+        // lent and the time a pressed button stays down reach the Linux one.
         let millis = |millis: u32| Duration::from_millis(u64::from(millis));
         let request = millis(config.limits.request_millis);
         let mut platform = match desktop {
@@ -59,6 +59,7 @@ pub fn platform(config: &Config, desktop: Desktop) -> Result<Box<dyn Platform>, 
         };
         platform.set_typing_pause(millis(config.drive.type_pause_millis));
         platform.set_typing_settle(millis(config.drive.type_settle_millis));
+        platform.set_button_down(millis(config.drive.button_down_millis));
         platform.set_apps(&config.apps);
         Ok(keep(Box::new(platform), &config.apps))
     }

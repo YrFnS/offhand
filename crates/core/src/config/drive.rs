@@ -25,6 +25,14 @@ const PAUSE_QUIET_MILLIS_MOST: u32 = 10_000;
 /// lent key ends that much later, and a longer wait would read as a hang.
 const TYPE_SETTLE_MILLIS_MOST: u32 = 5000;
 
+/// The longest `button_down_millis` may be. The second press of a double
+/// click goes out at most 350 ms after the first, with the look at what it
+/// lands on, and 200 of them are the app's to answer the first click in
+/// (the session's `double`); GTK and Qt take two presses for one double
+/// click up to 400 ms apart. A button that stays down longer than this
+/// takes from those 200 also where the look is fast.
+const BUTTON_DOWN_MILLIS_MOST: u32 = 100;
+
 /// The least `seen_millis` may be: five times the 10 ms a busy system may
 /// leave a thread waiting for its turn, for a thread that has to have two.
 /// Below it a good line fails on a computer that does nothing else.
@@ -87,6 +95,14 @@ pub struct Drive {
     /// nothing waits where none was lent. 0 gives back at once. At
     /// most `TYPE_SETTLE_MILLIS_MOST`.
     pub type_settle_millis: u32,
+    /// How long a mouse button that offhand presses stays down before
+    /// anything else is posted, in milliseconds. Linux only: a window
+    /// manager that looks at each press before the app gets it needs that
+    /// long to pass it on, or an app can take one click for two
+    /// (`docs/limits.md`). Every press takes this much longer; a notch of
+    /// the wheel does not. 0 lets go at once. At most
+    /// `BUTTON_DOWN_MILLIS_MOST`.
+    pub button_down_millis: u32,
     /// Whether a move of the person's own mouse pauses a drive session. A
     /// key or a button they press and a wheel they turn always do. False
     /// lets a bumped mouse pass, and with it a hand that moves the pointer
@@ -148,6 +164,7 @@ impl Default for Drive {
             allow: Allow::Always,
             type_pause_millis: 5,
             type_settle_millis: 200,
+            button_down_millis: 30,
             pause_on_move: true,
             pause_grace_millis: 300,
             pause_quiet_millis: 1000,
@@ -163,7 +180,7 @@ impl Drive {
     /// Fails when a value is out of bounds. An error names the setting.
     pub(super) fn check(&self) -> Result<(), Error> {
         let (grace, quiet) = (self.pause_grace_millis, self.pause_quiet_millis);
-        let settle = self.type_settle_millis;
+        let (settle, down) = (self.type_settle_millis, self.button_down_millis);
         for (key, millis, most) in [
             (
                 "clipboard_millis",
@@ -171,6 +188,7 @@ impl Drive {
                 CLIPBOARD_MILLIS_MOST,
             ),
             ("type_settle_millis", settle, TYPE_SETTLE_MILLIS_MOST),
+            ("button_down_millis", down, BUTTON_DOWN_MILLIS_MOST),
             ("pause_grace_millis", grace, PAUSE_GRACE_MILLIS_MOST),
             ("pause_quiet_millis", quiet, PAUSE_QUIET_MILLIS_MOST),
         ] {

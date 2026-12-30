@@ -5,7 +5,7 @@
 //! the display is a virtual one, and puts a window of its own under the
 //! pointer first.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Button, Direction, Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
@@ -18,9 +18,7 @@ use x11rb::protocol::xproto::{
 };
 
 use crate::capture_tests::{done, in_front};
-use crate::input::{
-    HELD, code_of, keycode, keysym, logical, notch, notches, on_screen, physical, rest,
-};
+use crate::input::{code_of, keycode, keysym, logical, notch, notches, on_screen, physical, rest};
 use crate::platform_tests::{PATIENCE, platform, required, turn};
 use crate::x11::Desktop;
 
@@ -128,10 +126,10 @@ fn a_point_off_the_screen_is_refused() {
 
 #[test]
 fn only_the_press_of_a_button_is_followed_by_a_rest() {
+    let down = Duration::from_millis(30);
     for button in [Button::Left, Button::Middle, Button::Right] {
-        assert_eq!(rest(&InputEvent::ButtonDown(button)), HELD);
+        assert_eq!(rest(&InputEvent::ButtonDown(button), down), down);
     }
-    assert!(!HELD.is_zero());
     let shift = InputKey::Modifier(Modifier::Shift);
     let others = [
         InputEvent::PointerMove { x: 4, y: 3 },
@@ -145,7 +143,7 @@ fn only_the_press_of_a_button_is_followed_by_a_rest() {
         InputEvent::Text("a".to_owned()),
     ];
     for other in others {
-        assert!(rest(&other).is_zero(), "{other:?}");
+        assert!(rest(&other, down).is_zero(), "{other:?}");
     }
 }
 
@@ -161,6 +159,9 @@ fn posted_input_arrives_at_the_server() {
     }
     let _turn = turn();
     let mut platform = platform();
+    // Longer than the default, so that it is the setting that is seen.
+    let down = Duration::from_millis(80);
+    platform.set_button_down(down);
     let own = Desktop::open(PATIENCE).expect("an X server answers at DISPLAY");
     let conn = own.conn();
     let place = Bounds {
@@ -184,7 +185,7 @@ fn posted_input_arrives_at_the_server() {
     let pressed = Instant::now();
     post(InputEvent::ButtonDown(Button::Left)).expect("a button goes down");
     // Nothing is posted after a press until the button was down a moment.
-    assert!(pressed.elapsed() >= HELD);
+    assert!(pressed.elapsed() >= down);
     assert!(pointer().mask.contains(KeyButMask::BUTTON1));
     post(InputEvent::ButtonUp(Button::Left)).expect("a button comes up");
     assert!(!pointer().mask.contains(KeyButMask::BUTTON1));

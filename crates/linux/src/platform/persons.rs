@@ -33,6 +33,13 @@ impl LinuxPlatform {
         self.lends.settle(settle);
     }
 
+    /// Sets how long a mouse button that is pressed stays down before
+    /// anything else is posted: `drive.button_down_millis`. A new platform
+    /// has its default.
+    pub const fn set_button_down(&mut self, down: Duration) {
+        self.desktop.button_down = down;
+    }
+
     /// What `Platform::draw` does. A connection of its own holds what is drawn,
     /// made with the first drawing.
     pub(super) fn draws(&mut self, drawing: &Drawing) -> Result<(), Error> {

@@ -62,3 +62,14 @@ fn a_file_sets_how_long_a_post_may_take_to_reach_the_watch() {
         assert_eq!(refused(&seen(millis)), said, "{millis}");
     }
 }
+
+#[test]
+fn a_file_sets_how_long_a_pressed_button_stays_down() {
+    let down = |millis: u32| format!("[drive]\nbutton_down_millis = {millis}");
+    for millis in [0, 30, 100] {
+        let config = Config::from_toml(&down(millis)).expect("in bounds");
+        assert_eq!(config.drive.button_down_millis, millis);
+    }
+    let said = "drive.button_down_millis must be at most 100";
+    assert_eq!(refused(&down(101)), said);
+}
