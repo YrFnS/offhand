@@ -55,8 +55,9 @@ impl LinuxPlatform {
     /// holds what an agent wrote and the question is offhand's own, so the
     /// drawing is taken away before the question opens and put back when it
     /// is answered, without what had its time meanwhile. What another
-    /// platform drew, of this offhand or of another, looks for the question
-    /// itself (`drawn_rules`).
+    /// platform drew, of this offhand or of another, the question unmaps
+    /// before it shows, and that drawing looks for the question itself from
+    /// then on (`drawn_rules`).
     pub(super) fn asks(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
         let shown = self.drawn.take().and_then(Drawn::last);
         let answer = crate::dialog::ask(question, wait, self.request);

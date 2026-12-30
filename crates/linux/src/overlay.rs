@@ -12,6 +12,10 @@
 //! in is taken without it: it is unmapped, what is under it is given a moment
 //! to draw itself again, and it is mapped again after (`Aside`). A picture the
 //! server keeps of one window alone needs none of that.
+//!
+//! A question that is about to be shown unmaps every overlay of a drawing
+//! itself, and writes on each that it did (`hide_drawings`): who made the
+//! overlay maps it again once that question is gone (`hid`, `show`).
 
 use std::thread::sleep;
 use std::time::Duration;
@@ -21,8 +25,8 @@ use offhand_core::perception::Bounds;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::protocol::xproto::{
-    AtomEnum, ClipOrdering, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, PropMode,
-    StackMode, Window as Id, WindowClass,
+    Atom, AtomEnum, ClipOrdering, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux,
+    PropMode, StackMode, Window as Id, WindowClass,
 };
 use x11rb::wrapper::ConnectionExt as _;
 
@@ -33,6 +37,10 @@ use crate::x11::{Desktop, lost, there};
 
 /// The property of such a window, which holds what it is for.
 const MARK: &str = "_OFFHAND_OVER";
+
+/// The property of an overlay that a question unmapped: the window of that
+/// question.
+const ASKED: &str = "_OFFHAND_ASKED";
 
 /// How long an app has to draw what an overlay lay over, once that is gone.
 /// The server tells the app at once; one that is busy for longer leaves the
@@ -154,6 +162,86 @@ pub(crate) fn all(desktop: &Desktop) -> Result<Vec<(Id, Bounds)>, Error> {
         }
     }
     Ok(found)
+}
+
+/// The atom of `name`, made where `make` says so, or none where no program
+/// has made it on this server.
+fn atom(desktop: &Desktop, name: &str, make: bool) -> Result<Atom, Error> {
+    let asked = desktop.conn().intern_atom(!make, name.as_bytes());
+    Ok(asked.map_err(lost)?.reply().map_err(lost)?.atom)
+}
+
+/// Unmaps every overlay of a drawing on the display, of this offhand and of
+/// any other, for the question in the window `question`, which is about to be
+/// mapped: so nothing an agent drew shows beside it from its first moment,
+/// whatever the program that drew it does then. Each is found among the
+/// windows of the root, where every overlay is and which no window manager
+/// has to list, and has the question written on it.
+pub(crate) fn hide_drawings(desktop: &Desktop, question: Id) -> Result<(), Error> {
+    let conn = desktop.conn();
+    let (mark, asked) = (atom(desktop, MARK, true)?, atom(desktop, ASKED, true)?);
+    let tree = conn.query_tree(desktop.root).map_err(lost)?;
+    // All are asked before any is answered: one trip to the server.
+    let mut marks = Vec::new();
+    for id in tree.reply().map_err(lost)?.children {
+        let marked = conn.get_property(false, id, mark, AtomEnum::CARDINAL, 0, 1);
+        marks.push((id, marked.map_err(lost)?));
+    }
+    let (window, replace) = (AtomEnum::WINDOW, PropMode::REPLACE);
+    for (id, marked) in marks {
+        // One that closed meanwhile carries none, and goes on closing.
+        let kind = there(marked.reply())?.and_then(|read| read.value32()?.next());
+        if kind == Some(Kind::Drawing as u32) {
+            let written = conn.change_property32(replace, id, asked, window, &[question]);
+            written.map_err(lost)?.ignore_error();
+            conn.unmap_window(id).map_err(lost)?.ignore_error();
+        }
+    }
+    conn.sync().map_err(lost)
+}
+
+/// What questions did to the overlays `ids`: whether one unmapped any of them
+/// (`hide_drawings`), and whether one that did shows still. That is asked of
+/// the question's own window, so it holds under any window manager.
+pub(crate) fn hid(desktop: &Desktop, ids: &[Id]) -> Result<(bool, bool), Error> {
+    let conn = desktop.conn();
+    let asked = atom(desktop, ASKED, false)?;
+    let question = atom(desktop, crate::dialog::MARK, false)?;
+    if asked == x11rb::NONE || question == x11rb::NONE {
+        return Ok((false, false));
+    }
+    let mut written = Vec::new();
+    for id in ids {
+        let by = conn.get_property(false, *id, asked, AtomEnum::WINDOW, 0, 1);
+        written.push(by.map_err(lost)?);
+    }
+    let mut marks = Vec::new();
+    for by in written {
+        let by = there(by.reply())?.and_then(|read| read.value32()?.next());
+        if let Some(by) = by {
+            let marked = conn.get_property(false, by, question, AtomEnum::ANY, 0, 1);
+            marks.push(marked.map_err(lost)?);
+        }
+    }
+    let hid = !marks.is_empty();
+    let mut shows = false;
+    for marked in marks {
+        // A question that is gone carries no mark.
+        let marked = there(marked.reply())?;
+        shows |= marked.is_some_and(|read| read.type_ != x11rb::NONE);
+    }
+    Ok((hid, shows))
+}
+
+/// Maps the overlays `ids`, as ones that no question unmapped.
+pub(crate) fn show(desktop: &Desktop, ids: &[Id]) -> Result<(), Error> {
+    let conn = desktop.conn();
+    let asked = atom(desktop, ASKED, true)?;
+    for id in ids {
+        conn.delete_property(*id, asked).map_err(lost)?;
+        conn.map_window(*id).map_err(lost)?;
+    }
+    Ok(())
 }
 
 /// Overlays that are out of the way of a picture until this is dropped.

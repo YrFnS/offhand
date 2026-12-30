@@ -342,6 +342,8 @@ fn open_window(
         .map_err(lost)?
         .check()
         .map_err(lost)?;
+    // Nothing an agent drew shows beside it, from its first moment.
+    crate::overlay::hide_drawings(own, window)?;
     conn.map_window(window).map_err(lost)?;
     conn.configure_window(
         window,

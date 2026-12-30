@@ -11,7 +11,9 @@
 //! looks every `drawn_rules::LOOK`. So what of a drawing goes by itself
 //! (`Brief`) goes when its time is over, whatever the thread that drew it does
 //! then; and none of it shows while a question of any offhand does
-//! (`drawn_rules`).
+//! (`drawn_rules`). A drawing with no such thread, or whose thread has no
+//! connection, is not made; and while that thread cannot look, what goes by
+//! itself is not drawn.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -29,6 +31,7 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::wrapper::ConnectionExt as _;
 
+use crate::capture::Still;
 use crate::dialog_font::Face;
 use crate::dialog_paint::{self, px, size};
 use crate::display_list;
@@ -63,14 +66,22 @@ pub(crate) struct Drawn {
     last: Option<(Drawing, Instant)>,
 }
 
+/// Whether a question shows, or one that unmapped a window of `ids` itself
+/// does (`overlay::hid`), and whether any did that.
+fn asked(desktop: &Desktop, ids: &[Id]) -> Result<(bool, bool), Error> {
+    let (hid, shows) = overlay::hid(desktop, ids)?;
+    Ok((shows || window_list::asked(desktop)?, hid))
+}
+
 /// One look of the thread that keeps a drawing: what has had its time goes,
-/// and all of it is unmapped while a question shows and mapped again after.
+/// and all of it is unmapped while a question shows and mapped again after,
+/// where a question unmapped it and no look of this drawing saw that one too.
 fn look(desktop: &Desktop, kept: &Mutex<Kept>) -> Result<(), Error> {
     // Held from before the server is asked to the end: no new drawing comes
     // in the middle of a look, with a newer answer than this one's.
     let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
-    let asked = window_list::asked(desktop)?;
-    let looked = kept.looks(asked, Instant::now());
+    let (mut asked, hid) = self::asked(desktop, kept.all())?;
+    let mut looked = kept.looks(asked, hid, Instant::now());
     let conn = desktop.conn();
     for id in &looked.gone {
         conn.destroy_window(*id).map_err(lost)?;
@@ -78,8 +89,18 @@ fn look(desktop: &Desktop, kept: &Mutex<Kept>) -> Result<(), Error> {
     for id in &looked.hidden {
         conn.unmap_window(*id).map_err(lost)?;
     }
-    for id in &looked.shown {
-        conn.map_window(*id).map_err(lost)?;
+    if !looked.shown.is_empty() {
+        // The server takes no request of another program while it is asked
+        // once more and they are mapped: a question that opens now unmaps
+        // them before that or after it, and one that did is left to the next
+        // look.
+        let _still = Still::hold(desktop)?;
+        asked = self::asked(desktop, &looked.shown)?.0;
+        if asked {
+            looked.shown.clear();
+        } else {
+            overlay::show(desktop, &looked.shown)?;
+        }
     }
     conn.sync().map_err(lost)?;
     kept.did(&looked, asked);
@@ -87,11 +108,12 @@ fn look(desktop: &Desktop, kept: &Mutex<Kept>) -> Result<(), Error> {
 }
 
 /// What the thread that keeps a drawing does, until the drawing is dropped: a
-/// look every `LOOK`. One the server does not answer is asked again at the
-/// next, over a new connection, so what has had its time stays no longer than
-/// the server is away.
-fn keeps(kept: &Mutex<Kept>, ended: &Receiver<()>, limit: Duration) {
-    let mut desktop = None;
+/// look every `LOOK`, over `desktop`. One the server does not answer is asked
+/// again at the next, over a new connection, so what has had its time stays
+/// no longer than the server is away; and it is said, so that nothing more
+/// that goes by itself is drawn meanwhile.
+fn keeps(kept: &Mutex<Kept>, ended: &Receiver<()>, desktop: Desktop, limit: Duration) {
+    let mut desktop = Some(desktop);
     while ended.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
         if desktop.is_none() {
             desktop = Desktop::open(limit).ok();
@@ -99,6 +121,7 @@ fn keeps(kept: &Mutex<Kept>, ended: &Receiver<()>, limit: Duration) {
         let looked = desktop.as_ref().map(|open| look(open, kept));
         if !matches!(looked, Some(Ok(()))) {
             desktop = None;
+            kept.lock().unwrap_or_else(PoisonError::into_inner).missed();
         }
     }
 }
@@ -134,12 +157,23 @@ impl Drawn {
         let (ends, ended) = mpsc::channel::<()>();
         let theirs = Arc::clone(&kept);
         let named = thread::Builder::new().name("offhand drawing".to_owned());
-        // With no thread to keep it, nothing is drawn.
-        let started = named.spawn(move || keeps(&theirs, &ended, limit));
-        started.map_err(|why| {
+        let (opens, opened) = mpsc::channel();
+        // With no thread to keep it, or none that reaches the server, nothing
+        // is drawn: nothing would end what goes by itself, or show again what
+        // a question hid.
+        let started = named.spawn(move || match Desktop::open(limit) {
+            Ok(open) => {
+                _ = opens.send(Ok(()));
+                keeps(&theirs, &ended, open, limit);
+            }
+            Err(why) => _ = opens.send(Err(Error::from(why))),
+        });
+        let no_thread = |why: &dyn std::fmt::Display| {
             let why = format!("no thread started to keep what is drawn: {why}");
             Error::new(ErrorCode::Io, why)
-        })?;
+        };
+        started.map_err(|why| no_thread(&why))?;
+        opened.recv().map_err(|why| no_thread(&why))??;
         Ok(Self {
             desktop,
             layout,
@@ -176,6 +210,8 @@ impl Drawn {
         self.before = std::mem::take(&mut self.now);
         let stays = drawing.brief.as_ref().map(|brief| brief.stays);
         let over = stays.and_then(|stays| now.checked_add(stays));
+        // With nothing to end it at that time, it is not drawn.
+        let over = over.filter(|_| !kept.blind());
         let made = self.make(drawing, over.is_some());
         let conn = self.desktop.conn();
         for id in self.before.drain(..) {

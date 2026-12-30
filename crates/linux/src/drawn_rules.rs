@@ -7,8 +7,9 @@
 //! again once no question shows, without those that had their time meanwhile.
 //! Every drawing looks for itself, every `LOOK`, so this holds for each
 //! offhand on the display and for each session of one, whichever of them asks.
-//! A question takes no answer in its first `dialog_judge::GRACE`, which is
-//! five of them.
+//! A question does not wait for that look: it unmaps every window of a drawing
+//! itself before it shows (`overlay::hide_drawings`), and the look of each
+//! drawing maps its own again once that question is gone.
 
 use std::time::{Duration, Instant};
 
@@ -33,6 +34,8 @@ pub(crate) struct Kept {
     over: Option<Instant>,
     /// Whether a question showed at the last look, so that none is mapped.
     asked: bool,
+    /// Whether the last look could not be done.
+    blind: bool,
 }
 
 /// What one look has the server do.
@@ -51,18 +54,31 @@ impl Kept {
     /// first `brief` of which go at `over`, and none of which is mapped where
     /// a question was `asked`.
     pub(crate) fn takes(&mut self, all: Vec<Id>, brief: usize, over: Option<Instant>, asked: bool) {
-        *self = Self {
-            all,
-            brief,
-            over,
-            asked,
-        };
+        (self.all, self.brief, self.over, self.asked) = (all, brief, over, asked);
     }
 
-    /// One look at `now`, with `asked` saying whether a question shows. It
-    /// changes nothing here: `did` does, once the server has done it, so what
-    /// one look could not do the next one asks again.
-    pub(crate) fn looks(&self, asked: bool, now: Instant) -> Looked {
+    /// All of its windows.
+    pub(crate) fn all(&self) -> &[Id] {
+        &self.all
+    }
+
+    /// Whether the thread that keeps the drawing could not do its last look.
+    /// What goes by itself is not drawn then: nothing would end it.
+    pub(crate) const fn blind(&self) -> bool {
+        self.blind
+    }
+
+    /// A look could not be done.
+    pub(crate) const fn missed(&mut self) {
+        self.blind = true;
+    }
+
+    /// One look at `now`, with `asked` saying whether a question shows, and
+    /// `hid` whether one unmapped a window of this drawing itself, which may
+    /// be a question no look of this drawing saw. It changes nothing here:
+    /// `did` does, once the server has done it, so what one look could not do
+    /// the next one asks again.
+    pub(crate) fn looks(&self, asked: bool, hid: bool, now: Instant) -> Looked {
         let over = self.over.is_some_and(|over| now >= over);
         let brief = if over {
             self.brief.min(self.all.len())
@@ -74,7 +90,7 @@ impl Kept {
         if asked {
             // At every look: a picture maps again what it put aside.
             hidden = stay.to_vec();
-        } else if self.asked {
+        } else if self.asked || hid {
             shown = stay.to_vec();
         }
         Looked {
@@ -90,7 +106,7 @@ impl Kept {
             self.all.retain(|id| !looked.gone.contains(id));
             (self.brief, self.over) = (0, None);
         }
-        self.asked = asked;
+        (self.asked, self.blind) = (asked, false);
     }
 }
 

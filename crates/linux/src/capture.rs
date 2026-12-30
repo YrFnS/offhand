@@ -111,10 +111,10 @@ fn held(desktop: &Desktop, id: Id) -> Result<(Placed, Holder), Error> {
 
 /// The server held for this connection alone, from `hold` until this is
 /// dropped: it takes no request of any other program meanwhile.
-struct Still<'a>(&'a Desktop);
+pub(crate) struct Still<'a>(&'a Desktop);
 
 impl<'a> Still<'a> {
-    fn hold(desktop: &'a Desktop) -> Result<Self, Error> {
+    pub(crate) fn hold(desktop: &'a Desktop) -> Result<Self, Error> {
         desktop.conn().grab_server().map_err(lost)?;
         Ok(Self(desktop))
     }

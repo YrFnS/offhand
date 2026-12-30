@@ -19,7 +19,7 @@ fn shown(line: &[u16]) -> String {
 
 /// One look that the server does all of.
 fn look(kept: &mut Kept, asked: bool, now: Instant) -> Looked {
-    let looked = kept.looks(asked, now);
+    let looked = kept.looks(asked, false, now);
     kept.did(&looked, asked);
     looked
 }
@@ -74,13 +74,38 @@ fn what_one_look_could_not_do_the_next_one_asks_again() {
     let after = |seconds: u64| start + Duration::from_secs(seconds);
     let mut kept = Kept::default();
     kept.takes(vec![1, 2, 3], 2, Some(after(2)), false);
-    assert_eq!(kept.looks(false, after(1)), Looked::default());
-    let first = kept.looks(false, after(2));
+    assert_eq!(kept.looks(false, false, after(1)), Looked::default());
+    let first = kept.looks(false, false, after(2));
     assert_eq!(first.gone, [1, 2]);
-    // The server did not answer: nothing is forgotten.
-    assert_eq!(kept.looks(false, after(3)), first);
-    kept.did(&first, false);
-    assert_eq!(kept.looks(false, after(4)), Looked::default());
+    // The server did not answer: nothing is forgotten,
+    assert_eq!(kept.looks(false, false, after(3)), first);
+    // and nothing more that goes by itself is drawn until a look is done.
+    kept.missed();
+    assert!(kept.blind());
+    kept.takes(vec![3], 0, None, false);
+    assert!(kept.blind(), "a new drawing changes nothing of that");
+    let next = kept.looks(false, false, after(4));
+    assert_eq!(next, Looked::default());
+    kept.did(&next, false);
+    assert!(!kept.blind());
+}
+
+#[test]
+fn what_a_question_unmapped_itself_is_mapped_at_the_first_look_with_no_question() {
+    let now = Instant::now();
+    let mut kept = Kept::default();
+    kept.takes(vec![1, 2], 0, None, false);
+    // Unmapped by a picture, which maps them again itself: they are left.
+    assert_eq!(kept.looks(false, false, now), Looked::default());
+    // Unmapped by a question that shows still: by this look too.
+    assert_eq!(kept.looks(true, true, now), hidden(&[1, 2]));
+    // By one that is gone, and that no look of this drawing saw: mapped,
+    let after = kept.looks(false, true, now);
+    assert_eq!(after, back(&[1, 2]));
+    // at each look until the server has done it, and at none after.
+    assert_eq!(kept.looks(false, true, now), after);
+    kept.did(&after, false);
+    assert_eq!(kept.looks(false, false, now), Looked::default());
 }
 
 #[test]
