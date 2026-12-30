@@ -51,6 +51,8 @@ impl LinuxPlatform {
     /// point is outside what the app draws in (the window manager's title
     /// bar and frame), or the app names nothing deeper than its frame, or
     /// what it names is not at the point, there is none (`point_element`).
+    /// So is there where the app gives its elements no place on the screen
+    /// (`frame`): what it names at a screen point is not at that point.
     pub(crate) fn element_under(
         &mut self,
         window: WindowHandle,
@@ -67,6 +69,9 @@ impl LinuxPlatform {
             return Ok(Vec::new());
         }
         let (mut bus, frame) = self.frame_of(window)?;
+        if bus.placeless {
+            return Ok(Vec::new());
+        }
         look(&mut bus, &frame, (x, y), self.request, said, sleep)
     }
 }

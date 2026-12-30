@@ -72,6 +72,8 @@ pub(crate) struct Kept {
     pub(crate) pane: Option<Arc<Pane>>,
     /// The snapshot has its text (`said::texts`).
     pub(crate) reads_text: bool,
+    /// Its app gives no place on the screen (`frame`), so none is read.
+    pub(crate) placeless: bool,
 }
 
 impl Kept {
@@ -83,6 +85,7 @@ impl Kept {
             parent_selects: false,
             pane: None,
             reads_text: false,
+            placeless: false,
         }
     }
 }
@@ -124,6 +127,7 @@ pub(crate) fn read_tree(
         parent_selects: one.facts.parent_selects,
         pane: one.pane.clone(),
         reads_text: one.reads_text,
+        placeless: bus.placeless,
     });
     let kept: Vec<Kept> = kept.collect();
     // From the last element to the first, so that each one's children are
@@ -172,7 +176,7 @@ pub(crate) fn describe(bus: &mut Bus, all: &mut [Read], level: Range<usize>) -> 
     }
     let answers = answered(bus, &asked)?;
     for (one, said) in all[level].iter_mut().zip(answers.chunks(WHAT.len())) {
-        one.describe(said);
+        one.describe(said, bus.placeless);
     }
     Ok(())
 }
@@ -323,7 +327,7 @@ fn fresh(bus: &mut Bus, kept: &Kept) -> Result<Read, Error> {
     if let Some(pane) = &kept.pane {
         (one.moved, said) = pane.now(said).ok_or_else(vanished)?;
     }
-    one.describe(said);
+    one.describe(said, kept.placeless || bus.placeless);
     // GTK 3 still answers for a widget it destroyed, with no state at all;
     // a live element with none is neither enabled nor showing.
     if one.gone || one.facts.states == 0 {

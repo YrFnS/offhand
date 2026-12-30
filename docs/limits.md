@@ -492,9 +492,20 @@ of these is an open fault: those are in the
 - GTK 3 keeps no cache of its elements, so a large window is read level by
   level: 12,036 elements took 1.36 s.
 - A program built on GTK 4 gives no place on the screen for its windows and
-  what is in them. So its window is found by its title alone: two windows of it
-  with one title are refused, and so is one whose accessible name is another
-  than its title. Its elements have no place, so none is clicked at.
+  what is in them: asked where on the screen one is, it answers with the corner
+  of the screen and the element's size (GTK 4.22, by its source). offhand takes
+  that for no place only once two elements of the window show it: each is at
+  a place of its own in the window, away from its corner, and both are said to
+  be at the corner of the screen. A window whose first levels hold no two such
+  elements is refused, unless it is at that corner itself. So its window is
+  found by its title alone, and only when it is the one window of its process
+  with that title: two windows of it with one title are refused, and so is one
+  whose accessible name is another than its title. Its elements have no place, so
+  none is clicked at and none is named at a point of the window; `click`, `set`
+  and `toggle` in background mode go through accessibility calls and need none.
+  GTK 4 refuses to give an element the keyboard on request (`GrabFocus`, by its
+  source; not run), so nothing offhand does moves the keyboard to a field of
+  such a window.
 - A read of a window ends at 50,000 elements, and the snapshot then says that
   there are more.
 - A program built on Chromium, a browser or an app, lists its page only when it

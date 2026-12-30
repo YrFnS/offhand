@@ -107,8 +107,10 @@ impl Read {
         self.in_part && !in_use && self.children.is_empty() && self.value.as_deref() == Some("")
     }
 
-    /// Takes what the first trip said of the element.
-    pub(crate) fn describe(&mut self, said: &[Answer]) {
+    /// Takes what the first trip said of the element, without its place
+    /// where its app gives none on the screen (`frame`), as `placeless`
+    /// says.
+    pub(crate) fn describe(&mut self, said: &[Answer], placeless: bool) {
         let [role, name, states, interfaces, extents] = said else {
             return;
         };
@@ -121,7 +123,7 @@ impl Read {
         self.facts.states = atspi::states(states);
         let interfaces: Vec<String> = read(interfaces).unwrap_or_default();
         self.facts.offer(&interfaces);
-        self.facts.extents = read(extents);
+        self.facts.extents = read::<Place>(extents).filter(|_| !placeless);
         self.settle();
     }
 }
