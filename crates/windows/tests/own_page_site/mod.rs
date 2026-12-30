@@ -4,6 +4,11 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// How many times the sites of this process were asked for anything: a
+/// browser that showed a page asked for it.
+pub static ASKED: AtomicUsize = AtomicUsize::new(0);
 
 /// The page the session works on. It notes every key it is given, with
 /// the modifiers the browser took as held, and how many characters its
@@ -85,6 +90,8 @@ pub fn serve_titled(title: &str) -> String {
             // an empty line, and not looked at.
             let mut lines = BufReader::new(&stream).lines().map_while(Result::ok);
             let asked = lines.next().unwrap_or_default();
+            // A connection a browser opens ahead and asks nothing on is none.
+            ASKED.fetch_add(usize::from(!asked.is_empty()), Ordering::Relaxed);
             lines.take_while(|line| !line.is_empty()).for_each(drop);
             let page = if asked.contains(" /other ") {
                 OTHER

@@ -1,0 +1,225 @@
+//! `open` of a web address, the two tests of `open.rs` for it (issue 214):
+//! a measurement each, which says which browser showed the page, whether
+//! the window read back holds it, and how long that took.
+//!
+//! The address is of a page this test serves to this computer alone
+//! (`own_page_site`), under a title no other page has. Nothing leaves the
+//! computer, and no input is posted.
+//!
+//! On the agent's own desktop the browser is the first that is installed of
+//! the default settings' own, on a profile in the temporary folder that is
+//! not kept; it ends with that desktop, and nothing comes onto the person's
+//! screen.
+//!
+//! On the person's desktop the address goes to the person's own browser, on
+//! their own profile, as it does for them. The test knows the window by the
+//! page's title in its own and stops no process. A window that was not there
+//! before the call is asked to close, as the folder's is. Where the page
+//! came as a tab of a window that was open already, that window is left as
+//! it is, with the tab in it, and the test says so. Where no window showed
+//! the title, the windows that came after the call, of processes made after
+//! it, are asked to close: on GitHub's runner that is the browser this call
+//! started. At a desk it is also any other app that started in those twenty
+//! seconds, so leave the computer alone meanwhile.
+
+use std::ffi::c_void;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use offhand_core::config::Browser;
+use offhand_core::perception::Role;
+use offhand_core::platform::{OpenTarget, Platform, Window, WindowHandle};
+use offhand_windows::WindowsPlatform;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW, WM_CLOSE};
+
+use super::own_desk::{all, in_front};
+use super::own_page_site::{ASKED, serve_titled};
+use super::{NAMES, PATIENCE, Process, maker, now, says_who_has_the_keyboard, wait_for};
+
+/// Serves a page for the test of `desktop`, and gives its address and its
+/// title.
+fn page(desktop: &str) -> (String, String) {
+    let title = format!("offhand open {desktop} {}", std::process::id());
+    (serve_titled(&title), title)
+}
+
+/// How many times the sites of this process were asked for anything.
+fn asked() -> usize {
+    ASKED.load(Ordering::Relaxed)
+}
+
+/// Reads `window` until it holds the page called `title`, for twenty seconds
+/// at most: whether it does, and how many elements the last read had.
+fn holds(platform: &mut WindowsPlatform, window: WindowHandle, title: &str) -> (bool, usize) {
+    let patience = Instant::now() + Duration::from_secs(20);
+    loop {
+        let read = platform.snapshot(window).ok();
+        let elements = read.as_ref().map(all).unwrap_or_default();
+        let mut held = elements.iter();
+        let page = held.any(|at| at.role == Role::Document && at.name == title);
+        if page || Instant::now() > patience {
+            return (page, elements.len());
+        }
+        sleep(Duration::from_millis(200));
+    }
+}
+
+/// A folder of the test's, removed when the test ends, however it ends.
+struct Removed(PathBuf);
+
+impl Drop for Removed {
+    fn drop(&mut self) {
+        // A browser that is ending holds its files a moment longer.
+        let gone = || fs::remove_dir_all(&self.0).is_ok() || !self.0.exists();
+        _ = wait_for(|| gone().then_some(()));
+    }
+}
+
+#[test]
+#[ignore = "makes a desktop of its own, starts a browser there on a profile of its own, and shows \
+            it a page this test serves"]
+fn an_address_opens_in_a_browser_on_the_agents_own_desktop() {
+    let front = in_front();
+    let ((address, title), before) = (page("own"), asked());
+    let name = format!("offhand-open-address-{}", std::process::id());
+    // Before the platform, so that it is removed after the desktop ended.
+    let folder = Removed(std::env::temp_dir().join(name));
+    let settings = Browser {
+        profile: folder.0.join("profile"),
+        keep_profile: false,
+        ..Browser::default()
+    };
+    let mut platform = WindowsPlatform::on_own_desktop(Duration::from_secs(5))
+        .expect("Windows makes a desktop and UI Automation starts");
+    platform.set_own_browser(&settings);
+
+    let opening = Instant::now();
+    let opened = platform.open(&OpenTarget::Address(address), NAMES);
+    let returned = opening.elapsed().as_millis();
+    opened.expect("a browser of the default settings starts on the desktop of its own");
+    // Twice: a browser's first start on a new profile is slow.
+    let first = |platform: &mut WindowsPlatform| platform.windows().ok()?.into_iter().next();
+    let Some(window) = (0..2).find_map(|_| wait_for(|| first(&mut platform))) else {
+        println!(
+            "NOT VERIFIED: `open` of an http address on the agent's own desktop returned after \
+             {returned} ms, and that desktop listed no window in 20 s; this test's site was asked \
+             {} times",
+            asked() - before
+        );
+        return;
+    };
+    let listed = opening.elapsed().as_millis();
+    let (page, elements) = holds(&mut platform, window.handle, &title);
+    println!(
+        "{}: `open` of an http address this test serves, on the agent's own desktop, returned \
+         after {returned} ms; shown by {}, whose window was listed {listed} ms after the call; \
+         the window read back holds the page: {page}, {} ms after the call, among {elements} \
+         elements; this test's site was asked {} times; the person's window in front is the one \
+         before: {}",
+        if page { "RAN" } else { "NOT VERIFIED" },
+        window.app,
+        opening.elapsed().as_millis(),
+        asked() - before,
+        in_front() == front
+    );
+}
+
+/// The windows this test's `open` brought, asked to close when the test
+/// ends, however it ends.
+struct Shown(Vec<WindowHandle>);
+
+impl Drop for Shown {
+    fn drop(&mut self) {
+        let handle = |window: &WindowHandle| HWND(window.0 as usize as *mut c_void);
+        for window in &self.0 {
+            // SAFETY: the call takes no pointer, and a handle that names no
+            // window makes it fail.
+            _ = unsafe { PostMessageW(Some(handle(window)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        }
+        // SAFETY: the call takes a handle by value.
+        let there = |window: &WindowHandle| unsafe { IsWindow(Some(handle(window))) }.as_bool();
+        if wait_for(|| (!self.0.iter().any(there)).then_some(())).is_none() {
+            println!(
+                "NOT VERIFIED: a window that `open` of an address brought is still there {} s \
+                 after it was asked to close",
+                PATIENCE.as_secs()
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "shows a page this test serves in the person's own browser on the real desktop"]
+fn an_address_opens_in_the_persons_own_browser() {
+    let ((address, title), asked_before) = (page("person"), asked());
+    let mut platform =
+        WindowsPlatform::new(Duration::from_secs(5)).expect("UI Automation starts on a desktop");
+    let listed = |platform: &mut WindowsPlatform| {
+        let windows = platform.windows();
+        windows.expect("the open windows are listed")
+    };
+    let before: Vec<WindowHandle> = listed(&mut platform).iter().map(|w| w.handle).collect();
+    // Before anything is opened. It closes nothing until it is told what.
+    let mut shown = Shown(Vec::new());
+
+    let called = now();
+    let opening = Instant::now();
+    let opened = platform.open(&OpenTarget::Address(address), NAMES);
+    let returned = opening.elapsed().as_millis();
+    // After an error too a browser may still come, so it is looked for.
+    let said = opened.map_or_else(
+        |error| format!("stopped with {}: {error}", error.code.as_str()),
+        |()| "returned".to_owned(),
+    );
+    // A browser puts the title of the page it shows into its window's.
+    // Twice: a browser's first start is slow.
+    let titled = |window: &Window| window.title.contains(&title);
+    let found = (0..2).find_map(|_| wait_for(|| listed(&mut platform).into_iter().find(titled)));
+    let found_after = opening.elapsed().as_millis();
+    let new: Vec<Window> = listed(&mut platform)
+        .into_iter()
+        .filter(|window| !before.contains(&window.handle))
+        .collect();
+    let asked = asked() - asked_before;
+
+    let Some(window) = found else {
+        let since = |window: &&Window| {
+            let made = Process::held(maker(window.handle)).and_then(|process| process.made());
+            made.is_some_and(|at| at >= called)
+        };
+        shown.0 = new.iter().filter(since).map(|w| w.handle).collect();
+        let apps: Vec<&str> = new.iter().map(|window| window.app.as_str()).collect();
+        println!(
+            "NOT VERIFIED: `open` of an http address this test serves, on the person's desktop, \
+             {said} after {returned} ms, and no window had the page's title in its own in 20 s; \
+             this test's site was asked {asked} times; the windows that were not there before \
+             the call are of {apps:?}, and {} of them, of processes made after the call, are \
+             asked to close",
+            shown.0.len()
+        );
+        return;
+    };
+    let own = !before.contains(&window.handle);
+    if own {
+        shown.0 = vec![window.handle];
+    }
+    let (page, elements) = holds(&mut platform, window.handle, &title);
+    println!(
+        "RAN: `open` of an http address this test serves, on the person's desktop, {said} after \
+         {returned} ms; shown by {} in a window {}, found with the page's title {found_after} ms \
+         after the call; the window read back holds the page: {page}, {} ms after the call, \
+         among {elements} elements; this test's site was asked {asked} times",
+        window.app,
+        if own {
+            "that was not there before, which is asked to close"
+        } else {
+            "that was open before, which is left open with the page in it"
+        },
+        opening.elapsed().as_millis()
+    );
+    says_who_has_the_keyboard(&mut platform, window.handle);
+}
