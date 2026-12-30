@@ -1,13 +1,13 @@
 //! What an agent draws while it works, over a real X screen: a shape at a
 //! pixel and over an area, a text at no place, that a part goes by itself after
-//! its time, that a click at a drawn place goes to the window under it, and
-//! what there is of a drawing while a question shows. Ignored by default;
-//! `platform_tests` says how to run them.
+//! its time, and that a click at a drawn place goes to the window under it.
+//! Ignored by default; `platform_tests` says how to run them.
 //!
-//! What a first run may find otherwise than written here is told in a line
-//! that begins `NOT VERIFIED`, and what it found in one that begins `RAN`.
+//! Where a text at no place shows, and where the text of an agent on its own
+//! desktop lands, is told in a line that begins `RAN`, or `NOT VERIFIED` where
+//! a first run finds it elsewhere.
 
-use std::thread::{sleep, spawn};
+use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use offhand_core::actions::{Button, parse_batch};
@@ -16,8 +16,8 @@ use offhand_core::modes::Mode;
 use offhand_core::perception::{Bounds, Role, Shown};
 use offhand_core::platform::fake::FakePlatform;
 use offhand_core::platform::{
-    Answer, At, Brief, CaptureTarget, Colour, Drawing, ElementHandle, Form, InputEvent, Label,
-    Platform, RawElement, Window, WindowHandle, frame,
+    At, Brief, CaptureTarget, Colour, Drawing, ElementHandle, Form, InputEvent, Label, Platform,
+    RawElement, Window, WindowHandle, frame,
 };
 use offhand_core::safety::RiskRules;
 use offhand_core::session::Session;
@@ -28,13 +28,13 @@ use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt as _, Eve
 use crate::LinuxPlatform;
 use crate::capture;
 use crate::capture_tests::{colours, done, in_front, stay_connected};
-use crate::dialog_live_support::{dialog, reach, unmanaged};
+use crate::dialog_live_support::reach;
 use crate::drawn_tests::pixel;
 use crate::overlay;
-use crate::platform_tests::{PATIENCE, platform, required, turn, wait_for};
+use crate::platform_tests::{PATIENCE, platform, required, turn};
 use crate::x11::Desktop;
 
-const AROUND: Bounds = Bounds {
+pub(crate) const AROUND: Bounds = Bounds {
     x: 200,
     y: 150,
     width: 120,
@@ -51,7 +51,7 @@ const FILLED: Bounds = Bounds {
 
 /// What a session in `mode` hands the platform for a shape over an area, two
 /// at a pixel and a text at no place, in a window that lists no element.
-fn agents_drawing(mode: Mode) -> Drawing {
+pub(crate) fn agents_drawing(mode: Mode) -> Drawing {
     let whole = Bounds {
         x: 0,
         y: 0,
@@ -92,7 +92,7 @@ fn agents_drawing(mode: Mode) -> Drawing {
     drawn.clone()
 }
 
-fn said(stays: Duration) -> Brief {
+pub(crate) fn said(stays: Duration) -> Brief {
     Brief {
         forms: vec![Form {
             colour: Colour::Green,
@@ -108,7 +108,7 @@ fn said(stays: Duration) -> Brief {
 }
 
 /// Whether `so` came to hold within four seconds.
-fn came(so: impl Fn() -> bool) -> bool {
+pub(crate) fn came(so: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(4);
     while !so() && Instant::now() < deadline {
         sleep(Duration::from_millis(50));
@@ -210,16 +210,12 @@ fn what_goes_by_itself_is_gone_after_its_time_and_the_rest_stays() {
         .draw(&Drawing::default())
         .expect("it is taken away");
     assert_eq!(over(), 0);
-    if gone && shown == 2 && none {
-        println!(
-            "RAN: what goes by itself was gone two seconds after it was drawn, and the rest stayed"
-        );
-    } else {
-        println!(
-            "NOT VERIFIED: what goes by itself: after its two seconds it was gone and the rest still \
-             there: {gone}; alone it was {shown} overlays, and then none: {none}"
-        );
-    }
+    assert!(
+        gone,
+        "what goes by itself is gone after its time, and the rest stays"
+    );
+    assert_eq!(shown, 2, "what goes by itself shows at first, also alone");
+    assert!(none, "nothing is left once all of it has gone");
 }
 
 #[test]
@@ -287,45 +283,7 @@ fn a_click_at_a_drawn_place_goes_to_the_window_under_it() {
         [(window, x, y)],
         "the press went to the window under"
     );
-    println!(
-        "RAN: a click at {x},{y}, a pixel of a drawing, went to the window under it; the \
-         drawing had {still} overlays after it"
-    );
-}
-
-#[test]
-#[ignore = "draws over the X display and starts a question window on it with no window manager"]
-fn nothing_is_drawn_while_a_question_shows_and_the_drawing_is_back_after_it() {
-    let _turn = turn();
-    let own = reach();
-    unmanaged(&own);
-    let wait = Duration::from_millis(1500);
-    let asked = spawn(move || {
-        let mut platform = wait_for(|| LinuxPlatform::new(PATIENCE).ok()).expect("a platform");
-        let own = reach();
-        let over = || overlay::all(&own).expect("the overlays").len();
-        let drawing = agents_drawing(Mode::Guide);
-        platform.draw(&drawing).expect("it is drawn");
-        let drawn = over();
-        let question = "offhand test: a question while a drawing is on the screen";
-        let answer = platform.confirm(question, wait);
-        let back = over();
-        platform
-            .draw(&Drawing::default())
-            .expect("it is taken away");
-        (drawn, answer, back, over())
-    });
-    let window = wait_for(|| dialog(&own)).expect("the question window opens");
-    let beside = overlay::all(&own).expect("the overlays").len();
-    let (drawn, answer, back, left) = asked.join().expect("the question ends");
-    assert_eq!(drawn, 6, "the drawing shows before the question");
-    assert_eq!(beside, 0, "no drawing shows while the question does");
-    assert_eq!(left, 0, "it is gone");
-    assert!(matches!(answer, Ok(Answer::TimedOut)), "{answer:?}");
-    println!(
-        "RAN: with a drawing on the screen the question, window {window}, showed alone, and \
-         {back} of the 6 parts of the drawing were back after it"
-    );
+    assert_eq!(still, 2, "the drawing is still there after the click");
 }
 
 #[test]

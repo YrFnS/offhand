@@ -1,0 +1,110 @@
+//! The rules of a drawing that need no server: which of its windows show now,
+//! and what one line of a text holds.
+//!
+//! While a question of any offhand shows on the display (`window_list::asked`),
+//! no window of a drawing is mapped, and none is mapped anew: a drawing holds
+//! what an agent wrote, and the question is offhand's own. They are mapped
+//! again once no question shows, without those that had their time meanwhile.
+//! Every drawing looks for itself, every `LOOK`, so this holds for each
+//! offhand on the display and for each session of one, whichever of them asks.
+//! A question takes no answer in its first `dialog_judge::GRACE`, which is
+//! five of them.
+
+use std::time::{Duration, Instant};
+
+use offhand_core::platform::WIDEST;
+use x11rb::protocol::xproto::Window as Id;
+
+use crate::dialog_text::{units, wrap};
+
+/// How often a drawing looks: for a question, and for the end of what goes by
+/// itself.
+pub(crate) const LOOK: Duration = Duration::from_millis(100);
+
+/// The windows of a drawing, as the thread that draws it and the thread that
+/// keeps it both know them.
+#[derive(Debug, Default)]
+pub(crate) struct Kept {
+    /// All of them, those that go by themselves first.
+    all: Vec<Id>,
+    /// How many of them go by themselves, and when.
+    brief: usize,
+    over: Option<Instant>,
+    /// Whether a question showed at the last look, so that none is mapped.
+    asked: bool,
+}
+
+/// What one look has the server do.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Looked {
+    /// Destroyed: their time is over.
+    pub(crate) gone: Vec<Id>,
+    /// Unmapped: a question shows.
+    pub(crate) hidden: Vec<Id>,
+    /// Mapped again: no question shows any more.
+    pub(crate) shown: Vec<Id>,
+}
+
+impl Kept {
+    /// The windows of a new drawing, in the place of those before: `all`, the
+    /// first `brief` of which go at `over`, and none of which is mapped where
+    /// a question was `asked`.
+    pub(crate) fn takes(&mut self, all: Vec<Id>, brief: usize, over: Option<Instant>, asked: bool) {
+        *self = Self {
+            all,
+            brief,
+            over,
+            asked,
+        };
+    }
+
+    /// One look at `now`, with `asked` saying whether a question shows. It
+    /// changes nothing here: `did` does, once the server has done it, so what
+    /// one look could not do the next one asks again.
+    pub(crate) fn looks(&self, asked: bool, now: Instant) -> Looked {
+        let over = self.over.is_some_and(|over| now >= over);
+        let brief = if over {
+            self.brief.min(self.all.len())
+        } else {
+            0
+        };
+        let (gone, stay) = self.all.split_at(brief);
+        let (mut hidden, mut shown) = (Vec::new(), Vec::new());
+        if asked {
+            // At every look: a picture maps again what it put aside.
+            hidden = stay.to_vec();
+        } else if self.asked {
+            shown = stay.to_vec();
+        }
+        Looked {
+            gone: gone.to_vec(),
+            hidden,
+            shown,
+        }
+    }
+
+    /// The server has done what the look with `asked` gave as `looked`.
+    pub(crate) fn did(&mut self, looked: &Looked, asked: bool) {
+        if !looked.gone.is_empty() {
+            self.all.retain(|id| !looked.gone.contains(id));
+            (self.brief, self.over) = (0, None);
+        }
+        self.asked = asked;
+    }
+}
+
+/// The one line that is drawn for the `text` of a label, as the units of the
+/// font. A line break is written as its escape, as is every character that
+/// `dialog_text` does not draw as itself, so nothing in the text ends the
+/// line, reorders it or hides in it; and what is wider than `WIDEST` by
+/// `width` is cut.
+pub(crate) fn line(
+    text: &str,
+    covers: &dyn Fn(char) -> bool,
+    width: &dyn Fn(u16) -> i32,
+) -> Vec<u16> {
+    let text = text.replace('\n', "\\u{a}");
+    let widest = i32::try_from(WIDEST).unwrap_or(i32::MAX);
+    let lines = wrap(units(&text, covers), width, widest);
+    lines.into_iter().next().unwrap_or_default()
+}
