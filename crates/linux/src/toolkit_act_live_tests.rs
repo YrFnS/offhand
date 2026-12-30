@@ -1,14 +1,15 @@
-//! Acts on the Qt and the Swing sample of `toolkit_live_tests`, on a real X
-//! server. Runs to write the result down by: they hold nothing of what a
-//! toolkit does with an action, and print what came. Ignored by default;
-//! `platform_tests` says how to run them, and `toolkit_live_tests` what each
-//! sample needs.
+//! Acts on the Qt and the Swing sample of `toolkit_live_tests`, and types
+//! into their field, on a real X server. Runs to write the result down by:
+//! they hold nothing of what a toolkit does with an action or with a key,
+//! and print what came. Ignored by default; `platform_tests` says how to run
+//! them, and `toolkit_live_tests` what each sample needs.
 //!
 //! What a line they print begins with:
 //! - `RAN`: an action that was answered as done and that the next read of
-//!   the window shows, or one that was refused, with the reason.
+//!   the window shows, or one that was refused, with the reason; a typed
+//!   text that the field then holds, each character in its place.
 //! - `MEASURED`: an action answered as done that no read of the window
-//!   shows.
+//!   shows, or a typed text that the field does not hold as typed.
 //! - `NOT VERIFIED`: what could not be tried, with the window's elements.
 //!
 //! The actions are the three that background mode does through
@@ -16,17 +17,28 @@
 //! of the button `Press`, which makes the sample write `pressed` into its
 //! field, a text set in the field, and a toggle of the checked box `Agree`.
 //! Each is done on a read of its own.
+//!
+//! Typing is drive mode's: a click of the real pointer at the middle of the
+//! field, then one event for each character, with the pauses a new platform
+//! has. It posts real input, so it runs only where `OFFHAND_REQUIRE_DISPLAY`
+//! says the display is a virtual one.
 
+use offhand_core::actions::Button;
 use offhand_core::perception::Role;
-use offhand_core::platform::{ElementAction, Platform, RawElement, Window};
+use offhand_core::platform::{ElementAction, InputEvent, Platform, RawElement, Window};
 
 use crate::LinuxPlatform;
 use crate::platform_tests::{platform, turn, wait_for, window_manager};
 use crate::toolkit_live_tests::{Kit, opened, qt, swing};
 use crate::tree_tests::flat;
+use crate::typing_live_tests::{kept, skipped};
 
 /// The text a `set` writes.
 const SET: &str = "written by set";
+/// The text that is typed: letters and marks that need Shift, digits, and
+/// two letters that no key of the server's layout gives, a Latin one and an
+/// Arabic one.
+const TEXT: &str = "Hello, World! 2+2=4? é ع";
 
 /// The elements of a read, each by its role, its name, what it holds and
 /// whether it is checked.
@@ -39,6 +51,13 @@ fn listed(tree: &RawElement) -> String {
         )
     };
     flat(tree).iter().map(one).collect::<Vec<_>>().join("; ")
+}
+
+/// The field of a read: the first element that takes a text.
+fn field(tree: &RawElement) -> Option<&RawElement> {
+    flat(tree)
+        .into_iter()
+        .find(|one| one.role == Role::TextField)
 }
 
 /// One action of a run.
@@ -153,6 +172,108 @@ fn acted(kit: Option<Kit>) {
     }
 }
 
+/// Starts the sample `kit`, clicks its field, types `TEXT` and prints what
+/// the field then holds.
+fn typed(kit: Option<Kit>) {
+    if skipped("typing into a field of another toolkit") {
+        return;
+    }
+    let Some(mut kit) = kit else {
+        return;
+    };
+    let _turn = turn();
+    let _kept = kept();
+    let mut platform = platform();
+    let _window_manager = window_manager(&mut platform);
+    let Some((_sample, window, read)) = opened(&mut platform, &mut kit) else {
+        return;
+    };
+    let name = kit.name;
+    let tree = match read {
+        Ok(tree) => tree,
+        Err(refused) => {
+            println!("NOT VERIFIED: {name}: typing: the read of the window is refused: {refused}");
+            return;
+        }
+    };
+    let placed = field(&tree).and_then(|one| one.bounds.map(|place| (place, one.value.clone())));
+    let Some((place, before)) = placed else {
+        println!(
+            "NOT VERIFIED: {name}: typing: the window has no field with a place: {}",
+            listed(&tree)
+        );
+        return;
+    };
+
+    // As a `click` line of drive mode does it: the real pointer, at the
+    // middle of the element.
+    let x = place.x + i32::try_from(place.width / 2).expect("a width of a screen");
+    let y = place.y + i32::try_from(place.height / 2).expect("a height of a screen");
+    for event in [
+        InputEvent::PointerMove { x, y },
+        InputEvent::ButtonDown(Button::Left),
+        InputEvent::ButtonUp(Button::Left),
+    ] {
+        platform.input(&event).expect("this X server takes a click");
+    }
+    // Core reads where the keyboard is before a `type` line, and so does
+    // this: the click has been taken by then.
+    let on_field = |platform: &mut LinuxPlatform| {
+        let has = platform.focused(window.handle).ok().flatten();
+        has.filter(|one| one.role == Role::TextField)
+    };
+    if wait_for(|| on_field(&mut platform)).is_some() {
+        println!(
+            "RAN: {name}: a click at the middle of the field put the keyboard on it, as the \
+             read of the window's keyboard says"
+        );
+    } else {
+        let says = platform.focused(window.handle);
+        let says = says.map(|one| one.map(|one| (one.role, one.name)));
+        println!(
+            "MEASURED: {name}: after a click at {x},{y}, the middle of the field, the read of \
+             the window's keyboard names no field: {says:?}; the text is typed all the same"
+        );
+    }
+
+    let mut posted = String::new();
+    for c in TEXT.chars() {
+        if let Err(refused) = platform.input(&InputEvent::Text(c.to_string())) {
+            println!(
+                "RAN: {name}: typing {c:?} is refused ({:?}), and nothing after it is typed: \
+                 {refused}",
+                refused.code
+            );
+            break;
+        }
+        posted.push(c);
+    }
+    if posted.is_empty() {
+        return;
+    }
+    let holds = |platform: &mut LinuxPlatform| {
+        let tree = platform.snapshot(window.handle).ok()?;
+        field(&tree)?.value.clone()
+    };
+    let whole = wait_for(|| holds(&mut platform).filter(|held| held.contains(posted.as_str())));
+    let arrived = whole.is_some();
+    let held = whole.or_else(|| holds(&mut platform));
+    if arrived {
+        println!(
+            "RAN: {name}: typed {posted:?} into the field that held {before:?}, and each \
+             character arrived, in order: the field holds {held:?}"
+        );
+    } else {
+        let has = held.as_deref().unwrap_or_default();
+        let lost: String = posted.chars().filter(|c| !has.contains(*c)).collect();
+        println!(
+            "MEASURED: {name}: typed {posted:?} into the field that held {before:?}, and the \
+             field does not hold it as typed: it holds {held:?}; of the typed characters it \
+             has none of {lost:?}"
+        );
+    }
+}
+
 #[test]
 #[ignore = "starts a window manager and a Qt app on the X display"]
 fn a_click_a_set_and_a_toggle_in_a_qt_window_are_tried_and_what_came_is_printed() {
@@ -163,4 +284,16 @@ fn a_click_a_set_and_a_toggle_in_a_qt_window_are_tried_and_what_came_is_printed(
 #[ignore = "starts a window manager and a Java Swing app on the X display"]
 fn a_click_a_set_and_a_toggle_in_a_swing_window_are_tried_and_what_came_is_printed() {
     acted(swing());
+}
+
+#[test]
+#[ignore = "starts a window manager and a Qt app on the X display, and types into it"]
+fn a_text_typed_into_the_field_of_a_qt_window_is_read_back_and_printed() {
+    typed(qt());
+}
+
+#[test]
+#[ignore = "starts a window manager and a Java Swing app on the X display, and types into it"]
+fn a_text_typed_into_the_field_of_a_swing_window_is_read_back_and_printed() {
+    typed(swing());
 }
