@@ -6,12 +6,18 @@
 //! as it was. The server fills it with the colour, and keeps the picture of a
 //! label as its background, so all of it stays whole with nobody to draw it
 //! again, and goes with the connection that made it.
+//!
+//! What of a drawing goes by itself (`Brief`) is taken away by a thread that
+//! waits for its time, over a connection of its own: so it goes when its time
+//! is over, whatever the thread that drew it does then.
 
-use std::time::Duration;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::thread;
+use std::time::{Duration, Instant};
 
-use offhand_core::error::Error;
+use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
-use offhand_core::platform::{At, Drawing, Form, Label};
+use offhand_core::platform::{At, Brief, Drawing, Form, Label};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::protocol::xproto::{
@@ -43,6 +49,42 @@ pub(crate) struct Drawn {
     now: Vec<Id>,
     /// What was drawn before it, while the new one is made.
     before: Vec<Id>,
+    /// How long a request to the server may take.
+    limit: Duration,
+    /// Held while a thread waits to take away what goes by itself. Dropped,
+    /// it tells that thread that the drawing went first.
+    brief: Option<Sender<()>>,
+    /// What it was last given to draw, and when.
+    last: Option<(Drawing, Instant)>,
+}
+
+/// Starts a thread that takes the windows `ids` away after `stays`, over a
+/// connection of its own, unless what this gives is dropped first: then the
+/// drawing they are of went before its time, and they with it.
+fn goes(ids: Vec<Id>, stays: Duration, limit: Duration) -> Result<Sender<()>, Error> {
+    let (held, dropped) = mpsc::channel::<()>();
+    let waits = move || {
+        if dropped.recv_timeout(stays) != Err(RecvTimeoutError::Timeout) {
+            return;
+        }
+        // With no connection they stay until the next drawing, or the end.
+        let Ok(desktop) = Desktop::open(limit) else {
+            return;
+        };
+        let conn = desktop.conn();
+        for id in ids {
+            _ = conn.destroy_window(id);
+        }
+        _ = conn.sync();
+    };
+    let named = thread::Builder::new().name("offhand drawing".to_owned());
+    match named.spawn(waits) {
+        Ok(_) => Ok(held),
+        Err(why) => Err(Error::new(
+            ErrorCode::Io,
+            format!("no thread started to take away what is drawn for a time: {why}"),
+        )),
+    }
 }
 
 /// The smallest rectangle that holds `parts`. None for no parts.
@@ -78,12 +120,26 @@ impl Drawn {
             depth,
             now: Vec::new(),
             before: Vec::new(),
+            limit,
+            brief: None,
+            last: None,
         })
+    }
+
+    /// Takes all of it away, which the server has done when this returns, and
+    /// gives what it was last given to draw, and when.
+    pub(crate) fn last(mut self) -> Option<(Drawing, Instant)> {
+        let last = self.last.take();
+        _ = self.draw(&Drawing::default());
+        last
     }
 
     /// Draws `drawing` in the place of the one before, and returns once the
     /// server has it. The new one is there before the old one goes.
     pub(crate) fn draw(&mut self, drawing: &Drawing) -> Result<(), Error> {
+        self.last = Some((drawing.clone(), Instant::now()));
+        // The thread that waits for the one before has nothing to take away.
+        self.brief = None;
         self.before = std::mem::take(&mut self.now);
         let made = self.make(drawing);
         let conn = self.desktop.conn();
@@ -95,10 +151,28 @@ impl Drawn {
     }
 
     fn make(&mut self, drawing: &Drawing) -> Result<(), Error> {
+        // What goes by itself first: each overlay is above those before it,
+        // and what stays lies over it.
+        if let Some(brief) = &drawing.brief {
+            let made = self.passing(brief);
+            // Whatever of it was made goes after its time.
+            self.brief = Some(goes(self.now.clone(), brief.stays, self.limit)?);
+            made?;
+        }
         for form in &drawing.forms {
             self.form(form)?;
         }
         for label in &drawing.labels {
+            self.label(label)?;
+        }
+        Ok(())
+    }
+
+    fn passing(&mut self, brief: &Brief) -> Result<(), Error> {
+        for form in &brief.forms {
+            self.form(form)?;
+        }
+        for label in &brief.labels {
             self.label(label)?;
         }
         Ok(())

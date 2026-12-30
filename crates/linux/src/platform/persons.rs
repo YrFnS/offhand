@@ -1,11 +1,12 @@
 //! The watch on the person's own input, as a batch starts and ends it, and
-//! the keys that are given back with it; and what is drawn for them.
+//! the keys that are given back with it; and what is drawn for them and asked
+//! of them.
 
 use std::time::Duration;
 
 use offhand_core::config::Apps;
 use offhand_core::error::Error;
-use offhand_core::platform::{Drawing, PersonInput, PersonWatch};
+use offhand_core::platform::{Answer, Drawing, PersonInput, PersonWatch};
 
 use super::LinuxPlatform;
 use crate::drawn::Drawn;
@@ -47,6 +48,23 @@ impl LinuxPlatform {
         drawn.draw(drawing)?;
         self.drawn = Some(drawn);
         Ok(())
+    }
+
+    /// What `Platform::confirm` does: a window of our own that only a person's
+    /// mouse answers (`dialog`). Nothing is drawn while it shows: a drawing
+    /// holds what an agent wrote and the question is offhand's own, so the
+    /// drawing is taken away before the question opens and put back when it
+    /// is answered, without what had its time meanwhile.
+    pub(super) fn asks(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
+        let shown = self.drawn.take().and_then(Drawn::last);
+        let answer = crate::dialog::ask(question, wait, self.request);
+        if let Some((drawing, since)) = shown {
+            // One that cannot be put back is said by the next drawing that
+            // fails.
+            _ = self.draws(&drawing.left(since.elapsed()));
+        }
+        self.person.iter().for_each(Person::forget);
+        answer
     }
 
     /// What `Platform::person_input` answers.
