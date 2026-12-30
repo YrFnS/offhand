@@ -6,8 +6,7 @@
 //! `cargo test -p offhand-windows --lib drawn::agent_tests -- --ignored --nocapture`.
 //!
 //! One test here moves the pointer and clicks once, on a window it makes. The
-//! others post nothing. Where the text at no place shows is told in a line
-//! that begins `RAN`, or `NOT VERIFIED` where a first run finds it elsewhere.
+//! others post nothing.
 
 use std::ffi::c_void;
 use std::sync::PoisonError;
@@ -38,7 +37,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 use super::Drawn;
-use super::live_tests::{AROUND, TURN, pixel, shown_and_in_no_picture};
+use super::live_tests::{AROUND, TURN, shown_and_in_no_picture};
+use super::shape::GAP;
 use crate::WindowsPlatform;
 
 /// A filled part of a drawing, right of `AROUND`.
@@ -157,19 +157,19 @@ fn a_shape_at_a_pixel_and_a_text_at_no_place_are_drawn_and_in_no_picture() {
         );
         // A text of its own to the box and the arrow, and the one said.
         assert_eq!(counted, (3, 3, mode == Mode::Background), "{mode:?}");
-        let (open, place) = shown_and_in_no_picture(&drawing);
-        // The text at no place is the lowest and the leftmost of the drawing,
-        // and its ground begins before its letters do.
-        let (x, y) = (place.left + 2, place.bottom - 3);
-        if pixel(&open, x, y) == Colour::Green.rgb() {
-            println!("RAN: {mode:?}: the text at no place shows at the lower left, at {x},{y}");
-        } else {
-            println!(
-                "NOT VERIFIED: {mode:?}: the text at no place: {x},{y} of the display is {:?}, \
-                 and the drawing is at {place:?}",
-                pixel(&open, x, y)
-            );
-        }
+        let (_, place) = shown_and_in_no_picture(&drawing);
+        // The text at no place is the lowest and the leftmost of the drawing:
+        // in the lower left corner of the main display, its gap from the edges.
+        let displays = crate::display_list::list().expect("the displays");
+        let main = displays.iter().find(|display| display.primary);
+        let main = main.expect("a main display");
+        let gap = i32::try_from(GAP * main.scale_percent / 100).expect("a gap");
+        let lowest = main.bounds.y.saturating_add_unsigned(main.bounds.height);
+        assert_eq!(
+            (place.left, place.bottom),
+            (main.bounds.x + gap, lowest - gap),
+            "{mode:?}: the text at no place is in the lower left of {main:?}"
+        );
     }
 }
 

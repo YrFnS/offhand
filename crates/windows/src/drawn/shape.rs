@@ -18,7 +18,7 @@ use super::paint::{self, Text};
 use crate::display_list;
 
 /// The gap between a corner of the display and a label there, at 100 percent.
-const GAP: u32 = 12;
+pub(super) const GAP: u32 = 12;
 
 /// One label as it is laid out.
 pub(super) struct Line {

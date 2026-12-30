@@ -5,10 +5,7 @@
 //!
 //! Nothing here posts input. Each question closes by itself after a few
 //! seconds. One test starts this program again, as an offhand of its own that
-//! draws and whose thread is then stopped. What a run found of the question itself is told in a line that
-//! begins `RAN`, and where the text of an agent on its own desktop landed in
-//! one that begins `RAN` or, where a first run finds it elsewhere, `NOT
-//! VERIFIED`.
+//! draws and whose thread is then stopped.
 
 use std::ffi::c_void;
 use std::process::{Command, Stdio};
@@ -18,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use offhand_core::modes::Mode;
 use offhand_core::perception::Bounds;
-use offhand_core::platform::{Colour, Drawing, Form, Platform, frame};
+use offhand_core::platform::{Answer, Colour, Drawing, Form, Platform, frame};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::System::Threading::{
     OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME,
@@ -107,11 +104,11 @@ fn nothing_is_drawn_while_a_question_shows_and_the_drawing_is_back_after_it() {
     let [alone, above, on_top, whole, behind] = looked.expect("the question shows");
     assert!(alone, "no drawing shows while the question does");
     assert!(back, "the drawing is back after the question");
-    println!(
-        "RAN: with a drawing on the screen the question showed alone; it was shown above the \
-         others: {above}, was the window at its own middle: {on_top}, was whole on a display: \
-         {whole}, and was not in front: {behind}. It said {answer:?}"
-    );
+    assert!(above, "the question is shown, above the others");
+    assert!(on_top, "the window at its middle is the question");
+    assert!(whole, "all of it is on a display");
+    assert!(behind, "it does not take the front");
+    assert!(matches!(answer, Ok(Answer::TimedOut)), "{answer:?}");
 }
 
 #[test]
@@ -299,14 +296,9 @@ fn what_an_agent_on_its_own_desktop_says_is_drawn_on_the_persons() {
         .draw(&Drawing::default())
         .expect("it is taken away");
     drop(platform);
-    match landed {
-        Some((on, shown)) if on == persons => println!(
-            "RAN: what an agent on its own desktop {own:?} says is drawn on {on:?}, the \
-             person's, and shows there: {shown}"
-        ),
-        other => println!(
-            "NOT VERIFIED: where the text of an agent on its own desktop {own:?} is drawn: \
-             {other:?}, and the person's is {persons:?}"
-        ),
-    }
+    assert_eq!(
+        landed,
+        Some((persons, true)),
+        "what an agent on its own desktop {own:?} says is drawn on the person's, and shows there"
+    );
 }
