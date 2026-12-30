@@ -85,17 +85,29 @@ fn a_thread_that_is_asked_to_end_while_it_waits_asks_nothing_and_still_ends() {
 }
 
 #[test]
-fn a_look_sees_a_turn_that_is_taken_and_takes_none_itself() {
+fn a_look_sees_a_turn_that_is_held_and_takes_nothing_itself() {
     let name = name("looked at");
     let at = PCWSTR(name.as_ptr());
     assert!(!taken(at), "nobody has it");
+    // Two that look at once, as two drawings do, never see each other.
+    let looks = || {
+        let other = name.clone();
+        spawn(move || {
+            (0..20_000)
+                .filter(|_| taken(PCWSTR(other.as_ptr())))
+                .count()
+        })
+    };
+    for looking in [looks(), looks()] {
+        assert_eq!(looking.join().expect("the thread ends"), 0, "a look");
+    }
     let first = Turn::take(at, Instant::now() + Duration::from_secs(5));
     let first = first.expect("Windows has turns");
-    let first = first.expect("the look left it free");
-    // From another thread: the one that has the turn would take it again.
+    let first = first.expect("the looks left it free");
+    assert!(taken(at), "it is held, as its own thread sees");
     let other = name.clone();
     let looked = spawn(move || taken(PCWSTR(other.as_ptr())));
-    assert!(looked.join().expect("the thread ends"), "it is taken");
+    assert!(looked.join().expect("the thread ends"), "and another");
     drop(first);
     assert!(!taken(at), "and free once it is given back");
 }

@@ -10,13 +10,22 @@
 //! It fails closed. When Windows gives no turn at all, the question is
 //! not asked. A program that holds the name keeps every question from
 //! being asked, and none from being refused.
+//!
+//! Whoever has the turn keeps a second name for as long (`held`), and that
+//! name being there is how others know that a question has its turn
+//! (`taken`). A look takes nothing, so no look is in the way of a question or
+//! of another look.
 
 use std::time::Instant;
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Answer;
-use windows::Win32::Foundation::{HANDLE, WAIT_ABANDONED_0, WAIT_FAILED, WAIT_OBJECT_0};
-use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
+use windows::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, HANDLE, WAIT_ABANDONED_0, WAIT_FAILED, WAIT_OBJECT_0,
+};
+use windows::Win32::System::Threading::{
+    CreateEventW, CreateMutexW, OpenEventW, ReleaseMutex, SYNCHRONIZATION_SYNCHRONIZE,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     MWMO_NONE, MsgWaitForMultipleObjectsEx, PEEK_MESSAGE_REMOVE_TYPE, QS_ALLINPUT,
 };
@@ -33,14 +42,29 @@ pub(super) const NAME: PCWSTR = w!("Local\\offhand question");
 const ALL: PEEK_MESSAGE_REMOVE_TYPE = PEEK_MESSAGE_REMOVE_TYPE(0);
 
 /// The turn to show a question, held until it is dropped.
-pub(crate) struct Turn(Owned<HANDLE>);
+pub(crate) struct Turn {
+    mutex: Owned<HANDLE>,
+    /// What `taken` looks for. Windows takes it away with its last handle,
+    /// so it goes with the turn, and with the process of a holder that is
+    /// ended.
+    _held: Owned<HANDLE>,
+}
 
 impl Drop for Turn {
     fn drop(&mut self) {
         // SAFETY: this thread took the mutex in `take`, and the handle is
         // closed only after this.
-        _ = unsafe { ReleaseMutex(*self.0) };
+        _ = unsafe { ReleaseMutex(*self.mutex) };
     }
+}
+
+/// The name of what is there while the turn that goes by `name` is held,
+/// with the zero that ends it.
+fn held(name: PCWSTR) -> Vec<u16> {
+    // SAFETY: every name of a turn ends in a zero.
+    let name = unsafe { name.as_wide() };
+    let held = name.iter().copied().chain(" held".encode_utf16());
+    held.chain([0]).collect()
 }
 
 fn cannot(error: &windows::core::Error) -> Error {
@@ -76,7 +100,23 @@ impl Turn {
             // A holder that ended without giving the turn back had no
             // question on the screen any more.
             if woke == WAIT_OBJECT_0 || woke == WAIT_ABANDONED_0 {
-                return Ok(Ok(Self(mutex)));
+                let named = held(name);
+                // SAFETY: `named` ends in a zero and outlives the call. The
+                // handle is this function's own, and `Owned` closes it once.
+                let made = unsafe {
+                    CreateEventW(None, true, false, PCWSTR(named.as_ptr()))
+                        .map(|held| Owned::new(held))
+                };
+                return match made {
+                    Ok(held) => Ok(Ok(Self { mutex, _held: held })),
+                    Err(error) => {
+                        // A turn nobody can see is none: a drawing would
+                        // show beside the question.
+                        // SAFETY: this thread took the mutex just above.
+                        _ = unsafe { ReleaseMutex(*mutex) };
+                        Err(cannot(&error))
+                    }
+                };
             }
             if woke == WAIT_FAILED {
                 return Err(cannot(&windows::core::Error::from_thread()));
@@ -94,23 +134,19 @@ impl Turn {
     }
 }
 
-/// Whether a question that goes by `name` has the turn now. It is for a
-/// thread that asks none: the one that has the turn would be told that
-/// nobody has. Where Windows cannot tell, one counts as shown.
+/// Whether a question that goes by `name` has the turn now: what its holder
+/// keeps is there. Nothing is taken to look, so two that look at once do not
+/// see each other. Where Windows cannot tell, one counts as shown.
 pub(crate) fn taken(name: PCWSTR) -> bool {
-    // SAFETY: the name ends in a zero and outlives the call. The handle is
+    let named = held(name);
+    // SAFETY: `named` ends in a zero and outlives the call. The handle is
     // this function's own, and `Owned` closes it once.
-    let mutex = unsafe { CreateMutexW(None, false, name).map(|mutex| Owned::new(mutex)) };
-    let Ok(mutex) = mutex else {
-        return true;
+    let found = unsafe {
+        OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, PCWSTR(named.as_ptr()))
+            .map(|held| Owned::new(held))
     };
-    // SAFETY: the handle is open, and the call waits for no time.
-    let free = unsafe { WaitForSingleObject(*mutex, 0) };
-    if free != WAIT_OBJECT_0 && free != WAIT_ABANDONED_0 {
-        return true;
+    match found {
+        Ok(_) => true,
+        Err(error) => error.code() != ERROR_FILE_NOT_FOUND.to_hresult(),
     }
-    // It was free, and is again at once: no question waits for this look.
-    // SAFETY: this thread took the mutex just above.
-    _ = unsafe { ReleaseMutex(*mutex) };
-    false
 }
