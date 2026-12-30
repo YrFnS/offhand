@@ -176,6 +176,12 @@ impl Session {
                 // The look below tries again, or says that it is gone.
                 Err(_) => {}
             }
+        } else {
+            // None of the name, or several: a read says it as it is now, and
+            // no look is spent on it.
+            let held = self.live().and_then(&mut seen).and_then(Result::ok);
+            let held = held.filter(|line| self.looked_at(line));
+            found = held.filter(|_| self.reads_still(platform)).map(Ok);
         }
         if found.is_none() {
             found = self.look_until(platform, most, seen)?;

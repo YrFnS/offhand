@@ -28,7 +28,7 @@ pub(super) struct Quick {
     pub reads: usize,
     pub looks: usize,
     /// How many looks it answers before it can no longer tell.
-    able: usize,
+    pub able: usize,
 }
 
 impl Quick {

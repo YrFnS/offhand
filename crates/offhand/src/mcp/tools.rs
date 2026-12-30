@@ -80,7 +80,8 @@ pub fn list() -> Value {
                 opened in the same call, which only names reach. A name that fits no element, or \
                 several, does nothing and is answered with the ones like it, and a window, a \
                 page, a list or a group that lists no `click` is clicked by number only. \
-                `wait \"text\"` goes \
+                A second element of a name that came since the snapshot and is not on screen \
+                may go unseen. `wait \"text\"` goes \
                 on once the window shows the text, and `wait \"text\" gone` once it does not. \
                 Put it after a line that opens a dialog, with a text only the dialog has: until \
                 the dialog is there, a name such as `OK` is the window's own. In drive and auto \

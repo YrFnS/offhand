@@ -378,6 +378,12 @@ of these is an open fault: those are in the
   and does not look through them. That a list does so is told from its own word
   for its rows or its height. A tree view, and a list a web page builds that
   way, does not say it.
+- A window with more elements than `limits.snapshot_elements` is not read again
+  for a name while a look says that nothing on screen moved since the snapshot:
+  the name is looked up in what the caller was last shown. A second element of
+  that name that came since and is not on screen, or is a password field, is
+  then not seen, and the line acts on the one the snapshot listed, where a read
+  would refuse the name as that of two.
 
 - What was copied in a way that only its app can give, as an attachment dragged
   out of a mail program, cannot be put back. So no `clipboard` line changes it.

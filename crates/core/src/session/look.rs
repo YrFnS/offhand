@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use super::batch::Session;
 use super::last_seen::LastSeen;
+use super::names::named_elements;
 use super::own_desktop::no_window;
+use crate::actions::Command;
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Element, Snapshot, Unsearched};
@@ -42,6 +44,29 @@ impl Session {
     /// element in the live reading.
     pub(super) fn holds(&self, id: u32) -> bool {
         self.later.is_none() || same_element(self.snapshot.as_ref(), self.later.as_ref(), id)
+    }
+
+    /// Whether the live reading is known to show the window as it is on
+    /// screen now, so that a name need not be read for, where no line acted
+    /// since the window was read at rest: no look since that read said that
+    /// it moved, and one look now says so too. False where no look can tell
+    /// (`moved`).
+    pub(super) fn reads_still(&mut self, platform: &mut dyn Platform) -> bool {
+        !self.strayed && self.moved(platform) == Some(false)
+    }
+
+    /// Whether such a look sees every element `line` acts on: each is one
+    /// the live reading prints, as on screen, and no password field. Of any
+    /// other the look says nothing, and only a read tells what has its name.
+    pub(super) fn looked_at(&self, line: &Command) -> bool {
+        let most = self.limits.snapshot_elements;
+        let printed = self.live().map(|live| live.printed(most));
+        let seen = |id: u32| {
+            let printed = printed.iter().flatten();
+            let mut seen = printed.filter(|element| element.id == id);
+            seen.any(|element| !element.state.password)
+        };
+        named_elements(line).into_iter().all(seen)
     }
 
     /// Reads the window into `later`. The element typed text goes to is one
