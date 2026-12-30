@@ -4,10 +4,10 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="stand-in">
-    <StackPanel Loaded="Shown">
+    <StackPanel Loaded="Shown" PreviewKeyDown="Keyed">
         <TextBlock x:Name="Told" Text="told:" />
-        <TextBox x:Name="First" AutomationProperties.Name="First" GotFocus="Focused" />
-        <TextBox x:Name="Second" AutomationProperties.Name="Second" GotFocus="Focused" />
-        <Button AutomationProperties.Name="Go" Content="Go" Click="Pressed" />
+        <TextBox x:Name="First" AutomationProperties.Name="First" GotFocus="Focused" LostFocus="Unfocused" />
+        <TextBox x:Name="Second" AutomationProperties.Name="Second" GotFocus="Focused" LostFocus="Unfocused" />
+        <Button x:Name="Go" AutomationProperties.Name="Go" Content="Go" Click="Pressed" GotFocus="Focused" LostFocus="Unfocused" />
     </StackPanel>
 </Window>

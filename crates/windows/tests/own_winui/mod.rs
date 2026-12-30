@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 use offhand_core::platform::{Platform, WindowHandle};
 use offhand_windows::WindowsPlatform;
 use windows::Win32::Foundation::{HWND, LPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumChildWindows, GUITHREADINFO, GetClassNameW, GetGUIThreadInfo, GetWindowThreadProcessId,
+};
 use windows::core::BOOL;
 
 use crate::own_desk::{runs, wait_for};
@@ -206,13 +208,36 @@ pub fn inside(window: WindowHandle) -> Vec<(HWND, String)> {
     // SAFETY: `collect` turns the parameter back into the vector it points
     // to, and the vector outlives the call.
     _ = unsafe { EnumChildWindows(Some(window), Some(collect), LPARAM(&raw mut found as isize)) };
-    let named = |inside: HWND| {
-        let mut class = [0_u16; 128];
-        // SAFETY: the slice is live for the call, which writes no more than
-        // its length into it.
-        let length = unsafe { GetClassNameW(inside, &mut class) } as usize;
-        let class = String::from_utf16_lossy(&class[..length.min(class.len())]);
-        (inside, class)
-    };
+    let named = |inside: HWND| (inside, class(inside));
     found.into_iter().map(named).collect()
+}
+
+/// The name of the class of `window`, empty for a handle that names none.
+fn class(window: HWND) -> String {
+    let mut class = [0_u16; 128];
+    // SAFETY: the slice is live for the call, which writes no more than its
+    // length into it.
+    let length = unsafe { GetClassNameW(window, &mut class) } as usize;
+    String::from_utf16_lossy(&class[..length.min(class.len())])
+}
+
+/// Which window the thread of `window` has as the one with its keyboard and
+/// as its active one, each by its class: what Windows itself says of a
+/// window that is on no desktop with a keyboard.
+pub fn thread_has(window: WindowHandle) -> String {
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: a handle that names no window makes the first call return 0;
+    // the pointer is to `info`, which says its own size and which the second
+    // call fills.
+    let read = unsafe {
+        let thread = GetWindowThreadProcessId(HWND(window.0 as usize as *mut _), None);
+        GetGUIThreadInfo(thread, &raw mut info)
+    };
+    let (keyboard, active) = (class(info.hwndFocus), class(info.hwndActive));
+    format!(
+        "{read:?}: the keyboard in a window of class {keyboard:?}, active one of class {active:?}"
+    )
 }
