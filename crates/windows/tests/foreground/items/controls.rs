@@ -9,7 +9,6 @@ use windows::Win32::UI::Accessibility::{
     UIA_ComboBoxControlTypeId, UIA_ListItemControlTypeId, UIA_TabItemControlTypeId,
     UIA_TreeItemControlTypeId,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GA_ROOTOWNER, GetAncestor, IsWindowVisible};
 
 use super::SETTLE;
 use crate::apps;
@@ -94,16 +93,6 @@ pub const ARIA: Control = of(
 /// How long an item that is not there yet is looked for.
 const OPENS: Duration = Duration::from_secs(2);
 
-/// The windows that are shown and that `window` owns.
-fn owned(window: HWND) -> Vec<HWND> {
-    let owned = |at: &HWND| {
-        // SAFETY: a handle that names no window makes each call fail.
-        let (shown, owner) = unsafe { (IsWindowVisible(*at), GetAncestor(*at, GA_ROOTOWNER)) };
-        *at != window && shown.as_bool() && owner == window
-    };
-    apps::top_level().into_iter().filter(owned).collect()
-}
-
 /// The item of `control` to call, and what was done to open its list: a
 /// list that has an opener is open when its item is called.
 pub fn target(uia: &Uia, window: HWND, control: &Control) -> Result<(Element, String), String> {
@@ -119,11 +108,12 @@ pub fn target(uia: &Uia, window: HWND, control: &Control) -> Result<(Element, St
         let found = |by: &By| uia.all(place, *by);
         control.items.iter().flat_map(found).collect()
     };
-    // In the window, or else in one it owns: Firefox shows the options of an
-    // open list in a window of their own. A list that was just opened may
-    // take as long to show them as `choose.rs` gives it.
+    // In the window, or else in another that it owns or that its process
+    // shows: Firefox shows the options of an open list in a window of their
+    // own. A list that was just opened may take as long to show them as
+    // `choose.rs` gives it.
     let look = || {
-        let places = [window].into_iter().chain(owned(window));
+        let places = [window].into_iter().chain(apps::beside(window));
         places.map(found).find(|all| !all.is_empty())
     };
     let all = apps::wait_for(OPENS, look).unwrap_or_default();
@@ -134,11 +124,14 @@ pub fn target(uia: &Uia, window: HWND, control: &Control) -> Result<(Element, St
     // What the window does hold, to tell a wrong name or kind from no item.
     let missing = || {
         let holds = uia.census(window, 40);
-        let owns = owned(window).into_iter().map(|place| uia.census(place, 40));
-        let owns: Vec<Vec<String>> = owns.collect();
+        let beside = apps::beside(window).into_iter();
+        let beside: Vec<_> = beside
+            .map(|place| (apps::told(place), uia.census(place, 40)))
+            .collect();
         format!(
-            "the element was not found | {opened} | its window holds {holds:?} | the windows \
-             it owns hold {owns:?}"
+            "the element was not found in {OPENS:?} | {opened} | it was looked for in its \
+             window, which holds {holds:?} | and in each other window that it owns or that its \
+             process shows, which are and hold {beside:?}"
         )
     };
     let item = item.ok_or_else(missing)?;

@@ -125,13 +125,19 @@ impl Uia {
     /// its depth, control type and name and what made it: what to print
     /// when an element was looked for and not found.
     pub fn census(&self, window: HWND, most: usize) -> Vec<String> {
-        // SAFETY: `automation` is a live COM object, and a handle that names
-        // no window makes the call fail.
-        let root = unsafe { self.automation.ElementFromHandle(window) };
+        let root = self.root(window);
         root.map_or_else(|_| Vec::new(), |root| self.under(root, most))
     }
 
-    /// `census` of `root` and what is under it.
+    /// The element of `window`, or why UI Automation gave none.
+    pub fn root(&self, window: HWND) -> Result<Element> {
+        // SAFETY: `automation` is a live COM object, and a handle that names
+        // no window makes the call fail.
+        unsafe { self.automation.ElementFromHandle(window) }
+    }
+
+    /// `census` of `root` and what is under it, each with where it is on
+    /// the screen: left, top, right and bottom.
     pub fn under(&self, root: Element, most: usize) -> Vec<String> {
         // SAFETY: `automation` is a live COM object, which is all the call needs.
         let Ok(walker) = (unsafe { self.automation.RawViewWalker() }) else {
@@ -142,7 +148,11 @@ impl Uia {
             // SAFETY: `element` is a live COM object, which is all the call needs.
             let kind = unsafe { element.CurrentControlType() }.unwrap_or_default();
             let (kind, name) = (kind.0, name(&element));
-            found.push(format!("{depth}: {kind} {name:?} {}", made_by(&element)));
+            // SAFETY: as above.
+            let at = unsafe { element.CurrentBoundingRectangle() }.unwrap_or_default();
+            let at = [at.left, at.top, at.right, at.bottom];
+            let made_by = made_by(&element);
+            found.push(format!("{depth}: {kind} {name:?} {made_by} at {at:?}"));
             // SAFETY: both are live COM objects. The walker fails where
             // there is no child, and no next one.
             let mut child = unsafe { walker.GetFirstChildElement(&element) }.ok();
