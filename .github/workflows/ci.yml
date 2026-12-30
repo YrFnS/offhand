@@ -100,6 +100,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install --no-self-update
+      # Electron itself, for the stand-in app of `tests/electron.rs`: the
+      # program as its own project releases it (MIT), kept on the runner and
+      # out of this repository. The version and the SHA-256 of its file, from
+      # that release's SHASUMS256.txt, are fixed here: another file fails the
+      # step.
+      - name: Get Electron
+        env:
+          ELECTRON_VERSION: v45.8.3
+          ELECTRON_SHA256: ecd177071a451c969516cc945187ea1c9dcd5c95804c852081e8d36a994c7600
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          $file = "electron-$($env:ELECTRON_VERSION)-win32-x64.zip"
+          $zip = Join-Path $env:RUNNER_TEMP $file
+          $from = "https://github.com/electron/electron/releases/download/$($env:ELECTRON_VERSION)/$file"
+          Invoke-WebRequest -Uri $from -OutFile $zip
+          $sum = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash
+          if ($sum -ne $env:ELECTRON_SHA256) { throw "$file has the SHA-256 $sum" }
+          $folder = Join-Path $env:RUNNER_TEMP "electron"
+          Expand-Archive -LiteralPath $zip -DestinationPath $folder
+          Get-ChildItem -LiteralPath $folder -Filter "LICENSE*" | ForEach-Object { "its licence file: $($_.Name)" }
+          "OFFHAND_TEST_ELECTRON=$(Join-Path $folder 'electron.exe')" >> $env:GITHUB_ENV
       - run: bash scripts/windows-desktop-tests.sh
         shell: bash
 
