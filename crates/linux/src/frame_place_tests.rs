@@ -176,7 +176,8 @@ fn a_window_at_the_corner_of_the_screen_keeps_its_places_only_from_an_app_that_g
         let found = find(&mut bus, PROCESS, window, alone).expect("the frame is found");
         (found.path, bus.placeless)
     };
-    // The frame is where the window is, and what is in it is where it says.
+    // The frame is where the window is, and what is in it is where it
+    // says: its app says of one thing that it is away from that corner.
     let placed = app("placed-corner", boxed(["Sample", "Other"]));
     assert_eq!(found(&placed, &window, never), ("/main".to_owned(), false));
     // An app that puts everything at that corner says nothing of a place
@@ -199,6 +200,21 @@ fn a_window_at_the_corner_of_the_screen_keeps_its_places_only_from_an_app_that_g
     let taller = at(0, 0, 300, 91);
     let said = refusal(&fake, &shown("Other", taller, taller), never);
     assert!(said.contains("is at another place on the screen"), "{said}");
+    // With nothing in the frame but what is at the corner of its window,
+    // nothing shows that the app gives places, and none is read: of an app
+    // that gives none, and of one that gives them, which answers the same.
+    let filled = || {
+        vec![
+            thing("/root", "sample", (0, 0, 0, 0), &["/main"]),
+            thing("/main", "Sample", (0, 0, 200, 120), &["/fill"]),
+            thing("/fill", "", (0, 0, 200, 120), &[]),
+        ]
+    };
+    let none = ("/main".to_owned(), true);
+    let gives_none = gtk4("corner-filled", filled());
+    assert_eq!(found(&gives_none, &window, never), none);
+    let gives = app("corner-filled-true", filled());
+    assert_eq!(found(&gives, &window, never), none);
 
     let renamed = gtk4("corner-renamed", boxed(["Renamed", "Other"]));
     let said = refusal(&renamed, &window, never);

@@ -32,13 +32,17 @@
 //!    that is said to be at the corner of the screen is asked what is in
 //!    it, also when the window is at that corner. Two elements at two
 //!    places in their window, both said to be at the corner of the screen,
-//!    are the proof, and the frame then has no place. One such element,
-//!    and none that is said to be anywhere else, is no proof: the frame is
-//!    where its app says, so it is the window only where the window is at
-//!    that corner and of the frame's size, and what is in it is read with
-//!    no place all the same, since that one element is not where its app
-//!    says. With neither, the app is taken at its word, and a frame at any
-//!    other place than the window's stays refused.
+//!    are the proof, and the frame then has no place. Without them the
+//!    frame is where its app says, so it is the window only where the
+//!    window is at that corner and of the frame's size, and a frame at any
+//!    other place than the window's stays refused. What is in it keeps the
+//!    places its app gives only where one element is said to be anywhere
+//!    else on the screen than that corner, as an app that gives places
+//!    says of the first thing in its window that is not at the window's
+//!    own corner. Where none is, with one element that is said to be at
+//!    the corner of the screen and is not at that of its window or with
+//!    none that decides, what is in the frame is read with no place:
+//!    nothing shows that the places are true.
 //! 4. Several, or none (an app may name its frame otherwise than its
 //!    window, or not at all): of those, or of all, the ones at the
 //!    window's place are kept. One: it is the frame.
@@ -284,8 +288,9 @@ pub(crate) fn find(
                 picked = pick(window, &frames);
                 bare = true;
             }
-            Proof::One => bare = true,
-            Proof::Places | Proof::Nothing => {}
+            // Nothing shows that its app gives places.
+            Proof::One | Proof::Nothing => bare = true,
+            Proof::Places => {}
         }
     }
     // After the frames were read: what opened or was named meanwhile counts.

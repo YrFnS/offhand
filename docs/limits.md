@@ -505,8 +505,13 @@ of these is an open fault: those are in the
   another than its title, and so is one the window manager does not list.
 - A GTK 4 window that holds no two such elements is refused, unless it is at
   that corner of the screen itself and as large as its frame is said to be.
-  With one such element in it, what is in it is then read with no place; with
-  none, with the places its app gives.
+  What is in it is then read with no place.
+- A window of any toolkit that lies at that corner of the screen and whose
+  frame is said to lie there keeps the places of what is in it only once one
+  element shows them: one that is away from the corner of its window and is
+  said to be anywhere else on the screen than at that corner. A window that
+  holds nothing but what begins at its own corner, 8 levels deep, as one that
+  a single picture fills, is read with no place for its elements.
 - GTK 4.6 to 4.10 answer with the place in the window instead (by their source;
   not run), which those elements show to be places. A window of theirs is
   refused unless it is at the corner of the screen. Ubuntu 22.04 has 4.6.
