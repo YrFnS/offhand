@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>offhand electron</title></head>
+<body>
+  <p><input type="text" aria-label="Field" value="hello"></p>
+  <p><button>Press</button> <button>Web</button></p>
+  <p><input type="checkbox" aria-label="Box"></p>
+  <p><select aria-label="Trees" size="3"><option>Oak</option><option>Elm</option><option>Ash</option></select></p>
+  <p id="told">told:</p>
+  <p>the end</p>
+  <script>
+    const told = (what) => { document.getElementById("told").textContent += " " + what; };
+    const [press, web] = document.querySelectorAll("button");
+    press.addEventListener("click", () => told("pressed"));
+    // To the page that the test serves to this computer alone.
+    web.addEventListener("click", () => {
+      location.href = new URLSearchParams(location.search).get("web");
+    });
+    for (const control of document.querySelectorAll("input, select"))
+      control.addEventListener("change", () => {
+        const holds = control.type === "checkbox" ? control.checked : control.value;
+        told(control.getAttribute("aria-label") + "=" + holds);
+      });
+  </script>
+</body>
+</html>
