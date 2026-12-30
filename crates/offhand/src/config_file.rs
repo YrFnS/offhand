@@ -91,6 +91,14 @@ fn shared_folder() -> Option<PathBuf> {
     env::home_dir().map(|home| home.join(".offhand"))
 }
 
+/// The file of the services the person said yes to (see `run::first`). It
+/// is in `shared_folder` whatever the command line and the config file say:
+/// neither may name where a yes is read from. None when the system names
+/// no home.
+pub fn services() -> Option<PathBuf> {
+    shared_folder().map(|folder| folder.join("services.jsonl"))
+}
+
 /// A unit test has no business in the person's own list.
 #[cfg(test)]
 use crate::agents_tests::shared_folder;

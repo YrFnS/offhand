@@ -229,6 +229,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | A picture goes to an endpoint's model with a window that has little to read, off by default | G | compiles | compiles | compiles |
 | An endpoint's model is asked to think as little as it accepts | G D | compiles | compiles | compiles |
 | `offhand key`: the key of an endpoint in the system's key store, for its host alone | G F | compiles | compiles | none |
+| The first run with a service asks the person before the screen is sent there, and keeps a yes | F | compiles | compiles | compiles |
 | `offhand models`: the models of an endpoint, and the time to its first word | G F | compiles | compiles | compiles |
 | A line typed during a run is its new task, from the next step on | G | compiles | compiles | none |
 | The lines of a reply run while the model still writes it, off by default | G F | compiles | compiles | compiles |

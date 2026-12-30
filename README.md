@@ -73,6 +73,19 @@ takes no key from a file that others than you can open. For each of the three,
 `key_store = true` takes the key from the key store of your system instead,
 where `offhand key set` puts it (see [Your key](#your-key-in-the-systems-key-store)). With no script, no
 harness and no endpoint named, it asks nobody.
+Before a run sends anything of your screen to a harness or an endpoint for the
+first time, offhand asks you in a dialog of its own. It names the service: the
+host the text goes to and the model, or the harness, which sends it on to the
+service it is signed in to. Only your yes there lets the run go on, and it is
+kept (see [Privacy](#privacy)), so a later run with the same service does not
+ask. Another host, another port of the same one or another harness asks again;
+another model at the same host does not. A no, or no answer in time, ends the
+run before anything is sent, and the next run asks again. No option, setting or
+variable answers the question, so the first run with a service must be started
+where you can answer it, and with `run.max_questions = 0` it cannot start. A
+run with `--script` sends nothing and asks nothing. `offhand mcp` and `offhand
+act` do not ask this: there offhand sends nothing to a service itself, and what
+it reads goes to the program that called it.
 Where an endpoint's reply says how many tokens it cost, the run says the sum
 in a line before the last one, which says how it ended, as the tokens the
 model was sent and the tokens it wrote; `--json` and `--json-lines` hold it in `end`, as
@@ -545,6 +558,13 @@ Three things can stay after a run:
   into a task is in it too. It is `history.jsonl` beside the config file, or the
   file `history_file` names there. `offhand history` lists it, and `offhand
   history --delete` deletes the file.
+
+- **The services you said yes to**, once `offhand run` has asked you before it
+  sent your screen to one for the first time. It holds one line for each: the
+  host, with its port where your config file writes one, or the name of the
+  harness, and nothing else. It is `services.jsonl` in the folder `.offhand` of
+  your home folder, wherever the config file is. Delete a line, or the file,
+  and offhand asks again.
 
 offhand keeps no other log, cache or history. The network half is
 checked on every push: [`deny.toml`](deny.toml) bans network, telemetry and

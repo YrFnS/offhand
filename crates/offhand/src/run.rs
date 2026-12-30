@@ -7,7 +7,9 @@
 //! With neither the command says that no model is set up yet. The loop
 //! runs the lines of each reply through a core session made as `offhand
 //! act` and `offhand mcp` make theirs, in the mode and on the desktop the
-//! command line chose. Nothing a reply holds chooses either.
+//! command line chose. Nothing a reply holds chooses either. Before the
+//! first of a screen goes to a harness or an endpoint, the person is asked
+//! (see `first`).
 //!
 //! On the person's desktop the task is about the window the command line
 //! names, which is there before the first step, and a real mode needs it
@@ -65,6 +67,9 @@ mod claude;
 mod codex;
 mod codex_events;
 mod effort;
+mod first;
+#[cfg(test)]
+mod first_tests;
 mod harness;
 mod kept;
 #[cfg(test)]
@@ -284,6 +289,7 @@ fn run_given<'p, M: Model>(
     let desktop = Desktop::of_run(args.desktop, config.default_desktop, mode)?;
     let aside = Desktop::set_aside(args.desktop, config.default_desktop, mode);
     named(&args.pick, mode, desktop)?;
+    let service = asked.service(&config.harness);
     // The model, and its word in the timing log.
     let (mut model, by) = asked.model(model, &config)?;
     let used = config_file::used(args.config.as_deref());
@@ -307,6 +313,10 @@ fn run_given<'p, M: Model>(
         }
         Desktop::Own => None,
     };
+    if let Some(service) = &service {
+        // Before anything of the screen is sent to it (see `first`).
+        first::allowed(service, &config, platform)?;
+    }
     let told = Told {
         out: given.out,
         json_lines: args.json_lines,
