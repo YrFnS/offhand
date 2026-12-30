@@ -54,6 +54,8 @@ class Watch(QObject):
             what = SEEN.get(event.type())
             if what == "focus":
                 what += " by " + REASONS[int(event.reason())]
+            elif what:
+                what += " at %d" % event.timestamp()
             if what:
                 note(what)
         except Exception as failed:
