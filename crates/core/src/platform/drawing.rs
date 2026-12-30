@@ -58,8 +58,14 @@ pub enum At {
     Corner(Corner),
 }
 
+/// The widest the text of a label is drawn, in pixels of a display at 100
+/// percent. A platform cuts what is wider, so with `marks.text_chars` it
+/// bounds how much of the screen one text covers, whatever its letters are.
+pub const WIDEST: u32 = 1200;
+
 /// One line of white text on a ground of the colour. The text may be of the
-/// screen or the model: a platform shows what it cannot draw as an escape.
+/// screen or the model: a platform shows what it cannot draw as an escape,
+/// and no more of it than `WIDEST`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
     pub text: String,

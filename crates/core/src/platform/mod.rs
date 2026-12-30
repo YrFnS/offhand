@@ -54,7 +54,7 @@ pub use answer::Answer;
 pub use aside::{Aside, Missed};
 pub use capture::{CaptureTarget, Captured};
 pub use clipboard::{Clipboard, Held};
-pub use drawing::{At, Brief, Colour, Drawing, Form, Label, frame};
+pub use drawing::{At, Brief, Colour, Drawing, Form, Label, WIDEST, frame};
 pub use input::{InputEvent, InputKey, Modifier};
 pub use interface::Platform;
 pub use kept::keep;
