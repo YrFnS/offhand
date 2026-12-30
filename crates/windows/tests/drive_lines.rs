@@ -20,7 +20,10 @@
 //! 6. `type` while a second keyboard layout is the one of the window;
 //! 7. the pointer to the first pixel of the screen. A line names a pixel of
 //!    the window and no screen point, so the window is first moved, with
-//!    `window move`, to where the part of it that shows begins at 0,0.
+//!    `window move`, to where the part of it that shows begins at 0,0;
+//! 8. a click and a right click while the system's mouse buttons are
+//!    swapped, and the logo key (`drive_lines/system.rs`, which says what
+//!    it changes and puts back).
 //!
 //! A case prints `RAN: <case>: <line> -> <what the window told>`, or
 //! `REFUSED` with the words of a line that the session refused or would have
@@ -39,10 +42,8 @@
 //! is asked to change to it and back, which changes the layout of every app
 //! for that moment where Windows keeps one for all of them.
 //!
-//! Left out: swapped mouse buttons, which are a setting of the system; a
-//! real wheel over a closed list; the logo key, which acts on the desktop
-//! and not on a window; and `open`, which `open.rs` runs. The pointer is put
-//! back where the person had it.
+//! Left out: a real wheel over a closed list, and `open`, which `open.rs`
+//! runs. The pointer is put back where the person had it.
 
 #![cfg(windows)]
 
@@ -50,6 +51,8 @@
 mod common;
 #[path = "drive_lines/layout.rs"]
 mod layout;
+#[path = "drive_lines/system.rs"]
+mod system;
 
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
@@ -302,7 +305,8 @@ fn written(lines: &str) -> String {
 }
 
 #[test]
-#[ignore = "posts real mouse and keyboard input into a window of its own on the real desktop"]
+#[ignore = "posts real mouse and keyboard input into a window of its own on the real desktop, \
+            and swaps the system's mouse buttons for two of its lines"]
 fn the_drive_lines_that_had_never_run_leave_their_mark_in_a_window_of_the_tests_own() {
     let (_alone, mut platform) = desktop();
     // Before the window, so that it is dropped after it.
@@ -351,6 +355,9 @@ fn the_drive_lines_that_had_never_run_leave_their_mark_in_a_window_of_the_tests_
     // After the typing: should Alt leave a menu open, that takes every key.
     desk.noted("Alt with a button's access key", key("alt+t"));
     desk.first_pixel();
+    system::swapped(&mut desk);
+    // Last: it may leave the window maximized.
+    system::logo(&mut desk);
     assert!(
         desk.failed.is_empty(),
         "these lines said they ran, and nothing showed that they had: {:#?}",
