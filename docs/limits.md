@@ -494,9 +494,10 @@ of these is an open fault: those are in the
 - A program built on GTK 4 gives no place on the screen for its windows and
   what is in them: asked where on the screen one is, GTK 4.12 and later answer
   with the corner of the screen and the element's size (4.12, 4.14 and 4.22 by
-  their source; 4.22 was run). offhand takes that for no place only once two
-  elements of the window show it: each is at a place of its own in the window,
-  away from its corner, and both are said to be at the corner of the screen.
+  their source; 4.22.4 was run, and the test of it prints which it ran on).
+  offhand takes that for no place only once two elements of the window show
+  it: each is at a place of its own in the window, away from its corner, and
+  both are said to be at the corner of the screen.
   They are looked for 8 levels deep, among the first 64 elements of each. The
   window is then found by its title alone, and only when the window manager
   lists it and lists no other window of its process under that title: two
