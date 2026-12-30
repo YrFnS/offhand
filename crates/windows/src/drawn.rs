@@ -15,6 +15,11 @@
 //! `layer::LOOK`. So what of a drawing goes by itself (`Brief`) goes when its
 //! time is over, whatever the thread that drew it does then; and nothing of it
 //! shows while a question of any offhand has its turn (`layer`).
+//!
+//! A question does not wait for that look. Before it shows, it hides the
+//! window of every drawing on the desktop itself, of whichever offhand
+//! (`hide_all`), and the look of each shows its own again once no question
+//! has the turn.
 
 #[cfg(test)]
 mod agent_tests;
@@ -44,10 +49,11 @@ use windows::Win32::Foundation::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HTTRANSPARENT,
-    LWA_ALPHA, MA_NOACTIVATE, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, RegisterClassExW,
-    SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WM_APP,
-    WM_CLOSE, WM_MOUSEACTIVATE, WM_NCHITTEST, WM_PAINT, WM_QUIT, WM_TIMER, WNDCLASSEXW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW,
+    GetLayeredWindowAttributes, GetMessageW, HTTRANSPARENT, LWA_ALPHA, MA_NOACTIVATE, MSG,
+    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, RegisterClassExW, SetLayeredWindowAttributes,
+    SetTimer, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE, WM_MOUSEACTIVATE,
+    WM_NCHITTEST, WM_PAINT, WM_QUIT, WM_TIMER, WNDCLASSEXW, WS_POPUP,
 };
 use windows::core::{PCWSTR, Result as Asked, w};
 
@@ -60,6 +66,53 @@ const ORDER: u32 = WM_APP;
 const WITHIN: Duration = Duration::from_secs(2);
 /// The timer of the window that has it look.
 const LOOKS: usize = 1;
+/// The most windows of drawings one question hides: each platform has one.
+const MOST: usize = 256;
+
+/// Sets how much of `window` shows through what is under it: all of it for 0,
+/// none for the most. No message is sent for it, so it waits for no thread.
+fn fade(window: HWND, to: u8) {
+    // SAFETY: the call takes the handle by value, and numbers.
+    _ = unsafe { SetLayeredWindowAttributes(window, COLORREF(0), to, LWA_ALPHA) };
+}
+
+/// Hides the window of every drawing on the desktop of this thread, of this
+/// offhand and of any other, for a question that is about to be shown: so
+/// nothing an agent drew shows beside it from its first moment, whatever the
+/// thread of a drawing does then, and one that is stopped too. The thread of
+/// each shows its own again at its first look with no question (`asked`).
+///
+/// A window Windows does not let this program change stays for its own
+/// thread to take away: that of an offhand that runs as administrator, where
+/// this one does not. The question is shown all the same.
+pub(crate) fn hide_all() {
+    let mut last = None;
+    for _ in 0..MOST {
+        // SAFETY: the class is a constant string, no title is asked for, and
+        // the handles are taken by value.
+        let found = unsafe { FindWindowExW(None, last, CLASS, PCWSTR::null()) };
+        let Ok(found) = found else {
+            return;
+        };
+        fade(found, 0);
+        last = Some(found);
+    }
+}
+
+/// Whether a question has its turn now. Where none has, `window` is shown
+/// again first if one that had its turn before hid it (`hide_all`).
+fn asked(window: HWND) -> bool {
+    let asked = crate::dialog::asked();
+    let mut through = u8::MAX;
+    // SAFETY: the pointer is to `through`, which the call fills.
+    let read = unsafe { GetLayeredWindowAttributes(window, None, Some(&raw mut through), None) };
+    if asked || read.is_err() || through == u8::MAX {
+        return asked;
+    }
+    fade(window, u8::MAX);
+    // One that took its turn meanwhile hid the window before this showed it.
+    crate::dialog::asked()
+}
 
 /// A drawing, and where what became of it is said.
 type Order = (Drawing, Sender<Result<(), String>>);
@@ -183,7 +236,7 @@ fn run(orders: &Receiver<Order>, ready: &Sender<Result<u32, String>>) {
             continue;
         }
         if message.hwnd == window.0 && message.message == WM_TIMER {
-            let shows = layer.looks(crate::dialog::asked(), Instant::now());
+            let shows = layer.looks(asked(window.0), Instant::now());
             if let Some(shows) = shows {
                 _ = shape::show(window.0, &shows);
             }

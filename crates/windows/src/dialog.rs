@@ -125,7 +125,7 @@ const TICK: Duration = Duration::from_millis(50);
 
 /// Whether a question of any offhand of this session has its turn now: it is
 /// shown, or is about to be (`turn`). Nothing an agent drew shows meanwhile
-/// (`drawn`).
+/// (`drawn`), and the question hides it all itself before it shows (`ask`).
 pub(crate) fn asked() -> bool {
     taken(turn::NAME)
 }
@@ -274,6 +274,8 @@ pub(crate) fn ask(question: &str, wait: Duration) -> Result<Answer, Error> {
         Ok(turn) => turn,
         Err(unasked) => return Ok(unasked),
     };
+    // Nothing an agent drew shows beside it, from its first moment.
+    crate::drawn::hide_all();
     let shown = Shown::show(&text).map_err(|why| Error::new(ErrorCode::Io, why))?;
     // SAFETY: the call takes no argument.
     let (since, stamped) = (Instant::now(), unsafe { GetTickCount() });

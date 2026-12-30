@@ -7,8 +7,9 @@
 //! one for every offhand of the session, so this holds for each of them and
 //! for each session of one, whichever of them asks.
 //!
-//! The window looks every `LOOK`. A question takes no answer in its first
-//! `dialog::GRACE`, which is ten of them.
+//! The window looks every `LOOK`, and a question that is about to be shown
+//! hides every window of a drawing itself (`hide_all`), so none shows beside
+//! it until its own look.
 
 use std::time::{Duration, Instant};
 

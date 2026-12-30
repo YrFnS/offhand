@@ -4,12 +4,14 @@
 //! `cargo test -p offhand-windows --lib drawn::asked_tests -- --ignored --nocapture`.
 //!
 //! Nothing here posts input. Each question closes by itself after a few
-//! seconds. What a run found of the question itself is told in a line that
+//! seconds. One test starts this program again, as an offhand of its own that
+//! draws and whose thread is then stopped. What a run found of the question itself is told in a line that
 //! begins `RAN`, and where the text of an agent on its own desktop landed in
 //! one that begins `RAN` or, where a first run finds it elsewhere, `NOT
 //! VERIFIED`.
 
 use std::ffi::c_void;
+use std::process::{Command, Stdio};
 use std::sync::PoisonError;
 use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
@@ -18,11 +20,15 @@ use offhand_core::modes::Mode;
 use offhand_core::perception::Bounds;
 use offhand_core::platform::{Colour, Drawing, Form, Platform, frame};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
-use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetForegroundWindow, GetWindowLongW,
-    GetWindowRect, GetWindowThreadProcessId, WS_EX_TOPMOST, WindowFromPoint,
+use windows::Win32::System::Threading::{
+    OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME,
 };
-use windows::core::w;
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, FindWindowW, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetForegroundWindow,
+    GetLayeredWindowAttributes, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
+    WS_EX_TOPMOST, WindowFromPoint,
+};
+use windows::core::{Owned, PCWSTR, w};
 
 use super::Drawn;
 use super::agent_tests::{
@@ -162,6 +168,107 @@ fn nothing_another_platform_drew_shows_while_one_asks_and_it_is_back_after() {
     );
     assert!(kept, "what stays of it is there again");
     assert!(passed, "what had its time during the question is not");
+}
+
+/// Set for the child of the test below, which draws and waits to be ended.
+const DRAWS: &str = "OFFHAND_TEST_DRAWS_AND_WAITS";
+const THIS: &str =
+    "drawn::asked_tests::a_question_hides_what_another_offhand_drew_whose_thread_is_stopped";
+
+/// The window of a drawing that the process `id` made.
+fn drawing_of(id: u32) -> Option<HWND> {
+    let mut last = None;
+    loop {
+        // SAFETY: the class is a constant string, no title is asked for, and
+        // the handles are taken by value.
+        let found = unsafe { FindWindowExW(None, last, w!("offhand drawing"), PCWSTR::null()) };
+        let found = found.ok()?;
+        let mut maker = 0;
+        // SAFETY: the pointer is to `maker`, which the call fills.
+        unsafe { GetWindowThreadProcessId(found, Some(&raw mut maker)) };
+        if maker == id {
+            return Some(found);
+        }
+        last = Some(found);
+    }
+}
+
+/// How much of what is under the window shows through it: all of it for 0,
+/// which is what a question leaves of a drawing.
+fn through(window: HWND) -> Option<u8> {
+    let mut through = 1;
+    // SAFETY: the pointer is to `through`, which the call fills.
+    let read = unsafe { GetLayeredWindowAttributes(window, None, Some(&raw mut through), None) };
+    read.ok().map(|()| through)
+}
+
+#[test]
+#[ignore = "starts itself again to draw on the real desktop, and asks a question that closes             itself after two seconds"]
+fn a_question_hides_what_another_offhand_drew_whose_thread_is_stopped() {
+    crate::dpi::make_aware();
+    if std::env::var_os(DRAWS).is_some() {
+        // The other offhand: it draws, and waits to be ended.
+        let mut drawn = Drawn::new().expect("a window to draw in");
+        let drawing = agents_drawing(Mode::Guide);
+        drawn.draw(&drawing).expect("it is drawn");
+        sleep(Duration::from_secs(60));
+        // No guard runs: its thread may be stopped still.
+        std::process::exit(0);
+    }
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let other = Command::new(std::env::current_exe().expect("this program has a path"))
+        .args(["--ignored", "--exact", THIS, "--nocapture"])
+        .env(DRAWS, "1")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let mut other = other.expect("this program starts again");
+    let drew = came(|| drawing_of(other.id()).is_some_and(shows));
+    let window = drawing_of(other.id());
+    // Its thread is stopped: it looks no more, and takes no message.
+    let stopped = window.and_then(|window| {
+        // SAFETY: the calls take the handle and numbers by value, and the
+        // handle of the thread is this test's own, closed once.
+        unsafe {
+            let thread = GetWindowThreadProcessId(window, None);
+            let thread = Owned::new(OpenThread(THREAD_SUSPEND_RESUME, false, thread).ok()?);
+            (SuspendThread(*thread) != u32::MAX).then_some((window, thread))
+        }
+    });
+    let before = window.and_then(through);
+    let seen = window.map(|window| window.0 as usize);
+    let during = spawn(move || {
+        let question = question_window()?;
+        let window = HWND(seen? as *mut c_void);
+        let showed = came(|| shows(question));
+        Some((through(window), showed))
+    });
+    let question = "offhand test: a question while another offhand, whose thread is stopped, has \
+                    a drawing on the screen. It closes by itself.";
+    let answer = crate::dialog::ask(question, Duration::from_secs(2));
+    let during = during.join().expect("the thread that looks ends");
+    // Nothing shows it again but its own thread.
+    let after = window.and_then(through);
+    let back = stopped.is_some_and(|(window, thread)| {
+        // SAFETY: the handle is the one that stopped the thread.
+        unsafe { ResumeThread(*thread) };
+        came(|| through(window) == Some(u8::MAX) && shows(window))
+    });
+    _ = other.kill();
+    _ = other.wait();
+    assert!(drew, "the other offhand draws");
+    assert_eq!(
+        before,
+        Some(u8::MAX),
+        "its drawing shows, and it is stopped"
+    );
+    assert_eq!(
+        during,
+        Some((Some(0), true)),
+        "nothing of it shows while the question does, which said {answer:?}"
+    );
+    assert_eq!(after, Some(0), "nor after, while its thread is stopped");
+    assert!(back, "its own look shows it again once it runs");
 }
 
 #[test]

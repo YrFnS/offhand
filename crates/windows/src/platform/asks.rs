@@ -5,7 +5,8 @@
 //! the question opens and put back when it is answered. A drawing holds what
 //! an agent wrote, and the question is offhand's own, so neither lies over the
 //! other nor beside it. What another platform drew, of this offhand or of
-//! another, goes by the turn of the question (`drawn::layer`).
+//! another, the question hides before it shows, and that drawing goes by the
+//! turn of the question from then on (`drawn`).
 
 use std::time::Duration;
 
