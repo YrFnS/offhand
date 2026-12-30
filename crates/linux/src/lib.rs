@@ -232,6 +232,8 @@ mod table;
 #[cfg(test)]
 mod table_tests;
 #[cfg(test)]
+mod toolkit_act_live_tests;
+#[cfg(test)]
 mod toolkit_live_tests;
 mod tree;
 #[cfg(test)]
