@@ -27,11 +27,16 @@ const HOLD: &str = "`hold shift`, `hold w` or `hold mouse #3` keeps a key or a b
     `release mouse` or `release`, and no longer than the call. It runs in drive and auto mode only, \
     and a line that needs the person's yes is `refused` meanwhile. ";
 
-/// What guide mode draws.
-const GUIDE: &str = "In guide mode no line acts, and these draw over the person's screen to show \
-    them where: `circle #5 \"Press this\" green`, `box`, `arrow`, `highlight` and `note #7 \"Your \
-    name goes here\"`, each with a text of 120 characters at most and red, orange, green or blue \
-    where it is given. They stay until `clear`. ";
+/// What an agent draws for the person.
+const GUIDE: &str = "These draw over the person's screen to show them something, and act on nothing: \
+    `circle #5 \"Press this\" green`, `box`, `arrow`, `highlight` and `note #7 \"Your name goes here\"`, \
+    at an element, at a pixel of the latest picture (`arrow 640,400`) or over the area between two \
+    (`box 100,200 400,350`); and `say \"Saving the file\"` writes one text in a corner of their \
+    screen. A colour is red, orange, green or blue. Each text is shown after `offhand: ` and is 120 \
+    characters at most (`marks.text_chars`). In guide mode, where no line acts, they stay until \
+    `clear`; in the other modes they go by themselves 30 seconds after the last of these lines \
+    (`marks.stay_seconds`), or with `clear`. On the agent's own desktop only `say` draws, on the \
+    person's screen. ";
 
 /// All of them, for the description of `act`.
 pub fn act() -> String {

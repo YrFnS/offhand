@@ -95,8 +95,8 @@ its top left. A session that sent no such picture refuses a point.
 | `toggle`, `check`, `uncheck`, `expand`, `collapse`, `select` | `expand #8` | built |
 | `window` | `window front`, `window move 100,80`, `window resize 900x600`, `window minimize`, `window maximize`, `window restore` | built |
 | `hold`, `release` | `hold shift`, `hold mouse #3`, `release mouse` | built |
-| `look`, `say`, `done` | `look screenshot`, `done "Saved"` | `done` in `offhand run` only; `look` is [#191](https://github.com/YrFnS/offhand/issues/191), `say` is [#235](https://github.com/YrFnS/offhand/issues/235) |
-| `circle`, `box`, `arrow`, `highlight`, `note`, `clear` | `circle #42 "Dark mode" red` | built, in guide mode |
+| `look`, `done` | `look screenshot`, `done "Saved"` | `done` in `offhand run` only; `look` is [#191](https://github.com/YrFnS/offhand/issues/191) |
+| `circle`, `box`, `arrow`, `highlight`, `note`, `say`, `clear` | `circle #42 "Dark mode" red`, `box 100,200 400,350`, `say "Saving the file"` | built, in every mode but a dry run; `say` writes on the screen, and a spoken one is [#235](https://github.com/YrFnS/offhand/issues/235) |
 
 ## What works
 
@@ -150,6 +150,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `close` for an app: unasked for one the session opened itself, never by force | A G | compiles | compiles | none |
 | `upload` hands a file to a web page or an app, in the file dialog it opened: the common one of Windows, and that of GTK 3 on the agent's own desktop of Linux; the person is asked about every file | B U | compiles | works | none |
 | Guide mode: every line that acts is refused, and shapes with a text point at elements for the person | D F G | works | works | none |
+| What an agent draws while it works: a shape at an element, at a pixel or over an area, and a text at no place (`say`), each text after the mark `offhand: `; in the modes that act it goes by itself, and none of it shows while the session asks its question | D F G | compiles | compiles | none |
 | A frame around the next element and a bar that says what the session does, both off by default, click-through and in no picture of offhand's | A D F G | works | works | none |
 | Notifications of the apps on the agent's own desktop, read, pressed and dismissed as a window `Notifications` | A | none | works | none |
 | `toggle`, `check`, `uncheck`, `expand`, `collapse` and `select` | A | works | works | none |

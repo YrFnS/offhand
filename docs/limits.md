@@ -27,10 +27,30 @@ of these is an open fault: those are in the
   next window needs a new yes. While the command runs it counts as one more agent,
   so an agent may not press the stop key itself where one press of it stops all
   (`safety.stop_presses = 1`).
-- The shapes of guide mode stay while the window under them moves or scrolls,
-  until `clear`, the next answer after a stop, or the end of offhand. They are
-  drawn at an element that shows, on the person's desktop only, and in no other
-  mode. With `offhand act` they go when the command ends.
+- What an agent draws (`circle`, `box`, `arrow`, `highlight`, `note`, `say`)
+  stays where it was drawn while the window under it moves or scrolls. In guide
+  mode it stays until `clear`, the next answer after a stop, or the end of
+  offhand. In the modes that act it also goes by itself, `marks.stay_seconds`
+  after the last line that drew, so a line that draws keeps what is there for
+  that long again. With `offhand act` it goes when the command ends, and a dry
+  run draws nothing.
+- A shape is drawn at an element or a pixel of a window that shows, on the
+  person's desktop only. A session on the agent's own desktop draws no shape,
+  and its `say` is drawn on the person's screen.
+- Every text an agent draws begins with `offhand: `, which no line changes or
+  leaves out. The words after that mark are the agent's, and may repeat what a
+  page or a file told it: they are never offhand's own. A question of offhand's
+  is a window with buttons, and nothing an agent draws has a button or takes a
+  click. While a session asks its question, what it drew is taken away, and it
+  is put back after the answer.
+- A drawing can cover what is under it for as long as it stays.
+  `marks.shapes_most`, `marks.text_chars` and `marks.stay_seconds` bound how
+  much and how long, and no setting lifts them above 200 shapes and texts, 240
+  characters and 600 seconds.
+- The person cannot take one shape or one text away. `clear` is a line of the
+  agent's, and the stop key takes all of them away with the session.
+- A copy of offhand that is ended takes what it drew with it. One that is
+  suspended and not ended takes nothing away until it runs again.
 - The bar of `[marks]` has no buttons, since clicks go through it. The stop key
   stops the session, and a question has its own window. The frame of `[marks]`
   is drawn only where the element's window shows, and not for a point.
