@@ -79,7 +79,8 @@ model was sent and the tokens it wrote; `--json` and `--json-lines` hold it in `
 `input_tokens`, `output_tokens` and `counted_steps`, the number of steps it is
 the sum of. A reply that says none is not counted, and no 0 stands for it;
 neither is a step that asked more than once when one of its replies said
-none or one of its requests failed. The replies of a script and of a
+none or one of its requests got no answer (broke off or ran out of time;
+an answer with an error status costs nothing and is passed over). The replies of a script and of a
 harness say none, and neither does a
 chat-completions endpoint that is asked piece by piece
 (`run.lines_as_they_arrive`) unless it sends its counts unasked. Like the
