@@ -418,10 +418,10 @@ of these is an open fault: those are in the
 - The clipboard is shared with the person's desktop.
 - Typed text and keys go to a control that is a window itself, as those of Windows
   Forms and of the system's own dialogs are, to an element of a web page in a
-  Chromium browser, and to a text field of a WPF app. WinUI, Firefox and other
-  frameworks draw their controls in one window too, and `type` and `key` are
-  refused there: `set` fills a field, and `scroll` or `set` does what a drag
-  would.
+  Chromium browser, to a text field of a WPF app and to a control of a WinUI 3
+  app. Firefox and other frameworks draw their controls in one window too, and
+  `type` and `key` are refused there: `set` fills a field, and `scroll` or `set`
+  does what a drag would.
 - While its window is minimized, a web page or a WPF app takes no text and no
   key there, so those lines are refused until `window restore`. A window of
   Windows Forms takes them as it is.
@@ -433,6 +433,12 @@ of these is an open fault: those are in the
   no menu there, which it did not do in a run either. A tab in a text is refused,
   and `key tab` works. Each character is posted on its own and takes some 15 ms;
   `set` writes a long text at once.
+- Of a WinUI 3 app a control gets text and keys once it reads as the one that has
+  the keyboard of its window, which it is asked to take before each character and
+  each key. One that a flyout or a menu in a window of its own draws is refused,
+  and so is a combo box with its field. Where the window has not exactly one window
+  inside it that takes the keys of what WinUI draws, as with two islands, they
+  stay refused.
 - An app that allows only one copy of itself, and is open on the person's
   desktop, cannot be used there.
 - Some file managers show a window of their own in the place of Windows' file
