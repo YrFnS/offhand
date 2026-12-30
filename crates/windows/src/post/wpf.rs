@@ -108,7 +108,7 @@ pub(crate) fn no_list(kinds: &[UIA_CONTROLTYPE_ID]) -> Result<(), Error> {
 }
 
 /// Whether one of `messages` is a message `of` one of `keys`.
-fn has(messages: &[Message], of: u32, keys: &[u16]) -> bool {
+pub(super) fn has(messages: &[Message], of: u32, keys: &[u16]) -> bool {
     let is = |one: &Message| one.0 == of && keys.iter().any(|key| usize::from(*key) == one.1);
     messages.iter().any(is)
 }

@@ -418,10 +418,10 @@ of these is an open fault: those are in the
 - The clipboard is shared with the person's desktop.
 - Typed text and keys go to a control that is a window itself, as those of Windows
   Forms and of the system's own dialogs are, to an element of a web page in a
-  Chromium browser, and to a text field of a WPF app. WinUI, Firefox and other
-  frameworks draw their controls in one window too, and `type` and `key` are
-  refused there: `set` fills a field, and `scroll` or `set` does what a drag
-  would.
+  Chromium browser, to a text field of a WPF app and to a control of a WinUI 3
+  app. Firefox and other frameworks draw their controls in one window too, and
+  `type` and `key` are refused there: `set` fills a field, and `scroll` or `set`
+  does what a drag would.
 - While its window is minimized, a web page or a WPF app takes no text and no
   key there, so those lines are refused until `window restore`. A window of
   Windows Forms takes them as it is.
@@ -433,6 +433,34 @@ of these is an open fault: those are in the
   no menu there, which it did not do in a run either. A tab in a text is refused,
   and `key tab` works. Each character is posted on its own and takes some 15 ms;
   `set` writes a long text at once.
+- Of a WinUI 3 app a control gets text and keys once it reads as the one that has
+  the keyboard of its window, which it is asked to take before each character and
+  each key. After each character of a text it is read again, and a control that
+  has given the keyboard to another gets no more of the text: the line is refused
+  with how many characters were posted.
+  - Escape is posted for no control, and Enter, which a line break is too, only
+    for a button, which it presses. A dialog gives both to its default or cancel
+    button unless the control that has the keyboard takes them, and the line names
+    neither button: `click` the one that is meant. A check box does not take
+    Enter. Space goes to any control.
+  - Refused as well: a control in a window that another window owns or that is
+    never the active one, as a flyout or a menu in a window of its own; a window
+    that takes no input, as behind a dialog of its app; a combo box with its
+    field; and the window inside that takes the keys, when a line names it as an
+    element. Where the window has not exactly one window inside it that takes the
+    keys of what WinUI draws, as with two islands, they stay refused.
+  - What ran, with Windows App SDK 2.7.2 on Windows Server 2025: ten lines for two
+    text fields and a button, with text, letters outside ASCII, End, Backspace,
+    Tab, Shift+Tab, Ctrl+A, and Enter and Space on the button. A line with one key
+    took 21 to 29 ms, one with three characters 43 ms. Not run: a check box, a
+    list, a field in a dialog or in a flyout, a window that is minimized, and what
+    the read after each character adds.
+- In a web page, a WPF app and a WinUI 3 app every key asks the element that the
+  last `focus` named to take the keyboard again. So `key tab*2`, or two `key tab`
+  lines, after one `focus` move the keyboard one control on, not two: write
+  `focus #N` for the control that is meant, which `observe` lists.
+- A key that is not Enter, Escape or Space, such as Delete or F5, can reach an
+  accelerator of the window from any control, as in every framework.
 - An app that allows only one copy of itself, and is open on the person's
   desktop, cannot be used there.
 - Some file managers show a window of their own in the place of Windows' file

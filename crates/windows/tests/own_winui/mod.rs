@@ -16,10 +16,16 @@ use std::time::{Duration, Instant};
 use offhand_core::platform::{Platform, WindowHandle};
 use offhand_windows::WindowsPlatform;
 use windows::Win32::Foundation::{HWND, LPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumChildWindows, EnumThreadWindows, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GetClassNameW,
+    GetGUIThreadInfo, GetWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, WS_EX_NOACTIVATE,
+};
 use windows::core::BOOL;
 
 use crate::own_desk::{runs, wait_for};
+
+pub mod stand;
 
 /// The files of the stand-in's project.
 const PROJECT: [(&str, &str); 6] = [
@@ -189,11 +195,12 @@ pub fn unshown(platform: &mut WindowsPlatform, process: u32, program: &Path) -> 
     )
 }
 
-/// Each window inside `window`, with the name of its class: a WinUI window
-/// has windows of its own inside it, and its elements are none of them.
-pub fn inside(window: WindowHandle) -> Vec<(HWND, String)> {
+/// Has `listed` hand each window it lists to a function, and gives them all.
+fn windows(
+    listed: impl FnOnce(unsafe extern "system" fn(HWND, LPARAM) -> BOOL, LPARAM),
+) -> Vec<HWND> {
     unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
-        // SAFETY: `found` is the pointer `inside` gave `EnumChildWindows`,
+        // SAFETY: `found` is the pointer `windows` gave the call that lists,
         // which calls back only on that thread and before it returns, so
         // the vector is alive and nothing else touches it.
         let found = unsafe { &mut *(found.0 as *mut Vec<HWND>) };
@@ -202,17 +209,88 @@ pub fn inside(window: WindowHandle) -> Vec<(HWND, String)> {
     }
 
     let mut found: Vec<HWND> = Vec::new();
-    let window = HWND(window.0 as usize as *mut _);
+    listed(collect, LPARAM(&raw mut found as isize));
+    found
+}
+
+/// Each window inside `window`, with the name of its class: a WinUI window
+/// has windows of its own inside it, and its elements are none of them.
+pub fn inside(window: WindowHandle) -> Vec<(HWND, String)> {
+    within(HWND(window.0 as usize as *mut _))
+}
+
+fn within(window: HWND) -> Vec<(HWND, String)> {
     // SAFETY: `collect` turns the parameter back into the vector it points
-    // to, and the vector outlives the call.
-    _ = unsafe { EnumChildWindows(Some(window), Some(collect), LPARAM(&raw mut found as isize)) };
-    let named = |inside: HWND| {
-        let mut class = [0_u16; 128];
-        // SAFETY: the slice is live for the call, which writes no more than
-        // its length into it.
-        let length = unsafe { GetClassNameW(inside, &mut class) } as usize;
-        let class = String::from_utf16_lossy(&class[..length.min(class.len())]);
-        (inside, class)
-    };
+    // to, which outlives the call.
+    let found = windows(|collect, found| unsafe {
+        _ = EnumChildWindows(Some(window), Some(collect), found);
+    });
+    let named = |inside: HWND| (inside, class(inside));
     found.into_iter().map(named).collect()
+}
+
+/// The windows of the thread of `window` that are inside no other, each as
+/// its class, whether it is shown, whether Windows names an owner of it,
+/// whether it is one that is never the active window, and the classes of the
+/// windows inside it: what says whether an app drew a flyout in a window of
+/// its own.
+pub fn of_thread(window: WindowHandle) -> Vec<String> {
+    // SAFETY: a handle that names no window makes the first call return 0,
+    // and then nothing is listed; `collect` is as in `within`.
+    let found = windows(|collect, found| unsafe {
+        let thread = GetWindowThreadProcessId(HWND(window.0 as usize as *mut _), None);
+        _ = EnumThreadWindows(thread, Some(collect), found);
+    });
+    let told = |top: HWND| {
+        // SAFETY: the calls take the handle by value, whatever it names.
+        let (shown, owned, style) = unsafe {
+            let owned = GetWindow(top, GW_OWNER).is_ok_and(|owner| !owner.is_invalid());
+            let style = GetWindowLongW(top, GWL_EXSTYLE).cast_unsigned();
+            (IsWindowVisible(top).as_bool(), owned, style)
+        };
+        let never_active = style & WS_EX_NOACTIVATE.0 != 0;
+        let inside: Vec<String> = within(top).into_iter().map(|one| one.1).collect();
+        format!(
+            "{:?} (shown: {shown}, has an owner: {owned}, never the active one: {never_active}) \
+             with inside it {inside:?}",
+            class(top)
+        )
+    };
+    found.into_iter().map(told).collect()
+}
+
+/// Whether Windows says that `window` is minimized.
+pub fn minimized(window: WindowHandle) -> bool {
+    // SAFETY: the call takes the handle by value, whatever it names.
+    unsafe { IsIconic(HWND(window.0 as usize as *mut _)) }.as_bool()
+}
+
+/// The name of the class of `window`, empty for a handle that names none.
+fn class(window: HWND) -> String {
+    let mut class = [0_u16; 128];
+    // SAFETY: the slice is live for the call, which writes no more than its
+    // length into it.
+    let length = unsafe { GetClassNameW(window, &mut class) } as usize;
+    String::from_utf16_lossy(&class[..length.min(class.len())])
+}
+
+/// Which window the thread of `window` has as the one with its keyboard and
+/// as its active one, each by its class: what Windows itself says of a
+/// window that is on no desktop with a keyboard.
+pub fn thread_has(window: WindowHandle) -> String {
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: a handle that names no window makes the first call return 0;
+    // the pointer is to `info`, which says its own size and which the second
+    // call fills.
+    let read = unsafe {
+        let thread = GetWindowThreadProcessId(HWND(window.0 as usize as *mut _), None);
+        GetGUIThreadInfo(thread, &raw mut info)
+    };
+    let (keyboard, active) = (class(info.hwndFocus), class(info.hwndActive));
+    format!(
+        "{read:?}: the keyboard in a window of class {keyboard:?}, active one of class {active:?}"
+    )
 }

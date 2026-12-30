@@ -79,7 +79,7 @@ pub(crate) fn of(list: HWND, wait: Duration) -> Result<Option<HWND>> {
 }
 
 /// Every window inside `window`.
-fn below(window: HWND) -> Vec<HWND> {
+pub(crate) fn below(window: HWND) -> Vec<HWND> {
     unsafe extern "system" fn collect(window: HWND, found: LPARAM) -> BOOL {
         // SAFETY: `found` is the pointer `below` gave `EnumChildWindows`,
         // which calls back only on that thread and before it returns.

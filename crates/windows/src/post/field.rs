@@ -10,7 +10,7 @@ use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, IsWindowVisible};
 
 use super::to_page::unfolded;
-use super::{Message, drawn, held, is_wpf, of_window, queued, receiver, uia, wpf};
+use super::{Message, drawn, held, is_wpf, of_window, queued, receiver, uia, winui, wpf};
 use crate::keys_taken;
 use crate::tree::TreeReader;
 
@@ -27,6 +27,9 @@ enum Way<'a> {
     /// To the session's window, in which WPF draws the element, in parts,
     /// each once the element has the keyboard of that window (`wpf`).
     Wpf(&'a IUIAutomationElement),
+    /// To the window inside the session's that takes the keys of what WinUI
+    /// draws there, in parts, each once the element has the keyboard (`winui`).
+    WinUi(&'a IUIAutomationElement, winui::Taken),
 }
 
 /// Posts `messages`, those of a text or of a key, for the element `to` of
@@ -57,6 +60,14 @@ pub(super) fn post(
         Way::Wpf(element) => wpf::each(messages, |part| {
             send(window, part, &|| wpf::hold(element, window, focus_off))
         }),
+        Way::WinUi(element, (site, kind)) => {
+            let app = winui::App {
+                enabled: &|| winui::enabled(window),
+                take: &|| drawn::hold(element, focus_off),
+                has: &|| winui::has(element),
+            };
+            winui::each(kind, messages, &app, |part, ask| send(site, part, ask))
+        }
     }
 }
 
@@ -92,6 +103,11 @@ fn way(reader: &TreeReader, window: HWND, to: ElementHandle) -> Result<Way<'_>, 
         if wpf::field(element, window)? {
             return Ok(Way::Wpf(element));
         }
+        if let Some(taken) = winui::site(element, window)? {
+            return Ok(Way::WinUi(element, taken));
+        }
+    } else {
+        winui::own_window(&winui::class(own))?;
     }
     // SAFETY: a handle that names no window makes the call return null.
     let root = unsafe { GetAncestor(own, GA_ROOT) };
