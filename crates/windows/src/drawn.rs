@@ -10,7 +10,15 @@
 //! A thread of its own makes and serves it, since a window has to answer what
 //! Windows and other programs send to every window. Dropping `Drawn` ends the
 //! thread, and a process that is killed takes its windows with it.
+//!
+//! What of a drawing goes by itself (`Brief`) is taken away by a timer of the
+//! window, which that thread serves: so it goes when its time is over, whatever
+//! the thread that drew it does then.
 
+#[cfg(test)]
+mod agent_tests;
+#[cfg(test)]
+mod asked_tests;
 #[cfg(test)]
 mod live_tests;
 mod paint;
@@ -20,7 +28,7 @@ mod shape_tests;
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Drawing;
@@ -31,9 +39,10 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HTTRANSPARENT,
-    LWA_ALPHA, MA_NOACTIVATE, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, RegisterClassExW,
-    SetLayeredWindowAttributes, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE,
-    WM_MOUSEACTIVATE, WM_NCHITTEST, WM_PAINT, WM_QUIT, WNDCLASSEXW, WS_POPUP,
+    KillTimer, LWA_ALPHA, MA_NOACTIVATE, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
+    RegisterClassExW, SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity,
+    USER_TIMER_MAXIMUM, USER_TIMER_MINIMUM, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE,
+    WM_MOUSEACTIVATE, WM_NCHITTEST, WM_PAINT, WM_QUIT, WM_TIMER, WNDCLASSEXW, WS_POPUP,
 };
 use windows::core::{PCWSTR, Result as Asked, w};
 
@@ -44,6 +53,8 @@ const CLASS: PCWSTR = w!("offhand drawing");
 const ORDER: u32 = WM_APP;
 /// How long a drawing may take, and the end of the thread.
 const WITHIN: Duration = Duration::from_secs(2);
+/// The timer of the window that ends what goes by itself.
+const BRIEF: usize = 1;
 
 /// A drawing, and where what became of it is said.
 type Order = (Drawing, Sender<Result<(), String>>);
@@ -125,6 +136,28 @@ impl Drop for Window {
     }
 }
 
+/// Sets the window's timer to `after` from now, or takes it away: when it is
+/// over, what goes by itself of the drawing has had its time. Whether it is
+/// set.
+fn times(window: HWND, after: Option<Duration>) -> bool {
+    // SAFETY: the window is this thread's own. The timer has no procedure, so
+    // its message comes to this thread's queue, and one that is not set is
+    // taken away with nothing done.
+    unsafe {
+        match after {
+            Some(after) => {
+                let millis = u32::try_from(after.as_millis()).unwrap_or(USER_TIMER_MAXIMUM);
+                let millis = millis.clamp(USER_TIMER_MINIMUM, USER_TIMER_MAXIMUM);
+                SetTimer(Some(window), BRIEF, millis, None) != 0
+            }
+            None => {
+                _ = KillTimer(Some(window), BRIEF);
+                false
+            }
+        }
+    }
+}
+
 /// What the thread does: makes the window, says its own id, and then draws
 /// what it is given and serves the window until it is told to end.
 fn run(orders: &Receiver<Order>, ready: &Sender<Result<u32, String>>) {
@@ -141,6 +174,8 @@ fn run(orders: &Receiver<Order>, ready: &Sender<Result<u32, String>>) {
     };
     // SAFETY: the call takes no argument.
     _ = ready.send(Ok(unsafe { GetCurrentThreadId() }));
+    // What is left of the drawing once its timer is over, and when that is.
+    let (mut stays, mut over) = (Drawing::default(), None::<Instant>);
     loop {
         // SAFETY: `message` is a live `MSG` for the call to fill.
         let got = unsafe { GetMessageW(&raw mut message, None, 0, 0) };
@@ -151,7 +186,24 @@ fn run(orders: &Receiver<Order>, ready: &Sender<Result<u32, String>>) {
         if message.hwnd.is_invalid() && message.message == ORDER {
             while let Ok((drawing, done)) = orders.try_recv() {
                 let drawn = shape::show(window.0, &drawing);
+                let brief = drawing.brief.as_ref().map(|brief| brief.stays);
+                over = brief.and_then(|brief| Instant::now().checked_add(brief));
+                stays = drawing.left(Duration::MAX);
+                if !times(window.0, brief) && brief.is_some() {
+                    // With no timer to end it, it is not left there.
+                    _ = shape::show(window.0, &stays);
+                }
                 _ = done.send(drawn.map_err(|error| error.message()));
+            }
+            continue;
+        }
+        if message.hwnd == window.0 && message.message == WM_TIMER {
+            // A timer set before the last drawing may still tell: only the
+            // time of that drawing counts.
+            let left = over.and_then(|over| over.checked_duration_since(Instant::now()));
+            let left = left.filter(|left| !left.is_zero());
+            if !times(window.0, left) {
+                _ = shape::show(window.0, &stays);
             }
             continue;
         }
@@ -166,6 +218,8 @@ pub(crate) struct Drawn {
     /// The thread's id, for the messages it is sent.
     id: u32,
     orders: Sender<Order>,
+    /// What it was last given to draw, and when.
+    last: Option<(Drawing, Instant)>,
 }
 
 fn failed(why: &str) -> Error {
@@ -187,12 +241,14 @@ impl Drawn {
             thread: Some(thread),
             id: id.map_err(|why| failed(&why))?,
             orders,
+            last: None,
         })
     }
 
     /// Draws `drawing` in the place of the one before, and returns once the
     /// window has it.
-    pub(crate) fn draw(&self, drawing: &Drawing) -> Result<(), Error> {
+    pub(crate) fn draw(&mut self, drawing: &Drawing) -> Result<(), Error> {
+        self.last = Some((drawing.clone(), Instant::now()));
         let (done, told) = mpsc::channel();
         let ended = |_| failed("its thread ended");
         self.orders.send((drawing.clone(), done)).map_err(ended)?;
@@ -202,6 +258,13 @@ impl Drawn {
         let drawn = told.recv_timeout(WITHIN);
         let drawn = drawn.map_err(|_| failed("it was not drawn in time"))?;
         drawn.map_err(|why| failed(&why))
+    }
+}
+
+impl Drawn {
+    /// Ends it, window and all, and gives what it was last given to draw.
+    pub(crate) fn last(mut self) -> Option<(Drawing, Instant)> {
+        self.last.take()
     }
 }
 

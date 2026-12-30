@@ -11,7 +11,7 @@ use windows::Win32::Graphics::Gdi::{
     UpdateWindow,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos,
+    HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow,
 };
 use windows::core::{Error, Result};
 
@@ -86,18 +86,18 @@ pub(super) fn place(at: At, size: (u32, u32), display: &Display) -> Bounds {
 
 fn laid(window: HWND, drawing: &Drawing) -> std::result::Result<Laid, Failed> {
     let mut laid = Laid::default();
-    for form in &drawing.forms {
+    for form in drawing.all_forms() {
         let colour = form.colour.rgb();
         laid.parts
             .extend(form.parts.iter().map(|part| (*part, colour)));
     }
-    if drawing.labels.is_empty() {
+    if drawing.all_labels().next().is_none() {
         return Ok(laid);
     }
     let displays = display_list::list()?;
     let main = displays.iter().find(|one| one.primary);
     let main = main.or_else(|| displays.first());
-    for label in &drawing.labels {
+    for label in drawing.all_labels() {
         let on = match label.at {
             At::Point(x, y) => displays.iter().find(|one| one.bounds.holds(x, y)),
             At::Corner(_) => None,
@@ -141,12 +141,15 @@ fn region(places: &[Bounds], from: (i32, i32)) -> Result<HRGN> {
 }
 
 /// Shows `drawing` in `window`, in front of every other and activating none.
+/// A drawing of nothing hides the window.
 pub(super) fn show(window: HWND, drawing: &Drawing) -> Result<()> {
     let laid = laid(window, drawing).map_err(|error| Error::new(E_FAIL, error.message))?;
     let parts = laid.parts.iter().map(|(place, _)| *place);
     let lines = laid.lines.iter().map(|line| line.place);
     let places: Vec<Bounds> = parts.chain(lines).collect();
     let Some([left, top, right, bottom]) = whole(&places) else {
+        // SAFETY: the window is this thread's own, and the call takes numbers.
+        _ = unsafe { ShowWindow(window, SW_HIDE) };
         return Ok(());
     };
     let region = region(&places, (left, top))?;
