@@ -353,6 +353,9 @@ pub(super) fn perform(
         }
         // Before it goes out: one that fails can have reached the app.
         person.posted = true;
+        if let Some(second) = &second {
+            second.posting(event);
+        }
         stop_key.posting(event, || held.post(event), sleep)?;
         person.sent.count(event);
         Ok(())

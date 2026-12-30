@@ -1,0 +1,4 @@
+# A pressed button stays down for a tenth of a second: long enough for a test
+# to tell this file's time from the default.
+[drive]
+button_down_millis = 100

@@ -231,6 +231,16 @@ fn an_app_gets_time_to_answer_the_first_click_and_a_slow_look_is_part_of_it() {
         !time.is_zero() && time <= Duration::from_millis(150),
         "{time:?}"
     );
+    // And so is a press that takes its time to post: the two presses stay
+    // as close for the app as they were.
+    let mut screen = clicked(named("Apples"));
+    (screen.slow, screen.held) = (Duration::from_millis(200), Duration::from_millis(100));
+    let time = waited_on(&mut screen, DOUBLE);
+    assert!(time <= Duration::from_millis(50), "{time:?}");
+    // A fast look leaves the whole wait beside a press that takes that long.
+    let mut screen = clicked(named("Apples"));
+    screen.held = Duration::from_millis(100);
+    assert_eq!(waited_on(&mut screen, DOUBLE), Duration::from_millis(200));
 }
 
 #[test]
