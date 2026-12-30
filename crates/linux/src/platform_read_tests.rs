@@ -198,7 +198,7 @@ fn frame_of(title: &str, process: u32, inner: Bounds, outer: Bounds) -> (Bus, Re
         outer,
         alone: true,
     };
-    let found = frame::find(&mut bus, process, &window);
+    let found = frame::find(&mut bus, process, &window, || Ok(true));
     (bus, found)
 }
 

@@ -144,22 +144,40 @@ fn asks(
     Ok(marked.is_some_and(|read| read.type_ != x11rb::NONE))
 }
 
-/// How many of the windows the window manager manages are of the process
-/// `process` and have the title `named`, the whole of it and to the letter.
-pub(crate) fn alike(desktop: &Desktop, process: u32, named: &str) -> Result<usize, Error> {
+/// Whether the window manager lists the window `id`, and no other window
+/// of the process `process` under the title `named` (`sole_of`).
+pub(crate) fn sole(desktop: &Desktop, id: Id, process: u32, named: &str) -> Result<bool, Error> {
     let clients = desktop.atoms._NET_CLIENT_LIST;
     let clients = desktop.property(desktop.root, clients, u32::MAX)?;
     let clients = clients.as_ref().and_then(GetPropertyReply::value32);
-    let clients: Vec<Id> = clients.map(Iterator::collect).unwrap_or_default();
-    let mut alike = 0;
-    for id in clients {
-        let by = desktop.property(id, desktop.atoms._NET_WM_PID, 1)?;
-        let same = by.as_ref().and_then(first_number) == Some(process);
-        if same && title(desktop, id)?.as_deref() == Some(named) {
-            alike += 1;
+    let mut listed = Vec::new();
+    for client in clients.into_iter().flatten() {
+        let by = desktop.property(client, desktop.atoms._NET_WM_PID, 1)?;
+        listed.push((client, by.as_ref().and_then(first_number)));
+    }
+    sole_of(&listed, id, process, named, |id| title(desktop, id))
+}
+
+/// Whether `id` is the one window of `listed`, each with the process it
+/// names, that is of the process `process` and has the title `named`, the
+/// whole of it and to the letter. `title` reads a window's title, and is
+/// asked for the windows of that process only. A window that is not listed
+/// is not the one, whatever else is: the one that is listed under its title
+/// is then another.
+pub(crate) fn sole_of(
+    listed: &[(Id, Option<u32>)],
+    id: Id,
+    process: u32,
+    named: &str,
+    mut title: impl FnMut(Id) -> Result<Option<String>, Error>,
+) -> Result<bool, Error> {
+    let mut alike = Vec::new();
+    for (window, by) in listed {
+        if *by == Some(process) && title(*window)?.as_deref() == Some(named) {
+            alike.push(*window);
         }
     }
-    Ok(alike)
+    Ok(alike == [id])
 }
 
 /// What is seen right now of the window `id` names.

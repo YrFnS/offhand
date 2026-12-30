@@ -492,18 +492,31 @@ of these is an open fault: those are in the
 - GTK 3 keeps no cache of its elements, so a large window is read level by
   level: 12,036 elements took 1.36 s.
 - A program built on GTK 4 gives no place on the screen for its windows and
-  what is in them: asked where on the screen one is, it answers with the corner
-  of the screen and the element's size (GTK 4.22, by its source). offhand takes
-  that for no place only once two elements of the window show it: each is at
-  a place of its own in the window, away from its corner, and both are said to
-  be at the corner of the screen. A window whose first levels hold no two such
-  elements is refused, unless it is at that corner itself. So its window is
-  found by its title alone, and only when it is the one window of its process
-  with that title: two windows of it with one title are refused, and so is one
-  whose accessible name is another than its title. Its elements have no place, so
-  none is clicked at and none is named at a point of the window; `click`, `set`
-  and `toggle` in background mode go through accessibility calls and need none.
-  GTK 4 refuses to give an element the keyboard on request (`GrabFocus`, by its
+  what is in them: asked where on the screen one is, GTK 4.12 and later answer
+  with the corner of the screen and the element's size (4.12, 4.14 and 4.22 by
+  their source; 4.22 was run). offhand takes that for no place only once two
+  elements of the window show it: each is at a place of its own in the window,
+  away from its corner, and both are said to be at the corner of the screen.
+  They are looked for 8 levels deep, among the first 64 elements of each. The
+  window is then found by its title alone, and only when the window manager
+  lists it and lists no other window of its process under that title: two
+  windows of it with one title are refused, so is one whose accessible name is
+  another than its title, and so is one the window manager does not list.
+- A GTK 4 window that holds no two such elements is refused, unless it is at
+  that corner of the screen itself and as large as its frame is said to be.
+  With one such element in it, what is in it is then read with no place; with
+  none, with the places its app gives.
+- GTK 4.6 to 4.10 answer with the place in the window instead (by their source;
+  not run), which those elements show to be places. A window of theirs is
+  refused unless it is at the corner of the screen. Ubuntu 22.04 has 4.6.
+- The elements of a GTK 4 window have no place, so none is clicked at and none
+  is named at a point of the window. `click`, `set` and `toggle` in background
+  mode go through accessibility calls and need none: a press of a button and a
+  text set in a field showed in the next read.
+- `toggle` on a check box of a GTK 4 window is refused: GTK 4 gives a check box
+  no action to call (4.22, by its source, and run). A button has `click` and a
+  switch `toggle`.
+- GTK 4 refuses to give an element the keyboard on request (`GrabFocus`, by its
   source; not run), so nothing offhand does moves the keyboard to a field of
   such a window.
 - A read of a window ends at 50,000 elements, and the snapshot then says that

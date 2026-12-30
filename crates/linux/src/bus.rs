@@ -94,8 +94,9 @@ pub(crate) struct Bus {
     /// The connection that holds each name that was called, by its own
     /// name, as the bus said when the name was first called.
     holders: HashMap<String, String>,
-    /// The app of the frame that was found over this connection gives its
-    /// elements no place on the screen (`frame`), so none is read of them.
+    /// What is in the frame that was found over this connection is read
+    /// with no place: its app gives none on the screen, or one that is not
+    /// true (`frame`).
     pub(crate) placeless: bool,
 }
 
