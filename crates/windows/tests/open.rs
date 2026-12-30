@@ -13,11 +13,18 @@
 //! A second test opens a folder it makes in the temporary folder, and knows
 //! the window by that folder's name in its title. The app that shows folders
 //! is the person's own, so the test stops no process: it asks that one
-//! window to close, and removes the folder. Neither opens an address: that
-//! goes to the person's own browser, where the test could close nothing it
-//! opened (`own_browser_open.rs` opens one on a desktop of offhand's own).
+//! window to close, and removes the folder. Two more open a web address,
+//! on the agent's own desktop and in the person's own browser: they are in
+//! `open/address.rs`, which says what they leave open.
 
 #![cfg(windows)]
+
+#[path = "open/address.rs"]
+mod address;
+#[allow(dead_code)]
+mod own_desk;
+#[allow(dead_code)]
+mod own_page_site;
 
 use std::ffi::c_void;
 use std::fs;
