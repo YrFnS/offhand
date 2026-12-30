@@ -16,7 +16,7 @@ use std::time::Instant;
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Answer;
 use windows::Win32::Foundation::{HANDLE, WAIT_ABANDONED_0, WAIT_FAILED, WAIT_OBJECT_0};
-use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
+use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 use windows::Win32::UI::WindowsAndMessaging::{
     MWMO_NONE, MsgWaitForMultipleObjectsEx, PEEK_MESSAGE_REMOVE_TYPE, QS_ALLINPUT,
 };
@@ -92,4 +92,25 @@ impl Turn {
             }
         }
     }
+}
+
+/// Whether a question that goes by `name` has the turn now. It is for a
+/// thread that asks none: the one that has the turn would be told that
+/// nobody has. Where Windows cannot tell, one counts as shown.
+pub(crate) fn taken(name: PCWSTR) -> bool {
+    // SAFETY: the name ends in a zero and outlives the call. The handle is
+    // this function's own, and `Owned` closes it once.
+    let mutex = unsafe { CreateMutexW(None, false, name).map(|mutex| Owned::new(mutex)) };
+    let Ok(mutex) = mutex else {
+        return true;
+    };
+    // SAFETY: the handle is open, and the call waits for no time.
+    let free = unsafe { WaitForSingleObject(*mutex, 0) };
+    if free != WAIT_OBJECT_0 && free != WAIT_ABANDONED_0 {
+        return true;
+    }
+    // It was free, and is again at once: no question waits for this look.
+    // SAFETY: this thread took the mutex just above.
+    _ = unsafe { ReleaseMutex(*mutex) };
+    false
 }

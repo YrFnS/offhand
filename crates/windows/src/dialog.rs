@@ -102,7 +102,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostQuitMessage, QS_ALLINPUT, USER_TIMER_MAXIMUM, WM_MOUSEMOVE, WM_QUIT,
 };
 
-use self::turn::Turn;
+pub(crate) use self::turn::{Turn, taken};
 pub(crate) use self::window::CLASS;
 use self::window::Shown;
 #[cfg(test)]
@@ -122,6 +122,13 @@ pub(crate) const GRACE: Duration = Duration::from_millis(500);
 /// How long the question waits at most between two looks at its deadline
 /// and at where it stands among the windows.
 const TICK: Duration = Duration::from_millis(50);
+
+/// Whether a question of any offhand of this session has its turn now: it is
+/// shown, or is about to be (`turn`). Nothing an agent drew shows meanwhile
+/// (`drawn`).
+pub(crate) fn asked() -> bool {
+    taken(turn::NAME)
+}
 
 /// A button of the question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

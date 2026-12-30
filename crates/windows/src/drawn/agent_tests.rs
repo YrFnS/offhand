@@ -6,9 +6,8 @@
 //! `cargo test -p offhand-windows --lib drawn::agent_tests -- --ignored --nocapture`.
 //!
 //! One test here moves the pointer and clicks once, on a window it makes. The
-//! others post nothing. What a first run may find otherwise than written here
-//! is told in a line that begins `NOT VERIFIED`, and what it found in one that
-//! begins `RAN`.
+//! others post nothing. Where the text at no place shows is told in a line
+//! that begins `RAN`, or `NOT VERIFIED` where a first run finds it elsewhere.
 
 use std::ffi::c_void;
 use std::sync::PoisonError;
@@ -43,7 +42,7 @@ use super::live_tests::{AROUND, TURN, pixel, shown_and_in_no_picture};
 use crate::WindowsPlatform;
 
 /// A filled part of a drawing, right of `AROUND`.
-const FILLED: Bounds = Bounds {
+pub(super) const FILLED: Bounds = Bounds {
     x: 520,
     y: 160,
     width: 80,
@@ -104,7 +103,7 @@ pub(super) fn shows(window: HWND) -> bool {
 }
 
 /// Whether the point of the screen is a part of the window of a drawing.
-fn of_the_drawing(window: HWND, x: i32, y: i32) -> bool {
+pub(super) fn of_the_drawing(window: HWND, x: i32, y: i32) -> bool {
     let mut place = RECT::default();
     // SAFETY: the handles are taken by value, `place` outlives its call, and
     // the region is made here and deleted here, once.
@@ -121,7 +120,7 @@ fn of_the_drawing(window: HWND, x: i32, y: i32) -> bool {
 }
 
 /// Whether `so` came to hold within four seconds.
-fn came(so: impl Fn() -> bool) -> bool {
+pub(super) fn came(so: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(4);
     while !so() && Instant::now() < deadline {
         sleep(Duration::from_millis(50));
@@ -207,16 +206,13 @@ fn what_goes_by_itself_is_gone_after_its_time_and_the_rest_stays() {
     let hidden = came(|| !shows(window));
     drop(drawn);
     assert!(drawing_window().is_none(), "it is gone");
-    if gone && stays && shown && hidden {
-        println!(
-            "RAN: what goes by itself was gone two seconds after it was drawn, and the rest stayed"
-        );
-    } else {
-        println!(
-            "NOT VERIFIED: what goes by itself: after its two seconds it was gone: {gone}, with the \
-             rest still there: {stays}; alone it was shown: {shown}, and then hidden: {hidden}"
-        );
-    }
+    assert!(
+        gone,
+        "what goes by itself is gone when its two seconds are over"
+    );
+    assert!(stays, "what stays is still there then");
+    assert!(shown, "what goes by itself shows at first, also alone");
+    assert!(hidden, "the window is hidden once all of it has gone");
 }
 
 fn pointer() -> POINT {
@@ -314,20 +310,11 @@ fn a_click_at_a_drawn_place_goes_to_the_window_under_it() {
     _ = ends.send(());
     app.join().expect("the app ends");
     drop(drawn);
-    if !ready {
-        println!(
-            "NOT VERIFIED: a click through a drawing: the pointer went to {arrived:?} for \
-             {at:?}, and the window there was the one made: {}",
-            there == under
-        );
-        return;
-    }
+    assert_eq!(there, under, "the window at a drawn place is the one under");
+    assert!(ready, "the pointer went to {arrived:?} for {at:?}");
     assert!(
         reached,
         "the click at a drawn place went to the window under"
     );
-    println!(
-        "RAN: a click at {at:?}, a pixel of a drawing, went to the window under it; the \
-         drawing was still there after it: {still}"
-    );
+    assert!(still, "the drawing is still there after the click");
 }

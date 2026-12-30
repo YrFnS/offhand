@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{PEEK_MESSAGE_REMOVE_TYPE, PostQuit
 use windows::core::{HSTRING, PCWSTR};
 
 use super::next;
-use super::turn::Turn;
+use super::turn::{Turn, taken};
 
 fn name(of: &str) -> HSTRING {
     HSTRING::from(format!("Local\\offhand test {of} {}", std::process::id()))
@@ -82,4 +82,20 @@ fn a_thread_that_is_asked_to_end_while_it_waits_asks_nothing_and_still_ends() {
         (WM_QUIT, 7),
         "for the loop around the question"
     );
+}
+
+#[test]
+fn a_look_sees_a_turn_that_is_taken_and_takes_none_itself() {
+    let name = name("looked at");
+    let at = PCWSTR(name.as_ptr());
+    assert!(!taken(at), "nobody has it");
+    let first = Turn::take(at, Instant::now() + Duration::from_secs(5));
+    let first = first.expect("Windows has turns");
+    let first = first.expect("the look left it free");
+    // From another thread: the one that has the turn would take it again.
+    let other = name.clone();
+    let looked = spawn(move || taken(PCWSTR(other.as_ptr())));
+    assert!(looked.join().expect("the thread ends"), "it is taken");
+    drop(first);
+    assert!(!taken(at), "and free once it is given back");
 }

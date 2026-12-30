@@ -11,14 +11,18 @@
 //! Windows and other programs send to every window. Dropping `Drawn` ends the
 //! thread, and a process that is killed takes its windows with it.
 //!
-//! What of a drawing goes by itself (`Brief`) is taken away by a timer of the
-//! window, which that thread serves: so it goes when its time is over, whatever
-//! the thread that drew it does then.
+//! A timer of the window, which that thread serves, has it look every
+//! `layer::LOOK`. So what of a drawing goes by itself (`Brief`) goes when its
+//! time is over, whatever the thread that drew it does then; and nothing of it
+//! shows while a question of any offhand has its turn (`layer`).
 
 #[cfg(test)]
 mod agent_tests;
 #[cfg(test)]
 mod asked_tests;
+mod layer;
+#[cfg(test)]
+mod layer_tests;
 #[cfg(test)]
 mod live_tests;
 mod paint;
@@ -30,6 +34,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use self::layer::{LOOK, Layer};
+
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Drawing;
 use windows::Win32::Foundation::{
@@ -39,10 +45,9 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HTTRANSPARENT,
-    KillTimer, LWA_ALPHA, MA_NOACTIVATE, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-    RegisterClassExW, SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity,
-    USER_TIMER_MAXIMUM, USER_TIMER_MINIMUM, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE,
-    WM_MOUSEACTIVATE, WM_NCHITTEST, WM_PAINT, WM_QUIT, WM_TIMER, WNDCLASSEXW, WS_POPUP,
+    LWA_ALPHA, MA_NOACTIVATE, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, RegisterClassExW,
+    SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WM_APP,
+    WM_CLOSE, WM_MOUSEACTIVATE, WM_NCHITTEST, WM_PAINT, WM_QUIT, WM_TIMER, WNDCLASSEXW, WS_POPUP,
 };
 use windows::core::{PCWSTR, Result as Asked, w};
 
@@ -53,8 +58,8 @@ const CLASS: PCWSTR = w!("offhand drawing");
 const ORDER: u32 = WM_APP;
 /// How long a drawing may take, and the end of the thread.
 const WITHIN: Duration = Duration::from_secs(2);
-/// The timer of the window that ends what goes by itself.
-const BRIEF: usize = 1;
+/// The timer of the window that has it look.
+const LOOKS: usize = 1;
 
 /// A drawing, and where what became of it is said.
 type Order = (Drawing, Sender<Result<(), String>>);
@@ -80,7 +85,9 @@ unsafe extern "system" fn serve(window: HWND, message: u32, w: WPARAM, l: LPARAM
 struct Window(HWND);
 
 impl Window {
-    /// Makes the window, hidden and of no size.
+    /// Makes the window, hidden and of no size, with the timer it looks by.
+    /// One that cannot look is not made: nothing would end what goes by
+    /// itself, or take the drawing away for a question.
     fn make() -> Asked<Self> {
         // SAFETY: no name asks for the module this process was started
         // from, which is loaded for as long as the process runs.
@@ -120,10 +127,15 @@ impl Window {
             )
         }?);
         // SAFETY: the window was made just above, by this thread. A layered
-        // window draws once it has its attributes: opaque here.
+        // window draws once it has its attributes: opaque here. The timer has
+        // no procedure, so its message comes to this thread's queue, and it
+        // goes with the window.
         unsafe {
             SetLayeredWindowAttributes(window.0, COLORREF(0), u8::MAX, LWA_ALPHA)?;
             SetWindowDisplayAffinity(window.0, WDA_EXCLUDEFROMCAPTURE)?;
+            if SetTimer(Some(window.0), LOOKS, LOOK.as_millis() as u32, None) == 0 {
+                return Err(windows::core::Error::from_thread());
+            }
         }
         Ok(window)
     }
@@ -133,28 +145,6 @@ impl Drop for Window {
     fn drop(&mut self) {
         // SAFETY: the window was made by this thread and goes once, here.
         _ = unsafe { DestroyWindow(self.0) };
-    }
-}
-
-/// Sets the window's timer to `after` from now, or takes it away: when it is
-/// over, what goes by itself of the drawing has had its time. Whether it is
-/// set.
-fn times(window: HWND, after: Option<Duration>) -> bool {
-    // SAFETY: the window is this thread's own. The timer has no procedure, so
-    // its message comes to this thread's queue, and one that is not set is
-    // taken away with nothing done.
-    unsafe {
-        match after {
-            Some(after) => {
-                let millis = u32::try_from(after.as_millis()).unwrap_or(USER_TIMER_MAXIMUM);
-                let millis = millis.clamp(USER_TIMER_MINIMUM, USER_TIMER_MAXIMUM);
-                SetTimer(Some(window), BRIEF, millis, None) != 0
-            }
-            None => {
-                _ = KillTimer(Some(window), BRIEF);
-                false
-            }
-        }
     }
 }
 
@@ -174,8 +164,7 @@ fn run(orders: &Receiver<Order>, ready: &Sender<Result<u32, String>>) {
     };
     // SAFETY: the call takes no argument.
     _ = ready.send(Ok(unsafe { GetCurrentThreadId() }));
-    // What is left of the drawing once its timer is over, and when that is.
-    let (mut stays, mut over) = (Drawing::default(), None::<Instant>);
+    let mut layer = Layer::default();
     loop {
         // SAFETY: `message` is a live `MSG` for the call to fill.
         let got = unsafe { GetMessageW(&raw mut message, None, 0, 0) };
@@ -185,25 +174,18 @@ fn run(orders: &Receiver<Order>, ready: &Sender<Result<u32, String>>) {
         }
         if message.hwnd.is_invalid() && message.message == ORDER {
             while let Ok((drawing, done)) = orders.try_recv() {
-                let drawn = shape::show(window.0, &drawing);
-                let brief = drawing.brief.as_ref().map(|brief| brief.stays);
-                over = brief.and_then(|brief| Instant::now().checked_add(brief));
-                stays = drawing.left(Duration::MAX);
-                if !times(window.0, brief) && brief.is_some() {
-                    // With no timer to end it, it is not left there.
-                    _ = shape::show(window.0, &stays);
-                }
+                // Nothing of it while a question has its turn: the window
+                // shows it once that is over.
+                let shows = layer.takes(&drawing, crate::dialog::asked(), Instant::now());
+                let drawn = shape::show(window.0, &shows);
                 _ = done.send(drawn.map_err(|error| error.message()));
             }
             continue;
         }
         if message.hwnd == window.0 && message.message == WM_TIMER {
-            // A timer set before the last drawing may still tell: only the
-            // time of that drawing counts.
-            let left = over.and_then(|over| over.checked_duration_since(Instant::now()));
-            let left = left.filter(|left| !left.is_zero());
-            if !times(window.0, left) {
-                _ = shape::show(window.0, &stays);
+            let shows = layer.looks(crate::dialog::asked(), Instant::now());
+            if let Some(shows) = shows {
+                _ = shape::show(window.0, &shows);
             }
             continue;
         }
