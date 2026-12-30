@@ -128,7 +128,7 @@ fn question_mark(desktop: &Desktop) -> Result<Option<Atom>, Error> {
 
 /// Whether a question of an offhand shows on this display now, or is about to:
 /// a window that carries the mark, among those the window manager manages,
-/// those it does not, and the one that wrote itself on the root when it
+/// those it does not, and those that wrote themselves on the root when they
 /// unmapped the drawings (`overlay::asking`), which a window manager may keep
 /// in a frame and in no list. Nothing an agent drew shows meanwhile
 /// (`drawn_rules`).

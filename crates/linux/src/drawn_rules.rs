@@ -23,6 +23,22 @@ use crate::dialog_text::units;
 /// itself.
 pub(crate) const LOOK: Duration = Duration::from_millis(100);
 
+/// The most questions the root is read to name (`noted`).
+pub(crate) const NOTED: u32 = 64;
+
+/// What the root names once the question `question` opens: the questions it
+/// named that are open still, as `was` says of each, and then this one. So a
+/// drawing is back only once no question that unmapped drawings shows, in
+/// whatever order they close. One that closed is named no longer, and of
+/// more than `NOTED` the newest stay.
+pub(crate) fn noted(was: &[(Id, bool)], question: Id) -> Vec<Id> {
+    let open = was.iter().filter(|(id, open)| *open && *id != question);
+    let mut noted: Vec<Id> = open.map(|(id, _)| *id).collect();
+    noted.push(question);
+    let most = usize::try_from(NOTED).unwrap_or(usize::MAX);
+    noted.split_off(noted.len().saturating_sub(most))
+}
+
 /// The windows of a drawing, as the thread that draws it and the thread that
 /// keeps it both know them.
 #[derive(Debug, Default)]

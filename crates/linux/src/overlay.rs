@@ -26,10 +26,12 @@ use x11rb::connection::Connection as _;
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ClipOrdering, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux,
-    PropMode, StackMode, Window as Id, WindowClass,
+    GetPropertyReply, PropMode, StackMode, Window as Id, WindowClass,
 };
 use x11rb::wrapper::ConnectionExt as _;
 
+use crate::capture::Still;
+use crate::drawn_rules::{NOTED, noted};
 use crate::process;
 use crate::stacking::{self, overlap};
 use crate::window_list;
@@ -39,7 +41,7 @@ use crate::x11::{Desktop, lost, there};
 const MARK: &str = "_OFFHAND_OVER";
 
 /// The property of an overlay that a question unmapped: the window of that
-/// question.
+/// question. On the root it holds the windows of the questions that are open.
 const ASKED: &str = "_OFFHAND_ASKED";
 
 /// How long an app has to draw what an overlay lay over, once that is gone.
@@ -177,13 +179,14 @@ fn atom(desktop: &Desktop, name: &str, make: bool) -> Result<Atom, Error> {
 /// whatever the program that drew it does then. Each is found among the
 /// windows of the root, where every overlay is and which no window manager
 /// has to list, and has the question written on it. The root has it written
-/// on it first, for a drawing that is made from now on (`asking`).
+/// on it first, with every other question that is open (`note`), for a
+/// drawing that is made from now on and for one whose question closes while
+/// another shows (`asking`).
 pub(crate) fn hide_drawings(desktop: &Desktop, question: Id) -> Result<(), Error> {
     let conn = desktop.conn();
     let (mark, asked) = (atom(desktop, MARK, true)?, atom(desktop, ASKED, true)?);
     let (window, replace) = (AtomEnum::WINDOW, PropMode::REPLACE);
-    let said = conn.change_property32(replace, desktop.root, asked, window, &[question]);
-    said.map_err(lost)?.ignore_error();
+    note(desktop, asked, question)?;
     let tree = conn.query_tree(desktop.root).map_err(lost)?;
     // All are asked before any is answered: one trip to the server.
     let mut marks = Vec::new();
@@ -203,15 +206,50 @@ pub(crate) fn hide_drawings(desktop: &Desktop, question: Id) -> Result<(), Error
     conn.sync().map_err(lost)
 }
 
-/// The window of the question that last unmapped the drawings, as it wrote
-/// it on the root (`hide_drawings`). It may be gone since.
-pub(crate) fn asking(desktop: &Desktop) -> Result<Option<Id>, Error> {
+/// Writes on the root the questions that are open: those it names that carry
+/// the mark of a question still, and `question` (`drawn_rules::noted`).
+fn note(desktop: &Desktop, asked: Atom, question: Id) -> Result<(), Error> {
+    let conn = desktop.conn();
+    let open = atom(desktop, crate::dialog::MARK, true)?;
+    // The server takes no request of another program from the read to the
+    // writing: a question that opens meanwhile is not written over.
+    let _still = Still::hold(desktop)?;
+    let named = asking(desktop)?;
+    // All are asked before any is answered: one trip to the server.
+    let mut marks = Vec::new();
+    for id in &named {
+        let marked = conn.get_property(false, *id, open, AtomEnum::ANY, 0, 1);
+        marks.push(marked.map_err(lost)?);
+    }
+    let mut was = Vec::new();
+    for (id, marked) in named.into_iter().zip(marks) {
+        // A question that is gone carries no mark.
+        let marked = there(marked.reply())?;
+        was.push((id, marked.is_some_and(|read| read.type_ != x11rb::NONE)));
+    }
+    let all = noted(&was, question);
+    let said = conn.change_property32(
+        PropMode::REPLACE,
+        desktop.root,
+        asked,
+        AtomEnum::WINDOW,
+        &all,
+    );
+    said.map_err(lost)?.ignore_error();
+    Ok(())
+}
+
+/// The windows of the questions that unmapped the drawings and were open
+/// when the last of them did, as that one wrote them on the root (`note`).
+/// Any of them may be gone since.
+pub(crate) fn asking(desktop: &Desktop) -> Result<Vec<Id>, Error> {
     let asked = atom(desktop, ASKED, false)?;
     if asked == x11rb::NONE {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    let said = desktop.property(desktop.root, asked, 1)?;
-    Ok(said.and_then(|read| read.value32()?.next()))
+    let said = desktop.property(desktop.root, asked, NOTED)?;
+    let named = said.as_ref().and_then(GetPropertyReply::value32);
+    Ok(named.map(Iterator::collect).unwrap_or_default())
 }
 
 /// What questions did to the overlays `ids`: whether one unmapped any of them

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use offhand_core::text::{is_invisible, is_unprintable};
 
-use crate::drawn_rules::{Kept, Looked, line};
+use crate::drawn_rules::{Kept, Looked, line, noted};
 
 fn latin(ch: char) -> bool {
     u32::from(ch) < 0x250
@@ -131,6 +131,24 @@ fn nothing_in_a_text_ends_its_line_reorders_it_or_hides_in_it() {
     // What is written so already is drawn the same.
     let twice = shown(&line("agent: Press\\u{202e}Save", &latin, &|_| 8));
     assert_eq!(twice, "agent: Press\\u{202e}Save");
+}
+
+#[test]
+fn the_root_names_every_question_that_is_open() {
+    // The first question is alone there.
+    assert_eq!(noted(&[], 7), [7]);
+    // A second one leaves the first named: when the second closes, the first
+    // is found there still, and no drawing is mapped beside it.
+    assert_eq!(noted(&[(7, true)], 9), [7, 9]);
+    // One that closed is named no longer, whichever it is,
+    assert_eq!(noted(&[(7, true), (9, false)], 11), [7, 11]);
+    assert_eq!(noted(&[(7, false), (9, true)], 11), [9, 11]);
+    // and none is named twice by opening.
+    assert_eq!(noted(&[(7, true)], 7), [7]);
+    // Of more than are read, the newest stay.
+    let many: Vec<_> = (1..=100).map(|id| (id, true)).collect();
+    let kept = noted(&many, 101);
+    assert_eq!((kept.len(), kept[0], kept[63]), (64, 38, 101));
 }
 
 #[test]
