@@ -176,10 +176,14 @@ fn atom(desktop: &Desktop, name: &str, make: bool) -> Result<Atom, Error> {
 /// mapped: so nothing an agent drew shows beside it from its first moment,
 /// whatever the program that drew it does then. Each is found among the
 /// windows of the root, where every overlay is and which no window manager
-/// has to list, and has the question written on it.
+/// has to list, and has the question written on it. The root has it written
+/// on it first, for a drawing that is made from now on (`asking`).
 pub(crate) fn hide_drawings(desktop: &Desktop, question: Id) -> Result<(), Error> {
     let conn = desktop.conn();
     let (mark, asked) = (atom(desktop, MARK, true)?, atom(desktop, ASKED, true)?);
+    let (window, replace) = (AtomEnum::WINDOW, PropMode::REPLACE);
+    let said = conn.change_property32(replace, desktop.root, asked, window, &[question]);
+    said.map_err(lost)?.ignore_error();
     let tree = conn.query_tree(desktop.root).map_err(lost)?;
     // All are asked before any is answered: one trip to the server.
     let mut marks = Vec::new();
@@ -187,7 +191,6 @@ pub(crate) fn hide_drawings(desktop: &Desktop, question: Id) -> Result<(), Error
         let marked = conn.get_property(false, id, mark, AtomEnum::CARDINAL, 0, 1);
         marks.push((id, marked.map_err(lost)?));
     }
-    let (window, replace) = (AtomEnum::WINDOW, PropMode::REPLACE);
     for (id, marked) in marks {
         // One that closed meanwhile carries none, and goes on closing.
         let kind = there(marked.reply())?.and_then(|read| read.value32()?.next());
@@ -198,6 +201,17 @@ pub(crate) fn hide_drawings(desktop: &Desktop, question: Id) -> Result<(), Error
         }
     }
     conn.sync().map_err(lost)
+}
+
+/// The window of the question that last unmapped the drawings, as it wrote
+/// it on the root (`hide_drawings`). It may be gone since.
+pub(crate) fn asking(desktop: &Desktop) -> Result<Option<Id>, Error> {
+    let asked = atom(desktop, ASKED, false)?;
+    if asked == x11rb::NONE {
+        return Ok(None);
+    }
+    let said = desktop.property(desktop.root, asked, 1)?;
+    Ok(said.and_then(|read| read.value32()?.next()))
 }
 
 /// What questions did to the overlays `ids`: whether one unmapped any of them

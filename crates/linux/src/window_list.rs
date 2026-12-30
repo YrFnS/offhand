@@ -127,8 +127,11 @@ fn question_mark(desktop: &Desktop) -> Result<Option<Atom>, Error> {
 }
 
 /// Whether a question of an offhand shows on this display now, or is about to:
-/// a window that carries the mark, among those the window manager manages and
-/// those it does not. Nothing an agent drew shows meanwhile (`drawn_rules`).
+/// a window that carries the mark, among those the window manager manages,
+/// those it does not, and the one that wrote itself on the root when it
+/// unmapped the drawings (`overlay::asking`), which a window manager may keep
+/// in a frame and in no list. Nothing an agent drew shows meanwhile
+/// (`drawn_rules`).
 /// Any window with the mark counts, whoever made it: one too many takes a
 /// drawing away, and never leaves one beside a question.
 pub(crate) fn asked(desktop: &Desktop) -> Result<bool, Error> {
@@ -141,6 +144,7 @@ pub(crate) fn asked(desktop: &Desktop) -> Result<bool, Error> {
     let mut windows: Vec<Id> = managed.map(Iterator::collect).unwrap_or_default();
     let loose = conn.query_tree(desktop.root).map_err(lost)?;
     windows.extend(loose.reply().map_err(lost)?.children);
+    windows.extend(crate::overlay::asking(desktop)?);
     // All are asked before any is answered: one trip to the server.
     let mut marks = Vec::new();
     for id in windows {
