@@ -16,9 +16,11 @@
 //! - Electron: a program named `electron`, which Ubuntu has no package of.
 //!
 //! Each app is one window with the same four controls: a button, a greyed
-//! button, a checked box and a field that holds a text. In the Qt and the
-//! Swing one a press of the button writes `pressed` into the field, which
-//! `toolkit_act_live_tests` tells a press by.
+//! button, a checked box and a field that holds a text. In the Qt, the
+//! Swing and the GTK 4 one a press of the button writes `pressed` into the
+//! field, which `toolkit_act_live_tests` tells a press by. The Qt one
+//! writes down what its field sees of the pointer and of the keyboard
+//! coming to it, with what is selected in it then (`Sample::seen`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -35,7 +37,28 @@ use crate::platform_tests::{
 use crate::tree_tests::flat;
 
 const QT: &str = r#"import sys
+from PyQt5.QtCore import QEvent, QObject
 from PyQt5.QtWidgets import QApplication, QCheckBox, QLineEdit, QPushButton, QVBoxLayout, QWidget
+
+SEEN = {QEvent.FocusIn: "focus", QEvent.MouseButtonPress: "press",
+        QEvent.MouseButtonRelease: "release", QEvent.MouseButtonDblClick: "double click"}
+REASONS = ["mouse", "tab", "backtab", "window", "popup", "shortcut", "menu bar", "other"]
+
+def note(what):
+    with open("seen", "a") as seen:
+        seen.write("%s, selected %r\n" % (what, field.selectedText()))
+
+class Watch(QObject):
+    def eventFilter(self, on, event):
+        try:
+            what = SEEN.get(event.type())
+            if what == "focus":
+                what += " by " + REASONS[int(event.reason())]
+            if what:
+                note(what)
+        except Exception as failed:
+            print(failed, file=sys.stderr)
+        return False
 
 app = QApplication(sys.argv)
 window = QWidget()
@@ -48,6 +71,9 @@ agree = QCheckBox("Agree")
 agree.setChecked(True)
 field = QLineEdit("hello")
 press.clicked.connect(lambda: field.setText("pressed"))
+watch = Watch()
+field.installEventFilter(watch)
+field.selectionChanged.connect(lambda: note("selection changed"))
 for one in (press, greyed, agree, field):
     column.addWidget(one)
 window.show()
@@ -94,7 +120,9 @@ agree = Gtk.CheckButton(label="Agree")
 agree.set_active(True)
 field = Gtk.Entry()
 field.set_text("hello")
-for one in (Gtk.Button(label="Press"), greyed, agree, field):
+press = Gtk.Button(label="Press")
+press.connect("clicked", lambda button: field.set_text("pressed"))
+for one in (press, greyed, agree, field):
     column.append(one)
 window.set_child(column)
 window.present()
@@ -129,6 +157,15 @@ pub(crate) struct Kit {
 pub(crate) struct Sample {
     _app: Started,
     home: PathBuf,
+}
+
+impl Sample {
+    /// What the app wrote down of what it saw, a line for each thing, or
+    /// nothing where its sample writes none.
+    pub(crate) fn seen(&self) -> Vec<String> {
+        let seen = fs::read_to_string(self.home.join("seen")).unwrap_or_default();
+        seen.lines().map(str::to_owned).collect()
+    }
 }
 
 impl Drop for Sample {
@@ -299,12 +336,12 @@ fn a_swing_window_is_read_and_what_came_is_printed() {
     }
 }
 
-#[test]
-#[ignore = "starts a window manager and a GTK 4 app on the X display"]
-fn a_gtk4_window_is_read_and_what_came_is_printed() {
+/// The GTK 4 sample, or None, and said, where what it needs is not there.
+pub(crate) fn gtk4() -> Option<Kit> {
     let there = "import gi; gi.require_version('Gtk', '4.0')";
     if !runs("python3", &["-c", there]) {
-        return missing("gtk4", "python3 with PyGObject and GTK 4", true);
+        missing("gtk4", "python3 with PyGObject and GTK 4", true);
+        return None;
     }
     let mut command = Command::new("python3");
     // It draws with Cairo, since the display may have no OpenGL, and puts
@@ -314,12 +351,20 @@ fn a_gtk4_window_is_read_and_what_came_is_printed() {
         .env("GDK_BACKEND", "x11")
         .env("GSK_RENDERER", "cairo")
         .env("GTK_A11Y", "atspi");
-    read(Kit {
+    Some(Kit {
         name: "gtk4",
         title: "Offhand GTK 4 Sample",
         files: &[("sample.py", GTK4)],
         command,
-    });
+    })
+}
+
+#[test]
+#[ignore = "starts a window manager and a GTK 4 app on the X display"]
+fn a_gtk4_window_is_read_and_what_came_is_printed() {
+    if let Some(kit) = gtk4() {
+        read(kit);
+    }
 }
 
 #[test]
