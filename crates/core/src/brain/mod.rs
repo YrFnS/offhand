@@ -13,7 +13,7 @@
 //! replies for each turn and `noted` what it wrote down in them for
 //! itself, `words` holds what the model
 //! is told (offhand's rules, then the person's notes from the config
-//! file), `timing` how long each part of a step took, and `ends`
+//! file), `timing` how long each part of a step took and what its replies cost in tokens, and `ends`
 //! what ends a run whatever the model wants, and `script` is the model that reads its replies from a text,
 //! for demos and tests.
 //!
@@ -47,7 +47,7 @@ pub use plain::is_plain;
 pub use script::Scripted;
 pub use step::{Check, End, Step, Took};
 pub use task::run;
-pub use timing::{Ended, Timing};
+pub use timing::{Ended, Timing, Tokens};
 
 #[cfg(test)]
 mod again_tests;

@@ -22,7 +22,8 @@
 //!
 //! The text prints as the run goes: its first line before the first step,
 //! each step as soon as what became of it is known, and the line that
-//! says how the task ended once it has. `--json` prints the whole run as
+//! says how the task ended once it has, with what the run cost in tokens
+//! where the model's service said so (see `tokens`). `--json` prints the whole run as
 //! one result at its end, and `--json-lines` a line of JSON where the text
 //! prints a step (see `json_lines`).
 
@@ -77,6 +78,7 @@ mod print;
 mod session;
 mod standby;
 mod timing_file;
+mod tokens;
 mod told;
 mod typed;
 mod window;
@@ -137,6 +139,8 @@ mod standby_tests;
 mod stream_tests;
 #[cfg(test)]
 mod timing_tests;
+#[cfg(test)]
+mod tokens_tests;
 #[cfg(test)]
 mod typed_tests;
 #[cfg(test)]

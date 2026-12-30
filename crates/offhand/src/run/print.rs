@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use offhand_core::brain::{Check, End, ModelError, Step, Took};
+use offhand_core::brain::{Check, End, ModelError, Step, Tokens, Took};
 use offhand_core::desktop::Desktop;
 use offhand_core::error::Error;
 use offhand_core::modes::Mode;
@@ -170,10 +170,29 @@ impl Outcome {
         text
     }
 
-    /// The last line of the text, which says how the task ended.
+    /// The end of the text: a line for what the run cost in tokens, when a
+    /// step was counted, and the last line, which says how the task ended.
+    /// That one stays last: a program that starts a run reads it there.
     pub fn end_text(&self) -> String {
         let (_, ended) = self.ended(shown);
-        format!("{ended}\n")
+        let cost = self.tokens().map_or_else(String::new, |(tokens, counted)| {
+            // The sum of some steps must not read as that of all.
+            let of = match self.steps.len() {
+                steps if steps == counted => String::new(),
+                steps => format!(", in {counted} of {steps} steps"),
+            };
+            let (input, output) = (tokens.input, tokens.output);
+            format!("tokens, as the model's service counted them{of}: {input} in, {output} out\n")
+        });
+        format!("{cost}{ended}\n")
+    }
+
+    /// What the steps cost together whose replies named their tokens, and how
+    /// many steps those are. None when no step did: absent, never zero.
+    fn tokens(&self) -> Option<(Tokens, usize)> {
+        let counted = self.steps.iter().filter_map(|step| step.timing.tokens);
+        let steps = counted.clone().count();
+        counted.reduce(Tokens::and).map(|tokens| (tokens, steps))
     }
 
     /// How the task ended: a word for `--json`, and a sentence, which puts
@@ -266,7 +285,10 @@ impl Outcome {
     /// changing did, `changed`, or `unread` when a look could not read the
     /// window); `new_tasks` when the person typed some, each with its `task`
     /// and the number of the step it came `after_step`; and `end`, with
-    /// a `state` that is stable and a `message` for a person.
+    /// a `state` that is stable and a `message` for a person. When the
+    /// model's service named what a reply cost, `end` holds the sum too, as
+    /// `input_tokens` and `output_tokens`, and of how many steps it is, as
+    /// `counted_steps`.
     pub fn to_json(&self) -> Value {
         let steps: Vec<Value> = self.steps.iter().map(step_json).collect();
         // The JSON keeps the whole text, on one line.
@@ -278,6 +300,11 @@ impl Outcome {
             "steps": steps,
             "end": { "state": state, "message": message },
         });
+        if let Some((tokens, counted)) = self.tokens() {
+            data["end"]["input_tokens"] = tokens.input.into();
+            data["end"]["output_tokens"] = tokens.output.into();
+            data["end"]["counted_steps"] = counted.into();
+        }
         if !self.new_tasks.is_empty() {
             let one =
                 |(after, task): &(usize, String)| json!({ "after_step": after, "task": task });

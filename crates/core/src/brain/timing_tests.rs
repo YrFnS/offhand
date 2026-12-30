@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::fixtures::{Told, fake, run_in, run_with, tree, unbound, window};
 use super::model::{Model, ModelError, Turn};
 use super::step::{End, Took};
-use super::timing::Timing;
+use super::timing::{Timing, Tokens};
 use crate::config::{Limits, Run};
 use crate::modes::Mode;
 
@@ -52,6 +52,7 @@ fn each_part_of_each_step_is_timed_and_what_did_not_happen_is_absent() {
         inference: millis(40),
         dispatch,
         response,
+        tokens: None,
     };
     assert_eq!(
         timings,
@@ -85,6 +86,44 @@ fn the_way_to_the_model_is_taken_out_of_its_reply_time() {
     assert!(matches!(ran.steps[0].took, Took::Fail(_)));
     // `fail` ends the task inside the step that used its look.
     assert_eq!(ran.last_look, None);
+}
+
+/// A model whose service counted what its first reply cost, and no other.
+struct Counted {
+    told: Told,
+    spent: Option<Tokens>,
+}
+
+impl Model for Counted {
+    fn reply(
+        &mut self,
+        turn: &Turn<'_>,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<String, ModelError> {
+        self.told.reply(turn, stopped)
+    }
+
+    fn tokens(&mut self) -> Option<Tokens> {
+        self.spent.take()
+    }
+}
+
+#[test]
+fn a_step_holds_what_its_reply_cost_and_nothing_where_nothing_was_counted() {
+    let mut fake = fake();
+    let spent = Tokens {
+        input: 900,
+        output: 12,
+    };
+    let mut model = Counted {
+        told: Told::new(&["wait 1", "fail \"no draft\""]),
+        spent: Some(spent),
+    };
+    let ran = run_with(Mode::DryRun, &mut fake, &mut model);
+    assert_eq!(ran.end, End::Failed("no draft".to_owned()));
+    let tokens: Vec<_> = ran.steps.iter().map(|step| step.timing.tokens).collect();
+    // Absent, which is not zero, and not what the step before it cost.
+    assert_eq!(tokens, [Some(spent), None]);
 }
 
 #[test]

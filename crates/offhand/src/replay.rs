@@ -1,5 +1,5 @@
 //! `offhand replay`: prints how long each step of each run in a timing log
-//! took (see `step_log`). It reads that one file, and no config, no screen
+//! took, and the tokens of a step that was counted (see `step_log`). It reads that one file, and no config, no screen
 //! and no window, and acts on nothing. A line that is not a record of the
 //! log is refused with `invalid_args`, which names the line, and nothing
 //! is printed of the file. The file is read a line at a time and only the
@@ -146,8 +146,12 @@ fn step_text(step: &StepRecord) -> String {
         }
     }
     let times = &step.times;
+    // Only a step that was counted says so.
+    let tokens = step.tokens.map_or_else(String::new, |tokens| {
+        format!(", tokens {} in {} out", tokens.input, tokens.output)
+    });
     format!(
-        "  step {}, {what}: observe {}, transport {}, inference {}, dispatch {}, response {}",
+        "  step {}, {what}: observe {}, transport {}, inference {}, dispatch {}, response {}{tokens}",
         step.step,
         millis(Some(times.observe)),
         millis(times.transport),
@@ -159,7 +163,7 @@ fn step_text(step: &StepRecord) -> String {
 
 fn step_json(step: &StepRecord) -> Value {
     let times = &step.times;
-    json!({
+    let mut data = json!({
         "step": step.step,
         "took": step.took,
         "commands": step.commands,
@@ -172,7 +176,12 @@ fn step_json(step: &StepRecord) -> Value {
         "inference_us": times.inference,
         "dispatch_us": times.dispatch,
         "response_us": times.response,
-    })
+    });
+    if let Some(tokens) = step.tokens {
+        data["input_tokens"] = tokens.input.into();
+        data["output_tokens"] = tokens.output.into();
+    }
+    data
 }
 
 impl Run {

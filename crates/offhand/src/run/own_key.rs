@@ -42,7 +42,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use offhand_core::brain::{ModelError, STOP_LOOK};
+use offhand_core::brain::{ModelError, STOP_LOOK, Tokens};
 use offhand_core::config;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
@@ -100,6 +100,8 @@ pub struct OwnKey {
     key: Result<Option<String>, String>,
     /// The longest one reply may take.
     wait: Duration,
+    /// What its replies cost since the loop last asked (`Model::tokens`).
+    spent: Option<Tokens>,
 }
 
 impl OwnKey {
@@ -142,6 +144,7 @@ impl OwnKey {
             pictures: settings.pictures,
             key: key::key(settings, variable, stored),
             wait,
+            spent: None,
         })
     }
 }

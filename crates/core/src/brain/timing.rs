@@ -1,6 +1,7 @@
 //! How long each part of a step took, as the loop measures it on the
-//! session's clock (see `Session::now`). Nothing here holds a text of the
-//! screen, the model or the lines.
+//! session's clock (see `Session::now`), and how many tokens its replies
+//! cost, where the model's service counted them. Nothing here holds a text
+//! of the screen, the model or the lines.
 //!
 //! Every look at the window is counted once. The look before a reply is
 //! that step's `observe`. The look after a `done` is the `observe` of the
@@ -11,6 +12,28 @@
 use std::time::Duration;
 
 use super::step::End;
+
+/// The tokens that replies cost, as the model's service counted them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tokens {
+    /// What the model was sent, with what its service kept of an earlier
+    /// request.
+    pub input: u64,
+    /// What the model wrote, its thinking among it where its service
+    /// counts that.
+    pub output: u64,
+}
+
+impl Tokens {
+    /// These and `more` together.
+    #[must_use]
+    pub const fn and(self, more: Self) -> Self {
+        Self {
+            input: self.input.saturating_add(more.input),
+            output: self.output.saturating_add(more.output),
+        }
+    }
+}
 
 /// The parts of one step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -32,15 +55,19 @@ pub struct Timing {
     /// The look the session took for a change once those lines had run
     /// (see `Session::responded`). None when it did not look.
     pub response: Option<Duration>,
+    /// What the step's replies cost (see `Model::tokens`). None when the
+    /// model's service named no counts: absent, which is not zero.
+    pub tokens: Option<Tokens>,
 }
 
 impl Timing {
     /// A step that looked for `observe` and was replied to in `replied`,
-    /// of which `transport` went on the way.
+    /// of which `transport` went on the way, for `tokens`.
     pub(super) fn replied(
         observe: Duration,
         replied: Duration,
         transport: Option<Duration>,
+        tokens: Option<Tokens>,
     ) -> Self {
         let inference = transport.map_or(replied, |way| replied.saturating_sub(way));
         Self {
@@ -49,6 +76,7 @@ impl Timing {
             inference,
             dispatch: None,
             response: None,
+            tokens,
         }
     }
 

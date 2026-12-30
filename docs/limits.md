@@ -217,6 +217,9 @@ of these is an open fault: those are in the
   the time in which two presses are a stop, and an app that wants a fast double
   press does not get one. One press of an agent's and one of the person's within
   that time still stop the others.
+- The tokens `offhand run` tells of are what the model's service said a reply
+  cost: offhand counts none itself and cannot check them. A reply that ended the
+  run with no step is in no sum.
 
 ## Windows
 

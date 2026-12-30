@@ -8,7 +8,9 @@
 //!   `step`, and what `--json` holds of it in `steps`.
 //! - `task`, when the person typed a new `task` in place of the one before.
 //! - `end`, last: `state` and `message`, as `--json` holds them in `end`,
-//!   and how many `steps` it took.
+//!   and how many `steps` it took. With them, as there, what the run cost in
+//!   tokens, when the model's service named that: `input_tokens`,
+//!   `output_tokens` and `counted_steps`.
 //!
 //! The `ok` of the last line is true exactly when the command ends with 0,
 //! as with `--json`. A line before it only says what happened, and is `ok`.

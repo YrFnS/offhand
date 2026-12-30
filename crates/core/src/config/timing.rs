@@ -16,7 +16,8 @@ use crate::error::{Error, ErrorCode};
 #[serde(default, deny_unknown_fields)]
 pub struct TimingLog {
     /// Whether `offhand run` appends how long each step took to `file`,
-    /// one JSON object per line.
+    /// one JSON object per line, with the tokens of a step whose replies
+    /// named them.
     pub log: bool,
     /// The file the log goes to. A relative path is taken from the folder
     /// of the config file. Not empty.

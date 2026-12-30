@@ -72,7 +72,16 @@ offhand knows the address of, with its model in one line (`model =
 takes no key from a file that others than you can open. For each of the three,
 `key_store = true` takes the key from the key store of your system instead,
 where `offhand key set` puts it (see [Your key](#your-key-in-the-systems-key-store)). With no script, no
-harness and no endpoint named, it asks nobody. On Linux
+harness and no endpoint named, it asks nobody.
+Where an endpoint's reply says how many tokens it cost, the run says the sum
+in a line before the last one, which says how it ended, as the tokens the
+model was sent and the tokens it wrote; `--json` and `--json-lines` hold it in `end`, as
+`input_tokens`, `output_tokens` and `counted_steps`, the number of steps it is
+the sum of. A reply that says none is not counted, and no 0 stands for it:
+those of a script and of a harness say none, and neither does a
+chat-completions endpoint that is asked piece by piece
+(`run.lines_as_they_arrive`) unless it sends its counts unasked. Like the
+endpoint itself, this has met a stand-in only. On Linux
 (X11) offhand lists the windows, apps and displays, reads a window through
 the accessibility bus, saves a screenshot of a display or a window, and acts
 on a window in background and drive mode; under XWayland drive mode is
@@ -521,8 +530,9 @@ Three things can stay after a run:
   windows: once they are closed, when names are listed next. A stop by you ends
   it at once. To delete it, delete the file and the `.lock` beside it.
 - **The timing log of `offhand run`**, which is off unless you write
-  `log = true` under `[timing]`. It holds how long each step took and which
-  commands ran, and no text of the screen, the model or the task. It is
+  `log = true` under `[timing]`. It holds how long each step took, which
+  commands ran and, where the model's service says it, how many tokens the
+  step cost, and no text of the screen, the model or the task. It is
   `timing.jsonl` beside the config file, or the file `file` names there, and
   it grows with each run until you delete it.
 - **The history of `offhand run`**, which is off unless you write

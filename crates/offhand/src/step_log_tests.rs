@@ -28,6 +28,7 @@ fn timed(dispatch: Option<u64>, response: Option<u64>) -> Timing {
         inference: micros(3400),
         dispatch: dispatch.map(micros),
         response: response.map(micros),
+        tokens: None,
     }
 }
 

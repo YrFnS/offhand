@@ -263,7 +263,7 @@ pub fn run(
         };
         let took = ran.as_ref().map_or(Duration::ZERO, |ran| ran.took);
         let replied = replied.saturating_sub(took);
-        let timing = Timing::replied(observe, replied, model.transport());
+        let timing = Timing::replied(observe, replied, model.transport(), model.tokens());
         // Stopped while the model was asked: what it answered is not read.
         if session.stopped() && ran.is_none() {
             return ended(End::Stopped);
