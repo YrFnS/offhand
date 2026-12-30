@@ -9,5 +9,32 @@
         <TextBox x:Name="First" AutomationProperties.Name="First" GotFocus="Focused" LostFocus="Unfocused" />
         <TextBox x:Name="Second" AutomationProperties.Name="Second" GotFocus="Focused" LostFocus="Unfocused" />
         <Button x:Name="Go" AutomationProperties.Name="Go" Content="Go" Click="Pressed" GotFocus="Focused" LostFocus="Unfocused" />
+        <!-- Two fields that give the keyboard to Second: at once, and as the next thing the app does. -->
+        <TextBox x:Name="Hands" AutomationProperties.Name="Hands on" GotFocus="HandsOn" LostFocus="Unfocused" />
+        <TextBox x:Name="Later" AutomationProperties.Name="Hands on later" GotFocus="HandsOnLater" LostFocus="Unfocused" />
+        <ComboBox AutomationProperties.Name="Pick">
+            <x:String>Apples</x:String>
+            <x:String>Pears</x:String>
+        </ComboBox>
+        <ComboBox AutomationProperties.Name="Pick or write" IsEditable="True">
+            <x:String>Apples</x:String>
+            <x:String>Pears</x:String>
+        </ComboBox>
+        <Button AutomationProperties.Name="Ask" Content="Ask" Click="Asked" />
+        <Button AutomationProperties.Name="More" Content="More">
+            <Button.Flyout>
+                <Flyout>
+                    <TextBox AutomationProperties.Name="Inside" />
+                </Flyout>
+            </Button.Flyout>
+        </Button>
+        <!-- A flyout that may leave the window, as a menu may. -->
+        <Button AutomationProperties.Name="Further" Content="Further">
+            <Button.Flyout>
+                <Flyout ShouldConstrainToRootBounds="False">
+                    <TextBox AutomationProperties.Name="Outside" />
+                </Flyout>
+            </Button.Flyout>
+        </Button>
     </StackPanel>
 </Window>
