@@ -49,6 +49,11 @@ a tool away: one that OpenCode runs all the same has started by then. Your own
 settings, plugins and `AGENTS.md` of OpenCode still load. This is written from
 the public specification and tested against a stand-in only: no real OpenCode
 has answered it yet.
+Claude Code, Codex and OpenCode each ask their service on the account they
+are signed in to, which may be a subscription. Whether the terms of your plan
+allow a program such as offhand to start them is yours to check:
+[`docs/harness-terms.md`](docs/harness-terms.md) holds what each vendor's own
+pages said of it. The path the vendors name for a program is a key of your own.
 The model can also be an HTTP endpoint that answers as OpenAI's
 chat-completions API does, a hosted service or a model server on your own
 computer, once the config file names it (`[harness] name =
