@@ -172,3 +172,28 @@ fn replay_takes_one_file_and_json_and_nothing_else() {
     );
     assert!(crate::HELP.contains("  offhand replay [options] FILE  "));
 }
+
+#[test]
+fn a_step_that_was_counted_says_its_tokens_and_no_other_step_does() {
+    let lines = fs::read_to_string(golden_log()).expect("the golden log reads");
+    let counted = "\"input_tokens\":1200,\"output_tokens\":34,\"record\":\"step\"";
+    let lines = lines.replacen("\"record\":\"step\"", counted, 1);
+    assert!(lines.contains(counted), "the first step is counted");
+    let log = Log::new("tokens", &lines);
+    let (text, _) = run(&log.args()).expect("the log reads");
+    let first = text.lines().nth(1).expect("the first step");
+    assert!(
+        first.ends_with("response none, tokens 1200 in 34 out"),
+        "{first}"
+    );
+    assert_eq!(text.matches("tokens").count(), 1, "{text}");
+    let json = ReplayArgs {
+        json: true,
+        ..log.args()
+    };
+    let (_, data) = run(&json).expect("the log reads");
+    let steps = &data["runs"][0]["steps"];
+    assert_eq!(steps[0]["input_tokens"], 1200, "{steps}");
+    assert_eq!(steps[0]["output_tokens"], 34);
+    assert_eq!(steps[1].get("input_tokens"), None, "{steps}");
+}

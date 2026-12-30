@@ -6,6 +6,7 @@
 
 use std::str::FromStr;
 
+use offhand_core::brain::Tokens;
 use offhand_core::desktop::Desktop;
 use offhand_core::error::ErrorCode;
 use offhand_core::modes::Mode;
@@ -112,6 +113,8 @@ pub struct StepRecord {
     pub screen: Option<&'static str>,
     pub check: Option<&'static str>,
     pub times: Times,
+    /// What its replies cost, where their service counted that.
+    pub tokens: Option<Tokens>,
 }
 
 /// How a run ended.
@@ -215,6 +218,7 @@ fn step(fields: &mut Fields) -> Result<StepRecord, String> {
             dispatch: fields.maybe_number("dispatch_us")?,
             response: fields.maybe_number("response_us")?,
         },
+        tokens: fields.tokens()?,
     })
 }
 
@@ -279,6 +283,20 @@ impl Fields {
         there
             .then(|| self.word("real_input", &RealInput::WORDS))
             .transpose()
+    }
+
+    /// The two keys a step may leave out, and then both: only one whose
+    /// replies were counted has them.
+    fn tokens(&mut self) -> Result<Option<Tokens>, String> {
+        let counted = ["input_tokens", "output_tokens"];
+        if !counted.iter().any(|key| self.0.contains_key(*key)) {
+            return Ok(None);
+        }
+        let [input, output] = counted.map(|key| self.number(key));
+        Ok(Some(Tokens {
+            input: input?,
+            output: output?,
+        }))
     }
 
     fn parsed<T: FromStr>(&mut self, key: &str) -> Result<T, String> {

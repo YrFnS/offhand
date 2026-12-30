@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use super::timing::Tokens;
 use crate::perception::Picture;
 
 /// What the loop shows the model for one reply: all of it, each time. The
@@ -148,6 +149,14 @@ pub trait Model {
     /// back, for the step timing log. None for a model in this process,
     /// which has no way to go: such a model leaves this out.
     fn transport(&self) -> Option<Duration> {
+        None
+    }
+
+    /// What the replies cost that were asked for since this was last
+    /// called, for the step timing log. None when the model's service named
+    /// no counts for them, which is not zero: a model that is told none
+    /// leaves this out.
+    fn tokens(&mut self) -> Option<Tokens> {
         None
     }
 }

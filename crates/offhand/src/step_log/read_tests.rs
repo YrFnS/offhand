@@ -2,7 +2,7 @@
 //! every word the writer can write; it refuses every line that is not a
 //! record.
 
-use offhand_core::brain::{End, ModelError};
+use offhand_core::brain::{End, ModelError, Step, Timing, Tokens, Took};
 
 use super::read::{CODES, COMMANDS, Kind, Record, STATES, code, parse};
 use super::{command_name, state};
@@ -139,4 +139,62 @@ fn a_line_that_is_not_a_record_is_refused_with_its_reason() {
         .unwrap()
         .replacen("\"own\"", "\"elsewhere\"", 1);
     assert!(parse(&start).unwrap_err().starts_with("`desktop` is not"));
+}
+
+#[test]
+fn a_counted_step_is_written_with_its_tokens_and_reads_back_with_them() {
+    let tokens = Tokens {
+        input: 1200,
+        output: 34,
+    };
+    let line = |tokens| {
+        let timing = Timing {
+            tokens,
+            ..Timing::default()
+        };
+        let step = Step {
+            said: String::new(),
+            plain: false,
+            took: Took::Fail(String::new()),
+            pictured: false,
+            timing,
+        };
+        super::step(RUN, 1, &step).to_string()
+    };
+    let read = |line: &str| -> Result<Option<Tokens>, String> {
+        match parse(line)?.kind {
+            Kind::Step(step) => Ok(step.tokens),
+            kind @ (Kind::Start(_) | Kind::End(_)) => panic!("a step: {kind:?}"),
+        }
+    };
+    let counted = line(Some(tokens));
+    assert_eq!(read(&counted), Ok(Some(tokens)));
+    // A step that was not counted has neither key, as one that was written
+    // before a step had them.
+    assert!(!line(None).contains("tokens"), "{}", line(None));
+    assert_eq!(read(&line(None)), Ok(None));
+    // Half a count, and what is no number of 0 or more, is no record.
+    for (from, to, why) in [
+        ("\"input_tokens\":1200,", "", "`input_tokens` is missing"),
+        ("\"output_tokens\":34,", "", "`output_tokens` is missing"),
+        (
+            "\"input_tokens\":1200",
+            "\"input_tokens\":\"1200\"",
+            "`input_tokens` is not",
+        ),
+        (
+            "\"output_tokens\":34",
+            "\"output_tokens\":-34",
+            "`output_tokens` is not",
+        ),
+        (
+            "\"output_tokens\":34",
+            "\"output_tokens\":null",
+            "`output_tokens` is not",
+        ),
+    ] {
+        assert!(counted.contains(from), "{from}");
+        let error = read(&counted.replacen(from, to, 1)).expect_err(to);
+        assert!(error.starts_with(why), "{to}: {error}");
+    }
 }

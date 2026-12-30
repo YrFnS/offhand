@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use offhand_core::brain::{Model, ModelError, Turn};
+use offhand_core::brain::{Model, ModelError, Tokens, Turn};
 
 use super::super::api::Asked;
 use super::super::effort::Efforts;
@@ -29,6 +29,10 @@ impl Model for OwnKey {
 
     fn takes_pictures(&self) -> bool {
         self.pictures
+    }
+
+    fn tokens(&mut self) -> Option<Tokens> {
+        self.spent.take()
     }
 }
 
@@ -70,8 +74,17 @@ impl OwnKey {
         self.read(&heard)
     }
 
-    /// The reply in `heard`.
-    fn read(&self, heard: &Heard) -> Result<String, ModelError> {
+    /// The reply in `heard`, whose tokens are counted where it names them
+    /// (see `tokens`), whatever else it holds: one that is no reply cost
+    /// them too.
+    fn read(&mut self, heard: &Heard) -> Result<String, ModelError> {
+        let cost = match heard.status {
+            200..=299 => self.api.tokens(&heard.body),
+            // An error is no reply, whatever it looks like.
+            _ => None,
+        };
+        let spent = [self.spent, cost].into_iter().flatten();
+        self.spent = spent.reduce(Tokens::and);
         if let (200..=299, Some(reply)) = (heard.status, self.api.joined(&heard.body)) {
             return reply;
         }

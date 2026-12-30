@@ -24,6 +24,11 @@
 //! `end` hold `real_input` too: whether the run might use the person's
 //! mouse and keyboard then, as `allowed`, `asked` or `refused`.
 //!
+//! A `step` whose replies named what they cost, and no other, holds
+//! `input_tokens` and `output_tokens` too: the tokens the model was sent
+//! and the tokens it wrote, as its service counted them (see
+//! `brain::Tokens`). A step without them was not counted, which is not 0.
+//!
 //! A key whose part did not happen is null: absent, never zero. No record
 //! holds a text of the screen, the model, the task or the lines: no name,
 //! no value, no reason, no typed text. Only numbers, and words from the
@@ -32,7 +37,7 @@
 use std::time::Duration;
 
 use offhand_core::actions::Command;
-use offhand_core::brain::{Check, End, Ended, ModelError, Step, Timing, Took};
+use offhand_core::brain::{Check, End, Ended, ModelError, Step, Timing, Tokens, Took};
 use offhand_core::config::HarnessName;
 use offhand_core::desktop::Desktop;
 use offhand_core::error::ErrorCode;
@@ -177,8 +182,9 @@ pub fn step(run: &str, number: usize, step: &Step) -> Value {
         inference,
         dispatch,
         response,
+        tokens,
     } = step.timing;
-    json!({
+    let mut record = json!({
         "record": "step",
         "run": run,
         "step": number,
@@ -193,7 +199,12 @@ pub fn step(run: &str, number: usize, step: &Step) -> Value {
         "inference_us": micros(inference),
         "dispatch_us": maybe(dispatch),
         "response_us": maybe(response),
-    })
+    });
+    if let Some(Tokens { input, output }) = tokens {
+        record["input_tokens"] = input.into();
+        record["output_tokens"] = output.into();
+    }
+    record
 }
 
 /// The record a run of `run` that took `steps` steps ends with.

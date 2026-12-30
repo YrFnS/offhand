@@ -11,7 +11,7 @@ use super::api::{Api, whole, whole_chat};
 
 /// The JSON of the event in `line`. None for a line that is none, as a blank
 /// one, a comment and `data: [DONE]`.
-fn event(line: &[u8]) -> Option<Value> {
+pub(super) fn event(line: &[u8]) -> Option<Value> {
     serde_json::from_slice(line.strip_prefix(b"data:")?).ok()
 }
 

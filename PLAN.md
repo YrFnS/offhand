@@ -256,6 +256,7 @@ P = PandaDive, U = browser-use, W = Windows-MCP. A dash means none of them.
 | `offhand bench --line`: the time of one action in background mode | D F G | compiles | compiles | compiles |
 | `benchmarks/`: the same tasks through offhand and other tools | – | works | none | none |
 | A timing log of each step, off by default, and `offhand replay` | F A | works | compiles | none |
+| The tokens each step of `offhand run` cost, in the timing log, and their sum at the end of the run, where an endpoint's reply names them | D F | compiles | compiles | compiles |
 
 ### Platforms and build
 
