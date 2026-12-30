@@ -149,10 +149,13 @@ impl Session {
     /// As `settle`, but after a batch that changed nothing a long window
     /// counts as the same while what is on screen of it is: one look and no
     /// read. The rest of it may then read otherwise (`on_screen_only`), so
-    /// it is for a caller that says so and shows no window.
+    /// it is for a caller that says so and shows no window. Where a line of
+    /// the batch read the window, to look a name up for one, that reading is
+    /// the snapshot from then on (`takes_later`).
     pub fn settle_on_screen(&mut self, platform: &mut dyn Platform) -> Result<Settled<'_>, Error> {
         // Asked only when a change is not to be expected: it costs a look.
-        if std::mem::take(&mut self.unmoved) && self.moved(platform) == Some(false) {
+        let unmoved = std::mem::take(&mut self.unmoved) && self.takes_later();
+        if unmoved && self.moved(platform) == Some(false) {
             self.stirred = false;
             return Ok(Settled {
                 number: self.number,
@@ -163,6 +166,26 @@ impl Session {
             });
         }
         self.settle(platform)
+    }
+
+    /// Makes the reading a line made of the window the current snapshot,
+    /// under the same number, as `settle` does with its own: it lists what
+    /// the snapshot lists, and the OS says of no two alike that they changed
+    /// places, so every ref names what it named, and the handles behind the
+    /// refs are live again. False, with nothing changed, where it lists
+    /// otherwise. True with no such reading.
+    fn takes_later(&mut self) -> bool {
+        let Some(now) = self.later.take() else {
+            return true;
+        };
+        let was = self.snapshot.as_ref();
+        let same = reads_as(was, Some(&now)) && was.is_some_and(|was| !now.changed_places(was));
+        if same {
+            self.snapshot = Some(now);
+        } else {
+            self.later = Some(now);
+        }
+        same
     }
 
     /// Reads the window into `later` once it has come to rest, for a line

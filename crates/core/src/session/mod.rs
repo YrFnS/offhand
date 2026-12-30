@@ -269,6 +269,8 @@ mod settle_glanced_tests;
 #[cfg(test)]
 mod settle_long_tests;
 #[cfg(test)]
+mod settle_named_tests;
+#[cfg(test)]
 mod settle_tests;
 #[cfg(test)]
 mod several_room_tests;

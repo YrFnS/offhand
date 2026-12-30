@@ -3,6 +3,7 @@
 use super::admit::{Step, admit};
 use super::batch::Session;
 use super::cut::Sent;
+use super::names::named_elements;
 use super::point::Frame;
 use super::result::Way;
 use super::{auto, background, change, drive, guide, hold, limits, own_input};
@@ -18,6 +19,10 @@ pub(super) struct Did {
     pub began: bool,
     /// How each acted, in auto mode (see `BatchResult::ways`).
     pub ways: Vec<(usize, Way)>,
+    /// How many lines were looked up, and the elements those act on: one a
+    /// line calls by name under the number it was found with.
+    pub looked_up: usize,
+    pub named: Vec<u32>,
 }
 
 impl Session {
@@ -41,10 +46,13 @@ impl Session {
         guide::held_to_guide(self.mode, command)?;
         limits::check(command, &self.limits)?;
         hold::leaves(self.stop_key.key(), command)?;
-        let Some(command) = self.looked_up(platform, command)? else {
+        let command = self.looked_up(platform, command)?;
+        did.looked_up += 1;
+        let Some(command) = command else {
             return Ok(false);
         };
         let command = &*command;
+        did.named.extend(named_elements(command));
         if guide::draws(command) {
             self.guides(platform, command)?;
             return Ok(false);
