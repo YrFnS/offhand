@@ -2,10 +2,6 @@
 //! pixel and over an area, a text at no place, that a part goes by itself after
 //! its time, and that a click at a drawn place goes to the window under it.
 //! Ignored by default; `platform_tests` says how to run them.
-//!
-//! Where a text at no place shows, and where the text of an agent on its own
-//! desktop lands, is told in a line that begins `RAN`, or `NOT VERIFIED` where
-//! a first run finds it elsewhere.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -156,14 +152,12 @@ fn a_shape_at_a_pixel_and_a_text_at_no_place_are_drawn_and_are_in_no_picture() {
         let under = shown
             .height
             .saturating_sub(lowest.y.unsigned_abs() + lowest.height);
-        if ground == Colour::Green.rgb() && lowest.x < 100 && under < 100 {
-            println!("RAN: {mode:?}: the text at no place shows in the lower left, at {lowest:?}");
-        } else {
-            println!(
-                "NOT VERIFIED: {mode:?}: the text at no place: the lowest of the drawing is at \
-                 {lowest:?}, {under} above the lower edge, and its ground is {ground:?}"
-            );
-        }
+        assert_eq!(ground, Colour::Green.rgb(), "{mode:?}: {lowest:?}");
+        assert!(
+            lowest.x < 100 && under < 100,
+            "{mode:?}: the text at no place shows in the lower left: {lowest:?}, {under} above \
+             the lower edge"
+        );
         let target = CaptureTarget::Display(1);
         let picture = platform.capture(target).expect("a picture");
         let counted = colours(&picture);
@@ -297,6 +291,7 @@ fn what_an_agent_on_its_own_desktop_says_is_drawn_on_the_persons() {
     let mut platform = match made {
         Ok(platform) => platform,
         Err(why) => {
+            assert!(!required(), "no desktop of its own was made: {why}");
             println!(
                 "NOT VERIFIED: where the text of an agent on its own desktop is drawn: no \
                  desktop of its own was made here: {why}"
@@ -312,15 +307,11 @@ fn what_an_agent_on_its_own_desktop_says_is_drawn_on_the_persons() {
     let there = over();
     _ = platform.draw(&Drawing::default());
     drop(platform);
-    if drew.is_ok() && there == before + 2 {
-        println!(
-            "RAN: what an agent on its own desktop says is drawn on the display DISPLAY names, \
-             the person's: {there} overlays there, where {before} were"
-        );
-    } else {
-        println!(
-            "NOT VERIFIED: where the text of an agent on its own desktop is drawn: {drew:?}, \
-             with {there} overlays on the display DISPLAY names, where {before} were"
-        );
-    }
+    assert_eq!(drew, Ok(()), "it is drawn");
+    assert_eq!(
+        there,
+        before + 2,
+        "what an agent on its own desktop says is drawn on the display DISPLAY names, the \
+         person's"
+    );
 }
