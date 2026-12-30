@@ -273,7 +273,9 @@ impl Session {
 
     /// Whether what is on screen moved since the window was last read or
     /// looked at. None for a window that is printed whole, where a change
-    /// off screen counts too, and when the look fails: a read says why.
+    /// off screen counts too, and when the look fails: a read says why. The
+    /// next look compares with this one, so one that saw the window move is
+    /// kept in mind until the window is read (`strayed`).
     pub(super) fn moved(&mut self, platform: &mut dyn Platform) -> Option<bool> {
         self.may_act(platform).ok()?;
         let snapshot = self.live()?;
@@ -281,7 +283,9 @@ impl Session {
         if whole {
             return None;
         }
-        snapshot.moved(platform, self.window?).ok()?
+        let moved = snapshot.moved(platform, self.window?).ok()?;
+        self.strayed |= moved == Some(true);
+        moved
     }
 
     /// Sleeps `time` as a `wait` line does: the person's stop ends it. A

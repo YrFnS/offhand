@@ -199,6 +199,8 @@ mod midway_tests;
 #[cfg(test)]
 mod names_container_tests;
 #[cfg(test)]
+mod names_held_tests;
+#[cfg(test)]
 mod names_tests;
 #[cfg(test)]
 mod names_twin_tests;

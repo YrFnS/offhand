@@ -33,24 +33,51 @@ fn after_a_line_by_name_that_changed_nothing_one_look_says_that_the_snapshot_hol
     // As after `click #2`: the snapshot's number, of what is on screen.
     let said = (settled.same, settled.on_screen_only, settled.number);
     assert_eq!(said, (true, true, 1));
-    // The line read the window for its name, and nothing read it after.
-    assert_eq!((quick.reads, quick.looks), (1, 3 + 1));
+    // A look for the name, three after the line, and one for the answer.
+    assert_eq!((quick.reads, quick.looks), (0, 1 + 3 + 1));
 }
 
 #[test]
-fn a_number_is_good_after_a_line_by_name_that_ended_with_one_look() {
+fn a_number_is_good_after_a_line_by_name_that_read_the_window_and_ended_with_one_look() {
+    // The second name is read for, since a line acted before it.
+    numbers_are_good_after(&format!("{SAVE}\n{SAVE}"));
+}
+
+#[test]
+fn a_wait_for_a_text_before_a_line_by_number_ends_as_a_line_by_name_does() {
+    const WAITED: &str = "wait \"Row\"\nclick #2";
+    // The wait read the window too: the numbers are good in the next call.
+    numbers_are_good_after(WAITED);
+    // And where two alike changed places since the snapshot, #9 is the
+    // other row now, so the window is read for the answer.
+    let (mut quick, mut session) = observed(5);
+    show(&mut quick.fake, rows(Some([1, 2])));
+    let (number, _) = session.observe(&mut quick).unwrap();
+    show(&mut quick.fake, rows(Some([2, 1])));
+    let result = session.run(&mut quick, number, &batch(WAITED)).unwrap();
+    assert_eq!(result.screen, UNCHANGED);
+    let settled = session.settle_on_screen(&mut quick).unwrap();
+    let said = (settled.same, settled.on_screen_only, settled.number);
+    assert_eq!(said, (false, false, number + 1));
+}
+
+/// `lines` read the window once and change nothing: one look ends them,
+/// and a number of the snapshot is good in the next batch.
+fn numbers_are_good_after(lines: &str) {
     let (mut quick, mut session) = observed(5);
     // Nothing tells the two rows apart, so the number of one is good in
     // the reading it is of, and in no other.
     show(&mut quick.fake, rows(None));
     let (number, _) = session.observe(&mut quick).unwrap();
-    let result = session.run(&mut quick, number, &batch(SAVE)).unwrap();
-    assert_eq!(result.screen, UNCHANGED);
+    quick.reads = 0;
+    let result = session.run(&mut quick, number, &batch(lines)).unwrap();
+    assert_eq!((&result.screen, quick.reads), (&UNCHANGED, 1), "{lines}");
     let settled = session.settle_on_screen(&mut quick).unwrap();
-    assert_eq!((settled.on_screen_only, settled.number), (true, number));
+    let said = (settled.on_screen_only, settled.number);
+    assert_eq!(said, (true, number), "{lines}");
     let result = session.run(&mut quick, number, &batch("click #9"));
     let result = result.unwrap();
-    assert_eq!((result.done, result.stopped), (1, None));
+    assert_eq!((result.done, result.stopped), (1, None), "{lines}");
 }
 
 #[test]

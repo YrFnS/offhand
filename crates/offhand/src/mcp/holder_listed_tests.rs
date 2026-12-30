@@ -211,3 +211,30 @@ fn an_answer_says_so_when_only_what_is_on_screen_was_looked_at() {
         }
     }
 }
+
+#[test]
+fn an_element_found_by_name_in_the_snapshot_is_read_again_before_it_is_pressed() {
+    // Its look says that nothing moved, whatever the app does meanwhile.
+    let mut platform = Relisting {
+        fake: desktop(),
+        listed: Vec::new(),
+    };
+    let mut config = Config::default();
+    config.limits.snapshot_elements = 7;
+    let mut holder = Holder::new(BACKGROUND, &config).unwrap();
+    let pick = Pick::Handle(WindowHandle(103));
+    let read = holder.observe(&mut platform, &pick, &Filter::default());
+    read.unwrap();
+    let is_mail = |window: &Window| window.handle == WindowHandle(103);
+    let mail = platform.fake.windows().unwrap().into_iter().find(is_mail);
+    let mut tree = platform.fake.snapshot(WindowHandle(103)).unwrap();
+    // #7 is the second row of the list, and now another message.
+    "Hello from Eve".clone_into(&mut tree.children[3].children[1].name);
+    platform.fake.set_window(mail.unwrap(), tree);
+    let result = holder.act(&mut platform, 1, r#"click "Hello from Ana""#);
+    let stop = result.unwrap().stopped.expect("the line is stopped");
+    assert_eq!(stop.error.code, ErrorCode::StaleRef);
+    let said = "#7 is no longer what the snapshot listed";
+    assert!(stop.error.message.contains(said), "{}", stop.error);
+    assert!(platform.fake.received().is_empty());
+}
