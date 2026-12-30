@@ -59,12 +59,24 @@ $pad.Add_MouseUp($up)
 # Its access key is T. It is first, so it has the keyboard when the window opens.
 $tap = New-Object Windows.Forms.Button -Property @{ Text = '&Tap'; Left = 330; Top = 250; Width = 100 }
 $tap.Add_Click({ note 'tapped' })
+# A button whose name is a risk word only where a session's own rules add it.
+$plum = New-Object Windows.Forms.Button -Property @{ Text = 'Plum'; Left = 330; Top = 290; Width = 100 }
+$plum.Add_MouseDown($down)
+$plum.Add_Click({ note 'plum' })
+# A closed list, which tells each option it comes to hold.
+$choice = New-Object Windows.Forms.ComboBox -Property @{
+    DropDownStyle = 'DropDownList'; Left = 450; Top = 10; Width = 150; AccessibleName = 'Choice' }
+'north', 'east', 'south', 'west' | ForEach-Object { [void]$choice.Items.Add($_) }
+$choice.SelectedIndex = 1
+$choice.Add_SelectedIndexChanged({ note ('choice' + $choice.Text) })
+# A press on the form itself, where it has no control.
+$form.Add_MouseDown({ param($s, $e) note ('bare' + $e.Button + 'at' + $e.X + ',' + $e.Y) })
 
 # Every key that goes down with Ctrl or Alt, and what Ctrl+A left selected.
 $form.Add_KeyDown({ param($s, $e)
     if ($e.Control -or $e.Alt) { note ('key' + $e.KeyCode + '+' + $e.Modifiers) } })
 $form.Add_KeyUp({ param($s, $e)
     if ($e.KeyCode -eq 'A') { note ('selected' + $text.SelectionLength) } })
-$form.Controls.AddRange(@($tap, $text, $typed, $list, $bar, $pad, $told))
+$form.Controls.AddRange(@($tap, $text, $typed, $list, $bar, $pad, $told, $plum, $choice))
 $form.Add_Shown({ $form.Activate() })
 [Windows.Forms.Application]::Run($form)

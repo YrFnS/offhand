@@ -23,7 +23,13 @@
 //!    `window move`, to where the part of it that shows begins at 0,0;
 //! 8. a click and a right click while the system's mouse buttons are
 //!    swapped, and the logo key (`drive_lines/system.rs`, which says what
-//!    it changes and puts back).
+//!    it changes and puts back);
+//! 9. the wheel over a closed list, in a line and as a notch of the test's
+//!    own (`drive_lines/list.rs`);
+//! 10. clicks on a pixel of a picture: of a button, of one with a risk word,
+//!     of nothing, of a smaller picture, and of a window that was moved,
+//!     resized or covered since (`drive_lines/points.rs`). Nothing is held
+//!     of 9 and 10.
 //!
 //! A case prints `RAN: <case>: <line> -> <what the window told>`, or
 //! `REFUSED` with the words of a line that the session refused or would have
@@ -42,8 +48,8 @@
 //! is asked to change to it and back, which changes the layout of every app
 //! for that moment where Windows keeps one for all of them.
 //!
-//! Left out: a real wheel over a closed list, and `open`, which `open.rs`
-//! runs. The pointer is put back where the person had it.
+//! Left out: `open`, which `open.rs` runs. The pointer is put back where the
+//! person had it.
 
 #![cfg(windows)]
 
@@ -51,6 +57,10 @@
 mod common;
 #[path = "drive_lines/layout.rs"]
 mod layout;
+#[path = "drive_lines/list.rs"]
+mod list;
+#[path = "drive_lines/points.rs"]
+mod points;
 #[path = "drive_lines/system.rs"]
 mod system;
 
@@ -135,6 +145,8 @@ struct Desk {
     platform: WindowsPlatform,
     window: WindowHandle,
     failed: Vec<String>,
+    /// Risk words that the next session has beside the default ones.
+    words: Vec<String>,
 }
 
 impl Desk {
@@ -161,8 +173,9 @@ impl Desk {
     /// A drive session on the window, with the window in front. None, with
     /// a line that says so, where Windows does not bring it there.
     fn begin(&mut self, case: &str) -> Option<Session> {
-        let rules = Config::default().risk_rules();
-        let rules = rules.expect("the default rules are valid");
+        let mut config = Config::default();
+        config.safety.risk_words.append(&mut self.words);
+        let rules = config.risk_rules().expect("the rules are valid");
         let session = Session::unbound(Mode::Drive, rules, Limits::default(), Actions::default());
         // Windows does not give the front to a program in the background, as
         // this is after other tests, without a key.
@@ -328,6 +341,7 @@ fn the_drive_lines_that_had_never_run_leave_their_mark_in_a_window_of_the_tests_
         platform,
         window,
         failed: Vec::new(),
+        words: Vec::new(),
     };
     // The thumb is at the left end, where 5 hundredths of the bar are on it.
     desk.noted("a drag of the track bar's thumb", |look| {
@@ -354,6 +368,9 @@ fn the_drive_lines_that_had_never_run_leave_their_mark_in_a_window_of_the_tests_
     layout::second(&mut desk, &mut loaded);
     // After the typing: should Alt leave a menu open, that takes every key.
     desk.noted("Alt with a button's access key", key("alt+t"));
+    list::closed(&mut desk);
+    // Before the window goes to the corner of the screen: these move it too.
+    points::pixels(&mut desk);
     desk.first_pixel();
     system::swapped(&mut desk);
     // Last: it may leave the window maximized.
