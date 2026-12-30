@@ -1,7 +1,13 @@
-//! What each shape of guide mode is made of: rectangles around the element or
+//! What each shape an agent draws is made of: rectangles around its place or
 //! beside it, and its text.
+//!
+//! Every text begins with `MARK`, in the one look a platform gives a label:
+//! one line of white on one of four colours. So what an agent has drawn says
+//! whose it is, whatever its text holds, and nothing offhand itself shows
+//! begins that way.
 
 use crate::actions::{Shape, ShapeKind};
+use crate::config::Corner;
 use crate::perception::Bounds;
 use crate::platform::{At, Drawing, Form, Label, frame};
 
@@ -15,6 +21,15 @@ const LABEL: i32 = 44;
 /// may be without that.
 const ROW: i32 = 32;
 const NEAR: u32 = 400;
+/// Half the side of the square that stands for a point, in pixels.
+const SPOT: i32 = 12;
+
+/// What stands before every text of an agent, which no text changes.
+pub(super) const MARK: &str = "agent: ";
+
+fn marked(text: &str) -> String {
+    format!("{MARK}{text}")
+}
 
 const fn part(x: i32, y: i32, width: i32, height: i32) -> Bounds {
     Bounds {
@@ -22,6 +37,21 @@ const fn part(x: i32, y: i32, width: i32, height: i32) -> Bounds {
         y,
         width: width.unsigned_abs(),
         height: height.unsigned_abs(),
+    }
+}
+
+/// The area a shape is drawn at for the point `x,y` of the screen.
+pub(super) const fn spot(x: i32, y: i32) -> Bounds {
+    part(x - SPOT, y - SPOT, 2 * SPOT, 2 * SPOT)
+}
+
+/// The smallest area that holds both points of the screen.
+pub(super) fn between((x, y): (i32, i32), (to_x, to_y): (i32, i32)) -> Bounds {
+    Bounds {
+        x: x.min(to_x),
+        y: y.min(to_y),
+        width: x.abs_diff(to_x) + 1,
+        height: y.abs_diff(to_y) + 1,
     }
 }
 
@@ -100,7 +130,21 @@ const fn near(there: At, (x, y): (i32, i32)) -> bool {
     }
 }
 
-/// Adds `shape` at `at` to `drawing`. `display` is the one the element is on.
+/// Puts the text of `shape`, a `say`, in `corner` of the person's main
+/// display, in the place of the one that was there.
+pub(super) fn say(drawing: &mut Drawing, shape: &Shape, corner: Corner) {
+    let said = |label: &Label| matches!(label.at, At::Corner(_));
+    drawing.labels.retain(|label| !said(label));
+    if let Some(text) = &shape.label {
+        drawing.labels.push(Label {
+            text: marked(text),
+            colour: shape.colour,
+            at: At::Corner(corner),
+        });
+    }
+}
+
+/// Adds `shape` at `at` to `drawing`. `display` is the one the place is on.
 pub(super) fn add(drawing: &mut Drawing, shape: &Shape, at: Bounds, display: Option<Bounds>) {
     let [left, top, _, bottom] = edges(at);
     let parts = match shape.kind {
@@ -135,7 +179,7 @@ pub(super) fn add(drawing: &mut Drawing, shape: &Shape, at: Bounds, display: Opt
             y += step;
         }
         drawing.labels.push(Label {
-            text: text.clone(),
+            text: marked(text),
             colour: shape.colour,
             at: At::Point(left, y),
         });

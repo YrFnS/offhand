@@ -35,9 +35,13 @@ const CHARS: usize = 40;
 /// What is drawn for a session, and how it is set.
 #[derive(Debug, Default)]
 pub(super) struct Drawn {
-    marks: Marks,
-    /// What the platform was last given to draw.
-    now: Drawing,
+    pub(super) marks: Marks,
+    /// What `[marks]` asks for now. The platform is given it with what the
+    /// agent drew (`Session::shows`).
+    pub(super) now: Drawing,
+    /// When the agent last drew in a mode that acts: what it drew goes
+    /// `marks.stay_seconds` after that.
+    pub(super) since: Option<std::time::Instant>,
     /// Why it was not drawn, until that is told.
     failed: Option<String>,
     /// Whether it was told once.
@@ -115,6 +119,10 @@ impl Session {
     /// Takes the frame away once a batch is over, and says what the session
     /// does until the next. It adds to `notes` why something was not drawn.
     pub(super) fn marks_end(&mut self, platform: &mut dyn Platform, notes: &mut Vec<String>) {
+        if self.stopped() {
+            // Nothing an agent drew stays over the screen of a stopped session.
+            _ = self.wipes(platform);
+        }
         if self.draws() {
             let (colour, says) = if self.stopped() {
                 (Colour::Red, "stopped")
@@ -145,14 +153,15 @@ impl Session {
         let drawing = Drawing {
             forms,
             labels: bar.into_iter().collect(),
+            brief: None,
         };
         if drawing == self.drawn.now {
             return;
         }
-        if let Err(error) = platform.draw(&drawing) {
+        self.drawn.now = drawing;
+        if let Err(error) = self.shows(platform) {
             let why = format!("what `[marks]` in the config asks for is not drawn: {error}");
             self.drawn.failed.get_or_insert(why);
         }
-        self.drawn.now = drawing;
     }
 }

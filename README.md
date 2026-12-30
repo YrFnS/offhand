@@ -241,6 +241,24 @@ state = true        # a bar that says what the session does and which key stops 
 `corner` where the bar is. Clicks go through both, and no picture that offhand
 takes shows them. Both are off by default.
 
+An agent can also show you something while it works, in every mode but a dry
+run. `circle`, `box`, `arrow`, `highlight` and `note` draw at an element, at a
+pixel (`circle 640,400`) or over an area (`box 100,200 400,350`), and
+`say "Saving the file"` writes one text in a corner of your screen. Every text
+begins with `agent: `, so you know whose words they are: nothing offhand itself
+shows you begins that way. None of it shows while offhand asks you a question.
+Clicks go through all of it, and no picture that offhand takes shows it. In
+guide mode it stays until the agent sends `clear`; in the other modes it also
+goes by itself. The config file bounds it:
+
+```toml
+[marks]
+shapes_most = 50            # how many shapes and texts there are at once
+text_chars = 120            # how long one text is
+stay_seconds = 30           # how long they stay in the modes that act
+say_corner = "bottom-left"  # where the text of `say` is: not the corner of the bar
+```
+
 One message to or from `offhand mcp` holds at most 1 MiB, which no setting
 changes. A longer one from the client is refused. A picture is made smaller
 until its reply fits, and the text of a window that is longer still is cut,

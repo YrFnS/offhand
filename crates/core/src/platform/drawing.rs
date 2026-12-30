@@ -2,6 +2,8 @@
 //! rectangles in one colour each, and lines of text. What they mean is made in
 //! core, so that each platform has as little to draw as can be.
 
+use std::time::Duration;
+
 use crate::config::Corner;
 use crate::perception::Bounds;
 
@@ -56,8 +58,14 @@ pub enum At {
     Corner(Corner),
 }
 
+/// The widest the text of a label is drawn, in pixels of a display at 100
+/// percent. A platform cuts what is wider, so with `marks.text_chars` it
+/// bounds how much of the screen one text covers, whatever its letters are.
+pub const WIDEST: u32 = 1200;
+
 /// One line of white text on a ground of the colour. The text may be of the
-/// screen or the model: a platform shows what it cannot draw as an escape.
+/// screen or the model: a platform shows what it cannot draw as an escape,
+/// and no more of it than `WIDEST`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
     pub text: String,
@@ -65,16 +73,60 @@ pub struct Label {
     pub at: At,
 }
 
+/// The part of a drawing that goes by itself: the platform takes it away
+/// once it has stayed its time, also when nothing calls it again. It is what
+/// an agent drew, and lies under the rest of the drawing, which is offhand's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Brief {
+    pub forms: Vec<Form>,
+    pub labels: Vec<Label>,
+    /// How long it stays from when it is drawn.
+    pub stays: Duration,
+}
+
 /// All that is drawn at one time.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Drawing {
     pub forms: Vec<Form>,
     pub labels: Vec<Label>,
+    /// What goes by itself. The rest stays until the next drawing.
+    pub brief: Option<Brief>,
 }
 
 impl Drawing {
-    pub const fn is_empty(&self) -> bool {
-        self.forms.is_empty() && self.labels.is_empty()
+    pub fn is_empty(&self) -> bool {
+        self.all_forms().next().is_none() && self.all_labels().next().is_none()
+    }
+
+    /// Every form, in the order they are drawn in: those that go by
+    /// themselves, and over them those that stay.
+    pub fn all_forms(&self) -> impl Iterator<Item = &Form> {
+        let brief = self.brief.iter().flat_map(|brief| &brief.forms);
+        brief.chain(&self.forms)
+    }
+
+    /// Every label, in the order of `all_forms`.
+    pub fn all_labels(&self) -> impl Iterator<Item = &Label> {
+        let brief = self.brief.iter().flat_map(|brief| &brief.labels);
+        brief.chain(&self.labels)
+    }
+
+    /// What is left of it once it has been drawn for `shown`: what stays,
+    /// and what goes by itself for the rest of its time.
+    #[must_use]
+    pub fn left(&self, shown: Duration) -> Self {
+        let brief = self.brief.clone().and_then(|brief| {
+            let stays = brief
+                .stays
+                .checked_sub(shown)
+                .filter(|left| !left.is_zero())?;
+            Some(Brief { stays, ..brief })
+        });
+        Self {
+            forms: self.forms.clone(),
+            labels: self.labels.clone(),
+            brief,
+        }
     }
 }
 

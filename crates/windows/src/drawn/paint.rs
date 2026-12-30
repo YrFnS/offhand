@@ -3,6 +3,8 @@
 use std::cell::RefCell;
 
 use offhand_core::perception::Bounds;
+use offhand_core::platform::WIDEST;
+use offhand_core::text::visible;
 use windows::Win32::Foundation::{COLORREF, HWND, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush,
@@ -12,7 +14,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::core::w;
 
-use super::shape::Laid;
+use super::shape::{Laid, Line};
 
 /// The height of a label and of its letters, and the space beside its text, on
 /// a display at 100 percent.
@@ -21,28 +23,38 @@ const LETTERS: u32 = 15;
 const PAD: u32 = 8;
 
 thread_local! {
-    /// What the window of this thread paints, and the point of the screen its
-    /// upper left corner is at.
-    static NOW: RefCell<(Laid, (i32, i32))> = RefCell::new((Laid::default(), (0, 0)));
+    /// What the window of this thread paints, each layer over those before
+    /// it, and the point of the screen its upper left corner is at.
+    static NOW: RefCell<(Vec<Laid>, (i32, i32))> = const { RefCell::new((Vec::new(), (0, 0))) };
 }
 
 /// Sets what is painted from now on.
-pub(super) fn next(laid: Laid, from: (i32, i32)) {
-    NOW.set((laid, from));
+pub(super) fn next(layers: Vec<Laid>, from: (i32, i32)) {
+    NOW.set((layers, from));
 }
 
-/// A line of text, and how large it is written.
+/// A line of text as it is written, and how large.
 pub(super) struct Text {
-    units: Vec<u16>,
+    pub(super) units: Vec<u16>,
     percent: u32,
 }
 
 impl Text {
+    /// `text` as one line: what could end the line, reorder it or hide in it
+    /// is written as its escape, whoever wrote the text.
     pub(super) fn new(text: &str, percent: u32) -> Self {
         Self {
-            units: text.encode_utf16().collect(),
+            units: visible(text).encode_utf16().collect(),
             percent,
         }
+    }
+
+    /// How wide its label is when its letters measure `across` pixels: what
+    /// is wider than `WIDEST` is cut there.
+    pub(super) const fn wide(&self, across: u32) -> u32 {
+        let most = self.scaled(WIDEST);
+        let across = if across < most { across } else { most };
+        across + 2 * self.scaled(PAD)
     }
 
     const fn scaled(&self, pixels: u32) -> u32 {
@@ -88,7 +100,7 @@ pub(super) fn size(window: HWND, text: &Text) -> (u32, u32) {
         _ = DeleteObject(font.into());
     }
     let across = u32::try_from(size.cx).unwrap_or(0);
-    (across + 2 * text.scaled(PAD), text.scaled(HEIGHT))
+    (text.wide(across), text.scaled(HEIGHT))
 }
 
 fn fill(dc: HDC, place: &RECT, [red, green, blue]: [u8; 3]) {
@@ -107,35 +119,43 @@ pub(super) fn paint(window: HWND) {
     // SAFETY: the window is the one Windows asked this thread to paint, and
     // `paint` outlives the call.
     let dc = unsafe { BeginPaint(window, &raw mut paint) };
-    NOW.with_borrow(|(laid, (x, y))| {
+    NOW.with_borrow(|(layers, (x, y))| {
         let inside = |place: Bounds| RECT {
             left: place.x - x,
             top: place.y - y,
             right: place.x.saturating_add_unsigned(place.width) - x,
             bottom: place.y.saturating_add_unsigned(place.height) - y,
         };
-        for (part, colour) in &laid.parts {
-            fill(dc, &inside(*part), *colour);
-        }
-        for line in &laid.lines {
-            let mut place = inside(line.place);
-            fill(dc, &place, line.ground);
-            place.left += line.text.scaled(PAD) as i32;
-            let (mut units, font) = (line.text.units.clone(), line.text.font());
-            // SAFETY: the context is the one being painted in, the pointers
-            // are to locals, and the font is deleted once, after the context
-            // has its own back.
-            unsafe {
-                let before = SelectObject(dc, font.into());
-                SetBkMode(dc, TRANSPARENT);
-                SetTextColor(dc, COLORREF(0x00FF_FFFF));
-                let format = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
-                DrawTextW(dc, &mut units, &raw mut place, format);
-                SelectObject(dc, before);
-                _ = DeleteObject(font.into());
+        // A layer at a time, so no text of one lies over a part of the next.
+        for laid in layers {
+            for (part, colour) in &laid.parts {
+                fill(dc, &inside(*part), *colour);
+            }
+            for line in &laid.lines {
+                write(dc, line, inside(line.place));
             }
         }
     });
     // SAFETY: it ends the painting that began above.
     _ = unsafe { EndPaint(window, &raw const paint) };
+}
+
+/// Paints the label `line` at `place` of the window.
+fn write(dc: HDC, line: &Line, mut place: RECT) {
+    fill(dc, &place, line.ground);
+    // The text ends where the label does, less the space beside it.
+    let pad = line.text.scaled(PAD) as i32;
+    (place.left, place.right) = (place.left + pad, place.right - pad);
+    let (mut units, font) = (line.text.units.clone(), line.text.font());
+    // SAFETY: the context is the one being painted in, the pointers are to
+    // locals, and the font is deleted once, after the context has its own back.
+    unsafe {
+        let before = SelectObject(dc, font.into());
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, COLORREF(0x00FF_FFFF));
+        let format = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
+        DrawTextW(dc, &mut units, &raw mut place, format);
+        SelectObject(dc, before);
+        _ = DeleteObject(font.into());
+    }
 }

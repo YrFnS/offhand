@@ -63,7 +63,7 @@ impl Command {
             Self::Set { element, .. } | Self::Focus { element } | Self::State { element, .. } => {
                 [Some(element), None]
             }
-            Self::Shape(shape) => [Some(&mut shape.element), None],
+            Self::Shape(shape) => [shape.element_mut(), None],
             Self::Named(_)
             | Self::Clear
             | Self::Type { .. }

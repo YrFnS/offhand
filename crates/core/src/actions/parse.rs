@@ -1,5 +1,7 @@
 //! Turns command lines into [`Command`] values.
 
+mod place;
+
 use std::iter::Peekable;
 use std::vec::IntoIter;
 
@@ -89,6 +91,7 @@ pub fn parse_line(line: &str) -> Result<Command, Error> {
             question: args.quoted("a question")?,
         },
         "clear" => Command::Clear,
+        "say" => Command::Shape(Shape::said(&mut args)?),
         other if let Some(kind) = ShapeKind::parse(other) => {
             Command::Shape(Shape::read(kind, &mut args)?)
         }
@@ -336,14 +339,6 @@ impl Args {
             return Err(invalid(format!("expected {expected}, found empty quotes")));
         }
         Ok(text)
-    }
-
-    /// A text in quotes, where one comes next.
-    pub(super) fn optional_text(&mut self) -> Result<Option<String>, Error> {
-        match self.tokens.peek() {
-            Some(Token::Quoted(_)) => self.filled("the text of the shape").map(Some),
-            Some(Token::Word(_)) | None => Ok(None),
-        }
     }
 
     /// Reads the name of an element, with or without its role in front,

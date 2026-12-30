@@ -12,7 +12,6 @@ use offhand_core::platform::{
     Platform, Posted, RawElement, ReadPresses, Started, Window, WindowHandle,
 };
 
-use crate::dialog;
 use crate::drawn::Drawn;
 use crate::handles::Handles;
 use crate::input::announced;
@@ -258,11 +257,8 @@ impl Platform for LinuxPlatform {
         self.started_own(name)
     }
 
-    /// A window of our own that only a person's mouse answers (`dialog`).
     fn confirm(&mut self, question: &str, wait: Duration) -> Result<Answer, Error> {
-        let answer = dialog::ask(question, wait, self.request);
-        self.person.iter().for_each(Person::forget);
-        answer
+        self.asks(question, wait)
     }
 
     fn presses(&mut self, key: Key) -> Result<Vec<Instant>, Error> {

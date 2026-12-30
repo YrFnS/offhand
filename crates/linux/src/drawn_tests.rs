@@ -26,7 +26,7 @@ const AROUND: Bounds = Bounds {
     height: 60,
 };
 
-fn pixel(picture: &Captured, x: usize, y: usize) -> [u8; 3] {
+pub(crate) fn pixel(picture: &Captured, x: usize, y: usize) -> [u8; 3] {
     let at = (y * picture.width as usize + x) * 3;
     [picture.rgb[at], picture.rgb[at + 1], picture.rgb[at + 2]]
 }
@@ -161,6 +161,7 @@ fn a_frame_and_a_bar_are_drawn_and_are_in_no_picture() {
             "says \u{645}\nand\u{202e}",
             At::Corner(Corner::TopRight),
         )],
+        brief: None,
     };
     // Twice: the second is in the place of the first.
     for _ in 0..2 {
@@ -200,6 +201,7 @@ fn a_frame_and_a_bar_are_drawn_and_are_in_no_picture() {
     let edge = Drawing {
         forms: Vec::new(),
         labels: vec![label("at the edge", At::Point(5000, 5000))],
+        brief: None,
     };
     platform.draw(&edge).expect("it is drawn");
     let [(_, place)] = overlay::all(&own).expect("the overlays")[..] else {

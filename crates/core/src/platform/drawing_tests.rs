@@ -21,3 +21,39 @@ fn a_frame_closes_around_the_element_and_covers_nothing_of_it() {
         }
     }
 }
+
+#[test]
+fn what_goes_by_itself_is_left_for_the_rest_of_its_time_and_no_longer() {
+    use std::time::Duration;
+
+    use super::{Brief, Colour, Drawing, Form};
+
+    let form = |colour| Form {
+        colour,
+        parts: Vec::new(),
+    };
+    let drawing = Drawing {
+        forms: vec![form(Colour::Orange)],
+        labels: Vec::new(),
+        brief: Some(Brief {
+            forms: vec![form(Colour::Red)],
+            labels: Vec::new(),
+            stays: Duration::from_secs(30),
+        }),
+    };
+    // What stays is drawn last, over what goes by itself.
+    let colours: Vec<Colour> = drawing.all_forms().map(|form| form.colour).collect();
+    assert_eq!(colours, [Colour::Red, Colour::Orange]);
+    let later = drawing.left(Duration::from_secs(10));
+    let brief = later.brief.as_ref().expect("still there");
+    assert_eq!(brief.stays, Duration::from_secs(20));
+    for over in [30, 31] {
+        let gone = drawing.left(Duration::from_secs(over));
+        assert_eq!((gone.brief, gone.forms.len()), (None, 1), "{over}");
+    }
+    let only = Drawing {
+        forms: Vec::new(),
+        ..drawing
+    };
+    assert!(!only.is_empty() && only.left(Duration::from_secs(30)).is_empty());
+}

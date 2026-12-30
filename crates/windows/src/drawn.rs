@@ -10,7 +10,24 @@
 //! A thread of its own makes and serves it, since a window has to answer what
 //! Windows and other programs send to every window. Dropping `Drawn` ends the
 //! thread, and a process that is killed takes its windows with it.
+//!
+//! A timer of the window, which that thread serves, has it look every
+//! `layer::LOOK`. So what of a drawing goes by itself (`Brief`) goes when its
+//! time is over, whatever the thread that drew it does then; and nothing of it
+//! shows while a question of any offhand has its turn (`layer`).
+//!
+//! A question does not wait for that look. Before it shows, it hides the
+//! window of every drawing on the desktop itself, of whichever offhand
+//! (`hide_all`), and the look of each shows its own again once no question
+//! has the turn.
 
+#[cfg(test)]
+mod agent_tests;
+#[cfg(test)]
+mod asked_tests;
+mod layer;
+#[cfg(test)]
+mod layer_tests;
 #[cfg(test)]
 mod live_tests;
 mod paint;
@@ -20,7 +37,9 @@ mod shape_tests;
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use self::layer::{LOOK, Layer};
 
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::platform::Drawing;
@@ -30,10 +49,11 @@ use windows::Win32::Foundation::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HTTRANSPARENT,
-    LWA_ALPHA, MA_NOACTIVATE, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, RegisterClassExW,
-    SetLayeredWindowAttributes, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE,
-    WM_MOUSEACTIVATE, WM_NCHITTEST, WM_PAINT, WM_QUIT, WNDCLASSEXW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClassNameW,
+    GetLayeredWindowAttributes, GetMessageW, HTTRANSPARENT, LWA_ALPHA, MA_NOACTIVATE, MSG,
+    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, RegisterClassExW, SetLayeredWindowAttributes,
+    SetTimer, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_CLOSE, WM_MOUSEACTIVATE,
+    WM_NCHITTEST, WM_PAINT, WM_QUIT, WM_TIMER, WNDCLASSEXW, WS_POPUP,
 };
 use windows::core::{PCWSTR, Result as Asked, w};
 
@@ -44,6 +64,54 @@ const CLASS: PCWSTR = w!("offhand drawing");
 const ORDER: u32 = WM_APP;
 /// How long a drawing may take, and the end of the thread.
 const WITHIN: Duration = Duration::from_secs(2);
+/// The timer of the window that has it look.
+const LOOKS: usize = 1;
+
+/// Sets how much of `window` shows through what is under it: all of it for 0,
+/// none for the most. No message is sent for it, so it waits for no thread.
+fn fade(window: HWND, to: u8) {
+    // SAFETY: the call takes the handle by value, and numbers.
+    _ = unsafe { SetLayeredWindowAttributes(window, COLORREF(0), to, LWA_ALPHA) };
+}
+
+/// Hides the window of every drawing on the desktop of this thread, of this
+/// offhand and of any other, for a question that is about to be shown: so
+/// nothing an agent drew shows beside it from its first moment, whatever the
+/// thread of a drawing does then, and one that is stopped too. The thread of
+/// each shows its own again at its first look with no question (`asked`).
+///
+/// A window Windows does not let this program change stays for its own
+/// thread to take away: that of an offhand that runs as administrator, where
+/// this one does not. The question is shown all the same.
+pub(crate) fn hide_all() {
+    // Listed once, before any is changed: a window that is put above another
+    // meanwhile is in the list all the same.
+    for window in crate::window_list::top_level(None).unwrap_or_default() {
+        let mut class = [0_u16; 32];
+        // SAFETY: the call writes only inside the slice it is given.
+        let length = unsafe { GetClassNameW(window, &mut class) };
+        let class = &class[..usize::try_from(length).unwrap_or(0)];
+        // SAFETY: the class's name is a constant that ends in a zero.
+        if class == unsafe { CLASS.as_wide() } {
+            fade(window, 0);
+        }
+    }
+}
+
+/// Whether a question has its turn now. Where none has, `window` is shown
+/// again first if one that had its turn before hid it (`hide_all`).
+fn asked(window: HWND) -> bool {
+    let asked = crate::dialog::asked();
+    let mut through = u8::MAX;
+    // SAFETY: the pointer is to `through`, which the call fills.
+    let read = unsafe { GetLayeredWindowAttributes(window, None, Some(&raw mut through), None) };
+    if asked || read.is_err() || through == u8::MAX {
+        return asked;
+    }
+    fade(window, u8::MAX);
+    // One that took its turn meanwhile hid the window before this showed it.
+    crate::dialog::asked()
+}
 
 /// A drawing, and where what became of it is said.
 type Order = (Drawing, Sender<Result<(), String>>);
@@ -69,7 +137,9 @@ unsafe extern "system" fn serve(window: HWND, message: u32, w: WPARAM, l: LPARAM
 struct Window(HWND);
 
 impl Window {
-    /// Makes the window, hidden and of no size.
+    /// Makes the window, hidden and of no size, with the timer it looks by.
+    /// One that cannot look is not made: nothing would end what goes by
+    /// itself, or take the drawing away for a question.
     fn make() -> Asked<Self> {
         // SAFETY: no name asks for the module this process was started
         // from, which is loaded for as long as the process runs.
@@ -109,10 +179,15 @@ impl Window {
             )
         }?);
         // SAFETY: the window was made just above, by this thread. A layered
-        // window draws once it has its attributes: opaque here.
+        // window draws once it has its attributes: opaque here. The timer has
+        // no procedure, so its message comes to this thread's queue, and it
+        // goes with the window.
         unsafe {
             SetLayeredWindowAttributes(window.0, COLORREF(0), u8::MAX, LWA_ALPHA)?;
             SetWindowDisplayAffinity(window.0, WDA_EXCLUDEFROMCAPTURE)?;
+            if SetTimer(Some(window.0), LOOKS, LOOK.as_millis() as u32, None) == 0 {
+                return Err(windows::core::Error::from_thread());
+            }
         }
         Ok(window)
     }
@@ -141,6 +216,7 @@ fn run(orders: &Receiver<Order>, ready: &Sender<Result<u32, String>>) {
     };
     // SAFETY: the call takes no argument.
     _ = ready.send(Ok(unsafe { GetCurrentThreadId() }));
+    let mut layer = Layer::default();
     loop {
         // SAFETY: `message` is a live `MSG` for the call to fill.
         let got = unsafe { GetMessageW(&raw mut message, None, 0, 0) };
@@ -150,8 +226,18 @@ fn run(orders: &Receiver<Order>, ready: &Sender<Result<u32, String>>) {
         }
         if message.hwnd.is_invalid() && message.message == ORDER {
             while let Ok((drawing, done)) = orders.try_recv() {
-                let drawn = shape::show(window.0, &drawing);
+                // Nothing of it while a question has its turn: the window
+                // shows it once that is over.
+                let shows = layer.takes(&drawing, crate::dialog::asked(), Instant::now());
+                let drawn = shape::show(window.0, &shows);
                 _ = done.send(drawn.map_err(|error| error.message()));
+            }
+            continue;
+        }
+        if message.hwnd == window.0 && message.message == WM_TIMER {
+            let shows = layer.looks(asked(window.0), Instant::now());
+            if let Some(shows) = shows {
+                _ = shape::show(window.0, &shows);
             }
             continue;
         }
@@ -166,6 +252,8 @@ pub(crate) struct Drawn {
     /// The thread's id, for the messages it is sent.
     id: u32,
     orders: Sender<Order>,
+    /// What it was last given to draw, and when.
+    last: Option<(Drawing, Instant)>,
 }
 
 fn failed(why: &str) -> Error {
@@ -187,12 +275,14 @@ impl Drawn {
             thread: Some(thread),
             id: id.map_err(|why| failed(&why))?,
             orders,
+            last: None,
         })
     }
 
     /// Draws `drawing` in the place of the one before, and returns once the
     /// window has it.
-    pub(crate) fn draw(&self, drawing: &Drawing) -> Result<(), Error> {
+    pub(crate) fn draw(&mut self, drawing: &Drawing) -> Result<(), Error> {
+        self.last = Some((drawing.clone(), Instant::now()));
         let (done, told) = mpsc::channel();
         let ended = |_| failed("its thread ended");
         self.orders.send((drawing.clone(), done)).map_err(ended)?;
@@ -202,6 +292,13 @@ impl Drawn {
         let drawn = told.recv_timeout(WITHIN);
         let drawn = drawn.map_err(|_| failed("it was not drawn in time"))?;
         drawn.map_err(|why| failed(&why))
+    }
+}
+
+impl Drawn {
+    /// Ends it, window and all, and gives what it was last given to draw.
+    pub(crate) fn last(mut self) -> Option<(Drawing, Instant)> {
+        self.last.take()
     }
 }
 

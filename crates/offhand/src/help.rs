@@ -161,11 +161,12 @@ Options for act:
                                      `key` and `wait 500` lines after it, until `release` or
                                      the end of the run, in drive and auto only
                                      guide acts on nothing: `circle #5 \"Press this\" green`,
-                                     `box`, `arrow`, `highlight` and `note #7 \"text\"` draw
-                                     over the person's screen, and `clear` takes them away.
-                                     They go when the command ends, so end it with `wait 5000`;
-                                     `offhand mcp --mode guide` keeps them. Any line that acts
-                                     is refused
+                                     `box`, `arrow`, `highlight` and `note #7 \"text\"` draw on the
+                                     person's screen at an element, a pixel (`arrow 640,400`) or
+                                     an area (`box 100,200 400,350`), `say \"text\"` writes in a
+                                     corner, and `clear` or the command's end takes them away:
+                                     end it with `wait 5000`. A line that acts is refused there.
+                                     Other modes but dry-run draw too, for `marks.stay_seconds`
   --stdin                            Read command lines from standard input
   --window, --app, --title           Choose the window as for observe. Every mode but dry-run
                                      needs one of them; a dry run reads no window

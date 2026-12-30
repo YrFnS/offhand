@@ -92,7 +92,7 @@ pub struct Session {
     pub(super) opens: super::close::Opens,
     pub(super) lent: super::clipboard::Lent,
     pub(super) drawn: super::marks::Drawn,
-    /// What guide mode has drawn (see `guide`).
+    /// What the agent has drawn (see `guide`).
     pub(super) shapes: crate::platform::Drawing,
     /// Whether a line acted since the window was read at rest (see `names`).
     pub(super) stirred: bool,

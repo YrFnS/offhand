@@ -126,6 +126,40 @@ fn question_mark(desktop: &Desktop) -> Result<Option<Atom>, Error> {
     Ok((atom != x11rb::NONE).then_some(atom))
 }
 
+/// Whether a question of an offhand shows on this display now, or is about to:
+/// a window that carries the mark, among those the window manager manages,
+/// those it does not, and those that wrote themselves on the root when they
+/// unmapped the drawings (`overlay::asking`), which a window manager may keep
+/// in a frame and in no list. Nothing an agent drew shows meanwhile
+/// (`drawn_rules`).
+/// Any window with the mark counts, whoever made it: one too many takes a
+/// drawing away, and never leaves one beside a question.
+pub(crate) fn asked(desktop: &Desktop) -> Result<bool, Error> {
+    let Some(mark) = question_mark(desktop)? else {
+        return Ok(false);
+    };
+    let conn = desktop.conn();
+    let managed = desktop.property(desktop.root, desktop.atoms._NET_CLIENT_LIST, u32::MAX)?;
+    let managed = managed.as_ref().and_then(GetPropertyReply::value32);
+    let mut windows: Vec<Id> = managed.map(Iterator::collect).unwrap_or_default();
+    let loose = conn.query_tree(desktop.root).map_err(lost)?;
+    windows.extend(loose.reply().map_err(lost)?.children);
+    windows.extend(crate::overlay::asking(desktop)?);
+    // All are asked before any is answered: one trip to the server.
+    let mut marks = Vec::new();
+    for id in windows {
+        let asked = conn.get_property(false, id, mark, AtomEnum::ANY, 0, 1);
+        marks.push(asked.map_err(lost)?);
+    }
+    let mut asked = false;
+    for marked in marks {
+        // One that closed meanwhile carries none.
+        let marked = there(marked.reply())?;
+        asked |= marked.is_some_and(|read| read.type_ != x11rb::NONE);
+    }
+    Ok(asked)
+}
+
 /// Whether the window `id` is a question of offhand's own program, which
 /// no caller of offhand may list, read or act on: it carries the mark and
 /// is made by a program of the name of this one. A copy of offhand in

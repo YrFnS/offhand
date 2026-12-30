@@ -116,6 +116,13 @@ mod display_name;
 mod display_name_tests;
 mod drawn;
 #[cfg(test)]
+mod drawn_agent_tests;
+#[cfg(test)]
+mod drawn_asked_tests;
+mod drawn_rules;
+#[cfg(test)]
+mod drawn_rules_tests;
+#[cfg(test)]
 mod drawn_tests;
 mod ending;
 #[cfg(test)]

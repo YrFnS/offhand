@@ -186,18 +186,11 @@ fn nothing_is_drawn_where_the_element_does_not_show() {
 }
 
 #[test]
-fn the_modes_that_act_draw_nothing_and_a_dry_run_only_checks() {
-    for mode in [Mode::Background, Mode::Auto, Mode::Drive] {
-        for line in ["circle #2", "circle \"Send\"", "clear"] {
-            let (_, mut fake) = guide();
-            let ran = go(&mut session(mode), &mut fake, line);
-            assert_eq!(stop_code(&ran), Some(ErrorCode::Refused), "{mode:?} {line}");
-            assert!(fake.person().drawn().is_empty());
-        }
-    }
+fn a_dry_run_only_checks() {
     let (_, mut fake) = guide();
-    let ran = go(&mut session(Mode::DryRun), &mut fake, "circle #2\nclear");
-    assert_eq!((ran.done, ran.stopped), (2, None));
+    let lines = "circle #2\nsay \"Saving\"\nclear";
+    let ran = go(&mut session(Mode::DryRun), &mut fake, lines);
+    assert_eq!((ran.done, ran.stopped), (3, None));
     assert!(fake.person().drawn().is_empty());
 }
 

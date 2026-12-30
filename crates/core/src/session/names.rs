@@ -46,7 +46,7 @@ use std::time::Duration;
 use super::batch::Session;
 use super::own_desktop::no_window;
 use super::state;
-use crate::actions::{Command, Hold, Name, NamedLine, Shape, Target};
+use crate::actions::{Command, Hold, Name, NamedLine, Place, Shape, Target};
 use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::{Element, Role, Snapshot, Unsearched};
@@ -73,7 +73,10 @@ pub(super) fn named_elements(command: &Command) -> Vec<u32> {
         Command::Scroll { target, .. } => target.iter().copied().collect(),
         Command::Set { element, .. }
         | Command::Focus { element }
-        | Command::Shape(Shape { element, .. })
+        | Command::Shape(Shape {
+            at: Place::Element(element),
+            ..
+        })
         | Command::State { element, .. } => vec![Target::Element(*element)],
         Command::Type { .. }
         | Command::Key { .. }
@@ -85,6 +88,7 @@ pub(super) fn named_elements(command: &Command) -> Vec<u32> {
         | Command::Upload { .. }
         | Command::Clipboard { .. }
         | Command::Clear
+        | Command::Shape(_)
         | Command::Wait { .. }
         | Command::WaitFor { .. }
         | Command::Confirm { .. } => Vec::new(),

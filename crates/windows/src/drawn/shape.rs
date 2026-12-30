@@ -3,15 +3,14 @@
 use offhand_core::config::Corner;
 use offhand_core::error::Error as Failed;
 use offhand_core::perception::Bounds;
-use offhand_core::platform::{At, Display, Drawing};
-use offhand_core::text::visible;
+use offhand_core::platform::{At, Display, Drawing, Form, Label};
 use windows::Win32::Foundation::{E_FAIL, HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, DeleteObject, HRGN, InvalidateRect, RGN_ERROR, RGN_OR, SetWindowRgn,
     UpdateWindow,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos,
+    HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow,
 };
 use windows::core::{Error, Result};
 
@@ -19,7 +18,7 @@ use super::paint::{self, Text};
 use crate::display_list;
 
 /// The gap between a corner of the display and a label there, at 100 percent.
-const GAP: u32 = 12;
+pub(super) const GAP: u32 = 12;
 
 /// One label as it is laid out.
 pub(super) struct Line {
@@ -28,7 +27,8 @@ pub(super) struct Line {
     pub(super) place: Bounds,
 }
 
-/// A drawing in the pixels of the screen: rectangles of one colour, and lines.
+/// A layer of a drawing in the pixels of the screen: rectangles of one colour,
+/// and over them lines.
 #[derive(Default)]
 pub(super) struct Laid {
     pub(super) parts: Vec<(Bounds, [u8; 3])>,
@@ -84,20 +84,19 @@ pub(super) fn place(at: At, size: (u32, u32), display: &Display) -> Bounds {
     }
 }
 
-fn laid(window: HWND, drawing: &Drawing) -> std::result::Result<Laid, Failed> {
+/// How large the label of a text is, in pixels.
+type Measure<'a> = &'a dyn Fn(&Text) -> (u32, u32);
+
+fn laid(forms: &[Form], labels: &[Label], displays: &[Display], size: Measure) -> Laid {
     let mut laid = Laid::default();
-    for form in &drawing.forms {
+    for form in forms {
         let colour = form.colour.rgb();
         laid.parts
             .extend(form.parts.iter().map(|part| (*part, colour)));
     }
-    if drawing.labels.is_empty() {
-        return Ok(laid);
-    }
-    let displays = display_list::list()?;
     let main = displays.iter().find(|one| one.primary);
     let main = main.or_else(|| displays.first());
-    for label in &drawing.labels {
+    for label in labels {
         let on = match label.at {
             At::Point(x, y) => displays.iter().find(|one| one.bounds.holds(x, y)),
             At::Corner(_) => None,
@@ -105,15 +104,24 @@ fn laid(window: HWND, drawing: &Drawing) -> std::result::Result<Laid, Failed> {
         let Some(display) = on.or(main) else {
             continue;
         };
-        let text = Text::new(&visible(&label.text), display.scale_percent);
-        let size = paint::size(window, &text);
+        let text = Text::new(&label.text, display.scale_percent);
         laid.lines.push(Line {
-            place: place(label.at, size, display),
+            place: place(label.at, size(&text), display),
             ground: label.colour.rgb(),
             text,
         });
     }
-    Ok(laid)
+    laid
+}
+
+/// `drawing` as it is painted, each layer over those before it: what goes by
+/// itself, which an agent drew, and then what stays, which in a mode that acts
+/// is what offhand itself shows.
+pub(super) fn layers(drawing: &Drawing, displays: &[Display], size: Measure) -> Vec<Laid> {
+    let brief = drawing.brief.as_ref();
+    let under = brief.map(|brief| laid(&brief.forms, &brief.labels, displays, size));
+    let over = laid(&drawing.forms, &drawing.labels, displays, size);
+    under.into_iter().chain([over]).collect()
 }
 
 /// The region of `places`, seen from the point `from`.
@@ -141,16 +149,27 @@ fn region(places: &[Bounds], from: (i32, i32)) -> Result<HRGN> {
 }
 
 /// Shows `drawing` in `window`, in front of every other and activating none.
+/// A drawing of nothing hides the window.
 pub(super) fn show(window: HWND, drawing: &Drawing) -> Result<()> {
-    let laid = laid(window, drawing).map_err(|error| Error::new(E_FAIL, error.message))?;
-    let parts = laid.parts.iter().map(|(place, _)| *place);
-    let lines = laid.lines.iter().map(|line| line.place);
-    let places: Vec<Bounds> = parts.chain(lines).collect();
+    let displays = match drawing.all_labels().next() {
+        Some(_) => {
+            display_list::list().map_err(|error: Failed| Error::new(E_FAIL, error.message))?
+        }
+        None => Vec::new(),
+    };
+    let layers = layers(drawing, &displays, &|text| paint::size(window, text));
+    let places = layers.iter().flat_map(|laid| {
+        let parts = laid.parts.iter().map(|(place, _)| *place);
+        parts.chain(laid.lines.iter().map(|line| line.place))
+    });
+    let places: Vec<Bounds> = places.collect();
     let Some([left, top, right, bottom]) = whole(&places) else {
+        // SAFETY: the window is this thread's own, and the call takes numbers.
+        _ = unsafe { ShowWindow(window, SW_HIDE) };
         return Ok(());
     };
     let region = region(&places, (left, top))?;
-    paint::next(laid, (left, top));
+    paint::next(layers, (left, top));
     let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
     // SAFETY: the window is this thread's. The region is the system's once the
     // call took it, and is deleted here where it did not.

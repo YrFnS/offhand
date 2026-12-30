@@ -37,7 +37,7 @@ use windows::core::w;
 
 use super::Drawn;
 
-const AROUND: Bounds = Bounds {
+pub(super) const AROUND: Bounds = Bounds {
     x: 200,
     y: 150,
     width: 240,
@@ -45,7 +45,7 @@ const AROUND: Bounds = Bounds {
 };
 
 /// The tests here take turns: each looks for the one window of a drawing.
-static TURN: Mutex<()> = Mutex::new(());
+pub(super) static TURN: Mutex<()> = Mutex::new(());
 
 /// What guide mode draws for a line of each kind of shape, each at a button of
 /// its own in a scripted window: the drawing a session hands the platform.
@@ -96,14 +96,14 @@ fn guide_drawing() -> Drawing {
     drawn.clone()
 }
 
-fn pixel(picture: &Captured, x: i32, y: i32) -> [u8; 3] {
+pub(super) fn pixel(picture: &Captured, x: i32, y: i32) -> [u8; 3] {
     let at = (y as usize * picture.width as usize + x as usize) * 3;
     [picture.rgb[at], picture.rgb[at + 1], picture.rgb[at + 2]]
 }
 
 /// Each pixel of each form of `drawing`, with the colour it is drawn in.
 fn pixels(drawing: &Drawing) -> impl Iterator<Item = (i32, i32, [u8; 3])> {
-    let parts = drawing.forms.iter().flat_map(|form| {
+    let parts = drawing.all_forms().flat_map(|form| {
         let colour = form.colour.rgb();
         form.parts.iter().map(move |part| (*part, colour))
     });
@@ -126,12 +126,20 @@ fn every_shape_of_guide_mode_is_drawn_and_is_in_no_picture() {
         (drawing.forms.len(), drawing.labels.len()),
         (kinds - 1, kinds)
     );
+    shown_and_in_no_picture(&drawing);
+}
+
+/// Draws `drawing` and asks of it what is asked of all that offhand draws: the
+/// window in front stays, a click at each pixel of a form goes under it, and
+/// no picture of the display holds it. Gives the picture that does hold it,
+/// taken once Windows is not asked to keep the window out, and its place.
+pub(super) fn shown_and_in_no_picture(drawing: &Drawing) -> (Captured, RECT) {
     let picture = || crate::capture::display(1).expect("a picture of the display");
     let before = picture();
-    let drawn = Drawn::new().expect("a window to draw in");
+    let mut drawn = Drawn::new().expect("a window to draw in");
     // SAFETY: the call takes no argument.
     let front = unsafe { GetForegroundWindow() };
-    drawn.draw(&drawing).expect("it is drawn");
+    drawn.draw(drawing).expect("it is drawn");
     let class = w!("offhand drawing");
     // SAFETY: the class is a constant string; a null handle is an error.
     let window = unsafe { FindWindowW(class, None) }.expect("the window of the drawing");
@@ -148,7 +156,7 @@ fn every_shape_of_guide_mode_is_drawn_and_is_in_no_picture() {
         parts
     };
     assert_eq!(kept, WDA_EXCLUDEFROMCAPTURE.0, "out of every capture");
-    for (x, y, _) in pixels(&drawing) {
+    for (x, y, _) in pixels(drawing) {
         // SAFETY: the region is the one made above, and both calls take
         // numbers by value.
         unsafe {
@@ -181,7 +189,7 @@ fn every_shape_of_guide_mode_is_drawn_and_is_in_no_picture() {
     // SAFETY: the window is this process's, and the call takes numbers.
     unsafe { SetWindowDisplayAffinity(window, WDA_NONE) }.expect("it may be captured");
     let seen =
-        |picture: &Captured| pixels(&drawing).all(|(x, y, colour)| pixel(picture, x, y) == colour);
+        |picture: &Captured| pixels(drawing).all(|(x, y, colour)| pixel(picture, x, y) == colour);
     let mut open = picture();
     for _ in 0..30 {
         if seen(&open) {
@@ -190,11 +198,12 @@ fn every_shape_of_guide_mode_is_drawn_and_is_in_no_picture() {
         sleep(Duration::from_millis(100));
         open = picture();
     }
-    let missing = pixels(&drawing).find(|(x, y, colour)| pixel(&open, *x, *y) != *colour);
+    let missing = pixels(drawing).find(|(x, y, colour)| pixel(&open, *x, *y) != *colour);
     assert_eq!(missing, None, "a pixel of a shape that the screen lacks");
     drop(drawn);
     // SAFETY: as above.
     assert!(unsafe { FindWindowW(class, None) }.is_err(), "it is gone");
+    (open, place)
 }
 
 #[test]
@@ -202,7 +211,7 @@ fn every_shape_of_guide_mode_is_drawn_and_is_in_no_picture() {
 fn a_frame_and_a_bar_take_nothing_from_the_person() {
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     crate::dpi::make_aware();
-    let drawn = Drawn::new().expect("a window to draw in");
+    let mut drawn = Drawn::new().expect("a window to draw in");
     // SAFETY: the call takes no argument.
     let front = unsafe { GetForegroundWindow() };
     let drawing = Drawing {
@@ -215,6 +224,7 @@ fn a_frame_and_a_bar_take_nothing_from_the_person() {
             colour: Colour::Blue,
             at: At::Corner(Corner::TopRight),
         }],
+        brief: None,
     };
     for _ in 0..2 {
         drawn.draw(&drawing).expect("it is drawn");
