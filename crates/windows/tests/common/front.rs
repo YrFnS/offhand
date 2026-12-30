@@ -59,6 +59,9 @@ pub fn in_front_now(platform: &mut WindowsPlatform, ours: WindowHandle) -> Strin
     other.unwrap_or_else(|| "the test's own window".to_owned())
 }
 
+/// What `in_its_place` says where Windows has nothing in front.
+pub const NO_WINDOW: &str = "no window";
+
 /// What Windows has in front at this moment in place of `ours`, and `None`
 /// while `ours` is in front: a window of an app by that app's name, or one
 /// the listing leaves out by its class. Never a title, which may be a
@@ -71,7 +74,7 @@ pub fn in_its_place(platform: &mut WindowsPlatform, ours: WindowHandle) -> Optio
         return None;
     }
     if handle == 0 {
-        return Some("no window".to_owned());
+        return Some(NO_WINDOW.to_owned());
     }
     let listed = platform.windows().expect("the open windows can be listed");
     if let Some(window) = listed.iter().find(|window| window.handle.0 == handle) {

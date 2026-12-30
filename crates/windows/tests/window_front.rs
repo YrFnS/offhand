@@ -7,11 +7,15 @@
 //! `cargo test -p offhand-windows --test window_front -- --ignored --nocapture`.
 //!
 //! It runs on GitHub's Windows runner (`scripts/windows-desktop-tests.sh`),
-//! where its Character Map came back in front after it was minimized and
-//! restored, alone and with a second one open, so neither way was tried
-//! there: `send_behind` opens one more over it when that happens. No run at
-//! a person's desk is recorded. It changes which window is in front,
-//! four times. With the setting on it presses and releases Ctrl once,
+//! where neither way was tried while the test began by minimizing its one
+//! Character Map and restoring it: that one read as in front afterwards,
+//! and one more opened over it did not come forward. So a second Character
+//! Map is now opened right after the first, as `act_behind` opens two, of
+//! which the second was the one in front there, and a window that is behind
+//! another already is left as it is: `send_behind` prints what it did and
+//! what has the front. No run at a person's desk is recorded. It changes
+//! which window is in front, up to four times. With the setting on it
+//! presses and releases Ctrl once,
 //! marked as offhand's own, in whatever window is in front then, and
 //! prints which app that was: a lone Ctrl is not nothing in every app
 //! (rings around the pointer, Office's paste options, a screen reader that
@@ -26,20 +30,26 @@
 //! alone, the second the request after the key, from the same window
 //! behind the same one.
 //!
-//! What it tells: `PLAIN` and `TAP`, each with whether Windows gave the
-//! front, and `TAP` with the app the key went to. A line that ran is held
-//! to a window that reads as in front; one that did not must say
-//! `refused`. The setting is off by default on the orchestrator's call,
+//! What it tells: `PLAIN` and `TAP`, each with what the window was behind,
+//! whether Windows gave the front and what has it afterwards, and `TAP`
+//! with the app the key went to; or `NOT VERIFIED`, with what has the
+//! front, when the window was behind no other. A line that ran is held to
+//! a window that reads as in front; one that did not must say `refused`.
+//! The setting is off by default on the orchestrator's call,
 //! open to the owner: it may be turned on by default when `PLAIN` says
 //! behind, `TAP` says in front, and the app that took the key showed
 //! nothing.
 
 #![cfg(windows)]
 
+#[allow(dead_code)]
+mod common;
+
 use std::process::{Child, Command};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use common::front::{NO_WINDOW, in_its_place};
 use offhand_core::actions::{Key, WindowChange, parse_batch};
 use offhand_core::config::{Actions, Drive, Limits};
 use offhand_core::error::{Error, ErrorCode};
@@ -231,48 +241,63 @@ fn run(session: &mut Session, platform: &mut Watched, lines: &str) -> BatchResul
     ran
 }
 
-/// Sends `window` behind: minimized, which hands the front to the next
-/// window, and shown again without being activated. On GitHub's runner it
-/// came back in front all the same, twice, so one more Character Map is
-/// then opened over it, kept in `covers`, and Windows is left to bring
-/// that one forward, as `foreground/apps.rs` does: nothing asks for the
-/// front and no input is posted. Prints what was asked of the window and
-/// whether it was in front after each. False, with a line that says so,
-/// when the window is in front after all that.
+/// What has the front, for a line: `ITSELF` for `window`, a window of an app
+/// by that app's name (a cover is Character Map's too), or `NO_WINDOW`.
+fn in_front_now(platform: &mut Watched, window: WindowHandle) -> String {
+    let other = in_its_place(&mut platform.platform, window);
+    other.unwrap_or_else(|| ITSELF.to_owned())
+}
+
+const ITSELF: &str = "the window itself";
+
+/// Sees to it that `window` is behind another, and gives what has the front
+/// then. A window that is behind another already is left as it is. One that
+/// is in front is minimized, which hands the front to the next window, and
+/// shown again without being activated. Where it has the front after that,
+/// or no window has, one more Character Map is opened over it, kept in
+/// `covers`, and Windows is left to bring that one forward, as
+/// `foreground/apps.rs` does: nothing asks for the front and no input is
+/// posted. Prints what was asked of the window and whether it was in front
+/// after each. None, with a line that says what has the front, when the
+/// window is behind no other after all that.
 fn send_behind(
     session: &mut Session,
     platform: &mut Watched,
     window: WindowHandle,
     covers: &mut Vec<Started>,
-) -> bool {
-    platform.fronts.clear();
-    let sent = run(session, platform, "window minimize\nwindow restore");
-    assert_eq!(sent.stopped, None, "the window is sent behind");
-    let in_front = |platform: &mut Watched| {
-        let now = platform.window(window, None);
-        now.expect("the window is read").front
-    };
-    let mut front = in_front(platform);
-    println!(
-        "SENT BEHIND: asked, and in front after it: {:?}",
-        platform.fronts
-    );
-    if front {
-        covers.push(character_map(platform).0);
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while in_front(platform) && Instant::now() < deadline {
-            sleep(Duration::from_millis(100));
-        }
-        front = in_front(platform);
-        println!("COVERED: one more Character Map was opened; the window is in front: {front}");
-    }
-    if front {
+) -> Option<String> {
+    let behind = |front: &str| front != ITSELF && front != NO_WINDOW;
+    let mut front = in_front_now(platform, window);
+    if front == ITSELF {
+        platform.fronts.clear();
+        let sent = run(session, platform, "window minimize\nwindow restore");
+        assert_eq!(sent.stopped, None, "the window is sent behind");
+        // The next window takes the front a moment after the minimize.
+        sleep(Duration::from_millis(500));
+        front = in_front_now(platform, window);
         println!(
-            "NOT VERIFIED: Character Map is in front though it was restored without being \
-             activated and one more was opened after it, so no window is behind to bring forward"
+            "SENT BEHIND: asked, and in front after it: {:?}; the front has: {front}",
+            platform.fronts
         );
     }
-    !front
+    if !behind(&front) {
+        covers.push(character_map(platform).0);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !behind(&in_front_now(platform, window)) && Instant::now() < deadline {
+            sleep(Duration::from_millis(100));
+        }
+        front = in_front_now(platform, window);
+        println!("COVERED: one more Character Map was opened; the front has: {front}");
+    }
+    if behind(&front) {
+        println!("BEHIND: the window is behind another; the front has: {front}");
+        return Some(front);
+    }
+    println!(
+        "NOT VERIFIED: the front has {front} after what is printed above, so the window is \
+         behind no other and there is none to bring forward"
+    );
+    None
 }
 
 /// Runs `window front` and holds the answer to what the window reads as
@@ -306,7 +331,14 @@ fn a_window_behind_comes_to_the_front_with_and_without_the_key_or_the_answer_say
         fronts: Vec::new(),
     };
     let (_started, window) = character_map(&mut platform);
-    let mut covers = Vec::new();
+    // One more right after it, as `act_behind` opens two: whichever is going
+    // to come to the front does so within a moment.
+    let mut covers = vec![character_map(&mut platform).0];
+    sleep(Duration::from_secs(2));
+    println!(
+        "STARTED: the window and a Character Map after it; the front has: {}",
+        in_front_now(&mut platform, window)
+    );
     let off = Drive::default();
     assert!(!off.front_tap, "the setting is off by default");
     let on = Drive {
@@ -316,23 +348,26 @@ fn a_window_behind_comes_to_the_front_with_and_without_the_key_or_the_answer_say
     let (mut plain, mut tapping) = (session(window, &off), session(window, &on));
 
     // The first way: the setting off, one request and no key.
-    if !send_behind(&mut plain, &mut platform, window, &mut covers) {
+    let Some(behind) = send_behind(&mut plain, &mut platform, window, &mut covers) else {
         return;
-    }
+    };
     let given = front(&mut plain, &mut platform, window);
     assert!(platform.posted.is_empty(), "{:?}", platform.posted);
     println!(
-        "PLAIN: one request, no key: the window came out {}",
-        said(given)
+        "PLAIN: one request, no key, from behind {behind}: the window came out {}; the front \
+         has: {}",
+        said(given),
+        in_front_now(&mut platform, window)
     );
 
     // The second way: the setting on, and the first request held back so
     // that the session reads a refusal and presses the key.
-    if !send_behind(&mut tapping, &mut platform, window, &mut covers) {
+    let Some(behind) = send_behind(&mut tapping, &mut platform, window, &mut covers) else {
         return;
-    }
+    };
     platform.withhold = true;
     let given = front(&mut tapping, &mut platform, window);
+    let has = in_front_now(&mut platform, window);
     assert!(
         !platform.withhold,
         "the first request was the one held back"
@@ -341,7 +376,8 @@ fn a_window_behind_comes_to_the_front_with_and_without_the_key_or_the_answer_say
     let tapped = [InputEvent::KeyDown(ctrl), InputEvent::KeyUp(ctrl)];
     assert_eq!(platform.posted, tapped, "the key is reached and let go");
     println!(
-        "TAP: Ctrl went to {:?}, then one request: the window came out {}",
+        "TAP: from behind {behind}, Ctrl went to {:?}, then one request: the window came out {}; \
+         the front has: {has}",
         platform.took_key,
         said(given)
     );
