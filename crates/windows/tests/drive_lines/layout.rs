@@ -43,7 +43,7 @@ impl Drop for Loaded {
 
 impl Desk {
     /// What the field called `name` holds.
-    fn value(&mut self, name: &str) -> Option<String> {
+    pub(super) fn value(&mut self, name: &str) -> Option<String> {
         let root = self.platform.snapshot(self.window).ok()?;
         let field = all(&root)
             .into_iter()
