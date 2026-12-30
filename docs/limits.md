@@ -552,9 +552,18 @@ of these is an open fault: those are in the
   a greyed button, a checked box and a text field came with their roles, names
   and states; a press, a set and a toggle through accessibility calls showed in
   the next read; and a text typed after a click on the field arrived whole and
-  in order. In the Swing field it came after the text that was there, and in
-  the Qt field it took that text's place: why is not known. No Electron window
-  was read: the test image has no Electron app.
+  in order, after the text that was there. No Electron window was read: the
+  test image has no Electron app.
+- A button that offhand presses on Linux stays down for 30 ms before anything
+  else is posted; a notch of the wheel does not. The X server gives an app a
+  posted press twice, once as the test device's and once as the pointer's, and
+  a window manager that takes each press to pass it on, as openbox does, holds
+  the second one back. Released at once, the button was up before that one
+  came, and Qt 5.15 took it for a second press: one click was a double click,
+  which selected the word in a field, and the typed text took its place. Read
+  from the sources of Qt, openbox and the X Input protocol and from the order
+  of the events the Qt field saw. Nothing tells offhand that a press was
+  passed on, so a window manager that needs longer than that brings it back.
 - Notifications can be read, pressed and dismissed on the agent's own desktop
   only, where offhand is the service that apps show them to. On the person's
   desktop their own service has them: D-Bus has no call that lists what it

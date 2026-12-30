@@ -21,7 +21,10 @@
 //! Typing is drive mode's: a click of the real pointer at the middle of the
 //! field, then one event for each character, with the pauses a new platform
 //! has. It posts real input, so it runs only where `OFFHAND_REQUIRE_DISPLAY`
-//! says the display is a virtual one. The GTK 4 sample is not typed into:
+//! says the display is a virtual one. One thing of it is held: a text that
+//! arrived whole stands after the text the field had. Qt once took the one
+//! click for two, which selects the old text, and the typed one took its
+//! place (`input::HELD`). The GTK 4 sample is not typed into:
 //! its elements are read with no place (`frame`), so there is no point to
 //! click.
 
@@ -240,8 +243,8 @@ fn typed(kit: Option<Kit>) {
     let seen = sample.seen();
     if !seen.is_empty() {
         println!(
-            "MEASURED: {name}: what the field saw up to here, in its order, each with \
-             what was selected in it then: {seen:?}"
+            "MEASURED: {name}: what the field saw up to here, in its order, a press with \
+             the server's time of it, each with what was selected in it then: {seen:?}"
         );
     }
 
@@ -271,6 +274,16 @@ fn typed(kit: Option<Kit>) {
         println!(
             "RAN: {name}: typed {posted:?} into the field that held {before:?}, and each \
              character arrived, in order: the field holds {held:?}"
+        );
+        // One click puts the caret after the old text and selects nothing.
+        // A click the app took for two selected the word, and the typed
+        // text took its place (`input::HELD`).
+        let old = before.as_deref().unwrap_or_default();
+        assert_eq!(
+            held.as_deref(),
+            Some(format!("{old}{posted}").as_str()),
+            "{name}: the typed text comes after the old one; the field saw {:?}",
+            sample.seen()
         );
     } else {
         let has = held.as_deref().unwrap_or_default();

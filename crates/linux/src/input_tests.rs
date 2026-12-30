@@ -5,6 +5,8 @@
 //! the display is a virtual one, and puts a window of its own under the
 //! pointer first.
 
+use std::time::Instant;
+
 use offhand_core::actions::{Button, Direction, Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
 use offhand_core::perception::Bounds;
@@ -16,7 +18,9 @@ use x11rb::protocol::xproto::{
 };
 
 use crate::capture_tests::{done, in_front};
-use crate::input::{code_of, keycode, keysym, logical, notch, notches, on_screen, physical};
+use crate::input::{
+    HELD, code_of, keycode, keysym, logical, notch, notches, on_screen, physical, rest,
+};
 use crate::platform_tests::{PATIENCE, platform, required, turn};
 use crate::x11::Desktop;
 
@@ -123,6 +127,29 @@ fn a_point_off_the_screen_is_refused() {
 }
 
 #[test]
+fn only_the_press_of_a_button_is_followed_by_a_rest() {
+    for button in [Button::Left, Button::Middle, Button::Right] {
+        assert_eq!(rest(&InputEvent::ButtonDown(button)), HELD);
+    }
+    assert!(!HELD.is_zero());
+    let shift = InputKey::Modifier(Modifier::Shift);
+    let others = [
+        InputEvent::PointerMove { x: 4, y: 3 },
+        InputEvent::ButtonUp(Button::Left),
+        InputEvent::Wheel {
+            direction: Direction::Down,
+            amount: 3,
+        },
+        InputEvent::KeyDown(shift),
+        InputEvent::KeyUp(shift),
+        InputEvent::Text("a".to_owned()),
+    ];
+    for other in others {
+        assert!(rest(&other).is_zero(), "{other:?}");
+    }
+}
+
+#[test]
 #[ignore = "needs a virtual X server; see platform_tests"]
 fn posted_input_arrives_at_the_server() {
     if !required() {
@@ -154,7 +181,10 @@ fn posted_input_arrives_at_the_server() {
     post(InputEvent::PointerMove { x: 40, y: 30 }).expect("the pointer moves");
     assert_eq!((pointer().root_x, pointer().root_y), (40, 30));
 
+    let pressed = Instant::now();
     post(InputEvent::ButtonDown(Button::Left)).expect("a button goes down");
+    // Nothing is posted after a press until the button was down a moment.
+    assert!(pressed.elapsed() >= HELD);
     assert!(pointer().mask.contains(KeyButMask::BUTTON1));
     post(InputEvent::ButtonUp(Button::Left)).expect("a button comes up");
     assert!(!pointer().mask.contains(KeyButMask::BUTTON1));

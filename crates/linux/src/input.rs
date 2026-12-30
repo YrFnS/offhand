@@ -9,6 +9,20 @@
 //! this returns `Ok` for was posted. A `Text` is not posted here: the
 //! platform lays it out and types it (`typing`), with the wait after each
 //! character and its presses announced.
+//!
+//! **A button stays down for a moment** (`HELD`). X sends a press twice to
+//! an app that listens to every device: once from the device that made it,
+//! at once, and once from the pointer that device moves. A window manager
+//! that looks at each press in a window before the app gets it (openbox
+//! does, with a grab that stops the pointer until it lets the press go on)
+//! holds back the second of the two only. Qt 5.15 takes the first and drops
+//! the second where it is the very next event; a release posted at once got
+//! in between, and Qt took the late press for a second one: a click was a
+//! double click, which selects the word under it, and the next text typed
+//! took that word's place. A mouse in a hand never lets go that fast.
+
+use std::thread;
+use std::time::Duration;
 
 use offhand_core::actions::{Button, Direction, Key, NamedKey};
 use offhand_core::error::{Error, ErrorCode};
@@ -24,8 +38,34 @@ use x11rb::protocol::xtest::ConnectionExt as _;
 use crate::person::{Person, Posts};
 use crate::x11::{Desktop, lost};
 
-/// Posts `event` to the desktop.
+/// How long a button stays down before anything else is posted: the time
+/// a window manager has to let the press go on to the app.
+// Fixed: with it, and the 350 ms core leaves between the two presses of a
+// double click at most, they stay under the 400 ms GTK and Qt give one.
+pub(crate) const HELD: Duration = Duration::from_millis(30);
+
+/// How long nothing is posted after `event`. A notch of the wheel is a
+/// press too and has no rest: a wheel in a hand makes it as fast.
+pub(crate) const fn rest(event: &InputEvent) -> Duration {
+    match event {
+        InputEvent::ButtonDown(_) => HELD,
+        InputEvent::PointerMove { .. }
+        | InputEvent::ButtonUp(_)
+        | InputEvent::Wheel { .. }
+        | InputEvent::KeyDown(_)
+        | InputEvent::KeyUp(_)
+        | InputEvent::Text(_) => Duration::ZERO,
+    }
+}
+
+/// Posts `event` to the desktop, and rests after it (`rest`).
 pub(crate) fn post(desktop: &Desktop, event: &InputEvent) -> Result<(), Error> {
+    posted(desktop, event)?;
+    thread::sleep(rest(event));
+    Ok(())
+}
+
+fn posted(desktop: &Desktop, event: &InputEvent) -> Result<(), Error> {
     match event {
         InputEvent::PointerMove { x, y } => {
             let (x, y) = on_screen(*x, *y, screen(desktop)?)?;
