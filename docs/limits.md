@@ -51,14 +51,28 @@ of these is an open fault: those are in the
   and nothing an agent draws has a button or takes a click.
 - While a question of any copy of offhand is open, nothing any copy drew for
   an agent is shown, and nothing new is drawn; it comes back after the answer,
-  without what had its time meanwhile. The frame and the bar of `[marks]` are
-  in the same drawing and go and come back with it.
+  without what had its time meanwhile. The question hides every drawing itself
+  before it shows, that of a copy that is suspended too, and the copy that drew
+  it shows it again at its next look, which a suspended one has once it runs.
+  The frame and the bar of `[marks]` are in the same drawing and go and come
+  back with it.
+- One drawing can still stand beside a question, on Windows: that of a copy of
+  offhand that runs as administrator, when the copy that asks does not. Windows
+  lets a program change no window of one with more rights, so that copy takes
+  its drawing away itself, a twentieth of a second later at most, and not while
+  it is suspended. The question is asked all the same.
 - A drawing can cover what is under it for as long as it stays.
   `marks.shapes_most`, `marks.text_chars` and `marks.stay_seconds` bound how
   much and how long, and no setting lifts them above 200 shapes and texts, 240
   characters and 600 seconds. A text is counted as it is shown, with a
-  character that is shown as an escape at the full length of that, and is cut
-  at 1200 pixels of a display at 100 percent.
+  character that is shown as an escape at the full length of that, and one
+  wider than 1200 pixels of a display at 100 percent is cut where its line is
+  full, inside a word too.
+- `marks.shapes_most` and the corner of `say` hold for each session by itself.
+  Two copies of offhand, or the two sessions of `offhand mcp --desktop both`,
+  can show twice as many shapes and texts, and each writes its `say` in the
+  same corner: on Windows one text then lies over the other, and on Linux the
+  later one is put next to what is there.
 - The person cannot take one shape or one text away. `clear` is a line of the
   agent's, and the stop key takes all of them away with the session.
 - A copy of offhand that is ended takes what it drew with it. One that is
