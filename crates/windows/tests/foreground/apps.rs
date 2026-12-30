@@ -20,6 +20,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, PCWSTR, w};
 
+pub use browsers::{beside, browser, told};
+
+mod browsers;
+
 pub const PATIENCE: Duration = Duration::from_secs(15);
 /// The window that shows a packaged app's content inside its frame.
 const CORE_WINDOW: PCWSTR = w!("Windows.UI.Core.CoreWindow");
@@ -132,7 +136,7 @@ pub fn in_front(window: HWND) -> bool {
     front == window || unsafe { GetAncestor(front, GA_ROOTOWNER) } == window
 }
 
-pub fn top_level() -> Vec<HWND> {
+fn top_level() -> Vec<HWND> {
     unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
         // SAFETY: `found` is the pointer `top_level` gave `EnumWindows`,
         // which calls back only on that thread and before it returns, so
@@ -331,55 +335,6 @@ pub fn edge(page: &str) -> Result<Started, &'static str> {
         stop: Stop::Browser(browser, "msedge.exe".to_owned(), folder),
     };
     started.window = window_of(id).ok_or("Edge opened no window")?;
-    Ok(started)
-}
-
-/// A browser that is not Edge, `program`, on a profile of its own in a new
-/// temporary folder, showing `page`. `arguments` is given the folder of the
-/// profile, which is there and empty, and gives what the command line holds
-/// before the page. The window is that of whichever of the browser's
-/// processes has the folder in its command line and shows one: the process
-/// Firefox is started as starts another, and that one shows the window.
-pub fn browser(
-    program: &Path,
-    page: &str,
-    arguments: impl FnOnce(&Path) -> std::io::Result<Vec<String>>,
-) -> Result<Started, String> {
-    let image = program.file_name().unwrap_or_default();
-    let image = image.to_string_lossy().into_owned();
-    let folder = format!("offhand-foreground-{}-{image}", std::process::id());
-    let folder = std::env::temp_dir().join(folder);
-    let (file, profile) = (folder.join("page.html"), folder.join("profile"));
-    fresh(&folder)?;
-    let written = fs::create_dir(&profile).and_then(|()| fs::write(&file, page));
-    let arguments = written.and_then(|()| arguments(&profile));
-    let arguments = arguments.map_err(|_| "the temporary folder could not be written")?;
-    let mut browser = Command::new(program);
-    // A process of the browser's that outlived the test would hold open the
-    // output it was handed down, and whoever reads that would wait for it.
-    let none = Stdio::null;
-    browser.stdin(none()).stdout(none()).stderr(none());
-    let browser = browser.args(arguments).arg(&file).spawn();
-    let browser = browser.map_err(|error| format!("it did not start: {error}"))?;
-    // From here on, dropping this stops the browser and removes the folder.
-    let mut started = Started {
-        window: HWND::default(),
-        stop: Stop::Browser(browser, image.clone(), folder.clone()),
-    };
-    let mut ids: Vec<u32> = Vec::new();
-    let shown = || {
-        let mut ours = of_the_folder(&image, &folder, "$_.ProcessId");
-        let ours = ours.stdout(Stdio::piped()).output().ok()?;
-        let ours = String::from_utf8_lossy(&ours.stdout).into_owned();
-        ids = ours
-            .lines()
-            .filter_map(|id| id.trim().parse().ok())
-            .collect();
-        shown_of(&ids)
-    };
-    let window = wait_for(2 * PATIENCE, shown);
-    let none = || format!("none of its processes, {ids:?} at last, showed a window within 30 s");
-    started.window = window.ok_or_else(none)?;
     Ok(started)
 }
 
