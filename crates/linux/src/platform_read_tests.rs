@@ -196,6 +196,7 @@ fn frame_of(title: &str, process: u32, inner: Bounds, outer: Bounds) -> (Bus, Re
         title: title.to_owned(),
         inner,
         outer,
+        alone: true,
     };
     let found = frame::find(&mut bus, process, &window);
     (bus, found)

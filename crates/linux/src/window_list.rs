@@ -144,6 +144,24 @@ fn asks(
     Ok(marked.is_some_and(|read| read.type_ != x11rb::NONE))
 }
 
+/// How many of the windows the window manager manages are of the process
+/// `process` and have the title `named`, the whole of it and to the letter.
+pub(crate) fn alike(desktop: &Desktop, process: u32, named: &str) -> Result<usize, Error> {
+    let clients = desktop.atoms._NET_CLIENT_LIST;
+    let clients = desktop.property(desktop.root, clients, u32::MAX)?;
+    let clients = clients.as_ref().and_then(GetPropertyReply::value32);
+    let clients: Vec<Id> = clients.map(Iterator::collect).unwrap_or_default();
+    let mut alike = 0;
+    for id in clients {
+        let by = desktop.property(id, desktop.atoms._NET_WM_PID, 1)?;
+        let same = by.as_ref().and_then(first_number) == Some(process);
+        if same && title(desktop, id)?.as_deref() == Some(named) {
+            alike += 1;
+        }
+    }
+    Ok(alike)
+}
+
 /// What is seen right now of the window `id` names.
 pub(crate) fn seen(desktop: &Desktop, id: Id) -> Result<Seen, Error> {
     Ok(maker(desktop, id)?.map_or(Seen::Gone, |maker| maker.seen()))

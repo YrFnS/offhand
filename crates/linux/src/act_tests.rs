@@ -199,6 +199,7 @@ fn element(fake: &Fake, path: &str, action: &ElementAction, active: bool) -> Res
         parent_selects: path == "/row" || path == "/picked",
         pane: None,
         reads_text: false,
+        placeless: false,
     };
     perform(&mut bus, &kept, action, active)
 }
