@@ -37,9 +37,10 @@ of these is an open fault: those are in the
 - A shape is drawn at an element or a pixel of a window that shows, on the
   person's desktop only. A session on the agent's own desktop draws no shape,
   and its `say` is drawn on the person's screen.
-- Every text an agent draws begins with `offhand: `, which no line changes or
-  leaves out. The words after that mark are the agent's, and may repeat what a
-  page or a file told it: they are never offhand's own. A question of offhand's
+- Every text an agent draws begins with `agent: `, which no line changes or
+  leaves out, and nothing offhand itself shows begins that way. The words after
+  that mark are the agent's, and may repeat what a page or a file told it: they
+  are never offhand's own. A question of offhand's
   is a window with buttons, and nothing an agent draws has a button or takes a
   click. While a session asks its question, what it drew is taken away, and it
   is put back after the answer.

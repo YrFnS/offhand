@@ -99,7 +99,7 @@ fn said(stays: Duration) -> Brief {
             parts: vec![FILLED],
         }],
         labels: vec![Label {
-            text: "offhand: Saving the file".to_owned(),
+            text: "agent: Saving the file".to_owned(),
             colour: Colour::Green,
             at: At::Corner(Corner::BottomLeft),
         }],

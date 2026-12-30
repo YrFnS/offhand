@@ -51,9 +51,9 @@ fn a_mode_that_acts_draws_what_goes_by_itself_and_acts_on_nothing() {
         let most = Duration::from_secs(30);
         assert!(brief.stays <= most && brief.stays > most / 2, "{mode:?}");
         let said = &brief.labels[1];
-        assert_eq!(said.text, "offhand: Saving the file");
+        assert_eq!(said.text, "agent: Saving the file");
         assert_eq!(said.at, At::Corner(Corner::BottomLeft));
-        assert_eq!(brief.labels[0].text, "offhand: Save it");
+        assert_eq!(brief.labels[0].text, "agent: Save it");
     }
 }
 
@@ -123,7 +123,7 @@ fn one_text_is_said_at_a_time() {
     );
     let labels = last(&mut fake).labels;
     let texts: Vec<&str> = labels.iter().map(|label| label.text.as_str()).collect();
-    assert_eq!(texts, ["offhand: two", "offhand: three"]);
+    assert_eq!(texts, ["agent: two", "agent: three"]);
     go(&mut guide, &mut fake, "clear");
     assert!(last(&mut fake).is_empty());
 }
@@ -138,7 +138,7 @@ fn on_the_agents_own_desktop_a_text_is_said_and_no_shape_is_drawn() {
     let ran = go(&mut own(), &mut fake, "say \"Filling in the form\"");
     assert_eq!((ran.done, ran.stopped), (1, None));
     let brief = last(&mut fake).brief.expect("it goes by itself");
-    assert_eq!(brief.labels[0].text, "offhand: Filling in the form");
+    assert_eq!(brief.labels[0].text, "agent: Filling in the form");
     for line in ["circle #2", "box 10,10 90,90", "note 640,400 \"Here\""] {
         let mut fake = open();
         let ran = go(&mut own(), &mut fake, line);
@@ -193,7 +193,7 @@ fn what_is_past_its_time_is_not_drawn_again() {
     go(&mut working, &mut fake, "say \"Done\"");
     let brief = last(&mut fake).brief.expect("it goes by itself");
     assert_eq!((brief.forms.len(), brief.labels.len()), (0, 1));
-    assert_eq!(brief.labels[0].text, "offhand: Done");
+    assert_eq!(brief.labels[0].text, "agent: Done");
 }
 
 #[test]
@@ -211,7 +211,7 @@ fn the_bar_of_the_marks_stays_while_what_the_agent_drew_goes_by_itself() {
     assert!(bar.text.contains("waits for the agent"), "{bar:?}");
     assert_eq!(bar.at, At::Corner(Corner::TopRight));
     let brief = drawing.brief.expect("the text of the agent");
-    assert_eq!(brief.labels[0].text, "offhand: Saving");
+    assert_eq!(brief.labels[0].text, "agent: Saving");
     assert!(brief.stays <= Duration::from_secs(30));
 }
 
@@ -232,4 +232,53 @@ fn a_stop_takes_away_what_a_working_agent_drew() {
     assert_eq!(refused, Some(ErrorCode::Refused));
     assert!(last(&mut fake).is_empty());
     assert!(fake.received().is_empty());
+}
+
+#[test]
+fn a_line_that_draws_reaches_neither_the_gate_nor_the_executor() {
+    for mode in ACTING {
+        let mut fake = open();
+        // The gate stops every line at an element that is disabled.
+        let gated = go(&mut session(mode), &mut fake, "click #5");
+        assert_eq!(stop_code(&gated), Some(ErrorCode::Refused), "{mode:?}");
+        let lines = "circle #5 \"Greyed out\"\nclear";
+        let ran = go(&mut session(mode), &mut fake, lines);
+        assert_eq!((ran.done, ran.stopped, ran.began), (2, None, false));
+        assert!(fake.received().is_empty() && fake.asked().is_empty());
+    }
+}
+
+#[test]
+fn a_stop_seen_in_the_middle_of_a_line_takes_away_what_the_agent_drew() {
+    let mut fake = open();
+    let mut working = session(Mode::Background);
+    go(&mut working, &mut fake, "say \"Saving\"");
+    assert!(!last(&mut fake).is_empty());
+    let (number, _) = working.observe(&mut fake).expect("the window is read");
+    let now = Instant::now();
+    // The look before the batch sees no press: the one between the checks
+    // of the line and its act does.
+    fake.press(&[]);
+    fake.press(&[now, now]);
+    let ran = working.run(&mut fake, number, &batch("click #2"));
+    let ran = ran.expect("the batch stops");
+    assert_eq!((ran.done, stop_code(&ran)), (0, Some(ErrorCode::Refused)));
+    assert!(fake.received().is_empty());
+    assert!(last(&mut fake).is_empty());
+}
+
+#[test]
+fn a_text_is_counted_as_it_is_shown() {
+    // Five characters, one of which is shown as the eight of its escape.
+    let line = "say \"ab\\u{202e}cd\"";
+    for (most, code) in [(11, Some(ErrorCode::InvalidCommand)), (12, None)] {
+        let marks = Marks {
+            text_chars: most,
+            ..Marks::default()
+        };
+        let mut fake = open();
+        let mut bound = session(Mode::Guide).with_marks(&marks);
+        let ran = go(&mut bound, &mut fake, line);
+        assert_eq!(stop_code(&ran), code, "{most}");
+    }
 }

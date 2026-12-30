@@ -20,7 +20,9 @@
 //!    sees to by itself (`Brief`): an agent that goes quiet leaves nothing.
 //! 5. How much. `marks.shapes_most` shapes and texts at once, each text one
 //!    line of `marks.text_chars` characters after the mark that says whose it
-//!    is (`shapes::MARK`).
+//!    is (`shapes::MARK`). They are counted as the text is shown: a character
+//!    that could end the line, reorder it or hide in it is shown as its
+//!    escape (`text::visible`), and counts for all of that.
 //!
 //! A line that draws acts on nothing: it claims no window, reaches neither
 //! the safety gate nor the executor, and a dry run draws nothing. The drawing
@@ -39,6 +41,7 @@ use crate::error::{Error, ErrorCode};
 use crate::modes::Mode;
 use crate::perception::Bounds;
 use crate::platform::{Brief, Drawing, Platform};
+use crate::text::visible;
 
 fn refused(why: String) -> Error {
     Error::new(ErrorCode::Refused, why)
@@ -105,10 +108,12 @@ impl Session {
             return Ok(());
         };
         let most = self.drawn.marks.text_chars as usize;
-        let long = |label: &String| label.chars().count() > most;
+        // As long as it is shown, so no text is longer for what hides in it.
+        let long = |label: &String| visible(label).chars().count() > most;
         if shape.label.as_ref().is_some_and(long) {
             let why = format!(
-                "the text of `{}` holds at most {most} characters (marks.text_chars)",
+                "the text of `{}` holds at most {most} characters (marks.text_chars), and one \
+                 that is shown as an escape such as \\u{{202e}} counts for each character of that",
                 shape.word()
             );
             return Err(Error::new(ErrorCode::InvalidCommand, why));

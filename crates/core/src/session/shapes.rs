@@ -3,7 +3,8 @@
 //!
 //! Every text begins with `MARK`, in the one look a platform gives a label:
 //! one line of white on one of four colours. So what an agent has drawn says
-//! whose it is, whatever its text holds.
+//! whose it is, whatever its text holds, and nothing offhand itself shows
+//! begins that way.
 
 use crate::actions::{Shape, ShapeKind};
 use crate::config::Corner;
@@ -24,7 +25,7 @@ const NEAR: u32 = 400;
 const SPOT: i32 = 12;
 
 /// What stands before every text of an agent, which no text changes.
-pub(super) const MARK: &str = "offhand: ";
+pub(super) const MARK: &str = "agent: ";
 
 fn marked(text: &str) -> String {
     format!("{MARK}{text}")
