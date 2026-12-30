@@ -1,7 +1,7 @@
 use offhand_core::error::{Error, ErrorCode};
 use x11rb::protocol::xproto::{Atom, AtomEnum, GetPropertyReply};
 
-use crate::window_list::first_text;
+use crate::window_list::{first_text, sole_of};
 
 /// The atom of the type `UTF8_STRING`, which each server numbers itself.
 const UTF8: Atom = 321;
@@ -89,4 +89,52 @@ fn a_window_that_is_gone_has_no_title_and_an_error_is_kept() {
     let lost = Error::new(ErrorCode::Io, "the X server stopped answering");
     let reads = [unset(), Err(lost.clone())];
     assert_eq!(first_text(reads.into_iter(), UTF8), Err(lost));
+}
+
+/// The titles of the listed windows 1 to 5, by their ids. Window 9 is not
+/// listed.
+fn titled(id: u32) -> Result<Option<String>, Error> {
+    let title = match id {
+        1 | 2 => "Notes",
+        3 => "notes",
+        5 => "Letter",
+        _ => panic!("the title of window {id} was read"),
+    };
+    Ok(Some(title.to_owned()))
+}
+
+#[test]
+fn a_window_is_the_only_one_when_it_is_listed_and_no_other_of_its_process_has_its_title() {
+    // 1, 2, 3 and 5 are of the process 70, 4 of another, and 6 names none.
+    let listed = [1, 2, 3, 5].map(|id| (id, Some(70)));
+    let listed = [listed.as_slice(), &[(4, Some(71)), (6, None)]].concat();
+    let sole = |id, named: &str| sole_of(&listed, id, 70, named, titled);
+    assert_eq!(sole(5, "Letter"), Ok(true));
+    // Two of the process have the title: neither is the only one.
+    assert_eq!(sole(1, "Notes"), Ok(false));
+    assert_eq!(sole(2, "Notes"), Ok(false));
+    // To the letter: `notes` is another title.
+    assert_eq!(sole(3, "notes"), Ok(true));
+    // A window that is not listed is not the one: not where none has its
+    // title, and not where the one that has it is another window.
+    assert_eq!(sole(9, "Popup"), Ok(false));
+    assert_eq!(sole(9, "Letter"), Ok(false));
+    // The windows of another process, whatever their title, count for
+    // nothing, and are not asked for it (`titled` would not answer).
+    assert_eq!(
+        sole_of(&listed, 4, 71, "Notes", |_| Ok(Some("Notes".to_owned()))),
+        Ok(true)
+    );
+    assert_eq!(sole_of(&[], 1, 70, "Notes", titled), Ok(false));
+}
+
+#[test]
+fn a_title_that_cannot_be_read_ends_the_count_and_a_window_that_is_gone_is_passed_over() {
+    let listed = [(1, Some(70)), (2, Some(70))];
+    let lost = Error::new(ErrorCode::Io, "the X server stopped answering");
+    let failed = sole_of(&listed, 1, 70, "Notes", |_| Err(lost.clone()));
+    assert_eq!(failed, Err(lost));
+    // Window 2 closed after it was listed.
+    let gone = |id: u32| Ok((id == 1).then(|| "Notes".to_owned()));
+    assert_eq!(sole_of(&listed, 1, 70, "Notes", gone), Ok(true));
 }

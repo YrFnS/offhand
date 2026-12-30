@@ -46,8 +46,8 @@ impl LinuxPlatform {
         Ok(bus)
     }
     /// A connection to the accessibility bus, and the frame of its app that
-    /// is `window`, which is admitted first. The connection says when that
-    /// app gives its elements no place on the screen (`Bus::placeless`).
+    /// is `window`, which is admitted first. The connection says when what
+    /// is in that frame is read with no place (`Bus::placeless`).
     pub(crate) fn frame_of(&self, window: WindowHandle) -> Result<(Bus, Node), Error> {
         let _within = self.looks();
         self.admit(window)?;
@@ -57,13 +57,14 @@ impl LinuxPlatform {
         let (shown, maker) = read.ok_or_else(|| gone(handle))?;
         let process = maker.pid.ok_or_else(|| gone(handle))?;
         let shown = Shown {
-            alone: window_list::alike(&self.desktop, process, &shown.title)? == 1,
+            alone: false,
             title: shown.title,
             inner: shown.bounds,
             outer: window_list::framed(&self.desktop, id, shown.bounds)?,
         };
         let mut bus = self.bus()?;
-        let frame = frame::find(&mut bus, process, &shown)?;
+        let alone = || window_list::sole(&self.desktop, id, process, &shown.title);
+        let frame = frame::find(&mut bus, process, &shown, alone)?;
         Ok((bus, frame))
     }
 }

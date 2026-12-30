@@ -125,6 +125,8 @@ mod exec;
 mod exec_tests;
 mod frame;
 #[cfg(test)]
+mod frame_place_tests;
+#[cfg(test)]
 mod frame_tests;
 mod frames;
 #[cfg(test)]

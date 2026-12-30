@@ -17,18 +17,28 @@
 //!    same one as two documents `Untitled` have, and a frame that is
 //!    somewhere else is the frame of another window.
 //! 3. One with that name and no place on the screen is the frame only when
-//!    the window is the one window of its process that the window manager
-//!    lists under that title. The title is then all that both sides say, and
-//!    beside two such windows the one frame could be either's. A frame has
-//!    no place when its app gives it a size that covers no pixel, and when
-//!    its app gives none to anything (`placeless`): GTK 4 (4.22) answers
-//!    where on the screen an element is with 0, 0 and the element's size,
-//!    for the frame and for all below it. So a frame that is said to be at
-//!    the corner of the screen is asked for proof of that, also when the
-//!    window is at that corner, and has no place once it is given: two
-//!    elements at two places in their window, both said to be at the
-//!    corner of the screen. Without it the frame is where its app says,
-//!    and one at any other place than the window's stays refused.
+//!    the window manager lists the window, and lists no other window of
+//!    its process under that title. The title is then all that both sides
+//!    say, and beside two such windows the one frame could be either's. A
+//!    window the window manager does not list, as a drop-down list, is
+//!    refused here: nothing lists the others of its kind. The window
+//!    manager is asked only here, and after the frames were read: a window
+//!    that opened or took the title while they were is then seen.
+//!
+//!    A frame has no place when its app gives it a size that covers no
+//!    pixel, and when its app gives none to anything (`placeless`): GTK 4
+//!    from 4.12 on answers where on the screen an element is with 0, 0 and
+//!    the element's size, for the frame and for all below it. So a frame
+//!    that is said to be at the corner of the screen is asked what is in
+//!    it, also when the window is at that corner. Two elements at two
+//!    places in their window, both said to be at the corner of the screen,
+//!    are the proof, and the frame then has no place. One such element,
+//!    and none that is said to be anywhere else, is no proof: the frame is
+//!    where its app says, so it is the window only where the window is at
+//!    that corner and of the frame's size, and what is in it is read with
+//!    no place all the same, since that one element is not where its app
+//!    says. With neither, the app is taken at its word, and a frame at any
+//!    other place than the window's stays refused.
 //! 4. Several, or none (an app may name its frame otherwise than its
 //!    window, or not at all): of those, or of all, the ones at the
 //!    window's place are kept. One: it is the frame.
@@ -67,8 +77,8 @@ pub(crate) struct Shown {
     pub(crate) inner: Bounds,
     /// That place with the window manager's frame around it.
     pub(crate) outer: Bounds,
-    /// The window manager lists no other window of its process under its
-    /// title.
+    /// The window manager lists it, and no other window of its process
+    /// under its title. Where this is false and it matters, `find` asks.
     pub(crate) alone: bool,
 }
 
@@ -90,9 +100,26 @@ pub(crate) enum Unmatched {
     Several(usize),
     /// One has it, and is at another place than the window.
     Elsewhere,
-    /// One has it and no place, and the window is not the only one of its
-    /// process with that title.
+    /// One has it and no place, and the window manager does not list the
+    /// window as the only one of its process with that title.
     Alike,
+}
+
+/// What the elements below a frame that is said to be at the corner of the
+/// screen show of the places their app gives (`placeless`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Proof {
+    /// One of them is said to be somewhere else on the screen: the app
+    /// gives places.
+    Places,
+    /// None of them decides.
+    Nothing,
+    /// Some are said to be at the corner of the screen, all of them at one
+    /// place in their window, and none is said to be anywhere else.
+    One,
+    /// Two at two places in their window are both said to be at the corner
+    /// of the screen: the app gives no place.
+    NoPlace,
 }
 
 /// Which of `frames` is `window`, by steps 2 to 4 of the rule.
@@ -125,17 +152,17 @@ pub(crate) fn pick(window: &Shown, frames: &[Frame]) -> Result<usize, Unmatched>
     }
 }
 
-/// Whether the app of `frame`, a frame it says is at the corner of the
-/// screen, gives what is in the frame no place on the screen. The elements
-/// that decide are those below the frame that are away from the corner of
-/// their window, with one size in both answers, which covers pixels. The
-/// app gives no place when it says of two of them, at two places in their
+/// What the app of `frame`, a frame it says is at the corner of the screen,
+/// shows of the places it gives to what is in the frame. The elements that
+/// decide are those of the first levels below the frame that are away from
+/// the corner of their window, with one size in both answers, which covers
+/// pixels; an element that does not answer both decides nothing. The app
+/// gives no place when it says of two of them, at two places in their
 /// window, that both are at the corner of the screen: in a frame at that
 /// corner neither can be there, and no app that is off by one distance in
 /// all its places says it of two. One that is anywhere else on the screen
-/// ends it: the app gives places. Where the first levels hold no two such
-/// elements, nothing is shown, and the app is taken at its word.
-fn placeless(bus: &mut Bus, frame: &Node) -> Result<bool, Error> {
+/// ends it: the app gives places.
+pub(crate) fn placeless(bus: &mut Bus, frame: &Node) -> Result<Proof, Error> {
     let mut level = vec![frame.clone()];
     // Where in its window each element that decides is.
     let mut away: Vec<(i32, i32)> = Vec::new();
@@ -167,15 +194,19 @@ fn placeless(bus: &mut Bus, frame: &Node) -> Result<bool, Error> {
                 continue;
             }
             if (on_screen.0, on_screen.1) != (0, 0) {
-                return Ok(false);
+                return Ok(Proof::Places);
             }
             away.push(in_window);
         }
         if away.iter().any(|one| Some(one) != away.first()) {
-            return Ok(true);
+            return Ok(Proof::NoPlace);
         }
     }
-    Ok(false)
+    Ok(if away.is_empty() {
+        Proof::Nothing
+    } else {
+        Proof::One
+    })
 }
 
 fn refused(message: String) -> Error {
@@ -183,8 +214,16 @@ fn refused(message: String) -> Error {
 }
 
 /// The frame that is `window`, a window of the process `process`. `bus` is
-/// told when the frame's app gives its elements no place (`Bus::placeless`).
-pub(crate) fn find(bus: &mut Bus, process: u32, window: &Shown) -> Result<Node, Error> {
+/// told when the frame's elements are to be read with no place
+/// (`Bus::placeless`). `alone` asks the window manager what `Shown::alone`
+/// says, and is called only where a frame with no place is met and
+/// `window` does not say it.
+pub(crate) fn find(
+    bus: &mut Bus,
+    process: u32,
+    window: &Shown,
+    alone: impl FnOnce() -> Result<bool, Error>,
+) -> Result<Node, Error> {
     let apps = atspi::ask(bus, &atspi::registry(), Fact::Children)?;
     let apps = bus.answers(&[apps])?;
     let apps: Vec<Node> = apps.iter().flat_map(atspi::nodes).collect();
@@ -236,13 +275,28 @@ pub(crate) fn find(bus: &mut Bus, process: u32, window: &Shown) -> Result<Node, 
         Err(Unmatched::NoneNamed(_) | Unmatched::Several(_) | Unmatched::Alike) => None,
     };
     let at_corner = |place: Bounds| (place.x, place.y) == (0, 0);
-    if let Some(at) = asked.filter(|at| frames[*at].place.is_some_and(at_corner))
-        && placeless(bus, &nodes[at])?
-    {
-        frames[at].place = None;
-        picked = pick(window, &frames);
-        bus.placeless = picked.is_ok();
+    // What is in the frame is read with no place.
+    let mut bare = false;
+    if let Some(at) = asked.filter(|at| frames[*at].place.is_some_and(at_corner)) {
+        match placeless(bus, &nodes[at])? {
+            Proof::NoPlace => {
+                frames[at].place = None;
+                picked = pick(window, &frames);
+                bare = true;
+            }
+            Proof::One => bare = true,
+            Proof::Places | Proof::Nothing => {}
+        }
     }
+    // After the frames were read: what opened or was named meanwhile counts.
+    if picked == Err(Unmatched::Alike) && alone()? {
+        let sole = Shown {
+            alone: true,
+            ..window.clone()
+        };
+        picked = pick(&sole, &frames);
+    }
+    bus.placeless = bare && picked.is_ok();
     match picked {
         Ok(found) => Ok(nodes.swap_remove(found)),
         Err(Unmatched::NoneNamed(frames)) => Err(refused(format!(
@@ -262,8 +316,9 @@ pub(crate) fn find(bus: &mut Bus, process: u32, window: &Shown) -> Result<Node, 
         ))),
         Err(Unmatched::Alike) => Err(refused(format!(
             "the app of the window (process {process}) gives its one accessible frame with the \
-             window's title `{title}` no place on the screen, and the window is not the only \
-             one of that process with this title, so nothing shows which of them the frame is"
+             window's title `{title}` no place on the screen, and the window manager does not \
+             list the window as the only one of that process with this title, so nothing shows \
+             that the frame is this window's"
         ))),
     }
 }
