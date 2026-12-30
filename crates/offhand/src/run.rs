@@ -140,6 +140,8 @@ mod stream_tests;
 #[cfg(test)]
 mod timing_tests;
 #[cfg(test)]
+mod tokens_again_tests;
+#[cfg(test)]
 mod tokens_tests;
 #[cfg(test)]
 mod typed_tests;

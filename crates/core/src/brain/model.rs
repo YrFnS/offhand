@@ -154,7 +154,8 @@ pub trait Model {
 
     /// What the replies cost that were asked for since this was last
     /// called, for the step timing log. None when the model's service named
-    /// no counts for them, which is not zero: a model that is told none
+    /// no counts for one of them, which is not zero, and a part of what
+    /// they cost is not told as the whole: a model that is told none
     /// leaves this out.
     fn tokens(&mut self) -> Option<Tokens> {
         None

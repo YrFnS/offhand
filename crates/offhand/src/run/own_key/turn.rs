@@ -32,7 +32,7 @@ impl Model for OwnKey {
     }
 
     fn tokens(&mut self) -> Option<Tokens> {
-        self.spent.take()
+        self.spent.take().flatten()
     }
 }
 
@@ -60,7 +60,8 @@ impl OwnKey {
             effort: None,
         };
         if let Some(picture) = turn.picture.filter(|_| self.pictures) {
-            let heard = self.once(asked(&with, Some(&picture.base64)), late, hears)?;
+            let heard = self.once(asked(&with, Some(&picture.base64)), late, hears);
+            let heard = heard.inspect_err(|_| self.count(None))?;
             // What a service answers a request it cannot take. Which part of
             // it that was is known once the turn is taken without the picture.
             if !matches!(heard.status, 400 | 404 | 413 | 415 | 422) {
@@ -68,7 +69,8 @@ impl OwnKey {
                 return self.read(&heard);
             }
         }
-        let heard = self.ask(asked(&without, None), late, hears)?;
+        let heard = self.ask(asked(&without, None), late, hears);
+        let heard = heard.inspect_err(|_| self.count(None))?;
         let taken = matches!(heard.status, 200..=299) && tried == word(&self.efforts);
         self.pictures &= turn.picture.is_none() || !taken;
         self.read(&heard)
@@ -78,16 +80,24 @@ impl OwnKey {
     /// (see `tokens`), whatever else it holds: one that is no reply cost
     /// them too.
     fn read(&mut self, heard: &Heard) -> Result<String, ModelError> {
-        let cost = match heard.status {
-            200..=299 => self.api.tokens(&heard.body),
-            // An error is no reply, whatever it looks like.
-            _ => None,
-        };
-        let spent = [self.spent, cost].into_iter().flatten();
-        self.spent = spent.reduce(Tokens::and);
+        // An error is no reply, whatever it looks like, and is not counted.
+        if matches!(heard.status, 200..=299) {
+            self.count(self.api.tokens(&heard.body));
+        }
         if let (200..=299, Some(reply)) = (heard.status, self.api.joined(&heard.body)) {
             return reply;
         }
         self.api.reply(heard.status, &heard.body, self.keyed())
+    }
+
+    /// Takes in what one more reply cost, or none where that is not known:
+    /// it named none, or its request failed, which may have cost some all
+    /// the same. The replies together then have none: a part of what they
+    /// cost is not what they cost.
+    fn count(&mut self, cost: Option<Tokens>) {
+        self.spent = Some(match self.spent {
+            None => cost,
+            Some(spent) => spent.zip(cost).map(|(spent, cost)| spent.and(cost)),
+        });
     }
 }

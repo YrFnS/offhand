@@ -24,7 +24,7 @@
 //! `end` hold `real_input` too: whether the run might use the person's
 //! mouse and keyboard then, as `allowed`, `asked` or `refused`.
 //!
-//! A `step` whose replies named what they cost, and no other, holds
+//! A `step` each of whose replies named what it cost, and no other, holds
 //! `input_tokens` and `output_tokens` too: the tokens the model was sent
 //! and the tokens it wrote, as its service counted them (see
 //! `brain::Tokens`). A step without them was not counted, which is not 0.

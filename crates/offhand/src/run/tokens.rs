@@ -31,11 +31,13 @@ fn count(usage: &Map<String, Value>, key: &str) -> Option<u64> {
     u32::try_from(count).ok().map(u64::from)
 }
 
-/// The same, for a count that a reply may leave out or name as null.
+/// The same, for a count that a reply may leave out, or name as null, which
+/// `usage` holds no more than one left out.
 fn count_or_none(usage: &Map<String, Value>, key: &str) -> Option<u64> {
-    match usage.get(key) {
-        None | Some(Value::Null) => Some(0),
-        Some(_) => count(usage, key),
+    if usage.contains_key(key) {
+        count(usage, key)
+    } else {
+        Some(0)
     }
 }
 

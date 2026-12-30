@@ -219,7 +219,8 @@ of these is an open fault: those are in the
   that time still stop the others.
 - The tokens `offhand run` tells of are what the model's service said a reply
   cost: offhand counts none itself and cannot check them. A reply that ended the
-  run with no step is in no sum.
+  run with no step is in no sum. A step that asked again after a request that
+  failed is in none either, though that request may have cost nothing.
 
 ## Windows
 
