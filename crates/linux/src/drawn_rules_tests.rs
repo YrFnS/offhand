@@ -113,11 +113,14 @@ fn a_label_is_no_wider_than_1200_pixels() {
     // Eight pixels to a unit: 150 of them fit.
     let fits = "agent: ".to_owned() + &"x".repeat(143);
     assert_eq!(shown(&line(&fits, &latin, &|_| 8)), fits);
-    let long = "agent: ".to_owned() + &"word ".repeat(47);
-    let drawn = line(&long, &latin, &|_| 8);
-    assert!(drawn.len() <= 150, "{}", drawn.len());
-    assert!(shown(&drawn).starts_with("agent: word word"));
-    // A word with no space in it is cut where the line is full.
-    let word = "agent:".to_owned() + &"x".repeat(400);
-    assert_eq!(line(&word, &latin, &|_| 8).len(), 150);
+    // A longer one is cut where the line is full: in a word with no space
+    // in it, which follows the mark and its space,
+    let word = "agent: ".to_owned() + &"x".repeat(400);
+    assert_eq!(shown(&line(&word, &latin, &|_| 8)), &word[..150]);
+    // in a word after other words,
+    let words = "agent: ".to_owned() + &"word ".repeat(47);
+    assert_eq!(shown(&line(&words, &latin, &|_| 8)), &words[..150]);
+    // and never in an escape, which is left out whole.
+    let escape = "agent: ".to_owned() + &"x".repeat(140) + "\u{202e}x";
+    assert_eq!(shown(&line(&escape, &latin, &|_| 8)), &escape[..147]);
 }

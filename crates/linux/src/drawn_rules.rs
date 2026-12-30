@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 use offhand_core::platform::WIDEST;
 use x11rb::protocol::xproto::Window as Id;
 
-use crate::dialog_text::{units, wrap};
+use crate::dialog_order::{drawn, pieces};
+use crate::dialog_text::units;
 
 /// How often a drawing looks: for a question, and for the end of what goes by
 /// itself.
@@ -97,7 +98,8 @@ impl Kept {
 /// font. A line break is written as its escape, as is every character that
 /// `dialog_text` does not draw as itself, so nothing in the text ends the
 /// line, reorders it or hides in it; and what is wider than `WIDEST` by
-/// `width` is cut.
+/// `width` is cut where the line is full, in a word too, and never in an
+/// escape.
 pub(crate) fn line(
     text: &str,
     covers: &dyn Fn(char) -> bool,
@@ -105,6 +107,13 @@ pub(crate) fn line(
 ) -> Vec<u16> {
     let text = text.replace('\n', "\\u{a}");
     let widest = i32::try_from(WIDEST).unwrap_or(i32::MAX);
-    let lines = wrap(units(&text, covers), width, widest);
-    lines.into_iter().next().unwrap_or_default()
+    let units = units(&text, covers).into_iter().next().unwrap_or_default();
+    let pieces = pieces(&units);
+    let mut used = 0;
+    let fit = pieces.iter().take_while(|(units, _)| {
+        used += units.iter().map(|unit| width(*unit)).sum::<i32>();
+        used <= widest
+    });
+    let fit = fit.count();
+    drawn(&pieces[..fit])
 }
