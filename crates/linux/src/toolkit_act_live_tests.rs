@@ -1,5 +1,5 @@
-//! Acts on the Qt and the Swing sample of `toolkit_live_tests`, and types
-//! into their field, on a real X server. Runs to write the result down by:
+//! Acts on the Qt, the Swing and the GTK 4 sample of `toolkit_live_tests`,
+//! and types into the field of the first two, on a real X server. Runs to write the result down by:
 //! they hold nothing of what a toolkit does with an action or with a key,
 //! and print what came. Ignored by default; `platform_tests` says how to run
 //! them, and `toolkit_live_tests` what each sample needs.
@@ -21,7 +21,9 @@
 //! Typing is drive mode's: a click of the real pointer at the middle of the
 //! field, then one event for each character, with the pauses a new platform
 //! has. It posts real input, so it runs only where `OFFHAND_REQUIRE_DISPLAY`
-//! says the display is a virtual one.
+//! says the display is a virtual one. The GTK 4 sample is not typed into:
+//! its elements are read with no place (`frame`), so there is no point to
+//! click.
 
 use offhand_core::actions::Button;
 use offhand_core::perception::Role;
@@ -29,7 +31,7 @@ use offhand_core::platform::{ElementAction, InputEvent, Platform, RawElement, Wi
 
 use crate::LinuxPlatform;
 use crate::platform_tests::{platform, turn, wait_for, window_manager};
-use crate::toolkit_live_tests::{Kit, opened, qt, swing};
+use crate::toolkit_live_tests::{Kit, gtk4, opened, qt, swing};
 use crate::tree_tests::flat;
 use crate::typing_live_tests::{kept, skipped};
 
@@ -185,7 +187,7 @@ fn typed(kit: Option<Kit>) {
     let _kept = kept();
     let mut platform = platform();
     let _window_manager = window_manager(&mut platform);
-    let Some((_sample, window, read)) = opened(&mut platform, &mut kit) else {
+    let Some((sample, window, read)) = opened(&mut platform, &mut kit) else {
         return;
     };
     let name = kit.name;
@@ -233,6 +235,13 @@ fn typed(kit: Option<Kit>) {
         println!(
             "MEASURED: {name}: after a click at {x},{y}, the middle of the field, the read of \
              the window's keyboard names no field: {says:?}; the text is typed all the same"
+        );
+    }
+    let seen = sample.seen();
+    if !seen.is_empty() {
+        println!(
+            "MEASURED: {name}: what the field saw up to here, in its order, each with \
+             what was selected in it then: {seen:?}"
         );
     }
 
@@ -284,6 +293,12 @@ fn a_click_a_set_and_a_toggle_in_a_qt_window_are_tried_and_what_came_is_printed(
 #[ignore = "starts a window manager and a Java Swing app on the X display"]
 fn a_click_a_set_and_a_toggle_in_a_swing_window_are_tried_and_what_came_is_printed() {
     acted(swing());
+}
+
+#[test]
+#[ignore = "starts a window manager and a GTK 4 app on the X display"]
+fn a_click_a_set_and_a_toggle_in_a_gtk4_window_are_tried_and_what_came_is_printed() {
+    acted(gtk4());
 }
 
 #[test]
