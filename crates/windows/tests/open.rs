@@ -15,16 +15,23 @@
 //! is the person's own, so the test stops no process: it asks that one
 //! window to close, and removes the folder. Two more open a web address,
 //! on the agent's own desktop and in the person's own browser: they are in
-//! `open/address.rs`, which says what they leave open.
+//! `open/address.rs`, which says what they end and what they leave open.
 
 #![cfg(windows)]
 
-#[path = "open/address.rs"]
-mod address;
 #[allow(dead_code)]
 mod own_desk;
 #[allow(dead_code)]
 mod own_page_site;
+#[path = "open/started.rs"]
+mod started;
+// Named to come after the tests of this file. The script runs the tests of a
+// file one at a time, and they ran in the order of their names: the last of
+// these starts the person's browser, and in the one run on GitHub's runner
+// where the folder's test came after it, `open` of the folder had no answer
+// in 5 s.
+#[path = "open/address.rs"]
+mod web_address;
 
 use std::ffi::c_void;
 use std::fs;

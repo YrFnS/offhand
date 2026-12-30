@@ -13,14 +13,22 @@
 //!
 //! On the person's desktop the address goes to the person's own browser, on
 //! their own profile, as it does for them. The test knows the window by the
-//! page's title in its own and stops no process. A window that was not there
-//! before the call is asked to close, as the folder's is. Where the page
-//! came as a tab of a window that was open already, that window is left as
-//! it is, with the tab in it, and the test says so. Where no window showed
-//! the title, the windows that came after the call, of processes made after
-//! it, are asked to close: on GitHub's runner that is the browser this call
-//! started. At a desk it is also any other app that started in those twenty
-//! seconds, so leave the computer alone meanwhile.
+//! page's title in its own, or by a read of a window that came with the
+//! call: a browser can show a page of its own first, with the page asked for
+//! in a tab behind it, and the test then says what the read had. A window
+//! that was not there before the call is asked to close, as the folder's is.
+//! Where the page came as a tab of a window that was open already, that
+//! window is left as it is, with the tab in it, and the test says so. Where
+//! no window had the page, the windows that came after the call, of
+//! processes made after it, are named with what a read of them had and
+//! asked to close: on GitHub's runner that is the browser this call started.
+//! At a desk it is also any other app that started in those twenty seconds,
+//! so leave the computer alone meanwhile.
+//!
+//! A browser that this call started is then ended (`started`), so that the
+//! tests after this one find the desktop as this one found it: a browser
+//! may ask before it closes a window, and may go on running with none. A
+//! browser that ran before the call is not ended.
 
 use std::ffi::c_void;
 use std::fs;
@@ -38,7 +46,7 @@ use windows::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW, WM_CLOSE};
 
 use super::own_desk::{all, in_front};
 use super::own_page_site::{ASKED, serve_titled};
-use super::{NAMES, PATIENCE, Process, maker, now, says_who_has_the_keyboard, wait_for};
+use super::{NAMES, PATIENCE, Process, maker, now, says_who_has_the_keyboard, started, wait_for};
 
 /// Serves a page for the test of `desktop`, and gives its address and its
 /// title.
@@ -52,17 +60,52 @@ fn asked() -> usize {
     ASKED.load(Ordering::Relaxed)
 }
 
-/// Reads `window` until it holds the page called `title`, for twenty seconds
-/// at most: whether it does, and how many elements the last read had.
-fn holds(platform: &mut WindowsPlatform, window: WindowHandle, title: &str) -> (bool, usize) {
-    let patience = Instant::now() + Duration::from_secs(20);
-    loop {
+/// What one read of a window has of pages: the names of its documents, which
+/// are the pages it shows, the names of its tabs, and how many elements.
+#[derive(Debug)]
+struct Pages {
+    documents: Vec<String>,
+    tabs: Vec<String>,
+    elements: usize,
+}
+
+impl Pages {
+    fn of(platform: &mut WindowsPlatform, window: WindowHandle) -> Self {
         let read = platform.snapshot(window).ok();
         let elements = read.as_ref().map(all).unwrap_or_default();
-        let mut held = elements.iter();
-        let page = held.any(|at| at.role == Role::Document && at.name == title);
+        let named = |role: Role| -> Vec<String> {
+            let of_it = elements.iter().filter(|at| at.role == role);
+            of_it.map(|at| at.name.clone()).collect()
+        };
+        Self {
+            documents: named(Role::Document),
+            tabs: named(Role::Tab),
+            elements: elements.len(),
+        }
+    }
+
+    /// Whether the page called `title` is one the window shows.
+    fn shows(&self, title: &str) -> bool {
+        self.documents.iter().any(|name| name == title)
+    }
+
+    /// Whether the window shows the page called `title` or has a tab of it.
+    /// A browser can add to the name of a tab, so the title is looked for
+    /// in it.
+    fn has(&self, title: &str) -> bool {
+        self.shows(title) || self.tabs.iter().any(|name| name.contains(title))
+    }
+}
+
+/// Reads `window` until it shows the page called `title`, for twenty seconds
+/// at most: whether it does, and the last read.
+fn holds(platform: &mut WindowsPlatform, window: WindowHandle, title: &str) -> (bool, Pages) {
+    let patience = Instant::now() + Duration::from_secs(20);
+    loop {
+        let read = Pages::of(platform, window);
+        let page = read.shows(title);
         if page || Instant::now() > patience {
-            return (page, elements.len());
+            return (page, read);
         }
         sleep(Duration::from_millis(200));
     }
@@ -113,7 +156,7 @@ fn an_address_opens_in_a_browser_on_the_agents_own_desktop() {
         return;
     };
     let listed = opening.elapsed().as_millis();
-    let (page, elements) = holds(&mut platform, window.handle, &title);
+    let (page, Pages { elements, .. }) = holds(&mut platform, window.handle, &title);
     println!(
         "{}: `open` of an http address this test serves, on the agent's own desktop, returned \
          after {returned} ms; shown by {}, whose window was listed {listed} ms after the call; \
@@ -128,32 +171,59 @@ fn an_address_opens_in_a_browser_on_the_agents_own_desktop() {
     );
 }
 
-/// The windows this test's `open` brought, asked to close when the test
-/// ends, however it ends.
-struct Shown(Vec<WindowHandle>);
+/// What this test's `open` brought, tidied when the test ends, however it
+/// ends: the windows named here are asked to close, and then what the call
+/// started that still runs is ended (`started`).
+struct Brought {
+    windows: Vec<WindowHandle>,
+    address: String,
+    /// Just before the call.
+    called: u64,
+}
 
-impl Drop for Shown {
+impl Drop for Brought {
     fn drop(&mut self) {
         let handle = |window: &WindowHandle| HWND(window.0 as usize as *mut c_void);
-        for window in &self.0 {
+        for window in &self.windows {
             // SAFETY: the call takes no pointer, and a handle that names no
             // window makes it fail.
             _ = unsafe { PostMessageW(Some(handle(window)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
         }
         // SAFETY: the call takes a handle by value.
-        let there = |window: &WindowHandle| unsafe { IsWindow(Some(handle(window))) }.as_bool();
-        if wait_for(|| (!self.0.iter().any(there)).then_some(())).is_none() {
+        let there = |window: &&WindowHandle| unsafe { IsWindow(Some(handle(window))) }.as_bool();
+        let left = || self.windows.iter().filter(there).count();
+        // A browser that closes its window is given the time to do so itself.
+        let closed = wait_for(|| (left() == 0).then_some(())).is_some();
+        let Some(ran) = started::of(&self.address, self.called) else {
             println!(
-                "NOT VERIFIED: a window that `open` of an address brought is still there {} s \
-                 after it was asked to close",
-                PATIENCE.as_secs()
+                "NOT VERIFIED: Windows listed no processes, so what this `open` started was not \
+                 looked for and is not ended; of the {} windows asked to close, {} are still there",
+                self.windows.len(),
+                left()
             );
-        }
+            return;
+        };
+        let gone = started::end(&ran);
+        println!(
+            "{}: of the {} windows that this `open` brought and that were asked to close, all \
+             were gone within {} s: {closed}; {} processes that the call started ran after that \
+             and were ended, and all are gone: {gone}; windows still there: {}",
+            if gone && left() == 0 {
+                "RAN"
+            } else {
+                "NOT VERIFIED"
+            },
+            self.windows.len(),
+            PATIENCE.as_secs(),
+            ran.len(),
+            left()
+        );
     }
 }
 
 #[test]
-#[ignore = "shows a page this test serves in the person's own browser on the real desktop"]
+#[ignore = "shows a page this test serves in the person's own browser on the real desktop, and \
+            ends that browser where this call started it"]
 fn an_address_opens_in_the_persons_own_browser() {
     let ((address, title), asked_before) = (page("person"), asked());
     let mut platform =
@@ -163,10 +233,14 @@ fn an_address_opens_in_the_persons_own_browser() {
         windows.expect("the open windows are listed")
     };
     let before: Vec<WindowHandle> = listed(&mut platform).iter().map(|w| w.handle).collect();
-    // Before anything is opened. It closes nothing until it is told what.
-    let mut shown = Shown(Vec::new());
+    // Before anything is opened. Until the call it finds nothing to tidy.
+    let mut brought = Brought {
+        windows: Vec::new(),
+        address: address.clone(),
+        called: now(),
+    };
+    let called = brought.called;
 
-    let called = now();
     let opening = Instant::now();
     let opened = platform.open(&OpenTarget::Address(address), NAMES);
     let returned = opening.elapsed().as_millis();
@@ -175,51 +249,85 @@ fn an_address_opens_in_the_persons_own_browser() {
         |error| format!("stopped with {}: {error}", error.code.as_str()),
         |()| "returned".to_owned(),
     );
-    // A browser puts the title of the page it shows into its window's.
+    // A window that came with the call: not there before, of a process made
+    // after it.
+    let came = |window: &Window| {
+        let made = Process::held(maker(window.handle)).and_then(|process| process.made());
+        !before.contains(&window.handle) && made.is_some_and(|at| at >= called)
+    };
+    // A browser puts the title of the page it shows into its window's. One
+    // that shows a page of its own first has the page asked for in a tab
+    // behind it, and no word of it in the window's title: so the windows
+    // that came with the call are read as well.
+    let look = |platform: &mut WindowsPlatform| {
+        let mut windows = listed(platform);
+        if let Some(at) = windows.iter().position(|w| w.title.contains(&title)) {
+            return Some((windows.swap_remove(at), None));
+        }
+        windows.into_iter().filter(&came).find_map(|window| {
+            let read = Pages::of(platform, window.handle);
+            read.has(&title).then_some((window, Some(read)))
+        })
+    };
     // Twice: a browser's first start is slow.
-    let titled = |window: &Window| window.title.contains(&title);
-    let found = (0..2).find_map(|_| wait_for(|| listed(&mut platform).into_iter().find(titled)));
+    let found = (0..2).find_map(|_| wait_for(|| look(&mut platform)));
     let found_after = opening.elapsed().as_millis();
-    let new: Vec<Window> = listed(&mut platform)
-        .into_iter()
-        .filter(|window| !before.contains(&window.handle))
-        .collect();
     let asked = asked() - asked_before;
 
-    let Some(window) = found else {
-        let since = |window: &&Window| {
-            let made = Process::held(maker(window.handle)).and_then(|process| process.made());
-            made.is_some_and(|at| at >= called)
+    let Some((window, read)) = found else {
+        let new: Vec<Window> = listed(&mut platform).into_iter().filter(&came).collect();
+        brought.windows = new.iter().map(|window| window.handle).collect();
+        let read: Vec<(String, String, Pages)> = {
+            let read = |window: Window| {
+                let pages = Pages::of(&mut platform, window.handle);
+                (window.app, window.title, pages)
+            };
+            new.into_iter().map(read).collect()
         };
-        shown.0 = new.iter().filter(since).map(|w| w.handle).collect();
-        let apps: Vec<&str> = new.iter().map(|window| window.app.as_str()).collect();
         println!(
             "NOT VERIFIED: `open` of an http address this test serves, on the person's desktop, \
-             {said} after {returned} ms, and no window had the page's title in its own in 20 s; \
-             this test's site was asked {asked} times; the windows that were not there before \
-             the call are of {apps:?}, and {} of them, of processes made after the call, are \
-             asked to close",
-            shown.0.len()
+             {said} after {returned} ms, and in 20 s no window had the page's title in its own \
+             and none that came with the call read back a page or a tab of that title; this \
+             test's site was asked {asked} times; the windows that came with the call, which \
+             are asked to close, by app, title and what a read of each has: {read:?}"
         );
         return;
     };
     let own = !before.contains(&window.handle);
     if own {
-        shown.0 = vec![window.handle];
+        brought.windows = vec![window.handle];
     }
-    let (page, elements) = holds(&mut platform, window.handle, &title);
+    let by = if read.is_some() {
+        "a read of the window, whose title has not the page's,"
+    } else {
+        "the page's title in the window's"
+    };
+    let (page, read) = match read {
+        Some(read) => (read.shows(&title), read),
+        // The title can be there before the page is.
+        None => holds(&mut platform, window.handle, &title),
+    };
     println!(
-        "RAN: `open` of an http address this test serves, on the person's desktop, {said} after \
-         {returned} ms; shown by {} in a window {}, found with the page's title {found_after} ms \
-         after the call; the window read back holds the page: {page}, {} ms after the call, \
-         among {elements} elements; this test's site was asked {asked} times",
+        "{}: `open` of an http address this test serves, on the person's desktop, {said} after \
+         {returned} ms; {} has the page in a window {}, found by {by} {found_after} ms after the \
+         call; the window read back shows the page: {page}, {} ms after the call, among {} \
+         elements; this test's site was asked {asked} times",
+        if page { "RAN" } else { "NOT VERIFIED" },
         window.app,
         if own {
             "that was not there before, which is asked to close"
         } else {
             "that was open before, which is left open with the page in it"
         },
-        opening.elapsed().as_millis()
+        opening.elapsed().as_millis(),
+        read.elements
     );
+    if !page {
+        println!(
+            "NOT VERIFIED: the browser has the page and shows another: its window is titled {:?}, \
+             and a read of it has the documents {:?} and the tabs {:?}",
+            window.title, read.documents, read.tabs
+        );
+    }
     says_who_has_the_keyboard(&mut platform, window.handle);
 }
