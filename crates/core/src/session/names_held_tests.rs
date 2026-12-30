@@ -210,3 +210,29 @@ fn a_second_of_the_name_that_came_off_screen_is_not_seen() {
         assert_eq!(pressed(&quick), presses);
     }
 }
+
+#[test]
+fn a_second_of_the_name_that_the_call_before_brought_off_screen_is_not_seen() {
+    // A call that ends with one look leaves the snapshot as it was, so the
+    // next call's name is looked up in a snapshot from before that press.
+    let (mut quick, mut session) = observed(5);
+    run(&mut quick, &mut session, SAVE);
+    let settled = session.settle_on_screen(&mut quick).unwrap();
+    assert_eq!((settled.on_screen_only, settled.number), (true, 1));
+    // As if that press had brought it.
+    show(&mut quick.fake, two_saves(None));
+    let result = run(&mut quick, &mut session, SAVE);
+    assert_eq!((result.done, result.stopped, quick.reads), (1, None, 0));
+    assert_eq!(pressed(&quick), [handle(2), handle(2)]);
+}
+
+#[test]
+fn a_second_of_the_name_that_came_off_screen_in_a_pause_of_the_call_is_not_seen() {
+    // No line read the window since the call began, as with the command
+    // line, which reads it just before its lines.
+    let (mut quick, mut session) = observed(5);
+    quick.show_at(300, two_saves(None));
+    let result = run(&mut quick, &mut session, &format!("wait 500\n{SAVE}"));
+    assert_eq!((result.done, result.stopped, quick.reads), (2, None, 0));
+    assert_eq!(pressed(&quick), [handle(2)]);
+}
