@@ -33,11 +33,11 @@ const GUIDE: &str = "These draw over the person's screen to show them something,
     at an element, at a pixel of the latest picture (`arrow 640,400`) or over the area between two \
     (`box 100,200 400,350`); and `say \"Saving the file\"` writes one text in a corner of their \
     screen. A colour is red, orange, green or blue. Each text is shown on one line after `agent: ` \
-    and is at most `marks.text_chars` characters as it is shown (120 by default). In guide mode, \
-    where no line acts, they stay until `clear`; in the other modes they go by themselves \
-    `marks.stay_seconds` (30 by default) after the last of these lines, or with `clear`. None of \
-    it shows while offhand asks the person a question. On the agent's own desktop only `say` \
-    draws, on the person's screen. ";
+    and is at most `marks.text_chars` characters as it is shown (120 by default); one wider than \
+    1200 pixels is cut. In guide mode, where no line acts, they stay until `clear`; in the other \
+    modes they go by themselves `marks.stay_seconds` (30 by default) after the last of these \
+    lines, or with `clear`. None of it shows while offhand asks the person a question. On the \
+    agent's own desktop only `say` draws, on the person's screen. ";
 
 /// All of them, for the description of `act`.
 pub fn act() -> String {
