@@ -76,8 +76,9 @@
 //! A modifier the browser takes as held is `plain`'s to stop.
 //!
 //! All of this is for Chromium's elements (`SHOWN`). Of another framework
-//! only the text fields of WPF get keys, by the same ask and under rules of
-//! their own (`wpf`); what else a parent window draws stays `unsupported`.
+//! only the text fields of WPF and the elements of WinUI 3 get keys, by the
+//! same ask and under rules of their own (`wpf`, `winui`); what else a parent
+//! window draws stays `unsupported`.
 //! Not run: a frame that another process draws.
 
 use std::thread::sleep;

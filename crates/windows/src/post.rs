@@ -34,10 +34,12 @@
 //!   to that parent reaches the element once it has the keyboard inside
 //!   it, the element is asked to take it before every call and the keys
 //!   go to the session's window (see `drawn`). For a text field of WPF it
-//!   is asked before every character and key (see `wpf`). Anywhere else, a
-//!   browser's own controls among them, it is `unsupported` and not a guess. Core
-//!   posts for an element of a page only at an address `open` goes to
-//!   unasked, which `page_of` reads for it.
+//!   is asked before every character and key (see `wpf`), and so is an
+//!   element of WinUI 3, whose keys go to the one window inside the
+//!   session's that takes them (see `winui`). Anywhere else, a browser's
+//!   own controls among them, it is `unsupported` and not a guess. Core posts
+//!   for an element of a page only at an address `open` goes to unasked,
+//!   which `page_of` reads for it.
 //!
 //! Every message of one call is laid out before the first is posted, so
 //! a call that cannot be laid out whole posts nothing. Posting returns when
@@ -100,6 +102,9 @@ pub(crate) use keys::{pressed, typed};
 mod plain;
 #[cfg(test)]
 mod plain_tests;
+mod winui;
+#[cfg(test)]
+mod winui_tests;
 mod wpf;
 #[cfg(test)]
 mod wpf_tests;
@@ -306,7 +311,7 @@ pub(crate) fn receiver(own: HWND, root: HWND, window: HWND) -> Result<HWND, Erro
         return Err(error(
             ErrorCode::Unsupported,
             "the element has no window of its own to post keys to: a parent window draws it, as \
-             in a WinUI app, the bar of a browser and whatever is no text field of a WPF app, and \
+             the bar of a browser and whatever is no text field of a WPF app, and \
              nothing shows that a key posted to that window reaches the element. Nothing was \
              posted. What works instead: `set #N \"text\"` fills a field that lists `set`, and \
              `open \"https://...\"` goes to a web address",

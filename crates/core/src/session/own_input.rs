@@ -12,11 +12,11 @@
 //!    `settle` in a window that changed. With no target the line is `refused`.
 //!    A platform posts keys to the window that is the element itself. An
 //!    element drawn by its parent has none: where a platform can show that a
-//!    key posted to the session's window reaches the element, as for a web page
-//!    and a text field of a WPF app, it asks the element to take the keyboard of
-//!    its page or window before every post, and answers `refused` with nothing
-//!    posted when the element does not then read as the one that has it;
-//!    anywhere else it answers `unsupported`.
+//!    key posted to the session's window reaches the element, as for a web page,
+//!    a text field of a WPF app and an element of a WinUI 3 app, it asks the
+//!    element to take the keyboard of its page or window before every post, and
+//!    answers `refused` with nothing posted when the element does not then read
+//!    as the one that has it; anywhere else it answers `unsupported`.
 //!    A page gets keys only when its address is one `open` goes to unasked
 //!    (`own_post::page`): a browser shows its settings, its developer tools and
 //!    a file as documents too. `type`, and a `key` that makes a character (one
