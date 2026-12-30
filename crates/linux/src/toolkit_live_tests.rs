@@ -21,7 +21,8 @@
 //! Swing and the GTK 4 one a press of the button writes `pressed` into the
 //! field, which `toolkit_act_live_tests` tells a press by. The Qt one
 //! writes down what its field sees of the pointer and of the keyboard
-//! coming to it, with what is selected in it then (`Sample::seen`).
+//! coming to it, with what is selected in it then (`Sample::seen`), and the
+//! GTK 4 one which GTK it is.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -116,6 +117,8 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk
 
 Gtk.init()
+with open("seen", "a") as seen:
+    seen.write("GTK %d.%d.%d\n" % (Gtk.get_major_version(), Gtk.get_minor_version(), Gtk.get_micro_version()))
 # One window, and one more like it for each word after the file's name.
 for _ in sys.argv:
     window = Gtk.Window(title="Offhand GTK 4 Sample")
@@ -196,7 +199,7 @@ fn missing(toolkit: &str, what: &str, must: bool) {
 
 /// What a read of a sample gave: how many elements, of which roles, how
 /// many with a name and with a place, and what its four controls say.
-fn told(tree: &RawElement) -> String {
+pub(crate) fn told(tree: &RawElement) -> String {
     let all = flat(tree);
     let mut roles = BTreeMap::new();
     for one in &all {
@@ -269,23 +272,20 @@ pub(crate) fn opened(
     Some((sample, window, read))
 }
 
-/// Starts the sample `kit`, prints what a read of its window came to, and
-/// gives the read where one came.
-pub(crate) fn read(mut kit: Kit) -> Option<RawElement> {
+/// Starts the sample `kit` and prints what a read of its window came to.
+fn read(mut kit: Kit) {
     let _turn = turn();
     let mut platform = platform();
     let _window_manager = window_manager(&mut platform);
-    let (_sample, _, read) = opened(&mut platform, &mut kit)?;
+    let Some((_sample, _, read)) = opened(&mut platform, &mut kit) else {
+        return;
+    };
     let toolkit = kit.name;
     match read {
-        Ok(tree) => {
-            println!("RAN: {toolkit}: the window is read: {}", told(&tree));
-            Some(tree)
-        }
+        Ok(tree) => println!("RAN: {toolkit}: the window is read: {}", told(&tree)),
         Err(refused) => {
             assert!(!refused.message.is_empty(), "{refused:?}");
             println!("RAN: {toolkit}: the read is refused: {refused}");
-            None
         }
     }
 }

@@ -14,6 +14,7 @@ use std::path::Path;
 use std::time::Duration;
 use std::{env, fs};
 
+use offhand_core::config::Drive;
 use offhand_core::error::{Error, ErrorCode};
 use x11rb::connection::Connection;
 use x11rb::errors::ReplyError;
@@ -133,6 +134,10 @@ pub(crate) struct Desktop {
     /// What `DISPLAY` named, and the number in it.
     display: String,
     pub(crate) number: u16,
+    /// How long a button that is pressed over this connection stays down
+    /// before anything else is posted (`input::post`): the setting
+    /// `drive.button_down_millis`, and its default until it is set.
+    pub(crate) button_down: Duration,
 }
 
 impl Desktop {
@@ -231,6 +236,7 @@ impl Desktop {
             over,
             display: display.to_owned(),
             number: named.number,
+            button_down: Duration::from_millis(Drive::default().button_down_millis.into()),
         })
     }
 

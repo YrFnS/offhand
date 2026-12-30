@@ -36,6 +36,10 @@ flags = []
 allow = "always"
 type_pause_millis = 5
 type_settle_millis = 200
+# How long a mouse button that offhand presses stays down before anything
+# else is posted. Raise it when an app under a slow window manager takes one
+# click for a double click. Linux only.
+button_down_millis = 30
 pause_on_move = true
 pause_grace_millis = 300
 pause_quiet_millis = 1000

@@ -494,9 +494,10 @@ of these is an open fault: those are in the
 - A program built on GTK 4 gives no place on the screen for its windows and
   what is in them: asked where on the screen one is, GTK 4.12 and later answer
   with the corner of the screen and the element's size (4.12, 4.14 and 4.22 by
-  their source; 4.22 was run). offhand takes that for no place only once two
-  elements of the window show it: each is at a place of its own in the window,
-  away from its corner, and both are said to be at the corner of the screen.
+  their source; 4.22.4 was run, and the test of it prints which it ran on).
+  offhand takes that for no place only once two elements of the window show
+  it: each is at a place of its own in the window, away from its corner, and
+  both are said to be at the corner of the screen.
   They are looked for 8 levels deep, among the first 64 elements of each. The
   window is then found by its title alone, and only when the window manager
   lists it and lists no other window of its process under that title: two
@@ -504,8 +505,13 @@ of these is an open fault: those are in the
   another than its title, and so is one the window manager does not list.
 - A GTK 4 window that holds no two such elements is refused, unless it is at
   that corner of the screen itself and as large as its frame is said to be.
-  With one such element in it, what is in it is then read with no place; with
-  none, with the places its app gives.
+  What is in it is then read with no place.
+- A window of any toolkit that lies at that corner of the screen and whose
+  frame is said to lie there keeps the places of what is in it only once one
+  element shows them: one that is away from the corner of its window and is
+  said to be anywhere else on the screen than at that corner. A window that
+  holds nothing but what begins at its own corner, 8 levels deep, as one that
+  a single picture fills, is read with no place for its elements.
 - GTK 4.6 to 4.10 answer with the place in the window instead (by their source;
   not run), which those elements show to be places. A window of theirs is
   refused unless it is at the corner of the screen. Ubuntu 22.04 has 4.6.
@@ -567,16 +573,21 @@ of these is an open fault: those are in the
   the next read; and a text typed after a click on the field arrived whole and
   in order, after the text that was there. No Electron window was read: the
   test image has no Electron app.
-- A button that offhand presses on Linux stays down for 30 ms before anything
-  else is posted; a notch of the wheel does not. The X server gives an app a
-  posted press twice, once as the test device's and once as the pointer's, and
-  a window manager that takes each press to pass it on, as openbox does, holds
-  the second one back. Released at once, the button was up before that one
-  came, and Qt 5.15 took it for a second press: one click was a double click,
-  which selected the word in a field, and the typed text took its place. Read
-  from the sources of Qt, openbox and the X Input protocol and from the order
-  of the events the Qt field saw. Nothing tells offhand that a press was
-  passed on, so a window manager that needs longer than that brings it back.
+- A button that offhand presses on Linux stays down for
+  `drive.button_down_millis` (30 ms) before anything else is posted. The X
+  server gives an app a posted press twice, once as the test device's and once
+  as the pointer's, and a window manager that takes each press to pass it on,
+  as openbox does, holds the second one back. Released at once, the button was
+  up before that one came, and Qt 5.15 took it for a second press: one click
+  was a double click, which selected the word in a field, and the typed text
+  took its place. Read from the sources of Qt, openbox and the X Input
+  protocol and from the order of the events the Qt field saw. Nothing tells
+  offhand that a press was passed on, so under a window manager that needs
+  longer the setting has to be raised: it goes up to 100 ms, so that the two
+  presses of a double click stay one for the app.
+- A notch of the wheel is not held down so: under a window manager that takes
+  the wheel's presses to pass them on, an app that listens to every device can
+  take one notch for two.
 - Notifications can be read, pressed and dismissed on the agent's own desktop
   only, where offhand is the service that apps show them to. On the person's
   desktop their own service has them: D-Bus has no call that lists what it

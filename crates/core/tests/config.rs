@@ -26,6 +26,7 @@ fn an_empty_file_is_the_defaults() {
     assert_eq!(config.actions.scroll_amount, 3);
     assert_eq!(config.drive.type_pause_millis, 5);
     assert_eq!(config.drive.type_settle_millis, 200);
+    assert_eq!(config.drive.button_down_millis, 30);
     assert!(config.drive.pause_on_move);
     assert_eq!(config.drive.pause_grace_millis, 300);
     assert_eq!(config.drive.pause_quiet_millis, 1000);
@@ -58,7 +59,7 @@ fn the_defaults_are_the_golden_file() {
             .and_then(|value| value.as_table().map(toml::Table::len))
     };
     assert_eq!(named("actions"), Some(1));
-    assert_eq!(named("drive"), Some(10));
+    assert_eq!(named("drive"), Some(11));
     assert_eq!(named("limits"), Some(21));
     assert_eq!(named("safety"), Some(11));
     assert_eq!(named("web"), Some(2));

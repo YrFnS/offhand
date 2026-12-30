@@ -31,6 +31,9 @@ pub(super) struct Moves {
     pub(super) around: Vec<RawElement>,
     /// How long it takes to say so.
     pub(super) slow: Duration,
+    /// How long a press of a button takes to post, as on Linux, where the
+    /// button stays down that long.
+    pub(super) held: Duration,
     /// What the screen shows once a question has been answered.
     after_answer: Option<RawElement>,
 }
@@ -46,6 +49,7 @@ impl Moves {
             was_around: Vec::new(),
             around: Vec::new(),
             slow: Duration::ZERO,
+            held: Duration::ZERO,
             after_answer: None,
         }
     }
@@ -92,6 +96,9 @@ impl Platform for Moves {
 
     fn input(&mut self, event: &InputEvent) -> Result<(), Error> {
         self.fake.input(event)?;
+        if matches!(event, InputEvent::ButtonDown(_)) {
+            std::thread::sleep(self.held);
+        }
         let named = |key: &InputKey| {
             matches!(
                 key,

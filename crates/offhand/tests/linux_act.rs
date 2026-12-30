@@ -35,6 +35,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+mod linux_act_double;
 mod linux_act_settle;
 mod linux_act_started;
 

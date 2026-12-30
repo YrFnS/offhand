@@ -10,8 +10,10 @@
 //!   the window shows, or one that was refused, with the reason; a typed
 //!   text that the field then holds, each character in its place.
 //! - `MEASURED`: an action answered as done that no read of the window
-//!   shows, or a typed text that the field does not hold as typed.
-//! - `NOT VERIFIED`: what could not be tried, with the window's elements.
+//!   shows; what the read of the keyboard says after the click, where it
+//!   names no field; what the Qt field saw of the click.
+//! - `NOT VERIFIED`: an action that could not be tried, with the window's
+//!   elements.
 //!
 //! The actions are the three that background mode does through
 //! accessibility calls for a `click`, a `set` and a `toggle` line: a press
@@ -24,11 +26,13 @@
 //! Typing is drive mode's: a click of the real pointer at the middle of the
 //! field, then one event for each character, with the pauses a new platform
 //! has. It posts real input, so it runs only where `OFFHAND_REQUIRE_DISPLAY`
-//! says the display is a virtual one. One thing of it is held: a text that
-//! arrived whole stands after the text the field had. Qt once took the one
-//! click for two, which selects the old text, and the typed one took its
-//! place (`input::HELD`). The GTK 4 sample is not typed into: its elements
-//! are read with no place (`frame`), so there is no point to click.
+//! says the display is a virtual one. There it is held, and a sample that
+//! does not show its window, a window that is not read, a field with no
+//! place and a character that is refused fail it: the text arrives whole,
+//! and stands after the text the field had. Qt once took the one click for
+//! two, which selects the old text, and the typed one took its place
+//! (`drive.button_down_millis`). The GTK 4 sample is not typed into: its
+//! elements are read with no place (`frame`), so there is no point to click.
 
 use offhand_core::actions::Button;
 use offhand_core::perception::Role;
@@ -197,25 +201,17 @@ fn typed(kit: Option<Kit>) {
     let _kept = kept();
     let mut platform = platform();
     let _window_manager = window_manager(&mut platform);
-    let Some((sample, window, read)) = opened(&mut platform, &mut kit) else {
-        return;
-    };
+    // Where the display is one to type on, nothing below is left untried:
+    // what cannot be tried fails.
+    let opened = opened(&mut platform, &mut kit);
     let name = kit.name;
-    let tree = match read {
-        Ok(tree) => tree,
-        Err(refused) => {
-            println!("NOT VERIFIED: {name}: typing: the read of the window is refused: {refused}");
-            return;
-        }
-    };
+    let (sample, window, read) = opened.unwrap_or_else(|| panic!("{name}: its window is listed"));
+    let tree = read.unwrap_or_else(|refused| panic!("{name}: its window is read: {refused}"));
     let placed = field(&tree).and_then(|one| one.bounds.map(|place| (place, one.value.clone())));
-    let Some((place, before)) = placed else {
-        println!(
-            "NOT VERIFIED: {name}: typing: the window has no field with a place: {}",
-            listed(&tree)
-        );
-        return;
-    };
+    let (place, before) = placed.unwrap_or_else(|| {
+        let has = listed(&tree);
+        panic!("{name}: the window has a field with a place: {has}")
+    });
 
     // As a `click` line of drive mode does it: the real pointer, at the
     // middle of the element.
@@ -255,52 +251,31 @@ fn typed(kit: Option<Kit>) {
         );
     }
 
-    let mut posted = String::new();
     for c in TEXT.chars() {
-        if let Err(refused) = platform.input(&InputEvent::Text(c.to_string())) {
-            println!(
-                "RAN: {name}: typing {c:?} is refused ({:?}), and nothing after it is typed: \
-                 {refused}",
-                refused.code
-            );
-            break;
-        }
-        posted.push(c);
-    }
-    if posted.is_empty() {
-        return;
+        let typed = platform.input(&InputEvent::Text(c.to_string()));
+        typed.unwrap_or_else(|refused| panic!("{name}: {c:?} is typed: {refused}"));
     }
     let holds = |platform: &mut LinuxPlatform| {
         let tree = platform.snapshot(window.handle).ok()?;
         field(&tree)?.value.clone()
     };
-    let whole = wait_for(|| holds(&mut platform).filter(|held| held.contains(posted.as_str())));
-    let arrived = whole.is_some();
+    let whole = wait_for(|| holds(&mut platform).filter(|held| held.contains(TEXT)));
     let held = whole.or_else(|| holds(&mut platform));
-    if arrived {
-        println!(
-            "RAN: {name}: typed {posted:?} into the field that held {before:?}, and each \
-             character arrived, in order: the field holds {held:?}"
-        );
-        // One click puts the caret after the old text and selects nothing.
-        // A click the app took for two selected the word, and the typed
-        // text took its place (`input::HELD`).
-        let old = before.as_deref().unwrap_or_default();
-        assert_eq!(
-            held.as_deref(),
-            Some(format!("{old}{posted}").as_str()),
-            "{name}: the typed text comes after the old one; the field saw {:?}",
-            sample.seen()
-        );
-    } else {
-        let has = held.as_deref().unwrap_or_default();
-        let lost: String = posted.chars().filter(|c| !has.contains(*c)).collect();
-        println!(
-            "MEASURED: {name}: typed {posted:?} into the field that held {before:?}, and the \
-             field does not hold it as typed: it holds {held:?}; of the typed characters it \
-             has none of {lost:?}"
-        );
-    }
+    // Each character, in order, and after the text the field had: one click
+    // puts the caret there and selects nothing. A click the app took for
+    // two selected the word, and the typed text took its place
+    // (`drive.button_down_millis`).
+    let old = before.as_deref().unwrap_or_default();
+    assert_eq!(
+        held.as_deref(),
+        Some(format!("{old}{TEXT}").as_str()),
+        "{name}: the field holds the text it had and then the typed one; it saw {:?}",
+        sample.seen()
+    );
+    println!(
+        "RAN: {name}: typed {TEXT:?} into the field that held {before:?}, and each character \
+         arrived, in order: the field holds {held:?}"
+    );
 }
 
 #[test]
