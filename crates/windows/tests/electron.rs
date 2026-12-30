@@ -12,24 +12,28 @@
 //!
 //! The app is started as any Electron app is, with no switch. Chromium makes
 //! the elements of a page only once something asks for them, and offhand's
-//! read of a browser's window is what asks (`tree/page.rs`): whether that
-//! holds for this app is the first thing each test says, and only where the
-//! page is not read is the app started again with
-//! `--force-renderer-accessibility`.
+//! read of a browser's window is what asks (`tree/page.rs`).
 //!
 //! 1. On the person's desktop, behind a Character Map that the test starts
 //!    and brings to the front: under which app's name the window is listed,
 //!    what `observe` reads and how long the page takes, then `set`, `click`,
-//!    `toggle` and `select`, each with what is read back.
+//!    `toggle` and `select`, each with what is read back. This one is a
+//!    check as well, of what a run on GitHub's runner showed: the page is
+//!    read with no switch, each of the four lines takes effect, and the
+//!    person's window in front, their keyboard and their pointer stay
+//!    theirs.
 //! 2. On a desktop of offhand's own: the same, then `type` and `key` for
 //!    the field. Posted keys go to a page only at an address `open` goes to
 //!    unasked, which a file's is not, so they are asked for twice: for the
 //!    app's own page, and for a page at an http address of this computer
-//!    that the test serves and the app's second button goes to.
+//!    that the test serves and the app's second button goes to. A start
+//!    that lists no window in ten seconds is told with what is seen of it,
+//!    and the app is started again with each of `VARIANTS` until one does.
+//!    This one is held to no answer: it fails only where it cannot be set
+//!    up.
 //!
 //! Each prints lines that begin with `RAN`, `MEASURED`, `REFUSED` or `NOT
-//! VERIFIED`, which say what was asked and what was seen. None is held to an
-//! answer: a test fails only where it cannot be set up. A thread on the
+//! VERIFIED`, which say what was asked and what was seen. A thread on the
 //! person's desktop reads their window in front, the window with their
 //! keyboard and their pointer while the lines run, and what it saw is one
 //! more line. The element names are the English ones.
@@ -64,6 +68,18 @@ use own_input_person::watch;
 const WEB: (Role, &str) = (Role::Button, "Web");
 const SECOND: (Role, &str) = (Role::TextField, "Second");
 
+/// The switches of each start on the agent's own desktop, in turn, until
+/// one lists a window: none, then what takes the drawing away from a
+/// process of its own, and what takes away the sandbox, which puts the
+/// processes of a page on a desktop that Chromium makes.
+const VARIANTS: [&str; 5] = [
+    "",
+    "--disable-gpu",
+    "--disable-gpu --disable-software-rasterizer",
+    "--in-process-gpu",
+    "--no-sandbox",
+];
+
 #[test]
 #[ignore = "needs Electron; starts an app built on it and Character Map on the real desktop"]
 fn an_electron_app_on_the_persons_desktop_is_read_and_acted_on_behind_another_window() {
@@ -71,18 +87,32 @@ fn an_electron_app_on_the_persons_desktop_is_read_and_acted_on_behind_another_wi
         return;
     };
     let (_alone, platform) = desktop();
-    let app = opened(&electron, "winsta0\\default", "none", platform, false);
-    let Some((_app, mut desk)) = app else {
-        return;
-    };
+    let app = opened(
+        &electron,
+        "winsta0\\default",
+        "none",
+        platform,
+        false,
+        &[""],
+    );
+    let (_app, mut desk) =
+        app.expect("the app shows a window and its page is read, with no switch");
     let map = start(&mut desk.platform);
     let came = brought_forward(&mut desk.platform, map.window);
     println!("RAN: Character Map is started and brought in front of the app's window: {came}");
     let watch = watch();
-    acts(&mut desk);
-    stayed("while those lines ran for a window behind another", watch);
+    let took = acts(&mut desk);
+    let theirs = stayed("while those lines ran for a window behind another", watch);
     let front = in_front_now(&mut desk.platform, map.window);
     println!("MEASURED: in front after them, with Character Map as the test's own: {front}");
+    assert!(
+        took,
+        "each of `set`, `click`, `toggle` and `select` ran and took effect"
+    );
+    assert!(
+        theirs,
+        "the person's window in front, their keyboard and their pointer stayed theirs"
+    );
 }
 
 /// `type` and `key` for the field of the page that the app shows, which is
@@ -118,7 +148,7 @@ fn an_electron_app_on_a_desktop_of_offhands_own_is_read_acted_on_and_typed_into(
     let web = own_page_site::serve_titled("offhand electron");
     let watch = watch();
     let whole = "from before the app was started there until after its last line";
-    let Some((app, mut desk)) = opened(&electron, &desktop, &web, platform, true) else {
+    let Some((app, mut desk)) = opened(&electron, &desktop, &web, platform, true, &VARIANTS) else {
         stayed(whole, watch);
         return;
     };

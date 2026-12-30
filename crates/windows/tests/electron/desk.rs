@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use offhand_core::actions::parse_batch;
 use offhand_core::config::{Actions, Config, Limits};
@@ -19,13 +19,11 @@ use offhand_core::session::Session;
 use offhand_windows::WindowsPlatform;
 
 use crate::own_browser_edge::{Job, start};
-use crate::own_desk::wait_for;
+use crate::own_desk::{on_the_persons_desktop, runs, wait_for};
 use crate::own_input_person::Watched;
 
 /// Names the program file of Electron. GitHub's workflow sets it.
 const ELECTRON: &str = "OFFHAND_TEST_ELECTRON";
-/// What has Chromium make the elements of its pages whoever asks.
-const SWITCH: &str = "--force-renderer-accessibility";
 /// The title of the app's window, before and after its page is there.
 const TITLE: &str = "offhand electron";
 
@@ -53,22 +51,60 @@ pub fn electron() -> Option<PathBuf> {
 pub struct App {
     job: Job,
     data: PathBuf,
+    /// The process that was started.
+    process: u32,
 }
 
 impl App {
-    /// Starts it on `desktop`, with `web` as the address its page can go to.
-    fn start(electron: &Path, desktop: &str, web: &str, switch: bool) -> Self {
+    /// Starts it on `desktop` with `switches`, and with `web` as the address
+    /// its page can go to. The address is its last argument: Electron ends
+    /// at once, having shown nothing, when any argument follows one that
+    /// reads as an address (`CheckCommandLineArguments` in its
+    /// `shell/app/command_line_args.cc`).
+    fn start(electron: &Path, desktop: &str, web: &str, switches: &str) -> Self {
         static STARTS: AtomicU32 = AtomicU32::new(0);
         let count = STARTS.fetch_add(1, Ordering::Relaxed);
         let name = format!("offhand-electron-{}-{count}", std::process::id());
         let data = std::env::temp_dir().join(name);
         std::fs::create_dir_all(&data).expect("the app's folder is made");
         let app = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/electron/app");
-        let switch = if switch { SWITCH } else { "" };
-        let arguments = format!("{switch} \"{app}\" {web} \"{}\"", data.display());
+        let arguments = format!("{switches} \"{app}\" \"{}\" {web}", data.display());
         let job = Job::new();
-        start(&job, desktop, electron, &arguments).expect("Electron starts");
-        Self { job, data }
+        let process = start(&job, desktop, electron, &arguments).expect("Electron starts");
+        Self { job, data, process }
+    }
+
+    /// Says what is seen of a start that listed no window in the wait for
+    /// one: whether its process still runs, and what each desktop lists.
+    fn unseen(&self, platform: &mut WindowsPlatform, how: &str, own: bool) {
+        // By the name of its app alone: a title may be a person's.
+        let there = platform.windows().map(|windows| {
+            let named = windows.into_iter().map(|one| one.app);
+            named.collect::<Vec<_>>()
+        });
+        println!(
+            "MEASURED: {how}, no window of it is listed within ten seconds; its process still \
+             runs: {}; the desktop it was started on lists windows of the apps {there:?}",
+            runs(self.process)
+        );
+        if !own {
+            return;
+        }
+        let theirs = on_the_persons_desktop(|| {
+            let mut person = WindowsPlatform::new(Duration::from_secs(5)).ok()?;
+            let apps = person.apps().ok()?.into_iter();
+            let ours = apps.filter(|app| app.name.eq_ignore_ascii_case("electron"));
+            Some(ours.map(|app| app.windows).sum::<usize>())
+        });
+        println!(
+            "MEASURED: {how}, windows of an app called electron on the person's desktop: {theirs:?}"
+        );
+        if theirs.is_some_and(|windows| windows > 0) {
+            println!(
+                "NOT VERIFIED: A WINDOW OF ELECTRON IS ON THE PERSON'S DESKTOP after a start that \
+                 named the agent's own; the app is ended now, and its window with it"
+            );
+        }
     }
 }
 
@@ -220,32 +256,36 @@ fn first_read(desk: &mut Desk, how: &str) -> bool {
     whole
 }
 
-/// Starts the app on `desktop`, as any Electron app is started and, where
-/// its page is not read then, once more with the switch. Says under which
-/// app's name its window is listed and what was read. None, with a line
-/// that says so, when the page was read after neither start.
+/// Starts the app on `desktop` with each of `variants` in turn, which are
+/// switches for it, until one start lists its window: the first is none, as
+/// any Electron app is started. Each start has ten seconds for its window,
+/// which on the person's desktop of GitHub's runner took a third of one.
+/// Says under which app's name the window is listed and what was read. None,
+/// with lines that say so, when no start listed a window, and when the page
+/// of the one that did was not read.
 pub fn opened(
     electron: &Path,
     desktop: &str,
     web: &str,
     mut platform: WindowsPlatform,
     own: bool,
+    variants: &[&str],
 ) -> Option<(App, Desk)> {
-    let mut before = None;
-    for (switch, how) in [
-        (false, "started as any Electron app is"),
-        (true, "started with --force-renderer-accessibility"),
-    ] {
+    for switches in variants {
+        let how = match *switches {
+            "" => "started as any Electron app is".to_owned(),
+            switches => format!("started with {switches}"),
+        };
         let began = Instant::now();
-        let app = App::start(electron, desktop, web, switch);
-        // A first start can take longer than one wait.
-        let window = (0..3).find_map(|_| {
-            wait_for(|| {
-                let mut listed = platform.windows().ok()?.into_iter();
-                listed.find(|one| one.title == TITLE && Some(one.handle) != before)
-            })
+        let app = App::start(electron, desktop, web, switches);
+        let window = wait_for(|| {
+            let mut listed = platform.windows().ok()?.into_iter();
+            listed.find(|one| one.title == TITLE)
         });
-        let window = window.expect("Electron shows its window");
+        let Some(window) = window else {
+            app.unseen(&mut platform, &how, own);
+            continue;
+        };
         println!(
             "MEASURED: {how}, its window is listed {:.1?} after the start, as a window of the \
              app {:?}",
@@ -258,13 +298,16 @@ pub fn opened(
             number: 0,
             elements: Vec::new(),
         };
-        if first_read(&mut desk, how) {
+        if first_read(&mut desk, &how) {
             return Some((app, desk));
         }
-        drop(app);
-        (before, platform) = (Some(window.handle), desk.platform);
+        println!("NOT VERIFIED: {how}, its page was not read, so no line was run");
+        return None;
     }
-    println!("NOT VERIFIED: the page was read after neither start, so no line was run");
+    println!(
+        "MEASURED: no start of the app listed a window on that desktop, of those with the \
+         switches {variants:?}, so no line was run"
+    );
     None
 }
 
@@ -292,7 +335,8 @@ fn said(desk: &Desk, of: (Role, &str)) -> String {
 }
 
 /// The lines that need no keyboard, each with what was read back after it.
-pub fn acts(desk: &mut Desk) {
+/// Whether every one ran and took effect.
+pub fn acts(desk: &mut Desk) -> bool {
     println!(
         "MEASURED: the field: {}; the button: {}; the box: {}; the list: {}; its second option: {}",
         said(desk, FIELD),
@@ -301,40 +345,44 @@ pub fn acts(desk: &mut Desk) {
         said(desk, LIST),
         said(desk, OPTION)
     );
-    if desk.does("`set` on the field", "set {} \"moved\"", FIELD) {
+    let set = desk.does("`set` on the field", "set {} \"moved\"", FIELD) && {
         let holds = desk.until(|desk| desk.value(FIELD) == "moved");
         let told = desk.line("told:");
         println!(
             "MEASURED: read back, the field holds what was set: {holds}; the page says {told:?}"
         );
-    }
-    if desk.does("`click` on the button", "click {}", BUTTON) {
+        holds
+    };
+    let pressed = desk.does("`click` on the button", "click {}", BUTTON) && {
         let pressed = desk.until(|desk| desk.line("told:").contains("pressed"));
         println!("MEASURED: the page says that its button was pressed: {pressed}");
-    }
-    if desk.does("`toggle` on the box", "toggle {}", BOX) {
+        pressed
+    };
+    let checked = desk.does("`toggle` on the box", "toggle {}", BOX) && {
         let checked = |desk: &Desk| desk.find(BOX).and_then(|found| found.state.checked);
         let is = desk.until(|desk| checked(desk) == Some(true));
         let told = desk.line("told:");
         println!("MEASURED: read back, the box is checked: {is}; the page says {told:?}");
-    }
-    if desk.does(
-        "`select` on the second option of the list",
-        "select {}",
-        OPTION,
-    ) {
+        is
+    };
+    let what = "`select` on the second option of the list";
+    let selected = desk.does(what, "select {}", OPTION) && {
         let selected = |desk: &Desk| desk.find(OPTION).and_then(|found| found.state.selected);
         let is = desk.until(|desk| selected(desk) == Some(true));
         let told = desk.line("told:");
         println!("MEASURED: read back, that option is selected: {is}; the page says {told:?}");
-    }
+        is
+    };
+    set && pressed && checked && selected
 }
 
 /// Ends `watch` and says whether the person's window in front, the window
-/// with their keyboard and their pointer were theirs all the time it looked.
-/// The watch itself says what changed, as it does where a test is held to it.
-pub fn stayed(when: &str, watch: Watched) {
-    match catch_unwind(AssertUnwindSafe(|| watch.same_throughout())) {
+/// with their keyboard and their pointer were theirs all the time it looked,
+/// which it gives too. The watch itself says what changed, as it does where
+/// a test is held to it.
+pub fn stayed(when: &str, watch: Watched) -> bool {
+    let looked = catch_unwind(AssertUnwindSafe(|| watch.same_throughout()));
+    match &looked {
         Ok(looks) => println!(
             "MEASURED: {when}, the person's window in front, their keyboard and their pointer \
              stayed theirs: true, in {looks} looks"
@@ -344,4 +392,5 @@ pub fn stayed(when: &str, watch: Watched) {
              stayed theirs: false; the lines before this one say which changed"
         ),
     }
+    looked.is_ok()
 }
