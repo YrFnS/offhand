@@ -259,6 +259,9 @@ Options for run:
                                      timing.file: no text of the screen, model or lines
                                      Where an endpoint's reply says what it cost in tokens,
                                      the log holds each step's and the run ends with the sum
+                                     The first run that sends the screen to a harness or to a
+                                     host asks you in a dialog, and keeps a yes. No option or
+                                     setting answers it: start that run where you can
   --json-lines                       Print one JSON object on each line as the run goes: the
                                      `event` in its `data` is `start`, then `step` for each
                                      step once it is over, then `end`, whose `ok` is as for

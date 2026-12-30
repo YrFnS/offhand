@@ -11,9 +11,11 @@ use offhand_core::desktop::Desktop;
 use offhand_core::error::Error;
 use offhand_core::platform::Platform;
 
+use super::first::{Service, remember};
 use super::typed::Typed;
 use super::{Given, Outcome, run_given};
 use crate::args::RunArgs;
+use crate::config_file::{self, services};
 
 /// A run of the script its arguments name, which prints nothing as it goes:
 /// the tests read the text from the outcome.
@@ -54,6 +56,12 @@ pub(super) fn run_keyed<'p, M: Model>(
     key: &dyn Fn(&str) -> Option<OsString>,
     screen: impl FnOnce(&Config, Desktop) -> Result<&'p mut dyn Platform, Error>,
 ) -> Result<Outcome, Error> {
+    // What these runs are tests of comes after the person's yes to the
+    // service they ask, so it is kept here: `first_tests` holds the question.
+    let settings = config_file::load(args.config.as_deref()).map(|config| config.harness);
+    if let (Ok(Some(service)), Some(kept)) = (settings.as_ref().map(Service::of), services()) {
+        remember(&kept, &service).expect("a yes that is kept");
+    }
     let typed = &Typed::nothing();
     let given = Given {
         out,

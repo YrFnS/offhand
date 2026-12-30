@@ -6,9 +6,10 @@ use std::fs;
 use std::path::Path;
 
 use offhand_core::brain::{Model, ModelError, Turn, is_plain};
-use offhand_core::config::Config;
+use offhand_core::config::{self, Config};
 use offhand_core::error::{Error, ErrorCode};
 
+use super::first::Service;
 use super::harness::Harness;
 use super::own_key::OwnKey;
 use crate::args::RunArgs;
@@ -56,6 +57,15 @@ impl<'a> Asked<'a> {
             Some(harness) => Ok(Self::Harness(harness)),
             None if config.run.plain_commands && is_plain(&args.task) => Ok(Self::Nobody),
             None => Err(Error::new(ErrorCode::Unsupported, NO_MODEL)),
+        }
+    }
+
+    /// The service that what is on the screen goes to, as `settings` name
+    /// it. None for a run that asks no service.
+    pub(super) fn service(&self, settings: &config::Harness) -> Option<Service> {
+        match self {
+            Self::Harness(_) | Self::OwnKey(_) => Service::of(settings),
+            Self::Script(_) | Self::Nobody => None,
         }
     }
 

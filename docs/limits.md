@@ -10,6 +10,16 @@ of these is an open fault: those are in the
 - The safety rules hold an agent that has only offhand's tools. A program that
   runs as the person can do on the screen what the person can, so no rule of
   offhand stops it.
+- The question before `offhand run` first sends the screen to a service is for
+  you alone, and its yes is kept in `services.jsonl` in `.offhand` in your home
+  folder. No option, setting or line of offhand writes that file or names
+  another. A program that runs as you can write it, as it can write any file of
+  yours, and so can an agent that types into a terminal or an editor through
+  offhand: the question holds an agent that has only `offhand run`. offhand
+  knows a service by the host, or the harness, that the config file names. It
+  cannot see where that host sends the text on, as a model server on this
+  computer may, nor which account a harness is signed in to. A run that is
+  started with another home folder finds no yes there and asks again.
 - A window is checked right before an action, and Windows and X11 let it change
   between the check and the event. offhand checks before each event and lets go
   of what it holds, but the first moment cannot be closed.
